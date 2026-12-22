@@ -73,7 +73,7 @@ fn page(state: Page) -> Harness<'static, Page> {
                     .dropped
                     .len();
                 if page.open {
-                    egui::Modal::new(egui::Id::new("dialog")).show(ui.ctx(), |ui| {
+                    egui::Modal::new(egui::Id::unique("dialog")).show(ui.ctx(), |ui| {
                         ui.set_min_size(vec2(400.0, 600.0));
                         page.dialog += zone(ui, "Attachment");
                     });

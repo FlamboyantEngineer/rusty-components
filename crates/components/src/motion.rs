@@ -302,7 +302,7 @@ mod tests {
             };
             let mut stored = None;
             let mut output = ctx.run_ui(input, |ui| {
-                let id = Id::new("nan");
+                let id = Id::unique("nan");
                 let _ = tween(ui.ctx(), id, f32::NAN, 0.1, Ease::Smooth);
                 stored =
                     ui.data(|data| data.get_temp::<Tween<f32>>(id.with("rusty-components/tween")));

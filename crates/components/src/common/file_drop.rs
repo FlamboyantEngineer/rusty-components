@@ -28,7 +28,7 @@ struct Zones {
 }
 
 fn zones_id(ctx: &Context) -> Id {
-    Id::new("rusty-components/file-zones").with(ctx.viewport_id())
+    Id::unique("rusty-components/file-zones").with(ctx.viewport_id())
 }
 
 /// Registers the widget `id`, drawn at `rect`, as one that takes files, and says whether it is

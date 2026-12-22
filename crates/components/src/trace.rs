@@ -44,7 +44,7 @@ pub enum TraceIcon {
 pub struct TraceLine {
     title: String,
     /// Names a collapsible step for the state the trace keeps.
-    key: Option<egui::Id>,
+    key: Option<egui::IdSalt>,
     description: Option<String>,
     icon: Option<TraceIcon>,
     status: TraceStatus,
@@ -95,7 +95,7 @@ impl TraceLine {
     /// Names a collapsible step, so the trace keeps whether it is open when steps come or go
     /// before it (RC-TRACE-2.2).
     pub fn key(mut self, key: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.key = Some(egui::Id::new(key));
+        self.key = Some(egui::IdSalt::new(key));
         self
     }
 
