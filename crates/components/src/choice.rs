@@ -8,7 +8,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Glyph,
-    common::{focus_visible, galley, paint_focus_inset},
+    common::{access::accesskit_node, focus_visible, galley, paint_focus_inset},
 };
 
 /// The outline ui-components draws 2 pixels off a focused mark (`outline-offset: 2px`).
@@ -145,6 +145,16 @@ impl Checkbox<'_> {
         crate::common::access::widget_info(&response, &|| {
             WidgetInfo::selected(Role::CheckBox, enabled, checked, self.label.text())
         });
+        if self.indeterminate || self.invalid {
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
+                if self.indeterminate {
+                    node.set_toggled(egui::accesskit::Toggled::Mixed);
+                }
+                if self.invalid {
+                    node.set_invalid(egui::accesskit::Invalid::True);
+                }
+            });
+        }
         if ui.is_rect_visible(mark) {
             let corner = paint_checkbox_mark(
                 ui,

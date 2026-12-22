@@ -530,3 +530,21 @@ fn a_separator_is_no_splitter() {
     assert_eq!(harness.query_all_by_role(Role::Splitter).count(), 0);
     harness.get_by_role_and_label(Role::Label, "Older");
 }
+
+// RC-CHECKBOX-1.2, RC-CHECKBOX-1.3: assistive technology hears that a box is mixed or invalid.
+#[test]
+fn a_checkbox_tells_mixed_and_invalid() {
+    let harness = Harness::new_ui_state(
+        |ui, on: &mut bool| {
+            ui.add(Checkbox::new(on, "All").indeterminate(true).invalid(true));
+            ui.add(Checkbox::new(on, "One"));
+        },
+        false,
+    );
+    let all = harness.get_by_role_and_label(Role::CheckBox, "All");
+    assert_eq!(all.accesskit_node().toggled(), Some(Toggled::Mixed));
+    assert!(all.accesskit_node().data().invalid().is_some());
+    let one = harness.get_by_role_and_label(Role::CheckBox, "One");
+    assert_eq!(one.accesskit_node().toggled(), Some(Toggled::False));
+    assert!(one.accesskit_node().data().invalid().is_none());
+}
