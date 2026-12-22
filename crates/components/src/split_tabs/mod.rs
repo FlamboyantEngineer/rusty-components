@@ -232,14 +232,11 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
 
     fn split(&mut self, ui: &mut Ui, split: &SplitTabsSplit<T>) {
         let shares = split.shares();
-        // A split starts again from the layout's shares whenever its children or shares change.
-        let bits: Vec<u32> = shares.iter().map(|share| share.to_bits()).collect();
-        let ids: Vec<&str> = split.children.iter().map(SplitTabsNode::id).collect();
-        let mut view =
-            SplitView::new((self.root, &split.id, &ids, &bits)).orientation(split.orientation);
-        for (child, share) in split.children.iter().zip(&shares) {
-            view = view.pane(Pane::percent(child.id()).default_size(*share));
+        let mut view = SplitView::new((self.root, &split.id)).orientation(split.orientation);
+        for child in &split.children {
+            view = view.pane(Pane::percent(child.id()));
         }
+        let view = view.sizes(shares);
         let out = view.show(ui, |ui, pane| {
             if let Some(child) = split.children.iter().find(|child| child.id() == pane) {
                 self.node(ui, child);

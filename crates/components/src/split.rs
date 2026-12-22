@@ -475,6 +475,7 @@ pub struct SplitView {
     panes: Vec<Pane>,
     handle_size: Size,
     persist: bool,
+    given: Option<Vec<f32>>,
 }
 
 impl SplitView {
@@ -486,6 +487,7 @@ impl SplitView {
             panes: Vec::new(),
             handle_size: Size::Md,
             persist: false,
+            given: None,
         }
     }
 
@@ -511,6 +513,13 @@ impl SplitView {
     /// without it the sizes last as long as the app).
     pub fn persist(mut self, persist: bool) -> Self {
         self.persist = persist;
+        self
+    }
+
+    /// The panes' sizes, held by the caller, who takes them over once `changed_end` reports new
+    /// ones; a drag goes on over them.
+    pub(crate) fn sizes(mut self, sizes: Vec<f32>) -> Self {
+        self.given = Some(sizes);
         self
     }
 
@@ -545,6 +554,13 @@ impl SplitView {
         let mut state = loaded.clone().unwrap_or_default();
         let mut changed = self.end_foreign_drag(ui.ctx(), &mut state);
         reconcile(&mut state, &self.panes);
+        if let Some(given) = &self.given
+            && given.len() == count
+            && given.iter().all(is_size)
+            && !self.is_dragged(ui.ctx())
+        {
+            state.sizes.clone_from(given);
+        }
         let mut changed_end = false;
         let commands = ui
             .data_mut(|data| data.remove_temp::<Vec<(String, bool)>>(self.id.with("commands")))
@@ -705,6 +721,15 @@ impl SplitView {
             *state = drag.start;
         }
         held
+    }
+}
+
+impl SplitView {
+    /// Whether one of the separators is dragged, up to the frame that lets go of it.
+    fn is_dragged(&self, ctx: &Context) -> bool {
+        memory::load::<SplitDrag>(ctx, drag_id(self.id)).is_some_and(|drag| {
+            ctx.is_being_dragged(drag.handle) || ctx.drag_stopped_id() == Some(drag.handle)
+        })
     }
 }
 

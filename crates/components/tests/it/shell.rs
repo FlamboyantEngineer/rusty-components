@@ -910,3 +910,54 @@ fn two_collapse_commands_both_apply() {
     harness.run_steps(2);
     assert_eq!(harness.state().state.collapsed, [false, false, true]);
 }
+
+// RC-SPLIT-TABS-1.1: the splitter between two views keeps the focus while the keys move it.
+#[test]
+fn a_splitter_between_views_keeps_focus() {
+    let layout = SplitTabsNode::split(
+        "root",
+        Orientation::Horizontal,
+        vec![
+            SplitTabsNode::group("left", vec!["A"]),
+            SplitTabsNode::group("right", vec!["B"]),
+        ],
+    );
+    let shares = |harness: &Harness<'_, SplitTabsNode<&'static str>>| match harness.state() {
+        SplitTabsNode::Split(split) => split.shares(),
+        SplitTabsNode::Group(_) => Vec::new(),
+    };
+    let mut harness = app(600.0, 300.0, layout, |ui, layout| {
+        SplitTabs::new("views", layout).show(
+            ui,
+            |tab| (*tab).into(),
+            |ui, tab| {
+                ui.label(format!("panel {tab}"));
+            },
+        );
+    });
+    harness.get_by_role(Role::Splitter).focus();
+    harness.run_steps(3);
+    for share in [55.0, 60.0, 65.0] {
+        harness.key_press(Key::ArrowRight);
+        harness.run_steps(3);
+        assert_eq!(shares(&harness), [share, 100.0 - share]);
+        assert!(harness.get_by_role(Role::Splitter).is_focused());
+    }
+    // A drag goes on from there, and shares the application sets show at once.
+    let grip = harness.get_by_role(Role::Splitter).rect().center();
+    hold_along(&mut harness, &[grip, grip - vec2(120.0, 0.0)]);
+    harness.run_steps(1);
+    let held = harness.get_by_role(Role::Splitter).rect().center();
+    assert!(
+        (held.x - (grip.x - 120.0)).abs() < 1.5,
+        "{grip:?} -> {held:?}"
+    );
+    harness.event(button(grip - vec2(120.0, 0.0), false));
+    harness.run_steps(3);
+    let first = shares(&harness)[0];
+    assert!((first - 44.5).abs() < 1.0, "{first}");
+    harness.state_mut().resize("root", vec![25.0, 75.0]);
+    harness.run_steps(3);
+    let set = harness.get_by_role(Role::Splitter).rect().center();
+    assert!((set.x - 150.0).abs() < 8.0, "{set:?}");
+}

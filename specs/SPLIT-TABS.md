@@ -13,7 +13,8 @@ splitters of a [SplitView](SPLIT.md). The layout is plain data the caller keeps 
   side (`Horizontal`) or stacked (`Vertical`), each child's share in percent (equal by default).
   Ids are unique and a tab belongs to one view. A view shows its `selected` tab when it holds it,
   else its first. A split draws as a resizable `SplitView` with a percent pane per child; the new
-  shares apply when a splitter drag ends. With the `persistence` feature the layout serializes.
+  shares apply when a splitter drag ends or a key moves it, and the splitter keeps its focus.
+  Shares the caller changes show at once. With the `persistence` feature the layout serializes.
 - **1.2** `move_tab` moves a tab beside a tab (`SplitTabsDrop::Tab`), to the end of a view
   (`Group`) or into a new view on one side of a view (`Split`), and selects it where it lands;
   `can_move` tells whether a move changes anything, and a move that changes nothing (an unknown
