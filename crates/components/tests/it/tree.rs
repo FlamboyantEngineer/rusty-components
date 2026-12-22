@@ -652,6 +652,35 @@ fn a_filter_opens_the_way_to_later_matches() {
     assert_eq!(shown(&harness), ["a", "c", "zed-3"]);
 }
 
+// RC-TREE-3.2, RC-TREE-6.1: the reader cannot open a disabled branch, but the owner and the
+// filter can.
+#[test]
+fn a_disabled_branch_shows_the_children_it_is_opened_for() {
+    let nodes = || {
+        vec![
+            leaf("a")
+                .disabled(true)
+                .children(vec![leaf("zed"), leaf("e")]),
+            leaf("b"),
+        ]
+    };
+    let mut harness = grove(nodes(), |tree| tree);
+    harness.state_mut().filter = "zed".to_owned();
+    harness.run();
+    assert_eq!(shown(&harness), ["a", "zed"]);
+    harness.state_mut().filter.clear();
+    harness.run();
+    assert_eq!(shown(&harness), ["a", "b"]);
+    harness.state_mut().state.expanded.insert("a".to_owned());
+    harness.run();
+    assert_eq!(shown(&harness), ["a", "zed", "e", "b"]);
+    harness
+        .get_by_role_and_label(Role::Button, "Collapse Node a")
+        .click();
+    harness.run();
+    assert_eq!(shown(&harness), ["a", "zed", "e", "b"]);
+}
+
 // RC-TREE-3.1: when the focused row goes, focus moves to the nearest row left, or to the closest
 // shown ancestor when its branch closed; without focus only the tab stop moves.
 #[test]

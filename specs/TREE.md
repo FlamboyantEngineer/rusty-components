@@ -46,7 +46,8 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   nearest row left (after it first, then before), with focus when the row had it.
 - **3.2** `selection_mode` and `selection_behavior` select rows into `TreeState::selected`:
   toggle presses toggle, replace presses replace (Ctrl adds); Space toggles. Selected rows report
-  `selected`. Disabled rows cannot be selected, activated or expanded, and are drawn disabled, or
+  `selected`. Disabled rows cannot be selected, activated or expanded by the reader (a disabled
+  branch in `expanded`, or opened by a filter, shows its children), and are drawn disabled, or
   greyed out in a `picker` tree.
 - **3.3** With `actions`, a press (toggle behaviour), a double click or Enter (replace behaviour)
   reports the row in `action`. The owner's trailing controls act on their own.

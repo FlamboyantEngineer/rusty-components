@@ -741,8 +741,8 @@ impl<'a> Tree<'a> {
                     continue;
                 }
                 let node = visits[index].node;
-                let expanded =
-                    node.expandable() && !node.disabled && expanded_set.contains(&node.id);
+                // The reader cannot open a disabled branch, but the owner and the filter can.
+                let expanded = node.expandable() && expanded_set.contains(&node.id);
                 lines.push(Line::Row {
                     visit: index,
                     expanded,
