@@ -21,7 +21,10 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
 ## RC-OVERLAY-2 Escape
 
 - **2.1** Open overlays form a stack in the order they opened. Escape closes only the newest, and
-  only when no egui menu or select is open inside it and no widget drawn before took the key.
+  only when no egui popup is open inside it and no widget drawn before took the key. The list,
+  calendar or panel of a picker is one of them, and a menu takes the Escape that closes it, so one
+  press closes the picker or menu and leaves the dialog, drawer or popover around it open. A
+  panel that stays beside the reader's work (a floating toolbar) is none.
 
 ## RC-OVERLAY-3 Focus
 

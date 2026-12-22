@@ -172,7 +172,7 @@ impl<'a> Tour<'a> {
         let float_id = self.id.with("panel");
         if self.non_modal {
             spotlight_layer(ctx, self.id, target, &theme);
-            float.show(ctx, float_id, Order::Foreground, |ui| {
+            float.show_beside(ctx, float_id, Order::Foreground, |ui| {
                 panel(ui, &mut action);
             });
         } else {

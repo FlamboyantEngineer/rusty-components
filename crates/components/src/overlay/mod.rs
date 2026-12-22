@@ -666,9 +666,24 @@ impl Float {
         drawn
     }
 
-    /// Shows the panel on a layer of its own of `order`, which blocks nothing. Returns the
-    /// content's result, the drawn rectangle, the resolved side and the layer.
+    /// Shows the panel on a layer of its own of `order`, which blocks nothing. It joins the open
+    /// overlays under `id`, so an overlay around its anchor leaves Escape to its owner
+    /// (RC-OVERLAY-2.1). Returns the content's result, the drawn rectangle, the resolved side and
+    /// the layer.
     pub(crate) fn show<R>(
+        self,
+        ctx: &Context,
+        id: Id,
+        order: Order,
+        content: impl FnOnce(&mut Ui) -> R,
+    ) -> (R, Rect, Option<Side>, LayerId) {
+        stack_touch(ctx, id);
+        self.show_beside(ctx, id, order, content)
+    }
+
+    /// [`Float::show`] for a panel that stays while the reader works beside it, such as a toolbar
+    /// over a selection: Escape belongs to what is around it.
+    pub(crate) fn show_beside<R>(
         self,
         ctx: &Context,
         id: Id,

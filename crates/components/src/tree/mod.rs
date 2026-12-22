@@ -1208,6 +1208,8 @@ impl<'a> Tree<'a> {
             pass.memory.stop = Some(node.id.clone());
             *pass.focused = None;
         }
+        // Read first: the menu takes the key that closes it.
+        let escape = ui.input(|input| input.key_pressed(Key::Escape));
         let content = |menu: &mut crate::Menu<'_>| show_entries_with_focus(menu, &entries, opening);
         let chosen = if keyed {
             keyed_context_menu(row, open_keys, content)
@@ -1215,7 +1217,6 @@ impl<'a> Tree<'a> {
             context_menu(row, content)
         }
         .flatten();
-        let escape = ui.input(|input| input.key_pressed(Key::Escape));
         if chosen.is_some() || escape {
             egui::Popup::close_id(ui.ctx(), popup);
             pass.memory.stop = Some(node.id.clone());

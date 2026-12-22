@@ -1,0 +1,277 @@
+//! What overlays and the lists of pickers owe the reader wherever they open: placement in a small
+//! window, the Escape key, and where focus goes. Driven by role and label as a user would.
+
+use egui::{Key, Pos2, Rect, Role, vec2};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{
+    Button, CascaderField, CascaderOption, ColorField, Combobox, Date, DateTimeField, Dialog,
+    Drawer, DropdownMenu, NavigationLink, NavigationMenu, PeoplePicker, PeriodField, PickerOption,
+    PickerPerson, Popover, RelativeDateField, Select, SelectField, TimeZoneField, context_menu,
+};
+
+/// Passes an overlay takes to open, close or settle at most.
+const PASSES: usize = 20;
+
+fn sized<S>(
+    size: egui::Vec2,
+    state: S,
+    app: impl FnMut(&mut egui::Ui, &mut S) + 'static,
+) -> Harness<'static, S> {
+    let mut harness = Harness::builder()
+        .with_size(size)
+        .build_ui_state(app, state);
+    harness.run_steps(PASSES);
+    harness
+}
+
+fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
+    sized(vec2(900.0, 700.0), state, app)
+}
+
+fn press<S>(harness: &mut Harness<'_, S>, key: Key) {
+    harness.key_press(key);
+    harness.run_steps(PASSES);
+}
+
+fn click<S>(harness: &mut Harness<'_, S>, label: &str) {
+    harness.get_by_label(label).click();
+    harness.run_steps(PASSES);
+}
+
+fn focus<S>(harness: &mut Harness<'_, S>, label: &str) {
+    harness.get_by_label(label).focus();
+    harness.run_steps(PASSES);
+}
+
+fn shown<S>(harness: &Harness<'_, S>, label: &str) -> bool {
+    harness.query_all_by_label(label).next().is_some()
+}
+
+/// The label of the node with keyboard focus.
+fn focused<S>(harness: &Harness<'_, S>) -> Option<String> {
+    harness
+        .query_by(|node| node.is_focused() && node.label().is_some())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+fn click_at<S>(harness: &mut Harness<'_, S>, at: Pos2) {
+    harness.hover_at(at);
+    harness.drag_at(at);
+    harness.drop_at(at);
+    harness.run_steps(PASSES);
+}
+
+// --- Escape --------------------------------------------------------------------------------------
+
+/// Every picker and menu that opens over the page it is on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Picker {
+    Select,
+    Combobox,
+    People,
+    Zone,
+    Relative,
+    Date,
+    Period,
+    Color,
+    Cascader,
+    Navigation,
+    Menu,
+    PlainSelect,
+    Context,
+}
+
+impl Picker {
+    const ALL: [Self; 13] = [
+        Self::Select,
+        Self::Combobox,
+        Self::People,
+        Self::Zone,
+        Self::Relative,
+        Self::Date,
+        Self::Period,
+        Self::Color,
+        Self::Cascader,
+        Self::Navigation,
+        Self::Menu,
+        Self::PlainSelect,
+        Self::Context,
+    ];
+
+    /// Draws it, named "Pick", with 40 choices where it takes a list.
+    fn show(self, ui: &mut egui::Ui, value: &mut Option<String>) {
+        let now = Date::new(2026, 3, 5).map_or(0, Date::days) as f64 * 86_400.0;
+        match self {
+            Self::Select => {
+                SelectField::single("Pick", value)
+                    .options(options())
+                    .show(ui);
+            }
+            Self::Combobox => {
+                Combobox::single("pick", value)
+                    .label("Pick")
+                    .default_items(options())
+                    .show(ui);
+            }
+            Self::People => {
+                PeoplePicker::single("Pick", value)
+                    .recent(
+                        (0..5).map(|n| PickerPerson::new(format!("u{n}"), format!("Person {n}"))),
+                    )
+                    .show(ui);
+            }
+            Self::Zone => {
+                TimeZoneField::new("Pick", value).show(ui);
+            }
+            Self::Relative => {
+                RelativeDateField::date("Pick", value).now(now).show(ui);
+            }
+            Self::Date => {
+                DateTimeField::date("Pick", value).now(now).show(ui);
+            }
+            Self::Period => {
+                PeriodField::month("Pick", value).now(now).show(ui);
+            }
+            Self::Color => {
+                ColorField::new("Pick", value).show(ui);
+            }
+            Self::Cascader => {
+                let options = [
+                    CascaderOption::new("a", "Alpha"),
+                    CascaderOption::new("b", "Beta"),
+                ];
+                CascaderField::new("Pick", &mut None)
+                    .options(&options)
+                    .show(ui);
+            }
+            Self::Navigation => {
+                NavigationMenu::new("Main")
+                    .open_on_hover(false)
+                    .show(ui, |nav| {
+                        nav.item("pick", "Pick", |panel| {
+                            panel.link(NavigationLink::new("Planting"));
+                        });
+                    });
+            }
+            Self::Menu => {
+                let _ = DropdownMenu::new("Pick").show(ui, |menu| {
+                    let _ = menu.item("One");
+                });
+            }
+            Self::PlainSelect => {
+                let _ = ui.add(Select::new(&mut 0, [(0, "Zero"), (1, "One")]));
+            }
+            Self::Context => {
+                context_menu(&ui.add(Button::new("Pick")), |menu| {
+                    let _ = menu.item("One");
+                });
+            }
+        }
+    }
+
+    /// Opens it as a reader with a mouse does.
+    fn open<S>(self, harness: &mut Harness<'_, S>) {
+        match self {
+            Self::Select | Self::Zone | Self::Relative => {
+                harness
+                    .get_by_role_and_label(Role::ComboBox, "Pick")
+                    .click();
+            }
+            Self::Combobox | Self::People => {
+                harness
+                    .get_by_role_and_label(Role::ComboBox, "Pick")
+                    .focus();
+                harness.run_steps(PASSES);
+                harness.key_press(Key::ArrowDown);
+            }
+            Self::Date => harness
+                .get_by_role_and_label(Role::Button, "Calendar")
+                .click(),
+            Self::PlainSelect => harness.get_by_role(Role::ComboBox).click(),
+            Self::Context => harness.get_by_label("Pick").click_secondary(),
+            Self::Period | Self::Color | Self::Cascader | Self::Navigation | Self::Menu => {
+                harness.get_by_role_and_label(Role::Button, "Pick").click();
+            }
+        }
+        harness.run_steps(PASSES);
+    }
+}
+
+fn options() -> Vec<PickerOption> {
+    (0..40)
+        .map(|index| PickerOption::new(format!("o{index}"), format!("Fruit {index}")))
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Host {
+    Dialog,
+    Drawer,
+    Popover,
+}
+
+struct Hosted {
+    open: bool,
+    value: Option<String>,
+}
+
+// RC-OVERLAY-2.1: with a picker or a menu open inside a dialog, a drawer or a popover, Escape
+// closes the picker and leaves what holds it open; the next Escape closes that.
+#[test]
+fn escape_closes_a_list_before_the_overlay_around_it() {
+    let mut wrong = Vec::new();
+    for host in [Host::Dialog, Host::Drawer, Host::Popover] {
+        for picker in Picker::ALL {
+            let mut harness = harness(
+                Hosted {
+                    open: true,
+                    value: None,
+                },
+                move |ui, state: &mut Hosted| {
+                    let (open, value) = (&mut state.open, &mut state.value);
+                    let ctx = ui.ctx().clone();
+                    match host {
+                        Host::Dialog => {
+                            Dialog::new("host").title("Host").show(&ctx, open, |ui, _| {
+                                picker.show(ui, value);
+                            });
+                        }
+                        Host::Drawer => {
+                            Drawer::new("host").title("Host").show(&ctx, open, |ui, _| {
+                                picker.show(ui, value);
+                            });
+                        }
+                        Host::Popover => {
+                            let anchor =
+                                Rect::from_min_size(Pos2::new(300.0, 20.0), vec2(60.0, 30.0));
+                            Popover::new("host").title("Host").show_open(
+                                &ctx,
+                                open,
+                                None,
+                                anchor,
+                                |ui, _| picker.show(ui, value),
+                            );
+                        }
+                    }
+                },
+            );
+            let count = |harness: &Harness<'_, Hosted>| harness.query_all_by(|_| true).count();
+            let closed = count(&harness);
+            picker.open(&mut harness);
+            assert!(count(&harness) > closed, "{picker:?} opens in a {host:?}");
+            press(&mut harness, Key::Escape);
+            if !harness.state().open || count(&harness) != closed {
+                wrong.push((host, picker, "closes both, or not its list"));
+                continue;
+            }
+            press(&mut harness, Key::Escape);
+            if harness.state().open {
+                wrong.push((host, picker, "keeps its host open"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

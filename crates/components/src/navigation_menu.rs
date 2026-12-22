@@ -2,7 +2,7 @@
 //! other content (`specs/NAVIGATION-MENU.md`).
 
 use egui::{
-    Align, Area, CursorIcon, Id, Key, Layout, Order, Rect, Response, Role, Sense, Stroke, Ui, Vec2,
+    Align, Area, CursorIcon, Id, Layout, Order, Rect, Response, Role, Sense, Stroke, Ui, Vec2,
     WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
@@ -10,6 +10,7 @@ use rusty_theme::{Theme, Weight};
 use crate::{
     Glyph,
     common::{focus_visible, galley, paint_focus_halo},
+    overlay::{stack_touch, take_escape},
 };
 
 /// How long a mouse rests on an item before its panel opens, in seconds (`openDelay`).
@@ -185,7 +186,8 @@ impl NavigationMenu {
                 state.open = None;
             }
             // Escape in a trigger or the panel closes it and moves focus to its trigger.
-            if state.focus_inside && ui.input(|input| input.key_pressed(Key::Escape)) {
+            stack_touch(ui.ctx(), id);
+            if state.focus_inside && take_escape(ui.ctx(), id) {
                 if let Some(trigger) = shown
                     .as_ref()
                     .and_then(|key| trigger_ids.iter().find(|(k, _)| k == key))
@@ -362,6 +364,10 @@ impl NavigationMenuUi<'_> {
         }
         let state = &mut *self.state;
         if response.clicked() {
+            // The pressed trigger takes focus, so the keys, Escape first, reach the open panel.
+            if !response.has_focus() {
+                response.request_focus();
+            }
             let is_open = state.open.as_deref() == Some(key.as_str());
             if is_open && state.by_pointer && !state.pinned {
                 // A press on a trigger whose panel the pointer opened pins it.

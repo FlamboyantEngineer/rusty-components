@@ -646,6 +646,9 @@ fn show_menu_placed_dyn(
     (gap, opacity): (f32, f32),
     content: &mut dyn FnMut(&mut Menu<'_>),
 ) -> Option<Response> {
+    if closed_by_escape(&popup) {
+        return None;
+    }
     let theme = Theme::of(ui);
     menu_popup(
         popup,
@@ -696,6 +699,9 @@ pub(crate) fn show_menu_band(
     band: &Band,
     content: &mut dyn FnMut(&mut Menu<'_>),
 ) -> Option<Response> {
+    if closed_by_escape(&popup) {
+        return None;
+    }
     let theme = Theme::of(ui);
     menu_popup(popup, egui::Frame::NONE, theme)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -774,6 +780,19 @@ fn menu_popup(popup: Popup<'_>, frame: egui::Frame, theme: Theme) -> Popup<'_> {
     )
 }
 
+/// Closes an open menu on Escape before it draws, and takes the key: egui's popup would leave it
+/// for the dialog around the menu, which then closed as well (RC-OVERLAY-2.1).
+fn closed_by_escape(popup: &Popup<'_>) -> bool {
+    let ctx = popup.ctx();
+    let escape =
+        popup.is_open() && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+    if escape {
+        Popup::close_id(ctx, popup.get_id());
+        ctx.request_repaint();
+    }
+    escape
+}
+
 /// The style of our menus, closed by egui on a click outside only: a chosen row closes its menu.
 fn menu_config(theme: Theme) -> MenuConfig {
     MenuConfig::new()
@@ -795,6 +814,9 @@ fn show_context_dyn(
     ctx: &egui::Context,
     content: &mut dyn FnMut(&mut Menu<'_>),
 ) -> Option<Response> {
+    if closed_by_escape(&popup) {
+        return None;
+    }
     let theme = Theme::of_ctx(ctx);
     menu_popup(popup, overlay_frame(&theme), theme)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)

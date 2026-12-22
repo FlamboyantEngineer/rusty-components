@@ -117,6 +117,7 @@ mod motion;
 mod multi_date_field;
 mod navigation;
 mod number_field;
+mod overlay_rules;
 mod overlays;
 #[cfg(feature = "pdf")]
 mod pdf_viewer;
