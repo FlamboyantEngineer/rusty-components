@@ -437,9 +437,16 @@ pub fn format_bytes(bytes: u64) -> String {
         exponent += 1;
     }
     if exponent == 0 {
-        format!("{} B", rounded(0))
+        // Fewer than 1024 bytes, so the number is exact.
+        format!("{} B", crate::strings::grouped(rounded(0)))
     } else {
-        format!("{:.1} {}", rounded(exponent), UNITS[exponent])
+        let number = format!("{:.1}", rounded(exponent));
+        let (whole, fraction) = number.split_once('.').unwrap_or((&number, "0"));
+        format!(
+            "{}.{fraction} {}",
+            crate::strings::grouped(whole),
+            UNITS[exponent]
+        )
     }
 }
 

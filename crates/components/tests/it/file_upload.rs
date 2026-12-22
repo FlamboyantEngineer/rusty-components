@@ -97,7 +97,7 @@ fn checks_offered_files_and_names_the_refusals() {
     let button = harness.get_by_role_and_label(Role::Button, "Upload files");
     assert_eq!(
         button.accesskit_node().description().as_deref(),
-        Some("PDF or images · Up to 1000 B")
+        Some("PDF or images · Up to 1,000 B")
     );
     button.click();
     harness.run();

@@ -629,3 +629,30 @@ fn value_of(text: &str, typed: bool) -> String {
         String::new()
     }
 }
+
+// RC-TEXT-FIELD-3.3: a number in the library's own words groups its thousands, as ui-components' messages
+// do.
+#[test]
+fn counts_group_their_thousands() {
+    let mut harness = Harness::new_ui_state(
+        |ui, text: &mut String| {
+            TextField::new("Note", text)
+                .show_count(true)
+                .max_length(5000)
+                .show(ui);
+        },
+        "a".repeat(1234),
+    );
+    harness.run();
+    harness.get_by_label_contains("1,234/5,000");
+    assert_eq!(
+        rusty_components::strings::selected_count(1234),
+        "1,234 selected"
+    );
+    assert_eq!(
+        rusty_components::strings::match_total(12_345),
+        "12,345 matches"
+    );
+    assert_eq!(rusty_components::format_bytes(1000), "1,000 B");
+    assert_eq!(rusty_components::format_bytes(1536), "1.5 KB");
+}
