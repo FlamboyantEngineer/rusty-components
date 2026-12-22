@@ -881,9 +881,19 @@ impl Combobox<'_> {
         if close_and_commit || left {
             events.open(&mut memory, false, ComboboxOpenChangeReason::Dismiss);
             let keep_text = self.allows_custom_value && memory.query.is_some();
-            if !keep_text {
+            let label = chosen_label(&memory, &self.value.ids());
+            if keep_text {
+                // The reader's own text takes the place of the option it does not name
+                // (RC-COMBOBOX-2.5).
+                if text != label
+                    && let ComboboxValue::Single(value) = &mut self.value
+                    && value.is_some()
+                {
+                    **value = None;
+                    events.changed = Some(ComboboxChangeReason::Clear);
+                }
+            } else {
                 memory.query = None;
-                let label = chosen_label(&memory, &self.value.ids());
                 events.text(&mut text, label, ComboboxInputChangeReason::Sync);
             }
         }

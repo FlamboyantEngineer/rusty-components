@@ -46,7 +46,8 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
   the option, writes its label to the input and closes the list; Escape closes it. Tab with a
   highlighted option picks it.
 - **2.5** With `allows_custom_value`, typed text stays when the input loses focus or Escape
-  closes the list, and no option is chosen. Without it, the input goes back to the chosen label
+  closes the list, and no option is chosen: a value whose label the text no longer is becomes
+  `None`, reported as `Clear`. Without it, the input goes back to the chosen label
   or empties.
 - **2.6** An empty list still opens (unless `allows_empty_collection(false)`) and says "No
   results", or "Loading" while loading.

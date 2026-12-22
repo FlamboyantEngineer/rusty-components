@@ -1,7 +1,7 @@
 //! Behaviour of the combobox and the combobox field, driven through their accessibility tree by
 //! role and label, with keys and clicks as a user would.
 
-use egui::{Event, ImeEvent, Key, Role};
+use egui::{Event, ImeEvent, Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -485,4 +485,49 @@ fn add_row_offers_a_label_with_another_separator() {
         let add = format!("Add “{typed}”");
         assert_eq!(harness.query_by_label(&add).is_some(), offered, "{typed}");
     }
+}
+
+/// A harness holding `value`, with something else to focus.
+fn holding(
+    value: &str,
+    build: impl Fn(Combobox<'_>) -> Combobox<'_> + 'static,
+) -> Harness<'static, Picks> {
+    let mut harness = single(build);
+    harness.state_mut().value = Some(value.to_owned());
+    harness.run();
+    harness
+}
+
+/// Replaces the input's text by `text`.
+fn retype(harness: &mut Harness<'_, Picks>, text: &str) {
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .focus();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.run();
+    type_into(harness, text);
+}
+
+// RC-COMBOBOX-2.5: text of the reader's own takes the place of the chosen option.
+#[test]
+fn custom_text_replaces_the_choice() {
+    for key in [Key::Tab, Key::Enter, Key::Escape] {
+        let mut harness = holding("mango", |combobox| combobox.allows_custom_value(true));
+        assert_eq!(harness.state().text, "Mango");
+        retype(&mut harness, "zz");
+        harness.key_press(key);
+        harness.run();
+        harness.run();
+        assert_eq!(harness.state().text, "zz", "{key:?}");
+        assert_eq!(harness.state().value, None, "{key:?}");
+        assert_eq!(harness.state().changes, [ComboboxChangeReason::Clear]);
+    }
+    // The chosen label typed again keeps the choice.
+    let mut harness = holding("mango", |combobox| combobox.allows_custom_value(true));
+    retype(&mut harness, "Mango");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("mango"));
+    assert_eq!(harness.state().changes, []);
 }
