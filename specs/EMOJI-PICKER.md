@@ -105,7 +105,9 @@ through `emoji`), the bundled translations, caller-composed parts and `renderEmo
   Color Emoji, Segoe UI Emoji, Noto Color Emoji, Twemoji Mozilla, EmojiOne Color and JoyPixels
   (found with fontdb once; the file is mapped for each glyph it shapes or draws, not copied), and
   an emoji is drawn when the font shapes its text (without variation selectors) to one glyph
-  with a color outline (COLR) or color bitmap (CBDT, sbix), rendered with swash. The native
+  with a color outline (COLR) or color bitmap (CBDT, sbix), rendered with swash; two regional
+  letters that are no flag of the emoji data stay text, and a black flag with unknown tags is
+  the plain one. The native
   availability check excludes monochrome letters in mixed fonts such as Segoe UI Emoji.
   On the web it is
   the browser's emoji font stack, drawn on an offscreen canvas, and an emoji is drawn when

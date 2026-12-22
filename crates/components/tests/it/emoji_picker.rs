@@ -747,3 +747,19 @@ fn keys_on_the_tabs_keep_the_focus() {
         );
     }
 }
+
+// RC-EMOJI-PICKER-5.1: two regional letters that name no country draw as text, and a black flag
+// with tags that name no region as the plain flag, instead of stopping the shaper.
+#[test]
+fn impossible_flags_are_drawn() {
+    let mut harness = Harness::new_ui(|ui| {
+        rusty_components::install_color_emoji(ui.ctx());
+        ui.label("\u{1F1F5}\u{1F1F5} \u{1F1EA}\u{1F1F5} \u{1F1EB}");
+        ui.label("\u{1F3F4}\u{E0067}\u{E0062}\u{E0078}\u{E007F}");
+        ui.label(
+            "\u{1F1EB}\u{1F1F7} \u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+        );
+    });
+    harness.run();
+    assert_eq!(harness.query_all_by_role(Role::Label).count(), 3);
+}

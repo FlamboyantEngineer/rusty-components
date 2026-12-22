@@ -1,11 +1,14 @@
 //! The system's color emoji font, found with fontdb and drawn with swash.
 
+use std::borrow::Cow;
+
 use swash::scale::image::Content;
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::shape::ShapeContext;
 use swash::{CacheKey, FontRef};
 
 use super::{BOX, Bitmap};
+use crate::emoji_picker::catalog::bundled_emoji;
 
 /// The color emoji fonts each platform ships, in the order a browser's emoji font stack tries them.
 const FAMILIES: [&str; 6] = [
@@ -150,10 +153,32 @@ impl SystemFont {
     }
 }
 
+/// What of `text` a font may be asked to shape. Two regional letters that are no flag of the
+/// emoji data, such as half of a cut pair joined to the next, are left to the text fonts; a black
+/// flag with unknown tags is the plain black flag, as UTS #51 has it.
+///
+/// Noto Color Emoji replaces such a sequence by nothing, and swash 0.2 then subtracts one from its
+/// empty length (`shape/at.rs`), which panics with overflow checks.
+fn shapeable(text: &str) -> Option<Cow<'_, str>> {
+    let regional = |c: &char| ('\u{1F1E6}'..='\u{1F1FF}').contains(c);
+    let tag = |c: char| ('\u{E0020}'..='\u{E007F}').contains(&c);
+    let tagged = text.contains(tag);
+    if !tagged && text.chars().filter(regional).count() < 2 {
+        return Some(Cow::Borrowed(text));
+    }
+    let known = bundled_emoji().iter().any(|emoji| emoji.unicode == text);
+    if known {
+        Some(Cow::Borrowed(text))
+    } else {
+        tagged.then(|| Cow::Owned(text.replace(tag, "")))
+    }
+}
+
 /// The one glyph `font` draws `text` as, or `None` when it draws none or several.
 fn glyph_of(shaper: &mut ShapeContext, font: FontRef<'_>, text: &str) -> Option<u16> {
+    let text = shapeable(text)?;
     let mut shaper = shaper.builder(font).size(32.0).build();
-    shaper.add_str(text);
+    shaper.add_str(&text);
     let mut glyphs = Vec::new();
     shaper.shape_with(|cluster| glyphs.extend(cluster.glyphs.iter().map(|glyph| glyph.id)));
     match glyphs.as_slice() {
