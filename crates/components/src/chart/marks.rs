@@ -78,6 +78,12 @@ impl Hit {
                 ] {
                     rect.extend_with(point);
                 }
+                // The ring's top, right, bottom and left, where the slice passes them.
+                for turn in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                    if (start..=end).contains(&turn) {
+                        rect.extend_with(at(outer, turn));
+                    }
+                }
                 rect
             }
         }

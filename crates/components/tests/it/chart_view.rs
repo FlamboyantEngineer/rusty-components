@@ -518,3 +518,33 @@ fn following_a_stream_is_not_the_readers_change() {
     harness.run_steps(3);
     assert_eq!(harness.state().changes, 1);
 }
+
+// RC-CHART-15.4: a cursor placed from the plot's menu takes the sample within 8 px of the pointer,
+// as a dragged one does.
+#[test]
+fn cursors_placed_from_the_menu_snap_to_a_sample() {
+    for (items, count) in [(&["Insert cursor"][..], 1), (&["Cursor A", "Here"][..], 1)] {
+        let mut harness = linked(
+            Host::new((0..=10).map(|i| (f64::from(i) * 10.0, 1.0))),
+            |channel, _| bare(channel),
+        );
+        let plot = plot(&harness);
+        let at = pos2(plot.min.x + plot.width() * 0.5 + 5.0, plot.center().y);
+        point_at(&mut harness, at);
+        for pressed in [true, false] {
+            button(
+                &mut harness,
+                at,
+                (PointerButton::Secondary, pressed),
+                Modifiers::NONE,
+            );
+        }
+        for item in items {
+            harness.run_steps(4);
+            harness.get_by_label(item).click();
+        }
+        harness.run_steps(4);
+        assert_eq!(harness.state().cursors.len(), count);
+        assert_eq!(harness.state().cursors, [50.0]);
+    }
+}

@@ -248,10 +248,11 @@ view, the keyboard's value) and returns a `ChartResponse`.
   peak-to-peak rings each channel's lowest and highest sample in view. Clicking a point selects
   its row too.
 - **15.4** The plot's menu inserts a cursor with the first free alphabetic id (A to Z, then AA),
-  places A, B, a marker or a new marker here, at the nearest sample or at a channel's first
-  minimum, maximum, rising or falling threshold crossing (interpolated) or sample outside its
-  band, places A and B at a channel's minimum and maximum, zooms between the cursors and resets
-  the view. Placements read the full-resolution samples in view; unavailable ones are disabled.
+  places A, B, a marker or a new marker here (a cursor on a sample within 8 px), at the nearest
+  sample or at a channel's first minimum, maximum, rising or falling threshold crossing
+  (interpolated) or sample outside its band, places A and B at a channel's minimum and maximum,
+  zooms between the cursors and resets the view. Placements read the full-resolution samples in
+  view; unavailable ones are disabled.
 - **15.5** `LinkedLayout::Overlay` draws every channel in one plot, 320 tall, each in its series
   color with its own y axis titled by its unit, the first innermost with the grid, and a legend
   of layer toggles beside the plot; hovering a channel's toggles draws it above the others.
@@ -262,7 +263,7 @@ view, the keyboard's value) and returns a `ChartResponse`.
   with a dashed guide (Alt drags freely). The strip's menu centres zero, aligns it with another
   axis and resets the axis; the plot's menu resets every axis. `y_ranges` lets the host hold them.
 - **15.7** The host decides whether the readings table shows: `show_readings(false)` leaves it
-  out, cursors and the hover readout still read every channel. The reader has no toggle for it.
+  out, cursors still read every channel. The reader has no toggle for it.
 - **15.8** Chart memory that follows a channel (its y range, its y drag, the overlay channel
   drawn in front, a bus's radix, a fitted row range) is keyed by channel id, so channels added
   or removed between frames leave every other channel's state where it was.
@@ -288,7 +289,7 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **17.3** State names are written in their runs where they fit (steps above the level,
   segments centred in the visible part, shortened to the first letter where the whole name does
   not fit); `state_names(false)` leaves them to the readings, where a trace's levels say enough.
-  Readings, cursor values and the hover readout write the state's name; B − A and
+  Readings and cursor values write the state's name; B − A and
   peak-to-peak are empty for state channels.
 - **17.4** A state channel's last state holds to the newest sample of all channels.
 - **17.5** `LinkedLayout::Rows` draws every channel as a compact row (`row_height`, 32 by

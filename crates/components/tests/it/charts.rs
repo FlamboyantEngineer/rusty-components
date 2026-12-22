@@ -754,3 +754,28 @@ fn values_at_one_place_each_take_focus() {
         assert_eq!(focused(&harness).as_deref(), Some(name));
     }
 }
+
+// RC-CHART-7.1: a slice's box holds its whole ring, however far round it goes.
+#[test]
+fn a_slices_box_holds_its_whole_ring() {
+    for (values, wide) in [(&[5.0][..], 1), (&[9.0, 1.0], 1), (&[1.0, 3.0], 1)] {
+        let harness = Harness::builder()
+            .with_size(vec2(500.0, 400.0))
+            .build_ui(move |ui| {
+                let mut donut = DonutChart::new("donut", "Donut");
+                for (place, value) in values.iter().enumerate() {
+                    let label = format!("Slice {place}");
+                    donut = donut.segment(DonutSegment::new(place.to_string(), label, *value));
+                }
+                let _ = donut.show(ui);
+            });
+        let whole = harness
+            .query_all_by_role(Role::Image)
+            .filter(|node| {
+                let size = node.rect().size();
+                (size - vec2(160.0, 160.0)).length() < 0.5
+            })
+            .count();
+        assert_eq!(whole, wide, "{values:?}");
+    }
+}

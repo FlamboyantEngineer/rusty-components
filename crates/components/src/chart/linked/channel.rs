@@ -280,8 +280,8 @@ impl LinkedChannel {
         self
     }
 
-    /// Writes state names in their runs (the default), or leaves them to the axis, the readings
-    /// and the hover readout, where a trace's levels say enough, such as a data line's 0 and 1.
+    /// Writes state names in their runs (the default), or leaves them to the axis and the readings
+    /// where a trace's levels say enough, such as a data line's 0 and 1.
     pub fn state_names(mut self, show: bool) -> Self {
         if let Some(states) = &mut self.states {
             states.names = show;

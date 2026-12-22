@@ -236,7 +236,7 @@ pub(super) fn lane_view(
     );
     gutters(chart, ui, id, lane, widths, linked);
     context_menu(&surface, |menu| {
-        plot_menu(chart, menu, &lane.channels, extent, view, linked);
+        plot_menu(chart, menu, &lane.channels, &axis, extent, view, linked);
     });
     axis
 }
@@ -473,6 +473,7 @@ fn plot_menu(
     chart: &LinkedLineChart,
     menu: &mut Menu<'_>,
     channels: &[usize],
+    axis: &Axis,
     extent: (f64, f64),
     view: &mut ViewState,
     linked: &mut LinkedMemory,
@@ -483,8 +484,10 @@ fn plot_menu(
         .menu_at
         .unwrap_or_else(|| f64::midpoint(visible.0, visible.1))
         .clamp(extent.0, extent.1);
+    // A cursor takes the sample beside the pointer, as a dragged one does.
+    let snapped = snap(chart, channels, at, axis);
     if menu.item("Insert cursor").clicked() {
-        linked.insert_cursor(at);
+        linked.insert_cursor(snapped);
     }
     let mut places = vec![
         ("Cursor A".to_owned(), Place::Cursor("A".to_owned())),
@@ -500,7 +503,11 @@ fn plot_menu(
     for (label, place) in places {
         menu.submenu(MenuItem::new(label), |menu| {
             if menu.item("Here").clicked() {
-                apply(linked, &place, at);
+                let here = match place {
+                    Place::Cursor(_) => snapped,
+                    Place::Marker(_) | Place::NewMarker => at,
+                };
+                apply(linked, &place, here);
             }
             for &index in channels {
                 let channel = &chart.channels[index];
