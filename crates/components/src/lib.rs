@@ -186,7 +186,6 @@ mod fit;
 mod floating_toolbar;
 mod form;
 mod form_layout;
-#[cfg(any(feature = "charts", feature = "data-views"))]
 mod format;
 mod four_side_property_strip;
 pub mod glyph;

@@ -105,8 +105,11 @@ impl AnimatedGlyph {
 
     /// Paints the glyph at the current time and asks for the next frame; under reduced motion
     /// (egui's `animation_time` is zero) it rests on its first frame and asks for none
-    /// (RC-GLYPH-3.3).
+    /// (RC-GLYPH-3.3). Out of view it paints nothing and asks for none (RC-MOTION-1.2).
     pub fn paint(self, ui: &Ui, rect: Rect, color: Color32) {
+        if !ui.is_rect_visible(rect) {
+            return;
+        }
         if is_reduced_motion(ui) {
             self.paint_still(ui.painter(), rect, color);
             return;

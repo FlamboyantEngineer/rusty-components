@@ -59,7 +59,9 @@ view, the keyboard's value) and returns a `ChartResponse`.
   not change when others hide), their tone's color when they have one, `--ref-border-strong` for
   the neutral tone.
 - **4.2** Each drawn value is an image named `<series>, <place>: <value>` (`Apples, Q1: 42`);
-  values are written with thousands separators and at most three decimals.
+  values are written with thousands separators and at most three decimals, a half rounding away
+  from zero by the digits a reader sees (`1.0005` is `1.001`), as in every widget that writes
+  numbers or percentages.
 - **4.3** The values are one tab stop, on the first value or the last one focused. Left and right
   move along a series (up and down for horizontal bars), up and down move to the previous and
   next shown series' value nearest along the shared axis (the first of equals), Home and End to

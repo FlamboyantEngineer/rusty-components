@@ -595,3 +595,15 @@ fn a_long_progress_label_wraps_before_the_percentage() {
         "the track is under the label"
     );
 }
+
+
+// RC-PROGRESS-2.1: a half percent rounds up, as a reader rounds the digits.
+#[test]
+fn a_half_percent_rounds_up() {
+    let harness = Harness::new_ui(|ui| {
+        ui.add(ProgressBar::new(0.125));
+        ui.add(ProgressBar::new(0.025));
+    });
+    painted(&harness, "13%");
+    painted(&harness, "3%");
+}

@@ -197,7 +197,8 @@ impl TraceLine {
         let text_y = min.y + (height - title.size().y) / 2.0;
         let title_width = title.size().x;
         if self.shimmer {
-            shimmer(ui, &mut title, theme.muted(), theme.text());
+            let at = egui::pos2(x, text_y);
+            shimmer(ui, &mut title, at, theme.muted(), theme.text());
         }
         painter.galley(egui::pos2(x, text_y), title, title_color);
         x += title_width;
@@ -229,15 +230,20 @@ impl TraceLine {
 }
 
 /// Recolors `galley` as a band of `bright` sweeping across `muted` text, from the start to the end
-/// once every two loop durations (`ref-chat-status-shimmer`), and keeps the frames coming.
+/// once every two loop durations (`ref-chat-status-shimmer`), and keeps the frames coming while the
+/// text, painted at `at`, is in view (RC-MOTION-1.2).
 pub(crate) fn shimmer(
     ui: &Ui,
     galley: &mut std::sync::Arc<egui::Galley>,
+    at: egui::Pos2,
     muted: Color32,
     bright: Color32,
 ) {
     if crate::motion::reduced(ui.ctx()) {
         // Reduced motion: no band crosses the text (RC-MOTION-1.3).
+        return;
+    }
+    if !ui.is_rect_visible(galley.rect.translate(at.to_vec2())) {
         return;
     }
     let tokens = Theme::of(ui).tokens;

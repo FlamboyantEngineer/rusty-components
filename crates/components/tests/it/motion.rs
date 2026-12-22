@@ -267,3 +267,54 @@ fn tab_bar_of<S>(harness: &Harness<'_, S>) -> Rect {
     assert_eq!(bars.len(), 1, "one indicator bar: {bars:?}");
     bars[0]
 }
+
+// RC-MOTION-1.2: a spinner, an animated glyph and a shimmering line scrolled out of view ask for
+// no frames; in view they do.
+#[test]
+fn loops_out_of_view_let_the_application_rest() {
+    use rusty_components::{AnimatedGlyph, InlineError, Trace, TraceIcon, TraceLine};
+    type Draw = fn(&mut egui::Ui);
+    let loops: [(&str, Draw); 4] = [
+        ("spinner", |ui| {
+            let _ = InlineError::new("Trying again").pending(true).show(ui);
+        }),
+        ("trace spinner", |ui| {
+            Trace::new().show(ui, |trace| {
+                trace.line(TraceLine::new("Reading").icon(TraceIcon::Spinner));
+            });
+        }),
+        ("glyph", |ui| {
+            Trace::new().show(ui, |trace| {
+                trace.line(
+                    TraceLine::new("Reading").icon(TraceIcon::Animated(AnimatedGlyph::Search)),
+                );
+            });
+        }),
+        #[cfg(feature = "conversation")]
+        ("shimmer", |ui| {
+            let _ = rusty_components::ChatStatusLine::new("Thinking").show(ui);
+        }),
+    ];
+    for (name, draw) in loops {
+        for (space, rests) in [(4000.0, true), (0.0, false)] {
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(400.0, 300.0))
+                .build_ui(move |ui| {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink(false)
+                        .show(ui, |ui| {
+                            ui.add_space(space);
+                            draw(ui);
+                        });
+                });
+            set_motion(&harness, true);
+            harness.run_steps(30);
+            let delay = harness.output().viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+            assert_eq!(
+                delay > std::time::Duration::ZERO,
+                rests,
+                "{name} {space} px down"
+            );
+        }
+    }
+}
