@@ -163,7 +163,9 @@ pub struct MediaViewer<'a> {
 }
 
 impl<'a> MediaViewer<'a> {
-    /// A viewer of `items`, keyed by `id_salt`.
+    /// A viewer of `items`, keyed by `id_salt`, which is unique in the whole
+    /// application: two at once that share a salt share one state, and `push_id` does not separate
+    /// them.
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug, items: &'a [MediaItem]) -> Self {
         Self {
             id: Id::unique(("media-viewer", id_salt)),

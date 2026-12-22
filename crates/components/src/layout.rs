@@ -440,9 +440,10 @@ impl ToolbarItem {
 /// A row of controls with a leading group at the start and a trailing group at the end
 /// (RC-LAYOUT-2.1). [`StatusBar`] is the same row along the bottom of a view.
 #[must_use = "call `show` to lay the row out"]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ToolbarRow {
     id_salt: Id,
+    label: Option<String>,
     space: Space,
     surface: bool,
     status: bool,
@@ -451,10 +452,11 @@ pub struct ToolbarRow {
 }
 
 impl ToolbarRow {
-    /// A plain row spaced `md` (8 px); `id_salt` keeps the trailing group's measured width.
+    /// A plain row spaced `md` (8 px); `id_salt` tells it from other rows in the same place.
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
         Self {
             id_salt: Id::unique(("rusty-toolbar-row", id_salt)),
+            label: None,
             space: Space::Md,
             surface: false,
             status: false,
@@ -466,6 +468,12 @@ impl ToolbarRow {
     /// The gap between controls.
     pub fn space(mut self, space: Space) -> Self {
         self.space = space;
+        self
+    }
+
+    /// The toolbar's name for assistive technology (`aria-label`, RC-LAYOUT-2.6).
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
         self
     }
 
@@ -490,7 +498,9 @@ impl ToolbarRow {
     }
 
     /// Lays out the groups `content` adds with [`BarUi::leading`] and [`BarUi::trailing`].
-    pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut BarUi<'_>) -> R) -> R {
+    pub fn show<R>(mut self, ui: &mut Ui, content: impl FnOnce(&mut BarUi<'_>) -> R) -> R {
+        // Its measures belong to its place, so `push_id` tells rows with one salt apart.
+        self.id_salt = ui.make_persistent_id(self.id_salt);
         let theme = Theme::of(ui);
         let frame = if self.surface || self.status {
             // `padding: 4px 8px` on the surface variant and the status bar.
@@ -514,6 +524,18 @@ impl ToolbarRow {
                 let layout = Layout::left_to_right(Align::Center);
                 ui.allocate_ui_with_layout(vec2(ui.available_width(), height), layout, |ui| {
                     ui.spacing_mut().item_spacing.x = self.space.px();
+                    if !self.status {
+                        crate::common::access::accesskit_node(
+                            ui.ctx(),
+                            ui.unique_id(),
+                            &mut |node| {
+                                node.set_role(egui::accesskit::Role::Toolbar);
+                                if let Some(label) = &self.label {
+                                    node.set_label(label.as_str());
+                                }
+                            },
+                        );
+                    }
                     if self.status {
                         ui.style_mut().override_font_id = Some(
                             theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
@@ -632,7 +654,7 @@ impl ToolbarRow {
 /// A strip of status items along the bottom of a view: muted small text on the surface, leading
 /// items at the start and trailing ones at the end (RC-LAYOUT-2.2).
 #[must_use = "call `show` to lay the bar out"]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct StatusBar(ToolbarRow);
 
 impl StatusBar {

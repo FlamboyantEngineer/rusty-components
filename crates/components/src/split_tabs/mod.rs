@@ -91,7 +91,9 @@ struct Pass<'p, T> {
 }
 
 impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
-    /// Views of `layout`; `id_salt` keeps their split sizes and focus apart from other surfaces.
+    /// Views of `layout`; `id_salt` names their split sizes and focus and is unique in the whole
+    /// application: two at once that share a salt share one state, and `push_id` does not separate
+    /// them.
     pub fn new(
         id_salt: impl std::hash::Hash + std::fmt::Debug,
         layout: &'a mut SplitTabsNode<T>,

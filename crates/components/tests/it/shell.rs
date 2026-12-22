@@ -20,8 +20,8 @@ use rusty_components::{
     SignatureValue, Skeleton, SnippetContext, Spinner, SplitState, SplitTabs, SplitTabsNode,
     SplitView, Step, StepColumn, StepListEditor, Steps, TabMove, Tabs, Textarea, ThreadActivity,
     ThreadComment, ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion, ToolApproval,
-    ToolCallData, ToolCallStatus, ZoomControl, build_search_snippet, describe_relative_time,
-    fixed_split, move_grid_size, overview_segments, pagination_items,
+    ToolCallData, ToolCallStatus, ToolbarRow, ZoomControl, build_search_snippet,
+    describe_relative_time, fixed_split, move_grid_size, overview_segments, pagination_items,
 };
 
 /// A window of `width` by `height` around `draw`.
@@ -1746,4 +1746,49 @@ fn a_dock_remembers_the_chosen_pane() {
     harness.state_mut().panes = both.to_vec();
     harness.run_steps(2);
     assert_eq!(harness.state().shown.as_deref(), Some("a"));
+}
+
+// RC-LAYOUT-2.6: a row of controls is a toolbar with a name for assistive technology, which holds
+// its controls.
+#[test]
+fn a_toolbar_row_is_a_named_toolbar() {
+    let harness = app(400.0, 100.0, (), |ui, ()| {
+        ToolbarRow::new("tools").label("Editing").show(ui, |row| {
+            row.leading(|ui| ui.add(Button::new("Undo")));
+            row.trailing(|ui| ui.add(Button::new("Share")));
+        });
+    });
+    let toolbar = harness.get_by_role_and_label(Role::Toolbar, "Editing");
+    for name in ["Undo", "Share"] {
+        assert!(toolbar.query_by_label(name).is_some(), "{name}");
+    }
+}
+
+// RC-LAYOUT-2.7: two rows with one salt keep their own measures under `push_id`: the leading
+// controls of a row with a short trailing group are not wrapped for the other's long one.
+#[test]
+fn toolbar_rows_with_one_salt_are_apart_under_push_id() {
+    let harness = app(400.0, 200.0, (), |ui, ()| {
+        for (index, trailing) in ["A trailing group that is really quite long", "x"]
+            .into_iter()
+            .enumerate()
+        {
+            ui.push_id(index, |ui| {
+                ToolbarRow::new("tools").show(ui, |row| {
+                    row.leading(|ui| {
+                        for tool in 0..3 {
+                            ui.add(Button::new(format!("Tool {index}{tool}")));
+                        }
+                    });
+                    row.trailing(|ui| ui.label(trailing));
+                });
+            });
+        }
+    });
+    let top = |name: &str| harness.get_by_label(name).rect().min.y;
+    assert!(
+        top("Tool 02") > top("Tool 00"),
+        "the long group wraps its row"
+    );
+    assert!((top("Tool 12") - top("Tool 10")).abs() < 0.5);
 }

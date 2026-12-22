@@ -216,7 +216,9 @@ pub struct DockPanel<'a> {
 }
 
 impl<'a> DockPanel<'a> {
-    /// A panel named `label` against the end edge; `id_salt` names its kept state, globally.
+    /// A panel named `label` against the end edge; `id_salt` names its kept state and is unique in the whole
+    /// application: two at once that share a salt share one state, and `push_id` does not separate
+    /// them.
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug, label: impl Into<String>) -> Self {
         Self {
             id: Self::id_of(id_salt),
