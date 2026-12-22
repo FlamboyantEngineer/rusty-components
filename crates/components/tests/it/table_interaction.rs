@@ -7,8 +7,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    ColumnWidth, DragTrigger, GroupBy, SelectionBehavior, SelectionMode, Table, TableColumn,
-    TableMove, TableResponse, TableState, apply_table_move,
+    CellValue, ColumnWidth, DragTrigger, GroupBy, SelectionBehavior, SelectionMode, Table,
+    TableColumn, TableMove, TableResponse, TableState, apply_table_move,
 };
 
 use super::fingers::{swipe, tap};
@@ -450,4 +450,39 @@ fn a_refresh_leaves_focus_outside_the_table_alone() {
     harness.state_mut().loading = false;
     harness.run();
     assert!(!focused_row(&harness, "a"));
+}
+
+#[test]
+fn negative_zero_reads_and_groups_as_zero() {
+    // RC-TABLE-1.1, RC-TABLE-13.1
+    let columns = || {
+        vec![
+            TableColumn::new("name", "Name", |row: &Item| row.id.into()),
+            TableColumn::new("change", "Change", |row: &Item| {
+                CellValue::Number(if row.id == "a" { -0.0 } else { 0.0 })
+            })
+            .editable(true),
+            TableColumn::new("share", "Share", |_: &Item| 0.1_f32.into()),
+        ]
+    };
+    let mut harness = show(Sheet {
+        columns,
+        ..sheet(vec![item("a", "Red"), item("b", "Red")], |table| {
+            table.group_by(vec![GroupBy::column("change")])
+        })
+    });
+    let cells = |harness: &Harness<'_, Sheet>, text: &str| {
+        harness
+            .query_all_by_role_and_label(Role::Cell, text)
+            .count()
+    };
+    assert_eq!((cells(&harness, "0"), cells(&harness, "-0")), (2, 0));
+    assert_eq!(cells(&harness, "0.1"), 2);
+    harness.get_by_role_and_label(Role::Row, "Change: 0 2 items");
+    press_row(&mut harness, "a", Modifiers::NONE);
+    key(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    key(&mut harness, Modifiers::NONE, Key::ArrowRight);
+    key(&mut harness, Modifiers::NONE, Key::F2);
+    let editor = harness.get_by_role_and_label(Role::TextInput, "Change");
+    assert_eq!(editor.value().as_deref(), Some("0"));
 }
