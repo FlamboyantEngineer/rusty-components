@@ -464,7 +464,7 @@ impl LinkedLineChart {
         let mut rows = Vec::new();
         for channel in &self.channels {
             let name = channel.title();
-            for sample in &channel.samples {
+            for sample in channel.samples.iter() {
                 let (lower, upper) = sample.limits.unwrap_or((f64::NAN, f64::NAN));
                 rows.push(vec![
                     name.clone(),

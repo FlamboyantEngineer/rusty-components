@@ -293,7 +293,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
 ## RC-CHART-18 Live streams
 
 - **18.1** `ChannelStream` holds a channel that grows: `push`, `push_state` and `extend` append
-  from any thread, `keep_last` and `keep_span` drop the oldest samples, `repaint_on_push`
+  from any thread, `keep_last` and `keep_span` drop the oldest samples (a push to a full stream
+  costs the same however many it keeps), `repaint_on_push`
   wakes the chart, `channel()` hands a snapshot to the chart. Each channel streams at its own
   rate.
 - **18.2** With `live(span)`, the view follows the newest sample of all channels with the last

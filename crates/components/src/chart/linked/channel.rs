@@ -20,6 +20,58 @@ pub(crate) struct Sample {
     pub value: Option<u64>,
 }
 
+/// Dropped samples a channel holds before it moves the kept ones over them, at the least.
+const MIN_DROPPED: usize = 1024;
+
+/// A channel's samples in x order. It reads as a slice of them; the oldest drop by moving where
+/// that slice starts, and the memory they took is reclaimed once they are a quarter of the rest,
+/// so a full stream does not move every sample on each push (RC-CHART-18.1).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Samples {
+    all: Vec<Sample>,
+    /// How many samples at the start of `all` have been dropped.
+    dropped: usize,
+}
+
+impl Samples {
+    fn push(&mut self, sample: Sample) {
+        self.all.push(sample);
+    }
+
+    fn insert(&mut self, at: usize, sample: Sample) {
+        self.all.insert(self.dropped + at, sample);
+    }
+
+    /// Drops the first `count` samples.
+    fn drop_first(&mut self, count: usize) {
+        self.dropped += count;
+        if self.dropped >= (self.len() / 4).max(MIN_DROPPED) || self.is_empty() {
+            self.all.drain(..self.dropped);
+            self.dropped = 0;
+        }
+    }
+}
+
+impl From<Vec<Sample>> for Samples {
+    fn from(all: Vec<Sample>) -> Self {
+        Self { all, dropped: 0 }
+    }
+}
+
+impl std::ops::Deref for Samples {
+    type Target = [Sample];
+
+    fn deref(&self) -> &[Sample] {
+        &self.all[self.dropped..]
+    }
+}
+
+impl std::ops::DerefMut for Samples {
+    fn deref_mut(&mut self) -> &mut [Sample] {
+        &mut self.all[self.dropped..]
+    }
+}
+
 /// A fixed, labelled point on one channel (RC-CHART-15.2).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ChannelPoint {
@@ -39,7 +91,7 @@ pub(crate) struct ChannelPoint {
 pub struct LinkedChannel {
     pub(crate) id: String,
     pub(crate) label: String,
-    pub(crate) samples: Vec<Sample>,
+    pub(crate) samples: Samples,
     pub(crate) unit: Option<String>,
     pub(crate) format_y: Option<Arc<dyn Fn(f64) -> String + Send + Sync>>,
     pub(crate) y_range: Option<(f64, f64)>,
@@ -116,7 +168,7 @@ impl LinkedChannel {
             has_limits: samples.iter().any(|s| s.limits.is_some()),
             home: OnceLock::new(),
             states: None,
-            samples,
+            samples: Samples::from(samples),
             unit: None,
             format_y: None,
             y_range: None,
@@ -214,7 +266,7 @@ impl LinkedChannel {
     pub fn state_style(mut self, style: StateStyle) -> Self {
         if let Some(states) = &mut self.states {
             states.style = style;
-            for sample in &mut self.samples {
+            for sample in self.samples.iter_mut() {
                 sample.y = sample.state.map_or(
                     if sample.value.is_some() {
                         0.5
@@ -344,9 +396,7 @@ impl LinkedChannel {
             let from = last.x - span;
             start = start.max(self.samples.partition_point(|s| s.x < from));
         }
-        if start > 0 {
-            self.samples.drain(..start);
-        }
+        self.samples.drop_first(start);
     }
 
     /// The amplitude's unit, written after the channel's name and in its readout column.
