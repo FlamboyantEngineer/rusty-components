@@ -597,15 +597,23 @@ impl<'a> CodeBlock<'a> {
                     // Tokens are in order and do not overlap: start at the first that reaches
                     // the line and stop at the first past it.
                     let first = tokens.partition_point(|token| token.range.end <= line.range.start);
+                    // Tokens of the code of a moment ago may cut a character or leave text out:
+                    // the character goes with the later token, the text left out shows plain.
+                    let mut at = line.range.start;
                     for token in tokens[first..]
                         .iter()
                         .take_while(|token| token.range.start < line.range.end)
                     {
-                        let start = token.range.start.max(line.range.start);
-                        let end = token.range.end.min(line.range.end);
+                        let start = self.code.floor_char_boundary(token.range.start).max(at);
+                        let end = self.code.floor_char_boundary(token.range.end);
+                        let end = end.min(line.range.end);
                         if start >= end {
                             continue;
                         }
+                        if start > at {
+                            pieces.push((at..start, plain.clone()));
+                        }
+                        at = end;
                         let color = match token.kind.as_deref() {
                             Some("keyword") => theme.accent_ink(),
                             Some("string" | "key") => tokens_theme.success.color(),
@@ -621,6 +629,9 @@ impl<'a> CodeBlock<'a> {
                                 ..plain.clone()
                             },
                         ));
+                    }
+                    if at < line.range.end {
+                        pieces.push((at..line.range.end, plain.clone()));
                     }
                 }
                 None => pieces.push((line.range.clone(), plain.clone())),

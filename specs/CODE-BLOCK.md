@@ -19,7 +19,8 @@ Markdown override (with Markdown), caller attributes and hook classes.
 - **1.3** Long lines do not wrap: code wider than its box scrolls sideways by the wheel (sideways,
   or with Shift), a drag, or, once focused, the arrow keys, Home and End; only while it overflows
   it joins the tab order and shows the focus ring inset.
-- **1.4** `tokens` (the caller's, covering the code in order) or else the preset of `language`
+- **1.4** `tokens` (the caller's, covering the code in order; text they leave out shows plain and
+  a character they cut goes with the later token, so tokens of a moment ago are safe) or else the preset of `language`
   colours the code: keywords in the accent ink, strings and keys in the success tone, numbers and
   literals in the warning tone, comments (italic) and punctuation muted. `tokenize_code(language,
   code)` reads the presets of ui-components' code editor, by name or short name ignoring case:

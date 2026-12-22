@@ -168,3 +168,19 @@ fn colours_tokens_by_type() {
     assert_eq!(style("42"), Some((warning, false)));
     assert_eq!(style("7"), Some((warning, false)));
 }
+
+// RC-CODE-BLOCK-1.4: tokens made for the code of a moment ago never end the application: a
+// character they cut goes with the token that holds its start, and the code shows whole.
+#[test]
+fn tokens_of_earlier_code_show_the_code_whole() {
+    let mut harness = Harness::new_ui(|ui| {
+        let tokens = [(0..7, None), (7..14, Some("number".to_owned()))]
+            .map(|(range, kind)| rusty_components::CodeToken { range, kind });
+        CodeBlock::new("let naïve = 1;").tokens(&tokens).show(ui);
+    });
+    harness.run();
+    let shown = harness.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.text() == "let naïve = 1;")
+    });
+    assert!(shown);
+}
