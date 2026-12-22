@@ -8,9 +8,10 @@ use egui_kittest::{
 };
 use rusty_components::{
     Button, CascaderField, CascaderOption, ColorField, Combobox, Date, DateTimeField, Dialog,
-    Drawer, DropdownMenu, NavigationLink, NavigationMenu, PeoplePicker, PeriodField, PickerOption,
-    PickerPerson, Popover, RelativeDateField, Select, SelectField, TimeZoneField, ToastContent,
-    ToastOptions, ToastQueue, ToastRegion, Tour, TourStep, TourTarget, context_menu,
+    Drawer, DropdownMenu, LoadingCard, LoadingRegion, NavigationLink, NavigationMenu, PeoplePicker,
+    PeriodField, PickerOption, PickerPerson, Popover, RelativeDateField, Select, SelectField,
+    TimeZoneField, ToastContent, ToastOptions, ToastQueue, ToastRegion, Tour, TourStep, TourTarget,
+    context_menu,
 };
 
 /// Passes an overlay takes to open, close or settle at most.
@@ -379,4 +380,32 @@ fn a_waiting_toast_starts_its_time_when_it_shows() {
     pass_at(&mut harness, 60.0);
     pass_at(&mut harness, 64.0);
     assert_eq!(queue.toasts().len(), 1, "its five seconds run from 60");
+}
+
+// --- Loading -------------------------------------------------------------------------------------
+
+// RC-LOADING-3.3: a region with little or nothing in it yet shows the card at a readable width,
+// and a card in no room at all draws without failing.
+#[test]
+fn a_loading_card_fits_an_empty_region() {
+    let empty = harness((), |ui, ()| {
+        LoadingRegion::new("r").loading(true).show(ui, |_| ());
+    });
+    let card = empty.get_by_role(Role::Status).rect();
+    assert!(card.width() >= 200.0 && card.left() >= 0.0, "{card:?}");
+    let small = harness((), |ui, ()| {
+        LoadingRegion::new("r").loading(true).show(ui, |ui| {
+            ui.label("text");
+        });
+    });
+    assert!(small.get_by_role(Role::Status).rect().width() >= 200.0);
+    for width in [0.0, 20.0, 31.0, 40.0] {
+        let narrow = harness((), move |ui, ()| {
+            let room = Rect::from_min_size(Pos2::new(8.0, 8.0), vec2(width, 300.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
+                ui.add(LoadingCard::new().hint("Reading").step(1, 2));
+            });
+        });
+        assert!(narrow.query_by_role(Role::Status).is_some());
+    }
 }
