@@ -53,7 +53,8 @@ Not ported: form values, undo and the field menu, pen pressure, keyboard drawing
 
 - **4.1** Image mode shows the image fitted inside the 3:1 area, or `No image yet. Upload or paste
   one.`, then Upload image, Paste image and Clear.
-- **4.2** An offered image must be PNG, JPEG, WebP or GIF (by type or by its header), at most
+- **4.2** An offered image must be PNG, JPEG, WebP or GIF, told by its content whatever type it is
+  offered as (the type only says why unreadable content is refused), at most
   `max_image_size` bytes (2 MB by default) and readable; its size comes from its header and it is
   held as a base64 data URL.
 - **4.3** A refused image, or an empty clipboard, is explained in a status line below the actions

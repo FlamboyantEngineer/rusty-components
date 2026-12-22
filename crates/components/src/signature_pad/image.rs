@@ -12,12 +12,9 @@ pub const DEFAULT_MAX_IMAGE_SIZE: u64 = 2 * 1024 * 1024;
 
 /// Why an offered image was refused, as the image area says it.
 pub(crate) fn read_image(bytes: &[u8], mime: &str, max: u64) -> Result<ImageSignature, String> {
-    let mime = mime.to_lowercase();
-    let mime = if mime.is_empty() {
-        sniff(bytes).unwrap_or_default().to_owned()
-    } else {
-        mime
-    };
+    // The content decides, as when a browser decodes it: systems name a file's type by its
+    // extension, which may be wrong or unusual (`image/jpg`).
+    let mime = sniff(bytes).map_or_else(|| mime.to_lowercase(), str::to_owned);
     if !ACCEPTED.contains(&mime.as_str()) {
         return Err(strings::SIGNATURE_IMAGE_TYPE.to_owned());
     }
@@ -35,7 +32,7 @@ pub(crate) fn read_image(bytes: &[u8], mime: &str, max: u64) -> Result<ImageSign
     })
 }
 
-/// The type the leading bytes show, for an offer that names none.
+/// The type the leading bytes show.
 fn sniff(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")

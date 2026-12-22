@@ -440,3 +440,21 @@ fn a_drawing_of_another_shape_is_stretched_over_the_area_and_strokes_follow_the_
         assert!(to.distance(pen(0.7, 0.9)) < 0.1, "ends at {to}");
     }
 }
+
+#[test]
+fn an_image_is_read_by_its_content_whatever_type_it_is_offered_as() {
+    // RC-SIGNATURE-PAD-4.2
+    for mime in ["image/jpeg", "image/jpg", "application/octet-stream", ""] {
+        let mut harness = pad(PadState {
+            modes: Some(vec![SignatureMode::Image]),
+            offer: Some((png(40, 20), mime.to_owned())),
+            ..PadState::default()
+        });
+        harness.run();
+        let Some(SignatureValue::Image(image)) = &harness.state().value else {
+            panic!("{mime:?} was refused");
+        };
+        assert_eq!(image.mime, "image/png");
+        assert!(image.src.starts_with("data:image/png;base64,"));
+    }
+}
