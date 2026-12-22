@@ -781,6 +781,7 @@ fn a_picker_starts_afresh_when_shown_again() {
 // RC-EMOJI-PICKER-5.1: two regional letters that name no country draw as text, and a black flag
 // with tags that name no region as the plain flag, instead of stopping the shaper.
 #[test]
+#[cfg(any(feature = "color-emoji", feature = "system-emoji"))]
 fn impossible_flags_are_drawn() {
     let mut harness = Harness::new_ui(|ui| {
         rusty_components::install_color_emoji(ui.ctx());

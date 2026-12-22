@@ -11,10 +11,10 @@ use rusty_components::{
     Combobox, DateTimeField, DescriptionList, DescriptionRow, Dialog, Disclosure, Drawer,
     EmojiPicker, EmptyState, FeedbackAction, FindBar, FourSidePropertyStrip, Grid, InlineEdit,
     InlineTextField, Input, InputGroup, List, ListRow, ListView, ListViewEntry, ListViewItem,
-    Markdown, MessageScroller, NumberField, OverflowList, Pagination, PickerOption, ProseColumn,
-    ProseTable, RowAction, SearchField, SectionHeader, Segment, SegmentedBar, SelectField, Step,
-    Steps, Switch, Tabs, Tag, TagGroup, TagsInput, TextField, Textarea, Trace, TraceLine,
-    TransferItem, TransferList, Tree, TreeNode, TreeState, Wizard, WizardStep,
+    NumberField, OverflowList, Pagination, PickerOption, ProseColumn, ProseTable, RowAction,
+    SearchField, SectionHeader, Segment, SegmentedBar, SelectField, Step, Steps, Switch, Tabs, Tag,
+    TagGroup, TagsInput, TextField, Textarea, Trace, TraceLine, Tree, TreeNode, TreeState, Wizard,
+    WizardStep,
 };
 
 pub(super) type Show = fn(&mut Ui);
@@ -28,7 +28,7 @@ fn options() -> Vec<PickerOption> {
 
 /// Every widget that lays its parts out itself, with a name.
 pub(super) fn widgets() -> Vec<(&'static str, Show)> {
-    vec![
+    let widgets: &[(&'static str, Show)] = &[
         ("ActionRow", |ui| {
             let actions = [RowAction::new("a", "Edit"), RowAction::new("b", "Copy")];
             ActionRow::new("row").show(ui, &actions);
@@ -136,11 +136,13 @@ pub(super) fn widgets() -> Vec<(&'static str, Show)> {
             let entries = [ListViewEntry::from(ListViewItem::new("a", "One"))];
             ListView::new("view").show(ui, &entries, &mut BTreeSet::new(), |_, _| {});
         }),
+        #[cfg(feature = "conversation")]
         ("Markdown", |ui| {
-            Markdown::new("markdown", "# Title\n\n- one\n- two").show(ui);
+            rusty_components::Markdown::new("markdown", "# Title\n\n- one\n- two").show(ui);
         }),
+        #[cfg(feature = "conversation")]
         ("MessageScroller", |ui| {
-            MessageScroller::new("messages", &[]).show(ui, |_, _| {});
+            rusty_components::MessageScroller::new("messages", &[]).show(ui, |_, _| {});
         }),
         ("NumberField", |ui| {
             NumberField::new("Count", &mut None).show(ui);
@@ -215,7 +217,9 @@ pub(super) fn widgets() -> Vec<(&'static str, Show)> {
                 trace.line(TraceLine::new("Read notes.txt"));
             });
         }),
+        #[cfg(feature = "data-views")]
         ("TransferList", |ui| {
+            use rusty_components::{TransferItem, TransferList};
             let items = [TransferItem::new("a", "One"), TransferItem::new("b", "Two")];
             TransferList::new("transfer", "Columns", &items).show(ui, &mut vec!["a".to_owned()]);
         }),
@@ -230,7 +234,8 @@ pub(super) fn widgets() -> Vec<(&'static str, Show)> {
             ];
             Wizard::new("wizard", &steps).show(ui, |ui, _| ui.label("Body"));
         }),
-    ]
+    ];
+    widgets.to_vec()
 }
 
 /// Everything a reader can see or reach stands inside the window.

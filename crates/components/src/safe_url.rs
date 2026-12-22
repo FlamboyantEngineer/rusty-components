@@ -52,6 +52,7 @@ fn opens(url: &str, schemes: &[&str], in_page: bool) -> bool {
 
 /// Whether following a URL leads to another site, so it opens in a new tab: `http` or `https` in
 /// any case, or `//host`.
+#[cfg(any(test, feature = "conversation"))]
 pub(crate) fn leaves_page(url: &str) -> bool {
     let compact = compact(url);
     match scheme(&compact) {

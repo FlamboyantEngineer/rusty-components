@@ -11,7 +11,7 @@ use rusty_components::{
     Accordion, BooleanField, BooleanVariant, Button, Checkbox, Choice, ChoiceGroup, Decimal,
     Disclosure, Form, Issue, LabelLayout, MultiChoiceGroup, MultiDateField, NumberField,
     PeriodField, PinInput, Problem, ProblemList, PropertySection, RatingField, RelativeDateField,
-    Section, Severity, SignaturePad, Switch, TagsInput, TextField, ValidationMode,
+    Section, Severity, Switch, TagsInput, TextField, ValidationMode,
 };
 
 /// A host of one form: a required name, a code of at least three characters and a read-only
@@ -926,10 +926,15 @@ fn a_blocked_submit_focuses_inside_date_and_signature_fields() {
             .show(ui);
     });
     assert!(label.is_some(), "relative date");
-    let label = focus_after_blocked(|ui| {
-        let _ = SignaturePad::new("Sign", &mut None).required(true).show(ui);
-    });
-    assert_eq!(label.as_deref(), Some("Draw"), "signature");
+    #[cfg(feature = "canvas")]
+    {
+        let label = focus_after_blocked(|ui| {
+            let _ = rusty_components::SignaturePad::new("Sign", &mut None)
+                .required(true)
+                .show(ui);
+        });
+        assert_eq!(label.as_deref(), Some("Draw"), "signature");
+    }
 }
 
 /// How often a form around `field` submitted after Tab into it and Enter.

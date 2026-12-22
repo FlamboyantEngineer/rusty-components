@@ -9,13 +9,14 @@ use egui_kittest::{
 use rusty_components::{
     CascaderField, CascaderOption, ColorField, Combobox, ComboboxValue, DateRange, DateTimeField,
     DropdownMenu, PeriodField, PickerEntry, PickerOption, Popover, RelativeDateField, Select,
-    SelectField, TimeZoneField,
+    SelectField,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Opener {
     SelectField,
     FilteredSelect,
+    #[cfg(feature = "data-views")]
     TimeZone,
     Cascader,
     Date,
@@ -32,9 +33,10 @@ enum Opener {
     Popover,
 }
 
-const OPENERS: [Opener; 16] = [
+const OPENERS: &[Opener] = &[
     Opener::SelectField,
     Opener::FilteredSelect,
+    #[cfg(feature = "data-views")]
     Opener::TimeZone,
     Opener::Cascader,
     Opener::Date,
@@ -79,7 +81,12 @@ fn show(opener: Opener, ui: &mut egui::Ui, state: &mut State) {
                 .show(ui)
                 .open
         }
-        Opener::TimeZone => TimeZoneField::new("Opener", &mut state.text).show(ui).open,
+        #[cfg(feature = "data-views")]
+        Opener::TimeZone => {
+            rusty_components::TimeZoneField::new("Opener", &mut state.text)
+                .show(ui)
+                .open
+        }
         Opener::Cascader => {
             CascaderField::new("Opener", &mut state.path)
                 .options(&options)
@@ -201,7 +208,7 @@ fn focused(harness: &Harness<'_, State>, label: &str) -> bool {
 /// the keyboard is on another widget of the page, which keeps it.
 #[test]
 fn tab_leaves_nothing_open() {
-    for opener in OPENERS {
+    for &opener in OPENERS {
         let mut harness = harness(opener);
         harness.run();
         open(&mut harness, opener);
@@ -224,7 +231,7 @@ fn tab_leaves_nothing_open() {
 /// RC-OVERLAY-1.7: opening with the pointer while another widget has the keyboard stays open.
 #[test]
 fn a_press_opens_while_the_keyboard_is_elsewhere() {
-    for opener in OPENERS {
+    for &opener in OPENERS {
         if opener == Opener::Combobox {
             continue;
         }
@@ -243,7 +250,7 @@ fn a_press_opens_while_the_keyboard_is_elsewhere() {
 /// RC-OVERLAY-1.7: a list, calendar or menu closes once its trigger has scrolled out of sight.
 #[test]
 fn scrolling_the_trigger_away_closes() {
-    for opener in OPENERS {
+    for &opener in OPENERS {
         let mut harness = harness(opener);
         harness.run();
         open(&mut harness, opener);

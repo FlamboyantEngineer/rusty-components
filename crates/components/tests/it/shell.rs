@@ -10,18 +10,15 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    ActivityKind, ApprovalDecision, BooleanField, Button, Carousel, ChatToolCall, Choice,
-    ChoiceGroup, CodeBlock, CodeEditor, CodeWrap, Columns, CommentAuthor, CommentThread,
-    Disclosure, DockPane, DockPanel, DockPosition, DockState, DropPosition, EditorStep, FileField,
-    FileFieldItem, FileUpload, FileUploadItem, FileUploadMove, Grid, GridSize, ImageHotspots,
-    LinkedChannel, LinkedLineChart, ListView, ListViewEntry, ListViewItem, LoadMore,
-    NavigationRail, Orientation, PageItem, Pane, PropertyRow, RailItem, RatingField, Ratio,
-    RelativeTime, ReplyOptions, ResizeHandle, ScrollRegion, ScrollbarMode, SignaturePad,
-    SignatureValue, Skeleton, SnippetContext, Spinner, SplitState, SplitTabs, SplitTabsNode,
-    SplitView, Step, StepColumn, StepListEditor, Steps, TabMove, Tabs, Textarea, ThreadActivity,
-    ThreadComment, ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion, ToolApproval,
-    ToolCallData, ToolCallStatus, ToolbarRow, ZoomControl, build_search_snippet,
-    describe_relative_time, fixed_split, move_grid_size, overview_segments, pagination_items,
+    BooleanField, Button, Carousel, Choice, ChoiceGroup, Columns, Disclosure, DockPane, DockPanel,
+    DockPosition, DockState, DropPosition, EditorStep, FileField, FileFieldItem, FileUpload,
+    FileUploadItem, FileUploadMove, Grid, GridSize, ListView, ListViewEntry, ListViewItem,
+    LoadMore, NavigationRail, Orientation, PageItem, Pane, PropertyRow, RailItem, RatingField,
+    Ratio, RelativeTime, ResizeHandle, ScrollRegion, ScrollbarMode, Skeleton, SnippetContext,
+    Spinner, SplitState, SplitTabs, SplitTabsNode, SplitView, Step, StepColumn, StepListEditor,
+    Steps, TabMove, Tabs, Textarea, ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion,
+    ToolbarRow, ZoomControl, build_search_snippet, describe_relative_time, fixed_split,
+    move_grid_size, overview_segments, pagination_items,
 };
 
 /// A window of `width` by `height` around `draw`.
@@ -1032,15 +1029,19 @@ fn restore_buttons_hand_their_focus_to_the_field() {
     let after = focus_after_enter(&mut harness, "Restore Plan");
     assert_eq!(after.as_deref(), Some("One"));
 
-    let signed = Some(SignatureValue::Typed("Ada Lane".to_owned()));
-    let mut harness = app(500.0, 500.0, signed, |ui, value| {
-        SignaturePad::new("Sign", value)
-            .committed(None)
-            .show_restore_button(true)
-            .show(ui);
-    });
-    let after = focus_after_enter(&mut harness, "Restore Sign");
-    assert!(after.is_some(), "signature");
+    #[cfg(feature = "canvas")]
+    {
+        use rusty_components::{SignaturePad, SignatureValue};
+        let signed = Some(SignatureValue::Typed("Ada Lane".to_owned()));
+        let mut harness = app(500.0, 500.0, signed, |ui, value| {
+            SignaturePad::new("Sign", value)
+                .committed(None)
+                .show_restore_button(true)
+                .show(ui);
+        });
+        let after = focus_after_enter(&mut harness, "Restore Sign");
+        assert!(after.is_some(), "signature");
+    }
 
     let mut harness = app(500.0, 400.0, Vec::new(), |ui, value| {
         FileField::new("Files", value)
@@ -1123,8 +1124,12 @@ fn next_keeps_focus_on_the_last_slide() {
 
 // RC-COMMENT-THREAD-1.3: Resolve keeps focus as it turns into Reopen, and Retry gives it to a
 // control near it.
+#[cfg(feature = "conversation")]
 #[test]
 fn a_comment_thread_keeps_the_focus() {
+    use rusty_components::{
+        ActivityKind, CommentAuthor, CommentThread, ReplyOptions, ThreadActivity, ThreadComment,
+    };
     let state = (false, true);
     let mut harness = app(600.0, 500.0, state, |ui, (resolved, failed)| {
         let author = CommentAuthor::new("Ana Lopez");
@@ -1151,8 +1156,12 @@ fn a_comment_thread_keeps_the_focus() {
 }
 
 // RC-CHAT-TOOL-CALL-4.5: the pressed button of an approval stays focused once it is resolved.
+#[cfg(feature = "conversation")]
 #[test]
 fn an_approval_keeps_its_buttons_focus() {
+    use rusty_components::{
+        ApprovalDecision, ChatToolCall, ToolApproval, ToolCallData, ToolCallStatus,
+    };
     for name in ["Approve", "Always allow"] {
         let mut call = ToolCallData::new("c1", "send_mail");
         call.status = ToolCallStatus::ApprovalRequested;
@@ -1221,6 +1230,7 @@ fn page_after_swipe(by: Vec2, mut draw: impl FnMut(&mut Ui) + 'static) -> f32 {
     harness.state().1
 }
 
+#[cfg(feature = "code")]
 fn wide_code() -> String {
     "let total = first + second + third + fourth + fifth + sixth + seventh + eighth + ninth;\n"
         .repeat(8)
@@ -1231,43 +1241,66 @@ fn wide_code() -> String {
 #[test]
 fn a_finger_scrolls_the_page_from_content_that_pans() {
     let up = vec2(0.0, -100.0);
-    let code = page_after_swipe(up, |ui| {
-        CodeBlock::new(&wide_code()).show(ui);
-    });
-    let chart = page_after_swipe(up, |ui| {
-        let samples: Vec<(f64, f64)> = (0..10).map(|i| (f64::from(i), f64::from(i % 3))).collect();
-        LinkedLineChart::new("capture", "Capture")
-            .channel(LinkedChannel::new("v", "Voltage", samples))
-            .show(ui);
-    });
-    let image = page_after_swipe(up, |ui| {
-        ImageHotspots::new("test://none", "A card", vec2(400.0, 200.0), &[]).show(ui);
-    });
-    let mut text = wide_code().lines().take(2).collect::<Vec<_>>().join("\n");
-    let editor = page_after_swipe(up, move |ui| {
-        CodeEditor::new(&mut text)
-            .label("Source")
-            .wrap(CodeWrap::Off)
-            .show(ui);
-    });
-    let carousel = page_after_swipe(up, |ui| {
-        Carousel::new("slides", "Slides", 3)
-            .swiping(true)
-            .show(ui, |ui, slide| {
-                ui.label(format!("slide {slide}\nsecond line\nthird line"));
-            });
-    });
-    for (name, moved) in [
-        ("code block", code),
-        ("chart", chart),
-        ("image", image),
-        ("code editor", editor),
-        ("carousel", carousel),
-    ] {
+    let scrolled = [
+        #[cfg(feature = "code")]
+        (
+            "code block",
+            page_after_swipe(up, |ui| {
+                rusty_components::CodeBlock::new(&wide_code()).show(ui);
+            }),
+        ),
+        #[cfg(feature = "charts")]
+        (
+            "chart",
+            page_after_swipe(up, |ui| {
+                use rusty_components::{LinkedChannel, LinkedLineChart};
+                let samples: Vec<(f64, f64)> =
+                    (0..10).map(|i| (f64::from(i), f64::from(i % 3))).collect();
+                LinkedLineChart::new("capture", "Capture")
+                    .channel(LinkedChannel::new("v", "Voltage", samples))
+                    .show(ui);
+            }),
+        ),
+        #[cfg(feature = "canvas")]
+        (
+            "image",
+            page_after_swipe(up, |ui| {
+                let size = vec2(400.0, 200.0);
+                rusty_components::ImageHotspots::new("test://none", "A card", size, &[]).show(ui);
+            }),
+        ),
+        #[cfg(feature = "code")]
+        ("code editor", {
+            let mut text = wide_code().lines().take(2).collect::<Vec<_>>().join("\n");
+            page_after_swipe(up, move |ui| {
+                rusty_components::CodeEditor::new(&mut text)
+                    .label("Source")
+                    .wrap(rusty_components::CodeWrap::Off)
+                    .show(ui);
+            })
+        }),
+        (
+            "carousel",
+            page_after_swipe(up, |ui| {
+                Carousel::new("slides", "Slides", 3)
+                    .swiping(true)
+                    .show(ui, |ui, slide| {
+                        ui.label(format!("slide {slide}\nsecond line\nthird line"));
+                    });
+            }),
+        ),
+    ];
+    for (name, moved) in scrolled {
         assert!((moved - 100.0).abs() <= 1.0, "{name} scrolled {moved}");
     }
+}
+
+// RC-SCROLL-REGION-5.1: a finger that goes across code scrolls the code, not the page.
+#[cfg(feature = "code")]
+#[test]
+fn a_finger_across_code_leaves_the_page() {
     let across = page_after_swipe(vec2(-100.0, -20.0), |ui| {
-        CodeBlock::new(&wide_code()).show(ui);
+        rusty_components::CodeBlock::new(&wide_code()).show(ui);
     });
     assert!(across.abs() < 0.01, "a swipe across scrolls the code");
 }

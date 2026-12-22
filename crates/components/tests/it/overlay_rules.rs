@@ -11,9 +11,8 @@ use rusty_components::{
     ConfirmDialog, ConfirmOutcome, Date, DateTimeField, Dialog, DialogAction, DialogFocus,
     Disclosure, Drawer, DropdownMenu, Input, LeaveDecision, LoadingCard, LoadingRegion,
     NavigationLink, NavigationMenu, PeoplePicker, PeriodField, PickerOption, PickerPerson, Popover,
-    RelativeDateField, Select, SelectField, TimeZoneField, ToastContent, ToastOptions, ToastQueue,
-    ToastRegion, TooltipExt as _, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
-    context_menu,
+    RelativeDateField, Select, SelectField, ToastContent, ToastOptions, ToastQueue, ToastRegion,
+    TooltipExt as _, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor, context_menu,
 };
 
 /// Passes an overlay takes to open, close or settle at most.
@@ -76,6 +75,7 @@ enum Picker {
     Select,
     Combobox,
     People,
+    #[cfg(feature = "data-views")]
     Zone,
     Relative,
     Date,
@@ -89,10 +89,11 @@ enum Picker {
 }
 
 impl Picker {
-    const ALL: [Self; 13] = [
+    const ALL: &[Self] = &[
         Self::Select,
         Self::Combobox,
         Self::People,
+        #[cfg(feature = "data-views")]
         Self::Zone,
         Self::Relative,
         Self::Date,
@@ -127,8 +128,9 @@ impl Picker {
                     )
                     .show(ui);
             }
+            #[cfg(feature = "data-views")]
             Self::Zone => {
-                TimeZoneField::new("Pick", value).show(ui);
+                rusty_components::TimeZoneField::new("Pick", value).show(ui);
             }
             Self::Relative => {
                 RelativeDateField::date("Pick", value).now(now).show(ui);
@@ -179,7 +181,13 @@ impl Picker {
     /// Opens it as a reader with a mouse does.
     fn open<S>(self, harness: &mut Harness<'_, S>) {
         match self {
-            Self::Select | Self::Zone | Self::Relative => {
+            Self::Select | Self::Relative => {
+                harness
+                    .get_by_role_and_label(Role::ComboBox, "Pick")
+                    .click();
+            }
+            #[cfg(feature = "data-views")]
+            Self::Zone => {
                 harness
                     .get_by_role_and_label(Role::ComboBox, "Pick")
                     .click();
@@ -228,7 +236,7 @@ struct Hosted {
 fn escape_closes_a_list_before_the_overlay_around_it() {
     let mut wrong = Vec::new();
     for host in [Host::Dialog, Host::Drawer, Host::Popover] {
-        for picker in Picker::ALL {
+        for &picker in Picker::ALL {
             let mut harness = harness(
                 Hosted {
                     open: true,
@@ -407,7 +415,8 @@ fn a_picker_opens_inside_the_window() {
         for place in [0.0, 0.5, 1.0] {
             // A navigation panel hangs under its bar wherever that is, as its reference's does.
             for picker in Picker::ALL
-                .into_iter()
+                .iter()
+                .copied()
                 .filter(|picker| *picker != Picker::Navigation)
             {
                 let window = Rect::from_min_size(Pos2::ZERO, size);

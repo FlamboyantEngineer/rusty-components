@@ -8,7 +8,7 @@ use rusty_theme::{Flavor, install, install_fonts, set_flavor, weights_installed}
 
 // RC-THEME-3.1: `set_fonts` after the theme takes the weight families away; medium and strong text
 // draws with the proportional family until the theme's fonts are installed again. The harness
-// panics on a character without a glyph.
+// panics on a character without a glyph. Without the `geist` feature there are no weight families.
 #[test]
 fn fonts_set_after_the_theme_leave_no_missing_weights() {
     let mut harness = Harness::new_ui(|ui| {
@@ -20,7 +20,7 @@ fn fonts_set_after_the_theme_leave_no_missing_weights() {
     });
     install(&harness.ctx, Flavor::Reference);
     harness.run();
-    assert!(weights_installed(&harness.ctx));
+    assert_eq!(weights_installed(&harness.ctx), cfg!(feature = "geist"));
     harness.ctx.set_fonts(FontDefinitions::default());
     harness.run_steps(3);
     assert!(!weights_installed(&harness.ctx));
@@ -29,7 +29,7 @@ fn fonts_set_after_the_theme_leave_no_missing_weights() {
     assert!(!weights_installed(&harness.ctx));
     install_fonts(&harness.ctx);
     harness.run_steps(3);
-    assert!(weights_installed(&harness.ctx));
+    assert_eq!(weights_installed(&harness.ctx), cfg!(feature = "geist"));
 }
 
 // RC-MOTION-1.3: reduced motion, a style whose `animation_time` is 0, outlives a change of look.

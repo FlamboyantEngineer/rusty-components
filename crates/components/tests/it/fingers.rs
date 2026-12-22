@@ -7,7 +7,7 @@ use egui::{
     vec2,
 };
 use egui_kittest::{Harness, kittest::Queryable as _};
-use rusty_components::{Board, BoardColumn, DragTrigger, ListView, ListViewItem, Tabs};
+use rusty_components::{DragTrigger, ListView, ListViewItem, Tabs};
 
 /// A finger's events, as eframe sends them: the touch and the pointer it stands for in one pass.
 fn finger<S>(harness: &mut Harness<'_, S>, phase: TouchPhase, pos: Pos2) {
@@ -73,8 +73,10 @@ fn middle<S>(harness: &Harness<'_, S>, role: Role, label: &str) -> Pos2 {
 }
 
 // RC-DRAG-HANDLE-1.4
+#[cfg(feature = "data-views")]
 #[test]
 fn a_swipe_over_a_board_scrolls_it_and_a_long_press_carries_a_card() {
+    use rusty_components::{Board, BoardColumn};
     let mut harness = Harness::builder()
         .with_size(vec2(400.0, 400.0))
         .build_ui_state(

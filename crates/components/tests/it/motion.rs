@@ -313,7 +313,7 @@ fn loops_run_smoothly_with_a_large_clock() {
 fn loops_out_of_view_let_the_application_rest() {
     use rusty_components::{AnimatedGlyph, InlineError, Trace, TraceIcon, TraceLine};
     type Draw = fn(&mut egui::Ui);
-    let loops: [(&str, Draw); 4] = [
+    let loops: &[(&str, Draw)] = &[
         ("spinner", |ui| {
             let _ = InlineError::new("Trying again").pending(true).show(ui);
         }),
@@ -334,7 +334,7 @@ fn loops_out_of_view_let_the_application_rest() {
             let _ = rusty_components::ChatStatusLine::new("Thinking").show(ui);
         }),
     ];
-    for (name, draw) in loops {
+    for &(name, draw) in loops {
         for (space, rests) in [(4000.0, true), (0.0, false)] {
             let mut harness = Harness::builder()
                 .with_size(egui::vec2(400.0, 300.0))
