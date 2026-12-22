@@ -644,3 +644,23 @@ fn a_split_whose_panes_change_mid_drag_ends_the_drag() {
         expect_sizes(&harness, name, expected);
     }
 }
+
+// RC-SPLIT-2.5: a pixel pane stays under the pointer while its separator is dragged far, on
+// either side of the separator, and holds still while the pointer does.
+#[test]
+fn a_pixel_pane_follows_a_long_drag() {
+    let side = || Pane::pixel("side").default_size(100.0);
+    for (panes, sign) in [
+        (vec![side(), Pane::percent("main")], 1.0),
+        (vec![Pane::percent("main"), side()], -1.0),
+    ] {
+        let mut harness = split(420.0, panes);
+        let grip = harness.get_by_role(Role::Splitter).rect().center();
+        hold_along(&mut harness, &[grip, grip + vec2(200.0 * sign, 0.0)]);
+        for _ in 0..6 {
+            harness.run_steps(1);
+            let size = harness.state().state.size_of("side").unwrap_or_default();
+            assert!((size - 300.0).abs() < 1.0, "{size}");
+        }
+    }
+}

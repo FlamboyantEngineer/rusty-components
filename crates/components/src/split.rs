@@ -814,6 +814,9 @@ fn separator_edit(
     } else {
         0.0
     };
+    // What a pixel pane may take: its own size now and what the percent panes hold. The two change
+    // together, so the sum holds still while the separator moves.
+    let room = state.sizes[sized] + percent_space;
     if response.dragged() {
         // Without its start the drag was ended by a change of the panes.
         let start = memory::load::<SplitDrag>(ui.ctx(), drag_id(split))
@@ -827,15 +830,7 @@ fn separator_edit(
                 .map_or(0.0, |(origin, now)| (now - origin)[axis])
         });
         let raw = start.sizes[sized] + sign * travel * units_per_pixel;
-        return Some(apply_size(
-            &start,
-            panes,
-            index,
-            sized,
-            raw,
-            percent_space,
-            true,
-        ));
+        return Some(apply_size(&start, panes, index, sized, raw, room, true));
     }
     if !response.has_focus() {
         return None;
@@ -847,7 +842,7 @@ fn separator_edit(
         100.0
     };
     let step = key_step(ui, response.id, axis, extent, 0.05, 0.01)?;
-    let (lo, hi) = bounds(state, panes, index, sized, percent_space);
+    let (lo, hi) = bounds(state, panes, index, sized, room);
     let next = match step {
         KeyStep::By(step) => {
             let current = if state.collapsed[sized] {
@@ -861,12 +856,12 @@ fn separator_edit(
                 index,
                 sized,
                 current + sign * step,
-                percent_space,
+                room,
                 false,
             )
         }
-        KeyStep::ToMin => apply_size(state, panes, index, sized, lo, percent_space, false),
-        KeyStep::ToMax => apply_size(state, panes, index, sized, hi, percent_space, false),
+        KeyStep::ToMin => apply_size(state, panes, index, sized, lo, room, false),
+        KeyStep::ToMax => apply_size(state, panes, index, sized, hi, room, false),
         KeyStep::Toggle => {
             let target = [sized, index, index + 1]
                 .into_iter()
@@ -880,17 +875,11 @@ fn separator_edit(
 }
 
 /// The bounds of the sized pane: its own, and for a percent pair the other pane's as their
-/// complement; conflicting bounds collapse to the upper one (RC-SPLIT-2.2).
-fn bounds(
-    state: &SplitState,
-    panes: &[Pane],
-    index: usize,
-    sized: usize,
-    percent_space: f32,
-) -> (f32, f32) {
+/// complement; conflicting bounds collapse to the upper one (RC-SPLIT-2.2). A pixel pane goes up
+/// to `room` pixels at most.
+fn bounds(state: &SplitState, panes: &[Pane], index: usize, sized: usize, room: f32) -> (f32, f32) {
     let pane = &panes[sized];
     if pane.unit == Unit::Pixel {
-        let room = state.sizes[sized] + percent_space;
         let hi = pane.max_size().min(room).max(pane.min_size());
         return (pane.min_size().min(hi), hi);
     }
@@ -909,11 +898,11 @@ fn apply_size(
     index: usize,
     sized: usize,
     raw: f32,
-    percent_space: f32,
+    room: f32,
     snapping: bool,
 ) -> SplitState {
     let mut next = start.clone();
-    let (lo, hi) = bounds(start, panes, index, sized, percent_space);
+    let (lo, hi) = bounds(start, panes, index, sized, room);
     let pane = &panes[sized];
     if pane.unit == Unit::Pixel {
         if snapping && pane.collapsible && raw < pane.collapse_threshold() {
