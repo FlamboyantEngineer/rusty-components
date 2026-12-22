@@ -606,12 +606,17 @@ impl<'a> DockPanel<'a> {
         .icons(self.panes.iter().map(|pane| pane.glyph).collect())
         .counts(self.panes.iter().map(|pane| pane.count).collect())
         .count_max(COUNT_MAX)
-        .disabled(self.panes.iter().map(|pane| pane.disabled).collect());
+        .disabled(self.panes.iter().map(|pane| pane.disabled).collect())
+        .salts(self.panes.iter().map(|pane| (pane.id.clone(), 0)).collect());
         let shown = tabs.show(ui);
         if shown.response.changed() {
             state.selected = selected;
         }
-        shown.selected_id
+        let index = self
+            .panes
+            .iter()
+            .position(|pane| Some(&pane.id) == state.selected.as_ref())?;
+        shown.tab_ids.get(index).copied()
     }
 
     /// The collapsed panel, or the rail of a panel in a narrow frame: the toggle, then the

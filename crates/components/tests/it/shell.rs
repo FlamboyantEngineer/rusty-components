@@ -1557,3 +1557,142 @@ fn helpers_take_edge_arguments() {
     });
     harness.get_by_label("two");
 }
+
+/// Closable tabs that reorder, and what they last reported.
+#[derive(Default)]
+struct Strip {
+    tabs: Vec<&'static str>,
+    current: &'static str,
+    removed: Vec<&'static str>,
+    moved: Option<TabMove<&'static str>>,
+}
+
+fn strip() -> Harness<'static, Strip> {
+    let state = Strip {
+        tabs: vec!["Alpha", "Beta", "Gamma", "Delta"],
+        current: "Alpha",
+        ..Strip::default()
+    };
+    app(600.0, 200.0, state, |ui, state| {
+        ui.add(Button::new("before"));
+        let tabs: Vec<_> = state.tabs.iter().map(|tab| (*tab, *tab)).collect();
+        let out = Tabs::new(&mut state.current, tabs)
+            .closable(true)
+            .reorder(true)
+            .show(ui);
+        if let Some(removal) = out.removal {
+            state.removed = removal.keys;
+        }
+        if out.moved.is_some() {
+            state.moved = out.moved;
+        }
+        ui.add(Button::new("after"));
+    })
+}
+
+// RC-TABS-1.9: a tab that comes before the focused one leaves the focus where it was, so Delete
+// closes the tab the reader was on.
+#[test]
+fn a_new_tab_leaves_the_focus_on_its_tab() {
+    let mut harness = strip();
+    harness.get_by_role_and_label(Role::Tab, "Beta").focus();
+    harness.run_steps(2);
+    harness.state_mut().tabs.insert(0, "New");
+    harness.run_steps(3);
+    assert_eq!(focused(&harness).as_deref(), Some("Beta"));
+    harness.key_press(Key::Delete);
+    harness.run_steps(2);
+    assert_eq!(harness.state().removed, ["Beta"]);
+}
+
+// RC-TABS-1.9, RC-TABS-2.1: a tab that comes before the dragged one leaves the drag with its tab.
+#[test]
+fn a_new_tab_leaves_the_drag_with_its_tab() {
+    let mut harness = strip();
+    let from = harness
+        .get_by_role_and_label(Role::Tab, "Beta")
+        .rect()
+        .center();
+    harness.drag_at(from);
+    harness.run_steps(2);
+    harness.hover_at(from + vec2(10.0, 0.0));
+    harness.run_steps(2);
+    harness.state_mut().tabs.insert(0, "New");
+    harness.run_steps(2);
+    let to = harness.get_by_role_and_label(Role::Tab, "Delta").rect();
+    let to = to.right_center() - vec2(4.0, 0.0);
+    harness.hover_at(to);
+    harness.run_steps(2);
+    harness.drop_at(to);
+    harness.run_steps(2);
+    let moved = harness
+        .state()
+        .moved
+        .as_ref()
+        .expect("the drop moves a tab");
+    assert_eq!((moved.key, moved.target), ("Beta", "Delta"));
+}
+
+// RC-TABS-1.10: Tab enters a strip on its selected tab and leaves it with the next press, either
+// way; the arrows walk the tabs.
+#[test]
+fn a_strip_of_tabs_is_one_tab_stop() {
+    let mut harness = strip();
+    harness.state_mut().current = "Gamma";
+    harness.run_steps(2);
+    assert_eq!(
+        tab_walk(&mut harness, 3, false),
+        ["before", "Gamma", "after"]
+    );
+    assert_eq!(tab_walk(&mut harness, 1, true), ["Gamma"]);
+    harness.key_press(Key::ArrowRight);
+    harness.run_steps(2);
+    assert_eq!(focused(&harness).as_deref(), Some("Delta"));
+    assert_eq!(harness.state().current, "Delta");
+}
+
+// RC-SPLIT-TABS-2.6: a panel scrolled under one tab leaves the next tab's at its top, and is
+// where it was when its tab is selected again, also from another place in the strip.
+#[test]
+fn each_split_tab_keeps_its_own_scroll() {
+    let layout = SplitTabsNode::group("view", vec!["Alpha", "Beta"]);
+    let mut harness = app(400.0, 300.0, layout, |ui, layout| {
+        let _ = SplitTabs::new("own-scroll", layout).show(
+            ui,
+            |tab| (*tab).into(),
+            |ui, tab| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    for line in 0..100 {
+                        ui.label(format!("{tab} {line}"));
+                    }
+                });
+            },
+        );
+    });
+    let top = |harness: &Harness<'_, SplitTabsNode<&'static str>>, label: &str| {
+        harness.get_by_label(label).rect().min.y
+    };
+    let start = top(&harness, "Alpha 0");
+    harness.hover_at(pos2(30.0, 200.0));
+    harness.run_steps(2);
+    harness.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -300.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run_steps(40);
+    let scrolled = top(&harness, "Alpha 0");
+    assert!(scrolled < start - 200.0, "{scrolled}");
+    let select = |harness: &mut Harness<'_, SplitTabsNode<&'static str>>, tab: &str| {
+        harness.get_by_role_and_label(Role::Tab, tab).click();
+        harness.run_steps(4);
+    };
+    select(&mut harness, "Beta");
+    assert!((top(&harness, "Beta 0") - start).abs() < 1.0);
+    *harness.state_mut() = SplitTabsNode::group("view", vec!["Beta", "Alpha"]);
+    harness.run_steps(2);
+    select(&mut harness, "Alpha");
+    assert!((top(&harness, "Alpha 0") - scrolled).abs() < 1.0);
+}

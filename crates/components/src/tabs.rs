@@ -1,13 +1,16 @@
 //! Tabs: a row of tabs over the selected tab's panel. Tabs can reorder by dragging and from the
 //! keyboard, and close by their close mark, Delete or their menu (`specs/CHOICE.md`, RC-TABS).
 
+pub(crate) mod salts;
+
 use egui::{
     Align, Align2, CornerRadius, CursorIcon, EventFilter, Key, Layout, Modifiers, Rect, Response,
-    Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, Widget, WidgetInfo, WidgetText, pos2,
-    scroll_area::ScrollBarVisibility, vec2,
+    Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, Widget, WidgetInfo, WidgetText,
+    accesskit::Action, pos2, scroll_area::ScrollBarVisibility, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use self::salts::Salt;
 use crate::{
     DropPosition, Glyph,
     common::{focus_visible, galley, paint_focus_inset},
@@ -65,8 +68,8 @@ pub struct TabsResponse<T> {
     pub dragging: Option<TabDrag<T>>,
     /// Each tab's place on screen, in tab order, for a surface that drops tabs beside them.
     pub tab_rects: Vec<Rect>,
-    /// The selected tab's own id, which takes the keyboard focus.
-    pub(crate) selected_id: Option<egui::Id>,
+    /// Each tab's own id, in tab order, which takes the keyboard focus.
+    pub(crate) tab_ids: Vec<egui::Id>,
 }
 
 /// A tab being dragged (RC-SPLIT-TABS-2).
@@ -100,6 +103,7 @@ pub struct Tabs<'a, T: PartialEq + Clone> {
     closable: bool,
     pinned: Vec<bool>,
     menu: Option<MenuExtra<'a, T>>,
+    salts: Option<Vec<Salt>>,
 }
 
 /// What a tab's menu entry asks.
@@ -141,7 +145,15 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             closable: false,
             pinned: Vec::new(),
             menu: None,
+            salts: None,
         }
+    }
+
+    /// What tells each tab from the others across frames, by position, for a caller that can keep
+    /// its keys; else [`salts::by_label`] tells them by their labels (RC-TABS-1.9).
+    pub(crate) fn salts(mut self, salts: Vec<Salt>) -> Self {
+        self.salts = Some(salts);
+        self
     }
 
     /// Small (30 px), medium (36 px) or large (42 px) tabs.
@@ -226,6 +238,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             closable,
             pinned,
             mut menu,
+            salts,
         } = self;
         let selected = items.iter().position(|(value, _)| value == &*current);
         let labels: Vec<&WidgetText> = items.iter().map(|(_, label)| label).collect();
@@ -241,6 +254,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             closable,
             pinned: &pinned,
             has_extra: menu.is_some(),
+            salts,
         };
         let values = &items;
         let mut extra = menu.as_mut().map(|menu| {
@@ -260,6 +274,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             mut focus_next,
             drag,
             rects,
+            ids,
         } = out;
         let key = |index: usize| items[index].0.clone();
         if let Some(index) = pick
@@ -282,18 +297,14 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         if let Some(removal) = &removal {
             select_survivor(current, &items, removal, &mut group);
             if keyed_removal {
-                focus_next = survivor_index(current, &items, removal);
+                focus_next = items.iter().position(|(value, _)| value == current);
             }
         }
         if let Some(next) = focus_next {
-            ui.memory_mut(|memory| memory.request_focus(group.id.with(next)));
+            ui.memory_mut(|memory| memory.request_focus(ids[next]));
         }
-        let selected_id = items
-            .iter()
-            .position(|(value, _)| value == current)
-            .map(|index| group.id.with(index));
         TabsResponse {
-            selected_id,
+            tab_ids: ids,
             response: group,
             moved,
             removal,
@@ -331,18 +342,6 @@ fn select_survivor<T: PartialEq + Clone>(
     }
 }
 
-/// Where the selected tab will sit once the closing tabs leave.
-fn survivor_index<T: PartialEq>(
-    current: &T,
-    items: &[(T, WidgetText)],
-    removal: &TabRemoval<T>,
-) -> Option<usize> {
-    items
-        .iter()
-        .filter(|(value, _)| !removal.keys.contains(value))
-        .position(|(value, _)| value == current)
-}
-
 /// What a pass of the strip reports, by tab index.
 struct StripResponse {
     response: Response,
@@ -353,6 +352,7 @@ struct StripResponse {
     focus_next: Option<usize>,
     drag: Option<(usize, bool)>,
     rects: Vec<Rect>,
+    ids: Vec<egui::Id>,
 }
 
 /// The tab strip's drawing and keys, shared by every tab value type: it works on indices and
@@ -369,9 +369,24 @@ struct Strip<'s> {
     closable: bool,
     pinned: &'s [bool],
     has_extra: bool,
+    salts: Option<Vec<Salt>>,
 }
 
 impl Strip<'_> {
+    /// Each tab's id under the strip's own `group`, by its salt and not its place (RC-TABS-1.9).
+    fn ids(&self, ui: &Ui, group: egui::Id) -> Vec<egui::Id> {
+        let salts = self.salts.clone().unwrap_or_else(|| {
+            let kept = group.with("salts");
+            let labels: Vec<&str> = self.labels.iter().map(|label| label.text()).collect();
+            let mut last: Vec<(String, Salt)> =
+                ui.data(|data| data.get_temp(kept)).unwrap_or_default();
+            let salts = salts::by_label(&mut last, &labels);
+            ui.data_mut(|data| data.insert_temp(kept, last));
+            salts
+        });
+        salts.iter().map(|salt| group.with(("tab", salt))).collect()
+    }
+
     fn is_disabled(&self, index: usize) -> bool {
         self.disabled.get(index).copied().unwrap_or(false)
     }
@@ -460,6 +475,25 @@ impl Strip<'_> {
         );
         let count = self.labels.len();
         let enabled = ui.is_enabled();
+        let ids = self.ids(ui, group.id);
+        // Focus roves: the strip is one Tab stop, its focused tab, else the selected one, else the
+        // first that is not disabled (UIC-TABS-2.1).
+        let usable = |index: &usize| !self.is_disabled(*index);
+        let focused = ui.memory(egui::Memory::focused);
+        // Assistive technology may focus any tab; egui itself grants that to Tab stops only.
+        let asked = ids.iter().enumerate().position(|(index, id)| {
+            enabled
+                && usable(&index)
+                && ui.input(|input| input.has_accesskit_action_request(*id, Action::Focus))
+        });
+        if let Some(asked) = asked {
+            ui.memory_mut(|memory| memory.request_focus(ids[asked]));
+        }
+        let stop = asked
+            .or_else(|| ids.iter().position(|id| Some(*id) == focused))
+            .or(selected_index)
+            .filter(usable)
+            .or_else(|| (0..count).find(usable));
         let reorder = self.reorder && enabled;
         // .ui-tabs__tab { gap: 6px } before .ui-tabs__remove { width: 16px; margin-inline-end: -4px }
         let mark_side = 16.0;
@@ -510,10 +544,10 @@ impl Strip<'_> {
                 // Reveal the selected tab when the selection changes, and on the first pass.
                 let revealed = group.id.with("revealed");
                 if let Some(selected) = selected_index
-                    && ui.data(|data| data.get_temp::<usize>(revealed)) != Some(selected)
+                    && ui.data(|data| data.get_temp::<egui::Id>(revealed)) != Some(ids[selected])
                 {
                     ui.scroll_to_rect(rects[selected], Some(Align::Center));
-                    ui.data_mut(|data| data.insert_temp(revealed, selected));
+                    ui.data_mut(|data| data.insert_temp(revealed, ids[selected]));
                 }
                 let mut pick = None;
                 let mut moved = None;
@@ -524,12 +558,17 @@ impl Strip<'_> {
                 let mut selected_rect = None;
                 for (index, (label_text, reserved)) in self.labels.iter().zip(&strong).enumerate() {
                     let rect = rects[index];
-                    let id = group.id.with(index);
+                    let id = ids[index];
                     let enabled = enabled && !self.is_disabled(index);
                     let sense = match (enabled, reorder) {
                         (false, _) => Sense::hover(),
-                        (true, false) => Sense::click(),
-                        (true, true) => Sense::click_and_drag(),
+                        (true, false) => Sense::CLICK,
+                        (true, true) => Sense::CLICK | Sense::DRAG,
+                    };
+                    let sense = if enabled && stop == Some(index) {
+                        sense | Sense::FOCUSABLE
+                    } else {
+                        sense
                     };
                     let response = ui.interact(rect, id, sense);
                     let selected = selected_index == Some(index);
@@ -540,10 +579,14 @@ impl Strip<'_> {
                     let has_menu = self.has_menu() && enabled;
                     let description = self.descriptions.get(index).and_then(Option::as_ref);
                     let any_shortcut = closes || reorder || has_menu;
-                    if description.is_some() || any_shortcut {
+                    if enabled || description.is_some() {
                         crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
                             if let Some(description) = description {
                                 node.set_description(description.clone());
+                            }
+                            // Any tab, not only the Tab stop.
+                            if enabled {
+                                node.add_action(Action::Focus);
                             }
                             if any_shortcut {
                                 let shortcuts = [
@@ -605,10 +648,8 @@ impl Strip<'_> {
                             // At either end the keys are claimed and nothing moves (RC-TABS-2.2).
                             if back && index > 0 {
                                 moved = self.tab_move(index, index - 1, DropPosition::Before);
-                                focus_next = Some(index - 1);
                             } else if forward && index + 1 < count {
                                 moved = self.tab_move(index, index + 1, DropPosition::After);
-                                focus_next = Some(index + 1);
                             }
                         }
                         if closes
@@ -646,7 +687,9 @@ impl Strip<'_> {
                         });
                         if let Some(next) = step {
                             pick = Some(next);
-                            ui.memory_mut(|memory| memory.request_focus(group.id.with(next)));
+                            // Asked for after the strip: a tab drawn later in this pass is not
+                            // the Tab stop yet and would drop the focus.
+                            focus_next = Some(next);
                         }
                     }
                     let mut menu_open = false;
@@ -855,6 +898,7 @@ impl Strip<'_> {
             focus_next,
             drag,
             rects,
+            ids,
         }
     }
 }

@@ -57,6 +57,12 @@
   `count`, `countMax`). Each tab reserves room for its count.
 - **1.8** `.disabled` dims a tab and refuses its presses; the arrow keys, Home and End pass over
   it (`isDisabled`).
+- **1.9** A tab is told by itself, not by its place: when tabs come, go or change order around it,
+  it keeps the keyboard focus, a drag that has begun, its menu and its description. `Tabs` knows a
+  tab by its label (the first, second and so on of tabs that share one) and takes a new label in
+  the place of one that went for a rename; `SplitTabs` and `DockPanel` know theirs by their keys.
+- **1.10** Focus roves (UIC-TABS-2.1): the strip is one Tab stop, the focused tab, else the
+  selected one, else the first that is not disabled. Assistive technology can focus any tab.
 
 ## RC-TABS-2 Reordering tabs (UIC-TABS-3.3, 3.4)
 

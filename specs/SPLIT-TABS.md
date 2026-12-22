@@ -51,3 +51,6 @@ splitters of a [SplitView](SPLIT.md). The layout is plain data the caller keeps 
   and shows `empty` text, centred, muted, small; its body still takes dragged tabs.
 - **2.5** Selecting a tab sets its view's `selected`. `.size` sets every view's tab size. The
   response is `changed()` when the layout changed and reports the applied move in `moved`.
+- **2.6** Each tab's panel has widget state of its own: a scroll position, a caret or a draft in
+  one tab's panel never shows in another's, and is there again when its tab is selected again, in
+  whichever place its tab then has. A tab that moves to another view starts afresh there.

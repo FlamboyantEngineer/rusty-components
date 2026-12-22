@@ -13,8 +13,12 @@ use rusty_theme::{Size, Theme, Weight};
 pub use layout::{SplitTabsDrop, SplitTabsGroup, SplitTabsMove, SplitTabsNode, SplitTabsSplit};
 
 use crate::{
-    DropPosition, Orientation, Pane, SplitView, Tabs, common::galley, layout::finite_area,
-    menu::MenuItem, strings,
+    DropPosition, Orientation, Pane, SplitView, Tabs,
+    common::galley,
+    layout::finite_area,
+    menu::MenuItem,
+    strings,
+    tabs::salts::{self, Salt},
 };
 
 /// What a pass of [`SplitTabs::show`] reports.
@@ -83,6 +87,7 @@ struct Pass<'p, T> {
     placed: Vec<Placed<T>>,
     dragging: Option<(String, T, bool)>,
     focus: Option<T>,
+    salts: Vec<(T, Salt)>,
 }
 
 impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
@@ -163,6 +168,7 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
             changes: Vec::new(),
             placed: Vec::new(),
             dragging: None,
+            salts: salts(ui, id, &drawn, &tab_label),
             focus: ui.data_mut(|data| {
                 let focus = data.get_temp::<T>(focus_id);
                 data.remove::<T>(focus_id);
@@ -222,6 +228,26 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
     }
 }
 
+/// What tells the tabs of `layout` apart across frames, in whichever view they are.
+fn salts<T: PartialEq + Clone + Send + Sync + 'static>(
+    ui: &Ui,
+    root: Id,
+    layout: &SplitTabsNode<T>,
+    label: &dyn Fn(&T) -> WidgetText,
+) -> Vec<(T, Salt)> {
+    let keys: Vec<(T, String)> = layout
+        .groups()
+        .iter()
+        .flat_map(|group| &group.tabs)
+        .map(|key| (key.clone(), label(key).text().to_owned()))
+        .collect();
+    let kept = root.with("tab-salts");
+    let mut salts: Vec<(T, Salt)> = ui.data(|data| data.get_temp(kept)).unwrap_or_default();
+    salts::by_key(&mut salts, &keys);
+    ui.data_mut(|data| data.insert_temp(kept, salts.clone()));
+    salts
+}
+
 impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
     fn node(&mut self, ui: &mut Ui, node: &SplitTabsNode<T>) {
         match node {
@@ -246,6 +272,11 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
             self.changes
                 .push(Change::Resize(split.id.clone(), out.state.sizes));
         }
+    }
+
+    fn salt(&self, key: &T) -> Salt {
+        let known = self.salts.iter().find(|(known, _)| known == key);
+        known.map(|(_, salt)| salt.clone()).unwrap_or_default()
     }
 
     fn list_label(&self, group: &str) -> Option<String> {
@@ -282,6 +313,7 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
                 .size(self.size)
                 .reorder(true)
                 .closable(self.closable)
+                .salts(group.tabs.iter().map(|key| self.salt(key)).collect())
                 .menu(|menu, key| {
                     menu.separator();
                     for (label, drop) in &moves {
@@ -328,7 +360,7 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
             if let Some(key) = &self.focus
                 && let Some(index) = group.tabs.iter().position(|tab| tab == key)
             {
-                view.memory_mut(|memory| memory.request_focus(out.response.id.with(index)));
+                view.memory_mut(|memory| memory.request_focus(out.tab_ids[index]));
                 self.focus = None;
             }
             strip = Some(out.response.rect);
@@ -347,9 +379,12 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
     fn body(&mut self, view: &mut Ui, group: &SplitTabsGroup<T>, body: Rect) {
         // .ui-split-tabs__body > .ui-tabs__panel { padding: 12px; overflow: auto }
         let inner = body.shrink(12.0);
+        // The panel is its tab's: another tab shown in its place has state of its own.
+        let salt = group.shown().map(|key| self.salt(key));
         let mut panel = view.new_child(
             UiBuilder::new()
                 .max_rect(inner)
+                .id_salt(("panel", salt))
                 .layout(Layout::top_down(egui::Align::Min)),
         );
         panel.set_clip_rect(body.intersect(view.clip_rect()));
