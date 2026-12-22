@@ -2,7 +2,10 @@
 
 use std::sync::LazyLock;
 
-use egui::{CentralPanel, Frame, Margin, Panel, RichText, ScrollArea, Stroke, ThemePreference, Ui};
+use egui::{
+    Align, CentralPanel, Frame, Layout, Margin, Panel, RichText, ScrollArea, Stroke,
+    ThemePreference, Ui, vec2,
+};
 use rusty_components::{
     Density, Flavor, LabelLayout, Outline, OutlineHeading, PickerEntry, PickerOption,
     PickerSection, SegmentedChoice, SelectField, Size, Theme, scroll_spy, theme::Weight,
@@ -14,8 +17,12 @@ use crate::section::{PageSection, begin_page_sections, take_page_sections};
 
 /// The narrowest window that shows the outline beside the lab, as ui-components' labs do.
 const OUTLINE_MIN_WIDTH: f32 = 960.0;
+/// The page's widest content, as ui-components' labs lay theirs out.
+const PAGE_MAX_WIDTH: f32 = 980.0;
 /// The outline column's width.
 const OUTLINE_WIDTH: f32 = 240.0;
+/// The lab picker's width: enough for the longest title, so picking never resizes the bar.
+const PICKER_WIDTH: f32 = 260.0;
 /// How far below the page's top a followed section's title lands.
 const TITLE_GAP: f32 = 8.0;
 
@@ -123,8 +130,7 @@ fn lab_picker(ui: &mut Ui, lab: &mut Lab) {
         .density(Density::Compact)
         .filterable(true)
         .size(Size::Sm)
-        // Wide enough for the longest title, so picking never resizes the bar.
-        .width(260.0)
+        .width(PICKER_WIDTH)
         .show(ui);
     if response.changed
         && let Some(picked) = id.as_deref().and_then(Lab::from_id)
@@ -206,7 +212,10 @@ impl LabApp {
 
     fn bar(&mut self, ui: &mut Ui) {
         let theme = Theme::of(ui);
-        ui.horizontal(|ui| {
+        // As tall as its controls from the start: a row that grows when it meets the first of them
+        // leaves the title above their middle.
+        let size = vec2(ui.available_width(), Size::Sm.control_height(theme.tokens));
+        ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
             ui.label(
                 RichText::new("rusty-components")
                     .font(theme.font(theme.tokens.font_size, Weight::Strong))
@@ -214,8 +223,13 @@ impl LabApp {
             );
             ui.label(RichText::new("labs").color(theme.muted()));
             ui.add_space(12.0);
-            lab_picker(ui, &mut self.options.lab);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // A field takes its height as it draws, so the row centres a box of the known height.
+            ui.allocate_ui_with_layout(
+                vec2(PICKER_WIDTH, size.y),
+                Layout::top_down(Align::Min),
+                |ui| lab_picker(ui, &mut self.options.lab),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let mut preference = self.options.theme;
                 if ui
                     .add(
@@ -272,7 +286,8 @@ impl eframe::App for LabApp {
                 Frame::new()
                     .fill(theme.surface())
                     .stroke(Stroke::new(1.0, theme.border()))
-                    .inner_margin(Margin::symmetric(16, 8)),
+                    // The page's top stays where the scripts in `tools/` press and cut.
+                    .inner_margin(Margin::symmetric(16, 15)),
             )
             .show(ui, |ui| self.bar(ui));
         self.outline.open(self.options.lab);
@@ -304,7 +319,7 @@ impl eframe::App for LabApp {
                     Frame::new()
                         .inner_margin(Margin::symmetric(24, 16))
                         .show(ui, |ui| {
-                            ui.set_max_width(980.0);
+                            ui.set_max_width(ui.available_width().min(PAGE_MAX_WIDTH));
                             let lab = self.options.lab;
                             begin_page_sections(ui, lab);
                             ui.label(
@@ -364,6 +379,31 @@ mod tests {
             Lab::default()
         );
         assert_eq!(read(&["--theme", "system"]).theme, ThemePreference::System);
+    }
+
+    // RC-LABS-1.2: the title and every control of the bar sit on one middle line.
+    #[test]
+    fn the_bar_centres_its_title_and_controls() {
+        use egui::Role;
+        use egui_kittest::{Harness, kittest::Queryable as _};
+
+        let mut app = None;
+        let mut harness = Harness::builder()
+            .with_size(vec2(940.0, 60.0))
+            .build_ui(move |ui| {
+                app.get_or_insert_with(|| LabApp::new(ui.ctx(), read(&[])))
+                    .bar(ui);
+            });
+        harness.run();
+        let title = harness.get_by_label("rusty-components").rect().center().y;
+        for middle in [
+            harness.get_by_role_and_label(Role::ComboBox, "Lab").rect(),
+            harness.get_by_label("Dark").rect(),
+        ]
+        .map(|rect| rect.center().y)
+        {
+            assert!((middle - title).abs() <= 1.0, "{middle} beside {title}");
+        }
     }
 
     // RC-LABS-1.4: type immediately on each opening, without focusing the search box by hand.

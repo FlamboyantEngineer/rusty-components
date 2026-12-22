@@ -33,6 +33,8 @@
 - **1.8** Native labs built with the `a11y` feature (`python3 tools/clean-build.py run -p
   rusty-labs --features a11y`) reach the system's screen reader. It is off by default: tests read
   the accessibility tree in process.
+- **1.9** A lab's content is as wide as the window leaves it beside the outline, 980 px at most, and
+  the page opens at its top.
 
 ## RC-LABS-2 Web labs
 
