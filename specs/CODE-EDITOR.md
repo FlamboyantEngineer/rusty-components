@@ -210,7 +210,8 @@ paragraphs that changed).
 
 - **10.1** A JSON field that is not read-only shows a Format button (an extra-small ghost button)
   in the editor's toolbar. Pressing it lays the text out with `indent` spaces a level (2 by
-  default, at most 10), an empty container on one line, and commits it. Formatting changes only
+  default, at most 10; levels past the 100th keep its indentation), an empty container on one line,
+  and commits it. Formatting changes only
   white space, so every number, string and repeated key keeps the text it was written with. The
   button is disabled while the field is disabled, the text is blank, does not parse or is
   already formatted; a read-only field shows none.

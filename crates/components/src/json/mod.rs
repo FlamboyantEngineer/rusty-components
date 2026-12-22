@@ -323,6 +323,10 @@ pub(crate) fn find_error(source: &str) -> Option<Location> {
     first_bad_string.map(|offset| location_at(source, offset))
 }
 
+/// The deepest level formatting indents to: text nested deeper keeps this indentation, or its
+/// size would grow with the square of its depth.
+const MAX_INDENTED_DEPTH: usize = 100;
+
 /// The tokens with the gap formatting puts before each: a line break and `indent` spaces a level
 /// where a container opens or closes (an empty one stays on one line) and after a comma, a space
 /// after a colon, nothing elsewhere.
@@ -342,7 +346,7 @@ fn layout(source: &str, indent: usize) -> impl Iterator<Item = (Placed, String)>
         }
         let line_break = opens != closes || previous == ",";
         let gap = if width > 0 && line_break {
-            format!("\n{}", " ".repeat(width * depth))
+            format!("\n{}", " ".repeat(width * depth.min(MAX_INDENTED_DEPTH)))
         } else if width > 0 && previous == ":" {
             " ".to_owned()
         } else {
@@ -475,5 +479,10 @@ mod tests {
         assert_eq!(format("[1, 2]", 0).as_deref(), Some("[1,2]"));
         assert_eq!(format("[1,", 2), None);
         assert!(!can_format("", 2));
+        // Deep nesting stays about as large as it was written.
+        let deep = format!("{}{}", "[".repeat(3000), "]".repeat(3000));
+        let formatted = format(&deep, 2).unwrap_or_default();
+        assert!(formatted.len() < 210 * deep.len());
+        assert!(!can_format(&formatted, 2));
     }
 }
