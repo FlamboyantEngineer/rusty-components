@@ -560,7 +560,10 @@ fn toolbar(
     ui.horizontal(|ui| {
         // `.ui-calendar-view__toolbar { gap: 4px }`.
         ui.spacing_mut().item_spacing.x = 4.0;
-        if ui.add(Button::new(strings::TODAY).size(Size::Sm)).clicked()
+        let today = Button::new(strings::TODAY)
+            .size(Size::Sm)
+            .enabled(run.today.is_some());
+        if ui.add(today).clicked()
             && let Some(today) = run.today
         {
             run.out.moved_to = Some(today);

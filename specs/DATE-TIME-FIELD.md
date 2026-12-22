@@ -71,12 +71,13 @@ month and year selects, the previous value line, restore and undo, `getDateState
 
 ## RC-DATE-TIME-FIELD-5 Segments
 
-- **5.1** Digits typed into a segment fill it; it moves on once no further digit fits (`2` fills a
+- **5.1** Digits typed into a segment, of any script, fill it; it moves on once no further digit fits (`2` fills a
   month, `15` a day, four digits a year), whatever number of keys one frame brings. A segment that
   takes focus starts afresh: earlier digits do not join new ones. `a` or `p` sets the day period.
 - **5.2** The arrow keys step the focused segment, wrapping (the day within its month; the year
   stops at 1 and 9999); an empty segment starts from the clock's part. Left and Right move
-  between segments; Backspace removes the last digit.
+  between segments; Backspace removes the last digit, and on an empty segment moves to the one
+  before it.
 - **5.3** While some segments of a value are empty, the value stays the last one set and the field
   reports "Finish entering the date."; a day past its month's end takes the month's last day,
   which the day segment shows once the reader presses Enter or leaves the field.

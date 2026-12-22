@@ -29,7 +29,8 @@ day when a focused event leaves the view.
   week: a header showing the short weekday and the day of the month, named by the day in full; an
   all-day area of bars (at least 24 px) beside the gutter's `All day`; and a time grid of 24 hours
   of 40 px each, the gutter showing each hour (`9 AM`) at its line.
-- **1.3** A toolbar precedes the grid: `Today` (moves the focused day to `today`), previous and next
+- **1.3** A toolbar precedes the grid: `Today` (moves the focused day to `today`; disabled without
+  one), previous and next
   icon buttons named `Previous month`/`Next month` (or week, or day) that move the focused day by
   the view's period (a month keeps its day, or the month's last), the period on show (`March
   2026`, `Mar 1 – 7, 2026`, or the day in full), a polite live region, and the choice of view, a

@@ -657,3 +657,28 @@ fn returning_to_a_segment_starts_it_afresh() {
     type_in(&mut harness, "Month, Due", "2");
     assert_eq!(harness.state().value.as_deref(), Some("2026-02-05"));
 }
+
+// RC-DATE-TIME-FIELD-5.1: digits of other scripts type as the digits they stand for.
+#[test]
+fn digits_of_other_scripts_type() {
+    for text in ["١٢٢٥٢٠٢٦", "１２２５２０２６"] {
+        let mut harness = single(date, |field| field);
+        type_in(&mut harness, "Month, Due", text);
+        assert_eq!(harness.state().value.as_deref(), Some("2026-12-25"));
+    }
+}
+
+// RC-DATE-TIME-FIELD-5.2: Backspace on an empty segment moves to the one before it.
+#[test]
+fn backspace_on_an_empty_segment_moves_back() {
+    let mut harness = single(date, |field| field);
+    type_in(&mut harness, "Month, Due", "3");
+    assert_eq!(focused(&harness).as_deref(), Some("Day, Due"));
+    press(&mut harness, Key::Backspace);
+    assert_eq!(focused(&harness).as_deref(), Some("Month, Due"));
+    assert_eq!(segment_text(&harness, "Month, Due"), "3");
+    press(&mut harness, Key::Backspace);
+    assert_eq!(segment_text(&harness, "Month, Due"), "");
+    press(&mut harness, Key::Backspace);
+    assert_eq!(focused(&harness).as_deref(), Some("Month, Due"));
+}

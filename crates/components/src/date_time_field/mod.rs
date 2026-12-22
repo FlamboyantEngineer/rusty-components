@@ -25,6 +25,7 @@ use self::{
 };
 use crate::{
     Date, FieldReport, Glyph, Issue, Validation,
+    ascii_digits::to_ascii_digit,
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
@@ -1188,10 +1189,13 @@ impl Typing<'_> {
                 return;
             }
             true
-        } else if character.is_ascii_digit() {
-            part.type_digit(kind, digits, character, self.cycle)
         } else {
-            return;
+            // A digit of any script (`٣`, `３`).
+            let digit = to_ascii_digit(character);
+            if !digit.is_ascii_digit() {
+                return;
+            }
+            part.type_digit(kind, digits, digit, self.cycle)
         };
         out.edited = true;
         if done {
@@ -1209,6 +1213,9 @@ impl Typing<'_> {
                 part.step(kind, delta, self.cycle, start);
                 digits.clear();
                 out.edited = true;
+            }
+            Key::Backspace | Key::Delete if part.text(kind, Some(digits), self.cycle).1 => {
+                self.go(-1, digits, out);
             }
             Key::Backspace | Key::Delete => {
                 part.backspace(kind, digits, self.cycle);

@@ -50,7 +50,7 @@ key.
   that is a plainly written finite number (`300`, `-4.5`, `2.5e2`, not `1,000` or `Infinity`), by
   comparison or an inclusive range; days on, before, after or within a range, a date and time with
   an offset falling on its instant's day in the time zone and other text on the real day it
-  starts with; option values by membership, booleans by equality, and empty as `Null`, empty text
+  starts with, after any space; option values by membership, booleans by equality, and empty as `Null`, empty text
   or an empty list. A list passes when one entry passes; a negated operator fails when one entry
   matches. An incomplete condition passes every record.
 - **3.2** `FilterMatcher::new(&conditions, &fields)` compiles each condition on a known field once;
