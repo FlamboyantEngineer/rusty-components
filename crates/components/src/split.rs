@@ -636,7 +636,10 @@ impl SplitView {
             if response.drag_stopped() {
                 ui.data_mut(|data| data.remove::<SplitDrag>(drag_id(self.id)));
             }
-            let value = separator_value(&shown, &self.panes, index);
+            let sized = sized_pane(&self.panes, index);
+            let value = shown.sizes[sized];
+            let room = value + percent_space;
+            let (lo, hi) = separator_range(&shown, &self.panes, index, room);
             crate::common::access::widget_info(&response, &|| {
                 let label = format!(
                     "Resize {} and {}",
@@ -646,6 +649,10 @@ impl SplitView {
                 let mut info = WidgetInfo::labeled(Role::Splitter, true, &label);
                 info.value = Some(f64::from(value));
                 info
+            });
+            crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
+                node.set_min_numeric_value(f64::from(lo));
+                node.set_max_numeric_value(f64::from(hi));
             });
             paint_handle(
                 ui,
@@ -782,14 +789,13 @@ fn reconcile(state: &mut SplitState, panes: &[Pane]) {
     *state = next;
 }
 
-/// The size of the pane a separator sizes: its accessible value.
-fn separator_value(state: &SplitState, panes: &[Pane], index: usize) -> f32 {
-    let sized = if panes[index].unit == Unit::Percent && panes[index + 1].unit == Unit::Pixel {
+/// The pane the separator `index` sizes: a pixel pane on either side, else the one before.
+fn sized_pane(panes: &[Pane], index: usize) -> usize {
+    if panes[index].unit == Unit::Percent && panes[index + 1].unit == Unit::Pixel {
         index + 1
     } else {
         index
-    };
-    state.sizes[sized]
+    }
 }
 
 /// The state after a drag or key step on separator `index`, if it asked for a change.
@@ -812,14 +818,8 @@ fn separator_edit(
         };
         memory::store(ui.ctx(), drag_id(split), drag);
     }
-    // The pane this separator sizes: a pixel pane on either side, else the one before.
-    let (sized, sign) = if panes[index].unit == Unit::Pixel {
-        (index, 1.0)
-    } else if panes[index + 1].unit == Unit::Pixel {
-        (index + 1, -1.0)
-    } else {
-        (index, 1.0)
-    };
+    let sized = sized_pane(panes, index);
+    let sign = if sized == index { 1.0 } else { -1.0 };
     let units_per_pixel = if panes[sized].unit == Unit::Pixel {
         1.0
     } else if percent_space > 0.0 {
@@ -849,7 +849,7 @@ fn separator_edit(
         100.0
     };
     let step = key_step(ui, response.id, axis, extent, 0.05, 0.01)?;
-    let (lo, hi) = bounds(state, panes, index, sized, room);
+    let (lo, hi) = separator_range(state, panes, index, room);
     let next = match step {
         KeyStep::By(step) => {
             let current = if state.collapsed[sized] {
@@ -867,8 +867,8 @@ fn separator_edit(
                 false,
             )
         }
-        KeyStep::ToMin => apply_size(state, panes, index, sized, lo, room, false),
-        KeyStep::ToMax => apply_size(state, panes, index, sized, hi, room, false),
+        KeyStep::ToMin => apply_size(state, panes, index, sized, lo, room, true),
+        KeyStep::ToMax => apply_size(state, panes, index, sized, hi, room, true),
         KeyStep::Toggle => {
             let target = [sized, index, index + 1]
                 .into_iter()
@@ -895,6 +895,22 @@ fn bounds(state: &SplitState, panes: &[Pane], index: usize, sized: usize, room: 
     let lo = pane.min_size().max(pair - panes[other].max_size());
     let hi = pane.max_size().min(pair - panes[other].min_size());
     if lo > hi { (hi, hi) } else { (lo, hi) }
+}
+
+/// The range of a separator's value: the bounds of the pane it sizes, down to the collapsed size
+/// of one that collapses and up to where the other pane of a percent pair collapses.
+fn separator_range(state: &SplitState, panes: &[Pane], index: usize, room: f32) -> (f32, f32) {
+    let sized = sized_pane(panes, index);
+    let (mut lo, mut hi) = bounds(state, panes, index, sized, room);
+    if panes[sized].collapsible {
+        lo = lo.min(panes[sized].collapsed_size);
+    }
+    let other = &panes[index + 1];
+    if panes[sized].unit == Unit::Percent && other.collapsible {
+        let pair = state.sizes[index] + state.sizes[index + 1];
+        hi = hi.max(pair - other.collapsed_size);
+    }
+    (lo, hi)
 }
 
 /// Sets the sized pane to `raw`, snapping a collapsible pane closed below half way to its

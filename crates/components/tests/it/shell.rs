@@ -827,3 +827,69 @@ fn a_separator_keeps_its_size_when_the_pointer_leaves() {
     });
     assert!(leave(&mut dock) > 375.0);
 }
+
+// RC-SPLIT-2.4: Home on the separator beside a collapsible pane collapses it and End opens it;
+// assistive technology is told the collapsed size as the smallest value.
+#[test]
+fn home_collapses_a_collapsible_pane() {
+    let mut harness = split(
+        600.0,
+        vec![
+            Pane::percent("side")
+                .default_size(30.0)
+                .min(20.0)
+                .collapsible(true)
+                .collapsed_size(4.0),
+            Pane::percent("main").min(25.0),
+        ],
+    );
+    let range = |harness: &Harness<'_, Split>| {
+        let grip = harness.get_by_role(Role::Splitter);
+        let node = grip.accesskit_node();
+        (node.min_numeric_value(), node.max_numeric_value())
+    };
+    assert_eq!(range(&harness), (Some(4.0), Some(75.0)));
+    harness.get_by_role(Role::Splitter).focus();
+    harness.run_steps(2);
+    harness.key_press(Key::Home);
+    harness.run_steps(2);
+    expect_sizes(&harness, "Home", &[4.0, 96.0]);
+    assert!(harness.state().state.is_collapsed("side"));
+    harness.key_press(Key::End);
+    harness.run_steps(2);
+    expect_sizes(&harness, "End", &[75.0, 25.0]);
+    assert!(!harness.state().state.is_collapsed("side"));
+}
+
+// RC-SPLIT-2.4: End collapses a collapsible pane after the separator, and Home a pixel pane.
+#[test]
+fn the_ends_collapse_the_pane_they_shut() {
+    let mut harness = split(
+        600.0,
+        vec![
+            Pane::percent("main"),
+            Pane::percent("side").min(20.0).collapsible(true),
+        ],
+    );
+    harness.get_by_role(Role::Splitter).focus();
+    harness.run_steps(2);
+    harness.key_press(Key::End);
+    harness.run_steps(2);
+    expect_sizes(&harness, "End", &[100.0, 0.0]);
+    let mut harness = split(
+        600.0,
+        vec![
+            Pane::pixel("side")
+                .default_size(200.0)
+                .min(100.0)
+                .collapsible(true)
+                .collapsed_size(32.0),
+            Pane::percent("main"),
+        ],
+    );
+    harness.get_by_role(Role::Splitter).focus();
+    harness.run_steps(2);
+    harness.key_press(Key::Home);
+    harness.run_steps(2);
+    expect_sizes(&harness, "Home", &[32.0, 100.0]);
+}
