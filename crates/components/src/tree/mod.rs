@@ -225,10 +225,20 @@ struct TreeMemory {
     requested: BTreeSet<String>,
     filter: Option<String>,
     filter_expanded: BTreeSet<String>,
+    /// The ancestors of matches the filter opened under this query, and what it matched then.
+    filter_opened: BTreeSet<String>,
+    filter_match: Option<Arc<FilterMatch>>,
     /// The row that had focus, and the shown rows, in the last pass.
     focused: Option<String>,
     order: Arc<Vec<String>>,
     rename: Option<Rename>,
+}
+
+/// What a filter shows, and the branches that lead to its matches (RC-TREE-6.1).
+#[derive(Debug)]
+struct FilterMatch {
+    shown: BTreeSet<usize>,
+    ancestors: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -532,24 +542,21 @@ impl<'a> Tree<'a> {
         // The filter opens the ancestors of its matches; its own expansion ends with the query.
         let filter = self.filter.trim().to_owned();
         // Matched once while the filter and the nodes' texts stay the same.
-        let shown = (!filter.is_empty())
+        let matched = (!filter.is_empty())
             .then(|| {
                 let inputs = (&filter, Filtered(&visits));
                 memo(ui.ctx(), id.with("shown"), &inputs, || {
-                    filter_shown(&visits, &filter).map(Arc::new)
+                    filter_shown(&visits, &filter).map(|shown| {
+                        Arc::new(FilterMatch {
+                            shown,
+                            ancestors: match_ancestors(&visits, &filter),
+                        })
+                    })
                 })
             })
             .flatten();
-        if shown.is_some() {
-            if memory.filter.as_deref() != Some(filter.as_str()) {
-                memory.filter = Some(filter.clone());
-                memory.filter_expanded = match_ancestors(&visits, &filter);
-            }
-        } else {
-            memory.filter = None;
-            memory.filter_expanded.clear();
-        }
-        let filtering = shown.is_some();
+        memory.follow_filter(&filter, matched.as_ref());
+        let shown = matched.as_deref().map(|matched| &matched.shown);
         let mut response = TreeResponse {
             response: ui.interact(Rect::NOTHING, id, Sense::hover()),
             action: None,
@@ -561,7 +568,7 @@ impl<'a> Tree<'a> {
             reveal: None,
             focused: None,
         };
-        let lines = self.lines(&visits, shown.as_deref(), state, &memory);
+        let lines = self.lines(&visits, shown, state, &memory);
         let rows: Vec<usize> = lines
             .iter()
             .filter_map(|line| match line {
@@ -607,7 +614,7 @@ impl<'a> Tree<'a> {
                     }
                     Ok(())
                 }
-                None => Err(miss(&visits, shown.as_deref(), target)),
+                None => Err(miss(&visits, shown, target)),
             });
         }
         let pending_index = memory.pending_focus.as_ref().and_then(|pending| {
@@ -625,7 +632,7 @@ impl<'a> Tree<'a> {
             focused: &mut focused_row,
             stop: stop.as_deref(),
             mixed: &mixed,
-            filtering,
+            shown,
             nodes,
         };
         let total = lines.len();
@@ -1481,11 +1488,43 @@ struct Pass<'p, 'n> {
     focused: &'p mut Option<usize>,
     stop: Option<&'p str>,
     mixed: &'p BTreeSet<String>,
-    filtering: bool,
+    /// The visits the filter shows, while there is one.
+    shown: Option<&'p BTreeSet<usize>>,
     nodes: &'n [TreeNode],
 }
 
 impl TreeMemory {
+    /// Opens the ancestors of the filter's matches, also of those that arrive later, once each: a
+    /// row the reader closes stays closed. Another query starts again (RC-TREE-6.1).
+    fn follow_filter(&mut self, filter: &str, matched: Option<&Arc<FilterMatch>>) {
+        let Some(matched) = matched else {
+            self.filter = None;
+            self.filter_expanded.clear();
+            self.filter_opened.clear();
+            self.filter_match = None;
+            return;
+        };
+        if self.filter.as_deref() != Some(filter) {
+            self.filter = Some(filter.to_owned());
+            self.filter_expanded.clear();
+            self.filter_opened.clear();
+            self.filter_match = None;
+        }
+        if self
+            .filter_match
+            .as_ref()
+            .is_some_and(|last| Arc::ptr_eq(last, matched))
+        {
+            return;
+        }
+        for id in &matched.ancestors {
+            if self.filter_opened.insert(id.clone()) {
+                self.filter_expanded.insert(id.clone());
+            }
+        }
+        self.filter_match = Some(Arc::clone(matched));
+    }
+
     /// Takes in the rows now shown. When the tab stop's row is gone, the stop moves to its closest
     /// shown ancestor, or when the row was removed to the nearest row left, with focus when the
     /// row had it (RC-TREE-3.1).
@@ -1527,7 +1566,7 @@ impl TreeMemory {
 
 impl Pass<'_, '_> {
     fn expanded_set(&self) -> &BTreeSet<String> {
-        if self.filtering {
+        if self.shown.is_some() {
             &self.memory.filter_expanded
         } else {
             &self.state.expanded
@@ -1535,7 +1574,7 @@ impl Pass<'_, '_> {
     }
 
     fn toggle_expanded(&mut self, id: &str, open: bool) {
-        let set = if self.filtering {
+        let set = if self.shown.is_some() {
             &mut self.memory.filter_expanded
         } else {
             &mut self.state.expanded

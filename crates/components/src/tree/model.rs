@@ -62,12 +62,13 @@ pub(crate) fn preorder(nodes: &[TreeNode]) -> Vec<Visit<'_>> {
     visits
 }
 
-/// What [`filter_shown`] reads of the visits: each node's text and its parent's place.
+/// What [`filter_shown`] reads of the visits: each node's id, text and its parent's place.
 pub(crate) struct Filtered<'v, 'a>(pub &'v [Visit<'a>]);
 
 impl std::hash::Hash for Filtered<'_, '_> {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         for visit in self.0 {
+            visit.node.id.hash(state);
             visit.node.text().hash(state);
             visit.parent.hash(state);
         }

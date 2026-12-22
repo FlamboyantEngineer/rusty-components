@@ -627,6 +627,31 @@ fn focus(harness: &mut Harness<'_, Grove>, id: &str) {
     harness.run();
 }
 
+// RC-TREE-6.1: a filter also opens the way to matches that arrive later, and a branch the reader
+// closed under the filter stays closed.
+#[test]
+fn a_filter_opens_the_way_to_later_matches() {
+    let mut harness = grove(
+        vec![
+            leaf("a").children(vec![leaf("zed-1")]),
+            leaf("c").children(vec![leaf("d")]),
+        ],
+        |tree| tree,
+    );
+    harness.state_mut().filter = "zed".to_owned();
+    harness.run();
+    assert_eq!(shown(&harness), ["a", "zed-1"]);
+    harness
+        .get_by_role_and_label(Role::Button, "Collapse Node a")
+        .click();
+    harness.run();
+    assert_eq!(shown(&harness), ["a"]);
+    harness.state_mut().nodes[0].children.push(leaf("zed-2"));
+    harness.state_mut().nodes[1].children.push(leaf("zed-3"));
+    harness.run();
+    assert_eq!(shown(&harness), ["a", "c", "zed-3"]);
+}
+
 // RC-TREE-3.1: when the focused row goes, focus moves to the nearest row left, or to the closest
 // shown ancestor when its branch closed; without focus only the tab stop moves.
 #[test]

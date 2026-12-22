@@ -83,7 +83,8 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 ## RC-TREE-6 Filtering
 
 - **6.1** While `filter` is not blank, only rows whose text holds every term (case and accents
-  aside), their ancestors and their descendants show. The ancestors of matches open; expanding
+  aside), their ancestors and their descendants show. The ancestors of matches open, also of matches that
+  arrive later, each once, so a row the reader closes stays closed; expanding
   and collapsing then changes the filter's own expansion, which a new query starts again, and the
   reader's expansion returns once the filter clears. The rows are matched again only when the
   filter, a row's text or the hierarchy changes.
