@@ -113,7 +113,8 @@ and the stream adapter examples of UIC-CHAT-15.2.
   accepts no files.
 - **3.2** Files on the next message (UIC-CHAT-14.2): the next message sent or queued carries the
   complete files without their upload status and takes them out of the composer; files still
-  uploading or failed stay. Files send a message without text. A saved queued edit takes only
+  uploading or failed stay. Files send a message without text. The `attachments` of the
+  message given to `send` or `send_now` go too, those that are complete, each id once. A saved queued edit takes only
   the completed files it names.
 - **3.3** Replacing the conversation (UIC-CHAT-15.3): `update_messages(f)` edits the
   conversation as it stands, such as to add a reaction or older messages; the running reply,

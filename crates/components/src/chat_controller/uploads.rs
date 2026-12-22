@@ -18,7 +18,7 @@ pub(super) struct Upload {
 }
 
 /// The file as a sent or queued message carries it: without its upload status.
-fn to_uploaded(file: &AttachmentData) -> AttachmentData {
+pub(super) fn to_uploaded(file: &AttachmentData) -> AttachmentData {
     AttachmentData {
         status: None,
         progress: None,

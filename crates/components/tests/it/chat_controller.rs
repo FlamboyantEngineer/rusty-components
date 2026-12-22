@@ -10,12 +10,12 @@ use egui::accesskit::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
 
 use rusty_components::{
-    ApprovalDecision, AttachmentStatus, ChatController, ChatControllerReaction, ChatFile,
-    ChatMessageData, ChatOutgoingMessage, ChatPart, ChatParticipant, ChatPreset,
+    ApprovalDecision, AttachmentData, AttachmentStatus, ChatController, ChatControllerReaction,
+    ChatFile, ChatMessageData, ChatOutgoingMessage, ChatPart, ChatParticipant, ChatPreset,
     ChatQuestionAnswer, ChatQuestionItem, ChatQuestionStatus, ChatQueueOperation,
-    ChatReaderResponse, ChatReplyEnded, ChatRequestTarget, ChatSendContext, ChatSendOptions,
-    ChatStatus, ChatStreamEvent, ChatTextPart, ChatUploadContext, ChatUploadResult, ToolCallEvent,
-    ToolCallStatus, is_awaiting_reader,
+    ChatReaderResponse, ChatReplyEnded, ChatRequestTarget, ChatResponse, ChatSendContext,
+    ChatSendOptions, ChatStatus, ChatStreamEvent, ChatTextPart, ChatUploadContext,
+    ChatUploadResult, ToolCallEvent, ToolCallStatus, is_awaiting_reader,
 };
 
 /// 2026-03-02 10:05 UTC, in milliseconds.
@@ -810,4 +810,43 @@ fn rc_chat_controller_1_1_new_ids_skip_the_ones_in_the_conversation() {
     ids.sort_unstable();
     ids.dedup();
     assert_eq!(ids.len(), 5, "every message keeps an id of its own");
+}
+
+#[test]
+fn rc_chat_controller_3_2_a_sent_message_carries_its_own_files() {
+    let mut f = Fixture::new();
+    f.controller.attach(vec![ChatFile::new("a.txt")]);
+    let done = f.uploads.borrow()[0].1.clone();
+    done.complete(ChatUploadResult::default());
+    f.controller.poll(&f.ctx);
+    let held = f.controller.attachments()[0].clone();
+    let mut given = AttachmentData::new("mine", "b.txt", "text/plain");
+    given.status = Some(AttachmentStatus::Complete);
+    let mut unfinished = AttachmentData::new("late", "c.txt", "text/plain");
+    unfinished.status = Some(AttachmentStatus::Uploading);
+    // The chat reports the controller's own files with the message: each goes out once.
+    f.controller.send(
+        ChatOutgoingMessage {
+            attachments: vec![held, given.clone(), unfinished],
+            ..outgoing("")
+        },
+        ChatSendOptions::default(),
+    );
+    let sent = &f.controller.messages()[0];
+    let ChatPart::Files(files) = &sent.parts[0] else {
+        panic!("the files");
+    };
+    let names: Vec<&str> = files.attachments.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["a.txt", "b.txt"]);
+    // A given file alone is enough to send a message.
+    f.stream(0).emit(ChatStreamEvent::Finish);
+    f.controller.poll(&f.ctx);
+    f.controller.send(
+        ChatOutgoingMessage {
+            attachments: vec![given],
+            ..outgoing("")
+        },
+        ChatSendOptions::default(),
+    );
+    assert_eq!(f.calls.borrow().len(), 2);
 }
