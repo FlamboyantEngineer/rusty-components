@@ -231,6 +231,7 @@ impl PdfViewer<'_> {
             .id_salt(id.with("thumbnails-scroll"))
             .auto_shrink([false, false]);
         if let Some(offset) = inner.sidebar.scroll_to.take() {
+            crate::scroll_region::land_jump(ui);
             scroll = scroll.vertical_scroll_offset(offset.max(0.0));
         }
         let output = scroll.show_viewport(ui, |ui, viewport| {

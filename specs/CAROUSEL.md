@@ -10,7 +10,8 @@ buttons, dots or thumbnails, arrow keys, swiping and rotation.
   `Group` described as "slide" and named by its position ("2 of 5"); hidden slides are laid out
   invisibly, so the tallest sets the height and moving never shifts what follows.
 - **1.2** Small "Previous slide" and "Next slide" buttons end-aligned above the viewport, 4 px
-  apart, disabled at the ends unless `looping`. `index` controls the first shown slide;
+  apart, disabled at the ends unless `looping` but still focusable, so a press that reaches an
+  end keeps its focus. `index` controls the first shown slide;
   `changed` reports a move (`carousel_step`).
 - **1.3** Below the viewport, a group named "Choose a slide" of pickers named "Slide N", centered
   8 px apart: 10 px dots (accent when current, a `border_strong` ring otherwise, hover fill) or,
@@ -28,7 +29,9 @@ buttons, dots or thumbnails, arrow keys, swiping and rotation.
 - **2.2** When the shown slide changes while focus is inside the slides, focus moves to the newly
   shown slide's group.
 - **2.3** `swiping` turns a drag across the viewport into a move once it travels 48 px or a fifth
-  of the viewport (at least 10 px): leftward shows the next page.
+  of the viewport (at least 10 px): leftward shows the next page. A drag that has gone mostly down
+  or up after 10 px, or that starts on a control inside a slide, moves no slide; a finger's then
+  scrolls the page.
 
 ## RC-CAROUSEL-3 Rotation
 
@@ -43,5 +46,4 @@ buttons, dots or thumbnails, arrow keys, swiping and rotation.
 
 ## Not ported
 
-Previous and next stay out of the tab order while disabled (egui has no focusable disabled
-button), right-to-left mirroring, and slide keys for visits.
+Right-to-left mirroring, and slide keys for visits.

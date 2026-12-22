@@ -152,6 +152,7 @@ mod right_to_left;
 mod scroll_collections;
 mod select_field;
 mod settings_dialog;
+mod shell;
 #[cfg(feature = "charts")]
 mod signal_charts;
 #[cfg(feature = "canvas")]

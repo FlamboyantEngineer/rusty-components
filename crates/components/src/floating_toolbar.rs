@@ -54,6 +54,9 @@ pub struct FloatingToolbar {
 
 impl FloatingToolbar {
     /// An open toolbar named `label` (`aria-label`), placed `top start` against its target.
+    /// `id_salt` is unique in the whole
+    /// application: two at once that share a salt share one state, and `push_id` does not separate
+    /// them.
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug, label: impl Into<String>) -> Self {
         Self {
             id: Id::unique(("rusty-floating-toolbar", id_salt)),

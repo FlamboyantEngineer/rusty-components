@@ -13,7 +13,8 @@ distances and fades, edge events, sticking to the bottom, and a scroll spy.
   content that take no room (`Overlay`).
 - **1.3** The response reports the viewport, the content size, the offset and which axes overflow.
 - **1.4** `scroll_to(offset)` scrolls the region to `offset` that frame, as following a link or
-  restoring a position does.
+  restoring a position does. An offset past an end, or infinity, scrolls to that end, and the
+  region rests where a jump put it until the reader scrolls.
 
 ## RC-SCROLL-REGION-2 Overlay bars
 
@@ -24,7 +25,8 @@ distances and fades, edge events, sticking to the bottom, and a scroll spy.
   orientation, value range and position.
 - **2.3** A focused thumb scrolls 40 px per arrow along its axis, a viewport per Page Up or Page
   Down, and to either end with Home and End.
-- **2.4** Dragging a thumb scrolls in proportion to the content.
+- **2.4** Dragging a thumb scrolls in proportion to the content, from where the drag began: past an
+  end and back, the thumb meets the pointer again.
 - **2.8** `scrollbar_visibility`: `Auto` (the default) and `Always` keep the bars shown, `Scroll`
   shows them from a scroll until `hide_delay` (0.6 s) passes without one, `Hover` while the
   pointer is over the region and while scrolling.
@@ -49,11 +51,20 @@ distances and fades, edge events, sticking to the bottom, and a scroll spy.
 - **4.3** `top_reached` and `bottom_reached` report a scroll that brought the viewport to an edge
   from away from it, once each time.
 - **4.4** `stick_to_bottom` keeps the newest content in view while the reader stays at the bottom.
+  The overlay bar (its thumb, its track and its keys) and `scroll_to` leave the bottom as the
+  wheel does; the region sticks again once it is back there.
 - **4.5** `scroll_spy(tops, offset, range, spy_offset)` returns the last item whose top has reached
   `spy_offset` below the viewport's top, the first before any has, and the last once the viewport
   is scrolled to its end.
 - **4.6** `edge_fades` fades the edges the content reaches past, up to 8 px deep, in a tint of the
   text color over the surface.
+
+## RC-SCROLL-REGION-5 Fingers
+
+- **5.1** A finger's drag that starts on content which pans itself (overflowing code, a zoomed
+  chart or image, a code editor, a swiping carousel) scrolls the page around it when it goes
+  mostly along an axis the content does not move along, as `touch-action: pan-y` leaves it to the
+  page in ui-components. A mouse drag stays with the content.
 
 ## Not ported
 

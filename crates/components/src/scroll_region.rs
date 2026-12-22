@@ -143,6 +143,12 @@ struct RegionState {
     last_scroll: f64,
     hover_left: f64,
     pending: Option<Vec2>,
+    /// The offset a drag of a thumb began at.
+    drag_from: f32,
+    /// Whether the pointer was over the region last frame.
+    hovered: bool,
+    /// How far the content could scroll last frame.
+    range: Vec2,
 }
 
 /// An area that scrolls on its own (RC-SCROLL-REGION-1).
@@ -222,13 +228,13 @@ impl ScrollRegion {
 
     /// The tallest the viewport gets.
     pub fn max_height(mut self, height: f32) -> Self {
-        self.max_height = Some(height);
+        self.max_height = crate::layout::bound(height);
         self
     }
 
     /// The widest the viewport gets.
     pub fn max_width(mut self, width: f32) -> Self {
-        self.max_width = Some(width);
+        self.max_width = crate::layout::bound(width);
         self
     }
 
@@ -304,10 +310,19 @@ impl ScrollRegion {
         if let Some(width) = self.max_width {
             area = area.max_width(width);
         }
+        let kinetic = ui.spacing().scroll.kinetic;
         if let Some(offset) = self.jump.or(state.pending.take()) {
+            let offset = jump_offset(offset, state.offset.unwrap_or_default());
+            land_jump(ui);
             area = area.scroll_offset(offset);
+            // egui keeps a region that sticks at its end until its own bar, the wheel or a finger
+            // moves it, so a jump elsewhere lets go; it sticks again once it is back at the end.
+            if offset.y < state.range.y - 1.0 {
+                area = area.stick_to_bottom(false);
+            }
         }
         let output = area.show(ui, |ui| content(ui));
+        ui.spacing_mut().scroll.kinetic = kinetic;
         let viewport = output.inner_rect;
         let content_size = output.content_size;
         let offset = output.state.clamped_offset();
@@ -343,16 +358,23 @@ impl ScrollRegion {
             && offset.y >= range.y - 0.5
             && overflow[1];
         state.offset = Some(offset);
+        state.range = range;
         let delay = f64::from(self.hide_delay);
         let scrolling = now - state.last_scroll < delay && state.last_scroll > 0.0;
         let hovering = ui.rect_contains_pointer(viewport);
-        if hovering {
+        if hovering || state.hovered {
             state.hover_left = now;
         }
-        if scrolling || now - state.hover_left < delay {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(100));
+        state.hovered = hovering;
+        // One frame when the bars are due to hide; a resting pointer asks for none.
+        let mut hides_in = f64::INFINITY;
+        if scrolling {
+            hides_in = state.last_scroll + delay - now;
         }
+        if !hovering && now - state.hover_left < delay {
+            hides_in = hides_in.min(state.hover_left + delay - now);
+        }
+        crate::common::repaint_after_seconds(ui.ctx(), hides_in);
 
         // RC-SCROLL-REGION-4.6: fades over the edges the content reaches past.
         if self.edge_fades && self.axis != ScrollAxis::None {
@@ -481,11 +503,18 @@ impl ScrollRegion {
                 } else {
                     Sense::hover()
                 };
-                let response = ui.interact(thumb, thumb_id, sense);
+                let response = crate::common::drag::primary(ui.interact(thumb, thumb_id, sense));
                 scrollbar_info(&response, axis, offset[axis], scroll_range);
-                if response.dragged() && free > 0.0 {
-                    let delta = response.drag_delta()[axis];
-                    target = Some(offset[axis] + delta * scroll_range / free);
+                // From where the drag began, so past an end and back the thumb meets the pointer
+                // again (`active.value + delta / travel * max`).
+                if response.drag_started() {
+                    state.drag_from = offset[axis];
+                }
+                if response.dragged()
+                    && free > 0.0
+                    && let Some(travel) = crate::common::drag::travel(&response)
+                {
+                    target = Some(state.drag_from + travel[axis] * scroll_range / free);
                 }
                 if response.has_focus() {
                     target = target
@@ -529,6 +558,31 @@ impl ScrollRegion {
             bottom_reached,
         }
     }
+}
+
+/// Makes a scroll area shown next in `ui` land where its explicit offset puts it: an offset past
+/// the end stops at the end instead of springing back to it, and the speed left from a spring or
+/// a flick ends there. egui keeps that speed across an explicit offset, so it would carry the
+/// area away from this jump and from the next one.
+pub(crate) fn land_jump(ui: &mut Ui) {
+    let kinetic = &mut ui.spacing_mut().scroll.kinetic;
+    kinetic.rubber_band = false;
+    kinetic.decay_time = 0.0;
+}
+
+/// Where a jump to `asked` goes: never before the start, infinity to the end, and an axis that is
+/// not a number stays at `current`.
+fn jump_offset(asked: Vec2, current: Vec2) -> Vec2 {
+    // Further than any content reaches, and still exact to a pixel.
+    const FAR: f32 = 8_388_608.0;
+    let axis = |asked: f32, current: f32| {
+        if asked.is_nan() {
+            current
+        } else {
+            asked.clamp(0.0, FAR)
+        }
+    };
+    vec2(axis(asked.x, current.x), axis(asked.y, current.y))
 }
 
 fn scrollbar_info(response: &Response, axis: usize, value: f32, range: f32) {
@@ -629,6 +683,9 @@ fn fade(painter: &egui::Painter, rect: Rect, side: Side, depth: f32, shade: Colo
     painter.add(mesh);
 }
 
+/// The tallest overview drawn, in pixels, which the spans take memory for.
+const MAX_OVERVIEW: f32 = 16_384.0;
+
 /// The overview's painted spans over `height` pixels for content `content_height` tall: each
 /// layer's lowest-priority marker per pixel, layers mixed equally in name order, adjacent pixels
 /// of one color joined (RC-SCROLL-REGION-3.2, RC-SCROLL-REGION-3.3).
@@ -637,6 +694,10 @@ pub fn overview_segments(
     content_height: f32,
     height: f32,
 ) -> Vec<((f32, f32), Color32)> {
+    // A bar no screen shows, or of a height still unknown (infinite in a grid cell), has no marks.
+    if !(height <= MAX_OVERVIEW && content_height.is_finite()) {
+        return Vec::new();
+    }
     let pixels = height.max(0.0).floor() as usize;
     if pixels == 0 || content_height <= 0.0 {
         return Vec::new();

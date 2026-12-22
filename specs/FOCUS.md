@@ -13,6 +13,10 @@
   for Tab and `focus()`. A control focused by a press on it stays where it is.
 - **1.4** A held Enter or Space presses the focused control once, when the key goes down: its
   repeats press nothing. A number field's steps repeat while their key or button is held.
+- **1.5** A widget that takes away the control the reader pressed (a restore or reset button, a
+  removed file's button, Retry, a dock's launcher) hands its focus to the control the action was
+  about, else to the nearest one left, since egui starts Tab over at the top of the window when
+  nothing has focus.
 
 ## RC-FOCUS-2 Assistive technology
 

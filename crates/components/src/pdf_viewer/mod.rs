@@ -1224,6 +1224,7 @@ impl<'a> PdfViewer<'a> {
             .id_salt(id.with("scroller"))
             .auto_shrink([false, false]);
         if let Some(offset) = offset {
+            crate::scroll_region::land_jump(ui);
             scroll = scroll.scroll_offset(offset.max(Vec2::ZERO));
         }
         let pixels_per_point = ui.ctx().pixels_per_point();

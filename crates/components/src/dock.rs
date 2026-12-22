@@ -12,6 +12,7 @@ use crate::button::{Button, Variant};
 use crate::common::{focus_visible, galley, memory, paint_focus_inset};
 use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::glyph::Glyph;
+use crate::layout::{bound, finite_area, length_or};
 use crate::overlay::Edge;
 use crate::split::{KeyStep, paint_handle};
 use crate::tabs::Tabs;
@@ -122,7 +123,8 @@ impl DockPane {
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
 pub struct DockState {
-    /// The selected pane's id.
+    /// The selected pane's id. The panel keeps the pane chosen last, also while it is missing or
+    /// disabled; a response names the one shown.
     pub selected: Option<String>,
     /// Whether the docked panel shows its selected pane.
     pub expanded: bool,
@@ -214,7 +216,9 @@ pub struct DockPanel<'a> {
 }
 
 impl<'a> DockPanel<'a> {
-    /// A panel named `label` against the end edge; `id_salt` names its kept state, globally.
+    /// A panel named `label` against the end edge; `id_salt` names its kept state and is unique in the whole
+    /// application: two at once that share a salt share one state, and `push_id` does not separate
+    /// them.
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug, label: impl Into<String>) -> Self {
         Self {
             id: Self::id_of(id_salt),
@@ -253,14 +257,14 @@ impl<'a> DockPanel<'a> {
 
     /// The size at first (320 by default).
     pub fn default_size(mut self, size: f32) -> Self {
-        self.default_size = size;
+        self.default_size = length_or(size, self.default_size);
         self
     }
 
     /// The smallest and largest size (200 and 640 by default).
     pub fn size_range(mut self, range: std::ops::RangeInclusive<f32>) -> Self {
-        self.min_size = *range.start();
-        self.max_size = *range.end();
+        self.min_size = length_or(*range.start(), self.min_size);
+        self.max_size = bound(*range.end()).unwrap_or(self.max_size);
         self
     }
 
@@ -341,7 +345,7 @@ impl<'a> DockPanel<'a> {
     pub fn show(mut self, ui: &mut Ui, mut content: impl FnMut(DockPaneUi<'_>)) -> DockResponse {
         let theme = Theme::of(ui);
         let axis = self.position.axis();
-        let frame = ui.available_rect_before_wrap();
+        let frame = finite_area(ui);
         let parent_length = frame.size()[axis];
         let overlay = self.overlay_below > 0.0 && frame.width() < self.overlay_below;
         let collapse_forced =
@@ -359,17 +363,23 @@ impl<'a> DockPanel<'a> {
             drawer_open: false,
         });
         let before = state.clone();
-        self.fix_selection(&mut state);
+        // A saved file may be damaged.
+        state.size = length_or(state.size, self.default_size);
+        // The kept choice stays as it is while its pane is missing or disabled: the pane shown
+        // meanwhile is no choice (RC-DOCK-PANEL-2.1).
+        let chosen = state.selected.clone();
+        state.selected = self.shown(chosen.as_deref());
+        let shown = state.selected.clone();
+        let mut events = Events::default();
         for command in ui
             .data_mut(|data| data.remove_temp::<Vec<Command>>(self.id.with("commands")))
             .unwrap_or_default()
         {
-            self.apply(&mut state, &command, overlay, collapse_forced);
+            events.chosen |= self.apply(&mut state, &command, overlay, collapse_forced);
         }
         if !overlay {
             state.drawer_open = false;
         }
-        let mut events = Events::default();
         let docked_expanded = state.expanded && !overlay && !collapse_forced;
         let thickness = if docked_expanded {
             state.size.clamp(self.min_size, max)
@@ -447,11 +457,20 @@ impl<'a> DockPanel<'a> {
             self.drawer_ui(ui.ctx(), &mut state, &mut content);
         }
         // The kept state is written only when it differs from what was read (B-23).
-        if fresh || state != before {
-            memory::store_kept(ui.ctx(), self.id, state.clone(), self.persist);
+        let selection_changed = state.selected != shown;
+        let kept = DockState {
+            selected: if events.chosen || selection_changed {
+                state.selected.clone()
+            } else {
+                chosen
+            },
+            ..state.clone()
+        };
+        if fresh || kept != before {
+            memory::store_kept(ui.ctx(), self.id, kept, self.persist);
         }
         DockResponse {
-            selection_changed: state.selected != before.selected,
+            selection_changed,
             expanded_changed: state.expanded != before.expanded
                 || state.drawer_open != before.drawer_open,
             size_changed: events.size_changed,
@@ -470,21 +489,21 @@ impl<'a> DockPanel<'a> {
             .any(|pane| pane.id == id && !pane.disabled)
     }
 
-    /// Keeps the selection on an enabled pane: the kept one, else the first enabled one.
-    fn fix_selection(&self, state: &mut DockState) {
-        if state.selected.as_deref().is_some_and(|id| self.enabled(id)) {
-            return;
-        }
-        state.selected = self
-            .panes
-            .iter()
-            .find(|pane| !pane.disabled)
-            .map(|pane| pane.id.clone());
+    /// The pane that shows: the chosen one while it is enabled, else the first enabled one.
+    fn shown(&self, chosen: Option<&str>) -> Option<String> {
+        chosen
+            .filter(|id| self.enabled(id))
+            .or_else(|| {
+                let first = self.panes.iter().find(|pane| !pane.disabled)?;
+                Some(&first.id)
+            })
+            .map(str::to_owned)
     }
 
-    fn apply(&self, state: &mut DockState, command: &Command, overlay: bool, forced: bool) {
+    /// Carries `command` out, and returns whether it chose a pane.
+    fn apply(&self, state: &mut DockState, command: &Command, overlay: bool, forced: bool) -> bool {
         if state.selected.is_none() || forced {
-            return;
+            return false;
         }
         let reveal = |state: &mut DockState, open: bool| {
             if overlay {
@@ -497,8 +516,12 @@ impl<'a> DockPanel<'a> {
             Command::OpenPane(id) if self.enabled(id) => {
                 state.selected = Some(id.clone());
                 reveal(state, true);
+                return true;
             }
-            Command::SelectPane(id) if self.enabled(id) => state.selected = Some(id.clone()),
+            Command::SelectPane(id) if self.enabled(id) => {
+                state.selected = Some(id.clone());
+                return true;
+            }
             Command::Open => reveal(state, true),
             Command::Close => reveal(state, false),
             Command::Toggle => {
@@ -511,6 +534,7 @@ impl<'a> DockPanel<'a> {
             }
             Command::OpenPane(_) | Command::SelectPane(_) => {}
         }
+        false
     }
 
     /// The expanded panel: the tab strip and the toggle over the selected pane.
@@ -543,8 +567,8 @@ impl<'a> DockPanel<'a> {
                 .layout(Layout::left_to_right(Align::Center)),
         );
         strip_ui.set_clip_rect(strip.intersect(ui.clip_rect()));
-        self.tabs(&mut strip_ui, state);
-        let mut toggle_ui = ui.new_child(UiBuilder::new().id_salt("toggle").max_rect(toggle_rect));
+        let tab = self.tabs(&mut strip_ui, state);
+        let mut toggle_ui = ui.new_child(self.toggle_scope(toggle_rect));
         let toggle = toggle_ui.add(
             Button::icon(
                 self.position.chevron(true),
@@ -574,11 +598,25 @@ impl<'a> DockPanel<'a> {
             drawer: false,
         };
         content(pane);
+        // A launcher that opened the panel, and a control of the pane that goes, hand their focus
+        // to the pane's tab; a collapse from outside takes it to the pane's launcher.
+        crate::focus::recover(ui, self.id, rect, tab);
+        crate::focus::watch_area(ui, rect, self.id);
+    }
+
+    /// The toggle's place, under one id in both states, so it keeps its focus when pressed
+    /// (RC-DOCK-PANEL-2.5).
+    fn toggle_scope(&self, rect: Rect) -> UiBuilder {
+        UiBuilder::new()
+            .scope_id(self.id.with("toggle"))
+            .max_rect(rect)
     }
 
     /// The expanded strip's tabs: icon, label and count, drawn by [`Tabs`] as ui-components'
     /// dock draws its `TabsList` (RC-DOCK-PANEL-1.2).
-    fn tabs(&self, ui: &mut Ui, state: &mut DockState) {
+    ///
+    /// Returns the selected tab's id.
+    fn tabs(&self, ui: &mut Ui, state: &mut DockState) -> Option<Id> {
         let mut selected = state.selected.clone();
         let tabs = Tabs::new(
             &mut selected,
@@ -589,10 +627,17 @@ impl<'a> DockPanel<'a> {
         .icons(self.panes.iter().map(|pane| pane.glyph).collect())
         .counts(self.panes.iter().map(|pane| pane.count).collect())
         .count_max(COUNT_MAX)
-        .disabled(self.panes.iter().map(|pane| pane.disabled).collect());
-        if tabs.show(ui).response.changed() {
+        .disabled(self.panes.iter().map(|pane| pane.disabled).collect())
+        .salts(self.panes.iter().map(|pane| (pane.id.clone(), 0)).collect());
+        let shown = tabs.show(ui);
+        if shown.response.changed() {
             state.selected = selected;
         }
+        let index = self
+            .panes
+            .iter()
+            .position(|pane| Some(&pane.id) == state.selected.as_ref())?;
+        shown.tab_ids.get(index).copied()
     }
 
     /// The collapsed panel, or the rail of a panel in a narrow frame: the toggle, then the
@@ -621,21 +666,19 @@ impl<'a> DockPanel<'a> {
             )
         };
         if !overlay {
-            let mut toggle_ui =
-                ui.new_child(UiBuilder::new().id_salt("toggle").max_rect(toggle_rect));
-            toggle_ui.add_enabled_ui(has_enabled && !forced, |ui| {
-                let toggle = ui.add(
-                    Button::icon(
-                        self.position.chevron(false),
-                        format!("Expand {}", self.label),
-                    )
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm),
-                );
-                if toggle.clicked() {
-                    state.expanded = true;
-                }
-            });
+            let mut toggle_ui = ui.new_child(self.toggle_scope(toggle_rect));
+            let toggle = toggle_ui.add(
+                Button::icon(
+                    self.position.chevron(false),
+                    format!("Expand {}", self.label),
+                )
+                .variant(Variant::Ghost)
+                .size(Size::Sm)
+                .enabled(has_enabled && !forced),
+            );
+            if toggle.clicked() {
+                state.expanded = true;
+            }
         }
         let start = if overlay {
             if vertical {
@@ -742,12 +785,14 @@ impl<'a> DockPanel<'a> {
                     Sense::hover()
                 },
             );
+            crate::focus::watch(&response, self.id);
             let selected = state.selected.as_deref() == Some(pane.id.as_str());
             crate::common::access::widget_info(&response, &|| {
                 WidgetInfo::selected(Role::Button, usable, selected, &pane.label)
             });
             if response.clicked() {
                 state.selected = Some(pane.id.clone());
+                events.chosen = true;
                 if overlay {
                     state.drawer_open = true;
                 } else {
@@ -866,6 +911,9 @@ impl<'a> DockPanel<'a> {
         if let Some(focus) = focus {
             ui.memory_mut(|memory| memory.request_focus(focus));
         }
+        let heir = state.selected.as_ref();
+        let heir = heir.map(|pane| ui.scope_id().with(("launcher", pane)));
+        crate::focus::recover(ui, self.id, ui.min_rect(), heir);
     }
 
     /// The separator on the inner edge: drags and key steps resize, and a drag on the collapsed
@@ -892,22 +940,25 @@ impl<'a> DockPanel<'a> {
         let response = ui.interact(
             handle,
             id,
-            if draggable {
-                Sense::click_and_drag()
-            } else {
-                Sense::hover()
+            // Collapsed, its keys do nothing, so it is no Tab stop.
+            match (collapsed, draggable) {
+                (false, _) => Sense::click_and_drag(),
+                (true, true) => Sense::CLICK | Sense::DRAG,
+                (true, false) => Sense::hover(),
             },
         );
         let response = crate::common::drag::primary(response);
+        // The size it is drawn at, which the frame may hold below the kept one.
+        let drawn = state.size.clamp(self.min_size, max);
         let start_id = id.with("start");
         if response.drag_started() {
-            ui.data_mut(|data| data.insert_temp(start_id, (state.size, collapsed)));
+            ui.data_mut(|data| data.insert_temp(start_id, (drawn, collapsed)));
         }
         if response.dragged() {
             let (start, was_collapsed): (f32, bool) = ui
                 .data(|data| data.get_temp(start_id))
-                .unwrap_or((state.size, collapsed));
-            let travel = crate::common::drag::travel(&response)[axis];
+                .unwrap_or((drawn, collapsed));
+            let travel = crate::common::drag::travel(&response).map_or(0.0, |travel| travel[axis]);
             if travel.abs() > 0.0 {
                 if was_collapsed {
                     state.expanded = true;
@@ -927,7 +978,7 @@ impl<'a> DockPanel<'a> {
         if response.has_focus() && !collapsed {
             let growth = self.position.growth();
             let next = match crate::split::key_step(ui, id, axis, 200.0, 0.05, 0.01) {
-                Some(KeyStep::By(step)) => Some(state.size + growth * step),
+                Some(KeyStep::By(step)) => Some(drawn + growth * step),
                 Some(KeyStep::ToMin) => Some(self.min_size),
                 Some(KeyStep::ToMax) => Some(max),
                 Some(KeyStep::Toggle) | None => None,
@@ -937,20 +988,18 @@ impl<'a> DockPanel<'a> {
                 events.size_changed = true;
                 events.size_changed_end = true;
             }
-        } else if response.has_focus() {
-            ui.memory_mut(|memory| memory.surrender_focus(id));
         }
         let reach = crate::common::access::Adjustable {
             min: f64::from(self.min_size),
             max: f64::from(max),
             step: 10.0,
         };
-        if !collapsed && let Some(asked) = reach.asked(&response, f64::from(state.size)) {
+        if !collapsed && let Some(asked) = reach.asked(&response, f64::from(drawn)) {
             state.size = asked as f32;
             events.size_changed = true;
             events.size_changed_end = true;
         }
-        let value = f64::from(state.size);
+        let value = f64::from(state.size.clamp(self.min_size, max));
         crate::common::access::widget_info(&response, &|| {
             let mut info =
                 WidgetInfo::labeled(Role::Splitter, true, format!("Resize {}", self.label));
@@ -1126,6 +1175,7 @@ impl DockPaneUi<'_> {
 
 #[derive(Default)]
 struct Events {
+    chosen: bool,
     size_changed: bool,
     size_changed_end: bool,
 }

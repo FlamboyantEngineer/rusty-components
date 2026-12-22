@@ -20,6 +20,12 @@ transparent wrappers are not ported: an egui `Ui` already gives what they add to
   `Columns::Count(n)` makes `n` columns; `Columns::Fit(min)` as many columns at least `min` wide
   as fit, down to one. A cell may span several columns; a span past the row's end starts a new
   row, and a row is as tall as its tallest cell. Cells keep their order.
+- **1.5** A grid cell, a disclosure's body and other containers leave their content's height open.
+  A widget that fills its space (a split, a resize handle, split tabs, a dock panel, a navigation
+  rail) takes the window's height there, so what follows it stays on the page; give it a height of
+  its own (`ui.allocate_ui`) for another.
+- **1.6** A size, gap, bound or offset that is no number, or a negative length, counts as not
+  given: the widget keeps its default, since hosts work sizes out and read saved ones back.
 
 ## RC-LAYOUT-2 Rows of controls
 
@@ -45,6 +51,14 @@ transparent wrappers are not ported: an egui `Ui` already gives what they add to
   each tool's glyph, enabled state and check. Choosing one returns its id. In the other modes
   `items` draws every tool. `ToolbarOverflow::None` keeps one row and leaves overflow to the
   caller.
+- **2.6** A `ToolbarRow` is a `Toolbar` for assistive technology, named by `label`; a `StatusBar`
+  has no role. Each control stays a Tab stop, since egui lets no container take its controls out
+  of the Tab order (UIC-TOOLBAR-ROW-1.1 makes the row one stop): Left and Right move between the
+  controls as egui moves focus, by their places.
+- **2.7** The measures a row keeps belong to its place and its salt: `push_id` tells two rows
+  with one salt apart. `SplitView`, `DockPanel`, `SplitTabs`, `FloatingToolbar`, `MediaViewer` and
+  `ChatMessageActions` take their ids from the salt alone, whatever they stand in, so their
+  salt is unique in the whole application, and two shown at once with one salt are one.
 
 ## RC-LAYOUT-3 Direction
 

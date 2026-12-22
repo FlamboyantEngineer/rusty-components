@@ -301,7 +301,10 @@ impl<T: PartialEq + Clone> SplitTabsNode<T> {
 
     /// Removes `keys` from their views, closing the views they empty; false when none was open.
     pub fn remove_tabs(&mut self, keys: &[T]) -> bool {
-        let fallback = self.groups()[0].id.clone();
+        // A saved layout may hold a split of nothing.
+        let Some(fallback) = self.groups().first().map(|group| group.id.clone()) else {
+            return false;
+        };
         let mut removed = false;
         for key in keys {
             for group in self.groups_mut() {

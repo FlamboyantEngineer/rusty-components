@@ -785,6 +785,8 @@ impl<'a> CommentThread<'a> {
                         self.body_ui(ui, id, &mut memory, &mut out);
                     }
                 });
+                // Resolve, Retry and Cancel go once pressed; a control near them takes the focus.
+                crate::focus::recover(ui, id, shown.response.rect, None);
                 if self.selected {
                     // `box-shadow: 0 0 0 1px accent`.
                     ui.painter().rect_stroke(
@@ -957,11 +959,11 @@ impl<'a> CommentThread<'a> {
                         .name(text)
                         .tooltip(text);
                 }
-                let pressed = child
-                    .push_id(id.with("resolve"), |ui| ui.add(button))
-                    .inner
-                    .clicked();
-                if pressed && !self.resolve_pending {
+                // One id for both, so Resolve keeps its focus as it turns into Reopen.
+                let place = UiBuilder::new().scope_id(id.with("resolve"));
+                let button = child.scope_builder(place, |ui| ui.add(button)).inner;
+                crate::focus::watch(&button, id);
+                if button.clicked() && !self.resolve_pending {
                     out.resolve = Some(!self.resolved);
                 }
             }
@@ -1680,26 +1682,16 @@ fn activity_row(ui: &mut Ui, id: egui::Id, row: &ThreadActivity, out: &mut Comme
                     .font_size(tokens.font_size_sm)
                     .color(color),
             );
-            if row.cancellable
-                && ui
-                    .add(
-                        Button::new(strings::CANCEL)
-                            .variant(Variant::Ghost)
-                            .size(Size::Xs),
-                    )
-                    .clicked()
-            {
+            let mut offer = |label: &str| {
+                let button = Button::new(label).variant(Variant::Ghost).size(Size::Xs);
+                let button = ui.add(button);
+                crate::focus::watch(&button, id);
+                button.clicked()
+            };
+            if row.cancellable && offer(strings::CANCEL) {
                 out.cancel_activity = Some(row.key.clone());
             }
-            if row.retryable
-                && ui
-                    .add(
-                        Button::new(strings::RETRY)
-                            .variant(Variant::Ghost)
-                            .size(Size::Xs),
-                    )
-                    .clicked()
-            {
+            if row.retryable && offer(strings::RETRY) {
                 out.retry_activity = Some(row.key.clone());
             }
         });

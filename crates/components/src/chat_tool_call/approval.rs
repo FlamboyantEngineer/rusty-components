@@ -158,7 +158,11 @@ pub(super) fn show(
                 kept.reason = Some(reason);
             }
         } else if buttons {
-            ui.horizontal_wrapped(|ui| {
+            // One id whatever stands above, so a button keeps its focus once the prompt goes.
+            let row = egui::UiBuilder::new()
+                .scope_id(id.with("approval-buttons"))
+                .layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true));
+            ui.scope_builder(row, |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let enabled = pending;
                 if actions.approve {

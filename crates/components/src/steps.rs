@@ -234,7 +234,9 @@ impl Steps {
                 .as_ref()
                 .and_then(|id| self.items.iter().position(|step| &step.id == id))
         };
+        // Two lists in one place are two lists: the steps' ids go by the list's own place.
         let builder = UiBuilder::new()
+            .id_salt(("steps", ui.next_auto_id()))
             .accessibility_role(Role::List)
             .accessibility_label(self.name.clone());
         let mut action = None;

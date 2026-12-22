@@ -125,12 +125,20 @@ pub(crate) fn origin(response: &Response) -> Option<Pos2> {
         .map(|held| held.origin)
 }
 
-/// How far the pointer is from where the drag of `response` began.
-pub(crate) fn travel(response: &Response) -> Vec2 {
-    let now = response.ctx.input(|input| input.pointer.latest_pos());
-    origin(response)
-        .zip(now)
-        .map_or(Vec2::ZERO, |(origin, now)| now - origin)
+/// How far the pointer is from where the drag of `response` began, or `None` while it is outside
+/// the window, where nothing tells its place: what is dragged then stays where it is.
+pub(crate) fn travel(response: &Response) -> Option<Vec2> {
+    let now = response.ctx.input(|input| input.pointer.interact_pos())?;
+    Some(now - origin(response)?)
+}
+
+/// Whether the primary button still drags the widget `id`, up to the pass that lets go of it.
+pub(crate) fn lasts(ctx: &Context, id: Id) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    memory::load::<Option<Held>>(ctx, drag_slot())
+        .flatten()
+        .is_some_and(|held| held.id == id && held.ended.is_none_or(|ended| ended == pass))
+        && ctx.input(|input| input.pointer.primary_down() || input.pointer.primary_released())
 }
 
 /// Where the primary button holds a track, from the press to the release, in the track's layer.

@@ -647,7 +647,7 @@ impl<'a> StepListEditor<'a> {
         memory: &mut EditorMemory,
         action: &mut Option<(String, StepAction)>,
     ) {
-        let pointer = ui.input(|input| input.pointer.latest_pos());
+        let pointer = ui.input(|input| input.pointer.interact_pos());
         let target = pointer.and_then(|pointer| {
             rows.iter()
                 .find(|(_, rect)| rect.y_range().contains(pointer.y))

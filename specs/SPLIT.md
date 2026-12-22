@@ -16,7 +16,8 @@ Reference: ui-components `specs/SPLIT-VIEW.md`, `labs/reference/split-view.css`.
   the value unless `reversed`.
 - **1.3** A drag changes the value by its travel times `units_per_pixel` (1 by default), from the
   value when the drag started, clamped to the bounds; the response reports `changed()` while the
-  value changes and `drag_stopped()` at the end.
+  value changes and `drag_stopped()` at the end. While the pointer is outside the window the
+  value stays as it was there, for a split's separators too.
 
 ## RC-SPLIT-2 Resizable split
 
@@ -36,11 +37,26 @@ Reference: ui-components `specs/SPLIT-VIEW.md`, `labs/reference/split-view.css`.
 - **2.4** A collapsible pane collapses to its `collapsed_size` (0 by default) when a drag takes it
   below half way between that size and its minimum, and on Enter on a separator beside it; Enter
   again, or `SplitView::expand`, opens it at its size before, taking the difference from the next
-  open percent pane, else the previous one. `SplitView::collapse` collapses it.
+  open percent pane, else the previous one. `SplitView::collapse` collapses it; commands given
+  before the split shows again all apply, in order. The separator's
+  range, which assistive technology is told, goes down to the collapsed size of the pane it sizes
+  (and up to where the other pane of a percent pair collapses), so Home and End collapse a pane
+  they shut and open the one they widen.
 - **2.5** A pixel pane keeps its size in pixels (its default, else its minimum) as the split
   resizes. A separator beside it changes it in pixels, between its minimum (0 by default) and its
   maximum, at most the space the percent panes hold; when the pixel pane is after the separator,
   moving toward the end shrinks it. Its key steps are a share of the split's length.
+- **2.6** When the panes change while a separator is dragged (one is added, removed or moved), the
+  drag ends there: the panes return to their sizes before it, fitted to the new panes, and the
+  rest of the gesture changes nothing.
+- **2.7** The kept sizes are fitted to the panes each frame: an open pane goes within its bounds,
+  and the last percent pane takes what the others leave of 100. When that is outside its own
+  bounds, the nearest open percent panes before it give or take the difference, and its smallest
+  size wins over theirs. Pixel panes that take more than the split has are drawn smaller, the
+  last first and to its minimum before less, so every separator stays in reach; they keep their
+  sizes for when there is room again.
+- **2.8** Kept state is checked as it is read, as a saved file may be damaged: a size that is not
+  finite or below 0 takes the pane's default, and missing entries are filled in.
 
 ## RC-SPLIT-3 Fixed split
 

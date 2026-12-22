@@ -174,7 +174,9 @@ pub struct ChatMessageActions<'a> {
 
 impl<'a> ChatMessageActions<'a> {
     /// The actions of the message keyed by `id_salt`, such as its id. Without commands they
-    /// draw nothing.
+    /// draw nothing. The salt is unique in the whole
+    /// application: two at once that share a salt share one state, and `push_id` does not separate
+    /// them.
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
         Self {
             id: Id::unique(("chat-message-actions", id_salt)),

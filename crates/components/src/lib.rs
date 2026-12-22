@@ -182,8 +182,10 @@ mod filter;
 #[cfg(feature = "data-views")]
 mod filter_bar;
 mod find_bar;
+mod finger;
 mod fit;
 mod floating_toolbar;
+mod focus;
 mod form;
 mod form_layout;
 mod format;

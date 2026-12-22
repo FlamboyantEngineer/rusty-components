@@ -164,7 +164,9 @@ pub struct MediaViewer<'a> {
 }
 
 impl<'a> MediaViewer<'a> {
-    /// A viewer of `items`, keyed by `id_salt`.
+    /// A viewer of `items`, keyed by `id_salt`, which is unique in the whole
+    /// application: two at once that share a salt share one state, and `push_id` does not separate
+    /// them.
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug, items: &'a [MediaItem]) -> Self {
         Self {
             id: Id::unique(("media-viewer", id_salt)),
@@ -443,10 +445,19 @@ impl<'a> MediaViewer<'a> {
         if !typing {
             ctx.input_mut(|input| {
                 let none = Modifiers::NONE;
-                if input.consume_key(none, Key::PageUp) || input.consume_key(none, Key::ArrowLeft) {
+                // `consume_key` lets Shift and Alt pass; Alt+Left is "back" in a browser.
+                let plain = input.modifiers.is_none();
+                if !plain && !input.modifiers.shift_only() {
+                    return;
+                }
+                if plain
+                    && (input.consume_key(none, Key::PageUp)
+                        || input.consume_key(none, Key::ArrowLeft))
+                {
                     target.set(index.checked_sub(1));
-                } else if input.consume_key(none, Key::PageDown)
-                    || input.consume_key(none, Key::ArrowRight)
+                } else if plain
+                    && (input.consume_key(none, Key::PageDown)
+                        || input.consume_key(none, Key::ArrowRight))
                 {
                     target.set((index + 1 < count).then_some(index + 1));
                 }

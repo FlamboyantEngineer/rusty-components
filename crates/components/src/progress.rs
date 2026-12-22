@@ -47,7 +47,7 @@ impl Spinner {
 
     /// Its width and height.
     pub fn size(mut self, size: f32) -> Self {
-        self.size = Some(size);
+        self.size = crate::layout::bound(size).filter(|size| size.is_finite());
         self
     }
 

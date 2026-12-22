@@ -84,9 +84,21 @@ struct CarouselState {
     height: f32,
     rotating: Option<bool>,
     shown_at: f64,
+    /// Whether rotation was paused last frame.
+    paused: bool,
     visited: Vec<bool>,
     focus_slide: Option<usize>,
     swipe: Option<f32>,
+    swiping: Swiping,
+}
+
+/// Whether the drag under way swipes the slides.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Swiping {
+    #[default]
+    Undecided,
+    Yes,
+    No,
 }
 
 /// The thumbnail painter of [`Carousel::thumbnails`].
@@ -230,9 +242,11 @@ impl<'a> Carousel<'a> {
             height: 0.0,
             rotating: None,
             shown_at: now,
+            paused: false,
             visited: Vec::new(),
             focus_slide: None,
             swipe: None,
+            swiping: Swiping::Undecided,
         });
         let count = self.count;
         let per_page = self.per_page.min(count.max(1));
@@ -267,6 +281,11 @@ impl<'a> Carousel<'a> {
         });
         let rotating = self.autoplay && several && rotating_wanted;
         let paused = hovering || focus_inside;
+        if paused || state.paused {
+            // Every slide gets a whole interval once rotation resumes.
+            state.shown_at = now;
+        }
+        state.paused = paused;
         let mut changed = false;
         let layout = egui::Layout::top_down(egui::Align::Min);
         let response = ui
@@ -306,13 +325,15 @@ impl<'a> Carousel<'a> {
                                     let next = ui.add(
                                         Button::icon(Glyph::ChevronRight, "Next slide")
                                             .size(Size::Sm)
-                                            .enabled(next_enabled),
+                                            .enabled(next_enabled)
+                                            .focusable_when_disabled(true),
                                     );
                                     let previous_enabled = self.looping || index > 0;
                                     let previous = ui.add(
                                         Button::icon(Glyph::ChevronLeft, "Previous slide")
                                             .size(Size::Sm)
-                                            .enabled(previous_enabled),
+                                            .enabled(previous_enabled)
+                                            .focusable_when_disabled(true),
                                     );
                                     if tooltip(next, "Next slide").clicked() {
                                         index = carousel_step(
@@ -358,20 +379,12 @@ impl<'a> Carousel<'a> {
                         }
                     }
                     // Rotation (RC-CAROUSEL-3.1, 3.2).
-                    if rotating && !paused {
-                        let due = state.shown_at + self.interval;
-                        if now >= due {
-                            index = if index >= last {
-                                0
-                            } else {
-                                carousel_step(index, true, per_move, count, per_page, false)
-                            };
+                    if rotating && !paused && now >= state.shown_at + self.interval {
+                        index = if index >= last {
+                            0
                         } else {
-                            crate::common::repaint_after_seconds(ui.ctx(), due - now);
-                        }
-                    } else if rotating {
-                        // Paused: every slide gets a whole interval once rotation resumes.
-                        state.shown_at = now;
+                            carousel_step(index, true, per_move, count, per_page, false)
+                        };
                     }
                     // Viewport.
                     let viewport_height = state.height.max(1.0) + 2.0;
@@ -388,9 +401,26 @@ impl<'a> Carousel<'a> {
                     );
                     let swipe_response = crate::common::drag::primary(swipe_response);
                     if self.swiping && several {
-                        if swipe_response.dragged() {
-                            let travel = state.swipe.unwrap_or(0.0) + swipe_response.drag_delta().x;
-                            state.swipe = Some(travel);
+                        if swipe_response.drag_started() {
+                            state.swiping = Swiping::Undecided;
+                        }
+                        let drag = crate::finger::drag(ui, &swipe_response, [true, false]);
+                        let travel =
+                            crate::common::drag::travel(&swipe_response).unwrap_or_default();
+                        // A drag is a swipe once it went 10 px, mostly across the slides, unless
+                        // it started on a control of a slide.
+                        if swipe_response.dragged()
+                            && state.swiping == Swiping::Undecided
+                            && travel.length() >= 10.0
+                        {
+                            let own = swipe_response.id;
+                            let across = crate::finger::main_axis(travel) == 0
+                                && drag.is_some()
+                                && !crate::finger::pressed_a_control(ui, viewport, own);
+                            state.swiping = if across { Swiping::Yes } else { Swiping::No };
+                        }
+                        if swipe_response.dragged() && state.swiping == Swiping::Yes {
+                            state.swipe = Some(travel.x);
                         }
                         if swipe_response.drag_stopped() {
                             let travel = state.swipe.take().unwrap_or(0.0);
@@ -558,14 +588,14 @@ impl<'a> Carousel<'a> {
             node.set_label(label.as_str());
             node.set_role_description("carousel");
         });
+        if rotating && !paused {
+            // One frame when the next page is due.
+            crate::common::repaint_after_seconds(ui.ctx(), state.shown_at + self.interval - now);
+        }
         ui.data_mut(|data| {
             data.insert_temp(id.with("rect"), response.rect);
             data.insert_temp(id, state);
         });
-        if rotating {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs_f64(0.25));
-        }
         CarouselResponse {
             response,
             changed: changed.then_some(index),

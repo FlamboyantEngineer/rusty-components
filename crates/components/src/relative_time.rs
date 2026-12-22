@@ -224,14 +224,15 @@ pub(crate) fn describe_on(
 ) -> Option<RelativeDescription> {
     let value = parse(value)?;
     let now_second = now.floor() as i64;
-    let now_local = now_second + reader.offset_at(now_second);
+    let now_local = now_second.saturating_add(reader.offset_at(now_second));
     let today = now_local.div_euclid(86_400);
     let (day, absolute, instant) = match value {
         Value::Date(date) => (date.days(), date.medium(), None),
         Value::DateTime { seconds, offset } => {
             // A value with an offset reads on the local day of its instant.
             let (local, utc) = if offset.is_some() {
-                (seconds + reader.offset_at(seconds), seconds)
+                let local = seconds.saturating_add(reader.offset_at(seconds));
+                (local, seconds)
             } else {
                 (seconds, reader.instant_of(seconds))
             };
@@ -423,7 +424,7 @@ impl RelativeTime {
 
     /// The type size; the body size by default.
     pub fn font_size(mut self, size: f32) -> Self {
-        self.font_size = Some(size);
+        self.font_size = Some(size).filter(|size| size.is_finite() && *size > 0.0);
         self
     }
 }
