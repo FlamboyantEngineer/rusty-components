@@ -28,14 +28,15 @@ impl ChatMessageActions<'_> {
                 });
             let mut state = self.state(&ctx);
             let rating = self.shown_rating(&state);
-            let chosen = crate::context_menu(target, |menu| self.menu_rows(menu, rating))
-                .flatten()
-                .or_else(|| {
-                    crate::menu::keyed_context_menu(target, open_keys, |menu| {
-                        self.menu_rows(menu, rating)
-                    })
+            let chosen =
+                crate::menu::pointer_context_menu(target, |menu| self.menu_rows(menu, rating))
                     .flatten()
-                });
+                    .or_else(|| {
+                        crate::menu::keyed_context_menu(target, open_keys, |menu| {
+                            self.menu_rows(menu, rating)
+                        })
+                        .flatten()
+                    });
             if let Some(command) = chosen {
                 self.run(&ctx, &mut state, command, rect, &mut out);
                 self.store(&ctx, state);

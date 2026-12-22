@@ -624,10 +624,11 @@ impl ChatList<'_> {
                                 && let Some(menu) = self.context_menu.as_mut()
                             {
                                 let title = conversation.title.as_str();
-                                let by_pointer = crate::context_menu(&response, |m| {
-                                    name_menu(m, title);
-                                    menu(m, conversation);
-                                });
+                                let by_pointer =
+                                    crate::menu::pointer_context_menu(&response, |m| {
+                                        name_menu(m, title);
+                                        menu(m, conversation);
+                                    });
                                 let by_keys = crate::menu::keyed_context_menu(
                                     &response,
                                     keyed_menu == Some(index),

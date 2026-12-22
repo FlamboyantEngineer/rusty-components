@@ -106,6 +106,7 @@ mod math_preview;
 #[cfg(feature = "charts")]
 mod measurement_charts;
 mod media_viewer;
+mod menus;
 #[cfg(feature = "compare")]
 mod merge_view;
 #[cfg(feature = "conversation")]
@@ -120,6 +121,7 @@ mod motion;
 mod multi_date_field;
 mod navigation;
 mod number_field;
+mod overlay_rules;
 mod overlays;
 #[cfg(feature = "pdf")]
 mod pdf_viewer;

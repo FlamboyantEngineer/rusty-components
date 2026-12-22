@@ -166,7 +166,12 @@ fn score_text(texts: &[String], query: &str) -> Option<u32> {
 /// A command matching every typed word but not the phrase ranks after every phrase match.
 const WORDS_BASE: u32 = 8;
 
-fn score_command(command: &Command, phrase: &str, words: &[String]) -> Option<u32> {
+fn score_command(
+    command: &Command,
+    fold: fn(&str) -> String,
+    phrase: &str,
+    words: &[String],
+) -> Option<u32> {
     // Folded once for the phrase and every word.
     let texts: Vec<String> = std::iter::once(&command.label)
         .chain(&command.keywords)
@@ -199,6 +204,12 @@ pub fn rank_commands(
     if text.is_empty() {
         return entries.to_vec();
     }
+    // Separators fold to spaces: typed alone they are looked for as they are.
+    let fold = if fold(text).trim().is_empty() {
+        str::to_lowercase
+    } else {
+        fold
+    };
     let phrase = fold(text);
     let words: Vec<String> = text.split_whitespace().map(fold).collect();
     let score = |command: &Command| match filter {
@@ -206,7 +217,7 @@ pub fn rank_commands(
             .chain(&command.keywords)
             .any(|candidate| filter(candidate, text))
             .then_some(0),
-        None => score_command(command, &phrase, &words),
+        None => score_command(command, fold, &phrase, &words),
     };
     rank_entries(entries, &score)
 }
@@ -342,6 +353,21 @@ mod tests {
             ["Résumé export"]
         );
         assert_eq!(labels(&rank_commands(&sample(), "  ", None)).len(), 7);
+    }
+
+    // RC-COMMAND-PALETTE-2.7: a separator typed alone is looked for as it is.
+    #[test]
+    fn a_separator_alone_finds_the_commands_that_hold_it() {
+        let entries = [
+            Command::new("a", "Sign-in options").into(),
+            Command::new("b", "Open recent").into(),
+            Command::new("c", "Import/export").into(),
+        ];
+        let found = |query| labels(&rank_commands(&entries, query, None));
+        assert_eq!(found("-"), ["Sign-in options"]);
+        assert_eq!(found("/"), ["Import/export"]);
+        assert!(found("_").is_empty());
+        assert_eq!(found("sign_in"), ["Sign-in options"]);
     }
 
     // RC-COMMAND-PALETTE-2.7: words in any order match after phrases; sections keep order.

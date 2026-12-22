@@ -9,7 +9,11 @@ use rusty_theme::{Size, Theme};
 use super::{
     Row, RowKey, RowLook, option_row, popup_frame, section_header, text_row, tree::TreeLook,
 };
-use crate::{Placement, PlacementAlign, TextMatchQuery, overlay::Float, strings};
+use crate::{
+    Placement, PlacementAlign, TextMatchQuery,
+    overlay::{Float, height_left},
+    strings,
+};
 
 /// Content drawn above the list, such as filters or a search box.
 pub(crate) type Header<'h> = Box<dyn FnOnce(&mut egui::Ui) + 'h>;
@@ -104,10 +108,11 @@ impl List<'_, '_> {
                 ui.painter()
                     .hline(line, y, egui::Stroke::new(1.0, theme.border()));
             }
-            // `.ui-combobox__listbox { max-height: 20rem; padding: 4px; gap: 1px }`.
+            // `.ui-combobox__listbox { max-height: 20rem; padding: 4px; gap: 1px }`, less when the
+            // window has less room (RC-OVERLAY-1.5).
             let list = egui::ScrollArea::vertical()
                 .id_salt(id.with("scroll"))
-                .max_height(320.0)
+                .max_height(height_left(ui).min(320.0))
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     egui::Frame::new()

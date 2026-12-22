@@ -167,7 +167,7 @@ impl<'a> Drawer<'a> {
         );
         let layer_id = id.with("layer");
         if !*open && shown <= 0.0 {
-            focus.close(ctx, Some(egui::LayerId::new(Order::Foreground, layer_id)));
+            focus.close(ctx);
             return DrawerResponse {
                 closed: None,
                 inner: None,
@@ -207,7 +207,7 @@ impl<'a> Drawer<'a> {
         let dismiss = self.dismiss;
         let escape_dismiss = self.escape_dismiss;
         let outside_dismiss = self.outside_dismiss;
-        let (response, outside) = blocking_layer(
+        let (_, outside) = blocking_layer(
             ctx,
             layer_id,
             Order::Foreground,
@@ -284,7 +284,7 @@ impl<'a> Drawer<'a> {
             }
             if closed.is_some() {
                 *open = false;
-                focus.close(ctx, Some(response.response.layer_id));
+                focus.close(ctx);
                 ctx.request_repaint();
             }
         }

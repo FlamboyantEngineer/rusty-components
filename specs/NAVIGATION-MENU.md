@@ -23,13 +23,14 @@ Reference: ui-components `specs/NAVIGATION-MENU.md`, `labs/reference/navigation-
 - **2.1** At most one panel is open. The menu keeps the open item's id, or the caller does with
   `show_with`; the response reports it and whether it changed.
 - **2.2** A press, Enter or Space on a trigger opens its panel, or closes it when open. Tab moves
-  into the open panel after its trigger.
+  into the open panel after its trigger. A pressed trigger takes focus.
 - **2.3** With `open_on_hover` (the default), a mouse resting on an item for 200 ms opens it;
   while the pointer has a panel open, moving onto another item switches at once. The panel closes
   300 ms after the pointer leaves the item and its panel. A press on a trigger whose panel the
   pointer opened pins it, as does focus moving into the panel; a pinned panel ignores the pointer
   leaving. Touch never opens by hover.
-- **2.4** Escape in a trigger or the panel closes it and focuses its trigger. A press outside the
+- **2.4** Escape in a trigger or the panel closes it, not the overlay around the menu (RC-OVERLAY-2.1),
+  and focuses its trigger. A press outside the
   menu, focus moving outside it and following a link close the open panel.
 - **2.5** An open id naming no item leaves every panel closed.
 

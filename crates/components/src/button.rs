@@ -205,6 +205,11 @@ impl Button {
         self
     }
 
+    /// Whether [`Button::enabled`] leaves it enabled.
+    pub(crate) fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
     /// Disables the button: dimmed and not clickable. `ui.add_enabled` does the same.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;

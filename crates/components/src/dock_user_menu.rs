@@ -11,7 +11,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::{focus_visible, galley, paint_focus_halo};
 use crate::glyph::Glyph;
-use crate::menu::{Band, Menu, show_menu_band, show_menu_band_leaving, show_menu_placed};
+use crate::menu::{Band, Menu, Trigger, show_menu_band, show_menu_band_leaving, show_menu_placed};
 use crate::motion::{self, Ease};
 use crate::people::{Avatar, AvatarVariant};
 use crate::strings;
@@ -369,6 +369,7 @@ fn show_floating(
         .accessible_name(menu_label);
     show_menu_placed(
         ui,
+        Trigger::new(response),
         popup,
         (Size::Md, FLOATING_WIDTH),
         PopupCloseBehavior::CloseOnClick,
@@ -430,7 +431,14 @@ fn show_band(
             .align_alternatives(&[])
             .gap(-sunk)
             .accessible_name(menu_label);
-        if let Some(drawn) = show_menu_band(ui, popup, sizes, &band, &mut draw) {
+        if let Some(drawn) = show_menu_band(
+            ui,
+            Trigger::target(response),
+            popup,
+            sizes,
+            &band,
+            &mut draw,
+        ) {
             shown = true;
             let drawn = drawn.rect.height();
             if (drawn - height).abs() > 0.5 {

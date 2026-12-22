@@ -20,6 +20,7 @@
 
 - **2.2** Controls beside the trigger sit at the end of the row. They never toggle the disclosure
   and are not part of the trigger's name.
+- **2.3** The trigger leaves them their room from the first frame they show, and when they grow.
 
 ## RC-DISCLOSURE-3 Accordion
 

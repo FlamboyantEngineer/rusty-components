@@ -7,7 +7,8 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
 
 - **1.1** A floating panel sits on its preferred side of its anchor, aligned to its centre, start
   or end, `offset` px away. When it does not fit there and flipping is on, it takes the opposite
-  side; it is then shifted to stay 12 px inside the screen. Its size comes from the previous pass,
+  side if it fits there or that side has more room; it is then shifted to stay 12 px inside the
+  screen, while its anchor shows. Its size comes from the previous pass,
   and it is invisible on the first pass that does not know it yet. Its corner falls on a whole
   pixel, so at a fractional scale it keeps its place and size from one pass to the next.
 - **1.2** An arrow is a 45° square of the panel's fill and border on the edge facing the anchor,
@@ -15,13 +16,22 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
 - **1.3** An opening overlay (a floating panel from its first visible pass, a dialog and its
   scrim, the command palette) fades in over `--ref-duration-fast`, easing out (`ref-fade`,
   `ref-fade-in`, [MOTION](MOTION.md)).
-- **1.4** A floating panel's layer covers the panel, so the pointer finds it above the page: the
+- **1.4** The layer of a floating panel, or of a non-modal dialog, covers the panel, so the pointer finds it above the page: the
   mouse wheel over a list inside it scrolls that list, not the page beneath.
+- **1.5** A floating panel is no taller than the room on the side it takes (React Aria's
+  `maxHeight`): a list inside it shortens and scrolls, other content scrolls as a whole and follows
+  keyboard focus. With less than about three rows of room on either side it covers its anchor
+  rather than leave the screen.
+- **1.6** A panel above its anchor, or centred on it, whose content grows or shrinks is drawn at its
+  new place in the same frame: its foot stays at the anchor.
 
 ## RC-OVERLAY-2 Escape
 
 - **2.1** Open overlays form a stack in the order they opened. Escape closes only the newest, and
-  only when no egui menu or select is open inside it and no widget drawn before took the key.
+  only when no egui popup is open inside it and no widget drawn before took the key. The list,
+  calendar or panel of a picker is one of them, and a menu takes the Escape that closes it, so one
+  press closes the picker or menu and leaves the dialog, drawer or popover around it open. A
+  panel that stays beside the reader's work (a floating toolbar) is none.
 
 ## RC-OVERLAY-3 Focus
 
@@ -30,10 +40,18 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   ring on the stop it focused.
 - **3.2** A modal overlay traps focus: Tab and Shift+Tab cycle through its focus stops, and the
   layers beneath it take no presses.
-- **3.3** Closing returns focus to the widget that opened it, when focus was inside the overlay or
-  nowhere; focus the reader moved elsewhere stays there.
+- **3.3** Closing, by the reader or by the host, returns focus to the widget that opened it (the one
+  the pointer clicked, or the one that had focus), when focus was inside the overlay or nowhere;
+  focus the reader moved elsewhere stays there. Closing a dialog opened from a dialog returns focus
+  into the one beneath.
+- **3.4** For assistive technology the overlay is one node with its role and name that holds
+  everything in it, marked modal when it blocks the page; the page beneath a modal overlay is then
+  hidden, but for the messages of live regions.
+- **3.5** An overlay the host stops drawing, instead of telling it to close, is closed: focus returns
+  as above, and showing it again is a new opening.
 
 Differences from ui-components: egui has no DOM order, so the stops of an overlay follow the order
 in which it draws them, and the overlay's own node, which takes focus on open, is a Tab stop too.
 egui may run a pass again with the same input; focus returned on close is asked for again in the
-following pass so a replayed Escape cannot drop it.
+following passes while nothing has it, so a replayed Escape cannot drop it. A press in egui gives
+most widgets no focus, so the clicked widget counts as the opener.

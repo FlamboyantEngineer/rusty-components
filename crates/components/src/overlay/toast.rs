@@ -126,6 +126,8 @@ struct Entry {
     content: ToastContent,
     /// Milliseconds left, while it has a lifetime.
     remaining: Option<f64>,
+    /// Whether its lifetime runs: from the first pass that shows it, not from the one before.
+    started: bool,
     /// When it started leaving, for its exit.
     closing: Option<f64>,
     /// Whether it leaves without being reported as closed (replaced or cleared).
@@ -210,6 +212,7 @@ impl ToastQueue {
             id: options.id,
             content,
             remaining,
+            started: false,
             closing: None,
             silent: false,
         });
@@ -229,6 +232,7 @@ impl ToastQueue {
             let was_pending = entry.content.pending;
             if timeout.is_some() || content.pending || was_pending {
                 entry.remaining = lifetime(&content, timeout, default);
+                entry.started = false;
             }
             entry.content = content;
         }
@@ -296,7 +300,13 @@ impl ToastQueue {
                     continue;
                 }
                 open += 1;
-                if !paused && let Some(remaining) = &mut entry.remaining {
+                // The time since the last pass is none of a toast's that was not showing then:
+                // egui draws nothing while nothing happens (RC-TOAST-1.2).
+                let started = std::mem::replace(&mut entry.started, true);
+                if started
+                    && !paused
+                    && let Some(remaining) = &mut entry.remaining
+                {
                     *remaining -= elapsed;
                     if *remaining <= 0.0 {
                         entry.closing = Some(now);

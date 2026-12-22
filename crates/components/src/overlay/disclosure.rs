@@ -187,10 +187,11 @@ fn trigger(
         // The trigger takes the room the actions left at the last pass; they follow it, in
         // order, at the row's end.
         let actions_id = id.with("actions-width");
+        let actions_last = ui
+            .data(|data| data.get_temp::<f32>(actions_id))
+            .unwrap_or(0.0);
         let actions_width = if actions.is_some() {
-            ui.data(|data| data.get_temp::<f32>(actions_id))
-                .unwrap_or(0.0)
-                + 4.0
+            actions_last + 4.0
         } else {
             0.0
         };
@@ -261,7 +262,12 @@ fn trigger(
             );
             actions(&mut child);
             let used = child.min_rect();
-            ui.data_mut(|data| data.insert_temp(actions_id, used.right() - start));
+            let taken = used.right() - start;
+            // Measured anew, the row is laid out again before it shows (RC-DISCLOSURE-2.3).
+            if (taken - actions_last).abs() > 0.5 {
+                ui.data_mut(|data| data.insert_temp(actions_id, taken));
+                ui.ctx().request_discard("disclosure actions measured");
+            }
             ui.allocate_rect(used, Sense::hover());
         }
         trigger_response = Some(response);

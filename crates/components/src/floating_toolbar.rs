@@ -152,7 +152,7 @@ impl FloatingToolbar {
                 frame: toolbar_frame(&theme),
             };
             let label = self.label.clone();
-            let (inner, _, _, _) = float.show(&ctx, self.id, Order::Foreground, |ui| {
+            let (inner, _, _, _) = float.show_beside(&ctx, self.id, Order::Foreground, |ui| {
                 ui.horizontal(|ui| {
                     // `.ui-floating-toolbar__row { gap: 2px }`.
                     ui.spacing_mut().item_spacing.x = 2.0;

@@ -8,8 +8,11 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Badge, Button, Glyph, Menu, MenuItem, Tone, Variant, chat_effort_slider::EffortSlider,
-    common::memory, menu::show_menu_closing, strings,
+    Badge, Button, Glyph, Menu, MenuItem, Tone, Variant,
+    chat_effort_slider::EffortSlider,
+    common::memory,
+    menu::{Trigger, show_menu_closing},
+    strings,
 };
 
 /// A short mark beside a model's or an effort's name in the menu, such as "New" or
@@ -556,6 +559,7 @@ impl<'a> ChatModelPicker<'a> {
             };
             let picked = show_menu_closing(
                 ui,
+                Trigger::new(&response),
                 popup,
                 (Size::Md, width),
                 PopupCloseBehavior::CloseOnClickOutside,
