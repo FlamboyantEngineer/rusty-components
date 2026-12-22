@@ -22,7 +22,8 @@ and cleaning the local workspace outputs. Use the same entry point in editor tas
 2. Write its requirements in the right `specs/` file.
 3. Implement it in `crates/components/src/`, drawing with `Theme` and `Size`; export it from
    `lib.rs`.
-4. Test its behaviour in `crates/components/tests/` by role and label, naming the ids.
+4. Test its behaviour in `crates/components/tests/it/` by role and label, naming the ids: one
+   module per file, listed in `main.rs` with the feature its widget is behind.
 5. Add its lab: a `Lab` variant and a function in `labs/src/labs.rs`, and its id in
    `tools/showcase.mjs`.
 6. Run the gates in [AGENTS.md](AGENTS.md) and attach a showcase to the pull request.

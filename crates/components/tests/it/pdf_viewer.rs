@@ -2,8 +2,6 @@
 //! accessibility tree by role and label, with keys and presses as a reader would. The engine works
 //! on its own thread, so the tests step frames until it has answered.
 
-#![cfg(feature = "pdf")]
-
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -21,9 +19,9 @@ use rusty_components::{
 };
 
 /// Three pages of 420 by 595 points.
-const REPORT: &[u8] = include_bytes!("../../../labs/samples/seasonal-report.pdf");
+const REPORT: &[u8] = include_bytes!("../../../../labs/samples/seasonal-report.pdf");
 /// The same report behind the password `orchard`.
-const LOCKED: &[u8] = include_bytes!("../../../labs/samples/seasonal-report-locked.pdf");
+const LOCKED: &[u8] = include_bytes!("../../../../labs/samples/seasonal-report-locked.pdf");
 
 /// A text-only PDF of `count` pages of 420 by 595 points.
 fn long_pdf(count: usize) -> Arc<[u8]> {

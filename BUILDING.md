@@ -10,6 +10,7 @@ Run from the repository root. From a member, adjust the path to the script as ne
 | Check | `py -3 tools/clean-build.py check --workspace` | `python3 tools/clean-build.py check --workspace` |
 | Release | `py -3 tools/clean-build.py build --release --workspace` | `python3 tools/clean-build.py build --release --workspace` |
 | Test | `py -3 tools/clean-build.py test --workspace` | `python3 tools/clean-build.py test --workspace` |
+| One test module | `py -3 tools/clean-build.py test -p rusty-components --test it table::` | `python3 tools/clean-build.py test -p rusty-components --test it table::` |
 | No default features | `py -3 tools/clean-build.py test -p rusty-components --no-default-features` | `python3 tools/clean-build.py test -p rusty-components --no-default-features` |
 | Examples | `py -3 tools/clean-build.py build --workspace --examples` | `python3 tools/clean-build.py build --workspace --examples` |
 | Benchmarks | `py -3 tools/clean-build.py bench --workspace` | `python3 tools/clean-build.py bench --workspace` |
