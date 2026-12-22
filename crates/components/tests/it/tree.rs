@@ -1,6 +1,6 @@
 //! Behaviour of the tree, driven through its accessibility tree.
 
-use egui::{Key, Role};
+use egui::{Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -614,6 +614,11 @@ fn shown(harness: &Harness<'_, Grove>) -> Vec<String> {
         .collect()
 }
 
+fn selected<'h>(harness: &'h Harness<'_, Grove>) -> Vec<&'h str> {
+    let state = &harness.state().state;
+    state.selected.iter().map(String::as_str).collect()
+}
+
 fn focused(harness: &Harness<'_, Grove>) -> Option<String> {
     harness
         .query_by(|node| node.is_focused() && node.label().is_some())
@@ -625,6 +630,19 @@ fn focus(harness: &mut Harness<'_, Grove>, id: &str) {
         .get_by_role_and_label(Role::TreeItem, &format!("Node {id}"))
         .focus();
     harness.run();
+}
+
+fn tick(harness: &mut Harness<'_, Grove>, id: &str) {
+    harness
+        .get_by_role_and_label(Role::CheckBox, &format!("Select Node {id}"))
+        .click();
+    harness.run();
+}
+
+fn checks(tree: Tree<'_>) -> Tree<'_> {
+    tree.selection_mode(SelectionMode::Multiple)
+        .checkbox_selection(true)
+        .selection_propagation(true)
 }
 
 // RC-TREE-6.1: a filter also opens the way to matches that arrive later, and a branch the reader
@@ -679,6 +697,47 @@ fn a_disabled_branch_shows_the_children_it_is_opened_for() {
         .click();
     harness.run();
     assert_eq!(shown(&harness), ["a", "zed", "e", "b"]);
+}
+
+// RC-TREE-5.2: children that load under a selected branch arrive selected.
+#[test]
+fn children_that_load_under_a_selected_branch_arrive_selected() {
+    let mut harness = grove(vec![leaf("a").has_children(true), leaf("b")], checks);
+    tick(&mut harness, "a");
+    assert_eq!(selected(&harness), ["a"]);
+    let changes = harness.state().changes;
+    harness.state_mut().nodes[0].children = vec![leaf("a1"), leaf("a2"), leaf("a3").disabled(true)];
+    harness.state_mut().state.expanded.insert("a".to_owned());
+    harness.run();
+    assert_eq!(selected(&harness), ["a", "a1", "a2"]);
+    assert_eq!(harness.state().changes, changes + 1, "reported once");
+    tick(&mut harness, "a1");
+    assert_eq!(selected(&harness), ["a2"], "a1 is left out, a2 stays");
+}
+
+// RC-TREE-6.2, RC-TREE-5.2: selecting all under a filter selects what it shows, and a branch with
+// hidden children that stay unselected shows mixed; without a filter it reaches closed branches.
+#[test]
+fn selecting_all_never_claims_hidden_rows() {
+    let nodes = || {
+        vec![
+            leaf("a").children(vec![leaf("a1"), leaf("a2"), leaf("a3")]),
+            leaf("b"),
+        ]
+    };
+    let mut harness = grove(nodes(), checks);
+    harness.state_mut().filter = "a1".to_owned();
+    harness.run();
+    focus(&mut harness, "a1");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.run();
+    assert_eq!(selected(&harness), ["a1"]);
+
+    let mut harness = grove(nodes(), checks);
+    focus(&mut harness, "a");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.run();
+    assert_eq!(selected(&harness), ["a", "a1", "a2", "a3", "b"]);
 }
 
 // RC-TREE-3.1: when the focused row goes, focus moves to the nearest row left, or to the closest

@@ -169,6 +169,29 @@ pub(crate) fn propagate(nodes: &[TreeNode], selected: &mut BTreeSet<String>, id:
     settle_branches(&visits, selected);
 }
 
+/// Selects the loaded, enabled descendants of every selected branch, so children that load under one
+/// arrive selected. Returns whether any was missing (RC-TREE-5.2).
+pub(crate) fn select_descendants(visits: &[Visit<'_>], selected: &mut BTreeSet<String>) -> bool {
+    if selected.is_empty() {
+        return false;
+    }
+    let mut missing = Vec::new();
+    // Whether each visit or an ancestor of it is a selected, enabled row: parents come first.
+    let mut covered = Vec::with_capacity(visits.len());
+    for visit in visits {
+        let node = visit.node;
+        let inherited = visit.parent.is_some_and(|parent: usize| covered[parent]);
+        let own = !node.disabled && selected.contains(&node.id);
+        if inherited && !own && !node.disabled {
+            missing.push(node.id.clone());
+        }
+        covered.push(inherited || own);
+    }
+    let any = !missing.is_empty();
+    selected.extend(missing);
+    any
+}
+
 /// Each loaded branch, deepest first, is selected exactly when all its enabled children are.
 pub(crate) fn settle_branches(visits: &[Visit<'_>], selected: &mut BTreeSet<String>) {
     for visit in visits.iter().rev() {

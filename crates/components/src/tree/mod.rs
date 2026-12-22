@@ -557,11 +557,13 @@ impl<'a> Tree<'a> {
             .flatten();
         memory.follow_filter(&filter, matched.as_ref());
         let shown = matched.as_deref().map(|matched| &matched.shown);
+        // Children that loaded under a selected branch arrive selected (RC-TREE-5.2).
+        let arrived = self.propagates() && model::select_descendants(&visits, &mut state.selected);
         let mut response = TreeResponse {
             response: ui.interact(Rect::NOTHING, id, Sense::hover()),
             action: None,
             expanded_changed: false,
-            selection_changed: false,
+            selection_changed: arrived,
             load: Vec::new(),
             renamed: None,
             menu_action: None,
@@ -589,7 +591,7 @@ impl<'a> Tree<'a> {
             })
             .or_else(|| rows.iter().position(|row| usable(*row)));
         let stop = stop_index.map(|index| visits[rows[index]].node.id.clone());
-        let mixed = if self.propagation {
+        let mixed = if self.propagates() {
             indeterminate(&visits, &state.selected)
         } else {
             BTreeSet::new()
@@ -1247,6 +1249,10 @@ impl<'a> Tree<'a> {
         self.selects() && self.selection_behavior == SelectionBehavior::Replace
     }
 
+    fn propagates(&self) -> bool {
+        self.propagation && self.selection_mode == SelectionMode::Multiple
+    }
+
     fn press(&self, ui: &Ui, pass: &mut Pass<'_, '_>, node: &TreeNode, expanded: bool) {
         if self.selects() {
             if self.replaces() {
@@ -1407,14 +1413,14 @@ impl<'a> Tree<'a> {
         } else if ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::A))
             && self.selection_mode == SelectionMode::Multiple
         {
-            // Select all shown rows that are not disabled (RC-TREE-6.2).
-            for row in rows {
-                let row_node = visits[*row].node;
-                if !row_node.disabled {
-                    pass.state.selected.insert(row_node.id.clone());
+            // Every loaded row that is not disabled, open or not; under a filter only those it
+            // shows, and each branch then follows its children (RC-TREE-6.2).
+            for (index, visit) in visits.iter().enumerate() {
+                if !visit.node.disabled && pass.shown.is_none_or(|shown| shown.contains(&index)) {
+                    pass.state.selected.insert(visit.node.id.clone());
                 }
             }
-            if self.propagation && !pass.filtering {
+            if self.propagates() {
                 model::settle_branches(visits, &mut pass.state.selected);
             }
             pass.response.selection_changed = true;

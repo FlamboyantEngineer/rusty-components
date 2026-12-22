@@ -79,7 +79,8 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   tree.
 - **5.2** With `selection_propagation` in multiple selection, selecting or deselecting a row does
   the same to its loaded enabled descendants, and each branch is then selected exactly when all
-  its enabled children are; a row not selected while a descendant is shows a mixed checkbox.
+  its enabled children are. Enabled descendants of a selected branch that are not selected, as when
+  they load later, become selected, reported by `selection_changed`. A row not selected while a descendant is shows a mixed checkbox.
 
 ## RC-TREE-6 Filtering
 
@@ -89,7 +90,9 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   and collapsing then changes the filter's own expansion, which a new query starts again, and the
   reader's expansion returns once the filter clears. The rows are matched again only when the
   filter, a row's text or the hierarchy changes.
-- **6.2** Ctrl+A (Cmd+A) in multiple selection selects the shown rows that are not disabled.
+- **6.2** Ctrl+A (Cmd+A) in multiple selection adds every loaded row that is not disabled, open or
+  not; under a filter only the rows it shows. With propagation each branch then follows its
+  children (RC-TREE-5.2), so one with hidden children that stay unselected shows mixed.
 
 ## RC-TREE-7 Renaming
 
