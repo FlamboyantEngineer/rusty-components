@@ -641,7 +641,7 @@ fn tab_stops(second_read_only: bool) -> Vec<String> {
         let focused = harness
             .root()
             .children_recursive()
-            .find(|node| node.is_focused());
+            .find(egui_kittest::Node::is_focused);
         stops.push(focused.map_or_else(String::new, |node| {
             node.accesskit_node().label().unwrap_or_default()
         }));

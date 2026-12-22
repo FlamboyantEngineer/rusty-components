@@ -215,9 +215,9 @@ fn bitmap_size(ui: &Ui, size: Vec2, pixels_per_point: f32) -> [u32; 2] {
     if area > MAX_PAGE_PIXELS {
         pixels *= (MAX_PAGE_PIXELS / area).sqrt();
     }
-    let side = pixels.max_elem();
-    if side > longest {
-        pixels *= longest / side;
+    let larger = pixels.max_elem();
+    if larger > longest {
+        pixels *= longest / larger;
     }
     [pixels.x, pixels.y].map(|side| side.round().clamp(1.0, longest) as u32)
 }

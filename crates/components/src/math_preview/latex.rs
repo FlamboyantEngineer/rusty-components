@@ -102,6 +102,8 @@ fn with_alignment(mathml: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
 
     #[test]
@@ -189,7 +191,7 @@ mod tests {
             let mut source = String::from("\\def\\a{\\sqrt}");
             for pair in names.as_bytes().windows(2) {
                 let (from, to) = (char::from(pair[0]), char::from(pair[1]));
-                source += &format!("\\def\\{to}{{\\{from}{}}}", "\\sqrt".repeat(30));
+                let _ = write!(source, "\\def\\{to}{{\\{from}{}}}", "\\sqrt".repeat(30));
             }
             source + "\\z x"
         };
@@ -200,7 +202,7 @@ mod tests {
             format!("{}x", "\\sqrt[3]".repeat(1_200)),
             format!("x^{}x", "\\sqrt[\\sqrt2]".repeat(800)),
             format!("\\def\\a#1{{{}x}}\\a\\sqrt", "#1".repeat(3_000)),
-            format!("\\def\\a#1.{{\\a\\sqrt#1.}}\\a x."),
+            "\\def\\a#1.{\\a\\sqrt#1.}\\a x.".to_owned(),
             chain("abcdefghijklmnopqrstuvwxyz"),
             "\\relax".repeat(1_600),
             "\\def\\a{}".repeat(1_200),

@@ -329,8 +329,14 @@ fn scrolled(source: String) -> Harness<'static, f32> {
 // RC-MARKDOWN-2.17: a long document draws what is near the view, each part at its own place.
 #[test]
 fn rc_markdown_2_17_draws_long_documents_by_view() {
-    let headings: String = (0..1_000).map(|n| format!("# part {n}\n\n")).collect();
-    let items: String = (0..1_000).map(|n| format!("- part {n}\n")).collect();
+    let headings = (0..1_000)
+        .map(|n| format!("# part {n}\n\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let items = (0..1_000)
+        .map(|n| format!("- part {n}\n"))
+        .collect::<Vec<_>>()
+        .concat();
     for (source, role) in [(headings, Role::Heading), (items, Role::Paragraph)] {
         let mut harness = scrolled(source);
         harness.run();
@@ -365,9 +371,10 @@ fn rc_markdown_2_17_tab_reaches_links_out_of_view() {
             }
         })
         .collect();
-    let dense: String = (0..2_000)
+    let dense = (0..2_000)
         .map(|n| format!("[link {n}](https://example.com) "))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     for source in [sparse, dense] {
         let mut harness = scrolled(source);
         harness.run();

@@ -363,7 +363,7 @@ fn read_text(pdf: &Pdf, index: usize) -> Result<PageText, String> {
 const PAGE_LIMIT: Duration = Duration::from_secs(20);
 /// How long it may take to open a document.
 #[cfg(not(target_arch = "wasm32"))]
-const OPEN_LIMIT: Duration = Duration::from_secs(60);
+const OPEN_LIMIT: Duration = Duration::from_mins(1);
 /// The most threads left behind, still busy with work nobody waits for: no more documents open
 /// until one of them is through.
 #[cfg(not(target_arch = "wasm32"))]
@@ -673,6 +673,8 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
 
     /// Polls until the engine answers an open.
@@ -753,7 +755,7 @@ mod tests {
         }
         let mut file = "%PDF-1.4\n".to_owned();
         for (index, object) in objects.iter().enumerate() {
-            file += &format!("{} 0 obj\n{object}\nendobj\n", index + 1);
+            let _ = write!(file, "{} 0 obj\n{object}\nendobj\n", index + 1);
         }
         file += "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
         Arc::from(file.into_bytes())

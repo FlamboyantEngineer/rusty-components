@@ -99,7 +99,7 @@ fn is_large_image(dict: &Dict<'_>) -> bool {
     let side = |long: &[u8], short: &[u8]| {
         dict.get::<i64>(long)
             .or_else(|| dict.get::<i64>(short))
-            .map_or(0, |side| side.unsigned_abs())
+            .map_or(0, i64::unsigned_abs)
     };
     let pixels = side(keys::WIDTH, keys::W).saturating_mul(side(keys::HEIGHT, keys::H));
     // Inks, or the four of the largest other colour space.
