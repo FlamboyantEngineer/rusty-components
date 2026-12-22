@@ -56,6 +56,17 @@ pub(crate) fn reduced(ctx: &Context) -> bool {
     ctx.global_style().animation_time <= 0.0
 }
 
+/// How far a loop of `period` seconds is through its round, from 0 up to 1 (RC-MOTION-1.2). The
+/// remainder is taken in `f64`: an `f32` counts a clock of days in steps longer than a frame.
+pub(crate) fn phase(ctx: &Context, period: f32) -> f32 {
+    let period = f64::from(period.max(0.1));
+    let time = ctx.input(|input| input.time);
+    #[expect(clippy::cast_possible_truncation)]
+    let phase = (time.rem_euclid(period) / period) as f32;
+    // The largest f64 below 1 rounds to 1 as an f32, which is the start of the next round.
+    if phase >= 1.0 { 0.0 } else { phase }
+}
+
 /// A value a transition can carry.
 pub(crate) trait Tweenable: Copy + PartialEq + Send + Sync + 'static {
     /// The value `t` of the way from `self` to `to`.

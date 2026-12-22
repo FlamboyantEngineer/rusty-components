@@ -75,9 +75,7 @@ impl Spinner {
         let (start, sweep) = if self.still || crate::motion::reduced(ui.ctx()) {
             (0.0, 0.25)
         } else {
-            let period = theme.tokens.duration_spin.max(0.1);
-            let time = ui.input(|input| input.time) as f32;
-            let t = (time % period) / period;
+            let t = crate::motion::phase(ui.ctx(), theme.tokens.duration_spin);
             ui.ctx().request_repaint();
             // ref-spinner-turn: two turns on --ref-ease-spin.
             let turn = 2.0 * cubic_bezier(0.4, 0.2, 0.6, 0.8, t);
@@ -268,8 +266,7 @@ impl Widget for ProgressBar {
         } else {
             {
                 // ref-progress-slide: a 40% fill crossing the track, eased in and out.
-                let period = tokens.duration_loop.max(0.1);
-                let t = (ui.input(|input| input.time) as f32 % period) / period;
+                let t = crate::motion::phase(ui.ctx(), tokens.duration_loop);
                 ui.ctx().request_repaint();
                 let eased = cubic_bezier(0.42, 0.0, 0.58, 1.0, t);
                 let span = track_rect.width() * 0.4;

@@ -11,7 +11,8 @@ Reference: ui-components `labs/reference/*.css` (every `transition` and `@keyfra
   (`ease` when it names none). A new target mid-way starts from the current value; a value drawn
   for the first time takes its target at once, as CSS does.
 - **1.2** A loop (a spinner, a pulse, a shimmer) repeats over `--ref-duration-loop` (1.2 s) or
-  `--ref-duration-spin` (2.4 s) and keeps frames coming only while it is drawn.
+  `--ref-duration-spin` (2.4 s) and keeps frames coming only while it is drawn. Its phase is
+  exact however large the clock is.
 - **1.3** Reduced motion: a host sets the egui style's `animation_time` to 0 (the counterpart of
   `prefers-reduced-motion: reduce`; `egui_kittest` does so by default); every transition then
   jumps to its target and every loop rests in its still state (a still spinner ring, an unlit

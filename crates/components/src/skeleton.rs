@@ -87,11 +87,10 @@ impl Skeleton {
         if !self.animated || crate::motion::reduced(ui.ctx()) {
             return color;
         }
-        let period = theme.tokens.duration_loop.max(0.1);
-        let time = ui.input(|input| input.time) as f32;
+        let t = crate::motion::phase(ui.ctx(), theme.tokens.duration_loop);
         ui.ctx().request_repaint();
         // ref-skeleton-pulse: opacity 1 to 0.45 at half way, eased in and out.
-        let wave = 0.5 - 0.5 * (TAU * (time % period) / period).cos();
+        let wave = 0.5 - 0.5 * (TAU * t).cos();
         color.gamma_multiply(1.0 - 0.55 * wave)
     }
 

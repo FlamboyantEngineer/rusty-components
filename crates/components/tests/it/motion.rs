@@ -3,7 +3,7 @@
 
 use egui::{Color32, Rect, Role, Shape, epaint::ClippedShape};
 use egui_kittest::{Harness, kittest::Queryable as _};
-use rusty_components::{SegmentedChoice, Tabs};
+use rusty_components::{ProgressBar, SegmentedChoice, Skeleton, Spinner, Tabs};
 use rusty_theme::Theme;
 
 /// Every filled rectangle drawn this frame, in `color`.
@@ -266,4 +266,41 @@ fn tab_bar_of<S>(harness: &Harness<'_, S>) -> Rect {
         .collect();
     assert_eq!(bars.len(), 1, "one indicator bar: {bars:?}");
     bars[0]
+}
+
+/// The shapes one pass of `show` paints at `time`, in a context that allows motion.
+fn painted_at(ctx: &egui::Context, time: f64, show: fn(&mut egui::Ui)) -> String {
+    let input = egui::RawInput {
+        time: Some(time),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| show(ui));
+    output.textures_delta.clear();
+    format!("{:?}", output.shapes)
+}
+
+// RC-MOTION-1.2: a loop moves on every frame however long the application has run, and with a clock
+// that counts from 1970.
+#[test]
+fn loops_run_smoothly_with_a_large_clock() {
+    let loops: [fn(&mut egui::Ui); 3] = [
+        |ui| drop(ui.add(Spinner::new())),
+        |ui| drop(ui.add(Skeleton::new())),
+        |ui| drop(ui.add(ProgressBar::indeterminate())),
+    ];
+    for (index, show) in loops.into_iter().enumerate() {
+        for start in [10.0, 30.0 * 86_400.0, 1.7e9] {
+            let ctx = egui::Context::default();
+            let mut frames: Vec<String> = (0..60)
+                .map(|frame| painted_at(&ctx, start + f64::from(frame) / 60.0, show))
+                .collect();
+            frames.sort();
+            frames.dedup();
+            assert!(
+                frames.len() > 30,
+                "loop {index} from {start}: {} pictures",
+                frames.len()
+            );
+        }
+    }
 }

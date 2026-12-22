@@ -206,14 +206,13 @@ impl EffortSlider<'_> {
     fn paint_sparkles(&self, ui: &Ui, painter: &Painter, fill: Rect, theme: &Theme) {
         let floating = self.animated && !motion::reduced(ui.ctx());
         // `animation: ref-effort-sparkle calc(var(--ref-duration-loop) * 2) ease-in-out`.
-        let period = theme.tokens.duration_loop * 2.0;
-        let now = ui.input(|input| input.time) as f32;
+        let phase = motion::phase(ui.ctx(), theme.tokens.duration_loop * 2.0);
         for (at, scale, delay) in SPARKLES {
             let size = SPARKLE * scale;
             let center = pos2(fill.min.x + fill.width() * at, fill.center().y);
             let (rise, opacity) = if floating {
                 // From 40% below the middle to 160% above, fading in by 40% of the way and out.
-                let t = ease_in_out((now / period + delay).fract());
+                let t = ease_in_out((phase + delay).fract());
                 let opacity = if t < 0.4 {
                     0.95 * t / 0.4
                 } else {
