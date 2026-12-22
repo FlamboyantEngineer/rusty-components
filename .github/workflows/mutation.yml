@@ -1,0 +1,61 @@
+name: Mutation
+
+# The mutation pilot (docs/ANTI-SLOP.md): cargo-mutants mutates the module `.cargo/mutants.toml`
+# names and runs its tests against each mutant. It fails when cargo-mutants fails or the share of
+# mutants the tests catch falls under the floor in tools/anti-slop/mutation-floor.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .cargo/mutants.toml
+      - .github/workflows/mutation.yml
+      - crates/components/src/number_field/**
+      - tools/anti-slop/mutation-floor
+      - tools/anti-slop/mutation-score.py
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    name: Mutation
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      # actions/checkout cannot fetch from this SHA-256 repository (see ci.yml). A scheduled run
+      # tests dev.
+      - name: Check out
+        env:
+          TOKEN: "${{ github.token }}"
+          REPO: "${{ github.repository }}"
+          REF: "${{ github.event_name == 'schedule' && 'refs/heads/dev' || github.ref }}"
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          git fetch --depth=1 origin "$REF"
+          git checkout --detach FETCH_HEAD
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: cargo-mutants
+        id: mutants
+        env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+        run: |
+          set +e
+          cargo mutants --jobs 2 --no-shuffle
+          echo "exit=$?" >> "$GITHUB_OUTPUT"
+      # Exit 2 means mutants were missed, which the floor judges; any other failure fails here.
+      - name: Score against the floor
+        if: ${{ !cancelled() }}
+        run: python3 -B tools/anti-slop/mutation-score.py mutants.out "${{ steps.mutants.outputs.exit || 1 }}"

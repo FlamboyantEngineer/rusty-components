@@ -19,9 +19,13 @@ Before every commit, run these checks and confirm that all pass. Use `py -3` in 
 cargo fmt --all --check
 python3 tools/check-duplicates.py
 python3 -B tools/test-clean-build.py
-python3 tools/clean-build.py lint
+python3 -B tools/anti-slop/check.py
+python3 tools/clean-build.py lint      # its last stage is the anti-slop ratchet
 python3 tools/clean-build.py verify
 ```
+
+A change to `Cargo.toml` or `Cargo.lock` also runs `cargo deny --locked check` and `cargo machete`;
+a change to `tools/anti-slop/` runs `python3 -B tools/anti-slop/test_check.py`.
 
 The lint batch runs Clippy with warnings denied for all workspace targets with `full`, persistence,
 the defaults, no defaults, each feature alone and the web's code (it needs the
@@ -32,6 +36,32 @@ components and the theme without default features. CI also packages
 `tools/build-web.sh` and enforces `tools/wasm-budget` on the `web-labs` artifact.
 
 Never weaken a lint, allow a warning crate-wide or skip a test to get green.
+
+## Anti-slop findings
+
+Lints and checks reject code that claims more than it proves ([docs/ANTI-SLOP.md](docs/ANTI-SLOP.md)).
+The lint batch fails on any finding that `tools/anti-slop/baseline.json` does not hold; the held
+ones predate the checks. Fix a finding; do not hold it.
+
+- **Prove the value instead of assuming it.** No `unwrap`, `expect`, `panic!`, out-of-range index
+  or byte slice of a string in library code: match, use `get`, `char_indices`, or make the type
+  carry the invariant. Name every enum variant instead of a `_` arm.
+- **A suppression says why.** `#[expect(lint, reason = "...")]` on the item, never `#[allow]`,
+  never `#![allow]` over a module, never a lint turned down in a manifest.
+- **A test asserts what a user sees.** An `assert…!`, a role and label query, or an
+  `assert_…`/`expect_…` helper; a test that only runs code fails. Wait on the event, not
+  `thread::sleep`. Drive the real widget through `egui_kittest` and a real host: no mocking
+  crates.
+- **Shipped code is finished.** No `TODO`, `FIXME`, "for now" comments, commented-out code,
+  `dbg!` or prints.
+- **Every requirement is tested.** A new `RC-` requirement is named by a test; an id the code
+  names exists in a spec.
+
+`python3 tools/clean-build.py anti-slop --update` lowers the baseline after you fixed held
+findings; `--accept` moves counts with moved code, which review reads in the diff. Where a source
+rule is wrong for one line, write `// anti-slop: allow(<rule>) -- <reason>` on it. A mutant that
+survives in the `Mutation` workflow names a behaviour no test asserts: add the test, do not lower
+the floor.
 
 ## Rules
 

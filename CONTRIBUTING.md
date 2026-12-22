@@ -8,7 +8,7 @@
 | `crates/components` | `rusty-components`: the widgets, glyphs and their behaviour tests |
 | `labs` | `rusty-labs`: the lab app, one section per lab behind a picker, web entry |
 | `specs` | Requirements with `RC-` ids |
-| `tools` | `sync.mjs` (tokens and glyphs from ui-components), `build-web.sh`, `showcase.mjs`, `readme-images.mjs` (the README pictures) |
+| `tools` | `sync.mjs` (tokens and glyphs from ui-components), `build-web.sh`, `showcase.mjs`, `readme-images.mjs` (the README pictures), `anti-slop/` (the checks in [docs/ANTI-SLOP.md](docs/ANTI-SLOP.md)) |
 
 ## Building and testing
 

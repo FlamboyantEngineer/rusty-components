@@ -1,6 +1,7 @@
 # Clean workspace builds
 
-Use Python 3.10+, Git and the Rust toolchain from the workspace manifest. No elevation or
+Use Python 3.11+ (the anti-slop checker reads manifests with `tomllib`), Git and the Rust
+toolchain from the workspace manifest. No elevation or
 Python packages are required. Every command below that compiles starts a cold local build.
 Run from the repository root. From a member, adjust the path to the script as needed.
 
@@ -17,6 +18,7 @@ Run from the repository root. From a member, adjust the path to the script as ne
 | Web labs | `py -3 tools/clean-build.py web` | `tools/build-web.sh` |
 | Web with function names | `py -3 tools/clean-build.py web --debug` | `tools/build-web.sh --debug` |
 | Clippy feature matrix | `py -3 tools/clean-build.py lint` | `python3 tools/clean-build.py lint` |
+| Anti-slop ratchet ([docs/ANTI-SLOP.md](docs/ANTI-SLOP.md)) | `py -3 tools/clean-build.py anti-slop [--update]` | `python3 tools/clean-build.py anti-slop [--update]` |
 | Test and lab matrix | `py -3 tools/clean-build.py verify` | `python3 tools/clean-build.py verify` |
 | Cleanup fixtures | `py -3 -B tools/test-clean-build.py` | `python3 -B tools/test-clean-build.py` |
 
@@ -60,4 +62,5 @@ and theme tests after building the same labs. Its bundle stays under `.rc-build/
   Use these commands for editor build tasks. The repository has no IDE tasks, build hook or
   separate native packaging pipeline. Cargo format, dependency tool installation, token sync,
   Playwright interactions, showcase screenshots and CI artifact upload consume existing files
-  without compiling the workspace.
+  without compiling the workspace. cargo-mutants builds its mutants in a copy of the tree in the OS temporary directory, outside
+  these outputs.

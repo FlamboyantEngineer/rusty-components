@@ -1,2 +1,9 @@
 # Proper names the docs use, besides Clippy's own list.
 doc-valid-idents = ["MathML", "LaTeX", "KaTeX", "TeX", "CommonMark", "ProseMirror", "TipTap", ".."]
+
+# A test states its expectations by panicking: the panic, unwrap and expect lints (held by
+# tools/anti-slop/check.py) are about library code.
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true

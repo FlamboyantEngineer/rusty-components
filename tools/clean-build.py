@@ -2,6 +2,7 @@
 """One cold Cargo invocation or one bounded sequence of dependent steps."""
 import contextlib
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -244,6 +246,11 @@ def generated(parts, path):
                 return stream.read(len(prefix)) == prefix
         return True
     if "build" in parts and name in GENERATED | {"output", "root-output", "stdout", "stderr", "invoked.timestamp"}:
+        return True
+    # rustc writes a long type it shortened in a diagnostic beside the unit's output.
+    if (len(parts) == 6 and parts[1] == "build" and parts[4] == "out"
+            and re.fullmatch(r"[a-f0-9]{16}", parts[3])
+            and re.fullmatch(rf"\w+-{parts[3]}\.long-type-\d+\.txt", name)):
         return True
     if any(s.startswith("rustc") for s in parts) and ext in {".natvis", ".rc"}:
         return True
@@ -520,6 +527,24 @@ def web(args, proof=False):
     print(f"{wasm}: {wasm.stat().st_size:,} bytes", flush=True)
 
 
+def anti_slop(options):
+    """One Clippy run with the ratcheted lints on, read by tools/anti-slop/check.py."""
+    script = ROOT / "tools" / "anti-slop" / "check.py"
+    spec = importlib.util.spec_from_file_location("anti_slop_check", script)
+    check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check)
+    lints = [arg for lint in sorted(check.CLIPPY_RATCHET) for arg in ("-W", lint)]
+    args = ["clippy", "--locked", "--workspace", "--all-targets", "--features",
+            "rusty-components/full", "--message-format=json", "--", *lints]
+    print("+ cargo", *args[:-len(lints)], "-W <the ratcheted lints>", flush=True)
+    with tempfile.TemporaryDirectory(prefix="rc-anti-slop-") as scratch:
+        report = Path(scratch) / "clippy.json"
+        with report.open("w", encoding="utf-8") as out:
+            cargo(args, cwd=ROOT, stdout=out)
+        subprocess.run([sys.executable, "-B", str(script), "--clippy", str(report), *options],
+                       check=True, cwd=ROOT)
+
+
 def batch(name):
     wasm = ["--target", "wasm32-unknown-unknown"]
     deny = ["--", "-D", "warnings"]
@@ -535,7 +560,11 @@ def batch(name):
                   for f in FEATURES],
                 # The web's own code: the canvas emoji and the labs' entry.
                 [*components, "-p", "rusty-labs", "--lib", *wasm, *deny],
-                [*components, "--lib", "--no-default-features", *wasm, *deny]]
+                [*components, "--lib", "--no-default-features", *wasm, *deny],
+                # The lints that still have findings, held per file (docs/ANTI-SLOP.md).
+                ["anti-slop"]]
+    if name == "anti-slop":
+        return [["anti-slop"]]
     if name == "verify":
         return [["test", "--locked", "--workspace", *full],
                 ["build", "--locked", "-p", "rusty-labs", "--bin", "rusty-labs"],
@@ -548,7 +577,7 @@ def batch(name):
 def main(args):
     if args in (["-h"], ["--help"]) or not args:
         print("Usage: python tools/clean-build.py --preview | web [--debug] [--wasm-opt] | "
-              "verify [--reduced] [--web] | lint | <build|check|clippy|test|bench|doc|run|rustc|rustdoc> [Cargo args...]")
+              "verify [--reduced] [--web] | lint | anti-slop [--update | --accept] | <build|check|clippy|test|bench|doc|run|rustc|rustdoc> [Cargo args...]")
         return 0 if args else 2
     preflight()
     if args == ["--preview"]:
@@ -558,7 +587,9 @@ def main(args):
     stages = batch(args[0])
     if stages:
         options = set(args[1:])
-        require(not options or (args[0] == "verify" and options <= {"--web", "--reduced"}),
+        require(not options or (args[0] == "verify" and options <= {"--web", "--reduced"})
+                or (args[0] == "anti-slop" and len(options) == 1
+                    and options <= {"--update", "--accept"}),
                 "unknown verification option")
         if "--reduced" in options:
             # The reduced matrix runs the component tests without default features
@@ -578,6 +609,8 @@ def main(args):
                 for command in stages:
                     if command == ["web"]:
                         web([], proof=True)
+                    elif command == ["anti-slop"]:
+                        anti_slop(args[1:] if args[0] == "anti-slop" else [])
                     else:
                         stage(command, cwd=ROOT)
             elif args[0] == "web":

@@ -174,7 +174,7 @@ web), and falls back to the bundled color Twemoji images (`color-emoji`).
 ## Building
 
 Use the [clean build entry point](BUILDING.md) for every workspace build, check, lint, test,
-run or benchmark. Python 3.10+, Git and Cargo are required. A fresh local build is intentional
+run or benchmark. Python 3.11+, Git and Cargo are required. A fresh local build is intentional
 on every invocation. In Windows PowerShell, replace `python3` with `py -3`.
 
 ```sh
