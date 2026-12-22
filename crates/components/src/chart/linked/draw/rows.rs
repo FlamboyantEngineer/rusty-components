@@ -9,20 +9,21 @@ use crate::chart::linked::{LinkedLineChart, LinkedMemory};
 use crate::chart::viewport::{Axis, ViewState};
 use crate::common::galley;
 
-/// An amplitude row's range: what is visible, a tenth wider each way so the trace keeps off
-/// the row's edges.
+/// An amplitude row's range: what is visible and its axis can show, a tenth of the displayed span
+/// wider each way so the trace keeps off the row's edges.
 fn fit(chart: &LinkedLineChart, visible: (f64, f64)) -> Vec<(String, (f64, f64))> {
     chart
         .channels
         .iter()
         .filter(|channel| channel.states.is_none())
         .filter_map(|channel| {
+            let scale = channel.y_scale;
             let (low, high) = channel
                 .window(visible)
                 .iter()
-                .filter(|s| s.y.is_finite())
-                .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), s| {
-                    (low.min(s.y), high.max(s.y))
+                .filter_map(|s| scale.forward(s.y))
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), y| {
+                    (low.min(y), high.max(y))
                 });
             if low > high {
                 return None;
@@ -32,7 +33,8 @@ fn fit(chart: &LinkedLineChart, visible: (f64, f64)) -> Vec<(String, (f64, f64))
             } else {
                 (high - low) / 10.0
             };
-            Some((channel.id.clone(), (low - pad, high + pad)))
+            let range = (scale.back(low - pad), scale.back(high + pad));
+            (range.0.is_finite() && range.1.is_finite()).then(|| (channel.id.clone(), range))
         })
         .collect()
 }

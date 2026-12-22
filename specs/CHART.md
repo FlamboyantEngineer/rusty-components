@@ -285,10 +285,11 @@ view, the keyboard's value) and returns a `ChartResponse`.
   default, 16 at least) of one plot: names in a left column that only grows, a separator
   between rows, one x axis below and the cursor names once above the first row. Rows take
   amplitude and state channels alike; the host adds and removes them between frames.
-- **17.6** An amplitude row fits its visible samples, a tenth padded, and draws a small y axis
-  with its first and last nice tick, whose labels stay in the row (one taller than the row starts at
-  its top); with `allows_y_zoom` and `allows_y_pan` that axis zooms and
-  moves as 15.6 describes.
+- **17.6** An amplitude row fits its visible samples, padded by a tenth of the span they take on its
+  axis (of their decades on a logarithmic one, which only its positive values count for), and draws
+  a small y axis with its first and last nice tick, whose labels stay in the row (one taller than
+  the row starts at its top); with `allows_y_zoom` and `allows_y_pan` that axis zooms and moves as
+  15.6 describes.
 - **17.7** `LinkedChannel::bus(bits)` decodes a bus: each `(x, BusValue)` sample is a value, one
   of the named marks (a start, an acknowledgement, a stop) or idle. Values draw as segments
   written in hexadecimal (default, `0x` padded to the width), decimal or binary (`0b`, grouped by

@@ -3,7 +3,7 @@
 
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Role, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
-use rusty_components::{ChartCursor, LinkedChannel, LinkedLayout, LinkedLineChart};
+use rusty_components::{AxisScale, ChartCursor, LinkedChannel, LinkedLayout, LinkedLineChart};
 
 /// What a host gives the chart and reads back.
 struct Host {
@@ -158,4 +158,23 @@ fn a_new_stream_fills_its_window_from_the_left() {
             "{newest}: {visible:?}"
         );
     }
+}
+
+// RC-CHART-17.6: a logarithmic row fits the decades of its values; values the axis cannot show do
+// not count.
+#[test]
+fn a_logarithmic_row_fits_its_decades() {
+    let samples = [
+        (0.0, 0.001),
+        (1.0, 0.01),
+        (2.0, -5.0),
+        (3.0, 1.0),
+        (4.0, 10.0),
+    ];
+    let mut host = Host::new(samples);
+    host.layout = LinkedLayout::Rows;
+    let harness = linked(host, |channel, _| {
+        bare(channel.y_scale(AxisScale::Log)).row_height(60.0)
+    });
+    assert_eq!(y_labels(&harness), ["0.001", "10"]);
 }
