@@ -830,6 +830,11 @@ impl<'a> ChatMessage<'a> {
                     .response
                     .rect;
                 if (drawn.width() - memory.reactions_width).abs() > 0.5 {
+                    if memory.reactions_width <= 0.0 {
+                        body_ui
+                            .ctx()
+                            .request_discard("new reactions take their place");
+                    }
                     memory.reactions_width = drawn.width();
                     body_ui.ctx().request_repaint();
                 }
@@ -854,6 +859,11 @@ impl<'a> ChatMessage<'a> {
                     .response
                     .rect;
                 if (drawn.width() - memory.readers_width).abs() > 0.5 {
+                    if sent && memory.readers_width <= 0.0 {
+                        body_ui
+                            .ctx()
+                            .request_discard("new readers take their place");
+                    }
                     memory.readers_width = drawn.width();
                     body_ui.ctx().request_repaint();
                 }

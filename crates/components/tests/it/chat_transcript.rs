@@ -650,6 +650,56 @@ fn keys_at_the_bottom_keep_following() {
     harness.get_by_role_and_label(Role::Button, "Jump to latest");
 }
 
+// RC-BUBBLE-1.2: a message just sent is never shown at the other side of the transcript.
+#[test]
+fn a_sent_message_appears_in_its_place() {
+    let mut harness = harness(host(6));
+    harness.run_steps(6);
+    harness
+        .state_mut()
+        .items
+        .push(item("mine", "Ana", "On my way"));
+    harness.step();
+    let first = harness.get_by_label("On my way").rect().min.x;
+    harness.run_steps(4);
+    let settled = harness.get_by_label("On my way").rect().min.x;
+    assert!((first - settled).abs() < 1.0, "{first} then {settled}");
+}
+
+// RC-CHAT-TRANSCRIPT-2.12: reactions and readers of a sent message appear at its end.
+#[test]
+fn reactions_and_readers_appear_in_their_place() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 300.0))
+        .build_ui_state(
+            |ui, marked: &mut bool| {
+                let mut message = ChatMessage::new("m").origin(ChatOrigin::Sent);
+                if *marked {
+                    message = message
+                        .reactions(|ui| {
+                            ui.label("Two thumbs");
+                        })
+                        .readers(|ui| {
+                            ui.label("Two readers");
+                        });
+                }
+                let _ = message.show_text(ui, "On my way");
+            },
+            false,
+        );
+    harness.run_steps(4);
+    *harness.state_mut() = true;
+    harness.step();
+    let places = |harness: &Harness<'_, bool>| {
+        ["Two thumbs", "Two readers"].map(|label| harness.get_by_label(label).rect().min.x)
+    };
+    let first = places(&harness);
+    harness.run_steps(4);
+    let settled = places(&harness);
+    for (first, settled) in first.into_iter().zip(settled) {
+        assert!((first - settled).abs() < 1.0, "{first} then {settled}");
+    }
+}
 // RC-CHAT-TRANSCRIPT-5.2: Today and Yesterday ask for a frame at the next midnight.
 #[test]
 fn a_day_separator_moves_on_at_midnight() {

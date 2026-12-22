@@ -13,7 +13,8 @@
   in from the end (or start), and keeps 12 px of room on that edge so the pill covers no text.
 
 An end bubble and an end pill are placed by the width they had last frame, so a bubble whose
-content changes width settles on the next frame.
+content changes width settles on the next frame. A new one is measured first (`request_discard`),
+so it is never shown out of its place.
 
 ## RC-MESSAGE-1 Message
 
