@@ -300,14 +300,11 @@ fn wheel(points: f32, modifiers: egui::Modifiers) -> egui::Event {
 fn a_pinch_and_small_wheel_deltas_step_the_zoom() {
     use egui::{Event, Modifiers};
     let plain = |points| wheel(points, Modifiers::NONE);
-    assert_eq!(zoom_after(vec![Event::Zoom(1.5)]), 125.0);
-    assert_eq!(zoom_after(vec![Event::Zoom(1.1); 3]), 125.0);
-    assert_eq!(zoom_after(vec![Event::Zoom(0.7)]), 75.0);
-    assert_eq!(zoom_after(vec![wheel(60.0, Modifiers::COMMAND)]), 125.0);
-    assert_eq!(zoom_after(vec![plain(83.0)]), 125.0);
-    assert_eq!(zoom_after(vec![plain(34.0)]), 100.0);
-    assert_eq!(
-        zoom_after(vec![plain(34.0), plain(-30.0), plain(-30.0)]),
-        75.0
-    );
+    assert!((zoom_after(vec![Event::Zoom(1.5)]) - 125.0).abs() < 0.01);
+    assert!((zoom_after(vec![Event::Zoom(1.1); 3]) - 125.0).abs() < 0.01);
+    assert!((zoom_after(vec![Event::Zoom(0.7)]) - 75.0).abs() < 0.01);
+    assert!((zoom_after(vec![wheel(60.0, Modifiers::COMMAND)]) - 125.0).abs() < 0.01);
+    assert!((zoom_after(vec![plain(83.0)]) - 125.0).abs() < 0.01);
+    assert!((zoom_after(vec![plain(34.0)]) - 100.0).abs() < 0.01);
+    assert!((zoom_after(vec![plain(34.0), plain(-30.0), plain(-30.0)]) - 75.0).abs() < 0.01);
 }

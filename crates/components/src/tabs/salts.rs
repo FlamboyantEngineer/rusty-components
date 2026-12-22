@@ -7,9 +7,16 @@
 pub(crate) type Salt = (String, u32);
 
 /// A salt for a tab that comes with `label`, unlike all of `taken`.
-fn fresh<'s>(label: &str, taken: impl Iterator<Item = &'s Salt> + Clone) -> Salt {
-    let used = |nth: u32| taken.clone().any(|(text, at)| text == label && *at == nth);
-    let nth = (0..).find(|nth| !used(*nth)).unwrap_or_default();
+fn fresh<'s>(label: &str, taken: impl Iterator<Item = &'s Salt>) -> Salt {
+    let mut used: Vec<u32> = taken
+        .filter(|(text, _)| text == label)
+        .map(|(_, nth)| *nth)
+        .collect();
+    used.sort_unstable();
+    // The first number that is free.
+    let nth = used
+        .iter()
+        .fold(0, |free, nth| if *nth == free { free + 1 } else { free });
     (label.to_owned(), nth)
 }
 

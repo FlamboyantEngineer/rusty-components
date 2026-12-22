@@ -20,18 +20,18 @@ pub(crate) fn drag(ui: &Ui, response: &Response, room: [bool; 2]) -> Option<Vec2
     if response.drag_started() {
         ui.data_mut(|data| data.remove::<usize>(key));
     }
-    let (delta, axis) = match ui.data(|data| data.get_temp::<usize>(key)) {
-        Some(axis) => (response.drag_delta(), axis),
-        None => {
-            let travel = travel(ui);
-            if travel.length() < DECIDES {
-                return Some(Vec2::ZERO);
-            }
-            let axis = main_axis(travel);
-            ui.data_mut(|data| data.insert_temp(key, axis));
-            // What the finger went before it had a direction counts too.
-            (travel, axis)
+    let decided = ui.data(|data| data.get_temp::<usize>(key));
+    let (delta, axis) = if let Some(axis) = decided {
+        (response.drag_delta(), axis)
+    } else {
+        let travel = travel(ui);
+        if travel.length() < DECIDES {
+            return Some(Vec2::ZERO);
         }
+        let axis = main_axis(travel);
+        ui.data_mut(|data| data.insert_temp(key, axis));
+        // What the finger went before it had a direction counts too.
+        (travel, axis)
     };
     if room[axis] {
         return Some(delta);

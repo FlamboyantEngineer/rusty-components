@@ -375,19 +375,19 @@ impl Pane {
 
     /// The pane's size at first, in its unit.
     pub fn default_size(mut self, size: f32) -> Self {
-        self.default_size = Some(size).filter(|size| is_size(size));
+        self.default_size = Some(size).filter(is_size);
         self
     }
 
     /// The smallest size, in the pane's unit.
     pub fn min(mut self, min: f32) -> Self {
-        self.min = Some(min).filter(|min| is_size(min));
+        self.min = Some(min).filter(is_size);
         self
     }
 
     /// The largest size, in the pane's unit.
     pub fn max(mut self, max: f32) -> Self {
-        self.max = Some(max).filter(|max| is_size(max));
+        self.max = Some(max).filter(is_size);
         self
     }
 

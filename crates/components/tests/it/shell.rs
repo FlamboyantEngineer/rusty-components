@@ -1269,7 +1269,7 @@ fn a_finger_scrolls_the_page_from_content_that_pans() {
     let across = page_after_swipe(vec2(-100.0, -20.0), |ui| {
         CodeBlock::new(&wide_code()).show(ui);
     });
-    assert_eq!(across, 0.0, "a swipe across scrolls the code");
+    assert!(across.abs() < 0.01, "a swipe across scrolls the code");
 }
 
 // RC-CAROUSEL-2.3: a drag mostly down the slides, or from a control in one, turns no page.
@@ -1482,9 +1482,8 @@ fn sizes_that_are_no_numbers_fall_back() {
         harness.run_steps(2);
         harness.key_press(Key::ArrowRight);
         harness.run_steps(2);
-        assert_eq!(
-            harness.state().0,
-            12.0,
+        assert!(
+            (harness.state().0 - 12.0).abs() < 0.01,
             "{bad}: the range of a handle by default"
         );
 
@@ -1496,7 +1495,10 @@ fn sizes_that_are_no_numbers_fall_back() {
                 .show(ui, |_| ())
                 .rect;
         });
-        assert_eq!(harness.state().width(), 320.0, "{bad}: dock");
+        assert!(
+            (harness.state().width() - 320.0).abs() < 0.01,
+            "{bad}: dock"
+        );
         harness.run_steps(1);
 
         let _ = app(800.0, 600.0, (), move |ui, ()| {
@@ -1701,13 +1703,13 @@ fn each_split_tab_keeps_its_own_scroll() {
 // is back; the pane shown meanwhile is not a choice.
 #[test]
 fn a_dock_remembers_the_chosen_pane() {
-    struct Panes {
+    struct Late {
         /// The panes there are, and whether each is disabled.
         panes: Vec<(&'static str, bool)>,
         shown: Option<String>,
         changes: usize,
     }
-    let state = Panes {
+    let state = Late {
         panes: vec![("a", false), ("b", false)],
         shown: None,
         changes: 0,

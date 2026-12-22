@@ -489,7 +489,7 @@ impl Strip<'_> {
         if let Some(asked) = asked {
             ui.memory_mut(|memory| memory.request_focus(ids[asked]));
         }
-        let stop = asked
+        let tab_stop = asked
             .or_else(|| ids.iter().position(|id| Some(*id) == focused))
             .or(selected_index)
             .filter(usable)
@@ -565,7 +565,7 @@ impl Strip<'_> {
                         (true, false) => Sense::CLICK,
                         (true, true) => Sense::CLICK | Sense::DRAG,
                     };
-                    let sense = if enabled && stop == Some(index) {
+                    let sense = if enabled && tab_stop == Some(index) {
                         sense | Sense::FOCUSABLE
                     } else {
                         sense
