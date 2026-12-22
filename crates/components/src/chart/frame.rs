@@ -155,15 +155,18 @@ pub(crate) fn show(
                 .wrap(),
             );
         }
-        if parts.empty {
-            empty(ui, &theme);
-        } else if memory.table {
+        if memory.table {
             table(ui, label, &(parts.table)(&memory));
         } else {
+            // The legend stays over an empty drawing, so a hidden series can be shown again.
             if let Some(items) = &parts.legend {
                 legend(ui, id, items, &mut memory, &theme);
             }
-            active = body(ui, &mut memory);
+            if parts.empty {
+                empty(ui, &theme);
+            } else {
+                active = body(ui, &mut memory);
+            }
         }
     });
     let figure = ui.interact(inner.response.rect, id, Sense::hover());

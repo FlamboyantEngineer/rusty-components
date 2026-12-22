@@ -533,3 +533,65 @@ fn expect_borders_inside_clip<State>(harness: &Harness<'_, State>) {
     }
     assert!(strokes > 0, "the table draws its cell borders");
 }
+
+// RC-CHART-4.5, RC-CHART-2.1: a chart whose shown series have no value keeps its legend over `No
+// data`, so a hidden series can be shown again.
+#[test]
+fn an_empty_chart_keeps_its_legend() {
+    let charts: [fn(&mut egui::Ui); 4] = [
+        |ui| {
+            let _ = BarChart::new("bar", "Bars")
+                .categories(["Q1"])
+                .series(BarSeries::new("a", "Alpha", [3.0]))
+                .series(BarSeries::new("b", "Beta", [f64::NAN]))
+                .show(ui);
+        },
+        |ui| {
+            let _ = LineChart::new("line", "Lines")
+                .series(LineSeries::new("a", "Alpha", [(1.0, 3.0)]))
+                .series(LineSeries::new("b", "Beta", [(1.0, f64::NAN)]))
+                .show(ui);
+        },
+        |ui| {
+            let _ = ScatterChart::new("scatter", "Points")
+                .series(ScatterSeries::new("a", "Alpha", [(1.0, 3.0)]))
+                .series(ScatterSeries::new("b", "Beta", [(1.0, f64::NAN)]))
+                .show(ui);
+        },
+        |ui| {
+            let _ = DonutChart::new("donut", "Donut")
+                .segment(DonutSegment::new("a", "Alpha", 3.0))
+                .segment(DonutSegment::new("b", "Beta", 0.0))
+                .show(ui);
+        },
+    ];
+    for chart in charts {
+        let mut harness = Harness::builder()
+            .with_size(vec2(640.0, 420.0))
+            .build_ui(chart);
+        harness.run();
+        for shown in [false, true] {
+            harness.get_by_role_and_label(Role::Button, "Alpha").click();
+            harness.run();
+            assert_eq!(harness.query_by_label("No data").is_none(), shown);
+        }
+    }
+}
+
+// RC-CHART-1.3: the table view of a chart whose shown series are empty still lists every series.
+#[test]
+fn the_table_of_an_empty_chart_lists_hidden_series() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui(|ui| {
+            let _ = BarChart::new("bar", "Bars")
+                .categories(["Q1"])
+                .series(BarSeries::new("a", "Alpha", [3.0]))
+                .default_hidden(["a"])
+                .default_table_view(true)
+                .show(ui);
+        });
+    harness.run();
+    let _ = harness.get_by_role_and_label(Role::Table, "Bars");
+    let _ = harness.get_by_label("3");
+}

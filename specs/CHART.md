@@ -76,7 +76,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   active.
 - **4.5** Without a `summary`, a bar, line or scatter chart reads `<n> series, <m> values, from
   <low> to <high>`, then `. Marked: ` and its references; a chart with no drawn value shows `No
-  data` (muted, centred, 24 px padding), which is also its summary.
+  data` (muted, centred, 24 px padding) under its legend, so a hidden series can be shown again,
+  which is also its summary. The table view stays the table.
 - **4.6** Bar and line charts are 240 px tall (`height`) and as wide as the space, in whole pixels;
   the plot leaves the widest left label plus 12 px, 24 below, 8 above and 16 (bar) or 24 (line,
   scatter) to the right. Left labels are measured in the chart's body font and rounded up, as
