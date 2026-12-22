@@ -799,7 +799,13 @@ impl Float {
         }
         // Its height is what its content needs, so it stops scrolling once that fits again.
         let height = inner.inner.unwrap_or(drawn.height());
+        let placed = self.place(ui.ctx(), id).0.min;
         remember_size(ui.ctx(), id, vec2(drawn.width(), height));
+        // Grown or shrunk, a panel above its anchor or centred stands elsewhere: it is drawn there
+        // before this frame shows (RC-OVERLAY-1.6).
+        if known && (self.place(ui.ctx(), id).0.min - placed).length() > 0.5 {
+            ui.ctx().request_discard("overlay size changed");
+        }
         drawn
     }
 

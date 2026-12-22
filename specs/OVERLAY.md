@@ -22,6 +22,8 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   `maxHeight`): a list inside it shortens and scrolls, other content scrolls as a whole and follows
   keyboard focus. With less than about three rows of room on either side it covers its anchor
   rather than leave the screen.
+- **1.6** A panel above its anchor, or centred on it, whose content grows or shrinks is drawn at its
+  new place in the same frame: its foot stays at the anchor.
 
 ## RC-OVERLAY-2 Escape
 

@@ -1108,3 +1108,35 @@ fn a_loading_region_gives_focus_back() {
         }
     }
 }
+
+// RC-OVERLAY-1.6: a panel above its anchor keeps its foot there on every frame while its content
+// grows and shrinks.
+#[test]
+fn a_panel_above_its_anchor_does_not_jump_as_it_grows() {
+    for non_modal in [false, true] {
+        let mut harness = sized(vec2(420.0, 300.0), 40.0, move |ui, height: &mut f32| {
+            ui.add_space(250.0);
+            let trigger = ui.add(Button::new("Pick"));
+            Popover::new("p")
+                .label("P")
+                .non_modal(non_modal)
+                .show(&trigger, |ui, _| {
+                    ui.allocate_space(vec2(40.0, *height));
+                    ui.add(Button::new("Last"));
+                });
+        });
+        click(&mut harness, "Pick");
+        let rest = harness.get_by_label("Last").rect().bottom();
+        for height in [120.0, 60.0] {
+            *harness.state_mut() = height;
+            for frame in 0..4 {
+                harness.step();
+                let now = harness.get_by_label("Last").rect().bottom();
+                assert!(
+                    (now - rest).abs() <= 1.0,
+                    "frame {frame} at {height}: {now}, not {rest}"
+                );
+            }
+        }
+    }
+}
