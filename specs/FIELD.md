@@ -48,7 +48,7 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
 ## RC-FIELD-3 Validation
 
 - **3.1** `Validation::decide` decides a field's status in ui-components' order: a required field
-  left empty is invalid with `valueRequired`; then the first error; then pending with
+  left empty (nothing, blank text or an empty list) is invalid with `valueRequired`; then the first error; then pending with
   `validating`; then the first warning; otherwise valid. Issues list errors before warnings.
 - **3.2** An `Issue` has a severity (error or warning), a message and the validity state it
   matches (`ValueMissing`, `TooShort`, `TooLong`, `PatternMismatch`, `TypeMismatch`, `BadInput`,

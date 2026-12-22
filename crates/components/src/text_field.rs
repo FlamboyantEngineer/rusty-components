@@ -1021,7 +1021,7 @@ impl<'a> TextField<'a> {
             shown,
             Validation::decide(
                 self.options.required,
-                checked.is_empty(),
+                self.value.trim().is_empty(),
                 issues,
                 self.pending,
             ),

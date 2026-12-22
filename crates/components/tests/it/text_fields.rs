@@ -734,3 +734,13 @@ fn a_text_set_without_focus_commits() {
     assert_eq!(harness.state().commits, ["two"]);
     assert!(!harness.state().dirty);
 }
+
+// RC-FIELD-3.1: blank text counts as empty for the required check, trimmed or not.
+#[test]
+fn a_required_field_of_spaces_is_invalid() {
+    let harness = field_harness("   ", |field| field.required(true));
+    assert_eq!(
+        harness.state().message.as_deref(),
+        Some("A value is required.")
+    );
+}
