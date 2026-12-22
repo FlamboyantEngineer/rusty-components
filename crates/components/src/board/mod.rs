@@ -15,7 +15,7 @@ pub use moves::{BoardColumnMove, BoardMove, BoardPosition, apply_board_move, app
 
 use crate::{
     Button, DragHandle, EmptyState, ExpandToggle, Glyph, Variant,
-    common::{galley, paint_focus_inset, touch},
+    common::{auto_scroll::auto_scroll, galley, paint_focus_inset, touch},
     focus_visible, strings,
 };
 
@@ -597,6 +597,11 @@ impl<T> Board<'_, T> {
                         lane_response
                             .widget_info(|| WidgetInfo::labeled(Role::Group, true, &title));
                     }
+                }
+                let drags = [&memory.drag, &memory.column_drag];
+                if drags.into_iter().flatten().any(|drag| drag.moved) {
+                    let across = egui::Vec2b::new(true, false);
+                    auto_scroll(ui, ui.clip_rect(), ui.min_rect(), across);
                 }
             });
         let _ = scroll;

@@ -401,3 +401,33 @@ fn collapsing_keeps_cards_and_lanes_name_their_cells() {
     );
     assert_eq!(harness.state().collapses, 2);
 }
+
+#[test]
+fn a_card_held_at_the_edge_scrolls_to_the_columns_out_of_view() {
+    // RC-BOARD-2.2, RC-DRAG-HANDLE-1.5
+    let mut harness = board(desk());
+    harness.set_size(egui::vec2(400.0, 600.0));
+    harness.run();
+    let from = harness
+        .get_by_role_and_label(Role::Row, "Pick plums")
+        .rect()
+        .center();
+    let edge = egui::pos2(390.0, from.y);
+    harness.event(Event::PointerMoved(from));
+    harness.step();
+    press(&mut harness, from, true);
+    harness.step();
+    harness.event(Event::PointerMoved(edge));
+    for _ in 0..120 {
+        harness.step();
+    }
+    press(&mut harness, edge, false);
+    harness.run();
+    let moved: Vec<&str> = harness
+        .state()
+        .moves
+        .iter()
+        .map(|moved| moved.column.as_str())
+        .collect();
+    assert_eq!(moved, ["done"]);
+}

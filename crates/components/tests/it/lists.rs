@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Key, Role, accesskit::Toggled};
+use egui::{Event, Key, Modifiers, PointerButton, Role, accesskit::Toggled, pos2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -403,4 +403,44 @@ fn rows_selected_apart_drop_together_beside_one_of_them() {
             position: DropPosition::After,
         }]
     );
+}
+
+// RC-DRAG-HANDLE-1.5: a row held at the list's edge scrolls the rows under it.
+#[test]
+fn a_row_held_at_the_edge_scrolls_the_list() {
+    let mut harness = Harness::new_ui_state(
+        |ui, view: &mut View| {
+            let entries: Vec<ListViewEntry> = (1..=40)
+                .map(|n| ListViewItem::new(n.to_string(), format!("Row {n}")).into())
+                .collect();
+            let response = ListView::new("edge")
+                .max_height(200.0)
+                .virtualized(Some(false))
+                .reorder(Some(DragTrigger::Row))
+                .show(ui, &entries, &mut view.selection, |_, _| ());
+            view.moves.extend(response.moved);
+        },
+        View::default(),
+    );
+    harness.run();
+    let from = harness
+        .get_by_role_and_label(Role::Row, "Row 2")
+        .rect()
+        .center();
+    let edge = pos2(from.x, 200.0);
+    harness.event(Event::PointerMoved(from));
+    harness.step();
+    harness.event(Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    harness.step();
+    harness.event(Event::PointerMoved(edge));
+    for _ in 0..120 {
+        harness.step();
+    }
+    let last = harness.get_by_role_and_label(Role::Row, "Row 40").rect();
+    assert!(last.top() < 200.0, "the last row came into view: {last:?}");
 }

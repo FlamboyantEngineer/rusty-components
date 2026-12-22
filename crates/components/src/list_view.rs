@@ -16,6 +16,7 @@ use crate::{
     DragHandle, EmptyState, EmptyVariant, Glyph, Tone,
     choice::{CheckMark, paint_checkbox_mark},
     common::{
+        auto_scroll::auto_scroll,
         drop_spot::{drop_target, next_spot, spot_allowed},
         focus_visible, paint_focus_inset, touch,
     },
@@ -534,6 +535,11 @@ impl ListView {
                 lines.len() + usize::from(self.loading.is_some()),
                 |ui, range| {
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    let above = if range.start > 0 {
+                        self.row_height
+                    } else {
+                        0.0
+                    };
                     for index in range {
                         if let Some(line) = lines.get(index) {
                             self.draw_line(
@@ -553,6 +559,7 @@ impl ListView {
                             load_more = true;
                         }
                     }
+                    pass.scroll_at_edges(ui, above);
                 },
             )
         } else {
@@ -578,6 +585,7 @@ impl ListView {
                 if self.sticky_headers {
                     paint_sticky_header(ui, &headers, &theme);
                 }
+                pass.scroll_at_edges(ui, 0.0);
             })
         };
         ui.spacing_mut().item_spacing.y = spacing;
@@ -1253,6 +1261,16 @@ impl ListView {
 }
 
 impl<'s> Pass<'s> {
+    /// Scrolls the rows under a dragged one held at the edge of the list, with `above` points of
+    /// rows before the drawn ones.
+    fn scroll_at_edges(&self, ui: &Ui, above: f32) {
+        if self.memory.pointer_drag.is_some() {
+            let mut content = ui.min_rect();
+            content.min.y -= above;
+            auto_scroll(ui, ui.clip_rect(), content, egui::Vec2b::new(false, true));
+        }
+    }
+
     /// The keys of this frame's rows, in order.
     fn memory_items(&self) -> &[&'s str] {
         self.order.as_slice()

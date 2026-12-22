@@ -32,7 +32,7 @@ use crate::{
     InlineError, Pagination, Placement, PlacementAlign, Popover, SearchField, SelectionBehavior,
     SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
-    common::{drop_spot, focus_visible, paint_focus_inset, touch},
+    common::{auto_scroll::auto_scroll, drop_spot, focus_visible, paint_focus_inset, touch},
     fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold, hold_arrows, one_line},
     strings,
 };
@@ -1285,14 +1285,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         self.widths.iter().sum()
     }
 
-    /// The scroll area with the grid in it.
-    fn grid(&mut self, ui: &mut Ui, cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>)) -> Response {
-        let theme = self.theme;
-        let frame = Frame::new()
-            .fill(theme.canvas())
-            .stroke(Stroke::new(1.0, theme.border()))
-            .corner_radius(rusty_theme::radius(theme.tokens.radius));
-        let header = self.header_height();
+    /// The height of everything the grid scrolls through.
+    fn content_height(&self) -> f32 {
         let body = match self.notice {
             Some(_) => self.memory.notice_height.max(self.row_height),
             None => self.tops.last().copied().unwrap_or(0.0),
@@ -1302,10 +1296,17 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         } else {
             0.0
         };
-        let content = vec2(
-            self.content_width(),
-            header + body + self.loader_height() + trailing + self.footer_height(),
-        );
+        self.header_height() + body + self.loader_height() + trailing + self.footer_height()
+    }
+
+    /// The scroll area with the grid in it.
+    fn grid(&mut self, ui: &mut Ui, cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>)) -> Response {
+        let theme = self.theme;
+        let frame = Frame::new()
+            .fill(theme.canvas())
+            .stroke(Stroke::new(1.0, theme.border()))
+            .corner_radius(rusty_theme::radius(theme.tokens.radius));
+        let content = vec2(self.content_width(), self.content_height());
         let max_height = self.table.max_height.unwrap_or(f32::INFINITY);
         let inner = frame.show(ui, |ui| {
             ScrollArea::both()
@@ -1938,7 +1939,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.memory.row_drop =
                     drop_spot::spot_allowed(&self.order, &keys, spot).then_some(spot);
             }
-            if !ui.input(|input| input.pointer.any_down()) {
+            if ui.input(|input| input.pointer.any_down()) {
+                self.scroll_at_edges(ui);
+            } else {
                 if let Some(spot) = self.memory.row_drop.take() {
                     self.out.row_move =
                         reorder::drop_at(&self.order, &keys, spot, |known| self.movable(known));
@@ -1963,6 +1966,20 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.theme.accent(),
             );
         }
+    }
+
+    /// Scrolls the rows under a dragged one held at the edge of those in view.
+    fn scroll_at_edges(&self, ui: &Ui) {
+        let mut view = ui.clip_rect();
+        if self.table.sticky_header {
+            view.min.y += self.header_height();
+        }
+        let size = vec2(self.content_width(), self.content_height());
+        let mut content = Rect::from_min_size(self.origin, size);
+        if self.table.sticky_header {
+            content.min.y += self.header_height();
+        }
+        auto_scroll(ui, view, content, egui::Vec2b::new(false, true));
     }
 
     /// The corners of a fill at `rect` that meet the grid frame's rounded corners, rounded to

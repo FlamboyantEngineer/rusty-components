@@ -3,6 +3,7 @@
 //! memory and a keyed memo ([`memory`]), and a field's Enter and Escape ([`keys`]).
 
 pub(crate) mod access;
+pub(crate) mod auto_scroll;
 pub(crate) mod drop_spot;
 pub(crate) mod keys;
 pub(crate) mod memory;
