@@ -16,7 +16,7 @@ use crate::{
     DragHandle, EmptyState, EmptyVariant, Glyph, Tone,
     choice::{CheckMark, paint_checkbox_mark},
     common::{focus_visible, paint_focus_inset},
-    fit::{Step, hold_arrows, one_line, step_pressed},
+    fit::{Step, hold_arrows, one_line, step_pressed_with_modifiers},
     list_row::{Leading, LeadingVariant, ListLoading, ListRowContent},
 };
 
@@ -914,7 +914,7 @@ impl ListView {
         if response.has_focus() {
             pass.focused = Some(item.key.to_string());
             hold_arrows(ui, &response);
-            if let Some(step) = step_pressed(ui, true, false) {
+            if let Some(step) = step_pressed_with_modifiers(ui, true, false) {
                 pass.step = Some((index, step));
             }
             let (enter, space, right) = ui.input(|input| {

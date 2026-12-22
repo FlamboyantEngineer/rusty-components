@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Key, Role, accesskit::Toggled};
+use egui::{Key, Modifiers, Role, accesskit::Toggled};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -389,4 +389,42 @@ fn a_list_with_no_enabled_row_is_at_rest() {
     harness.run();
     *harness.state_mut() = false;
     harness.run();
+}
+
+// RC-LIST-ROW-3.3: with replaced selection, Shift with an arrow extends the range from the last
+// pressed row, and Ctrl with an arrow moves focus alone.
+#[test]
+fn shift_and_control_arrows_extend_and_keep_the_selection() {
+    let mut harness = Harness::new_ui_state(
+        |ui, view: &mut View| {
+            let entries: Vec<ListViewEntry> = ["a", "b", "c", "d"]
+                .into_iter()
+                .map(|key| ListViewItem::new(key, key.to_uppercase()).into())
+                .collect();
+            ListView::new("range")
+                .selection_mode(SelectionMode::Multiple)
+                .selection_behavior(SelectionBehavior::Replace)
+                .show(ui, &entries, &mut view.selection, |_, _| ());
+        },
+        View::default(),
+    );
+    let selected = |harness: &Harness<'_, View>| {
+        let keys: Vec<&str> = harness.state().selection.iter().map(|k| &**k).collect();
+        keys.join("")
+    };
+    harness.get_by_role_and_label(Role::Row, "C").click();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+    harness.run();
+    assert_eq!(focused_label(&harness).as_deref(), Some("D"));
+    assert_eq!(selected(&harness), "cd");
+    for expected in ["c", "bc"] {
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowUp);
+        harness.run();
+        assert_eq!(selected(&harness), expected);
+    }
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::ArrowUp);
+    harness.run();
+    assert_eq!(focused_label(&harness).as_deref(), Some("A"));
+    assert_eq!(selected(&harness), "bc");
 }

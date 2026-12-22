@@ -202,8 +202,17 @@ pub(crate) enum Step {
 /// Reads the move pressed this frame, with no modifier held: `vertical` groups move with Up and
 /// Down, horizontal ones with Left and Right, mirrored right to left (`rtl`).
 pub(crate) fn step_pressed(ui: &Ui, vertical: bool, rtl: bool) -> Option<Step> {
+    if ui.input(|input| input.modifiers.any()) {
+        return None;
+    }
+    step_pressed_with_modifiers(ui, vertical, rtl)
+}
+
+/// [`step_pressed`] for a list whose selection reads Shift and Ctrl or Cmd with the move; Alt
+/// still belongs to others.
+pub(crate) fn step_pressed_with_modifiers(ui: &Ui, vertical: bool, rtl: bool) -> Option<Step> {
     ui.input(|input| {
-        if input.modifiers.any() {
+        if input.modifiers.alt {
             return None;
         }
         let (forward, back) = if vertical {

@@ -72,7 +72,7 @@ acts on, reorders, searches by typing or scrolls through at length.
   its text, a press or Space toggles the row, and with `actions(true)` a press acts while the
   checkbox selects. With `Replace` a press selects only that row, Ctrl adds or removes a row,
   Shift selects the range from the last pressed row, the arrow keys move the selection with
-  focus, and a double press or Enter acts. With `Multiple`, Ctrl+A or Cmd+A on a row selects
+  focus (with Shift they extend the range, with Ctrl they move focus alone), and a double press or Enter acts. With `Multiple`, Ctrl+A or Cmd+A on a row selects
   every enabled row, drawn or not. `disabled_keys` rows cannot be focused, selected,
   acted on or moved; `disallow_empty_selection` keeps one row selected.
 - **3.4** `ListViewSection` draws its title as an uppercase muted header row before its rows;
