@@ -1,6 +1,7 @@
 //! Markdown: CommonMark with tables, task lists and strikethrough, read into a plain tree and
 //! drawn as prose (`specs/MARKDOWN.md`, after ui-components' `Markdown`).
 
+mod extents;
 mod headings;
 #[cfg(feature = "math")]
 mod math;
@@ -18,6 +19,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use extents::draw_run;
 use headings::prefix_heading_ids;
 pub use headings::{list_markdown_headings, markdown_plain_text};
 #[cfg(feature = "math")]
@@ -147,6 +149,7 @@ struct InlineStyle {
 /// What the drawing of a document shares.
 struct Context<'c, 'r> {
     theme: &'c Theme,
+    document: &'c Arc<MarkdownDocument>,
     id: Id,
     images: MarkupImagePolicy,
     render_block: Option<&'c mut MarkdownRenderBlock<'r>>,
@@ -164,6 +167,8 @@ struct Context<'c, 'r> {
     math: MarkdownMath<'r>,
     /// A counter that keys the links, images and tables in drawing order.
     next: usize,
+    /// Counts the links and other focusable parts drawn or left out so far.
+    stops: usize,
 }
 
 impl Context<'_, '_> {
@@ -262,6 +267,7 @@ impl<'a> Markdown<'a> {
         let chips = self.chips(&listed);
         let mut context = Context {
             theme: &theme,
+            document: &document,
             id,
             images: self.images,
             render_block: self.render_block.as_mut(),
@@ -274,6 +280,7 @@ impl<'a> Markdown<'a> {
             #[cfg(feature = "math")]
             math: self.math,
             next: 0,
+            stops: 0,
         };
         let inner = ui.scope_builder(
             UiBuilder::new().layout(Layout::top_down(Align::Min)),
@@ -283,6 +290,7 @@ impl<'a> Markdown<'a> {
             },
         );
         let clicked = context.clicked.take();
+        let followed = context.followed.take();
         let mut scroll_to = context.scroll_to.take();
         if let Some(href) = &clicked {
             if let Some(heading) = href
@@ -306,7 +314,7 @@ impl<'a> Markdown<'a> {
         MarkdownResponse {
             response: inner.response,
             document,
-            clicked_link: clicked.or(context.followed.take()),
+            clicked_link: clicked.or(followed),
         }
     }
 
@@ -440,21 +448,29 @@ fn draw_blocks(
     if depth > MAX_DEPTH {
         return;
     }
-    let mut below = None;
-    for block in blocks {
-        let (top, bottom) = block_margins(context.theme, block, tight);
-        if let Some(previous) = below {
-            ui.add_space(f32::max(previous, top));
-        }
-        draw_block(ui, context, block, depth);
-        below = Some(bottom);
-    }
+    let theme = context.theme;
+    let gap = |index: usize| {
+        let (_, above) = block_margins(theme, &blocks[index - 1], tight);
+        let (below, _) = block_margins(theme, &blocks[index], tight);
+        f32::max(above, below)
+    };
+    draw_run(
+        ui,
+        context,
+        blocks.len(),
+        &gap,
+        &mut |ui, context, index| {
+            draw_block(ui, context, &blocks[index], depth);
+        },
+    );
 }
 
 fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock, depth: usize) {
     if let Some(render) = context.render_block.as_mut()
         && render(ui, block)
     {
+        // The host's drawing may hold controls.
+        context.stops += 1;
         return;
     }
     let theme = context.theme;
@@ -593,10 +609,16 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             .accessibility_role(Role::List),
     );
     list_ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-    for (index, item) in list.items.iter().enumerate() {
-        if index > 0 && !list.tight {
-            list_ui.add_space(0.75 * tokens.font_size);
+    // Loose items stand a paragraph's margin apart.
+    let gap = |_: usize| {
+        if list.tight {
+            0.0
+        } else {
+            0.75 * tokens.font_size
         }
+    };
+    let mut draw_item = |list_ui: &mut Ui, context: &mut Context<'_, '_>, index: usize| {
+        let item = &list.items[index];
         let item_top = list_ui.cursor().min.y;
         let mut item_ui = list_ui.new_child(
             UiBuilder::new()
@@ -620,6 +642,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
                 }
                 _ => String::new(),
             };
+            context.stops += 1;
             let mut shown = checked;
             let mut row = item_ui.new_child(
                 UiBuilder::new()
@@ -639,16 +662,25 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
                 "\u{2022}".to_owned()
             };
             let font = theme.font(tokens.font_size, Weight::Regular);
-            let galley = ui.painter().layout_no_wrap(marker, font, theme.muted());
+            let galley = list_ui
+                .painter()
+                .layout_no_wrap(marker, font, theme.muted());
             let x = left + gutter - 6.0 - galley.size().x;
             let y = item_top + (line - galley.size().y) / 2.0;
-            ui.painter().galley(pos2(x, y), galley, theme.muted());
+            list_ui.painter().galley(pos2(x, y), galley, theme.muted());
         }
         draw_blocks(&mut item_ui, context, blocks, list.tight, depth + 1);
         let bottom = item_ui.min_rect().bottom().max(item_top + line);
         drop(item_ui);
         list_ui.allocate_exact_size(vec2(width, bottom - item_top), Sense::hover());
-    }
+    };
+    draw_run(
+        &mut list_ui,
+        context,
+        list.items.len(),
+        &gap,
+        &mut draw_item,
+    );
     let bottom = list_ui.min_rect().bottom().max(top);
     drop(list_ui);
     ui.allocate_exact_size(vec2(width, bottom - top), Sense::hover());
@@ -741,6 +773,7 @@ fn draw_inlines(
                     context.followed = Some(href);
                 }
                 let key = context.key();
+                context.stops += links.len() + icons.len() + menus.len();
                 let citations = context.citations;
                 let clicked = interact_links_with(
                     ui,
@@ -784,6 +817,7 @@ fn draw_inlines(
                 let own = response
                     .take()
                     .unwrap_or_else(|| ui.allocate_exact_size(vec2(width, 0.0), Sense::hover()).1);
+                context.stops += 1;
                 let shown = math::draw_display(ui, id, &token, context.math.renderer);
                 response = Some(own.union(shown));
             }

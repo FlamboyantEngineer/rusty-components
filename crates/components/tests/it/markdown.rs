@@ -308,3 +308,75 @@ fn rc_markdown_2_1_draws_a_shared_document() {
     });
     output.textures_delta.clear();
 }
+
+/// `source` in a scroll area at the state's offset, under an animation-free context.
+fn scrolled(source: String) -> Harness<'static, f32> {
+    Harness::builder()
+        .with_size(egui::vec2(500.0, 300.0))
+        .build_ui_state(
+            move |ui, offset: &mut f32| {
+                let area = egui::ScrollArea::vertical().vertical_scroll_offset(*offset);
+                area.show(ui, |ui| {
+                    let _ = Markdown::new("doc", &source).show(ui);
+                    ui.label("after");
+                });
+            },
+            0.0,
+        )
+}
+
+// RC-MARKDOWN-2.17: a long document draws what is near the view, each part at its own place.
+#[test]
+fn rc_markdown_2_17_draws_long_documents_by_view() {
+    let headings: String = (0..1_000).map(|n| format!("# part {n}\n\n")).collect();
+    let items: String = (0..1_000).map(|n| format!("- part {n}\n")).collect();
+    for (source, role) in [(headings, Role::Heading), (items, Role::Paragraph)] {
+        let mut harness = scrolled(source);
+        harness.run();
+        let drawn = harness.query_all_by_role(role).count();
+        assert!((3..100).contains(&drawn), "{drawn} parts");
+        let end = harness.get_by_label("after").rect().top();
+        let first = harness.get_by_role_and_label(role, "part 0").rect();
+        let step = harness.get_by_role_and_label(role, "part 1").rect().top() - first.top();
+        *harness.state_mut() = step * 500.0;
+        harness.run();
+        let shown = harness.get_by_role_and_label(role, "part 500").rect();
+        assert!(
+            (shown.top() - first.top()).abs() < 2.0,
+            "{shown:?} {first:?}"
+        );
+        assert!(harness.query_by_role_and_label(role, "part 0").is_none());
+        let moved = harness.get_by_label("after").rect().top() + step * 500.0;
+        assert!((moved - end).abs() < 2.0, "the length stays: {moved} {end}");
+    }
+}
+
+// RC-MARKDOWN-2.17: Tab reaches the links of a long document one after the other, also those
+// far out of view, and those of a long text.
+#[test]
+fn rc_markdown_2_17_tab_reaches_links_out_of_view() {
+    let sparse: String = (0..900)
+        .map(|n| {
+            if n % 300 == 0 {
+                format!("[link {}](https://example.com)\n\n", n / 300)
+            } else {
+                format!("part {n}\n\n")
+            }
+        })
+        .collect();
+    let dense: String = (0..2_000)
+        .map(|n| format!("[link {n}](https://example.com) "))
+        .collect();
+    for source in [sparse, dense] {
+        let mut harness = scrolled(source);
+        harness.run();
+        assert!(harness.query_all_by_role(Role::Link).count() < 1_000);
+        for n in 0..3 {
+            harness.key_press(egui::Key::Tab);
+            harness.run();
+            let name = format!("link {n}");
+            let link = harness.get_by_role_and_label(Role::Link, &name);
+            assert!(link.is_focused(), "link {n}");
+        }
+    }
+}

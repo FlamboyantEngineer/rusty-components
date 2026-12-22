@@ -6,8 +6,12 @@ use std::ops::Range;
 use egui::{CornerRadius, CursorIcon, Galley, Id, Pos2, Sense, Ui, WidgetInfo, accesskit::Role};
 use rusty_theme::Theme;
 
+use crate::common::memory::{load, store};
 use crate::common::{focus_visible, paint_focus_inset};
 use crate::token_text::text_rects;
+
+/// Up to this many links of a text are all there for the pointer, Tab and assistive technology.
+const ALL_LINKS: usize = 100;
 
 /// A link's text range in a galley, by character, and its destination.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,8 +49,21 @@ pub(crate) fn interact_links_with(
     mut each: impl FnMut(&mut Ui, usize, &egui::Response),
 ) -> Option<usize> {
     let mut clicked = None;
+    // Of many links, those in view and their neighbours are enough: Tab goes on from each to the
+    // next, which scrolls into view.
+    let near = (links.len() > ALL_LINKS).then(|| {
+        let shown = shown_chars(ui, galley, origin);
+        let first = links.partition_point(|link| link.chars.end <= shown.start);
+        let last = links.partition_point(|link| link.chars.start < shown.end);
+        first.saturating_sub(1)..last + 1
+    });
+    let focused_id = id.with("focused-link");
+    let focused: Option<usize> = near.as_ref().and_then(|_| load(ui.ctx(), focused_id));
+    let mut now_focused = None;
     for (index, link) in links.iter().enumerate() {
-        if !keep(link) {
+        let near = near.as_ref().is_none_or(|near| near.contains(&index));
+        let beside_focus = focused.is_some_and(|focused| focused.abs_diff(index) <= 1);
+        if !keep(link) || !(near || beside_focus) {
             continue;
         }
         for (part, rect) in text_rects(galley, &link.chars).into_iter().enumerate() {
@@ -56,6 +73,9 @@ pub(crate) fn interact_links_with(
                 .on_hover_cursor(CursorIcon::PointingHand);
             let text = link.text.clone();
             response.widget_info(|| WidgetInfo::labeled(Role::Link, true, &text));
+            if response.has_focus() {
+                now_focused = Some(index);
+            }
             if response.clicked() {
                 clicked = Some(index);
             }
@@ -65,5 +85,29 @@ pub(crate) fn interact_links_with(
             each(ui, index, &response);
         }
     }
+    if near.is_some() && focused != now_focused {
+        store(ui.ctx(), focused_id, now_focused.unwrap_or(usize::MAX));
+    }
     clicked
+}
+
+/// The characters of a galley drawn at `origin` on the rows in view, and a view's height around
+/// it.
+fn shown_chars(ui: &Ui, galley: &Galley, origin: Pos2) -> Range<usize> {
+    let clip = ui.clip_rect();
+    let view = clip.y_range().expand(clip.height());
+    let mut chars = 0..0;
+    let mut start = 0;
+    for row in &galley.rows {
+        let end = start + row.char_count_including_newline().0;
+        if row.max_y() + origin.y < view.min {
+            chars = end..end;
+        } else if row.min_y() + origin.y <= view.max {
+            chars.end = end;
+        } else {
+            break;
+        }
+        start = end;
+    }
+    chars
 }

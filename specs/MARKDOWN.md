@@ -79,6 +79,11 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   sits on a line of its own, centered, with 4 px above and below, through MathPreview. Each is a
   math node named by its source. Math that does not typeset, that is longer than 10,000 characters, or
   while its renderer works, shows its source as written.
+- **2.17** A document, quote or list of more than 100 blocks or items draws, and hands to assistive
+  technology, those within a view's height of the view, the one that holds focus and the nearest
+  ones with links before and after it, so Tab goes on from link to link; the others keep the
+  height they had when last drawn. In a text of more than 100 links, those near the view, the
+  focused one and their neighbours are link nodes.
 
 ## RC-MARKDOWN-3 Accessibility
 
