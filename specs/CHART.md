@@ -279,7 +279,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **17.7** `LinkedChannel::bus(bits)` decodes a bus: each `(x, BusValue)` sample is a value, one
   of the named marks (a start, an acknowledgement, a stop) or idle. Values draw as segments
   written in hexadecimal (default, `0x` padded to the width), decimal or binary (`0b`, grouped by
-  four), masked to the width; `radix` sets the host's choice and the row's axis menu lets the
+  four), masked to the width; a segment under 2 px wide is a vertical line, one for each pixel
+  column however many fall in it; `radix` sets the host's choice and the row's axis menu lets the
   reader change it.
 - **17.8** `sampled_on(clock, edge, delay)` marks where a channel is read: a point at each rising,
   falling or both edges of the channel keyed `clock` (where it crosses the middle of its fitted
