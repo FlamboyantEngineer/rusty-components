@@ -7,6 +7,7 @@ use rusty_theme::{Theme, Weight};
 
 use super::super::channel::{LinkedChannel, Sample};
 use super::super::state::{Radix, SampleShape, StateStyle, States};
+use crate::chart::frame;
 use crate::chart::series_color;
 use crate::chart::viewport::Axis;
 use crate::common::galley;
@@ -128,7 +129,7 @@ fn steps(
         let tint = color_of(states, state, theme, color);
         let line = [pos2(run.from, ly), pos2(run.to, ly)];
         if states.list[state].floating {
-            painter.extend(Shape::dashed_line(&line, Stroke::new(1.5, tint), 4.0, 3.0));
+            frame::dashed(painter, line, Stroke::new(1.5, tint), (4.0, 3.0));
         } else {
             painter.line_segment(line, Stroke::new(1.5, tint));
         }
@@ -196,12 +197,8 @@ fn segments(
         }
         flush(&mut line);
         if floating {
-            painter.extend(Shape::dashed_line(
-                &[pos2(run.from, middle), pos2(run.to, middle)],
-                Stroke::new(1.5, tint),
-                4.0,
-                3.0,
-            ));
+            let line = [pos2(run.from, middle), pos2(run.to, middle)];
+            frame::dashed(painter, line, Stroke::new(1.5, tint), (4.0, 3.0));
             continue;
         }
         // A segment's ends close in a point, as a bus waveform's transitions do.

@@ -5,7 +5,7 @@ use egui::{Pos2, Response, Role, Sense, Shape, Stroke, Ui, Vec2, Widget, WidgetI
 use rusty_theme::Theme;
 
 use super::scale::{finite_end, fraction};
-use super::{Spread, format, path};
+use super::{Spread, finite_length, format, path};
 use crate::Tone;
 
 /// Line or area.
@@ -71,9 +71,12 @@ impl Sparkline {
         self
     }
 
-    /// The box, 80 by 24 by default.
+    /// The box, 80 by 24 by default; a side that is not finite or is below zero stays as it was.
     pub fn size(mut self, width: f32, height: f32) -> Self {
-        self.size = Vec2::new(width, height);
+        self.size = Vec2::new(
+            finite_length(width, self.size.x),
+            finite_length(height, self.size.y),
+        );
         self
     }
 

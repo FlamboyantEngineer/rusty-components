@@ -12,7 +12,7 @@ use rusty_theme::{Theme, Weight};
 use super::frame::{self, Parts, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{finite_end, fraction};
-use super::{Options, format, frame_options};
+use super::{Options, finite_length, format, frame_options};
 use crate::Date;
 use crate::common::galley;
 
@@ -147,7 +147,7 @@ impl CalendarHeatmap {
 
     /// The widest a day's square may be, 14 by default; it shrinks to fit, down to 8.
     pub fn cell_size(mut self, size: f32) -> Self {
-        self.cell_size = size;
+        self.cell_size = finite_length(size, self.cell_size);
         self
     }
 

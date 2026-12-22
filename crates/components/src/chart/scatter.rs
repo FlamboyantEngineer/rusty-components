@@ -8,7 +8,7 @@ use rusty_theme::Theme;
 use super::frame::{self, Parts, Side, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{Linear, tick_count};
-use super::{Options, Spread, format, frame_options, series_color, values_summary};
+use super::{Options, Spread, finite_length, format, frame_options, series_color, values_summary};
 use crate::Tone;
 
 /// One observation: an x, a y and an optional label. A coordinate that is not a finite number
@@ -127,9 +127,10 @@ impl ScatterChart {
         self
     }
 
-    /// The drawing's height in points, 240 by default.
+    /// The drawing's height in points, 240 by default; one that is not finite or is below zero
+    /// leaves it as it was.
     pub fn height(mut self, height: f32) -> Self {
-        self.height = height;
+        self.height = finite_length(height, self.height);
         self
     }
 

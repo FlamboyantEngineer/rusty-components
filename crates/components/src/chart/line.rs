@@ -10,7 +10,8 @@ use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::path;
 use super::scale::{Linear, tick_count, time_ticks};
 use super::{
-    Options, Reference, Spread, XValue, format, frame_options, series_color, values_summary,
+    Options, Reference, Spread, XValue, finite_length, format, frame_options, series_color,
+    values_summary,
 };
 use crate::Date;
 use crate::Tone;
@@ -121,9 +122,10 @@ impl LineChart {
         self
     }
 
-    /// The drawing's height in points, 240 by default.
+    /// The drawing's height in points, 240 by default; one that is not finite or is below zero
+    /// leaves it as it was.
     pub fn height(mut self, height: f32) -> Self {
-        self.height = height;
+        self.height = finite_length(height, self.height);
         self
     }
 

@@ -153,7 +153,7 @@ pub(super) fn draw(
         let plot_right = (rect.max.x - legend_width - 12.0 - RIGHT).max(rect.min.x + left + 1.0);
         let plot = Rect::from_min_max(
             pos2(rect.min.x + left, rect.min.y + top),
-            pos2(plot_right, rect.max.y - BOTTOM),
+            pos2(plot_right, (rect.max.y - BOTTOM).max(rect.min.y + top)),
         );
         let lane = Lane {
             plot,
@@ -176,7 +176,7 @@ pub(super) fn draw(
                 pos2(rect.min.x + left, rect.min.y + top),
                 pos2(
                     (rect.max.x - RIGHT).max(rect.min.x + left + 1.0),
-                    rect.max.y - BOTTOM,
+                    (rect.max.y - BOTTOM).max(rect.min.y + top),
                 ),
             );
             let lane = Lane {
@@ -1321,7 +1321,7 @@ pub(super) fn lines(
             if is_cursor {
                 painter.line_segment(ends, stroke);
             } else {
-                painter.extend(Shape::dashed_line(&ends, stroke, 2.0, 3.0));
+                frame::dashed(&painter, ends, stroke, (2.0, 3.0));
             }
             // Rows name each line once, in the strip above the first row (RC-CHART-17.5).
             if !rows || place == 0 {

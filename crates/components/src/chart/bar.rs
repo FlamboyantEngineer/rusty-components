@@ -8,7 +8,9 @@ use rusty_theme::Theme;
 use super::frame::{self, Parts, RefAxis, Side, Table, Tick};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{Band, Linear, tick_count};
-use super::{Options, Reference, Spread, format, frame_options, series_color, values_summary};
+use super::{
+    Options, Reference, Spread, finite_length, format, frame_options, series_color, values_summary,
+};
 use crate::Tone;
 
 /// One series of a bar chart: a value per category; a value that is not finite draws no bar.
@@ -133,9 +135,10 @@ impl BarChart {
         self
     }
 
-    /// The drawing's height in points, 240 by default.
+    /// The drawing's height in points, 240 by default; one that is not finite or is below zero
+    /// leaves it as it was.
     pub fn height(mut self, height: f32) -> Self {
-        self.height = height;
+        self.height = finite_length(height, self.height);
         self
     }
 

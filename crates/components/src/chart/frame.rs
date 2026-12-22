@@ -507,7 +507,7 @@ pub(crate) fn plot_rect(
         pos2(rect.min.x + left, rect.min.y + top),
         pos2(
             (rect.max.x - right).max(rect.min.x + left),
-            rect.max.y - bottom,
+            (rect.max.y - bottom).max(rect.min.y + top),
         ),
     );
     (rect, plot)
@@ -524,6 +524,36 @@ pub(crate) fn widest_label(ui: &Ui, labels: impl IntoIterator<Item = String>) ->
         .map(|label| galley(ui, label, font.clone()).size().x)
         .fold(0.0, f32::max)
         .ceil()
+}
+
+/// Draws an upright or level line dashed by `(dash, gap)` from its first end, over what the
+/// painter's clip shows of it only: the start moves by whole periods, so the dashes stay in place.
+pub(crate) fn dashed(
+    painter: &Painter,
+    [from, to]: [Pos2; 2],
+    stroke: Stroke,
+    (dash, gap): (f32, f32),
+) {
+    let clip = painter.clip_rect().expand(stroke.width);
+    let line = to - from;
+    let length = line.x.abs().max(line.y.abs());
+    if length <= 0.0 || !clip.intersects(Rect::from_two_pos(from, to)) {
+        return;
+    }
+    let direction = line / length;
+    // How far along the line each side of the clip lies.
+    let (near, far) = if line.x == 0.0 {
+        let (top, bottom) = (clip.min.y - from.y, clip.max.y - from.y);
+        (top * direction.y, bottom * direction.y)
+    } else {
+        let (left, right) = (clip.min.x - from.x, clip.max.x - from.x);
+        (left * direction.x, right * direction.x)
+    };
+    let period = dash + gap;
+    let start = (near.min(far).max(0.0) / period).floor() * period;
+    let end = near.max(far).min(length);
+    let ends = [from + direction * start, from + direction * end];
+    painter.extend(Shape::dashed_line(&ends, stroke, dash, gap));
 }
 
 /// Where an axis runs.
@@ -563,12 +593,8 @@ pub(crate) fn paint_axis_in(
             for tick in ticks {
                 let x = tick.position;
                 if grid {
-                    painter.extend(Shape::dashed_line(
-                        &[pos2(x, y), pos2(x, plot.min.y)],
-                        grid_stroke,
-                        2.0,
-                        3.0,
-                    ));
+                    let ends = [pos2(x, y), pos2(x, plot.min.y)];
+                    dashed(painter, ends, grid_stroke, (2.0, 3.0));
                 }
                 painter.vline(x, y..=y + 4.0, line);
                 // `dominant-baseline: hanging` 8px below the axis puts the line box's top
@@ -583,12 +609,8 @@ pub(crate) fn paint_axis_in(
             for tick in ticks {
                 let y = tick.position;
                 if grid {
-                    painter.extend(Shape::dashed_line(
-                        &[pos2(x, y), pos2(plot.max.x, y)],
-                        grid_stroke,
-                        2.0,
-                        3.0,
-                    ));
+                    let ends = [pos2(x, y), pos2(plot.max.x, y)];
+                    dashed(painter, ends, grid_stroke, (2.0, 3.0));
                 }
                 painter.hline(x - 4.0..=x, y, line);
                 // `dominant-baseline: middle` centres the em box, which sits a pixel above the
@@ -663,7 +685,7 @@ pub(crate) fn paint_references(
                 RefAxis::Up => [pos2(plot.min.x, from), pos2(plot.max.x, from)],
                 RefAxis::Across => [pos2(from, plot.min.y), pos2(from, plot.max.y)],
             };
-            painter.extend(Shape::dashed_line(&ends, Stroke::new(1.5, color), 6.0, 4.0));
+            dashed(&painter, ends, Stroke::new(1.5, color), (6.0, 4.0));
             (label_at, align) = match axis {
                 RefAxis::Up => (pos2(plot.max.x - 4.0, from - 2.0), Align2::RIGHT_BOTTOM),
                 RefAxis::Across => (pos2(from + 4.0, plot.min.y + 2.0), Align2::LEFT_TOP),

@@ -335,9 +335,12 @@ impl LinkedLineChart {
         self
     }
 
-    /// Each stacked plot's height, 160 by default; the overlay plot's, 320 by default.
+    /// Each stacked plot's height, 160 by default; the overlay plot's, 320 by default. One that is
+    /// not finite or is below zero is left out.
     pub fn channel_height(mut self, height: f32) -> Self {
-        self.channel_height = Some(height);
+        if height.is_finite() && height >= 0.0 {
+            self.channel_height = Some(height);
+        }
         self
     }
 

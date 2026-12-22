@@ -80,7 +80,9 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **4.6** Bar and line charts are 240 px tall (`height`) and as wide as the space, in whole pixels;
   the plot leaves the widest left label plus 12 px, 24 below, 8 above and 16 (bar) or 24 (line,
   scatter) to the right. Left labels are measured in the chart's body font and rounded up, as
-  ui-components measures them in the frame's font, so the room is wider than the small labels.
+  ui-components measures them in the frame's font, so the room is wider than the small labels. A
+  height, diameter or size that is not a finite number of at least zero, as an endless container's
+  available height, leaves the chart's own.
 
 ## RC-CHART-5 Bar chart
 

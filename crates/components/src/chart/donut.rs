@@ -8,7 +8,7 @@ use rusty_theme::{Theme, Weight};
 
 use super::frame::{self, Parts, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
-use super::{Options, format, frame_options, series_color};
+use super::{Options, finite_length, format, frame_options, series_color};
 use crate::Tone;
 use crate::common::galley;
 
@@ -79,9 +79,10 @@ impl DonutChart {
         self
     }
 
-    /// The drawing's diameter, 160 by default.
+    /// The drawing's diameter, 160 by default; one that is not finite or is below zero leaves it as
+    /// it was.
     pub fn diameter(mut self, diameter: f32) -> Self {
-        self.diameter = diameter;
+        self.diameter = finite_length(diameter, self.diameter);
         self
     }
 

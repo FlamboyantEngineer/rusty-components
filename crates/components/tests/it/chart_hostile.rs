@@ -4,9 +4,9 @@
 use egui::{Event, Role, Vec2, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartEvent, Date, EventChart,
-    LineChart, LineSeries, LinkedChannel, LinkedLayout, LinkedLineChart, ScatterChart,
-    ScatterSeries, Sparkline,
+    BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartEvent, Columns, Date,
+    DonutChart, DonutSegment, EventChart, Grid, LineChart, LineSeries, LinkedChannel, LinkedLayout,
+    LinkedLineChart, ScatterChart, ScatterSeries, Sparkline,
 };
 
 /// Draws `ui` for two frames.
@@ -248,4 +248,76 @@ fn every_chart(ui: &mut egui::Ui, values: &[f64], (low, high): (Option<f64>, Opt
         .show_readings(false)
         .channel(channel)
         .show(ui);
+}
+
+/// Each chart told to be `length` tall (or wide), in one cell of a grid.
+fn sized_charts(ui: &mut egui::Ui, length: f32) {
+    let points = [(1.0, 1.0), (2.0, 2.0)];
+    let _ = LineChart::new("line", "Line")
+        .height(length)
+        .series(LineSeries::new("a", "Alpha", points))
+        .show(ui);
+    let _ = ScatterChart::new("scatter", "Scatter")
+        .height(length)
+        .series(ScatterSeries::new("a", "Alpha", points))
+        .show(ui);
+    let _ = BarChart::new("bar", "Bars")
+        .height(length)
+        .categories(["x"])
+        .series(BarSeries::new("a", "Alpha", [1.0]))
+        .show(ui);
+    let _ = DonutChart::new("donut", "Donut")
+        .diameter(length)
+        .segment(DonutSegment::new("a", "Alpha", 1.0))
+        .show(ui);
+    let _ = LinkedLineChart::new("linked", "Linked")
+        .channel_height(length)
+        .channel(LinkedChannel::new("a", "Alpha", points))
+        .show(ui);
+    ui.add(
+        Sparkline::new([1.0, 2.0])
+            .label("Spark")
+            .size(length, length),
+    );
+}
+
+// RC-CHART-4.6: a chart told to fill the endless height of a grid's cell keeps its own height, as
+// it does for a height below zero or one that is not a number.
+#[test]
+fn heights_that_are_not_finite_keep_the_default() {
+    for length in [f32::INFINITY, f32::NAN, -50.0] {
+        let harness = drawn(vec2(900.0, 1600.0), move |ui| {
+            Grid::new(Columns::Count(1)).show(ui, |grid| {
+                grid.cell(|ui| sized_charts(ui, length));
+            });
+        });
+        let height = |label: &str| harness.get_by_label(label).rect().height();
+        for label in ["Line", "Scatter", "Bars"] {
+            assert!(
+                (240.0..300.0).contains(&height(label)),
+                "{label} {}",
+                height(label)
+            );
+        }
+        assert!((160.0..240.0).contains(&height("Donut")));
+        assert!((160.0..500.0).contains(&height("Linked")));
+        assert!((height("Spark") - 24.0).abs() < 0.5);
+    }
+}
+
+// RC-CHART-3.2: grid lines dash only what shows of the plot, so a very tall chart stays cheap.
+#[test]
+fn tall_charts_dash_only_what_shows() {
+    let harness = drawn(vec2(600.0, 400.0), |ui| sized_charts(ui, 1e6));
+    let shapes = harness.output().shapes.len();
+    assert!(shapes < 20_000, "{shapes} shapes");
+}
+
+// RC-CHART-4.6: a chart shorter than its margins still draws.
+#[test]
+fn charts_shorter_than_their_margins_draw() {
+    for length in [0.0, 10.0, 33.0] {
+        let harness = drawn(vec2(600.0, 900.0), move |ui| sized_charts(ui, length));
+        let _ = harness.get_by_role_and_label(Role::Figure, "Linked");
+    }
 }
