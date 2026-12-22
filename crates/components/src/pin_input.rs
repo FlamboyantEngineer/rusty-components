@@ -4,8 +4,8 @@
 use std::fmt;
 
 use egui::{
-    CornerRadius, Event, Id, Key, Rect, Response, Role, Sense, Shape, Ui, WidgetInfo, accesskit,
-    pos2, vec2,
+    CornerRadius, Event, IMEPurpose, Id, Key, Rect, Response, Role, Sense, Shape, Ui, WidgetInfo,
+    accesskit, pos2, vec2,
 };
 use rusty_theme::{Flavor, Theme, Weight};
 
@@ -237,7 +237,7 @@ impl<'a> PinInput<'a> {
         // The focused cell's keys, typing and clipboard (RC-PIN-INPUT-2).
         if let Some(index) = focused {
             crate::fit::hold_arrows_of(ui, cell_id(group_id, index));
-            let events = ui.input(|input| input.events.clone());
+            let events = crate::fit::typed_events(ui);
             for event in &events {
                 cell_event(ui, event, index, &mut edit, &mut memory.whole);
             }
@@ -665,6 +665,14 @@ fn draw_cells(
         });
         if response.clicked() {
             pressed = Some(index);
+        }
+        if response.has_focus() && look.enabled && !look.frame.read_only {
+            let purpose = if look.concealed {
+                IMEPurpose::Password
+            } else {
+                IMEPurpose::Normal
+            };
+            crate::fit::ask_for_keyboard(ui, cell_rect, purpose);
         }
         let start = index == 0 || separated(index);
         let end = index + 1 == shape.length || separated(index + 1);

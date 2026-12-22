@@ -587,3 +587,41 @@ fn masked_composition_is_read_once() {
     masked_send(&mut harness, preedit(""));
     assert_eq!(harness.state().value, "kant7");
 }
+
+// RC-PIN-INPUT-2.10: a focused cell asks for the on-screen keyboard, hidden from its suggestions
+// when concealed, and takes text and deletions the keyboard sends as input method events.
+#[test]
+fn a_focused_cell_takes_an_on_screen_keyboard() {
+    let mut harness = pin_harness("", 4, |field| field);
+    harness.run();
+    assert!(harness.output().platform_output.ime.is_none());
+    focus_cell(&mut harness, 4, 1);
+    let cell = harness.get_by_label("Character 1 of 4").rect();
+    let ime = harness.output().platform_output.ime;
+    assert_eq!(ime.map(|ime| ime.rect), Some(cell));
+    assert_eq!(ime.map(|ime| ime.purpose), Some(egui::IMEPurpose::Normal));
+    send(
+        &mut harness,
+        Event::Ime(egui::ImeEvent::Commit("12".to_owned())),
+    );
+    assert_eq!(harness.state().value, "12");
+    send(
+        &mut harness,
+        Event::Ime(egui::ImeEvent::DeleteSurrounding {
+            before_chars: 1,
+            after_chars: 0,
+        }),
+    );
+    assert_eq!(harness.state().value, "1");
+
+    let mut harness = pin_harness("", 4, |field| field.concealed(true));
+    focus_cell(&mut harness, 4, 1);
+    assert_eq!(
+        harness.output().platform_output.ime.map(|ime| ime.purpose),
+        Some(egui::IMEPurpose::Password)
+    );
+
+    let mut harness = pin_harness("", 4, |field| field.read_only(true));
+    focus_cell(&mut harness, 4, 1);
+    assert!(harness.output().platform_output.ime.is_none(), "read only");
+}
