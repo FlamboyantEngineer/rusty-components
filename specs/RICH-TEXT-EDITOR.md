@@ -144,7 +144,8 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   schema supports (paragraph as "Text", headings 1 to 3, code block) with their glyphs, shows the
   type of the selected blocks, or its placeholder when they differ, and choosing one turns the
   selected blocks into it. `show_with` draws a caller's controls after the toolbar's own, such
-  as `InsertMenuButton` (ui-components' `children`).
+  as `InsertMenuButton` (ui-components' `children`). Each editor's select is its own, so Tab
+  reaches the toolbars of several editors in one place, read-only ones among them.
 - **6.3** The link button (pressed on a link; disabled where a link could not go, unless the
   selection has one) opens a popover with a "Link address" field holding the current address and
   focused, an Apply button (disabled for an empty or unsafe address) that Enter also presses, and

@@ -485,3 +485,54 @@ fn a_selection_toolbar_button_returns_focus() {
             .is_focused()
     );
 }
+
+/// The names of the focused controls as Tab moves through two editors with toolbars.
+fn tab_stops(second_read_only: bool) -> Vec<String> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, (one, two): &mut (RichTextDocument, RichTextDocument)| {
+            let _ = ui.button("before");
+            for (label, value, read_only) in [("One", one, false), ("Two", two, second_read_only)] {
+                RichTextEditor::new(label, value)
+                    .read_only(read_only)
+                    .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
+                    .show(ui);
+            }
+            let _ = ui.button("after");
+        },
+        (RichTextDocument::empty(), RichTextDocument::empty()),
+    );
+    let mut stops = Vec::new();
+    for _ in 0..40 {
+        harness.key_press(Key::Tab);
+        harness.run();
+        let focused = harness
+            .root()
+            .children_recursive()
+            .find(|node| node.is_focused());
+        stops.push(focused.map_or_else(String::new, |node| {
+            node.accesskit_node().label().unwrap_or_default()
+        }));
+    }
+    stops
+}
+
+// RC-RICH-TEXT-EDITOR-6.2: two editors with toolbars in one place are two sets of controls: Tab
+// reaches each one's, also beside a read-only editor.
+#[test]
+fn tab_reaches_every_editor_with_a_toolbar() {
+    for read_only in [false, true] {
+        let stops = tab_stops(read_only);
+        for name in ["before", "Block type", "One", "Two", "after"] {
+            assert!(
+                stops.iter().any(|stop| stop == name),
+                "{name} with read_only {read_only}: {stops:?}"
+            );
+        }
+        let selects = stops
+            .iter()
+            .take_while(|stop| *stop != "after")
+            .filter(|stop| *stop == "Block type")
+            .count();
+        assert_eq!(selects, if read_only { 1 } else { 2 }, "{stops:?}");
+    }
+}
