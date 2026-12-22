@@ -9,10 +9,10 @@ use egui_kittest::{
 use rusty_components::{
     Button, CascaderField, CascaderOption, ColorField, Combobox, Command, CommandPalette,
     ConfirmDialog, ConfirmOutcome, Date, DateTimeField, Dialog, DialogAction, DialogFocus,
-    Disclosure, Drawer, DropdownMenu, Input, LoadingCard, LoadingRegion, NavigationLink,
-    NavigationMenu, PeoplePicker, PeriodField, PickerOption, PickerPerson, Popover,
+    Disclosure, Drawer, DropdownMenu, Input, LeaveDecision, LoadingCard, LoadingRegion,
+    NavigationLink, NavigationMenu, PeoplePicker, PeriodField, PickerOption, PickerPerson, Popover,
     RelativeDateField, Select, SelectField, TimeZoneField, ToastContent, ToastOptions, ToastQueue,
-    ToastRegion, Tour, TourStep, TourTarget, context_menu,
+    ToastRegion, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor, context_menu,
 };
 
 /// Passes an overlay takes to open, close or settle at most.
@@ -860,6 +860,113 @@ fn a_dialog_without_the_wanted_button_starts_on_its_first_stop() {
             "{wanted:?} {enabled:?}"
         );
     }
+}
+
+// --- Unsaved changes -----------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Closing {
+    decisions: Vec<LeaveDecision>,
+    commands: Vec<egui::ViewportCommand>,
+    finish: bool,
+}
+
+/// An editor that stays dirty whatever the reader decides.
+fn closing(ui: &mut egui::Ui, state: &mut Closing) {
+    let guard = UnsavedChangesGuard::new("guard");
+    guard.register(ui.ctx(), "a", UnsavedEditor::new(true, "Notes"));
+    if std::mem::take(&mut state.finish) {
+        guard.finish_save(ui.ctx(), Ok(()));
+    }
+    state.decisions.extend(guard.show(ui.ctx()));
+}
+
+/// Asks the window to close, and notes what the application answers in that pass.
+fn close_window(harness: &mut Harness<'_, Closing>) {
+    let id = harness.ctx.viewport_id();
+    harness
+        .input_mut()
+        .viewports
+        .entry(id)
+        .or_default()
+        .events
+        .push(egui::ViewportEvent::Close);
+    harness.step();
+    note_commands(harness);
+    harness
+        .input_mut()
+        .viewports
+        .entry(id)
+        .or_default()
+        .events
+        .clear();
+    harness.run_steps(PASSES);
+}
+
+fn note_commands(harness: &mut Harness<'_, Closing>) {
+    let commands: Vec<_> = harness
+        .output()
+        .viewport_output
+        .values()
+        .flat_map(|output| output.commands.clone())
+        .collect();
+    harness.state_mut().commands = commands;
+}
+
+// RC-UNSAVED-1.4: the close request the guard sent itself, after Discard or a finished save, goes
+// through; a later one asks again.
+#[test]
+fn a_window_let_go_is_not_asked_again() {
+    for save in [false, true] {
+        let mut harness = harness(Closing::default(), closing);
+        close_window(&mut harness);
+        assert!(
+            harness
+                .state()
+                .commands
+                .contains(&egui::ViewportCommand::CancelClose)
+        );
+        assert!(shown(&harness, "Unsaved changes"));
+        if save {
+            click(&mut harness, "Save");
+            harness.state_mut().finish = true;
+            harness.step();
+        } else {
+            harness.get_by_label("Discard").click();
+            harness.step();
+            harness.step();
+        }
+        close_window(&mut harness);
+        assert!(
+            harness.state().commands.is_empty(),
+            "save: {save}, {:?}",
+            harness.state().commands
+        );
+        assert!(!shown(&harness, "Unsaved changes"), "save: {save}");
+        close_window(&mut harness);
+        assert!(shown(&harness, "Unsaved changes"), "a new request asks");
+    }
+}
+
+// RC-UNSAVED-2.6: closing the window while a save runs keeps the running question; the save then
+// answers it and the window closes.
+#[test]
+fn leaving_again_while_a_save_runs_keeps_it() {
+    let mut harness = harness(Closing::default(), closing);
+    close_window(&mut harness);
+    harness.get_by_label("Save").click();
+    harness.run_steps(PASSES);
+    close_window(&mut harness);
+    harness.get_by_label("Save").click();
+    harness.get_by_label("Discard").click();
+    harness.run_steps(PASSES);
+    let saved = LeaveDecision::Save(vec!["a".to_owned()]);
+    assert_eq!(harness.state().decisions, [saved.clone()]);
+    harness.state_mut().finish = true;
+    harness.step();
+    note_commands(&mut harness);
+    assert_eq!(harness.state().decisions, [saved, LeaveDecision::Leave]);
+    assert_eq!(harness.state().commands, [egui::ViewportCommand::Close]);
 }
 
 // RC-OVERLAY-3.5: an overlay the host stops drawing instead of closing is a new opening the next
