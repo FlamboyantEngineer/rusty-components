@@ -9,6 +9,7 @@ mod keys;
 mod message;
 
 use std::hash::Hash;
+use std::sync::Arc;
 
 use egui::{
     Event, Id, IdSalt, ImeEvent, Key, Layout, Margin, Modifiers, Rect, Response, Sense, Shape,
@@ -114,6 +115,9 @@ const INPUT_PAD: Margin = Margin::symmetric(6, 4);
 /// A sent message shows its busy state once the host takes this long (RC-MESSAGE-COMPOSER-3.9).
 const BUSY_AFTER: f64 = 0.4;
 
+/// The messages kept for the pills an undo brings back: as many as egui's undo steps.
+const PILLED: usize = 100;
+
 /// What opens a completion list: `@` or `/`, or one of the host's triggers by index.
 #[derive(Clone, Copy, Debug)]
 enum Opener {
@@ -144,6 +148,10 @@ struct Memory {
     /// The uncontrolled draft and the key it belongs to.
     draft: Option<ComposerMessage>,
     owner: Option<String>,
+    /// The chat session the draft was written in ([`MessageComposer::session`]).
+    session: u64,
+    /// The messages with pills the reader edited, latest last, whose pills an undo brings back.
+    pilled: Arc<Vec<ComposerMessage>>,
     /// The edit session: the host's key and the message being edited.
     edit_key: Option<u64>,
     edit_text: ComposerMessage,
@@ -179,6 +187,8 @@ impl Default for Memory {
             started: false,
             draft: None,
             owner: None,
+            session: 0,
+            pilled: Arc::default(),
             edit_key: None,
             edit_text: ComposerMessage::default(),
             awaiting: None,
@@ -657,6 +667,7 @@ impl<'a> MessageComposer<'a> {
         // The draft and its owner (RC-MESSAGE-COMPOSER-3.6).
         let new_owner = memory.owner != self.persist_key || !memory.started;
         if new_owner {
+            memory.pilled = Arc::default();
             memory.draft = None;
             memory.recall = Recall::default();
             memory.owner.clone_from(&self.persist_key);
@@ -681,6 +692,7 @@ impl<'a> MessageComposer<'a> {
         match &self.edit {
             Some((key, message)) if memory.edit_key != Some(*key) => {
                 memory.edit_key = Some(*key);
+                memory.pilled = Arc::default();
                 memory.edit_text = message.clone().sanitized();
                 set_caret(ui, control_id, &message.text, message.text.len());
             }
@@ -1000,7 +1012,15 @@ impl<'a> MessageComposer<'a> {
                     );
                 }
             }
+            if !message.tokens.is_empty() {
+                let pilled = Arc::make_mut(&mut memory.pilled);
+                if pilled.len() == PILLED {
+                    pilled.remove(0);
+                }
+                pilled.push(message.clone());
+            }
             message.follow_edit(&text);
+            message.restore_pills(&text_before, &memory.pilled);
         }
         // The pills follow an edit; unchanged text keeps last pass's.
         let pills = if message.text == text_before {
