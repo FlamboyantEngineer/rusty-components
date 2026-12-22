@@ -26,3 +26,5 @@ Reference: ui-components `specs/ZOOM-CONTROL.md`, `labs/reference/zoom-control.c
 - **1.11** The vertical wheel over the control steps a level per notch (100 points, or one line
   or page event), smaller deltas adding up, and keeps the page from scrolling. The zoom gesture
   (Ctrl or Cmd) and sideways wheels are left alone; `zooms_on_wheel(false)` turns it off.
+- **1.12** Several controls in one place, with the same label too, are apart: each has its own
+  slider, focus and keys.

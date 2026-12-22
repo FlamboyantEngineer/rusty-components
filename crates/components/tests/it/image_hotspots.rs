@@ -214,3 +214,30 @@ fn rectangles_stay_on_the_image() {
         }
     );
 }
+
+// RC-IMAGE-HOTSPOTS-1.2: two images in one place zoom apart without a salt of their own.
+#[test]
+fn two_images_zoom_apart() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 900.0))
+        .build_ui_state(
+            |ui, zoom: &mut (f64, f64)| {
+                ui.ctx().add_image_loader(Arc::new(TestImages));
+                for zoom in [&mut zoom.0, &mut zoom.1] {
+                    ImageHotspots::new("test://image", "A test card", vec2(400.0, 200.0), &[])
+                        .zoom(zoom)
+                        .show(ui);
+                }
+            },
+            (100.0, 100.0),
+        );
+    harness.run_steps(3);
+    let sliders: Vec<_> = harness.get_all_by_role(Role::Slider).collect();
+    assert_eq!(sliders.len(), 2);
+    sliders[0].focus();
+    drop(sliders);
+    harness.run_steps(3);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run_steps(3);
+    assert_eq!(*harness.state(), (125.0, 100.0));
+}

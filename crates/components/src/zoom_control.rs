@@ -205,7 +205,8 @@ impl<'a> ZoomControl<'a> {
         let enabled = self.enabled && ui.is_enabled();
         let levels = sorted_levels(&self.levels);
         let value = *self.value;
-        let id = ui.make_persistent_id(("zoom-control", &self.label));
+        // By its place, as two controls in one place may share their label.
+        let id = ui.next_auto_id().with("zoom-control");
         let mut requested = None;
         let mut preset = None;
         let previous = find_next_zoom_level(&levels, value, false);

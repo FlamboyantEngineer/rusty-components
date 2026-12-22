@@ -22,7 +22,9 @@ scroll bars (the viewport draws thin overlay bars that show where it is scrolled
   one scrolls by dragging, the wheel and the arrow keys (40 px). A new zoom keeps the point at the
   viewport's centre in place as far as the scroll bounds allow. With `.zooms_on_wheel(true)`, the
   wheel over the viewport steps the zoom one level a notch (small touchpad deltas add up to one),
-  keeping the point under the pointer in place, and does not scroll.
+  keeping the point under the pointer in place, and does not scroll. Several images in one place
+  zoom and scroll apart; `.id_salt(…)` keeps an image's own state when what comes before it
+  changes.
 - **1.3** Each `Hotspot` (`id`, `label`, `rect`, `pressed`, `disabled`, `tone`, `message`) draws
   one hotspot over `rect`: `x`, `y`, `width` and `height` in percent of the image from its top
   left, so it covers the same part of the image at every zoom and viewport size.

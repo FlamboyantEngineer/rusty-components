@@ -9,7 +9,7 @@ use egui_kittest::{
 };
 use rusty_components::{
     Button, DropPosition, EditorStep, FileUpload, FileUploadItem, FileUploadMove, Orientation,
-    SplitTabs, SplitTabsNode, StepColumn, StepListEditor, TabMove, Tabs,
+    SplitTabs, SplitTabsNode, Step, StepColumn, StepListEditor, Steps, TabMove, Tabs, ZoomControl,
 };
 
 /// A window of `width` by `height` around `draw`.
@@ -190,7 +190,7 @@ fn a_finger_drops_a_step() {
     assert_eq!(ids, ["b", "c", "a"]);
 }
 
-// RC-FILE-UPLOAD-3: a finger drops a listed file where it lifts.
+// RC-FILE-UPLOAD-3.10: a finger drops a listed file where it lifts.
 #[test]
 fn a_finger_drops_a_file() {
     let files: Vec<FileUploadItem> = ["one", "two", "three"]
@@ -216,4 +216,41 @@ fn a_finger_drops_a_file() {
     let moves = &harness.state().1;
     assert_eq!(moves.len(), 1);
     assert_eq!(moves[0].target_key, "three");
+}
+
+// RC-ZOOM-CONTROL-1.12: two zoom controls in one place are two controls; a key on one leaves the
+// other alone.
+#[test]
+fn two_zoom_controls_are_apart() {
+    let mut harness = app(600.0, 300.0, (100.0, 100.0), |ui, zoom: &mut (f64, f64)| {
+        ZoomControl::new(&mut zoom.0).show(ui);
+        ZoomControl::new(&mut zoom.1).show(ui);
+    });
+    let sliders: Vec<_> = harness.get_all_by_role(Role::Slider).collect();
+    assert_eq!(sliders.len(), 2);
+    sliders[0].focus();
+    drop(sliders);
+    harness.run_steps(3);
+    harness.key_press(Key::ArrowRight);
+    harness.run_steps(3);
+    assert_eq!(*harness.state(), (125.0, 100.0));
+}
+
+// RC-STEPS-2.2: two lists of steps in one place are two lists, both in the Tab order.
+#[test]
+fn two_step_lists_are_apart() {
+    let mut harness = app(600.0, 300.0, (), |ui, ()| {
+        for list in ["A", "B"] {
+            Steps::new(
+                ["one", "two", "three"].map(|name| Step::new(name, format!("{list} {name}"))),
+            )
+            .current("three")
+            .pressable(true)
+            .show(ui);
+        }
+    });
+    assert!(harness.query_by_label_contains("A one").is_some());
+    let walk = tab_walk(&mut harness, 4, false);
+    let starts: Vec<&str> = walk.iter().map(|name| &name[..5]).collect();
+    assert_eq!(starts, ["A one", "A two", "B one", "B two"]);
 }

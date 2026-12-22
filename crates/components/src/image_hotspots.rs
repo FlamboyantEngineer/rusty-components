@@ -226,7 +226,8 @@ impl<'a> ImageHotspots<'a> {
         self
     }
 
-    /// Tells several image hotspots on one page apart.
+    /// Keeps the zoom and scroll position when what comes before the image changes; without a
+    /// salt they go by its place.
     #[must_use]
     pub fn id_salt(mut self, salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
         self.id_salt = Some(egui::IdSalt::new(salt));
@@ -237,7 +238,7 @@ impl<'a> ImageHotspots<'a> {
     pub fn show(self, ui: &mut Ui) -> ImageHotspotsResponse {
         let id = match &self.id_salt {
             Some(salt) => ui.make_persistent_id(("image-hotspots", salt)),
-            None => ui.make_persistent_id("image-hotspots"),
+            None => ui.next_auto_id().with("image-hotspots"),
         };
         let zoom_id = id.with("zoom");
         let mut held: f64 = ui.data(|d| d.get_temp(zoom_id)).unwrap_or(100.0);
