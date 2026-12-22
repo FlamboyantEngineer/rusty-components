@@ -130,6 +130,9 @@ impl Matcher<'_> {
         if self.options.match_case {
             return false;
         }
+        if a.is_ascii() && b.is_ascii() {
+            return a.eq_ignore_ascii_case(&b);
+        }
         let mut lower_a = a.to_lowercase();
         let mut lower_b = b.to_lowercase();
         loop {

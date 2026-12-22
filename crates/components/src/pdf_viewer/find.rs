@@ -1,7 +1,7 @@
 //! The viewer's find: the find row in the toolbar, the search over every page's text, the
 //! highlighted matches and stepping through them (RC-PDF-VIEWER-5).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, Vec2, vec2};
@@ -72,8 +72,10 @@ pub(super) struct FindState {
     pub query: String,
     pub options: PdfSearchOptions,
     pub matches: Vec<PdfMatch>,
-    /// The query and matching options the matches were found for, and how many page texts.
-    searched: Option<(String, (bool, bool, bool), usize)>,
+    /// The query and matching options the matches were found for.
+    searched: Option<(String, (bool, bool, bool))>,
+    /// The pages the matches were found in.
+    searched_pages: HashSet<usize>,
     pub current: Option<usize>,
     /// The current match still waits for a complete search to be chosen.
     choosing: bool,
@@ -91,10 +93,50 @@ impl FindState {
     pub(super) fn reset(&mut self) {
         self.matches.clear();
         self.searched = None;
+        self.searched_pages.clear();
         self.current = None;
         self.choosing = false;
         self.reveal = false;
         self.pending = false;
+    }
+
+    /// Starts a new search when the query or the matching options changed; says whether it did.
+    fn restart(&mut self) -> bool {
+        let key = (self.query.as_str(), self.options.matching());
+        if self
+            .searched
+            .as_ref()
+            .is_some_and(|(query, matching)| (query.as_str(), *matching) == key)
+        {
+            return false;
+        }
+        self.searched = Some((key.0.to_owned(), key.1));
+        self.searched_pages.clear();
+        self.matches.clear();
+        self.current = None;
+        self.written_index = None;
+        true
+    }
+
+    /// Finds the query in the pages of `texts` not searched yet, their matches placed in page
+    /// order and the current match kept; answers how many pages it searched.
+    fn search_new(&mut self, texts: &HashMap<usize, Arc<PageText>>) -> usize {
+        let mut pages: Vec<(usize, &Arc<PageText>)> = texts
+            .iter()
+            .filter(|(page, _)| !self.searched_pages.contains(page))
+            .map(|(page, text)| (*page, text))
+            .collect();
+        pages.sort_unstable_by_key(|(page, _)| *page);
+        for &(page, text) in &pages {
+            self.searched_pages.insert(page);
+            let found = find_matches([(page, text.as_ref())], &self.query, self.options);
+            let at = self.matches.partition_point(|m| m.page < page);
+            if let Some(current) = self.current.as_mut().filter(|current| **current >= at) {
+                *current += found.len();
+            }
+            self.matches.splice(at..at, found);
+        }
+        pages.len()
     }
 
     /// The matches on `page`, as a range into `matches`, which are in page order.
@@ -258,41 +300,16 @@ impl PdfViewer<'_> {
                 }));
         let find = &mut inner.find;
         find.pending = pending && !blank;
-        let key = (
-            find.query.clone(),
-            find.options.matching(),
-            inner.texts.len(),
-        );
-        if find.searched.as_ref() != Some(&key) {
-            let new_query = find
-                .searched
-                .as_ref()
-                .is_none_or(|(query, matching, _)| *query != key.0 || *matching != key.1);
-            if new_query {
-                // A new query asks again for the texts that failed (RC-PDF-VIEWER-5.10).
-                inner.text_failed.clear();
-            }
-            let previous = find.current.and_then(|at| find.matches.get(at).copied());
-            let mut pages: Vec<(usize, &Arc<PageText>)> = inner
-                .texts
-                .iter()
-                .map(|(page, text)| (*page, text))
-                .collect();
-            pages.sort_unstable_by_key(|(page, _)| *page);
-            find.matches = find_matches(
-                pages.iter().map(|(page, text)| (*page, text.as_ref())),
-                &find.query,
-                find.options,
-            );
-            if new_query {
-                find.current = None;
-                find.choosing = !find.matches.is_empty() || find.pending;
-                find.written_index = None;
-            } else {
-                find.current =
-                    previous.and_then(|found| find.matches.iter().position(|m| *m == found));
-            }
-            find.searched = Some(key);
+        let new_query = find.restart();
+        if new_query {
+            // A new query asks again for the texts that failed (RC-PDF-VIEWER-5.10).
+            inner.text_failed.clear();
+        }
+        if !blank {
+            find.search_new(&inner.texts);
+        }
+        if new_query {
+            find.choosing = !find.matches.is_empty() || find.pending;
         }
         // A new set of matches starts at the first match on or after the current page, once
         // every page was searched (RC-PDF-VIEWER-5.3).
@@ -422,5 +439,57 @@ impl PdfViewer<'_> {
             return None;
         }
         Some((rect.center() - view / 2.0).to_vec2().max(Vec2::ZERO))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page(text: &str) -> Arc<PageText> {
+        let glyphs = text.chars().enumerate().map(|(at, character)| {
+            let min = egui::pos2(at as f32 * 6.0, 0.0);
+            (
+                character.to_string(),
+                Rect::from_min_size(min, vec2(6.0, 10.0)),
+            )
+        });
+        Arc::new(PageText::from_glyphs(glyphs))
+    }
+
+    // RC-PDF-VIEWER-5.1: each page is searched once as its text arrives; the matches and the
+    // current one are those of a search of every page at once.
+    #[test]
+    fn rc_pdf_viewer_5_1_searches_each_page_once() {
+        let pages = [page("rose"), page("rose rose"), page("bean"), page("rose")];
+        let start = || {
+            let mut find = FindState {
+                query: "rose".to_owned(),
+                ..FindState::default()
+            };
+            assert!(find.restart());
+            find
+        };
+        let mut whole = start();
+        let all: HashMap<_, _> = pages.iter().cloned().enumerate().collect();
+        assert_eq!(whole.search_new(&all), 4);
+        assert_eq!(whole.matches.len(), 4);
+
+        let mut parts = start();
+        let mut texts = HashMap::from([(1, Arc::clone(&pages[1])), (2, Arc::clone(&pages[2]))]);
+        assert_eq!(parts.search_new(&texts), 2);
+        parts.current = Some(1);
+        let current = parts.matches[1];
+        texts.insert(0, Arc::clone(&pages[0]));
+        texts.insert(3, Arc::clone(&pages[3]));
+        assert_eq!(parts.search_new(&texts), 2);
+        assert_eq!(parts.matches, whole.matches);
+        assert_eq!(parts.current.map(|at| parts.matches[at]), Some(current));
+        assert_eq!(parts.search_new(&texts), 0);
+
+        assert!(!parts.restart());
+        parts.options.match_case = true;
+        assert!(parts.restart());
+        assert_eq!(parts.search_new(&texts), 4);
     }
 }

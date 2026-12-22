@@ -112,7 +112,7 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 - **5.1** The toolbar's find row, a [find bar](FIND-BAR.md) named "Find in document" (not a
   landmark of its own), finds the query in the text of every page, ignoring case; whitespace in
   the query matches any run of whitespace, a line break included, so a phrase is found across
-  lines. Every match is highlighted over its page with `--ref-highlight`, the current one with
+  lines. Each page is searched once, as its text arrives. Every match is highlighted over its page with `--ref-highlight`, the current one with
   `--ref-highlight-current`, 1 px beyond the glyphs with the small radius. A blank query finds
   nothing.
 - **5.2** The bar reads the current match of the total ("2 of 4"), "No results" once a query
