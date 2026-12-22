@@ -343,6 +343,7 @@ fn radios<K: Clone + PartialEq + Hash>(
         response,
         pick,
         focus_within,
+        stop: stop.map(|index| id.with(("choice", index))),
         name: None,
     }
 }
@@ -793,6 +794,12 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
         response,
         pick,
         focus_within: focus_within || inner_focus,
+        stop: enabled
+            .iter()
+            .find(|choice| ticked(&choice.value))
+            .or(enabled.first())
+            .and_then(|stop| choices.iter().position(|choice| choice.value == stop.value))
+            .map(|index| id.with(("choice", index))),
         name: None,
     }
 }

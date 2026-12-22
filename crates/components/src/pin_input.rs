@@ -359,7 +359,8 @@ impl<'a> PinInput<'a> {
             control_id: Some(group_id),
             read_only: self.options.read_only,
             actual,
-            focus_id: None,
+            // The group takes no focus; its active cell does.
+            focus_id: Some(cell_id(group_id, active_cell(edit.value, shape.length))),
         };
         (
             PinInputResponse {

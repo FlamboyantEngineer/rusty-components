@@ -175,7 +175,7 @@ impl<'a> MultiDateField<'a> {
         let (field, salt) = self.options.field();
         let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
-            let (outcome, validation, actual) = self.control(ui, context.id);
+            let (outcome, stop, validation, actual) = self.control(ui, context.id);
             let report = FieldReport {
                 validation,
                 note: None,
@@ -183,7 +183,7 @@ impl<'a> MultiDateField<'a> {
                 control_id: None,
                 read_only,
                 actual,
-                focus_id: None,
+                focus_id: Some(stop),
             };
             (outcome, report)
         });
@@ -195,9 +195,13 @@ impl<'a> MultiDateField<'a> {
         }
     }
 
-    /// The framed calendar, then the tags.
+    /// The framed calendar, then the tags; with the day that takes focus.
     #[allow(clippy::too_many_lines)]
-    fn control(self, ui: &mut Ui, id: Id) -> ((Response, bool), Validation, Option<Validation>) {
+    fn control(
+        self,
+        ui: &mut Ui,
+        id: Id,
+    ) -> ((Response, bool), Id, Validation, Option<Validation>) {
         let theme = Theme::of(ui);
         let memory_id = id.with("multi-date");
         let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
@@ -365,6 +369,7 @@ impl<'a> MultiDateField<'a> {
             ),
         );
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
-        ((response, changed), validation, actual)
+        let stop = super::calendar::day_id(id, inner.focus);
+        ((response, changed), stop, validation, actual)
     }
 }

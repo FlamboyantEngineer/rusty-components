@@ -7,7 +7,11 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 
-use rusty_components::{Button, Form, Problem, ProblemList, Severity, TextField, ValidationMode};
+use rusty_components::{
+    BooleanField, BooleanVariant, Button, Choice, ChoiceGroup, Form, Issue, MultiChoiceGroup,
+    MultiDateField, PeriodField, PinInput, Problem, ProblemList, RatingField, RelativeDateField,
+    Severity, SignaturePad, TextField, ValidationMode,
+};
 
 /// A host of one form: a required name, a code of at least three characters and a read-only
 /// account that is invalid but never blocks.
@@ -301,4 +305,119 @@ fn the_summary_counts_and_actions_report() {
         .click();
     harness.run();
     assert_eq!(harness.state().chosen, ["a"]);
+}
+
+/// The label of what has focus after a submit that `field`, the form's only one, blocks.
+fn focus_after_blocked(field: impl Fn(&mut egui::Ui) + 'static) -> Option<String> {
+    let mut harness = Harness::new_ui(move |ui| {
+        let response = Form::new("one").show(ui, |ui, form| {
+            if ui.add(Button::new("Save")).clicked() {
+                form.submit();
+            }
+            field(ui);
+        });
+        assert!(!response.submitted, "the field blocks the submit");
+    });
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run_steps(4);
+    harness
+        .query_all_by(egui_kittest::kittest::AccessKitNode::is_focused)
+        .find_map(|node| node.accesskit_node().label())
+}
+
+// RC-FORM-1.2: a blocked submit moves focus to a stop inside the field, whatever its type: a
+// group's own area takes no focus.
+#[test]
+fn a_blocked_submit_focuses_inside_every_group_field() {
+    let choices = || [Choice::new(1, "One"), Choice::new(2, "Two")];
+    let label = focus_after_blocked(move |ui| {
+        let _ = ChoiceGroup::new("Plan", &mut None)
+            .choices(choices())
+            .required(true)
+            .show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("One"), "choice group");
+    let label = focus_after_blocked(move |ui| {
+        let _ = MultiChoiceGroup::new("Plan", &mut Vec::new())
+            .choice(Choice::new(0, "None").disabled(true))
+            .choices(choices())
+            .required(true)
+            .show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("One"), "multiple choice");
+    let label = focus_after_blocked(|ui| {
+        let _ = RatingField::new("Score", &mut None).required(true).show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("1 out of 5"), "rating");
+    let label = focus_after_blocked(|ui| {
+        let _ = BooleanField::new("Agree", &mut None)
+            .variant(BooleanVariant::Segmented)
+            .true_label("Yes")
+            .false_label("No")
+            .required(true)
+            .show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("No"), "segmented");
+    let label = focus_after_blocked(|ui| {
+        let _ = PinInput::new("Code", &mut "12".to_owned(), 4)
+            .required(true)
+            .show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("Character 3 of 4"), "pin");
+}
+
+// RC-FORM-1.2: a chosen option that a check refuses takes the focus rather than the first one.
+#[test]
+fn a_blocked_submit_focuses_the_chosen_option() {
+    let refuse = || vec![Issue::error("Choose another.")];
+    let label = focus_after_blocked(move |ui| {
+        let _ = ChoiceGroup::new("Plan", &mut Some(2))
+            .choices([Choice::new(1, "One"), Choice::new(2, "Two")])
+            .validate(move |_| refuse())
+            .show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("Two"), "choice group");
+    let label = focus_after_blocked(move |ui| {
+        let _ = RatingField::new("Score", &mut Some(3.0))
+            .validate(move |_| refuse())
+            .show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("3 out of 5"), "rating");
+    let label = focus_after_blocked(move |ui| {
+        let _ = BooleanField::new("Agree", &mut Some(true))
+            .variant(BooleanVariant::Segmented)
+            .true_label("Yes")
+            .false_label("No")
+            .validate(move |_| refuse())
+            .show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("Yes"), "segmented");
+}
+
+// RC-FORM-1.2: the date and signature fields take focus on what the keyboard can reach in them.
+#[test]
+fn a_blocked_submit_focuses_inside_date_and_signature_fields() {
+    let label = focus_after_blocked(|ui| {
+        let _ = MultiDateField::new("Days", &mut Vec::new())
+            .required(true)
+            .show(ui);
+    });
+    let day = label.unwrap_or_default();
+    assert!(day.contains("January 1, 2000"), "a day: {day}");
+    let label = focus_after_blocked(|ui| {
+        let _ = PeriodField::month("Month", &mut None)
+            .required(true)
+            .show(ui);
+    });
+    assert!(label.is_some(), "period");
+    let label = focus_after_blocked(|ui| {
+        let _ = RelativeDateField::date("Date", &mut None)
+            .required(true)
+            .show(ui);
+    });
+    assert!(label.is_some(), "relative date");
+    let label = focus_after_blocked(|ui| {
+        let _ = SignaturePad::new("Sign", &mut None).required(true).show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("Draw"), "signature");
 }

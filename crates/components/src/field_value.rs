@@ -250,6 +250,9 @@ pub(crate) struct Control<T> {
     pub pick: Option<T>,
     /// Focus is somewhere in the control.
     pub focus_within: bool,
+    /// What a group gives focus to when its form or a problem list asks for it: its chosen
+    /// option, else its first one that takes focus. A control that takes focus itself has none.
+    pub stop: Option<Id>,
     /// The control's own accessible name, when it is not the field's label alone (a toggle
     /// button is named by its caption, then the label).
     pub name: Option<String>,
@@ -362,7 +365,7 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                         control_id: Some(response.id),
                         read_only: options.read_only,
                         actual,
-                        focus_id: None,
+                        focus_id: control.stop,
                     };
                     own_name = name;
                     (

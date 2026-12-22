@@ -16,7 +16,8 @@ and subscriptions (the response carries the verdict every frame).
 - **1.2** On a submit the form shows every field's validation from then on (`revealed`). While
   any enabled, editable field's value has an error or a check running (invalid or pending,
   shown or not), it blocks: `blocked` is set, `submitted` is not, and focus moves to the first
-  such field's control. A disabled or read-only field never blocks and never takes focus; a
+  such field's control: in a group (choices, ratings, segments, code cells, calendar days, a
+  signature's methods) to its chosen option, else the first that takes focus. A disabled or read-only field never blocks and never takes focus; a
   read-only field still shows its validation and lists its problems.
 - **1.3** A submit that no field blocks reports `submitted` (`onSubmit`).
 - **1.4** `validation_mode` sets when the fields inside show their validation (RC-FIELD-3.3),
