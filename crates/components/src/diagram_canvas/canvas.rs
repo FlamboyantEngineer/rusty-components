@@ -702,7 +702,17 @@ pub(super) fn show(
             .iter()
             .rev()
             .find(|node| screen_rect(rect_of(node)).contains(at));
+        let on_source = |port: &DrawnPort| {
+            state.memory.connecting.as_ref().is_some_and(|connecting| {
+                connecting.node == port.node && connecting.port == port.port
+            })
+        };
         match (on_port, on_node) {
+            // Back on the port it started from, as pressing that port twice.
+            (Some(port), _) if on_source(port) => {
+                state.memory.connecting = None;
+                announce.push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
+            }
             (Some(port), _) => finish = Some((port.node.clone(), Some(port.port.clone()))),
             (None, Some(node)) => finish = Some((node.id.clone(), None)),
             (None, None) => {

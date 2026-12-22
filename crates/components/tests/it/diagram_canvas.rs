@@ -703,3 +703,16 @@ fn rc_diagram_canvas_4_4_the_selection_moves_by_the_focused_nodes_step() {
         [pos2(7.0, 3.0), pos2(160.0, 50.0), pos2(313.0, 97.0)]
     );
 }
+
+#[test]
+fn rc_diagram_canvas_5_1_a_connection_dropped_on_its_own_port_is_given_up() {
+    let mut harness = canvas(true);
+    harness.run();
+    let port = harness.get_by_label("Inlet, out").rect().center();
+    drag(&mut harness, port, &[vec2(60.0, 0.0), vec2(1.0, 1.0)]);
+    assert_eq!(harness.state().connected, None);
+    // No connection is left under way: Enter on a node connects nothing.
+    focus_node(&mut harness, "Outlet");
+    press_key(&mut harness, Key::Enter, Modifiers::NONE);
+    assert_eq!(harness.state().connected, None);
+}

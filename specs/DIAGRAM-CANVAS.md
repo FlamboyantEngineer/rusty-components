@@ -101,7 +101,8 @@ adds at once).
 
 - **5.1** In edit mode dragging from a port draws a preview edge to the pointer; releasing over
   a port or a node reports `connected` (`DiagramConnection { source, source_port, target,
-  target_port }`) and announces "Connected <source> to <target>"; releasing elsewhere gives it up.
+  target_port }`) and announces "Connected <source> to <target>"; releasing elsewhere, or back on
+  the port it started from, gives it up and announces "Connection cancelled".
 - **5.2** Pressing a port starts a connection and announces it; Enter on a focused node, or
   pressing another port, ends it there; pressing the same port again, Escape (from a node or port
   that held focus, which egui takes away before the pass), or a press on the background gives it
