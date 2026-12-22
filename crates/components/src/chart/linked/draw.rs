@@ -73,8 +73,7 @@ pub(super) fn y_ticks(channel: &LinkedChannel, axis: &Axis) -> Vec<(f64, String)
                 .collect(),
         };
     }
-    let format_y = |value: f64| channel.write(value);
-    axis.ticks_every(40.0, Some(&format_y))
+    axis.ticks_every(40.0, channel.axis_format())
 }
 
 /// The layers a channel draws, with their legend names.

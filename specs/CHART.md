@@ -216,7 +216,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
 
 - **15.1** Channels (`LinkedChannel`) of `(x, y)` samples, with optional `(lower, upper)` limits,
   share the x axis, its margin, ticks and viewport. Each has its own linear or logarithmic y axis
-  (`y_range`, `y_scale`, `unit`, `format_y`), and may draw a dashed reference trace, an
+  (`y_range`, `y_scale`, `unit`, `format_y`; without a `format_y` its ticks take their step's
+  decimals, as 3.3), and may draw a dashed reference trace, an
   acceptance band on its own x grid, a dotted baseline, a threshold and fixed labelled points. A
   missing y breaks the line, a missing or reversed limit the envelope. Each pixel column keeps
   its first, lowest, highest and last sample. Stacked plots are 160 tall, each under its name

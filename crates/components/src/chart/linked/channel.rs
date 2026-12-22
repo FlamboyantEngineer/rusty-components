@@ -501,6 +501,14 @@ impl LinkedChannel {
             .map_or_else(|| crate::format::number(value), |format_y| format_y(value))
     }
 
+    /// How the y axis writes its ticks: the channel's own format, or `None` for the axis's, whose
+    /// decimals follow its step.
+    pub(crate) fn axis_format(&self) -> Option<&dyn Fn(f64) -> String> {
+        self.format_y
+            .as_deref()
+            .map(|format_y| format_y as &dyn Fn(f64) -> String)
+    }
+
     /// The y axis's full range: `y_range`, else the samples, limits, reference, band, threshold
     /// and baseline, rounded outward on a linear axis.
     pub(crate) fn home(&self) -> (f64, f64) {

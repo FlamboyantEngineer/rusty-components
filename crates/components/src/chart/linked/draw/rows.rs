@@ -6,8 +6,10 @@ use rusty_theme::{Theme, Weight};
 use super::{BOTTOM, Lane, RIGHT, lane_view, lines, paint_lane, x_label, y_axis};
 use crate::chart::frame::{self, Side, Tick};
 use crate::chart::linked::{LinkedLineChart, LinkedMemory};
-use crate::chart::viewport::{Axis, ViewState};
+use crate::chart::scale::tick_step;
+use crate::chart::viewport::{Axis, AxisScale, ViewState};
 use crate::common::galley;
+use crate::format;
 
 /// An amplitude row's range: what is visible and its axis can show, a tenth of the displayed span
 /// wider each way so the trace keeps off the row's edges.
@@ -52,14 +54,22 @@ fn row_ticks(
         return Vec::new();
     }
     let axis = y_axis(channel, linked, plot);
-    let format_y = |value: f64| channel.write(value);
-    let ticks = axis.ticks_every(8.0, Some(&format_y));
+    let ticks = axis.ticks_every(8.0, channel.axis_format());
     let ends: Vec<(f64, String)> = match (ticks.first(), ticks.last()) {
         (Some(low), Some(high)) if ticks.len() > 1 => vec![low.clone(), high.clone()],
-        _ => vec![
-            (axis.domain.0, channel.write(axis.domain.0)),
-            (axis.domain.1, channel.write(axis.domain.1)),
-        ],
+        _ => {
+            // The ends are not round: a decimal more than a step of the range takes tells them apart.
+            let step = tick_step(axis.domain.1 - axis.domain.0, 2);
+            let end = |value: f64| match (channel.axis_format(), step) {
+                (None, Some(step)) if axis.scale == AxisScale::Linear => {
+                    format::number_with(value, format::step_decimals(step) + 1)
+                }
+                _ => channel.write(value),
+            };
+            [axis.domain.0, axis.domain.1]
+                .map(|value| (value, end(value)))
+                .to_vec()
+        }
     };
     ends.into_iter()
         .filter_map(|(value, label)| axis.map(value).map(|position| Tick { position, label }))

@@ -178,3 +178,30 @@ fn a_logarithmic_row_fits_its_decades() {
     });
     assert_eq!(y_labels(&harness), ["0.001", "10"]);
 }
+
+// RC-CHART-3.3, RC-CHART-15.1: a y axis over values close together writes its step's decimals in
+// every layout, so no two ticks read the same.
+#[test]
+fn close_y_ticks_read_apart() {
+    for layout in [
+        LinkedLayout::Stacked,
+        LinkedLayout::Overlay,
+        LinkedLayout::Rows,
+    ] {
+        for (low, high) in [(3.3001, 3.3004), (1001.32484, 1001.3252)] {
+            let mut host = Host::new([(0.0, low), (1.0, high)]);
+            host.layout = layout;
+            let mut harness = linked(host, |channel, _| bare(channel));
+            harness.run_steps(1);
+            let labels: Vec<String> = painted(&harness)
+                .into_iter()
+                .map(|(text, _)| text)
+                .filter(|text| text.starts_with("3.") || text.starts_with("1,001."))
+                .collect();
+            assert!(labels.len() > 1, "{layout:?} {labels:?}");
+            for (place, label) in labels.iter().enumerate() {
+                assert!(!labels[..place].contains(label), "{layout:?} {labels:?}");
+            }
+        }
+    }
+}

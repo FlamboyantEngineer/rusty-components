@@ -104,6 +104,7 @@ impl Axis {
         format_x: Option<&dyn Fn(f64) -> String>,
     ) -> Vec<(f64, String)> {
         let count = tick_count((self.range.1 - self.range.0).abs(), spacing);
+        // Without a format a linear axis writes its step's decimals (RC-CHART-3.3).
         let label = |value: f64, linear: &Linear| match format_x {
             Some(format_x) => format_x(value),
             None if self.scale == AxisScale::Linear => linear.label(value),
