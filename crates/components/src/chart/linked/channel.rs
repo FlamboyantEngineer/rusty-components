@@ -319,34 +319,67 @@ impl LinkedChannel {
     /// The x of each `edge` in `range`: where the trace crosses the middle of its fitted range,
     /// at the sample for a state channel, interpolated for an amplitude (RC-CHART-17.8).
     pub(crate) fn edges(&self, edge: ClockEdge, range: (f64, f64)) -> Vec<f64> {
-        let (low, high) = self.home();
-        let middle = f64::midpoint(low, high);
-        let held = self.states.is_some();
-        let window = self.window(range);
+        let held = self.states.as_ref();
+        let middle = held.map_or_else(
+            || {
+                let (low, high) = self.home();
+                f64::midpoint(low, high)
+            },
+            States::middle,
+        );
+        // How far a sample lies above the middle: a state by its level, however it draws, so that
+        // a clock drawn as segments has edges too; `None` for a gap or a floating state.
+        let above = |sample: &Sample| -> Option<f64> {
+            let y = match held {
+                Some(states) => states.solid_level(sample.state?)?,
+                None => sample.y,
+            };
+            y.is_finite().then_some(y - middle)
+        };
+        // A sample exactly on the middle belongs to the edge around it: the window reaches out to
+        // the samples either side that say which way it goes.
+        let on = |sample: &Sample| above(sample) == Some(0.0);
+        let mut start = self.samples.partition_point(|s| s.x < range.0);
+        let mut end = self.samples.partition_point(|s| s.x <= range.1);
+        start = start.saturating_sub(1);
+        while start > 0 && on(&self.samples[start]) {
+            start -= 1;
+        }
+        while end < self.samples.len() && on(&self.samples[end]) {
+            end += 1;
+        }
+        let end = (end + 1).min(self.samples.len());
         let mut found = Vec::new();
-        for pair in window.windows(2) {
-            let (a, b) = (pair[0], pair[1]);
-            if !a.y.is_finite() || !b.y.is_finite() {
+        // The last sample off the middle, and where the trace reached the middle since.
+        let mut before: Option<(f64, &Sample)> = None;
+        let mut reached = None;
+        for sample in &self.samples[start..end] {
+            let Some(side) = above(sample) else {
+                (before, reached) = (None, None);
+                continue;
+            };
+            if side == 0.0 {
+                reached = reached.or(Some(sample.x));
                 continue;
             }
-            let rising = a.y < middle && b.y > middle;
-            let falling = a.y > middle && b.y < middle;
-            let wanted = match edge {
-                ClockEdge::Rising => rising,
-                ClockEdge::Falling => falling,
-                ClockEdge::Both => rising || falling,
-            };
-            if !wanted {
-                continue;
+            if let Some((from, last)) = before
+                && (from < 0.0) != (side < 0.0)
+                && match edge {
+                    ClockEdge::Rising => side > 0.0,
+                    ClockEdge::Falling => side < 0.0,
+                    ClockEdge::Both => true,
+                }
+            {
+                let x = if held.is_some() {
+                    sample.x
+                } else {
+                    reached.unwrap_or_else(|| last.x + from / (from - side) * (sample.x - last.x))
+                };
+                if x >= range.0 && x <= range.1 {
+                    found.push(x);
+                }
             }
-            let x = if held {
-                b.x
-            } else {
-                a.x + (middle - a.y) / (b.y - a.y) * (b.x - a.x)
-            };
-            if x >= range.0 && x <= range.1 {
-                found.push(x);
-            }
+            (before, reached) = (Some((side, sample)), None);
         }
         found
     }
@@ -908,5 +941,50 @@ mod tests {
         let taken: Vec<String> = (0..26).map(|i| ((b'A' + i) as char).to_string()).collect();
         let taken: Vec<&str> = taken.iter().map(String::as_str).collect();
         assert_eq!(next_id(&taken), "AA");
+    }
+
+    // RC-CHART-17.8: a sample exactly on the middle is part of the edge around it, and a state
+    // clock has its edges however it draws.
+    #[test]
+    fn clock_edges_pass_through_the_middle() {
+        let range = (0.0, 6.0);
+        let through = LinkedChannel::new(
+            "v",
+            "Voltage",
+            [
+                (0.0, 0.0),
+                (1.0, 2.0),
+                (2.0, 4.0),
+                (3.0, 2.0),
+                (4.0, 2.0),
+                (5.0, 0.0),
+                (6.0, 2.0),
+            ],
+        );
+        assert_eq!(through.edges(ClockEdge::Rising, range), vec![1.0]);
+        assert_eq!(through.edges(ClockEdge::Falling, range), vec![3.0]);
+        assert_eq!(through.edges(ClockEdge::Both, range), vec![1.0, 3.0]);
+        // An edge whose level samples lie outside the view is still one.
+        assert_eq!(
+            through.edges(ClockEdge::Falling, (3.5, 3.9)),
+            Vec::<f64>::new()
+        );
+        assert_eq!(through.edges(ClockEdge::Falling, (2.9, 3.1)), vec![3.0]);
+        let touch = LinkedChannel::new(
+            "t",
+            "Touch",
+            [(0.0, 0.0), (1.0, 2.0), (2.0, 0.0), (3.0, 4.0)],
+        );
+        assert_eq!(touch.edges(ClockEdge::Both, range), vec![2.5]);
+        let states = [ChannelState::new("0"), ChannelState::new("1")];
+        let clock = LinkedChannel::states(
+            "clk",
+            "Clock",
+            states,
+            [(0.0, 0), (1.0, 1), (2.0, 0), (3.0, 1)],
+        )
+        .state_style(StateStyle::Segments);
+        assert_eq!(clock.edges(ClockEdge::Rising, range), vec![1.0, 3.0]);
+        assert_eq!(clock.edges(ClockEdge::Falling, range), vec![2.0]);
     }
 }

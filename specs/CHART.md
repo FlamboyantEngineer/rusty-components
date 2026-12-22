@@ -299,7 +299,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   reader change it.
 - **17.8** `sampled_on(clock, edge, delay)` marks where a channel is read: a point at each rising,
   falling or both edges of the channel keyed `clock` (where it crosses the middle of its fitted
-  range, at the sample for a state channel, interpolated for an amplitude), `delay` later on the
+  range, at the sample for a state channel, whose levels count however it draws, interpolated for an
+  amplitude, or at the first sample exactly on the middle), `delay` later on the
   x axis. The chart knows no protocol: a bus mode is an edge and a delay, chosen per channel.
   Points draw on the level the channel holds, none on a floating state or a gap, none while
   they would be closer than 4 px. `sample_mark` sets their shape (`SampleShape`: circle by
