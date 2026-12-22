@@ -240,10 +240,10 @@ fn segments(
             // Centred in what is visible of the segment, so a long run keeps its name in view.
             let from = run.from.max(clip.min.x);
             let to = run.to.min(clip.max.x);
-            let centre = f32::midpoint(from, to).clamp(
-                run.from + point + 2.0 + text.size().x / 2.0,
-                run.to - point - 2.0 - text.size().x / 2.0,
-            );
+            let lowest = run.from + point + 2.0 + text.size().x / 2.0;
+            // Rounding can put the upper bound a hair below the lower one when the text just fits.
+            let highest = (run.to - point - 2.0 - text.size().x / 2.0).max(lowest);
+            let centre = f32::midpoint(from, to).clamp(lowest, highest);
             painter.galley(
                 pos2(centre - text.size().x / 2.0, middle - text.size().y / 2.0),
                 text,

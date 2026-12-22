@@ -4,9 +4,9 @@
 use egui::{Event, Role, Vec2, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    BarChart, BarLayout, BarOrientation, BarSeries, CalendarHeatmap, ChartEvent, Columns, Date,
-    DonutChart, DonutSegment, EventChart, Grid, LineChart, LineSeries, LinkedChannel, LinkedLayout,
-    LinkedLineChart, ScatterChart, ScatterSeries, Sparkline,
+    BarChart, BarLayout, BarOrientation, BarSeries, BusValue, CalendarHeatmap, ChartEvent, Columns,
+    Date, DonutChart, DonutSegment, EventChart, Grid, LineChart, LineSeries, LinkedChannel,
+    LinkedLayout, LinkedLineChart, ScatterChart, ScatterSeries, Sparkline,
 };
 
 /// Draws `ui` for two frames.
@@ -395,4 +395,56 @@ fn a_tick_label_taller_than_its_row_draws() {
             .iter()
             .any(|text| text.contains("per hour"))
     );
+}
+
+// RC-CHART-17.3: a bus value that only just fits its segment draws at every width around it.
+#[test]
+fn a_segment_name_that_only_just_fits_draws() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(1900.0 - 2.0 * 6.37, 120.0))
+        .build_ui_state(
+            |ui, end: &mut f64| {
+                let _ = LinkedLineChart::new("l", "Rows")
+                    .layout(LinkedLayout::Rows)
+                    .show_readings(false)
+                    .default_cursors(Vec::new())
+                    .visible_range(0.62, *end)
+                    .channel(LinkedChannel::bus(
+                        "b",
+                        "B",
+                        16,
+                        [],
+                        (0..200).map(|i| {
+                            (
+                                f64::from(i),
+                                BusValue::Value([0x1234, 0x4321][i as usize % 2]),
+                            )
+                        }),
+                    ))
+                    .show(ui);
+            },
+            20.0,
+        );
+    let mut names = |end: f64| {
+        *harness.state_mut() = end;
+        harness.step();
+        painted(&harness)
+            .iter()
+            .filter(|text| text.starts_with("0x"))
+            .count()
+    };
+    // Bisects to the view where the names stop fitting, then draws the views around it.
+    let (mut fits, mut crowded) = (20.0, 150.0);
+    for _ in 0..40 {
+        let middle = f64::midpoint(fits, crowded);
+        if names(middle) > 10 {
+            fits = middle;
+        } else {
+            crowded = middle;
+        }
+    }
+    for step in -700..700 {
+        names(fits * (1.0 + f64::from(step) * 3e-9));
+    }
+    assert!(names(20.0) > 10);
 }
