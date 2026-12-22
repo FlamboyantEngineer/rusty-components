@@ -609,6 +609,10 @@ fn handle_input(
             {
                 engine.commit_composition(fonts, time, text)
             }
+            Event::Ime(ImeEvent::DeleteSurrounding {
+                before_chars,
+                after_chars,
+            }) if editable => engine.delete_surrounding(fonts, time, *before_chars, *after_chars),
             Event::Copy => {
                 copied = engine.copy().or(copied.take());
                 Changed::default()

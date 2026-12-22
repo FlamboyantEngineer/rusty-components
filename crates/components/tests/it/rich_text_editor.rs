@@ -573,6 +573,52 @@ fn a_press_ends_the_composition() {
     assert_eq!(*harness.state().doc.json(), paragraph("xabc n"));
 }
 
+// RC-RICH-TEXT-EDITOR-3.5: an input method's deletion around the caret (Backspace and
+// corrections on an Android keyboard) deletes those characters, joining blocks where it reaches
+// past the block's start.
+#[test]
+fn an_input_method_deletes_around_the_caret() {
+    let mut harness = harness(RichTextDocument::empty());
+    focus(&mut harness);
+    type_text(&mut harness, "tex");
+    let delete = |harness: &mut Harness<'_, Page>, before_chars, after_chars| {
+        harness.event(Event::Ime(ImeEvent::DeleteSurrounding {
+            before_chars,
+            after_chars,
+        }));
+    };
+    delete(&mut harness, 3, 0);
+    type_text(&mut harness, "Texas é");
+    assert_eq!(*harness.state().doc.json(), paragraph("Texas é"));
+    delete(&mut harness, 1, 0);
+    harness.run();
+    assert_eq!(*harness.state().doc.json(), paragraph("Texas "));
+    press(&mut harness, Modifiers::NONE, Key::ArrowLeft);
+    delete(&mut harness, 1, 1);
+    harness.run();
+    assert_eq!(*harness.state().doc.json(), paragraph("Texa"));
+    press(&mut harness, Modifiers::NONE, Key::Enter);
+    delete(&mut harness, 1, 0);
+    harness.run();
+    assert_eq!(*harness.state().doc.json(), paragraph("Texa"));
+}
+
+// RC-RICH-TEXT-EDITOR-3.5: a deletion while composing keeps the composed text.
+#[test]
+fn an_input_method_deletes_around_the_composition() {
+    let mut harness = harness(RichTextDocument::empty());
+    focus(&mut harness);
+    type_text(&mut harness, "abc");
+    compose(&mut harness, "no");
+    harness.event(Event::Ime(ImeEvent::DeleteSurrounding {
+        before_chars: 2,
+        after_chars: 0,
+    }));
+    harness.event(Event::Ime(ImeEvent::Commit("not".to_owned())));
+    harness.run();
+    assert_eq!(*harness.state().doc.json(), paragraph("anot"));
+}
+
 /// The names of the focused controls as Tab moves through two editors with toolbars.
 fn tab_stops(second_read_only: bool) -> Vec<String> {
     let mut harness = Harness::new_ui_state(
