@@ -318,7 +318,11 @@ impl<'a> DashboardGrid<'a> {
             order.push(item);
         }
 
-        let rows = shown.iter().map(DashboardItem::bottom).max().unwrap_or(0);
+        let mut rows = shown.iter().map(DashboardItem::bottom).max().unwrap_or(0);
+        if rows == 0 && self.editing && !self.space_menu.is_empty() {
+            // Room for the menu that fills an empty grid: as tall as a tile without a place.
+            rows = 2;
+        }
         let step = vec2((width + GAP) / shown_columns as f32, self.row_height + GAP);
         let height = if rows == 0 {
             0.0

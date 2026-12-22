@@ -21,7 +21,8 @@ tile menu's Remove is always offered while editable).
 
 - **1.1** The grid is a group named by its label, `columns` equal columns (12 by default) 12 px
   apart and as many rows of `row_height` points (80 by default), 12 px apart, as the lowest tile
-  reaches. Each tile is a group named by its `DashboardTile` label (its id by default), placed on
+  reaches; without tiles it takes no height, or two rows while it is edited with a `space_menu`, so
+  the menu can open. Each tile is a group named by its `DashboardTile` label (its id by default), placed on
   the columns and rows of its item, drawn as a surface with the token radius, its content drawn by
   the content closure inside a child UI clipped to the tile. Tiles come in reading order (by row,
   then column).

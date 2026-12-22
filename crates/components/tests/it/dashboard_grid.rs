@@ -447,3 +447,38 @@ fn a_step_never_grows_a_tile_it_shrinks() {
     harness.run();
     assert_eq!(places(&harness)[0], place("c", 0, 0, 2, 1));
 }
+
+#[test]
+fn an_empty_grid_in_edit_mode_keeps_room_for_its_menu() {
+    // RC-DASHBOARD-GRID-1.1, 5.2
+    let mut harness = grid(Desk {
+        layout: Vec::new(),
+        ..desk()
+    });
+    harness.run();
+    let rect = harness
+        .get_by_role_and_label(Role::Group, "Overview")
+        .rect();
+    right_click(&mut harness, rect.left_top() + egui::vec2(110.0, 60.0));
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Add a tile here")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().space,
+        [DashboardSpaceAction {
+            action: "add".to_owned(),
+            x: 1,
+            y: 1
+        }]
+    );
+    harness.state_mut().editing = false;
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "Overview")
+            .rect()
+            .height()
+            < 1.0
+    );
+}
