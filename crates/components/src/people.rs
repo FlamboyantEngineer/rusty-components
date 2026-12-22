@@ -209,7 +209,7 @@ impl Avatar {
     }
 
     /// A picture, such as `egui::include_image!` or a URL an installed image loader reads; the
-    /// initials show until it loads and when it fails (RC-AVATAR-1.4).
+    /// initials show until it loads and when it fails (RC-AVATAR-1.1).
     pub fn image(mut self, image: impl Into<ImageSource<'static>>) -> Self {
         self.image = Some(image.into());
         self

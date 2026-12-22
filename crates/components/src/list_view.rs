@@ -377,7 +377,7 @@ impl ListView {
     }
 
     /// `Some(true)` draws only the rows in view, `Some(false)` every row; unset, the list
-    /// virtualizes by itself past [`AUTO_VIRTUALIZE_ROWS`] rows without sticky headers
+    /// virtualizes by itself past 100 rows without sticky headers
     /// (RC-LIST-ROW-3.6).
     pub fn virtualized(mut self, virtualized: Option<bool>) -> Self {
         self.virtualized = virtualized;

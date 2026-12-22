@@ -253,7 +253,7 @@ impl<'a> Questionnaire<'a> {
     }
 
     /// Shows the answers without letting the reader change them, and never submits
-    /// (RC-QUESTIONNAIRE-1.5).
+    /// (RC-QUESTIONNAIRE-1.4).
     pub fn read_only(mut self, read_only: bool) -> Self {
         self.read_only = read_only;
         self

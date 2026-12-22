@@ -9,6 +9,35 @@
 //! # let ctx = egui::Context::default();
 //! rusty_theme::install(&ctx, rusty_theme::Flavor::Reference);
 //! ```
+//!
+//! egui's own widgets take the theme at once. A widget of yours draws with the same tokens:
+//!
+//! ```no_run
+//! use rusty_theme::{Size, Theme, Weight};
+//!
+//! # egui::__run_test_ui(|ui| {
+//! let theme = Theme::of(ui);
+//! let height = Size::Md.control_height(theme.tokens);
+//! let (rect, _) = ui.allocate_exact_size(egui::vec2(120.0, height), egui::Sense::hover());
+//! ui.painter().rect_filled(rect, rusty_theme::radius(theme.tokens.radius), theme.accent());
+//! ui.painter().text(
+//!     rect.center(),
+//!     egui::Align2::CENTER_CENTER,
+//!     "Ready",
+//!     theme.font(theme.tokens.font_size, Weight::Medium),
+//!     theme.on_fill(),
+//! );
+//! # });
+//! ```
+//!
+//! - [`Theme`] is what a widget asks for colors and fonts: the [`Tokens`] of the current
+//!   [`Flavor`] in light or dark, with the tints the stylesheets mix.
+//! - [`Size`] gives a control's height, type and icon size; [`Weight`] a font's weight.
+//! - [`install`] sets the fonts and both styles, [`set_flavor`] changes the stylesheet later, and
+//!   egui's `ctx.set_theme` chooses light, dark or the system's.
+//!
+//! Features, both on by default: `geist` embeds and installs Geist, `fallback-fonts` keeps egui's
+//! own text fonts for the glyphs Geist lacks.
 
 mod fonts;
 #[allow(

@@ -142,7 +142,7 @@ impl QrCode {
         self
     }
 
-    /// Names the image instead of "QR code: <value>" (`aria-label`).
+    /// Names the image instead of `QR code: <value>` (`aria-label`).
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self

@@ -395,7 +395,7 @@ fn masked_text_is_never_copied() {
     assert!(!copied);
 }
 
-// RC-FIELD-4.1: the restore button shows while dirty and puts the committed value back.
+// RC-TEXT-FIELD-2.4: the restore button shows while dirty and puts the committed value back.
 #[test]
 fn restore_button_puts_the_committed_value_back() {
     let mut harness = field_harness("first", |field| field.show_restore_button(true));

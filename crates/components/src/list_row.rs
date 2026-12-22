@@ -378,7 +378,7 @@ impl<'a> ListRow<'a> {
         self
     }
 
-    /// Makes the primary control a link to `url` (RC-LIST-ROW-2.3).
+    /// Makes the primary control a link to `url` (RC-LIST-ROW-2.1).
     pub fn url(mut self, url: impl Into<String>) -> Self {
         self.url = Some(url.into());
         self

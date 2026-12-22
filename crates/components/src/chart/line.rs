@@ -484,7 +484,7 @@ impl LineChart {
     }
 
     /// The indices of `run` to draw: all of them, or each pixel column's first, lowest, highest
-    /// and last (RC-CHART-6.6).
+    /// and last (RC-CHART-6.5).
     fn keep(
         &self,
         points: &[(f64, f64, XValue)],

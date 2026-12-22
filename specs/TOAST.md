@@ -4,8 +4,9 @@
 
 - **1.1** A `ToastQueue` holds toasts the host adds whenever its logic decides; `add` puts a toast
   first and returns its key. Clones share the queue.
-- **1.2** A toast closes itself after its timeout (5000 ms by default; none for a pending toast or
-  with `timeout: None`). Timers pause while the region is hovered or holds focus.
+- **1.2** A toast closes itself after its timeout (the queue's `default_timeout`, 5000 ms unless
+  set; none for a pending toast or with a timeout of 0). Timers pause while the region is hovered or
+  holds focus.
 - **1.3** Adding a toast with the id of one still open replaces it: the old toast leaves at once,
   without an exit or a closed report, and the new one comes first.
 - **1.4** `close` closes one toast and `clear` all of them: each plays its exit over the fast

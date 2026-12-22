@@ -78,7 +78,7 @@ fn chosen(harness: &Harness<'_, Host>, role: Role, label: &str) -> Option<Toggle
         .toggled()
 }
 
-// RC-CHAT-QUESTION-1.1, 1.2, 2.1, 2.2, 3.1, 3.2, 3.5: the card is named by its first question;
+// RC-CHAT-QUESTION-1.1, 1.2, 2.1, 2.2, 3.1, 3.2, 3.4: the card is named by its first question;
 // one question shows at a time under tabs and a counter; Next waits for an answer; Submit sends
 // one answer per question.
 #[test]

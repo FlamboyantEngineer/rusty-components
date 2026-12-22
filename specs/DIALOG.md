@@ -47,6 +47,8 @@
 - **5.4** Pressing an action reports it; the dialog stays open until the caller closes it, except
   Cancel, which closes it.
 - **5.5** A status shows in the footer, announced politely.
+- **5.6** `footer_content` draws the caller's content at the start of the footer, before the
+  actions.
 
 ## RC-DIALOG-6 Keyboard
 

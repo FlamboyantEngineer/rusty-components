@@ -189,7 +189,7 @@ impl<'a> CodeEditor<'a> {
         self
     }
 
-    /// The preset that colours the source (RC-CODE-EDITOR-12.1): `json`, `javascript`,
+    /// The preset that colours the source (RC-CODE-EDITOR-1.2): `json`, `javascript`,
     /// `typescript`, `html`, `css`, `sql`, `python`, `java`, `markdown`, `c`, `cpp`, `yaml`, `xml`,
     /// `shell` or their short names; plain text otherwise.
     pub fn language(mut self, language: impl Into<String>) -> Self {

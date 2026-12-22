@@ -287,7 +287,7 @@ impl CodeEditor<'_> {
         if open {
             return self.open_list_keys(ui, text_id, memory);
         }
-        // RC-COMPLETION-LIST-2.8: without `indent_with_tab`, Tab shows the completions at the
+        // RC-CODE-EDITOR-4.3: without `indent_with_tab`, Tab shows the completions at the
         // caret without inserting; with nothing to show it moves focus as usual.
         let tab = ui.input(|input| {
             input.events.iter().any(|event| {
@@ -359,7 +359,7 @@ impl CodeEditor<'_> {
         let Some(completion) = open.options.get(index) else {
             return false;
         };
-        // RC-COMPLETION-LIST-2.6: an answer for other text never edits this one.
+        // RC-CODE-EDITOR-4.4: an answer for other text never edits this one.
         if open.hash != egui::util::hash(self.value.as_str()) {
             return false;
         }

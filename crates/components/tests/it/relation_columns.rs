@@ -129,7 +129,7 @@ fn trail_cuts_the_chain() {
     assert_eq!(harness.state().path, RelationPath::default());
 }
 
-// RC-RELATION-COLUMNS-1.6: Enter on a side item reports it to start the walk again.
+// RC-RELATION-COLUMNS-1.5: Enter on a side item reports it to start the walk again.
 #[test]
 fn enter_reports_an_action() {
     let mut harness = harness();

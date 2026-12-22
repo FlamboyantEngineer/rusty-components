@@ -480,7 +480,7 @@ impl<'a> Timeline<'a> {
         let border = theme.border();
         let soft = Theme::mix(Color32::TRANSPARENT, border, tokens.tint_border);
 
-        // The row names, pinned to the start (RC-TIMELINE-1.4, 1.9).
+        // The row names, pinned to the start (RC-TIMELINE-1.1, 1.4).
         ui.painter()
             .rect_filled(names, CornerRadius::ZERO, theme.surface());
         let mut list_ui = ui.new_child(UiBuilder::new().id_salt(id.with("names")).max_rect(names));

@@ -1,4 +1,4 @@
-//! A composer's message: its text and the pills in it (RC-MESSAGE-COMPOSER-4.2, 4.3, 4.9), and
+//! A composer's message: its text and the pills in it (RC-MESSAGE-COMPOSER-4.2, 4.3, 4.8), and
 //! how an edit of the text moves them.
 
 use std::ops::Range;
@@ -135,7 +135,7 @@ impl ComposerMessage {
     }
 
     /// Whether there is nothing to send: blank text and no reference (a message of references
-    /// alone is not blank, RC-MESSAGE-COMPOSER-4.9).
+    /// alone is not blank, RC-MESSAGE-COMPOSER-4.8).
     pub fn is_blank(&self) -> bool {
         self.text.trim().is_empty() && !self.tokens.iter().any(|t| t.kind == TokenKind::Reference)
     }
@@ -405,7 +405,7 @@ mod tests {
         assert!(!label_matches("Ana Lopez", "pez"));
     }
 
-    // RC-MESSAGE-COMPOSER-4.9: references alone are not blank; stale pills are dropped.
+    // RC-MESSAGE-COMPOSER-4.2, 4.8: references alone are not blank; stale pills are dropped.
     #[test]
     fn blank_and_sanitized() {
         let mut message = ComposerMessage::default();

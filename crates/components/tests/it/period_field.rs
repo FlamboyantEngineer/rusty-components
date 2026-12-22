@@ -213,7 +213,7 @@ fn unreadable_and_clear() {
     assert_eq!(harness.state().status, ValidationStatus::Valid);
 }
 
-// RC-PERIOD-FIELD-1.2, RC-PERIOD-FIELD-1.4: a read-only field opens the grid but picks nothing;
+// RC-PERIOD-FIELD-1.2: a read-only field opens the grid but picks nothing;
 // a disabled one never opens.
 #[test]
 fn locked_fields() {

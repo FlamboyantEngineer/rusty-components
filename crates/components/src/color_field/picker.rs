@@ -62,7 +62,7 @@ impl Panel {
             node.set_label(label);
         });
 
-        // The format choice, with two formats or more (RC-COLOR-FIELD-3.3).
+        // The format choice, with two formats or more (RC-COLOR-FIELD-3.2).
         if self.formats.len() >= 2 {
             let mut format = self.format;
             let response = ui.add(
@@ -91,7 +91,7 @@ impl Panel {
         }
         self.inputs(ui, &mut color);
 
-        // Preset swatches (RC-COLOR-FIELD-4.1); without opacity they keep the alpha.
+        // Preset swatches (RC-COLOR-FIELD-3.1); without opacity they keep the alpha.
         if !self.swatches.is_empty() {
             let mut current = Some(super::write_color(
                 color,
@@ -350,7 +350,7 @@ fn slider(ui: &mut Ui, channel: Channel, color: &mut Hsba) -> Response {
 
 impl Panel {
     /// The format's inputs: hex, or one per channel, then alpha while opacity is offered
-    /// (RC-COLOR-FIELD-3.2).
+    /// (RC-COLOR-FIELD-2.4).
     fn inputs(&mut self, ui: &mut Ui, color: &mut Hsba) {
         let theme = Theme::of(ui);
         let mut keys: Vec<(u8, Option<Channel>)> = Vec::new();

@@ -141,7 +141,7 @@ fn escape_attribute(value: &str) -> String {
 }
 
 /// A drawn signature as standalone SVG markup: round, unfilled strokes in `currentColor`
-/// (RC-SIGNATURE-PAD-2.4).
+/// (RC-SIGNATURE-PAD-1.5).
 pub fn format_signature_svg(drawing: &DrawnSignature) -> String {
     let (width, height) = (drawing.width, drawing.height);
     let mut paths = String::new();

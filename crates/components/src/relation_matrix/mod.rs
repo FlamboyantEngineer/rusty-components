@@ -662,7 +662,7 @@ impl Run<'_, '_> {
         let spot = Self::spot(part);
         let id = self.cell_id(spot);
         let is_current = spot == self.current;
-        // One tab stop: only the focused cell takes focus (RC-RELATION-MATRIX-4.2).
+        // One tab stop: only the focused cell takes focus (RC-RELATION-MATRIX-2.1).
         let sense = if is_current {
             Sense::click()
         } else {

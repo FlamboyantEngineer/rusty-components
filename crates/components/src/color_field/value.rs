@@ -292,7 +292,7 @@ pub(super) fn number_text(value: f64, digits: i32) -> String {
     }
 }
 
-/// Reads a color text in any form the field reads (RC-COLOR-FIELD-4.3): hex with or without
+/// Reads a color text in any form the field reads (RC-COLOR-FIELD-4.1): hex with or without
 /// `#`, a CSS color name, or `rgb()`, `hsl()` or `hsb()` with or without `a`, with commas or with
 /// spaces and an alpha after a slash. `None` when it is no color.
 pub(super) fn parse_color(text: &str) -> Option<Rgba> {
@@ -454,7 +454,7 @@ pub(super) enum Writing {
 }
 
 /// The color written in `format`, with its alpha while transparency is allowed or the color is
-/// translucent (RC-COLOR-FIELD-3.1, RC-COLOR-FIELD-3.4).
+/// translucent (RC-COLOR-FIELD-2.5, RC-COLOR-FIELD-3.3).
 pub(super) fn write_color(
     color: Hsba,
     format: ColorFormat,

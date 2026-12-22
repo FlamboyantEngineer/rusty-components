@@ -123,7 +123,7 @@ struct Memory {
 }
 
 /// A labelled code editor holding a string field's value, as ui-components' `CodeEditor` in its
-/// default field variant (RC-CODE-EDITOR-8.1, 12.2): line numbers, long lines scrolling
+/// default field variant (RC-CODE-EDITOR-8.1): line numbers, long lines scrolling
 /// sideways, its text committed when focus leaves the field. With `language("json")` the text is
 /// checked as it is typed and a Format button lays it out.
 #[must_use = "show it with `.show(ui)`"]

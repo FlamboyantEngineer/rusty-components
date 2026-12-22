@@ -103,7 +103,8 @@ paragraphs that changed).
   focus. Moving the pointer onto an option activates it and pressing it inserts it, focus staying
   in the text area. Losing focus closes the list.
 - **4.4** Inserting an option replaces the word before the caret (or the range its source names)
-  with its label as an editor edit (6.1), puts the caret after it and closes the list.
+  with its label as an editor edit (6.1), puts the caret after it and closes the list. Options
+  found for text that has changed since insert nothing.
 - **4.5** The list opens at the caret: below its line, or above it when there is more room there;
   `flip_completions(false)` keeps it below. It follows the caret as the reader types.
 - **4.6** `completion_source(&source)` instead calls `source(&CompletionRequest { value, caret,

@@ -8,6 +8,9 @@ edition = "2024"
 rust-version = "1.95"
 license = "MIT"
 repository = "https://github.com/FlamboyantEngineer/rusty-components"
+documentation = "https://github.com/FlamboyantEngineer/rusty-components/blob/dev/specs/README.md"
+readme = "README.md"
+categories = ["gui"]
 
 [workspace.dependencies]
 egui = { version = "0.38", default-features = false }

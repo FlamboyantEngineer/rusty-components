@@ -102,7 +102,7 @@ impl Step {
 }
 
 /// The ordered steps of a task, the current one marked, settled steps that can be returned to
-/// pressable (RC-STEPS-1 to RC-STEPS-4).
+/// pressable (RC-STEPS-1 to RC-STEPS-3).
 #[must_use = "show it with `steps.show(ui)`"]
 #[derive(Clone, Debug)]
 pub struct Steps {
@@ -147,7 +147,7 @@ impl Steps {
         self
     }
 
-    /// Every step complete, none current (RC-STEPS-4.1).
+    /// Every step complete, none current (RC-STEPS-1.2).
     pub fn complete(mut self, complete: bool) -> Self {
         self.complete = complete;
         self
@@ -172,7 +172,7 @@ impl Steps {
         self
     }
 
-    /// Whether any step can be pressed (RC-STEPS-2.2).
+    /// Whether any step can be pressed (RC-STEPS-2.1).
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self

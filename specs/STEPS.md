@@ -3,10 +3,12 @@
 ## RC-STEPS-1 Statuses
 
 - **1.1** Steps are a `List` named by `name` (default "Steps") of `ListItem`s, in order,
-  horizontal (columns joined by connectors) or `vertical`; `compact` drops descriptions.
-- **1.2** Steps before `current` are complete, after it upcoming; a step's own `status` (error,
-  skipped) wins, and `complete` marks every step complete. An error on the current step reads as
-  both.
+  horizontal (columns joined by connectors) or `vertical`. `compact` draws the markers and
+  connectors alone: a horizontal list shows the current step's label (or "Completed") under them,
+  a vertical one the current step's text beside its marker.
+- **1.2** Steps before `current` are complete, after it upcoming; a step's own `status`
+  wins, except on the current step, where only `Error` does and reads as both. `complete` leaves
+  no step current and marks every step without a status of its own complete.
 - **1.3** Markers are 20 px: a check on the accent for complete, the number ringed in the accent
   for current, a ringed number for upcoming, a danger ring and glyph for errors, a dashed ring for
   skipped. Connectors after complete steps take the accent.

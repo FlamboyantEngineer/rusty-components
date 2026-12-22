@@ -143,7 +143,7 @@ impl<'a> DockUserMenu<'a> {
     }
 
     /// The button's accessible name; by default its name and description, and in the rail
-    /// "Account menu for <name>".
+    /// `Account menu for <name>`.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self

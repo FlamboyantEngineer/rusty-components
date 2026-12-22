@@ -207,7 +207,7 @@ pub fn transfer_count_text(total: usize, selected: usize) -> String {
     }
 }
 
-/// `itemsMovedTo`: what a move across announces (RC-TRANSFER-LIST-2.7).
+/// `itemsMovedTo`: what a move across announces (RC-TRANSFER-LIST-2.6).
 pub fn items_moved_text(count: usize, label: &str) -> String {
     if count == 1 {
         format!("1 item moved to {label}")
@@ -329,7 +329,7 @@ impl<'a> TransferList<'a> {
         self
     }
 
-    /// The announcer that reads moves across (RC-TRANSFER-LIST-2.7); unset, the list keeps one
+    /// The announcer that reads moves across (RC-TRANSFER-LIST-2.6); unset, the list keeps one
     /// of its own.
     pub fn announcer(mut self, announcer: Announcer) -> Self {
         self.announcer = Some(announcer);

@@ -6,6 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation.workspace = true
+readme.workspace = true
+keywords = ["egui", "widgets", "ui", "components", "design-system"]
+categories.workspace = true
 
 [dependencies]
 egui.workspace = true

@@ -1,4 +1,4 @@
-//! MathML markup through an allow-list (RC-MATH-PREVIEW-1.4, 3.1, 4.1): a forgiving parser for
+//! MathML markup through an allow-list (RC-MATH-PREVIEW-1.4, 3.1, 3.2): a forgiving parser for
 //! the markup a renderer answers, the MathML Core elements and presentation attributes that
 //! survive it, and the standalone markup that copies as an equation.
 
@@ -449,7 +449,7 @@ fn reference(name: &str) -> Option<char> {
 const MATHML_NAMESPACE: &str = "http://www.w3.org/1998/Math/MathML";
 const TEX_ENCODING: &str = "application/x-tex";
 
-/// The `<math>` element as standalone MathML markup in the MathML namespace (RC-MATH-PREVIEW-4.1),
+/// The `<math>` element as standalone MathML markup in the MathML namespace (RC-MATH-PREVIEW-3.2),
 /// its attributes and content kept; with `source`, when the math carries no TeX annotation, its
 /// content is wrapped in `semantics` with the source as that annotation, so an editor that reads
 /// LaTeX gets the source back.

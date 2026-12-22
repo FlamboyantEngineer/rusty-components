@@ -25,6 +25,10 @@ Not ported: form values, undo and the field menu, pen pressure, keyboard drawing
 - **1.3** Coordinates are rounded to one decimal in the signature space.
 - **1.4** A read-only or disabled pad draws its strokes but takes none; becoming locked during a
   stroke abandons it.
+- **1.5** `format_signature_svg` writes a drawing as a standalone SVG document in the signature
+  space: unfilled `currentColor` strokes 3 units wide with round caps and joins, one path a
+  stroke. `format_signature_data_url` gives the same document as a percent-encoded
+  `data:image/svg+xml,` URL.
 
 ## RC-SIGNATURE-PAD-2 Undo and clear
 

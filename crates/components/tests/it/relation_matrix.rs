@@ -118,7 +118,7 @@ fn headers_count_relations_and_cells_read_their_marks() {
 
 #[test]
 fn one_tab_stop_moves_by_arrows_home_end_and_command() {
-    // RC-RELATION-MATRIX-2.1, 4.2
+    // RC-RELATION-MATRIX-2.1
     let mut harness = matrix(desk());
     harness.run();
     harness.key_press(Key::Tab);
