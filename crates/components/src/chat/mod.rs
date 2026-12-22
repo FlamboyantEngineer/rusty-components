@@ -1397,10 +1397,10 @@ impl<'a> Chat<'a> {
             .map(|item| match item {
                 ChatSequenceItem::Message { key, index, .. } => {
                     let m = &self.messages[*index];
-                    let mut message =
-                        TranscriptMessage::new(self.origin_of(m), read_message_text(m))
-                            .status(m.status)
-                            .error(m.error.as_deref());
+                    // Its text is read by `texts` below, only once it is announced.
+                    let mut message = TranscriptMessage::new(self.origin_of(m), "")
+                        .status(m.status)
+                        .error(m.error.as_deref());
                     if let Some(author) = m.author_id.as_deref() {
                         message = message.author(
                             self.participant(author)
@@ -1424,7 +1424,14 @@ impl<'a> Chat<'a> {
         });
         let highlighted = state.search.current.clone();
         let kept = state.actions_open.clone();
+        let texts = |index: usize| match items.get(index) {
+            Some(ChatSequenceItem::Message { index, .. }) => {
+                read_message_text(&self.messages[*index]).into_owned()
+            }
+            _ => String::new(),
+        };
         let mut transcript = ChatTranscript::new(self.id_salt_for("transcript"), &entries)
+            .texts(&texts)
             .virtualized(self.virtualized)
             .keep(kept.as_deref())
             .label(label)

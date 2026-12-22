@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::text_match::{MatchOptions, split_match_terms, text_matches_terms};
+use crate::text_match::{MatchOptions, split_match_terms, terms_matcher};
 
 use super::TreeNode;
 
@@ -62,6 +62,18 @@ pub(crate) fn preorder(nodes: &[TreeNode]) -> Vec<Visit<'_>> {
     visits
 }
 
+/// What [`filter_shown`] reads of the visits: each node's text and its parent's place.
+pub(crate) struct Filtered<'v, 'a>(pub &'v [Visit<'a>]);
+
+impl std::hash::Hash for Filtered<'_, '_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        for visit in self.0 {
+            visit.node.text().hash(state);
+            visit.parent.hash(state);
+        }
+    }
+}
+
 /// The ids of the visits a filter shows: matches, their ancestors and their descendants
 /// (RC-TREE-6.1). `None` while the filter is blank.
 pub(crate) fn filter_shown(visits: &[Visit<'_>], filter: &str) -> Option<BTreeSet<usize>> {
@@ -73,13 +85,14 @@ pub(crate) fn filter_shown(visits: &[Visit<'_>], filter: &str) -> Option<BTreeSe
     if terms.is_empty() {
         return None;
     }
+    let holds_terms = terms_matcher(&terms, options);
     let mut shown = BTreeSet::new();
     // Each node is matched once; whether an ancestor matched passes down the preorder, where a
     // parent always comes before its children.
     let mut matched = Vec::with_capacity(visits.len());
     let mut ancestor_matched = Vec::with_capacity(visits.len());
     for (index, visit) in visits.iter().enumerate() {
-        let here_matched = text_matches_terms(visit.node.text(), &terms, options);
+        let here_matched = holds_terms(visit.node.text());
         // A descendant of a match shows.
         let ancestor_shown = visit
             .parent
@@ -107,9 +120,10 @@ pub(crate) fn match_ancestors(visits: &[Visit<'_>], filter: &str) -> BTreeSet<St
         ..MatchOptions::default()
     };
     let terms = split_match_terms(filter, options);
+    let holds_terms = terms_matcher(&terms, options);
     let mut open = BTreeSet::new();
     for visit in visits {
-        if text_matches_terms(visit.node.text(), &terms, options) {
+        if holds_terms(visit.node.text()) {
             let mut at = visit.parent;
             while let Some(here) = at {
                 if !open.insert(visits[here].node.id.clone()) {

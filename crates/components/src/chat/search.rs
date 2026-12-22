@@ -1,12 +1,17 @@
 //! The chat's search: a find bar under the header that steps through the messages holding every
 //! term of the query (RC-CHAT-5.3).
 
-use egui::{Id, Ui};
+use std::{
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
 
-use super::model::read_message_text;
+use egui::{Context, Id, Ui};
+
+use super::model::{message_text_blocks, read_message_text};
 use crate::{
-    Button, ChatMessageData, FindBar, Glyph, MatchOptions, Variant, split_match_terms, strings,
-    text_matches_terms,
+    Button, ChatMessageData, FindBar, Glyph, MatchOptions, Variant, common::memory::memo,
+    split_match_terms, strings, text_match::terms_matcher,
 };
 
 /// The search's state, kept with the chat's.
@@ -36,11 +41,43 @@ pub(super) fn find_matches(messages: &[ChatMessageData], query: &str) -> Vec<Str
     if terms.is_empty() {
         return Vec::new();
     }
+    let matches = terms_matcher(&terms, OPTIONS);
     messages
         .iter()
-        .filter(|m| !m.deleted && text_matches_terms(&read_message_text(m), &terms, OPTIONS))
+        .filter(|m| !m.deleted && matches(&read_message_text(m)))
         .map(|m| m.id.clone())
         .collect()
+}
+
+/// What [`find_matches`] reads of the messages, hashed without joining or folding their text.
+struct Searched<'a>(&'a [ChatMessageData]);
+
+impl Hash for Searched<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        for message in self.0 {
+            message.id.hash(state);
+            message.deleted.hash(state);
+            message.parts.len().hash(state);
+            for block in message_text_blocks(message) {
+                block.hash(state);
+            }
+        }
+    }
+}
+
+/// [`find_matches`], kept while the query and the messages stay the same and the bar is open.
+fn kept_matches(
+    ctx: &Context,
+    id: Id,
+    messages: &[ChatMessageData],
+    query: &str,
+) -> Arc<Vec<String>> {
+    memo(
+        ctx,
+        id.with("matches"),
+        &(query, Searched(messages)),
+        || Arc::new(find_matches(messages, query)),
+    )
 }
 
 impl Search {
@@ -94,7 +131,7 @@ impl Search {
         if !self.open {
             return;
         }
-        let matches = find_matches(messages, &self.query);
+        let matches = kept_matches(ui.ctx(), id, messages, &self.query);
         let index = self
             .current
             .as_ref()
@@ -116,7 +153,7 @@ impl Search {
             .show(ui);
         self.query_id = Some(out.query_id);
         let matches = if out.query_changed {
-            find_matches(messages, &self.query)
+            kept_matches(ui.ctx(), id, messages, &self.query)
         } else {
             matches
         };
@@ -158,5 +195,48 @@ impl Search {
         if out.close {
             self.close();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ChatPart, ChatTextPart};
+
+    // RC-CHAT-5.3: the messages are searched once while they and the query stay the same; an
+    // edit of the same length, a deletion and a new query search again.
+    #[test]
+    fn searches_again_only_what_changed() {
+        let ctx = Context::default();
+        let message = |id: &str, text: &str| ChatMessageData {
+            id: id.to_owned(),
+            parts: vec![ChatPart::Text(ChatTextPart {
+                text: text.to_owned(),
+                ..ChatTextPart::default()
+            })],
+            ..ChatMessageData::default()
+        };
+        let mut messages = vec![message("a", "Plant beans"), message("b", "Water beans")];
+        let ask = |messages: &[ChatMessageData], query: &str| {
+            let mut found = None;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                found = Some(kept_matches(
+                    ui.ctx(),
+                    Id::unique("search"),
+                    messages,
+                    query,
+                ));
+            });
+            output.textures_delta.clear();
+            found.expect("a pass ran")
+        };
+        let first = ask(&messages, "beans");
+        assert_eq!(*first, ["a", "b"]);
+        assert!(Arc::ptr_eq(&first, &ask(&messages, "beans")));
+        messages[0] = message("a", "Plant roses");
+        assert_eq!(*ask(&messages, "beans"), ["b"]);
+        messages[1].deleted = true;
+        assert_eq!(*ask(&messages, "beans"), Vec::<String>::new());
+        assert_eq!(*ask(&messages, "ros"), ["a"]);
     }
 }

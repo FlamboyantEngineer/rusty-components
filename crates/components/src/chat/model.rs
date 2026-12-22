@@ -199,13 +199,18 @@ pub(crate) fn complete_files<'f>(
         .collect()
 }
 
-/// A message's text: its text parts, then its code, one block each (`readMessageText`).
-pub(crate) fn read_message_text(message: &ChatMessageData) -> Cow<'_, str> {
-    let mut blocks = message.parts.iter().filter_map(|part| match part {
+/// The blocks [`read_message_text`] joins.
+pub(crate) fn message_text_blocks(message: &ChatMessageData) -> impl Iterator<Item = &str> {
+    message.parts.iter().filter_map(|part| match part {
         ChatPart::Text(text) => Some(text.text.as_str()),
         ChatPart::Code(code) => Some(code.code.as_str()),
         _ => None,
-    });
+    })
+}
+
+/// A message's text: its text parts, then its code, one block each (`readMessageText`).
+pub(crate) fn read_message_text(message: &ChatMessageData) -> Cow<'_, str> {
+    let mut blocks = message_text_blocks(message);
     let Some(first) = blocks.next() else {
         return Cow::Borrowed("");
     };

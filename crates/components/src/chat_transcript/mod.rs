@@ -195,6 +195,7 @@ pub struct ChatTranscript<'a> {
     first_unread: Option<&'a str>,
     virtualized: bool,
     kept: Option<&'a str>,
+    texts: Option<&'a dyn Fn(usize) -> String>,
     presentation: TranscriptPresentation,
     conversation: Option<u64>,
     height: Option<f32>,
@@ -227,6 +228,7 @@ impl<'a> ChatTranscript<'a> {
             first_unread: None,
             virtualized: false,
             kept: None,
+            texts: None,
             presentation: TranscriptPresentation::Embedded,
             conversation: None,
             height: None,
@@ -234,6 +236,13 @@ impl<'a> ChatTranscript<'a> {
             empty: None,
             overlay: None,
         }
+    }
+
+    /// Reads the text announced for the message at an entry's index, in place of its
+    /// [`TranscriptMessage::text`]: a text that takes joining is built for arrivals only.
+    pub(crate) fn texts(mut self, texts: &'a dyn Fn(usize) -> String) -> Self {
+        self.texts = Some(texts);
+        self
     }
 
     /// Names the feed ("Conversation" by default).
@@ -946,6 +955,19 @@ impl<'a> ChatTranscript<'a> {
                 .is_some_and(|message| message.status == ChatStatus::Cancelled)
     }
 
+    /// `newMessageAnnouncement` for the message at `index`.
+    fn announcement(&self, index: usize, message: &TranscriptMessage<'_>) -> String {
+        let author = if message.origin == ChatOrigin::System {
+            None
+        } else {
+            message.author.as_deref()
+        };
+        match self.texts {
+            Some(texts) => strings::new_message_announcement(author, &texts(index)),
+            None => strings::new_message_announcement(author, &message.text),
+        }
+    }
+
     /// Records arrivals, older history, completions and failures (RC-CHAT-TRANSCRIPT-3.6, 4.4);
     /// a sent message glides to the top from `glide_from`'s time, or jumps without one.
     fn track_changes(
@@ -988,7 +1010,9 @@ impl<'a> ChatTranscript<'a> {
             if let Some(error) = message.error.as_deref().filter(|e| !e.is_empty()) {
                 memory.notices.push(Notice::Status(error.to_owned()));
             } else if message.status != ChatStatus::Streaming {
-                memory.notices.push(Notice::Message(announcement(message)));
+                memory
+                    .notices
+                    .push(Notice::Message(self.announcement(index, message)));
             }
         }
         if self.scroll_mode == ScrollMode::Follow {
@@ -1022,7 +1046,9 @@ impl<'a> ChatTranscript<'a> {
                     && now.status == ChatStatus::Complete
                     && message.origin != ChatOrigin::Sent
                 {
-                    memory.notices.push(Notice::Message(announcement(message)));
+                    memory
+                        .notices
+                        .push(Notice::Message(self.announcement(index, message)));
                 }
             }
             seen.insert(entry.key.to_string(), now);
@@ -1393,14 +1419,4 @@ impl<'a> ChatTranscript<'a> {
         }
         None
     }
-}
-
-/// `newMessageAnnouncement` for a message.
-fn announcement(message: &TranscriptMessage<'_>) -> String {
-    let author = if message.origin == ChatOrigin::System {
-        None
-    } else {
-        message.author.as_deref()
-    };
-    strings::new_message_announcement(author, &message.text)
 }
