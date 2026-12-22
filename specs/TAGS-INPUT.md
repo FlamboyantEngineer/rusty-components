@@ -14,7 +14,7 @@ locale collation (similar tags compare by the text matching fold: case and accen
   80 pixels wide). The frame is `control-height` tall per line, padded 2/4/2/6; tags are 6 pixels
   shorter than the control. A press on the frame focuses the input. Each added, removed, edited or
   restored change marks the field changed, and every change but a restore commits.
-- **1.2** Enter adds the typed text as tags; a delimiter (`delimiters`, a comma by default) typed
+- **1.2** Enter adds the typed text as tags, and with none typed submits the form around the field; a delimiter (`delimiters`, a comma by default) typed
   or a line break adds the text before it and keeps the text after it. Text splits at every
   delimiter and line break, is trimmed, and empty parts are skipped.
 - **1.3** A tag past `max_values`, a duplicate (unless `allows_duplicates`; `DuplicateMatch`

@@ -545,7 +545,10 @@ fn cell_event(ui: &Ui, event: &Event, index: usize, edit: &mut Edit<'_>, whole: 
                 Key::ArrowRight => edit.focus = Some((index + 1).min(active)),
                 Key::Home => edit.focus = Some(0),
                 Key::End => edit.focus = Some(active),
-                Key::Enter => edit.complete(),
+                Key::Enter => {
+                    edit.complete();
+                    crate::form::request_submit(ui);
+                }
                 _ => {}
             }
         }

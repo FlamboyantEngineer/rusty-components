@@ -550,6 +550,9 @@ impl<'a> NumberField<'a> {
             }
             commit(*self.value, &mut draft, &mut out_committed);
         }
+        if enter {
+            crate::form::request_submit(ui);
+        }
 
         // Steps the decimal the input shows, or the value while its text spells none.
         let shown = parsed.unwrap_or(*self.value);

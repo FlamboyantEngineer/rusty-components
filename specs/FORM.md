@@ -33,5 +33,6 @@ and subscriptions (the response carries the verdict every frame).
   `ProblemList` inside the form lists them (RC-PROBLEM-LIST-1.4).
 - **1.8** A form's fields end at an overlay opened inside it (popover, dialog, drawer, menu):
   an overlay draws in a ui of its own, so its fields belong to a form inside it or to none.
-- **1.9** Enter in a text field (`TextField` and the fields built on it) commits the value and
-  submits the form around it, as Enter in a browser form does.
+- **1.9** Enter in a text field (`TextField` and the fields built on it), a number field or a pin
+  input commits the value and submits the form around it, as Enter in a browser form does; in a
+  tags input it does so once no text is left to add.

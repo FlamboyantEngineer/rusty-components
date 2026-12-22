@@ -8,9 +8,9 @@ use egui_kittest::{
 };
 
 use rusty_components::{
-    BooleanField, BooleanVariant, Button, Choice, ChoiceGroup, Form, Issue, MultiChoiceGroup,
-    MultiDateField, PeriodField, PinInput, Problem, ProblemList, RatingField, RelativeDateField,
-    Severity, SignaturePad, TextField, ValidationMode,
+    BooleanField, BooleanVariant, Button, Choice, ChoiceGroup, Decimal, Form, Issue,
+    MultiChoiceGroup, MultiDateField, NumberField, PeriodField, PinInput, Problem, ProblemList,
+    RatingField, RelativeDateField, Severity, SignaturePad, TagsInput, TextField, ValidationMode,
 };
 
 /// A host of one form: a required name, a code of at least three characters and a read-only
@@ -420,4 +420,60 @@ fn a_blocked_submit_focuses_inside_date_and_signature_fields() {
         let _ = SignaturePad::new("Sign", &mut None).required(true).show(ui);
     });
     assert_eq!(label.as_deref(), Some("Draw"), "signature");
+}
+
+/// How often a form around `field` submitted after Tab into it and Enter.
+fn submits_on_enter(field: impl Fn(&mut egui::Ui) + 'static) -> u32 {
+    let mut harness = Harness::new_ui_state(
+        move |ui, submitted: &mut u32| {
+            let response = Form::new("one").show(ui, |ui, _| field(ui));
+            *submitted += u32::from(response.submitted);
+        },
+        0,
+    );
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    *harness.state()
+}
+
+// RC-FORM-1.9: Enter submits from a number field, a finished code and a tags field with nothing
+// typed, as from a text field.
+#[test]
+fn enter_in_number_code_and_tags_fields_submits() {
+    let number = submits_on_enter(|ui| {
+        let _ = NumberField::new("Amount", &mut Some(Decimal::from(3))).show(ui);
+    });
+    assert_eq!(number, 1, "number field");
+    let pin = submits_on_enter(|ui| {
+        let _ = PinInput::new("Code", &mut "1234".to_owned(), 4).show(ui);
+    });
+    assert_eq!(pin, 1, "pin input");
+    let tags = submits_on_enter(|ui| {
+        let _ = TagsInput::new("Labels", &mut Vec::new()).show(ui);
+    });
+    assert_eq!(tags, 1, "tags input");
+}
+
+// RC-FORM-1.9: Enter that adds a typed tag stays with the tags field.
+#[test]
+fn enter_that_adds_a_tag_does_not_submit() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (tags, submitted): &mut (Vec<String>, u32)| {
+            let response = Form::new("one").show(ui, |ui, _| {
+                let _ = TagsInput::new("Labels", tags).show(ui);
+            });
+            *submitted += u32::from(response.submitted);
+        },
+        (Vec::new(), 0),
+    );
+    let input = harness.get_by_role_and_label(Role::TextInput, "Labels");
+    input.focus();
+    input.type_text("draft");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(*harness.state(), (vec!["draft".to_owned()], 0));
 }

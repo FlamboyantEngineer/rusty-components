@@ -433,8 +433,13 @@ impl<'a> TagsInput<'a> {
                         pressed: true,
                         modifiers,
                         ..
-                    } if !memory.composing && modifiers.is_none() && !text.trim().is_empty() => {
-                        enter_text = Some(text.clone());
+                    } if !memory.composing && modifiers.is_none() => {
+                        // With nothing typed Enter goes on to the form around the field.
+                        if text.trim().is_empty() {
+                            crate::form::request_submit(ui);
+                        } else {
+                            enter_text = Some(text.clone());
+                        }
                     }
                     Event::Key {
                         key: Key::Backspace,
