@@ -356,12 +356,14 @@ impl LoadingRegion {
             theme.tokens.duration,
             crate::motion::Ease::Smooth,
         );
+        let focused = ui.memory(egui::Memory::focused);
         let inner = ui.scope(|ui| {
             if blocking {
                 ui.disable();
             }
             content(ui)
         });
+        self.keep_focus(ui, id, focused, blocking, opacity);
         let mut rect = inner.response.rect;
         if opacity > 0.0 && !self.fullscreen && self.presentation == LoadingPresentation::Card {
             rect = card_room(ui, id, rect);
@@ -397,5 +399,29 @@ impl LoadingRegion {
             }
         }
         (inner.inner, blocking)
+    }
+
+    /// Remembers the widget that lost `focused` to the blocking, and gives focus back once it can
+    /// take it again, unless focus went elsewhere (RC-LOADING-3.4).
+    fn keep_focus(&self, ui: &Ui, id: Id, focused: Option<Id>, blocking: bool, opacity: f32) {
+        let held_id = id.with("held-focus");
+        let now = ui.memory(egui::Memory::focused);
+        if blocking {
+            // A disabled widget drops focus as it draws; the page around a fullscreen cover does
+            // so with the next pass.
+            if let Some(focused) = focused
+                && (now.is_none() || self.fullscreen)
+            {
+                ui.data_mut(|data| data.insert_temp(held_id, focused));
+            }
+        } else if opacity <= 0.0 || !self.fullscreen {
+            let held = ui.data(|data| data.get_temp::<Id>(held_id));
+            if let Some(held) = held {
+                ui.data_mut(|data| data.remove::<Id>(held_id));
+                if now.is_none() {
+                    super::keeper::give_back(ui.ctx(), held);
+                }
+            }
+        }
     }
 }

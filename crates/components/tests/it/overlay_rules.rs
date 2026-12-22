@@ -1071,3 +1071,40 @@ fn one_tooltip_shows_at_a_time() {
     assert!(shown(&harness, "Second hint"));
     assert!(!shown(&harness, "First hint"));
 }
+
+// RC-LOADING-3.4: a region that blocked the focused field gives it focus back when it is done,
+// unless focus went elsewhere.
+#[test]
+fn a_loading_region_gives_focus_back() {
+    for fullscreen in [false, true] {
+        for moved in [false, true] {
+            let mut harness = harness((false, String::new()), move |ui, (loading, text)| {
+                ui.add(Button::new("Elsewhere"));
+                LoadingRegion::new("r")
+                    .loading(*loading)
+                    .fullscreen(fullscreen)
+                    .show(ui, |ui| {
+                        ui.add(Input::new(text).label("Notes").id_salt("n"));
+                    });
+            });
+            harness
+                .get_by_role_and_label(Role::TextInput, "Notes")
+                .click();
+            harness.run_steps(PASSES);
+            harness.state_mut().0 = true;
+            harness.run_steps(PASSES);
+            assert_eq!(focused(&harness), None);
+            if moved && !fullscreen {
+                focus(&mut harness, "Elsewhere");
+            }
+            harness.state_mut().0 = false;
+            harness.run_steps(PASSES);
+            let expected = if moved && !fullscreen {
+                "Elsewhere"
+            } else {
+                "Notes"
+            };
+            assert_eq!(focused(&harness).as_deref(), Some(expected));
+        }
+    }
+}

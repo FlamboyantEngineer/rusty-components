@@ -32,3 +32,5 @@
 - **3.2** With a delay, loading shorter than the delay never shows the overlay.
 - **3.3** The overlay is at least wide enough for the card, as far as the column has room, however
   narrow the content is. A region with nothing in it yet takes the card's height while it loads.
+- **3.4** The widget that had focus when the region blocked it gets it back when the region is done,
+  unless focus went elsewhere meanwhile.
