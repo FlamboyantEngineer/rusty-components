@@ -228,3 +228,9 @@ fn sums_up_answers() {
             .is_none()
     );
 }
+
+// RC-LAYOUT-4.1
+#[test]
+fn stands_in_its_place_from_the_first_frame() {
+    super::first_frame::stands_from_its_first_frame("ChatQuestion", &mut harness(loaves(), true));
+}

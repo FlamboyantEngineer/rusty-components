@@ -17,7 +17,7 @@ use rusty_components::{
     TransferItem, TransferList, Tree, TreeNode, TreeState, Wizard, WizardStep,
 };
 
-type Show = fn(&mut Ui);
+pub(super) type Show = fn(&mut Ui);
 
 fn options() -> Vec<PickerOption> {
     vec![
@@ -27,7 +27,7 @@ fn options() -> Vec<PickerOption> {
 }
 
 /// Every widget that lays its parts out itself, with a name.
-fn widgets() -> Vec<(&'static str, Show)> {
+pub(super) fn widgets() -> Vec<(&'static str, Show)> {
     vec![
         ("ActionRow", |ui| {
             let actions = [RowAction::new("a", "Edit"), RowAction::new("b", "Copy")];

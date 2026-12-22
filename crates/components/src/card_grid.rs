@@ -309,10 +309,8 @@ impl CardGrid {
                     }
                 }
             }
-            if (row_height - last_height).abs() > 0.5 {
-                ui.data_mut(|data| data.insert_temp(heights_key, row_height));
-                ui.ctx().request_repaint();
-            }
+            let reason = "a card grid row's height";
+            crate::common::keep_size(ui, heights_key, last_height, row_height, reason);
             y += row_height + self.gap;
         }
         let used = Rect::from_min_max(top, pos2(top.x + width, (y - self.gap).max(top.y)));

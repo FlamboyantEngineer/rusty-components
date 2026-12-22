@@ -319,10 +319,7 @@ pub(super) fn show<T>(
                     .show(ui);
                 out.page_changed |= state.page != before;
                 let width = shown.rect.width();
-                if (width - last).abs() > 0.5 {
-                    ui.data_mut(|data| data.insert_temp(width_id, width));
-                    ui.ctx().request_repaint();
-                }
+                crate::common::keep_size(ui, width_id, last, width, "a table's pagination");
             });
         }
         (response, out)
@@ -398,10 +395,7 @@ fn columns_menu<T>(ui: &mut Ui, id: Id, table: &Table<'_, T>, state: &mut TableS
             }
         });
     let width = trigger.rect.width();
-    if (width - last).abs() > 0.5 {
-        ui.data_mut(|data| data.insert_temp(width_id, width));
-        ui.ctx().request_repaint();
-    }
+    crate::common::keep_size(ui, width_id, last, width, "a table's columns menu");
     changed
 }
 
@@ -1565,8 +1559,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let height = (child.min_rect().height() + 24.0)
             .ceil()
             .max(self.row_height);
-        let known = self.memory.detail_heights.get(&key).copied().unwrap_or(0.0);
-        if (height - known).abs() > 0.5 {
+        let known = self.memory.detail_heights.get(&key).copied();
+        if (height - known.unwrap_or(0.0)).abs() > 0.5 {
             self.memory.detail_heights.insert(key, height);
             // Forget the heights of rows the table no longer presents, so the map stays bounded.
             if self.memory.detail_heights.len() > self.presented.len() {
@@ -1576,7 +1570,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     .detail_heights
                     .retain(|key, _| kept.contains(key));
             }
-            ui.ctx().request_repaint();
+            let reason = "a table row's details";
+            crate::common::lay_out_again(ui.ctx(), known.is_none(), reason);
         }
         if is_current {
             self.focus_spot(ui, &response, rect, spot);
@@ -1957,9 +1952,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             trailing(&mut child);
         }
         let height = (child.min_rect().height() + 8.0).ceil();
-        if (height - self.memory.trailing_height).abs() > 0.5 {
+        let known = self.memory.trailing_height;
+        if (height - known).abs() > 0.5 {
             self.memory.trailing_height = height;
-            ui.ctx().request_repaint();
+            let reason = "a table's trailing row";
+            crate::common::lay_out_again(ui.ctx(), known <= 0.0, reason);
         }
     }
 

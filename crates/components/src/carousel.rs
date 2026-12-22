@@ -491,7 +491,12 @@ impl<'a> Carousel<'a> {
                             }
                         }
                     }
+                    let known = state.height;
                     state.height = tallest.ceil();
+                    if (state.height - known).abs() > 0.5 {
+                        let reason = "a carousel's height";
+                        crate::common::lay_out_again(ui.ctx(), known <= 0.0, reason);
+                    }
                     ui.data_mut(|data| data.insert_temp(id.with("viewport"), viewport));
                     ui.painter().rect_stroke(
                         viewport,

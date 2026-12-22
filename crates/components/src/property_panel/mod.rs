@@ -371,6 +371,7 @@ impl Level {
             .unwrap_or_default();
         ui.data_mut(|data| data.insert_temp(id.with("last"), now));
         let mut changed = self.last != Some(now);
+        let mut first = self.last.is_none();
         if let (true, Some(grid)) = (self.own_grid, self.inner.grid) {
             let (now, last): ((f32, f32), Option<(f32, f32)>) = ui.data(|data| {
                 (
@@ -379,11 +380,12 @@ impl Level {
                 )
             });
             ui.data_mut(|data| data.insert_temp(grid.id.with("last"), now));
+            first |= last.is_none();
             changed |= last
                 .is_none_or(|last| (last.0 - now.0).abs() > 0.5 || (last.1 - now.1).abs() > 0.5);
         }
         if changed {
-            ui.ctx().request_repaint();
+            crate::common::lay_out_again(ui.ctx(), first, "a property level measured");
         }
         now
     }

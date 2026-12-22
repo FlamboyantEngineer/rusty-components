@@ -1232,8 +1232,9 @@ impl<'a> MessageComposer<'a> {
         }
         let end_width = end_ui.min_rect().width();
         if (end_width - memory.end_width).abs() > 0.5 {
+            let first = memory.end_width <= 0.0;
             memory.end_width = end_width;
-            ui.ctx().request_repaint();
+            crate::common::lay_out_again(ui.ctx(), first, "a message composer's end controls");
         }
         memory.host_menu = controls.placed_menu;
         let content_width = start_width + GAP + end_width;

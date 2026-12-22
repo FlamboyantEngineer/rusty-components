@@ -405,7 +405,7 @@ fn remember_rect(ui: &Ui, id: Id, rect: Rect) {
     let last: Option<Rect> = ui.data(|data| data.get_temp(id));
     if last != Some(rect) {
         ui.data_mut(|data| data.insert_temp(id, rect));
-        ui.ctx().request_repaint();
+        crate::common::lay_out_again(ui.ctx(), last.is_none(), "a condition measured");
     }
 }
 

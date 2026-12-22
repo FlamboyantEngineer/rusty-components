@@ -256,7 +256,7 @@ pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
 
 /// Trailing controls laid out by the width they took last frame, so the content before them can
 /// be sized first and the reading and tab order stay start to end. The width lives under the
-/// row's key; a change of more than half a pixel is stored and asks for one more frame.
+/// row's key; a change of more than half a pixel is stored and asks for another layout.
 #[derive(Clone, Copy, Debug)]
 #[cfg(feature = "conversation")]
 pub(crate) struct Trail {
@@ -303,10 +303,7 @@ impl Trail {
         draw(&mut trail);
         let used = trail.min_rect().width();
         let measured = if used > 0.5 { used } else { 0.0 };
-        if (measured - self.width).abs() > 0.5 {
-            memory::store(ui.ctx(), self.key, measured);
-            ui.ctx().request_repaint();
-        }
+        keep_size(ui, self.key, self.width, measured, "trailing controls");
     }
 }
 
@@ -382,7 +379,8 @@ fn row_with_trail_dyn(
     main: &mut dyn FnMut(&mut Ui),
     trail: &mut dyn FnMut(&mut Ui),
 ) -> Rect {
-    let memory: RowMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    let known: Option<RowMemory> = ui.data(|data| data.get_temp(id));
+    let memory = known.unwrap_or_default();
     let width = ui.available_width();
     let lead_room = if lead > 0.0 { lead + gap } else { 0.0 };
     let trail_room = if memory.trail > 0.0 {
@@ -435,9 +433,33 @@ fn row_with_trail_dyn(
         || (next.trail - memory.trail).abs() > 0.5;
     if changed {
         ui.data_mut(|data| data.insert_temp(id, next));
-        ui.ctx().request_repaint();
+        lay_out_again(ui.ctx(), known.is_none(), "a row's trailing part measured");
     }
     rect
+}
+
+/// Asks for another layout by a size measured this frame. With no size known before (`first`) the
+/// frame is laid out again before it shows, so nothing appears in a wrong place; a size that
+/// changed takes effect in the next frame, which keeps a resize to one layout a frame
+/// (RC-LAYOUT-4.1).
+pub(crate) fn lay_out_again(ctx: &egui::Context, first: bool, reason: &'static str) {
+    if first {
+        ctx.request_discard(reason);
+    }
+    // egui lays a frame out twice at most, so a size first known in the last pass waits a frame.
+    if !first || !ctx.will_discard() {
+        ctx.request_repaint();
+    }
+}
+
+/// Keeps the size `now` a part measured under `id`, where it was laid out by `laid`, and asks for
+/// another layout when they differ.
+pub(crate) fn keep_size(ui: &Ui, id: egui::Id, laid: f32, now: f32, reason: &'static str) {
+    if (now - laid).abs() > 0.5 {
+        let first = ui.data(|data| data.get_temp::<f32>(id)).is_none();
+        ui.data_mut(|data| data.insert_temp(id, now));
+        lay_out_again(ui.ctx(), first, reason);
+    }
 }
 
 /// The trailing width a [`row_with_trail`] of `id` measured last frame.

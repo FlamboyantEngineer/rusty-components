@@ -877,10 +877,8 @@ impl ListView {
         } else {
             0.0
         };
-        if (measured - trail_width).abs() > 0.5 {
-            ui.data_mut(|data| data.insert_temp(trail_key, measured));
-            ui.ctx().request_repaint();
-        }
+        let reason = "a list view row's trailing width";
+        crate::common::keep_size(ui, trail_key, trail_width, measured, reason);
         ui.allocate_rect(rect, Sense::hover());
         // Paint.
         if ui.is_rect_visible(rect) {

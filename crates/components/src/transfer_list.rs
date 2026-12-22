@@ -464,7 +464,8 @@ impl<'a> TransferList<'a> {
         );
         let height = available_height.max(chosen_height);
         if (height - memory.pane_height).abs() > 0.5 {
-            ui.ctx().request_repaint();
+            let first = memory.pane_height <= 0.0;
+            crate::common::lay_out_again(ui.ctx(), first, "a transfer list's height");
         }
         memory.pane_height = height;
 

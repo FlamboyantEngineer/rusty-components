@@ -328,8 +328,9 @@ impl<'a> ExpressionField<'a> {
             })
             .inner;
         if (trailing - memory.trailing).abs() > 0.5 {
+            let first = memory.trailing <= 0.0;
             memory.trailing = trailing;
-            ui.ctx().request_repaint();
+            crate::common::lay_out_again(ui.ctx(), first, "an expression field's trailing part");
         }
         let mut response = shown.response;
         let mut changed = shown.changed;

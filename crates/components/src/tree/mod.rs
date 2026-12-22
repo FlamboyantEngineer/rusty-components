@@ -1085,10 +1085,8 @@ impl<'a> Tree<'a> {
         actions(&mut trail, node);
         let used = trail.min_rect().width();
         let measured = if used > 0.5 { used } else { 0.0 };
-        if (measured - trail_width).abs() > 0.5 {
-            ui.data_mut(|data| data.insert_temp(trail_key, measured));
-            ui.ctx().request_repaint();
-        }
+        let reason = "a tree row's trailing width";
+        crate::common::keep_size(ui, trail_key, trail_width, measured, reason);
         if custom.is_none() {
             let text_right = right - trail_width - if trail_width > 0.0 { 4.0 } else { 0.0 };
             // The label takes priority. Reserve only the fixed mark and controls.

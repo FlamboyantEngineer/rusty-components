@@ -16,7 +16,7 @@ use super::memory;
 struct Held {
     id: Id,
     origin: Pos2,
-    /// The frames it began and ended in: another pass of the same frame gets the same answer.
+    /// The passes it began and ended in: a second look in the same pass gets the same answer.
     began: u64,
     ended: Option<u64>,
 }
@@ -72,7 +72,7 @@ pub(crate) fn primary(mut response: Response) -> Response {
     if held.is_none() && !response.flags.intersects(drag) {
         return response;
     }
-    let frame = ctx.cumulative_frame_nr();
+    let pass = ctx.cumulative_pass_nr();
     let buttons = buttons(&ctx);
     let asked = response.flags;
     response.flags.remove(drag);
@@ -84,7 +84,7 @@ pub(crate) fn primary(mut response: Response) -> Response {
             && !buttons.escape
             && !asked.contains(Flags::DRAG_STOPPED);
         let replaced = !buttons.other && ctx.dragged_id().is_some_and(|id| id != held.id);
-        if held.ended.is_some_and(|ended| ended != frame) || missed || replaced {
+        if held.ended.is_some_and(|ended| ended != pass) || missed || replaced {
             // An older drag of the same widget: a new one may begin.
             memory::store(&ctx, drag_slot(), None::<Held>);
         } else {
@@ -94,12 +94,12 @@ pub(crate) fn primary(mut response: Response) -> Response {
                 || !response.enabled()
                 || (asked.contains(Flags::DRAG_STOPPED) && !buttons.other_released);
             if ends {
-                held.ended = Some(frame);
+                held.ended = Some(pass);
                 store(held);
                 response.flags.insert(Flags::DRAG_STOPPED);
             } else {
                 response.flags.insert(Flags::DRAGGED | Flags::HOVERED);
-                response.flags.set(Flags::DRAG_STARTED, held.began == frame);
+                response.flags.set(Flags::DRAG_STARTED, held.began == pass);
             }
             place(&mut response, buttons.latest);
             return response;
@@ -109,7 +109,7 @@ pub(crate) fn primary(mut response: Response) -> Response {
         store(Held {
             id: response.id,
             origin: buttons.origin.unwrap_or(response.rect.center()),
-            began: frame,
+            began: pass,
             ended: None,
         });
         response.flags.insert(Flags::DRAG_STARTED | Flags::DRAGGED);

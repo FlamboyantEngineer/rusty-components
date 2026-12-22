@@ -622,11 +622,8 @@ impl ListUi<'_> {
         } else {
             0.0
         };
-        if (measured - trail_width).abs() > 0.5 {
-            self.ui
-                .data_mut(|data| data.insert_temp(trail_key, measured));
-            self.ui.ctx().request_repaint();
-        }
+        let reason = "a list row's trailing width";
+        crate::common::keep_size(self.ui, trail_key, trail_width, measured, reason);
         let trail_focused = self
             .ui
             .ctx()

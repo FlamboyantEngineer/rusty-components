@@ -2244,3 +2244,15 @@ fn only_the_primary_button_resizes_a_column() {
         |harness| format!("{:?}", harness.state().state.widths),
     );
 }
+
+// RC-LAYOUT-4.1
+#[test]
+fn stands_in_its_place_from_the_first_frame() {
+    super::first_frame::stands_from_its_first_frame(
+        "Table",
+        &mut table(Desk {
+            page_size: Some(2),
+            ..desk()
+        }),
+    );
+}
