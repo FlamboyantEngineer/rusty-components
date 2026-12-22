@@ -254,6 +254,8 @@ struct ViewMemory {
     focused_id: Option<Id>,
     /// The rows of the last pass, in order.
     order: Arc<Vec<String>>,
+    /// The number of rows the list last asked for more at.
+    load_asked: Option<usize>,
     pending_focus: Option<String>,
     anchor: Option<String>,
     typeahead: Typeahead,
@@ -546,6 +548,9 @@ impl ListView {
         ui.spacing_mut().item_spacing.y = 0.0;
         let output = if lines.is_empty() {
             area.show(ui, |ui| {
+                // The end of no rows is where they would start.
+                load_more =
+                    ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, vec2(1.0, 1.0)));
                 self.empty_or_loading(ui, &theme);
             })
         } else if virtualized {
@@ -610,7 +615,7 @@ impl ListView {
             )
         });
         let response = ui.interact(viewport, id.with("list"), Sense::hover());
-        let load_more = load_more && self.loads_more && self.loading.is_none();
+        let load_more = self.asks_for_more(&mut pass.memory, load_more, items.len());
         self.finish(ui, &mut pass, &items);
         if let Some((y, left, right)) = pass.drop_line {
             // .ui-list-view__drop-indicator::before { inset-inline: 8px; height: 2px }
@@ -654,6 +659,20 @@ impl ListView {
             load_more,
             focused,
         }
+    }
+
+    /// Whether to report that more rows are wanted: once for each number of rows, while their end
+    /// shows and nothing loads (RC-LIST-ROW-3.6).
+    fn asks_for_more(&self, memory: &mut ViewMemory, end_shows: bool, rows: usize) -> bool {
+        if !self.loads_more || !end_shows {
+            memory.load_asked = None;
+            return false;
+        }
+        if self.loading.is_some() || memory.load_asked == Some(rows) {
+            return false;
+        }
+        memory.load_asked = Some(rows);
+        true
     }
 
     fn is_disabled(&self, key: &str) -> bool {

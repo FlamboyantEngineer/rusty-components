@@ -9,8 +9,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Columns, DragTrigger, DropPosition, Grid, List, ListMove, ListRow, ListView, ListViewEntry,
-    ListViewItem, ListViewSection, SelectionBehavior, SelectionMode,
+    Columns, DragTrigger, DropPosition, Grid, List, ListLoading, ListMove, ListRow, ListView,
+    ListViewEntry, ListViewItem, ListViewSection, SelectionBehavior, SelectionMode,
 };
 
 fn focused_label(harness: &Harness<'_, impl Sized>) -> Option<String> {
@@ -618,6 +618,52 @@ fn long_lists_draw_in_unbounded_containers() {
                     .is_none()
             );
         }
+    }
+}
+
+struct Pages {
+    rows: usize,
+    loading: bool,
+    asks: usize,
+}
+
+fn paged_list(rows: usize) -> Harness<'static, Pages> {
+    Harness::new_ui_state(
+        |ui, pages: &mut Pages| {
+            let entries: Vec<ListViewEntry> = (1..=pages.rows)
+                .map(|n| ListViewItem::new(n.to_string(), format!("Packet {n}")).into())
+                .collect();
+            let response = ListView::new("pages")
+                .max_height(400.0)
+                .loads_more(true)
+                .loading(pages.loading.then_some(ListLoading::LoadingMore))
+                .show(ui, &entries, &mut BTreeSet::new(), |_, _| ());
+            pages.asks += usize::from(response.load_more);
+        },
+        Pages {
+            rows,
+            loading: false,
+            asks: 0,
+        },
+    )
+}
+
+// RC-LIST-ROW-3.6: a list whose end shows asks for more rows once per number of rows, also when
+// it has none yet, and a page that brought nothing is not asked for again.
+#[test]
+fn a_list_asks_for_more_rows_once() {
+    for rows in [0, 3] {
+        let mut harness = paged_list(rows);
+        harness.run_steps(10);
+        assert_eq!(harness.state().asks, 1, "{rows} rows");
+        harness.state_mut().loading = true;
+        harness.run_steps(3);
+        harness.state_mut().loading = false;
+        harness.run_steps(3);
+        assert_eq!(harness.state().asks, 1, "{rows} rows: nothing new came");
+        harness.state_mut().rows += 2;
+        harness.run_steps(3);
+        assert_eq!(harness.state().asks, 2, "{rows} rows and two more");
     }
 }
 
