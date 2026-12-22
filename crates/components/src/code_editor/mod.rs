@@ -519,6 +519,14 @@ impl<'a> CodeEditor<'a> {
             char_to_byte(self.value, start.index.0)..char_to_byte(self.value, end.index.0)
         });
 
+        // What the view shows: only the marks and matches there are worked out and drawn.
+        let window = paint::visible_window(&galley, galley_pos, scroll_clip, self.value);
+        let near = |range: &Range<usize>| {
+            window
+                .as_ref()
+                .is_some_and(|window| range.start <= window.end && range.end >= window.start)
+        };
+
         // Matching brackets, behind the text (RC-CODE-EDITOR-6.5).
         let mut behind_shapes = Vec::new();
         if text_focused
@@ -557,10 +565,13 @@ impl<'a> CodeEditor<'a> {
         }
         if memory.search.open {
             let matches = search::find_matches(self.value, &memory.search.query);
-            for (index, range) in matches.iter().enumerate() {
+            // The matches come in order, so each is counted from the one before.
+            let (mut at, mut counted) = (0, 0);
+            for (index, range) in matches.iter().enumerate().filter(|(_, range)| near(range)) {
                 let current = memory.search.current == Some(index);
-                let chars =
-                    byte_to_char(self.value, range.start)..byte_to_char(self.value, range.end);
+                counted += self.value[at..range.start].chars().count();
+                at = range.start;
+                let chars = counted..counted + self.value[range.clone()].chars().count();
                 for rect in paint::range_rects(&galley, chars) {
                     let rect = rect.translate(galley_pos.to_vec2());
                     let corner = rusty_theme::radius(theme.tokens.radius_xs);
@@ -587,10 +598,8 @@ impl<'a> CodeEditor<'a> {
             .set(behind, Shape::Vec(behind_shapes));
         // RC-CODE-EDITOR-3.4: the marked ranges, with a wavy underline in their severity's tone.
         let mark_painter = ui.painter().with_clip_rect(scroll_clip);
-        for mark in &marks {
-            let chars = byte_to_char(self.value, mark.range.start)
-                ..byte_to_char(self.value, mark.range.end)
-                    .max(byte_to_char(self.value, mark.range.start) + 1);
+        for mark in marks.iter().filter(|mark| near(&mark.range)) {
+            let chars = mark.chars.start..mark.chars.end.max(mark.chars.start + 1);
             for rect in paint::range_rects(&galley, chars) {
                 diagnostics::squiggle(
                     &mark_painter,
@@ -616,7 +625,7 @@ impl<'a> CodeEditor<'a> {
             );
         }
         if self.multiline && !marks.is_empty() {
-            paint::scroll_marks(ui, &theme, code_rect, &galley, &marks, self.value);
+            paint::scroll_marks(ui, &theme, code_rect, &galley, &marks);
         }
         self.hover_tip(
             ui,
@@ -629,12 +638,9 @@ impl<'a> CodeEditor<'a> {
 
         // RC-CODE-EDITOR-1.10: only the lines within a viewport above and below the visible ones
         // draw their tokens; the rest are plain runs, which lay out the same.
-        if self.multiline {
-            let window = paint::visible_window(&galley, galley_pos, scroll_clip, self.value);
-            if memory.window != window {
-                memory.window = window;
-                ui.ctx().request_repaint();
-            }
+        if self.multiline && memory.window != window {
+            memory.window = window;
+            ui.ctx().request_repaint();
         }
         if response.changed() {
             // The text area's own edits draw their tokens next frame.

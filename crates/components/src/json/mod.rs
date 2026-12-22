@@ -164,14 +164,28 @@ pub(crate) struct Location {
     pub column: usize,
 }
 
-/// The line and column of byte `offset`.
-pub(crate) fn location_at(source: &str, offset: usize) -> Location {
-    let before = &source[..offset];
-    let line_start = before.rfind('\n').map_or(0, |at| at + 1);
-    Location {
-        line: before.matches('\n').count() + 1,
-        column: before[line_start..].chars().count() + 1,
+impl Location {
+    /// The start of a text.
+    pub(crate) const START: Self = Self { line: 1, column: 1 };
+
+    /// Where `text`, which starts here, ends.
+    pub(crate) fn after(self, text: &str) -> Self {
+        match text.rfind('\n') {
+            Some(at) => Self {
+                line: self.line + text.matches('\n').count(),
+                column: text[at + 1..].chars().count() + 1,
+            },
+            None => Self {
+                line: self.line,
+                column: self.column + text.chars().count(),
+            },
+        }
     }
+}
+
+/// The line and column of byte `offset`.
+fn location_at(source: &str, offset: usize) -> Location {
+    Location::START.after(&source[..offset])
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

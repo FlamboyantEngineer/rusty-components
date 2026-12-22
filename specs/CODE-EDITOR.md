@@ -244,7 +244,8 @@ field menu.
   `additionalProperties` (`false`, or a schema for the other keys), `items` (one schema for every
   item), `minimum`, `maximum`, `minLength`, `maxLength` (in characters), `pattern` (matched
   anywhere in the string with Rust's regex syntax; a pattern that does not compile is ignored),
-  `minItems` and `maxItems`. Both `enum` and `const` apply when both are given. Numbers compare by
+  `minItems` and `maxItems`. The text is checked again only when it or the schema changes, and the
+  first 1,000 problems are reported. Both `enum` and `const` apply when both are given. Numbers compare by
   their decimal digits and exponent, never rounded to a float nor expanded by the exponent; a
   schema's number compares by its decimal spelling. Structured values compare by value: array
   order matters, object key order does not, a repeated key takes its last value. A value of the
