@@ -1,11 +1,12 @@
 //! What several widgets share: tones, focus rings, overlay frames and text layout, and the
 //! helpers in its modules: accessibility information compiled once ([`access`]), typed temporary
-//! memory and a keyed memo ([`memory`]), a field's Enter and Escape ([`keys`]), and its keys and
-//! caret around egui's text edit ([`typing`]).
+//! memory and a keyed memo ([`memory`]), a field's Enter and Escape ([`keys`]), its keys and
+//! caret around egui's text edit ([`typing`]), and presses ([`press`]).
 
 pub(crate) mod access;
 pub(crate) mod keys;
 pub(crate) mod memory;
+pub(crate) mod press;
 pub(crate) mod typing;
 
 use self::access::accesskit_node;

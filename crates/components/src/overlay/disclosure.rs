@@ -201,7 +201,7 @@ fn trigger(
             Sense::hover()
         };
         let (_, rect) = ui.allocate_space(vec2(width, height));
-        let response = ui.interact(rect, id.with("trigger"), sense);
+        let response = crate::common::press::once(ui.interact(rect, id.with("trigger"), sense));
         let painter = ui.painter_at(rect);
         let corner = rusty_theme::radius(tokens.radius_sm);
         if enabled && response.is_pointer_button_down_on() {

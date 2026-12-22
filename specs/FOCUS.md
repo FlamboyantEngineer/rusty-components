@@ -11,3 +11,5 @@
 - **1.3** A control that takes focus shows: the views around it (a scroll region, a dialog's body, a
   conversation, an egui scroll area) scroll the least that brings it into view, as a browser does
   for Tab and `focus()`. A control focused by a press on it stays where it is.
+- **1.4** A held Enter or Space presses the focused control once, when the key goes down: its
+  repeats press nothing. A number field's steps repeat while their key or button is held.

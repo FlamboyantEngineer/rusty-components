@@ -228,7 +228,8 @@ impl Look {
         let height = size.control_height(theme.tokens);
         let (row, _) = ui.allocate_exact_size(vec2(mark_side, height), Sense::hover());
         let mark = Rect::from_center_size(row.center(), vec2(mark_side, mark_side));
-        let response = ui.interact(mark.expand(2.0), id, Self::sense(state));
+        let response =
+            crate::common::press::once(ui.interact(mark.expand(2.0), id, Self::sense(state)));
         let pick = response.clicked().then(|| self.next(value));
         let label = self.label.clone();
         let enabled = state.enabled;
@@ -464,7 +465,7 @@ impl Look {
         } else {
             Sense::hover()
         };
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::press::once(ui.interact(rect, id, sense));
         let pick = response.clicked().then(|| self.next(value));
         let on = value == Some(true);
         let enabled = state.enabled;

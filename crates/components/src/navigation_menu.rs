@@ -292,6 +292,7 @@ impl NavigationMenuUi<'_> {
         let (rect, response) = self
             .ui
             .allocate_exact_size(top_level_size(text.size(), 0.0), Sense::click());
+        let response = crate::common::press::once(response);
         paint_top_level(self.ui, &response, rect, false, true, &theme);
         let color = if link.current {
             theme.accent_ink()
@@ -360,7 +361,7 @@ impl NavigationMenuUi<'_> {
         } else {
             Sense::hover()
         };
-        let response = self.ui.interact(rect, trigger_id, sense);
+        let response = crate::common::press::once(self.ui.interact(rect, trigger_id, sense));
         self.items.push(key.clone());
         self.trigger_ids.push((key.clone(), trigger_id));
         if !enabled && self.state.open.as_deref() == Some(key.as_str()) {
@@ -633,6 +634,7 @@ impl NavigationPanel<'_> {
         let (rect, response) = self
             .ui
             .allocate_exact_size(vec2(width, height), Sense::click());
+        let response = crate::common::press::once(response);
         let color = if link.current || response.hovered() {
             theme.accent_ink()
         } else {

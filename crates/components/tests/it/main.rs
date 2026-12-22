@@ -125,6 +125,7 @@ mod people_picker;
 mod period_field;
 #[cfg(feature = "data-views")]
 mod pivot_table;
+mod presses;
 mod property_panel;
 #[cfg(feature = "compare")]
 mod redline_compare;

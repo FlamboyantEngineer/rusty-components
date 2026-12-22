@@ -434,7 +434,7 @@ impl Steps {
         } else {
             Sense::hover()
         };
-        let response = ui.interact(step_rect, id, sense);
+        let response = crate::common::press::once(ui.interact(step_rect, id, sense));
         let mut name = step.label.clone();
         if let Some(words) = status.words() {
             name = format!("{name} {words}");

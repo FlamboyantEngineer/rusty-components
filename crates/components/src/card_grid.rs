@@ -215,7 +215,7 @@ impl CardGrid {
                     (true, true) => Sense::click(),
                     (true, false) => Sense::CLICK,
                 };
-                let response = ui.interact(cell, item_id, sense);
+                let response = crate::common::press::once(ui.interact(cell, item_id, sense));
                 let selected = selection.contains(&item.key);
                 let text = item.text_value.clone();
                 crate::common::access::widget_info(&response, &|| {

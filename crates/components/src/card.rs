@@ -860,7 +860,7 @@ impl<'a> Card<'a> {
             } else {
                 Sense::hover()
             };
-            let title = ui.interact(title_rect, title_id, sense);
+            let title = crate::common::press::once(ui.interact(title_rect, title_id, sense));
             let role = if self.url.is_some() {
                 Role::Link
             } else if self.action {

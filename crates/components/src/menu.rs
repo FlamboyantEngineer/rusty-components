@@ -245,7 +245,7 @@ impl Widget for MenuItem {
             Sense::hover()
         };
         // A justified menu layout stretches the row to the menu's width.
-        let response = ui.allocate_response(vec2(width, height), sense);
+        let response = crate::common::press::once(ui.allocate_response(vec2(width, height), sense));
         let rect = response.rect;
         widget_info(&response, &|| {
             let role = match self.checked {
@@ -1026,7 +1026,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
         let padding = 10.0;
         let width = self.width.unwrap_or(widest + 6.0 + icon + padding * 2.0);
         let height = self.size.control_height(tokens);
-        let (rect, mut response) = ui.allocate_exact_size(
+        let (rect, response) = ui.allocate_exact_size(
             vec2(width, height),
             if ui.is_enabled() {
                 Sense::click()
@@ -1034,6 +1034,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
                 Sense::hover()
             },
         );
+        let mut response = crate::common::press::once(response);
         widget_info(&response, &|| {
             let mut info = WidgetInfo::labeled(Role::ComboBox, ui.is_enabled(), shown);
             info.current_text_value = Some(shown.to_owned());

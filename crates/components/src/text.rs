@@ -116,6 +116,7 @@ impl Widget for Link {
                 Sense::hover()
             },
         );
+        let response = crate::common::press::once(response);
         crate::common::access::widget_info(&response, &|| {
             WidgetInfo::labeled(Role::Link, enabled, &self.text)
         });

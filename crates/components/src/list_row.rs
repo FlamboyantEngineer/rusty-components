@@ -585,7 +585,8 @@ impl ListUi<'_> {
             (true, _) if is_stop => Sense::click(),
             (true, _) => Sense::CLICK,
         };
-        let response = self.ui.interact(primary_rect, primary_id, sense);
+        let response =
+            crate::common::press::once(self.ui.interact(primary_rect, primary_id, sense));
         crate::common::access::widget_info(&response, &|| {
             let name = row.content.name();
             let role = match kind {
