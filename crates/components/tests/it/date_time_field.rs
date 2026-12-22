@@ -644,3 +644,16 @@ fn quick_actions_are_judged_at_the_granularity() {
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-05T09:00"));
     assert_eq!(harness.state().commits, 1);
 }
+
+// RC-DATE-TIME-FIELD-5.1: a digit typed before leaving a segment does not join the ones typed on
+// the way back.
+#[test]
+fn returning_to_a_segment_starts_it_afresh() {
+    let mut harness = single(date, |field| field);
+    harness.state_mut().value = Some("2026-05-05".to_owned());
+    harness.run();
+    type_in(&mut harness, "Month, Due", "1");
+    leave(&mut harness);
+    type_in(&mut harness, "Month, Due", "2");
+    assert_eq!(harness.state().value.as_deref(), Some("2026-02-05"));
+}

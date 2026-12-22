@@ -114,6 +114,8 @@ struct Memory {
     parts: [Part; 2],
     /// The digits typed into a segment so far: part, segment, digits.
     typed: Option<(usize, Kind, String)>,
+    /// The segment that had focus last pass.
+    focused: Option<(usize, Kind)>,
     /// The value the segments show.
     synced: Option<String>,
     unreadable: bool,
@@ -513,7 +515,13 @@ impl DateTimeField<'_> {
             let focused = ui.memory(egui::Memory::focused)?;
             order.iter().copied().find(|at| segment_id(*at) == focused)
         };
-        if editable && let Some(at) = focused_segment(ui) {
+        let focused_at = focused_segment(ui);
+        if focused_at != memory.focused {
+            // A segment starts afresh whenever it takes focus (RC-DATE-TIME-FIELD-5.1).
+            memory.typed = None;
+            memory.focused = focused_at;
+        }
+        if editable && let Some(at) = focused_at {
             let typing = Typing {
                 order: &order,
                 cycle,
@@ -523,6 +531,7 @@ impl DateTimeField<'_> {
             edited |= typed.edited;
             enter |= typed.enter;
             if typed.at != at {
+                memory.focused = Some(typed.at);
                 ui.memory_mut(|m| m.request_focus(segment_id(typed.at)));
             }
         }
