@@ -118,7 +118,8 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
 - **4.6** Markdown shortcuts: Ctrl+B (Cmd+B) wraps the selection in `**` and Ctrl+I in `_`,
   keeping the wrapped text selected, or puts a pair around the caret.
 - **4.8** Sending: the message goes out with its pills; a message of references alone is not
-  blank.
+  blank. During an input method composition no key sends, cancels or recalls; the composition
+  ends when focus leaves the text box.
 - **4.10** Inserting from outside the composer: `insertions` takes the host's
   `ComposerInsertions`, a queue that controls outside the composer push requests into
   (`push(conversation, tokens)`, returning the request's id), such as a "Mention" command for

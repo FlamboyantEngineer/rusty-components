@@ -543,3 +543,30 @@ fn a_running_command_inserts_nothing() {
             .is_focused()
     );
 }
+
+// RC-MESSAGE-COMPOSER-4.8: a composition cut short by focus leaving holds no key back afterwards.
+#[test]
+fn a_composition_ends_when_focus_leaves() {
+    let mut harness = harness(host());
+    harness.run_steps(2);
+    type_message(&mut harness, "x");
+    for text in ["k", ""] {
+        harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: text.into(),
+            active_range_chars: None,
+        }));
+        harness.run_steps(2);
+        // The closing event comes while the text box is not focused.
+        harness
+            .get_by_role_and_label(Role::Button, "Search")
+            .focus();
+        harness.run_steps(2);
+    }
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().sent.len(), 1);
+}

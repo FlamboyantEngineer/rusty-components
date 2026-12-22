@@ -350,6 +350,35 @@ fn escape_closes_a_list_without_options() {
     }
 }
 
+// RC-COMMENT-COMPOSER-1.2: a composition cut short by focus leaving holds no key back afterwards.
+#[test]
+fn a_composition_ends_when_focus_leaves() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    type_reply(&mut harness, "x");
+    harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+        text: "k".into(),
+        active_range_chars: None,
+    }));
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Elsewhere")
+        .focus();
+    harness.run_steps(2);
+    harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+        text: String::new(),
+        active_range_chars: None,
+    }));
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+        .focus();
+    harness.run_steps(2);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().submitted.len(), 1);
+}
+
 // RC-COMMENT-COMPOSER-1.7: `auto_focus` focuses the text box each time the composer comes back.
 #[test]
 fn auto_focus_works_each_time_it_shows() {

@@ -377,6 +377,10 @@ impl<'a> CommentComposer<'a> {
         let mut escape = false;
         let mut list_keys = crate::completion::ListKeys::default();
         crate::common::replay_typing(ui, &mut memory.deferred);
+        if !memory.text_focused {
+            // Focus left in the middle of a composition, whose end then goes unseen.
+            memory.composing = false;
+        }
         if memory.text_focused && enabled {
             let mut choice_at = None;
             ui.input(|input| {

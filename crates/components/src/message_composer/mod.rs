@@ -742,6 +742,10 @@ impl<'a> MessageComposer<'a> {
         let mut list_keys = crate::completion::ListKeys::default();
         let mut wrap = None;
         crate::common::replay_typing(ui, &mut memory.deferred);
+        if !memory.text_focused {
+            // Focus left in the middle of a composition, whose end then goes unseen.
+            memory.composing = false;
+        }
         if memory.text_focused && enabled {
             let recalling = memory
                 .recall
