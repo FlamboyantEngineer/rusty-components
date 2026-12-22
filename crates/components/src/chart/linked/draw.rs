@@ -1149,7 +1149,7 @@ fn points(
     labels
 }
 
-/// The value nearest `raw` among the samples of `channels` within 8 px, else `raw`.
+/// The value nearest `raw` among the samples of `channels` in view within 8 px, else `raw`.
 fn snap(chart: &LinkedLineChart, channels: &[usize], raw: f64, axis: &Axis) -> f64 {
     let Some(at) = axis.map(raw) else {
         return raw;
@@ -1163,7 +1163,7 @@ fn snap(chart: &LinkedLineChart, channels: &[usize], raw: f64, axis: &Axis) -> f
                 .into_iter()
                 .flatten()
                 .filter_map(|i| samples.get(i))
-                .filter(|s| s.y.is_finite())
+                .filter(|s| s.y.is_finite() && axis.contains(s.x))
                 .filter_map(|s| axis.map(s.x).map(|px| (s.x, (px - at).abs())))
                 .collect::<Vec<_>>()
         })
@@ -1216,14 +1216,22 @@ pub(super) fn lines(
             .find(|line| line.id == mark)
             .map(|line| (line.value, line.name().to_owned()))
     };
+    // A drag ends with its mark, when the host takes it away.
+    if let Some(dragging) = &linked.dragging
+        && !marks.iter().any(|(key, ..)| key == dragging)
+    {
+        linked.dragging = None;
+    }
     for (key, name, is_cursor, permanent) in marks {
         let Some((value, short)) = value_of(linked, &key) else {
             continue;
         };
-        if !axis.contains(value) {
+        // The mark being dragged keeps its handle, at the plot's edge, when the view leaves it.
+        if !axis.contains(value) && linked.dragging.as_deref() != Some(key.as_str()) {
             continue;
         }
         let Some(px) = axis.map(value) else { continue };
+        let px = px.clamp(axis.range.0, axis.range.1.max(axis.range.0));
         let slider_id = id.with(("mark", &key));
         let mut focused = false;
         for (place, lane) in lanes.iter().enumerate() {
@@ -1265,7 +1273,11 @@ pub(super) fn lines(
                 && linked.dragging.as_deref() == Some(key.as_str())
                 && let Some(pos) = response.interact_pointer_pos()
             {
-                let raw = axis.invert(pos.x).clamp(extent.0, extent.1);
+                // Past the plot's edge the mark waits at the edge.
+                let raw = axis
+                    .invert(pos.x)
+                    .clamp(extent.0, extent.1)
+                    .clamp(axis.domain.0, axis.domain.1);
                 linked.move_mark(&key, snap(chart, &lane.channels, raw, axis));
             }
             if response.drag_stopped() {

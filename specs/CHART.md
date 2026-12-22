@@ -231,7 +231,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   segment; a reading across a gap or outside the samples is `No data`. Without cursors the chart
   starts with A and B at the ends of the capture. Drag a cursor, or focus it and press the
   arrows (a hundredth of the view, Shift a tenth) or Home and End (the view's edges); it snaps
-  to a sample within 8 px. A cursor's name stands at the top of its line, lower where a point's label is
+  to a sample in view within 8 px. Dragged past the plot's edge, it waits at the edge and follows
+  the pointer back. A cursor's name stands at the top of its line, lower where a point's label is
   in the way. Delete removes it unless it is permanent; so does its menu. Markers
   are dotted lines that move the same way. `cursors` and `markers` let the host hold them;
   `LinkedResponse` reports them.

@@ -300,3 +300,38 @@ fn a_bus_value_is_whole_or_left_out() {
         assert!(seen > 0, "a wide segment writes its value");
     }
 }
+
+// RC-CHART-15.2: a cursor dragged past the plot's edge waits there and follows the pointer back.
+#[test]
+fn a_cursor_dragged_past_the_edge_waits_there() {
+    let mut harness = linked(
+        Host::new((0..=200).map(|i| (f64::from(i) * 0.501, 1.0))),
+        |channel, _| {
+            bare(channel)
+                .default_visible_range(40.0, 60.0)
+                .default_cursors(vec![ChartCursor::new("A", 58.0)])
+        },
+    );
+    let plot = plot(&harness);
+    let at = |t: f32| pos2(plot.min.x + plot.width() * t, plot.center().y);
+    point_at(&mut harness, at(0.9));
+    let primary = |pressed| (PointerButton::Primary, pressed);
+    button(&mut harness, at(0.9), primary(true), Modifiers::NONE);
+    for (t, wanted) in [
+        (0.95, 59.0),
+        (1.0, 60.0),
+        (1.02, 60.0),
+        (1.3, 60.0),
+        (0.5, 50.0),
+        (-0.2, 40.0),
+        (0.25, 45.0),
+    ] {
+        point_at(&mut harness, at(t));
+        let value = harness.state().cursors[0];
+        // Within the view, and no further from the pointer than a sample it snaps to.
+        assert!((40.0..=60.0).contains(&value), "{t}: {value}");
+        assert!((value - wanted).abs() < 0.4, "{t}: {value}");
+        let _ = harness.get_by_role_and_label(Role::Slider, "Cursor A");
+    }
+    button(&mut harness, at(0.25), primary(false), Modifiers::NONE);
+}
