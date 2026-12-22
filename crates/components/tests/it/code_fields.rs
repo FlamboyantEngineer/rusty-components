@@ -555,3 +555,25 @@ fn grid_keys_move_grow_and_choose() {
     harness.run();
     assert_eq!(harness.state().0, [GridSize::new(3, 6)]);
 }
+
+// RC-COLOR-SWATCH-2.1: two colors that differ only a little, or only under full transparency,
+// are two colors.
+#[test]
+fn translucent_swatches_are_told_apart() {
+    for colors in [["#0077FF22", "#0078FF22"], ["#FFFFFF00", "#00000000"]] {
+        let harness = Harness::new_ui(move |ui| {
+            ColorSwatchPicker::new(&mut Some(colors[0].to_owned()))
+                .item(SwatchItem::new(colors[0]).color_name("First"))
+                .item(SwatchItem::new(colors[1]).color_name("Second"))
+                .show(ui);
+        });
+        let selected = |name: &str| {
+            harness
+                .get_by_role_and_label(Role::ListBoxOption, name)
+                .accesskit_node()
+                .is_selected()
+        };
+        assert_eq!(selected("First"), Some(true), "{colors:?}");
+        assert_eq!(selected("Second"), Some(false), "{colors:?}");
+    }
+}

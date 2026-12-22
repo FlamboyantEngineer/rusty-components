@@ -25,18 +25,15 @@ impl SwatchColor {
 
     /// The color to paint.
     pub fn color32(self) -> Color32 {
-        let channel = |value: f64| value.round().clamp(0.0, 255.0) as u8;
-        Color32::from_rgba_unmultiplied(
-            channel(self.red),
-            channel(self.green),
-            channel(self.blue),
-            channel(self.alpha * 255.0),
-        )
+        let [red, green, blue, alpha] = self.key();
+        Color32::from_rgba_unmultiplied(red, green, blue, alpha)
     }
 
     /// The canonical form, which compares colors whatever their spelling (`toString('hexa')`).
+    /// It does not go through [`Color32`], whose channels are multiplied by the alpha.
     pub fn key(self) -> [u8; 4] {
-        self.color32().to_srgba_unmultiplied()
+        [self.red, self.green, self.blue, self.alpha * 255.0]
+            .map(|value| value.round().clamp(0.0, 255.0) as u8)
     }
 
     /// The color's English name, such as `dark grayish cyan blue` (`getColorName('en-US')`).
