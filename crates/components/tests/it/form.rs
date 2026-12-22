@@ -321,7 +321,7 @@ fn focus_after_blocked(field: impl Fn(&mut egui::Ui) + 'static) -> Option<String
     harness.get_by_role_and_label(Role::Button, "Save").click();
     harness.run_steps(4);
     harness
-        .query_all_by(egui_kittest::kittest::AccessKitNode::is_focused)
+        .query_all_by(|node| node.accesskit_node().is_focused())
         .find_map(|node| node.accesskit_node().label())
 }
 
