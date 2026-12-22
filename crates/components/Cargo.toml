@@ -18,7 +18,7 @@ unicode-general-category = "1"
 unicode-segmentation = "1"
 # A time zone field lists the IANA zones and their offsets; chat and filters read dates in a
 # zone. The database is bundled (`time-zones`) or read from the system (`system-time-zones`).
-jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-platform"] }
+jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-platform", "tz-system", "js"] }
 serde = { version = "1", features = ["derive"], optional = true }
 # The emoji picker draws the color Twemoji images (graphics CC-BY 4.0, Twitter and contributors),
 # decoded from PNG.
@@ -73,8 +73,7 @@ math = ["dep:pulldown-latex"]
 code = ["dep:regex-automata", "dep:alumina-code", "dep:serde_json"]
 # Markdown and the conversation family: chat, comments, composers, reactions and message
 # scrollers. Chat draws fenced code and tool calls with the code widgets.
-# The history menu also needs a wall clock when the host omits now on the web.
-conversation = ["code", "dep:pulldown-cmark", "jiff/js"]
+conversation = ["code", "dep:pulldown-cmark"]
 # Bundles the IANA time zone database (about 0.2 MB) on every platform, so zone names resolve the
 # same on every desktop and on the web. The web and Windows bundle it in any case.
 time-zones = ["jiff/tzdb-bundle-always"]
