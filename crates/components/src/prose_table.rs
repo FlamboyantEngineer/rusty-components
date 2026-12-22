@@ -204,10 +204,6 @@ fn column_widths(natural: &[f32], least: &[f32], width: f32) -> Vec<f32> {
 }
 
 impl egui::Widget for ProseTable {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one pass lays out, paints and names the table"
-    )]
     fn ui(self, ui: &mut Ui) -> Response {
         crate::common::upright(ui, |ui| self.show_upright(ui))
     }
@@ -215,6 +211,10 @@ impl egui::Widget for ProseTable {
 
 impl ProseTable {
     /// Draws it from its top left corner down.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass lays out, paints and names the table"
+    )]
     fn show_upright(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;

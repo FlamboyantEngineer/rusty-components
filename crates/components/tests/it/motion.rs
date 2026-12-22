@@ -276,7 +276,7 @@ fn painted_at(ctx: &egui::Context, time: f64, show: fn(&mut egui::Ui)) -> String
         time: Some(time),
         ..Default::default()
     };
-    let mut output = ctx.run_ui(input, |ui| show(ui));
+    let mut output = ctx.run_ui(input, show);
     output.textures_delta.clear();
     format!("{:?}", output.shapes)
 }
@@ -328,7 +328,7 @@ fn transitions_of_parts_gone_leave_nothing_behind() {
             *harness.state_mut() += 1;
             harness.step();
         }
-        harness.ctx.data(|data| data.len())
+        harness.ctx.data(egui::util::IdTypeMap::len)
     };
     let before = kept(&mut harness, 4);
     let after = kept(&mut harness, 24);

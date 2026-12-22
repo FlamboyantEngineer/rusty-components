@@ -24,35 +24,35 @@ fn places<S>(harness: &Harness<'_, S>) -> Vec<(String, Rect)> {
 
 /// Takes from egui what the widgets of `harness` measured, so that they appear anew; says which
 /// parts the first frame after shows elsewhere than the frames that follow do.
-fn moves<S>(name: &str, harness: &mut Harness<'_, S>) -> Vec<String> {
+fn jumps<S>(name: &str, harness: &mut Harness<'_, S>) -> Vec<String> {
     harness.run_steps(6);
-    harness.ctx.data_mut(|data| data.clear());
+    harness.ctx.data_mut(egui::util::IdTypeMap::clear);
     harness.step();
     let first = places(harness);
     assert!(!first.is_empty(), "{name} shows nothing");
-    let mut moves = Vec::new();
+    let mut jumps = Vec::new();
     for frame in 2..6 {
         harness.step();
         let now = places(harness);
         if first.len() != now.len() {
-            moves.push(format!("{name}: other parts in frame {frame}"));
+            jumps.push(format!("{name}: other parts in frame {frame}"));
         }
         for ((label, was), (other, is)) in first.iter().zip(&now) {
             let moved = (was.min - is.min).abs().max((was.max - is.max).abs());
             if label != other || moved.max_elem() >= 1.0 {
-                moves.push(format!(
+                jumps.push(format!(
                     "{name}: {label} {was:?}, frame {frame}: {other} {is:?}"
                 ));
             }
         }
     }
-    moves
+    jumps
 }
 
 #[track_caller]
 pub(super) fn stands_from_its_first_frame<S>(name: &str, harness: &mut Harness<'_, S>) {
-    let moves = moves(name, harness);
-    assert!(moves.is_empty(), "{moves:#?}");
+    let jumps = jumps(name, harness);
+    assert!(jumps.is_empty(), "{jumps:#?}");
 }
 
 fn page(show: Show) -> Harness<'static> {
@@ -95,10 +95,10 @@ fn a_widget_stands_in_its_place_from_the_first_frame() {
                 .show(ui.ctx(), &mut true, |ui, _| ui.label("Body"));
         }),
     ];
-    let moves: Vec<String> = widgets()
+    let jumps: Vec<String> = widgets()
         .into_iter()
         .chain(more)
-        .flat_map(|(name, show)| moves(name, &mut page(show)))
+        .flat_map(|(name, show)| jumps(name, &mut page(show)))
         .collect();
-    assert!(moves.is_empty(), "{moves:#?}");
+    assert!(jumps.is_empty(), "{jumps:#?}");
 }

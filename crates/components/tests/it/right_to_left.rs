@@ -320,7 +320,9 @@ fn dialog_and_drawer_slots_take_any_control() {
             });
     });
     harness.run_steps(6);
-    let search = harness.get_by(|node| node.is_text_input()).rect();
+    let search = harness
+        .get_by(|node| node.is_text_input() && node.raw_bounds().is_some())
+        .rect();
     let window = Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 600.0));
     assert!(window.contains_rect(search), "{search:?}");
     let mut harness = Harness::new_ui(|ui| {

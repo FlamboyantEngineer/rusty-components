@@ -374,7 +374,7 @@ fn messages_only_read_leave_no_state() {
             *harness.state_mut() += 1;
             harness.step();
         }
-        harness.ctx.data(|data| data.len())
+        harness.ctx.data(egui::util::IdTypeMap::len)
     };
     let before = kept(4);
     let after = kept(20);

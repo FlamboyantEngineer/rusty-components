@@ -134,7 +134,9 @@ const MISCOUNTED: [&str; 4] = ["שלום abc", "مرحبا", "\u{301}abc", "\u{f
 /// Presses End and then `key` with `modifiers`, in one frame or in two, in the only text box.
 fn end_then(harness: &mut Harness<'_, String>, modifiers: Modifiers, key: Key, one_frame: bool) {
     harness.run();
-    harness.get_by(|node| node.is_text_input()).focus();
+    harness
+        .get_by(|node| node.is_text_input() && node.raw_bounds().is_some())
+        .focus();
     harness.run();
     for text in MISCOUNTED {
         text.clone_into(harness.state_mut());
@@ -208,7 +210,9 @@ fn press(key: Key) -> Event {
 
 fn focus_text<S>(harness: &mut Harness<'_, S>) {
     harness.run();
-    harness.get_by(|node| node.is_text_input()).focus();
+    harness
+        .get_by(|node| node.is_text_input() && node.raw_bounds().is_some())
+        .focus();
     harness.run();
 }
 
