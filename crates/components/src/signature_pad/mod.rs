@@ -667,6 +667,8 @@ fn type_mode(
         job.wrap.max_width = wrap;
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
+    crate::common::typing::settle_composition(ui.ctx(), id.with("name"));
+    crate::common::typing::before_edit(ui, id.with("name"), &text);
     let edit = egui::TextEdit::singleline(&mut text)
         .id(id.with("name"))
         .frame(egui::Frame::NONE)

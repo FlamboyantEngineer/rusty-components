@@ -112,7 +112,24 @@ impl<'a> MaskedTextField<'a> {
             && ui.memory(|m| m.has_focus(control))
             && let Some(at) = collapsed_caret(ui, control)
         {
-            let text = mask.format(&raw);
+            let mut text = mask.format(&raw);
+            let mut at = at;
+            // Repeats that one frame brings are deleted one after the other; the last is left to
+            // the steps below, as a single press is.
+            while let Some(key) = ui.input_mut(|input| take_repeated_deletion(&mut input.events)) {
+                let (next, moved) = mask
+                    .delete_across_literals(&text, at, key == Key::Delete)
+                    .unwrap_or_else(|| mask.delete_at(&text, at, key == Key::Delete));
+                changed |= next != raw;
+                raw = next;
+                text = mask.format(&raw);
+                at = moved;
+                caret = Some(at);
+                memory.refused = false;
+            }
+            if caret.is_some() {
+                set_caret(ui, control, at);
+            }
             let keys = ui.input(|input| {
                 input.events.iter().find_map(|event| match event {
                     Event::Key {
@@ -194,11 +211,7 @@ impl<'a> MaskedTextField<'a> {
             }
         }
         if let Some(at) = caret {
-            let mut state = TextEditState::load(ui.ctx(), control).unwrap_or_default();
-            state
-                .cursor
-                .set_char_range(Some(CCursorRange::one(CCursor::new(at))));
-            state.store(ui.ctx(), control);
+            set_caret(ui, control, at);
         }
         ui.data_mut(|data| data.insert_temp(memory_id, memory.clone()));
 
@@ -214,6 +227,39 @@ impl<'a> MaskedTextField<'a> {
             text: response,
         }
     }
+}
+
+/// Takes the first of this frame's plain Backspace and Delete presses while another follows it with
+/// no other typing before or between.
+fn take_repeated_deletion(events: &mut Vec<Event>) -> Option<Key> {
+    let deletion = |event: &Event| match event {
+        Event::Key {
+            key: key @ (Key::Backspace | Key::Delete),
+            pressed: true,
+            modifiers,
+            ..
+        } if modifiers.is_none() => Some(*key),
+        _ => None,
+    };
+    let mut typing = events.iter().enumerate().filter(|(_, event)| {
+        matches!(
+            event,
+            Event::Text(_) | Event::Paste(_) | Event::Cut | Event::Key { pressed: true, .. }
+        )
+    });
+    let (at, first) = typing.next()?;
+    let key = deletion(first)?;
+    deletion(typing.next()?.1)?;
+    events.remove(at);
+    Some(key)
+}
+
+fn set_caret(ui: &Ui, control: Id, at: usize) {
+    let mut state = TextEditState::load(ui.ctx(), control).unwrap_or_default();
+    state
+        .cursor
+        .set_char_range(Some(CCursorRange::one(CCursor::new(at))));
+    state.store(ui.ctx(), control);
 }
 
 /// The text control's caret, in characters, when nothing is selected.

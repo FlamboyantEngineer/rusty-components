@@ -751,6 +751,7 @@ impl<'a> FindBar<'a> {
                 hint: None,
                 enabled: true,
             };
+            crate::common::typing::before_edit(ui, edit_id, replacement);
             let edit = bare_edit(TextEdit::singleline(replacement), &look)
                 .return_key(None)
                 .ui(&mut edit_ui);

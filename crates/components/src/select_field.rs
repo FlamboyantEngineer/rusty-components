@@ -449,6 +449,7 @@ impl SelectField<'_> {
         // Keys on the trigger and in the list (RC-SELECT-FIELD-3.1, RC-SELECT-FIELD-3.6).
         let search_id = id.with("search");
         let trigger_focused = ui.memory(|m| m.has_focus(trigger_id));
+        crate::common::typing::settle_typing(ui.ctx(), search_id);
         let search_focused = ui.memory(|m| m.has_focus(search_id));
         let filtered = filter_entries(
             &entries,
@@ -496,7 +497,12 @@ impl SelectField<'_> {
                 memory.scroll = true;
             }
             if enter || space {
-                activate.clone_from(&memory.highlight);
+                // The filter changed last pass: its first option takes the highlight below.
+                activate = memory.highlight.clone().or_else(|| {
+                    (!memory.filter.is_empty())
+                        .then(|| step_key(&navigable, None, 1))
+                        .flatten()
+                });
             }
             // Right expands a branch or steps into it, Left collapses it or steps to its parent,
             // while the search box is empty (RC-SELECT-FIELD-9.6).
@@ -1096,6 +1102,7 @@ fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     let hint = crate::common::placeholder(&child, strings::SEARCH, &font, theme.muted());
+    crate::common::typing::before_edit(ui, id, text);
     let response = child.add(
         TextEdit::singleline(text)
             .id(id)

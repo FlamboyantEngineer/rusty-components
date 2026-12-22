@@ -189,9 +189,12 @@ fn search_field(ui: &mut Ui, theme: &Theme, text: &mut String) -> Response {
     input.min.x += side + 8.0;
     let font = theme.font(tokens.font_size_sm, Weight::Regular);
     let hint = crate::common::placeholder(ui, strings::CHAT_HISTORY_SEARCH, &font, theme.muted());
+    let field_id = ui.make_persistent_id("chat-history-search");
+    crate::common::typing::before_edit(ui, field_id, text);
     let field = ui.place(
         input,
         TextEdit::singleline(text)
+            .id(field_id)
             .frame(Frame::NONE)
             .margin(Margin::ZERO)
             .desired_width(input.width())

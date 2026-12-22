@@ -944,6 +944,7 @@ impl<'a> MessageComposer<'a> {
                             let behind = ui.painter().add(Shape::Noop);
                             let hint =
                                 crate::common::placeholder(ui, &placeholder, &font, theme.muted());
+                            crate::common::typing::before_edit(ui, control_id, &text);
                             let mut edit = TextEdit::multiline(&mut text)
                                 .id(control_id)
                                 .frame(egui::Frame::NONE)

@@ -379,6 +379,7 @@ impl<'a> CodeEditor<'a> {
             memory.closers.clear();
         }
 
+        crate::common::typing::settle_typing(ui.ctx(), text_id);
         let focused = ui.memory(|m| m.has_focus(text_id));
         if !focused {
             memory.escaped = false;
@@ -897,6 +898,7 @@ impl<'a> CodeEditor<'a> {
                 .max_rect(rect)
                 .layout(Layout::top_down(Align::Min)),
         );
+        crate::common::typing::before_edit(ui, text_id, self.value);
         if !self.multiline {
             let output = if self.read_only {
                 let mut view = self.value.as_str();

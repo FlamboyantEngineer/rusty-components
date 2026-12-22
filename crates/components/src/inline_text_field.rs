@@ -157,6 +157,7 @@ impl<'a> InlineTextField<'a> {
         let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
         let width = self.width.unwrap_or_else(|| ui.available_width());
         let line = crate::common::edit_line(ui, &font);
+        crate::common::typing::before_edit(ui, id, &draft.text);
         let before = draft.text.clone();
         let mut edit_text = draft.text.clone();
         let hint = self

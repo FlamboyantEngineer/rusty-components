@@ -481,6 +481,7 @@ impl Strip<'_> {
                 .max_rect(text_rect)
                 .layout(egui::Layout::top_down(Align::Min)),
         );
+        crate::common::typing::before_edit(ui, control_id, value);
         let response = bare_edit(TextEdit::singleline(value), &look)
             .align(egui::Align2([align, Align::Center]))
             .return_key(None)

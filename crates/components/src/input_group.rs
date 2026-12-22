@@ -299,6 +299,7 @@ impl InputGroup<'_> {
             enabled,
         };
         let rows = self.rows;
+        crate::common::typing::before_edit(ui, control_id, self.value);
         let mut response = match (self.multiline, self.read_only) {
             (true, true) => bare_edit(TextEdit::multiline(&mut self.value.as_str()), &look)
                 .desired_rows(rows)

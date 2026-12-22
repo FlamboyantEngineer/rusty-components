@@ -113,6 +113,8 @@ pub(crate) fn text_box(
     start: Option<&mut dyn FnMut(&mut Ui)>,
     end: Option<&mut dyn FnMut(&mut Ui)>,
 ) -> Response {
+    crate::common::typing::settle_composition(ui.ctx(), options.control_id);
+    crate::common::typing::before_edit(ui, options.control_id, value);
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let height = options.size.control_height(tokens);

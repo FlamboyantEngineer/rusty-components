@@ -217,6 +217,8 @@ struct Memory {
     focus_within: bool,
     input_focused: bool,
     editor_focused: bool,
+    /// The text edit of the tag being edited.
+    editor_id: Option<Id>,
     composing: bool,
     /// The tag to focus once an edit has ended by a key.
     focus_tag: Option<usize>,
@@ -473,6 +475,9 @@ impl<'a> TagsInput<'a> {
 
         // The tag editor's keys: Enter accepts, Escape restores the tag (RC-TAGS-INPUT-2.2).
         let mut finish: Option<(bool, bool)> = None;
+        if let Some(editor) = memory.editor_id {
+            crate::common::typing::settle_composition(ui.ctx(), editor);
+        }
         if memory.editor_focused && memory.edit.is_some() {
             ui.input_mut(|input| {
                 if input.consume_key(Modifiers::NONE, Key::Enter) {
@@ -599,6 +604,7 @@ impl<'a> TagsInput<'a> {
             .placeholder
             .as_ref()
             .map(|placeholder| crate::common::placeholder(ui, placeholder, &font, theme.muted()));
+        crate::common::typing::before_edit(ui, input_id, &text);
         let before = text.clone();
         let mut child = ui.new_child(UiBuilder::new().max_rect(Rect::from_center_size(
             input_rect.center(),
@@ -849,6 +855,7 @@ impl<'a> TagsInput<'a> {
 
         memory.input_focused = input_focused;
         memory.editor_focused = editor_focused;
+        memory.editor_id = outcome.editor.as_ref().map(|editor| editor.id);
         memory.focus_within = focus_within;
         if let Some(controlled) = self.text.as_deref_mut() {
             controlled.clone_from(&text);

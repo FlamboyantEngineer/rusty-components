@@ -394,6 +394,7 @@ impl<'a> NumberField<'a> {
         }
 
         // A press on a step button keeps focus in the input (RC-NUMBER-FIELD-2.5).
+        crate::common::typing::settle_typing(ui.ctx(), control_id);
         let focused_before = ui.memory(|memory| memory.has_focus(control_id));
         let press_on_stepper = self.show_stepper
             && ui.input(|input| {
@@ -465,6 +466,7 @@ impl<'a> NumberField<'a> {
             vec2((input_rect.width() - 16.0).max(0.0), row_height),
         );
         let before = draft.text.clone();
+        crate::common::typing::before_edit(ui, control_id, &draft.text);
         let mut edit = TextEdit::singleline(&mut draft.text)
             .id(control_id)
             .font(font.clone())

@@ -168,6 +168,7 @@ mod transfer_list;
 mod tree;
 #[cfg(feature = "compare")]
 mod tree_compare;
+#[cfg(feature = "code")]
 mod typing;
 mod widgets;
 mod wizard;

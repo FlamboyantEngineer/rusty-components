@@ -691,6 +691,7 @@ impl TagsLayout<'_, '_> {
         let line = crate::common::edit_line(ui, &self.look.font);
         let text_rect = Rect::from_center_size(inner.center(), vec2(inner.width(), line));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
+        crate::common::typing::before_edit(ui, editor_id, edit.draft);
         let response = TextEdit::singleline(edit.draft)
             .id(editor_id)
             .frame(egui::Frame::NONE)

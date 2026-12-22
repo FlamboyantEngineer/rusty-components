@@ -341,6 +341,7 @@ impl<'a> SearchField<'a> {
             hint: placeholder.as_ref(),
             enabled,
         };
+        crate::common::typing::before_edit(ui, control_id, self.value);
         let mut response = if self.read_only {
             bare_edit(TextEdit::singleline(&mut self.value.as_str()), &look)
                 .return_key(None)

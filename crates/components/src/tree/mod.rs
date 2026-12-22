@@ -1294,6 +1294,8 @@ impl<'a> Tree<'a> {
             Rect::from_center_size(rect.center(), vec2(rect.width(), rect.height() - 6.0));
         let edit_id = row_id.with("rename");
         let mut child = ui.new_child(UiBuilder::new().max_rect(field_rect));
+        crate::common::typing::settle_composition(ui.ctx(), edit_id);
+        crate::common::typing::before_edit(ui, edit_id, &rename.draft);
         let output = egui::TextEdit::singleline(&mut rename.draft)
             .id(edit_id)
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 1)))

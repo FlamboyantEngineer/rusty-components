@@ -467,6 +467,7 @@ impl Combobox<'_> {
         }
 
         let focused_before = memory.focused;
+        crate::common::typing::settle_typing(ui.ctx(), input_id);
         let has_focus = ui.memory(|m| m.has_focus(input_id));
         // Egui drops focus on Escape before widgets run: keep it in the input.
         let escape = focused_before && ui.input(|input| input.key_pressed(Key::Escape));
@@ -634,6 +635,7 @@ impl Combobox<'_> {
             theme.muted()
         };
         let before = text.clone();
+        crate::common::typing::before_edit(&entry, input_id, &text);
         let mut edit = TextEdit::singleline(&mut text)
             .id(input_id)
             .frame(egui::Frame::NONE)

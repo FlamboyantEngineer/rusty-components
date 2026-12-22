@@ -1,9 +1,13 @@
 //! Typing into the text fields as a real host delivers it: input method compositions, several key
-//! presses in one frame, right-to-left text and undo (specs/FIELD.md, RC-FIELD-6).
+//! presses in one frame and right-to-left text (specs/FIELD.md, RC-FIELD-6).
 
-use egui::{Event, ImeEvent, Key};
+use egui::{Event, ImeEvent, Key, Modifiers, accesskit::Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
-use rusty_components::{InlineTextField, SearchField, TagsInput, TextField};
+use rusty_components::{
+    CodeEditor, Combobox, Command, CommandEntry, CommandPalette, Decimal, ExpressionField,
+    InlineTextField, InputGroup, MaskedTextField, NumberField, PickerOption, SearchField,
+    SelectField, TagsInput, TextField,
+};
 
 /// What two fields of one kind hold and reported.
 #[derive(Default)]
@@ -18,6 +22,16 @@ fn preedit(text: &str) -> Event {
         text: text.to_owned(),
         active_range_chars: None,
     })
+}
+
+fn key_event(key: Key, modifiers: Modifiers) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
 }
 
 /// Composes in the box named A, presses the box named B before the composition ends, and types
@@ -112,4 +126,256 @@ fn a_composition_cut_off_ends_in_every_field() {
     );
     back_and_enter(&mut tags);
     assert_eq!(tags.state().tags[0].len(), 1);
+}
+
+/// Texts egui lays out with more glyphs than characters.
+const MISCOUNTED: [&str; 4] = ["שלום abc", "مرحبا", "\u{301}abc", "\u{fe0f}abc"];
+
+/// Presses End and then `key` with `modifiers`, in one frame or in two, in the only text box.
+fn end_then(harness: &mut Harness<'_, String>, modifiers: Modifiers, key: Key, one_frame: bool) {
+    harness.run();
+    harness.get_by(|node| node.is_text_input()).focus();
+    harness.run();
+    for text in MISCOUNTED {
+        text.clone_into(harness.state_mut());
+        harness.run();
+        let events = [
+            key_event(Key::End, Modifiers::NONE),
+            key_event(key, modifiers),
+        ];
+        if one_frame {
+            harness.input_mut().events.extend(events);
+            harness.run();
+        } else {
+            for event in events {
+                harness.event(event);
+                harness.run();
+            }
+        }
+    }
+}
+
+// RC-FIELD-6.3: deleting or passing a word from the end of text egui miscounts is safe.
+#[test]
+fn word_keys_at_the_end_of_right_to_left_text_are_safe() {
+    let shows: [fn(&mut egui::Ui, &mut String); 6] = [
+        |ui, text| drop(TextField::new("Text", text).show(ui)),
+        |ui, text| drop(TextField::new("Text", text).multiline(true).show(ui)),
+        |ui, text| drop(SearchField::new("Text", text).show(ui)),
+        |ui, text| drop(ui.add(InputGroup::input(text).label("Text"))),
+        |ui, text| drop(CodeEditor::new(text).label("Text").show(ui)),
+        |ui, text| {
+            if let Some(changed) = InlineTextField::new("Text", text).show(ui).committed {
+                *text = changed;
+            }
+        },
+    ];
+    for show in shows {
+        for (modifiers, key) in [
+            (Modifiers::COMMAND, Key::Delete),
+            (Modifiers::COMMAND, Key::Backspace),
+            (Modifiers::COMMAND, Key::ArrowLeft),
+            (Modifiers::ALT, Key::ArrowLeft),
+            (Modifiers::ALT, Key::Backspace),
+        ] {
+            for one_frame in [false, true] {
+                let mut harness = Harness::new_ui_state(show, String::new());
+                // The scripts need no font here: their layout miscounts without one too.
+                harness
+                    .ctx
+                    .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+                rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
+                end_then(&mut harness, modifiers, key, one_frame);
+            }
+        }
+    }
+}
+
+/// Delivers `events` in one frame, as a host does after a long one, then settles. The harness
+/// itself runs a frame for each event it queues.
+fn one_frame<S>(harness: &mut Harness<'_, S>, events: impl IntoIterator<Item = Event>) {
+    harness.input_mut().events.extend(events);
+    harness.run_steps(8);
+}
+
+fn text_event(text: &str) -> Event {
+    Event::Text(text.to_owned())
+}
+
+fn press(key: Key) -> Event {
+    key_event(key, Modifiers::NONE)
+}
+
+fn focus_text<S>(harness: &mut Harness<'_, S>) {
+    harness.run();
+    harness.get_by(|node| node.is_text_input()).focus();
+    harness.run();
+}
+
+/// A command palette over three commands and what ran.
+fn palette() -> Harness<'static, Vec<String>> {
+    let entries: Vec<CommandEntry> = ["Delete all", "Deploy", "Zoom"]
+        .into_iter()
+        .map(|label| Command::new(label, label).into())
+        .collect();
+    let mut harness = Harness::new_ui_state(
+        move |ui, ran: &mut Vec<String>| {
+            let mut open = true;
+            let palette = CommandPalette::new("commands", &entries).show(ui.ctx(), &mut open);
+            ran.extend(palette.action);
+        },
+        Vec::new(),
+    );
+    harness.run();
+    harness
+}
+
+// RC-FIELD-6.1: Enter runs the command of the letters typed before it in the same frame, and an
+// arrow before it moves first.
+#[test]
+fn letters_and_enter_in_one_frame_run_the_typed_command() {
+    let mut harness = palette();
+    one_frame(&mut harness, [text_event("de")]);
+    one_frame(&mut harness, [text_event("p"), press(Key::Enter)]);
+    assert_eq!(harness.state(), &["Deploy"]);
+    let mut harness = palette();
+    one_frame(
+        &mut harness,
+        [text_event("de"), press(Key::ArrowDown), press(Key::Enter)],
+    );
+    assert_eq!(harness.state(), &["Deploy"]);
+}
+
+fn fruits() -> Vec<PickerOption> {
+    ["Apple", "Apricot", "Banana"]
+        .into_iter()
+        .map(|label| PickerOption::new(label, label))
+        .collect()
+}
+
+fn combobox() -> Harness<'static, Option<String>> {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut Option<String>| {
+            Combobox::single("fruit", value)
+                .label("Fruit")
+                .default_items(fruits())
+                .auto_highlight(true)
+                .show(ui);
+        },
+        None,
+    );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .focus();
+    harness.run();
+    harness
+}
+
+fn filtered_select() -> Harness<'static, Option<String>> {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut Option<String>| {
+            SelectField::single("Fruit", value)
+                .options(fruits())
+                .filterable(true)
+                .show(ui);
+        },
+        None,
+    );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .click();
+    harness.run();
+    harness
+}
+
+// RC-FIELD-6.1: Enter chooses among the suggestions for the letters typed before it.
+#[test]
+fn letters_and_enter_in_one_frame_choose_the_typed_option() {
+    let mut harness = combobox();
+    one_frame(&mut harness, [text_event("ap")]);
+    one_frame(&mut harness, [text_event("r"), press(Key::Enter)]);
+    assert_eq!(harness.state().as_deref(), Some("Apricot"));
+    let mut harness = combobox();
+    one_frame(&mut harness, [text_event("ban"), press(Key::Enter)]);
+    assert_eq!(harness.state().as_deref(), Some("Banana"));
+    let mut harness = filtered_select();
+    one_frame(&mut harness, [text_event("b")]);
+    one_frame(&mut harness, [text_event("an"), press(Key::Enter)]);
+    assert_eq!(harness.state().as_deref(), Some("Banana"));
+}
+
+// RC-FIELD-6.1: a code editor that submits and an expression field keep the Enter after a letter.
+#[test]
+fn letters_and_enter_in_one_frame_submit_the_code() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (source, sent): &mut (String, Vec<String>)| {
+            let editor = CodeEditor::new(source)
+                .label("Text")
+                .multiline(false)
+                .submits(true)
+                .show(ui);
+            sent.extend(editor.submitted);
+        },
+        Default::default(),
+    );
+    focus_text(&mut harness);
+    one_frame(&mut harness, [text_event("i"), press(Key::Enter)]);
+    assert_eq!(harness.state().1, ["i"]);
+    let mut harness = Harness::new_ui_state(
+        |ui, (source, sent): &mut (String, Vec<String>)| {
+            sent.extend(ExpressionField::new("Area", source).show(ui).committed);
+        },
+        Default::default(),
+    );
+    focus_text(&mut harness);
+    one_frame(&mut harness, [text_event("i"), press(Key::Enter)]);
+    assert_eq!(harness.state().1, ["i"]);
+}
+
+// RC-FIELD-6.1: each of several deletions in one frame takes one character of a masked field.
+#[test]
+fn deletions_in_one_frame_all_count_in_a_masked_field() {
+    for (count, left) in [(1, "1234"), (2, "123"), (3, "12"), (4, "1"), (7, "")] {
+        let mut harness = Harness::new_ui_state(
+            |ui, value: &mut String| drop(MaskedTextField::new("Code", value, "999-999").show(ui)),
+            "12345".to_owned(),
+        );
+        focus_text(&mut harness);
+        one_frame(&mut harness, [press(Key::End)]);
+        one_frame(&mut harness, vec![press(Key::Backspace); count]);
+        assert_eq!(harness.state(), left, "{count} deletions");
+    }
+}
+
+// RC-FIELD-6.2: while an input method composes, Enter and the arrows are its own; after it
+// commits, they are the field's again.
+#[test]
+fn keys_inside_a_composition_belong_to_the_input_method() {
+    fn composed<S>(harness: &mut Harness<'_, S>, text: &str, key: Key) {
+        one_frame(harness, [preedit(text)]);
+        one_frame(harness, [press(key)]);
+    }
+    let mut harness = palette();
+    composed(&mut harness, "zoom", Key::Enter);
+    assert!(harness.state().is_empty());
+    let mut harness = combobox();
+    composed(&mut harness, "ban", Key::Enter);
+    assert_eq!(harness.state(), &None);
+    one_frame(&mut harness, [Event::Ime(ImeEvent::Commit("ban".into()))]);
+    one_frame(&mut harness, [press(Key::Enter)]);
+    assert_eq!(harness.state().as_deref(), Some("Banana"));
+    let mut harness = filtered_select();
+    composed(&mut harness, "ban", Key::Enter);
+    assert_eq!(harness.state(), &None);
+    for key in [Key::Enter, Key::ArrowUp] {
+        let mut harness = Harness::new_ui_state(
+            |ui, value: &mut Option<Decimal>| drop(NumberField::new("Count", value).show(ui)),
+            None,
+        );
+        focus_text(&mut harness);
+        composed(&mut harness, "12", key);
+        assert_eq!(harness.state(), &None, "{key:?}");
+    }
 }

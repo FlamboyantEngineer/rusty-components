@@ -63,6 +63,12 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
 
 ## RC-FIELD-6 Typing
 
+- **6.1** Keys act in the order they were pressed, however many one frame brings: a field that
+  reads Enter or the arrow keys against its text (the number, select and combobox fields, the
+  command palette, the code editor and the expression field) reads them after the letters typed
+  before them, and before those typed after.
 - **6.2** While an input method composes in a field, Enter, Escape, Tab and the arrow keys are the
   input method's. A composition left unfinished ends when focus leaves the field, and holds no
   key of any other field.
+- **6.3** The caret stays inside the text, whatever its script: deleting or passing a word from the
+  end of right-to-left text, or of text that begins with a combining mark, is safe.
