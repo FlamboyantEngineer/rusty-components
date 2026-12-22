@@ -133,10 +133,17 @@ impl<'a> Tour<'a> {
         *step = (*step).min(count - 1);
         let current = &self.steps[*step];
         let target = match current.target {
-            TourTarget::Widget(id) => ctx.read_response(id).map(|response| response.rect),
+            TourTarget::Widget(id) => ctx
+                .read_response(id)
+                .filter(|response| response.interact_rect.is_positive())
+                .map(|response| response.rect),
             TourTarget::Rect(rect) => Some(rect),
             TourTarget::None => None,
-        };
+        }
+        // A target out of sight, scrolled out of its area or beyond the window, points nowhere: the
+        // step shows in the middle, where its buttons can be reached (RC-TOUR-1.5).
+        .map(|target| target.intersect(ctx.content_rect()))
+        .filter(|target| !target.is_negative());
         let theme = Theme::of_ctx(ctx);
         let float = Float {
             anchor: target,

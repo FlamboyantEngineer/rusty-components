@@ -9,7 +9,8 @@ use egui_kittest::{
 use rusty_components::{
     Button, CascaderField, CascaderOption, ColorField, Combobox, Date, DateTimeField, Dialog,
     Drawer, DropdownMenu, NavigationLink, NavigationMenu, PeoplePicker, PeriodField, PickerOption,
-    PickerPerson, Popover, RelativeDateField, Select, SelectField, TimeZoneField, context_menu,
+    PickerPerson, Popover, RelativeDateField, Select, SelectField, TimeZoneField, Tour, TourStep,
+    TourTarget, context_menu,
 };
 
 /// Passes an overlay takes to open, close or settle at most.
@@ -274,4 +275,42 @@ fn escape_closes_a_list_before_the_overlay_around_it() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// --- Tour ----------------------------------------------------------------------------------------
+
+// RC-TOUR-1.5: a step whose target is out of sight shows inside the window, without an arrow,
+// so its buttons can be reached; once the target shows, the step points at it.
+#[test]
+fn a_tour_step_for_a_target_out_of_sight_stays_in_the_window() {
+    let window = Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0));
+    for rect in [
+        None,
+        Some(Rect::from_min_size(
+            Pos2::new(20.0, 5000.0),
+            vec2(80.0, 30.0),
+        )),
+    ] {
+        let mut harness = sized(window.size(), (true, 0), move |ui, (open, step)| {
+            let mut deep = egui::Id::NULL;
+            egui::ScrollArea::vertical()
+                .max_height(200.0)
+                .show(ui, |ui| {
+                    for line in 0..60 {
+                        ui.label(format!("Line {line}"));
+                        if line == 40 {
+                            deep = ui.add(Button::new("Deep")).id;
+                        }
+                    }
+                });
+            let target = rect.map_or(TourTarget::Widget(deep), TourTarget::Rect);
+            let steps = [TourStep::new("Here", "Look at this.").target(target)];
+            Tour::new("tour", &steps).show(ui.ctx(), open, step);
+        });
+        let finish = harness.get_by_role_and_label(Role::Button, "Finish");
+        assert!(window.contains_rect(finish.rect()), "{:?}", finish.rect());
+        finish.click();
+        harness.run_steps(PASSES);
+        assert!(!harness.state().0);
+    }
 }
