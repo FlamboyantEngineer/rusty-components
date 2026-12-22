@@ -447,3 +447,60 @@ fn a_long_prose_table_draws_what_is_in_view() {
     );
     assert!(harness.query_by_label("row 0").is_none());
 }
+
+// RC-IMAGE-1.6: a loaded picture fades in once, not again when it is scrolled back into view.
+#[test]
+fn a_picture_scrolled_back_into_view_is_there_at_once() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(300.0, 200.0))
+        .build_ui_state(
+            |ui, (offset, texture): &mut (f32, Option<egui::TextureHandle>)| {
+                let texture = texture.get_or_insert_with(|| {
+                    ui.ctx().load_texture(
+                        "square",
+                        egui::ColorImage::filled([4, 4], egui::Color32::GRAY),
+                        egui::TextureOptions::default(),
+                    )
+                });
+                let source =
+                    egui::ImageSource::Texture((texture.id(), texture.resolution_vec2()).into());
+                egui::ScrollArea::vertical()
+                    .vertical_scroll_offset(*offset)
+                    .show(ui, |ui| {
+                        Image::new("a", source, "A gray square")
+                            .size(egui::vec2(100.0, 100.0))
+                            .show(ui);
+                        ui.add_space(2000.0);
+                    });
+            },
+            (0.0, None),
+        );
+    // How opaque the picture is, if it is drawn.
+    let alpha = |harness: &Harness<'_, (f32, Option<egui::TextureHandle>)>| {
+        let texture = harness.state().1.as_ref()?.id();
+        let mut shapes: Vec<&egui::Shape> = harness
+            .output()
+            .shapes
+            .iter()
+            .map(|clipped| &clipped.shape)
+            .collect();
+        while let Some(shape) = shapes.pop() {
+            match shape {
+                egui::Shape::Vec(inner) => shapes.extend(inner),
+                egui::Shape::Rect(rect) if shape.texture_id() == texture => {
+                    return Some(rect.fill.a());
+                }
+                _ => {}
+            }
+        }
+        None
+    };
+    harness.run_steps(60);
+    assert_eq!(alpha(&harness), Some(255));
+    harness.state_mut().0 = 1000.0;
+    harness.run_steps(10);
+    assert_eq!(alpha(&harness), None);
+    harness.state_mut().0 = 0.0;
+    harness.step();
+    assert_eq!(alpha(&harness), Some(255));
+}

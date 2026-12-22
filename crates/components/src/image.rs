@@ -43,6 +43,8 @@ struct RequestState {
     using_backup: bool,
     failed: bool,
     status: Option<ImageStatus>,
+    /// The loaded picture has faded in.
+    entered: bool,
 }
 
 /// A general-purpose image: the picture once it loads, a placeholder while it loads, a fallback
@@ -191,6 +193,7 @@ impl Image {
         };
         let status_changed = state.status != Some(status);
         state.status = Some(status);
+        state.entered &= ready.is_some();
         let decorative = self.alt.trim().is_empty();
         let tokens = theme.tokens;
         let corner = rusty_theme::radius(tokens.radius_sm);
@@ -202,15 +205,20 @@ impl Image {
                     let size = reserved
                         .unwrap_or_else(|| natural * (available / natural.x.max(1.0)).min(1.0));
                     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-                    if ui.is_rect_visible(rect) {
-                        // `.ui-image__img { transition: opacity var(--ref-duration) }`: a
-                        // loaded picture fades in (RC-IMAGE-1.6).
-                        let shown = crate::motion::enter(
+                    // `.ui-image__img { transition: opacity var(--ref-duration) }`: a loaded
+                    // picture fades in once, in view or not (RC-IMAGE-1.6).
+                    let shown = if state.entered {
+                        1.0
+                    } else {
+                        crate::motion::enter(
                             ui.ctx(),
                             id.with("img"),
                             tokens.duration,
                             crate::motion::Ease::Smooth,
-                        );
+                        )
+                    };
+                    state.entered = shown >= 1.0;
+                    if ui.is_rect_visible(rect) {
                         egui::Image::new((texture.id, texture.size))
                             .corner_radius(corner)
                             .tint(egui::Color32::WHITE.gamma_multiply(shown))
