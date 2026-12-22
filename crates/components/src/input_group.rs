@@ -272,7 +272,7 @@ impl InputGroup<'_> {
         let enabled = ui.is_enabled();
         let color = if enabled { theme.text() } else { theme.muted() };
         let inner = rect.shrink2(vec2(8.0, if self.multiline { 6.0 } else { 0.0 }));
-        let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let line = crate::common::edit_line(ui, &font);
         let text_rect = if self.multiline {
             Rect::from_min_size(inner.min, vec2(inner.width(), f32::INFINITY))
         } else {
@@ -289,7 +289,7 @@ impl InputGroup<'_> {
         let hint = self
             .placeholder
             .as_ref()
-            .map(|text| RichText::new(text).font(font.clone()).color(theme.muted()));
+            .map(|text| crate::common::placeholder(ui, text, &font, theme.muted()));
         let look = BareText {
             id: control_id,
             font: &font,

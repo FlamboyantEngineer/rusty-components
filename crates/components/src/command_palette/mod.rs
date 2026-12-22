@@ -502,14 +502,15 @@ fn search_row(
         );
         ui.add_space(8.0);
         let font = theme.font(font_size, Weight::Regular);
-        let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let line = crate::common::edit_line(ui, &font);
         let margin = ((height - line) / 2.0).max(0.0);
+        let hint = crate::common::placeholder(ui, placeholder, &font, theme.muted());
         let edit = TextEdit::singleline(&mut state.query)
             .id(search_id)
             .frame(Frame::NONE)
             .font(font)
             .text_color(theme.text())
-            .hint_text(egui::RichText::new(placeholder).color(theme.muted()))
+            .hint_text(hint)
             .return_key(None)
             .margin(Margin::symmetric(0, margin as i8))
             .desired_width((row_width - 12.0 - 18.0 - 8.0 - 12.0).max(0.0))

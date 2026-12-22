@@ -459,7 +459,7 @@ impl<'a> NumberField<'a> {
         adornment(ui, &end, false);
 
         // `.ui-number-field__input { padding: 0 8px }`, the text centred on the frame's line.
-        let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let row_height = crate::common::edit_line(ui, &font);
         let text_rect = Rect::from_center_size(
             input_rect.center(),
             vec2((input_rect.width() - 16.0).max(0.0), row_height),
@@ -481,7 +481,12 @@ impl<'a> NumberField<'a> {
                 tab: false,
             });
         if let Some(placeholder) = &self.placeholder {
-            edit = edit.hint_text(egui::RichText::new(placeholder).color(theme.muted()));
+            edit = edit.hint_text(crate::common::placeholder(
+                ui,
+                placeholder,
+                &font,
+                theme.muted(),
+            ));
         }
         let mut response = ui.put(text_rect, edit);
         if self.read_only && draft.text != before {

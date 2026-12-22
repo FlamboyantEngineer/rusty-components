@@ -7,7 +7,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, Input, Issue, TextField, TextFieldType, Validation, ValidationMode, ValidationStatus,
+    Button, ColorField, Decimal, InlineTextField, Input, InputGroup, Issue, NumberField,
+    SearchField, TextField, TextFieldType, Textarea, Validation, ValidationMode, ValidationStatus,
     Validity,
 };
 
@@ -522,4 +523,109 @@ fn field_label_takes_a_css_line() {
     let line = *harness.state();
     let label = harness.get_by_role_and_label(Role::Label, "Name").rect();
     assert!((label.height() - line).abs() < 0.01, "{label:?} vs {line}");
+}
+
+/// Where each run of `text` puts its first glyph's baseline.
+fn baselines(harness: &Harness<'_>, text: &str) -> Vec<f32> {
+    fn walk(shape: &egui::Shape, text: &str, found: &mut Vec<f32>) {
+        match shape {
+            egui::Shape::Text(run) if run.galley.job.text == text => {
+                let row = &run.galley.rows[0];
+                found.push(run.pos.y + row.pos.y + row.glyphs[0].pos.y);
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, text, found)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        walk(&clipped.shape, text, &mut found);
+    }
+    found
+}
+
+/// A field of the placeholder test: it shows its placeholder, or the same text typed.
+type Sample = fn(&mut egui::Ui, &'static str, bool);
+
+// RC-TEXT-FIELD-1.5: typing over a placeholder keeps the baseline, on one line and on several.
+#[test]
+fn typed_text_sits_on_the_placeholders_line() {
+    let samples: [(&str, Sample); 8] = [
+        ("input", |ui, text, typed| {
+            ui.add(Input::new(&mut value_of(text, typed)).placeholder(text));
+        }),
+        ("textarea", |ui, text, typed| {
+            ui.add(Textarea::new(&mut value_of(text, typed)).placeholder(text));
+        }),
+        ("search", |ui, text, typed| {
+            let mut query = value_of(text, typed);
+            let _ = SearchField::new("Search", &mut query)
+                .placeholder(text)
+                .show(ui);
+        }),
+        ("group", |ui, text, typed| {
+            ui.add(InputGroup::input(&mut value_of(text, typed)).placeholder(text));
+        }),
+        ("group textarea", |ui, text, typed| {
+            ui.add(InputGroup::textarea(&mut value_of(text, typed)).placeholder(text));
+        }),
+        ("number", |ui, text, typed| {
+            let mut value = typed.then(|| Decimal::from(12));
+            let _ = NumberField::new("Number", &mut value)
+                .placeholder(text)
+                .show(ui);
+        }),
+        ("color", |ui, text, typed| {
+            let mut value = typed.then(|| text.to_owned());
+            let _ = ColorField::new("Color", &mut value)
+                .placeholder(text)
+                .show(ui);
+        }),
+        ("inline", |ui, text, typed| {
+            let _ = InlineTextField::new("Inline", &value_of(text, typed))
+                .placeholder(text)
+                .show(ui);
+        }),
+    ];
+    let mut wrong = Vec::new();
+    for (name, show) in samples {
+        let text = match name {
+            "color" => "#336699",
+            _ => "12",
+        };
+        let baseline = |typed: bool| {
+            let mut installed = false;
+            let mut harness = Harness::builder()
+                .with_size([400.0, 200.0])
+                .build_ui(move |ui| {
+                    if !installed {
+                        rusty_components::theme::install(
+                            ui.ctx(),
+                            rusty_components::Flavor::Reference,
+                        );
+                        installed = true;
+                    }
+                    show(ui, text, typed);
+                });
+            harness.run();
+            baselines(&harness, text)
+        };
+        let (placeholder, typed) = (baseline(false), baseline(true));
+        // egui rounds typed text to whole pixels, not the placeholder.
+        let same = matches!((&placeholder[..], &typed[..]), ([a], [b]) if (a - b).abs() <= 0.6);
+        if !same {
+            wrong.push(format!(
+                "{name}: placeholder {placeholder:?}, typed {typed:?}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+fn value_of(text: &str, typed: bool) -> String {
+    if typed {
+        text.to_owned()
+    } else {
+        String::new()
+    }
 }

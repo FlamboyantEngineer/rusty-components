@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use egui::{
-    Event, Id, ImeEvent, Key, Modifiers, Rect, Response, RichText, Sense, Shape, TextEdit, Ui,
-    UiBuilder, accesskit, pos2, text_edit::TextEditState, vec2,
+    Event, Id, ImeEvent, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, UiBuilder,
+    accesskit, pos2, text_edit::TextEditState, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -594,13 +594,12 @@ impl<'a> TagsInput<'a> {
             pos2(inner_left + inner_width - 2.0, y + inner_height),
         );
         let font = theme.control_font(size, Weight::Regular);
-        let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let line = crate::common::edit_line(ui, &font);
         let text_color = if enabled { theme.text() } else { theme.muted() };
-        let hint = self.placeholder.as_ref().map(|placeholder| {
-            RichText::new(placeholder)
-                .font(font.clone())
-                .color(theme.muted())
-        });
+        let hint = self
+            .placeholder
+            .as_ref()
+            .map(|placeholder| crate::common::placeholder(ui, placeholder, &font, theme.muted()));
         let before = text.clone();
         let mut child = ui.new_child(UiBuilder::new().max_rect(Rect::from_center_size(
             input_rect.center(),
