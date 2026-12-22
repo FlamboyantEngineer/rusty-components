@@ -713,3 +713,24 @@ fn a_minimum_is_named_at_the_granularity() {
         Some("Choose a value on or after 3/6/2026, 12 AM.")
     );
 }
+
+// RC-DATE-TIME-FIELD-3.1: a long range is refused for an unavailable end, and for an unavailable
+// day within it.
+#[test]
+fn a_long_range_checks_its_ends_and_its_days() {
+    for (start, end) in [
+        ("2015-01-01", "2026-12-25"),
+        ("2015-01-01", "2026-12-31"),
+        ("1826-01-01", "2026-12-25"),
+        ("2026-12-25", "2226-01-01"),
+    ] {
+        let harness = trip(Some(DateRange::new(start, end)), |field| {
+            field.unavailable(|date: Date| date.to_string() == "2026-12-25")
+        });
+        assert_eq!(
+            harness.state().message.as_deref(),
+            Some("Choose an available date."),
+            "{start} to {end}"
+        );
+    }
+}

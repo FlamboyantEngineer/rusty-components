@@ -57,7 +57,8 @@ month and year selects, the previous value line, restore and undo, `getDateState
 ## RC-DATE-TIME-FIELD-3 Availability and presets
 
 - **3.1** `unavailable(date)` refuses dates: the calendar does not pick them and a value on one is
-  invalid ("Choose an available date."); a range is refused when any day it spans is.
+  invalid ("Choose an available date."); a range is refused when either end or any day between
+  them is (of a range longer than 200 years, the ends and the first 200 years are asked for).
 - **3.2** `presets` are offered before the calendar as ghost buttons; one sets its value, commits
   and closes. A preset whose value, cut to the granularity, the field would refuse is disabled.
 

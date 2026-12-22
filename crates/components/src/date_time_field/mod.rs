@@ -135,6 +135,10 @@ struct Memory {
 
 type Unavailable<'a> = Box<dyn Fn(Date) -> bool + 'a>;
 
+/// The days within a range that are asked for on every pass, about two centuries of them
+/// (RC-DATE-TIME-FIELD-3.1).
+const MAX_CHECKED_DAYS: i64 = 200 * 366;
+
 /// A field that edits a date, a time, a date and time or a range of dates (RC-DATE-TIME-FIELD-1
 /// to RC-DATE-TIME-FIELD-5).
 #[must_use = "show it with `.show(ui)`"]
@@ -220,7 +224,9 @@ impl<'a> DateTimeField<'a> {
         self
     }
 
-    /// Refuses the dates `unavailable` reports, such as weekends (RC-DATE-TIME-FIELD-3.1).
+    /// Refuses the dates `unavailable` reports, such as weekends (RC-DATE-TIME-FIELD-3.1). It is
+    /// asked for a range's two ends and for the days between them, up to 200 years from the
+    /// start, on every pass, so keep it cheap.
     pub fn unavailable(mut self, unavailable: impl Fn(Date) -> bool + 'a) -> Self {
         self.unavailable = Some(Box::new(unavailable));
         self
@@ -427,16 +433,17 @@ impl DateTimeField<'_> {
             return Some(strings::date_too_early(&show(*start)));
         }
         if let Some(refuse) = &self.unavailable {
-            let days: Vec<Date> = match moments {
-                [start, end] => match (start.date, end.date) {
-                    (Some(start), Some(end)) => (0..=(end.days() - start.days()).clamp(0, 3660))
-                        .map(|offset| start.add_days(offset))
-                        .collect(),
-                    _ => Vec::new(),
-                },
-                _ => moments.iter().filter_map(|moment| moment.date).collect(),
+            let mut ends = moments.iter().filter_map(|moment| moment.date);
+            let within = match moments {
+                [start, end] => start.date.zip(end.date),
+                _ => None,
             };
-            if days.into_iter().any(refuse) {
+            if ends.any(refuse)
+                || within.is_some_and(|(start, end)| {
+                    let days = (end.days() - start.days()).min(MAX_CHECKED_DAYS);
+                    (1..days).any(|offset| refuse(start.add_days(offset)))
+                })
+            {
                 return Some(strings::DATE_UNAVAILABLE.to_owned());
             }
         }
