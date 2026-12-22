@@ -74,3 +74,5 @@ month and year selects, the previous value line, restore and undo, `getDateState
   between segments; Backspace removes the last digit.
 - **5.3** While some segments of a value are empty, the value stays the last one set and the field
   reports "Finish entering the date."; a day past its month's end takes the month's last day.
+- **5.4** The focused segment of a field that can be edited asks for the on-screen keyboard. Text
+  its input method commits counts as typed, and a deletion before the caret as Backspace.

@@ -453,6 +453,7 @@ impl<'a> FileField<'a> {
                         response: shown.response,
                         pick,
                         focus_within,
+                        stop: None,
                         name,
                     }
                 })

@@ -248,6 +248,9 @@ pub(crate) struct Control<T> {
     pub pick: Option<T>,
     /// Focus is somewhere in the control.
     pub focus_within: bool,
+    /// What a group gives focus to when its form or a problem list asks for it: its chosen
+    /// option, else its first one that takes focus. A control that takes focus itself has none.
+    pub stop: Option<Id>,
     /// The control's own accessible name, when it is not the field's label alone (a toggle
     /// button is named by its caption, then the label).
     pub name: Option<String>,
@@ -309,13 +312,14 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                         invalid: decide(value, was_shown).is_invalid(),
                         enabled,
                     };
-                    let dirty_before = committed.is_some_and(|committed| committed != value);
+                    let dirty_before =
+                        !state.locked && committed.is_some_and(|committed| committed != value);
                     let (control, restore) = ui
                         .horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             let control = draw(ui, context, value, state);
-                            let restore = (options.show_restore_button && dirty_before && enabled)
-                                .then(|| {
+                            let restore =
+                                (options.show_restore_button && dirty_before).then(|| {
                                     restore_button(ui, context.id, &options.label, options.size)
                                 });
                             (control, restore)
@@ -362,7 +366,7 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                         control_id: Some(response.id),
                         read_only: options.read_only,
                         actual,
-                        focus_id: None,
+                        focus_id: control.stop,
                     };
                     own_name = name;
                     (
@@ -371,7 +375,8 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                             changed,
                             committed: picked,
                             restored,
-                            dirty: committed.is_some_and(|committed| committed != value),
+                            dirty: !state.locked
+                                && committed.is_some_and(|committed| committed != value),
                             validation,
                         },
                         report,

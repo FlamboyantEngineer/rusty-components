@@ -65,6 +65,8 @@ pub fn character_count(count: usize, max_length: Option<usize>) -> String {
 
 /// `decimalUnreadable`: typed text that is no decimal number.
 pub const DECIMAL_UNREADABLE: &str = "Enter a decimal number.";
+/// A number field whose bounds, step and scale leave no value.
+pub const DECIMAL_NO_VALUES: &str = "No value fits the configured range, step and precision.";
 
 /// `rangeUnderflow`: a number below its minimum, given the formatted minimum.
 pub fn range_underflow(minimum: &str) -> String {

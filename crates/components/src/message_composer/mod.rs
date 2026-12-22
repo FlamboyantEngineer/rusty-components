@@ -35,7 +35,8 @@ use crate::{
     picker::{PickerAvatar, PickerOption},
     strings,
     token_text::{
-        Token, TokenLook, byte_index, char_index, pill_shapes, repair_edit, snap_range, token_job,
+        Token, TokenLook, byte_index, char_index, follow_tokens, pill_shapes, repair_edit,
+        snap_range, token_job,
     },
 };
 use controls::{ActionState, ControlEvents};
@@ -930,6 +931,8 @@ impl<'a> MessageComposer<'a> {
             let max_length = self.max_length;
             let pills = &pills;
             let look = &look;
+            // An edit of this frame leaves the text the pills were read from behind.
+            let read = text_before.as_str();
             inner
                 .add_enabled_ui(enabled, |ui| {
                     egui::ScrollArea::vertical()
@@ -942,7 +945,9 @@ impl<'a> MessageComposer<'a> {
                                     let measure = |font: &egui::FontId, c: char| {
                                         ui.fonts_mut(|fonts| fonts.glyph_width(font, c))
                                     };
-                                    let mut job = token_job(buffer.as_str(), pills, look, &measure);
+                                    let current = follow_tokens(pills, read, buffer.as_str());
+                                    let mut job =
+                                        token_job(buffer.as_str(), &current, look, &measure);
                                     job.wrap.max_width = wrap_width;
                                     ui.fonts_mut(|fonts| fonts.layout_job(job))
                                 };
@@ -971,11 +976,12 @@ impl<'a> MessageComposer<'a> {
                             }
                             let output = edit.show(ui);
                             if !pills.is_empty() {
+                                let shown = output.galley.job.text.as_str();
                                 let shapes = pill_shapes(
                                     &output.galley,
                                     output.galley_pos,
-                                    output.galley.job.text.as_str(),
-                                    pills,
+                                    shown,
+                                    &follow_tokens(pills, read, shown),
                                     look,
                                 );
                                 ui.painter().set(behind, Shape::Vec(shapes));
@@ -1559,7 +1565,7 @@ fn set_selection(ui: &Ui, control_id: Id, text: &str, from: usize, to: usize) {
 }
 
 /// Inserts `insert` in place of the selection (at the end without one), as far as the length
-/// limit allows in whole characters, and puts the caret after it.
+/// limit allows in whole characters, and puts the caret after it; nothing changes when none fits.
 fn insert_text(
     ui: &Ui,
     control_id: Id,
@@ -1571,9 +1577,12 @@ fn insert_text(
     let count = message.text.chars().count();
     let selected = message.text[from..to].chars().count();
     let room = limit.map_or(usize::MAX, |limit| limit.saturating_sub(count - selected));
-    let insert: String = insert.chars().take(room).collect();
-    message.replace(from, to, &insert);
-    set_caret(ui, control_id, &message.text, from + insert.len());
+    let fitting = crate::common::whole_prefix(insert, room);
+    if fitting.is_empty() && !insert.is_empty() {
+        return;
+    }
+    message.replace(from, to, fitting);
+    set_caret(ui, control_id, &message.text, from + fitting.len());
 }
 
 /// Inserts a pill after the selection (or the caret), a space before it after a word; in the
@@ -1637,4 +1646,32 @@ fn store_draft(ui: &Ui, id: Id, key: Option<&str>, draft: &ComposerMessage) {
             d.insert_temp(key, draft.clone());
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RC-MESSAGE-COMPOSER-1.1: an insertion past the length limit is cut to whole characters, and
+    // changes nothing when none fits.
+    #[test]
+    fn an_insertion_fits_the_limit_in_whole_characters() {
+        egui::__run_test_ui(|ui| {
+            let id = Id::unique("message");
+            let flag = "\u{1f1e9}\u{1f1ea}";
+            let mut message = ComposerMessage {
+                text: "abc".to_owned(),
+                tokens: Vec::new(),
+            };
+            insert_text(ui, id, &mut message, flag, Some(4));
+            assert_eq!(message.text, "abc");
+            insert_text(ui, id, &mut message, &format!("d{flag}"), Some(5));
+            assert_eq!(message.text, "abcd");
+            insert_text(ui, id, &mut message, flag, Some(6));
+            assert_eq!(message.text, format!("abcd{flag}"));
+            set_selection(ui, id, &message.text, 0, 1);
+            insert_text(ui, id, &mut message, "x", Some(3));
+            assert_eq!(message.text, format!("abcd{flag}"));
+        });
+    }
 }

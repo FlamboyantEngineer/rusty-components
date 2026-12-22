@@ -245,6 +245,24 @@ pub(crate) fn placeholder(
         .color(color)
 }
 
+/// The most of `text` from its start that holds at most `limit` characters without cutting a
+/// letter from its marks or an emoji in two.
+#[cfg(feature = "conversation")]
+pub(crate) fn whole_prefix(text: &str, limit: usize) -> &str {
+    use unicode_segmentation::UnicodeSegmentation as _;
+
+    let mut count = 0;
+    let mut end = 0;
+    for (start, cluster) in text.grapheme_indices(true) {
+        count += cluster.chars().count();
+        if count > limit {
+            break;
+        }
+        end = start + cluster.len();
+    }
+    &text[..end]
+}
+
 /// Whether the focused widget lies inside `rect` (as drawn last pass).
 #[cfg(feature = "conversation")]
 pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {

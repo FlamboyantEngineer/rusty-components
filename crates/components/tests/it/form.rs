@@ -8,9 +8,10 @@ use egui_kittest::{
 };
 
 use rusty_components::{
-    Accordion, BooleanField, BooleanVariant, Button, Checkbox, Decimal, Disclosure, Form,
-    LabelLayout, NumberField, Problem, ProblemList, PropertySection, Section, Severity, Switch,
-    TextField, ValidationMode,
+    Accordion, BooleanField, BooleanVariant, Button, Checkbox, Choice, ChoiceGroup, Decimal,
+    Disclosure, Form, Issue, LabelLayout, MultiChoiceGroup, MultiDateField, NumberField,
+    PeriodField, PinInput, Problem, ProblemList, PropertySection, RatingField, RelativeDateField,
+    Section, Severity, SignaturePad, Switch, TagsInput, TextField, ValidationMode,
 };
 
 /// A host of one form: a required name, a code of at least three characters and a read-only
@@ -814,4 +815,175 @@ fn pressing_a_label_flips_a_checkbox_or_switch() {
     );
     press_label(&mut harness, "One");
     assert_eq!(harness.state()[0], Some(false));
+}
+
+/// The label of what has focus after a submit that `field`, the form's only one, blocks.
+fn focus_after_blocked(field: impl Fn(&mut egui::Ui) + 'static) -> Option<String> {
+    let mut harness = Harness::new_ui(move |ui| {
+        let response = Form::new("one").show(ui, |ui, form| {
+            if ui.add(Button::new("Save")).clicked() {
+                form.submit();
+            }
+            field(ui);
+        });
+        assert!(!response.submitted, "the field blocks the submit");
+    });
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run_steps(4);
+    harness
+        .query_all_by(|node| node.is_focused() && node.label().is_some())
+        .find_map(|node| node.accesskit_node().label())
+}
+
+// RC-FORM-1.2: a blocked submit moves focus to a stop inside the field, whatever its type: a
+// group's own area takes no focus.
+#[test]
+fn a_blocked_submit_focuses_inside_every_group_field() {
+    let choices = || [Choice::new(1, "One"), Choice::new(2, "Two")];
+    let label = focus_after_blocked(move |ui| {
+        let _ = ChoiceGroup::new("Plan", &mut None)
+            .choices(choices())
+            .required(true)
+            .show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("One"), "choice group");
+    let label = focus_after_blocked(move |ui| {
+        let _ = MultiChoiceGroup::new("Plan", &mut Vec::new())
+            .choice(Choice::new(0, "None").disabled(true))
+            .choices(choices())
+            .required(true)
+            .show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("One"), "multiple choice");
+    let label = focus_after_blocked(|ui| {
+        let _ = RatingField::new("Score", &mut None).required(true).show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("1 out of 5"), "rating");
+    let label = focus_after_blocked(|ui| {
+        let _ = BooleanField::new("Agree", &mut None)
+            .variant(BooleanVariant::Segmented)
+            .true_label("Yes")
+            .false_label("No")
+            .required(true)
+            .show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("No"), "segmented");
+    let label = focus_after_blocked(|ui| {
+        let _ = PinInput::new("Code", &mut "12".to_owned(), 4)
+            .required(true)
+            .show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("Character 3 of 4"), "pin");
+}
+
+// RC-FORM-1.2: a chosen option that a check refuses takes the focus rather than the first one.
+#[test]
+fn a_blocked_submit_focuses_the_chosen_option() {
+    let refuse = || vec![Issue::error("Choose another.")];
+    let label = focus_after_blocked(move |ui| {
+        let _ = ChoiceGroup::new("Plan", &mut Some(2))
+            .choices([Choice::new(1, "One"), Choice::new(2, "Two")])
+            .validate(move |_| refuse())
+            .show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("Two"), "choice group");
+    let label = focus_after_blocked(move |ui| {
+        let _ = RatingField::new("Score", &mut Some(3.0))
+            .validate(move |_| refuse())
+            .show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("3 out of 5"), "rating");
+    let label = focus_after_blocked(move |ui| {
+        let _ = BooleanField::new("Agree", &mut Some(true))
+            .variant(BooleanVariant::Segmented)
+            .true_label("Yes")
+            .false_label("No")
+            .validate(move |_| refuse())
+            .show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("Yes"), "segmented");
+}
+
+// RC-FORM-1.2: the date and signature fields take focus on what the keyboard can reach in them.
+#[test]
+fn a_blocked_submit_focuses_inside_date_and_signature_fields() {
+    let label = focus_after_blocked(|ui| {
+        let _ = MultiDateField::new("Days", &mut Vec::new())
+            .required(true)
+            .show(ui);
+    });
+    let day = label.unwrap_or_default();
+    assert!(day.contains("January 1, 2000"), "a day: {day}");
+    let label = focus_after_blocked(|ui| {
+        let _ = PeriodField::month("Month", &mut None)
+            .required(true)
+            .show(ui);
+    });
+    assert!(label.is_some(), "period");
+    let label = focus_after_blocked(|ui| {
+        let _ = RelativeDateField::date("Date", &mut None)
+            .required(true)
+            .show(ui);
+    });
+    assert!(label.is_some(), "relative date");
+    let label = focus_after_blocked(|ui| {
+        let _ = SignaturePad::new("Sign", &mut None).required(true).show(ui);
+    });
+    assert_eq!(label.as_deref(), Some("Draw"), "signature");
+}
+
+/// How often a form around `field` submitted after Tab into it and Enter.
+fn submits_on_enter(field: impl Fn(&mut egui::Ui) + 'static) -> u32 {
+    let mut harness = Harness::new_ui_state(
+        move |ui, submitted: &mut u32| {
+            let response = Form::new("one").show(ui, |ui, _| field(ui));
+            *submitted += u32::from(response.submitted);
+        },
+        0,
+    );
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    *harness.state()
+}
+
+// RC-FORM-1.9: Enter submits from a number field, a finished code and a tags field with nothing
+// typed, as from a text field.
+#[test]
+fn enter_in_number_code_and_tags_fields_submits() {
+    let number = submits_on_enter(|ui| {
+        let _ = NumberField::new("Amount", &mut Some(Decimal::from(3))).show(ui);
+    });
+    assert_eq!(number, 1, "number field");
+    let pin = submits_on_enter(|ui| {
+        let _ = PinInput::new("Code", &mut "1234".to_owned(), 4).show(ui);
+    });
+    assert_eq!(pin, 1, "pin input");
+    let tags = submits_on_enter(|ui| {
+        let _ = TagsInput::new("Labels", &mut Vec::new()).show(ui);
+    });
+    assert_eq!(tags, 1, "tags input");
+}
+
+// RC-FORM-1.9: Enter that adds a typed tag stays with the tags field.
+#[test]
+fn enter_that_adds_a_tag_does_not_submit() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (tags, submitted): &mut (Vec<String>, u32)| {
+            let response = Form::new("one").show(ui, |ui, _| {
+                let _ = TagsInput::new("Labels", tags).show(ui);
+            });
+            *submitted += u32::from(response.submitted);
+        },
+        (Vec::new(), 0),
+    );
+    let input = harness.get_by_role_and_label(Role::TextInput, "Labels");
+    input.focus();
+    input.type_text("draft");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(*harness.state(), (vec!["draft".to_owned()], 0));
 }

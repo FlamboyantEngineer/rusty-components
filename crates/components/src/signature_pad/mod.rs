@@ -294,6 +294,8 @@ impl<'a> SignaturePad<'a> {
                                             (0..modes.len())
                                                 .any(|index| focused == choice.id.with(index))
                                         });
+                                    let at = modes.iter().position(|mode| *mode == chosen);
+                                    outcome.stop = Some(choice.id.with(at.unwrap_or(0)));
                                 }
                                 if chosen != mode {
                                     memory.mode = Some(chosen);
@@ -404,7 +406,7 @@ impl<'a> SignaturePad<'a> {
                         control_id: Some(response.id),
                         read_only: options.read_only,
                         actual,
-                        focus_id: None,
+                        focus_id: outcome.stop,
                     };
                     (
                         SignaturePadResponse {
@@ -447,6 +449,8 @@ struct Outcome {
     changed: bool,
     committed: bool,
     focus_within: bool,
+    /// What a blocked form moves focus to: the name being typed, else the chosen method.
+    stop: Option<Id>,
     upload: bool,
     paste: bool,
 }
@@ -696,6 +700,7 @@ fn type_mode(
         outcome.committed = true;
     }
     outcome.focus_within |= response.has_focus();
+    outcome.stop = Some(response.id);
     let state = FrameState {
         focused: response.has_focus(),
         ..look.state
@@ -771,6 +776,7 @@ fn image_mode(
             false,
         );
         let clear = action(ui, Glyph::Trash, strings::CLEAR, look, !has_image);
+        outcome.stop = outcome.stop.or(Some(upload.id));
         outcome.focus_within |= upload.has_focus() || paste.has_focus() || clear.has_focus();
         outcome.upload = upload.clicked();
         outcome.paste = paste.clicked();

@@ -5,7 +5,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use egui::{
-    Context, EventFilter, FontId, Galley, Id, Key, Response, Ui,
+    Context, Event, EventFilter, FontId, Galley, IMEPurpose, Id, ImeEvent, Key, Rect, Response, Ui,
     text::{LayoutJob, TextFormat, TextWrapping},
 };
 
@@ -157,6 +157,52 @@ pub(crate) fn hold_arrows_of(ui: &Ui, id: Id) {
             },
         );
     });
+}
+
+/// Asks for the on-screen keyboard and the input method at `rect`, for a focused control that reads
+/// typing itself: a phone opens its keyboard only while a control asks.
+pub(crate) fn ask_for_keyboard(ui: &Ui, rect: Rect, purpose: IMEPurpose) {
+    let rect = ui
+        .ctx()
+        .layer_transform_to_global(ui.layer_id())
+        .map_or(rect, |to_global| to_global * rect);
+    ui.output_mut(|output| {
+        output.ime = Some(egui::output::IMEOutput {
+            purpose,
+            rect,
+            cursor_rect: rect,
+            should_interrupt_composition: false,
+        });
+    });
+}
+
+/// The most characters one input method event deletes in a control of a few characters.
+const MAX_DELETED: usize = 64;
+
+/// This frame's events for such a control: text the input method commits as typed text, and its
+/// deletions before the caret as Backspace presses, which is how a phone's keyboard may send them.
+pub(crate) fn typed_events(ui: &Ui) -> Vec<Event> {
+    let backspace = Event::Key {
+        key: Key::Backspace,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let mut events = Vec::new();
+    ui.input(|input| {
+        for event in &input.events {
+            match event {
+                Event::Ime(ImeEvent::Commit(text)) => events.push(Event::Text(text.clone())),
+                Event::Ime(ImeEvent::DeleteSurrounding { before_chars, .. }) => {
+                    let count = (*before_chars).min(MAX_DELETED);
+                    events.extend(std::iter::repeat_n(backspace.clone(), count));
+                }
+                _ => events.push(event.clone()),
+            }
+        }
+    });
+    events
 }
 
 /// Where focus goes when the item `lost` left the group: the nearest usable item of `keys` to its

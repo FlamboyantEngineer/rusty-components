@@ -609,3 +609,158 @@ fn tags_input_edits_a_tag_in_place() {
             .is_focused()
     );
 }
+
+// RC-TAGS-INPUT-2.2: an edit emptied removes its tag; with no tag left, focus goes to the input.
+#[test]
+fn tags_input_emptying_the_only_tag_focuses_the_input() {
+    let mut harness = tags_harness_with(Tags {
+        value: vec!["fig".to_owned()],
+        editing: true,
+        ..Tags::default()
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "fig").focus();
+    harness.run();
+    for key in [Key::F2, Key::Backspace, Key::Enter] {
+        harness.key_press(key);
+        harness.run();
+    }
+    assert_eq!(harness.state().value, Vec::<String>::new());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Labels")
+            .is_focused()
+    );
+}
+
+/// A title whose host stores saves with `store`, which may change or refuse them.
+fn stored_harness(store: fn(&mut String, &str)) -> Harness<'static, (String, Vec<String>)> {
+    Harness::new_ui_state(
+        move |ui, (value, saves): &mut (String, Vec<String>)| {
+            if let Some(saved) = InlineEdit::new("Title", value).show(ui).save {
+                store(value, &saved);
+                saves.push(saved);
+            }
+        },
+        ("Plan".to_owned(), Vec::new()),
+    )
+}
+
+// RC-INLINE-EDIT-1.4: a save settles whatever the host then shows: a host that trims the text
+// closes the editor too, and the next edit saves again.
+#[test]
+fn inline_edit_closes_after_a_save_the_host_trims() {
+    let mut harness = stored_harness(|value, saved| saved.trim().clone_into(value));
+    for (name, text) in [
+        ("Edit Title Plan", "Plan B "),
+        ("Edit Title Plan B", "Plan C"),
+    ] {
+        harness.get_by_role_and_label(Role::Button, name).click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::TextInput, "Title")
+            .type_text(text);
+        harness.run();
+        harness.key_press(Key::Enter);
+        harness.run();
+    }
+    assert_eq!(harness.state().1, ["Plan B ", "Plan C"]);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Edit Title Plan C")
+            .is_focused()
+    );
+}
+
+// RC-INLINE-EDIT-1.4: a host that drops the save without an error closes the editor on its value.
+#[test]
+fn inline_edit_closes_after_a_save_the_host_drops() {
+    let mut harness = stored_harness(|_, _| {});
+    harness
+        .get_by_role_and_label(Role::Button, "Edit Title Plan")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Title")
+        .type_text("Other");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().1, ["Other"]);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Edit Title Plan")
+            .is_some()
+    );
+}
+
+// RC-INLINE-EDIT-1.6: text typed while a save runs stays in the open editor once the save landed
+// as another text, and saves in its turn.
+#[test]
+fn inline_edit_keeps_what_was_typed_during_a_save() {
+    let mut host = Host::new("Plan");
+    host.slow = true;
+    let mut harness = harness(host);
+    harness.run();
+    open(&mut harness, "Edit Title Plan");
+    let title = |harness: &Harness<'_, Host>, text: &str| {
+        harness
+            .get_by_role_and_label(Role::TextInput, "Title")
+            .type_text(text);
+    };
+    title(&harness, "First ");
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    title(&harness, "second");
+    harness.run_steps(2);
+    harness.state_mut().pending = false;
+    harness.state_mut().value = "First".to_owned();
+    harness.run();
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Title")
+            .value()
+            .as_deref(),
+        Some("First second")
+    );
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().saves, ["First ", "First second"]);
+}
+
+// RC-TAGS-INPUT-1.5: a text assistive technology sets without moving focus becomes a tag.
+#[test]
+fn tags_input_takes_a_text_set_without_focus() {
+    let mut harness = tags_harness(&["one"]);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .set_text_value_accesskit("two");
+    harness.run();
+    assert_eq!(harness.state().value, ["one", "two"]);
+    assert_eq!(input(&harness), "");
+}
+
+// RC-TAGS-INPUT-1.3: similar tags differ in case or accents only; punctuation tells tags apart.
+#[test]
+fn tags_input_keeps_tags_that_differ_in_punctuation() {
+    let mut harness = tags_harness(&["front-end"]);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .focus();
+    harness.run();
+    for tag in ["front end", "front_end", "Front-End"] {
+        harness
+            .get_by_role_and_label(Role::TextInput, "Labels")
+            .type_text(tag);
+        harness.run();
+        harness.key_press(Key::Enter);
+        harness.run();
+    }
+    assert_eq!(
+        harness.state().value,
+        ["front-end", "front end", "front_end"]
+    );
+    assert_eq!(input(&harness), "Front-End", "only case differs");
+}

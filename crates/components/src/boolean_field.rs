@@ -268,6 +268,7 @@ impl Look {
             response: response.on_hover_cursor(CursorIcon::PointingHand),
             pick,
             focus_within,
+            stop: None,
             name: None,
         }
     }
@@ -380,6 +381,7 @@ impl Look {
             response: response.on_hover_cursor(CursorIcon::PointingHand),
             pick,
             focus_within,
+            stop: None,
             name: None,
         }
     }
@@ -396,6 +398,7 @@ impl Look {
         }
         options.push((Some(false), self.false_label.clone()));
         options.push((Some(true), self.true_label.clone()));
+        let chosen = options.iter().position(|(option, _)| *option == value);
         let mut picked = value;
         let response = ui.add(SegmentedChoice::new(&mut picked, options).size(self.size));
         let focus_within = ui.memory(|memory| {
@@ -404,6 +407,7 @@ impl Look {
                 .is_some_and(|focused| (0..3).any(|index| focused == response.id.with(index)))
         });
         Control {
+            stop: Some(response.id.with(chosen.unwrap_or(0))),
             pick: response.changed().then_some(picked),
             response,
             focus_within,
@@ -436,6 +440,7 @@ impl Look {
             pick: (picked != value).then_some(picked),
             response,
             focus_within,
+            stop: None,
             name: None,
         }
     }
@@ -529,6 +534,7 @@ impl Look {
             response: response.on_hover_cursor(CursorIcon::PointingHand),
             pick,
             focus_within,
+            stop: None,
             name: Some(accessible),
         }
     }

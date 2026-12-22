@@ -11,13 +11,14 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    FieldContext, FieldReport, Issue, MatchOptions, SelectionMode, Tone, Validation,
+    FieldContext, FieldReport, Issue, SelectionMode, Tone, Validation,
     common::keys::{CommitRule, commit_keys},
     field::{FrameState, frame_shapes},
     field_value::{FieldOptions, field_option_setters, restore_button, validation_shown},
     input_group::{BareText, bare_edit},
-    normalize_match_text, strings,
+    strings,
     tag_group::{GAP, Tag, TagEditing, TagLook, TagsLayout, flow},
+    text_match::fold_base,
 };
 
 /// When two tags are equal, so the second is a duplicate (`duplicateMatch`).
@@ -46,7 +47,7 @@ impl TagRules<'_> {
     fn same(&self, a: &str, b: &str) -> bool {
         match self.duplicate_match {
             DuplicateMatch::Exact => a == b,
-            DuplicateMatch::Similar => fold(a) == fold(b),
+            DuplicateMatch::Similar => fold_base(a) == fold_base(b),
         }
     }
 
@@ -174,17 +175,6 @@ impl TagRules<'_> {
         tag.clone_into(&mut next[index]);
         Ok(Some(next))
     }
-}
-
-/// Case and accents folded away, as a base-strength collator compares.
-fn fold(text: &str) -> String {
-    normalize_match_text(
-        text,
-        MatchOptions {
-            match_words: false,
-            ignore_accents: true,
-        },
-    )
 }
 
 /// The outcome of entering text: the tags it adds and what stays in the input.
@@ -422,10 +412,13 @@ impl<'a> TagsInput<'a> {
             ..CommitRule::default()
         };
         let reads_keys = memory.input_focused && !locked;
-        if commit_keys(ui, reads_keys, &mut memory.composing, entry).enter
-            && !text.trim().is_empty()
-        {
-            enter_text = Some(text.clone());
+        if commit_keys(ui, reads_keys, &mut memory.composing, entry).enter {
+            // With nothing typed Enter goes on to the form around the field.
+            if text.trim().is_empty() {
+                crate::form::request_submit(ui);
+            } else {
+                enter_text = Some(text.clone());
+            }
         }
         if reads_keys {
             let caret_at_start = TextEditState::load(ui.ctx(), input_id)
@@ -574,11 +567,13 @@ impl<'a> TagsInput<'a> {
         let mut none = BTreeSet::new();
         let outcome = layout.show(ui, &places, &mut none);
         if let Some(index) = focus_tag {
-            // Reached by a key: the tag shows its focus ring.
-            ui.data_mut(|data| data.insert_temp(tags_id.with("keyed"), true));
-            ui.memory_mut(|m| {
-                m.request_focus(layout.tag_id(index.min(tags.len().saturating_sub(1))));
-            });
+            if let Some(last) = tags.len().checked_sub(1) {
+                // Reached by a key: the tag shows its focus ring.
+                ui.data_mut(|data| data.insert_temp(tags_id.with("keyed"), true));
+                ui.memory_mut(|m| m.request_focus(layout.tag_id(index.min(last))));
+            } else {
+                focus_input = true;
+            }
         }
 
         // The input after the tags, on their last line when 80 pixels fit, else on a new one.
@@ -642,11 +637,14 @@ impl<'a> TagsInput<'a> {
         crate::common::reveal_focus_at(&input, frame_rect);
 
         // Typing a delimiter adds what comes before it as tags.
-        if text != before && !memory.composing && self.rules.splits(&text) {
+        // A text assistive technology sets has no focus, so no Enter to come: it is entered whole.
+        let set = text != before && !input.has_focus() && !text.trim().is_empty();
+        if set || text != before && !memory.composing && self.rules.splits(&text) {
             enter_text = Some(text.clone());
         }
         if let Some(entered) = enter_text.take() {
-            let keep_last = entered == text && self.rules.splits(&entered) && entered != before;
+            let keep_last =
+                !set && entered == text && self.rules.splits(&entered) && entered != before;
             let entry = self.rules.resolve(&entered, keep_last, self.value);
             if !entry.added.is_empty() {
                 self.value.extend(entry.added.iter().cloned());

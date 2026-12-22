@@ -21,6 +21,11 @@ pub(crate) fn month_heading(month: Date) -> String {
     format!("{} {year}", crate::date::MONTH_NAMES[month as usize - 1])
 }
 
+/// The id of `date`'s button in the calendar `calendar`.
+pub(crate) fn day_id(calendar: Id, date: Date) -> Id {
+    calendar.with(("day", date.days()))
+}
+
 /// `Thursday, March 5, 2026`: a day cell's name.
 pub(crate) fn day_name(date: Date) -> String {
     let (year, month, day) = date.ymd();
@@ -299,7 +304,7 @@ impl Calendar<'_> {
                 .picking
                 .is_none_or(|(_, low, high)| low <= date && date <= high);
             let enabled = (self.allowed)(date) && reachable;
-            let id = self.id.with(("day", date.days()));
+            let id = day_id(self.id, date);
             let sense = if !enabled {
                 Sense::hover()
             } else if date == shown.focus {

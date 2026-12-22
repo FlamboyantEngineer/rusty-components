@@ -573,3 +573,57 @@ fn a_blank_value_label_keeps_the_score() {
         assert_eq!(Rating::new(None).value_label(label).name(), "No rating");
     }
 }
+
+// RC-INLINE-TEXT-FIELD-1.2: a press outside the field commits the draft at once, so a button
+// drawn before the field acts on the text typed; leaving then commits nothing more.
+#[test]
+fn a_button_above_an_inline_field_reads_the_typed_text() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (value, saved, commits): &mut (String, Vec<String>, u32)| {
+            if ui.add(rusty_components::Button::new("Save")).clicked() {
+                saved.push(value.clone());
+            }
+            if let Some(text) = InlineTextField::new("Caption", value).show(ui).committed {
+                *value = text;
+                *commits += 1;
+            }
+        },
+        ("lake".to_owned(), Vec::new(), 0),
+    );
+    focus_and_type(&mut harness, Role::TextInput, "Caption", "s");
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!(harness.state().1, ["lakes"]);
+    assert_eq!(harness.state().2, 1, "one commit for one edit");
+}
+
+// RC-INLINE-TEXT-FIELD-1.2: a text assistive technology sets without moving focus commits.
+#[test]
+fn an_inline_text_set_without_focus_commits() {
+    let mut harness = inline_harness("lake");
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Caption")
+        .set_text_value_accesskit("pond");
+    harness.run();
+    assert_eq!(harness.state().commits, ["pond"]);
+}
+
+// RC-FIELD-2.1: a read-only field never shows dirty and offers no restore, so it keeps its value.
+#[test]
+fn a_read_only_pick_field_offers_no_restore() {
+    let mut harness = boolean_harness(Some(false), |field| {
+        field
+            .read_only(true)
+            .committed(Some(true))
+            .show_restore_button(true)
+    });
+    harness.run();
+    assert!(!harness.state().dirty);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Restore Notify")
+            .is_none()
+    );
+    assert_eq!(harness.state().value, Some(false));
+}

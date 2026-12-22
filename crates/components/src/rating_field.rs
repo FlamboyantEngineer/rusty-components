@@ -385,6 +385,7 @@ impl RatingLook {
             response,
             pick,
             focus_within,
+            stop: Some(radio_id(stop)),
             name: None,
         }
     }

@@ -34,12 +34,14 @@ rule (no regular expressions in the library: a caller checks a format with `vali
 ## RC-TEXT-FIELD-2 Editing
 
 - **2.1** The field commits its value when Enter is pressed on a single line and when focus
-  leaves the field; Enter in a multiline field inserts a line break. Moving focus between the
+  leaves the field; a text that assistive technology sets without focus commits at once. Enter in
+  a multiline field inserts a line break. Moving focus between the
   text and the field's own buttons does not leave it. Enter keeps focus in the text. An Enter or
   Escape inside an input method composition is the input method's. A commit reports the value
   (`TextFieldResponse::committed`) only when it differs from the committed value, so a repeated
   Enter or the blur after an Enter commits nothing again. Without `committed(…)` the field keeps
-  the committed value itself, starting at the value it first shows; with it the caller controls
+  the committed value itself: a value the caller changes while no part of the field has focus
+  (another record in the form, a late load) is the committed one from then on. With it the caller controls
   it, and the field stays dirty after a commit until the caller passes the new one.
 - **2.2** Escape pressed while the field is dirty puts the committed value back, keeps focus in
   the text and consumes the key (`reverted`). With nothing to revert, Escape takes focus away as
@@ -48,7 +50,8 @@ rule (no regular expressions in the library: a caller checks a format with `vali
   non-empty text shorter than the minimum is `tooShort`, a longer one than the maximum `tooLong`.
   Longer text can be typed or pasted; the field reports it rather than cutting it. Then an email
   field checks that its trimmed text is one email address (the HTML standard's), a URL field that
-  it is absolute (a scheme, and a host for the special schemes), as `typeMismatch`; empty text is
+  it is absolute as the URL standard reads one (a scheme, and for the special schemes a possible
+  host and port; a space is fine after the host), as `typeMismatch`; empty text is
   not checked. Then the caller's `validate` issues, or the `error` shorthand, follow.
 - **2.4** A field is dirty while its value differs from its committed value: its border takes
   the dirty color. With `show_restore_button`, a dirty field shows a restore button (`Restore

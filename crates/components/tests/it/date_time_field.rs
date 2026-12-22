@@ -402,3 +402,33 @@ fn assistive_technology_steps_a_segment() {
     }
     assert_eq!(harness.state().value.as_deref(), Some("09:29"));
 }
+
+// RC-DATE-TIME-FIELD-5.4: a focused segment asks for the on-screen keyboard and takes the text and
+// deletions it sends as input method events.
+#[test]
+fn a_focused_segment_takes_an_on_screen_keyboard() {
+    let mut harness = single(date, |field| field);
+    harness.run();
+    assert!(harness.output().platform_output.ime.is_none());
+    type_in(&mut harness, "Month, Due", "");
+    let segment = harness
+        .get_by_role_and_label(Role::SpinButton, "Month, Due")
+        .rect();
+    let ime = harness.output().platform_output.ime;
+    assert_eq!(ime.map(|ime| ime.rect), Some(segment));
+    for event in [
+        egui::ImeEvent::Commit("3".to_owned()),
+        egui::ImeEvent::Commit("15".to_owned()),
+        egui::ImeEvent::Commit("2026".to_owned()),
+    ] {
+        harness.event(egui::Event::Ime(event));
+        harness.run();
+    }
+    assert_eq!(harness.state().value.as_deref(), Some("2026-03-15"));
+    harness.event(egui::Event::Ime(egui::ImeEvent::DeleteSurrounding {
+        before_chars: 1,
+        after_chars: 0,
+    }));
+    harness.run();
+    assert_eq!(segment_text(&harness, "Year, Due"), "202");
+}

@@ -68,7 +68,8 @@ impl Decimal {
     /// Zero.
     pub const ZERO: Self = Self { units: 0, scale: 0 };
 
-    /// The decimal `units / 10^scale`: `from_scaled(1250, 3)` is `1.25`.
+    /// The decimal `units / 10^scale`: `from_scaled(1250, 3)` is `1.25`. Units past 36 digits, or
+    /// a scale past 36, still compare exactly, but arithmetic past those digits gives `None`.
     pub fn from_scaled(units: i128, scale: u32) -> Self {
         Self { units, scale }.normalized()
     }
@@ -124,7 +125,19 @@ impl Decimal {
 
     /// `self - other`, exactly.
     pub fn checked_sub(self, other: Self) -> Option<Self> {
-        self.checked_add(-other)
+        let (a, b, scale) = self.align(other)?;
+        let difference = Self::from_scaled(a.checked_sub(b)?, scale);
+        difference.fits().then_some(difference)
+    }
+
+    /// The smallest decimal with at most `scale` fraction digits that is not below `self`.
+    pub(crate) fn round_up(self, scale: u32) -> Self {
+        let cut = self.round(scale, Rounding::Trunc);
+        if cut < self {
+            Self::from_scaled(cut.at_scale(scale).unwrap_or(cut.units) + 1, scale)
+        } else {
+            cut
+        }
     }
 
     fn fits(self) -> bool {
@@ -141,6 +154,49 @@ impl Decimal {
         let divisor = pow10(self.scale - scale).unwrap_or(i128::MAX);
         Self::from_scaled(divide_rounded(self.units, divisor, mode), scale)
     }
+}
+
+/// The first of the values `origin + n × step` with at most `digits` fraction digits, and the
+/// distance between such values; `None` when there is none. The step is above zero. Past the
+/// digits a decimal holds both come back as given.
+pub(crate) fn first_multiple(
+    origin: Decimal,
+    step: Decimal,
+    digits: u32,
+) -> Option<(Decimal, Decimal)> {
+    let given = Some((origin, step));
+    let Some((origin_units, step_units, scale)) = origin.align(step) else {
+        return given;
+    };
+    if scale <= digits {
+        return given;
+    }
+    // In integer units, `origin + n × step` is to be divisible by `unit`. Solved directly, since
+    // counting up from the origin may take arbitrarily many steps on a fine grid.
+    let Some(unit) = pow10(scale - digits) else {
+        return given;
+    };
+    // The coefficient of `step` in `gcd = step × coefficient + unit × k`, by extended Euclid.
+    let (mut gcd, mut rest) = (step_units, unit);
+    let (mut coefficient, mut next) = (1i128, 0i128);
+    while rest != 0 {
+        let quotient = gcd / rest;
+        (gcd, rest) = (rest, gcd % rest);
+        (coefficient, next) = (next, coefficient - quotient * next);
+    }
+    if origin_units % gcd != 0 {
+        return None;
+    }
+    let period = unit / gcd;
+    let solve = || {
+        let offset = (origin_units.checked_neg()? / gcd).rem_euclid(period);
+        let count = offset.checked_mul(coefficient.rem_euclid(period))? % period;
+        let first = origin_units.checked_add(count.checked_mul(step_units)?)?;
+        let first = Decimal::from_scaled(first, scale);
+        let step = Decimal::from_scaled(period.checked_mul(step_units)?, scale);
+        (first.fits() && step.fits()).then_some((first, step))
+    };
+    solve().or(given)
 }
 
 /// How many decimal digits an integer has.
@@ -215,7 +271,8 @@ impl std::ops::Neg for Decimal {
 
     fn neg(self) -> Self {
         Self {
-            units: -self.units,
+            // The lowest `i128` has no opposite; the highest is as near as units come.
+            units: self.units.checked_neg().unwrap_or(i128::MAX),
             scale: self.scale,
         }
     }
@@ -240,12 +297,21 @@ impl Ord for Decimal {
         let (a, b) = (self.normalized(), other.normalized());
         match a.align(b) {
             Some((x, y, _)) => x.cmp(&y),
-            // Aligning overflows only when the scales differ by more than the digits allow, so
-            // the signs, then the whole parts, decide.
-            None => (a.units.signum(), a.units / pow10(a.scale).unwrap_or(1))
-                .cmp(&(b.units.signum(), b.units / pow10(b.scale).unwrap_or(1))),
+            None => compare_unaligned(a, b),
         }
     }
+}
+
+/// Compares two normalized decimals whose units overflow at one scale. The units of the one with
+/// the smaller scale do, so of two with one sign it lies further from zero.
+fn compare_unaligned(a: Decimal, b: Decimal) -> Ordering {
+    let further = b.scale.cmp(&a.scale);
+    let size = if a.units < 0 {
+        further.reverse()
+    } else {
+        further
+    };
+    a.units.signum().cmp(&b.units.signum()).then(size)
 }
 
 impl std::hash::Hash for Decimal {
@@ -372,6 +438,25 @@ mod tests {
         assert_eq!(d("1.25").to_scaled(3), Some(1250));
         assert_eq!(d("1.2345").to_scaled(3), None);
         assert_eq!(Decimal::from_scaled(-125, 2).to_string(), "-1.25");
+    }
+
+    // RC-NUMBER-FIELD-1.1: units and scales past the digits a decimal reads still compare, and
+    // never overflow.
+    #[test]
+    fn extreme_units_and_scales_compare() {
+        let tiny = Decimal::from_scaled(1, 50);
+        assert_ne!(tiny, d("1"));
+        assert!(tiny > Decimal::ZERO && tiny < d("1"));
+        assert!(-tiny < Decimal::ZERO && -tiny > d("-1"));
+        assert!(Decimal::from_scaled(1, 90) < tiny);
+        assert!(Decimal::from_scaled(-1, 90) > -tiny);
+        let huge = "9".repeat(36);
+        assert!(Decimal::from_scaled(5, 36) < d(&huge));
+        let lowest = Decimal::from_scaled(i128::MIN, 0);
+        assert!(-lowest > lowest);
+        assert_eq!(d("1").checked_sub(lowest), None);
+        assert_eq!(tiny.checked_add(d("1")), None);
+        assert!(lowest < tiny);
     }
 
     // RC-NUMBER-FIELD-3.3: rounding modes.

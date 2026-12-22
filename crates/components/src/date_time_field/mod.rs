@@ -573,8 +573,8 @@ impl DateTimeField<'_> {
                         .map(|(_, _, digits)| digits)
                         .unwrap_or_default();
                     let fallback = now.map_or(0, |now| start_of(kind, now, cycle));
-                    let events = ui.input(|input| input.events.clone());
-                    for event in events {
+                    crate::fit::ask_for_keyboard(ui, rect, egui::IMEPurpose::Normal);
+                    for event in crate::fit::typed_events(ui) {
                         match event {
                             Event::Text(text) => {
                                 for character in text.chars() {

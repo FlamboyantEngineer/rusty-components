@@ -308,3 +308,23 @@ fn stands_in_its_place_from_the_first_frame() {
         &mut harness("width", plain()),
     );
 }
+
+// RC-EXPRESSION-FIELD-1.3: a source that changes while the field is not being edited is the
+// committed one from then on: Escape brings back no other record's source.
+#[test]
+fn another_records_source_is_the_committed_one() {
+    let mut harness = harness("alpha", plain());
+    harness.run();
+    "beta".clone_into(&mut harness.state_mut().source);
+    harness.run();
+    assert!(!harness.state().dirty);
+    focus_end(&mut harness);
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().source, "beta");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Other")
+        .focus();
+    harness.run();
+    assert_eq!(harness.state().committed, Vec::<String>::new());
+}

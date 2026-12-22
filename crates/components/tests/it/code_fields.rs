@@ -555,3 +555,73 @@ fn grid_keys_move_grow_and_choose() {
     harness.run();
     assert_eq!(harness.state().0, [GridSize::new(3, 6)]);
 }
+
+// RC-MASKED-TEXT-FIELD-2.3: text an input method composes stays as it stands until the
+// composition ends; then the mask reads it once.
+#[test]
+fn masked_composition_is_read_once() {
+    let preedit = |text: &str| {
+        Event::Ime(egui::ImeEvent::Preedit {
+            text: text.to_owned(),
+            active_range_chars: None,
+        })
+    };
+    let commit = |text: &str| Event::Ime(egui::ImeEvent::Commit(text.to_owned()));
+    let mut harness = masked_harness("", "aaaa-99");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Phone")
+        .focus();
+    harness.run();
+    masked_send(&mut harness, preedit("k"));
+    masked_send(&mut harness, preedit("ka"));
+    assert_eq!(masked_text(&harness).as_deref(), Some("ka"));
+    masked_send(&mut harness, commit("ka"));
+    assert_eq!(harness.state().value, "ka");
+    masked_send(&mut harness, preedit("n1"));
+    masked_send(&mut harness, commit("n1t"));
+    assert_eq!(harness.state().value, "kant");
+    masked_send(&mut harness, Event::Text("7".to_owned()));
+    assert_eq!(masked_text(&harness).as_deref(), Some("kant-7"));
+    // A cancelled composition leaves what was there.
+    masked_send(&mut harness, preedit("8"));
+    masked_send(&mut harness, preedit(""));
+    assert_eq!(harness.state().value, "kant7");
+}
+
+// RC-PIN-INPUT-2.10: a focused cell asks for the on-screen keyboard, hidden from its suggestions
+// when concealed, and takes text and deletions the keyboard sends as input method events.
+#[test]
+fn a_focused_cell_takes_an_on_screen_keyboard() {
+    let mut harness = pin_harness("", 4, |field| field);
+    harness.run();
+    assert!(harness.output().platform_output.ime.is_none());
+    focus_cell(&mut harness, 4, 1);
+    let cell = harness.get_by_label("Character 1 of 4").rect();
+    let ime = harness.output().platform_output.ime;
+    assert_eq!(ime.map(|ime| ime.rect), Some(cell));
+    assert_eq!(ime.map(|ime| ime.purpose), Some(egui::IMEPurpose::Normal));
+    send(
+        &mut harness,
+        Event::Ime(egui::ImeEvent::Commit("12".to_owned())),
+    );
+    assert_eq!(harness.state().value, "12");
+    send(
+        &mut harness,
+        Event::Ime(egui::ImeEvent::DeleteSurrounding {
+            before_chars: 1,
+            after_chars: 0,
+        }),
+    );
+    assert_eq!(harness.state().value, "1");
+
+    let mut harness = pin_harness("", 4, |field| field.concealed(true));
+    focus_cell(&mut harness, 4, 1);
+    assert_eq!(
+        harness.output().platform_output.ime.map(|ime| ime.purpose),
+        Some(egui::IMEPurpose::Password)
+    );
+
+    let mut harness = pin_harness("", 4, |field| field.read_only(true));
+    focus_cell(&mut harness, 4, 1);
+    assert!(harness.output().platform_output.ime.is_none(), "read only");
+}

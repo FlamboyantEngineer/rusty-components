@@ -295,3 +295,48 @@ fn arrows_wrap_and_escape_closes_the_list() {
         "the first Escape only closes the list"
     );
 }
+
+/// A composer over `draft`, which holds mention tokens, focused with the caret at its start.
+fn drafted(draft: &str) -> Harness<'static, String> {
+    let mut harness = Harness::new_ui_state(
+        |ui, draft: &mut String| {
+            let mut search = people;
+            let _ = CommentComposer::new("reply")
+                .label("Reply")
+                .value(draft)
+                .mentions(&mut search)
+                .show(ui);
+        },
+        draft.to_owned(),
+    );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+        .focus();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Home);
+    harness.run();
+    harness
+}
+
+// RC-COMMENT-COMPOSER-2.2: text typed before a mention moves the pill, whatever letters its name
+// holds.
+#[test]
+fn typing_before_an_accented_mention_keeps_it() {
+    let mut harness = drafted("@[José](1) hi");
+    harness.event(egui::Event::Text("x".to_owned()));
+    harness.run();
+    assert_eq!(harness.state(), "x@[José](1) hi");
+}
+
+// RC-COMMENT-COMPOSER-2.2: text in a script of several bytes a letter may replace a whole draft
+// that holds a mention.
+#[test]
+fn a_paste_over_a_draft_with_a_mention_replaces_it() {
+    let mut harness = drafted("Hi @[Ana](1)");
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.run();
+    harness.event(egui::Event::Paste("Καλημέρα".to_owned()));
+    harness.run();
+    assert_eq!(harness.state(), "Καλημέρα");
+}
