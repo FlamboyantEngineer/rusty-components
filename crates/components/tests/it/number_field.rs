@@ -415,3 +415,27 @@ fn read_only_refuses_edits() {
     assert_eq!(harness.state().value, Some(d("5")));
     assert_eq!(harness.state().commits, 0);
 }
+
+// RC-NUMBER-FIELD-2.1: a press outside the field reads the draft at once, so a button drawn
+// before the field acts on the number typed; leaving then commits nothing more.
+#[test]
+fn a_button_above_the_field_reads_the_typed_number() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (value, saved, commits): &mut (Option<Decimal>, Vec<Option<Decimal>>, u32)| {
+            if ui.add(rusty_components::Button::new("Save")).clicked() {
+                saved.push(*value);
+            }
+            let edit = NumberField::new("Amount", value)
+                .committed_value(Some(Decimal::from(1)))
+                .show(ui);
+            *commits += u32::from(edit.committed);
+        },
+        (Some(d("1")), Vec::new(), 0),
+    );
+    typed(&mut harness, "Amount", "57");
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!(harness.state().1, [Some(d("57"))]);
+    assert_eq!(harness.state().0, Some(d("57")));
+    assert_eq!(harness.state().2, 1, "one commit for one edit");
+}

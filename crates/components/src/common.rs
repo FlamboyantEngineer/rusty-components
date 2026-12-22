@@ -177,6 +177,20 @@ pub(crate) fn placeholder(
         .color(color)
 }
 
+/// Whether the pointer pressed outside `rect` this frame while the text field `id` had focus. A
+/// field that keeps a draft reads it then, as a browser takes focus away at the press; egui does
+/// at the release, the frame in which a button drawn before the field reports its click.
+pub(crate) fn left_by_press(ui: &Ui, id: egui::Id, rect: Rect) -> bool {
+    ui.memory(|memory| memory.has_focus(id))
+        && ui.input(|input| {
+            input.pointer.any_pressed()
+                && input
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|pos| !rect.contains(pos))
+        })
+}
+
 /// Whether the focused widget lies inside `rect` (as drawn last pass).
 #[cfg(feature = "conversation")]
 pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {

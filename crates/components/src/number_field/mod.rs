@@ -34,6 +34,8 @@ struct Draft {
     edited: bool,
     /// The value and text the draft last showed; another value replaces the draft.
     shown: Option<(Option<Decimal>, String)>,
+    /// A press elsewhere read the draft, so focus leaving with nothing typed since reads no more.
+    read_at_press: bool,
     /// The committed value while the caller passes none (RC-NUMBER-FIELD-4.3).
     own_committed: Committed,
 }
@@ -72,6 +74,10 @@ pub struct NumberFieldResponse {
 /// partial text such as `-` or `1.` stays in the input and reports `decimalUnreadable` meanwhile
 /// (RC-NUMBER-FIELD-2). A value outside the bounds, step or scale snaps onto them when read, or
 /// with [`CommitBehavior::Validate`] stays and reports (RC-NUMBER-FIELD-3).
+///
+/// A press elsewhere reads the draft as well, so a button drawn before the field acts on the
+/// number typed. A release that reaches the same frame as its press comes too early for that:
+/// read the values after drawing the fields where it matters.
 ///
 /// ```no_run
 /// # egui::__run_test_ui(|ui| {
@@ -499,6 +505,7 @@ impl<'a> NumberField<'a> {
         };
         if draft.text != before {
             draft.edited = true;
+            draft.read_at_press = false;
         }
         if press_on_stepper && focused_before {
             ui.memory_mut(|memory| memory.request_focus(control_id));
@@ -521,8 +528,11 @@ impl<'a> NumberField<'a> {
             draft.edited = false;
         }
 
-        // Reads the draft: Enter commits, focus leaving commits (RC-NUMBER-FIELD-2.1).
-        let left = response.lost_focus() && editable;
+        // Reads the draft: Enter commits, a press elsewhere and focus leaving commit
+        // (RC-NUMBER-FIELD-2.1).
+        let pressed_away = crate::common::left_by_press(ui, control_id, group);
+        let left = editable && (pressed_away || response.lost_focus() && !draft.read_at_press);
+        draft.read_at_press = pressed_away || draft.read_at_press && !response.gained_focus();
         if (enter || submit || left)
             && let Ok(typed) = parsed
         {

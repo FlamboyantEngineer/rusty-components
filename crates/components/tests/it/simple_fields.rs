@@ -527,3 +527,26 @@ fn rating_is_one_image_named_by_its_score() {
             .is_some()
     );
 }
+
+// RC-INLINE-TEXT-FIELD-1.2: a press outside the field commits the draft at once, so a button
+// drawn before the field acts on the text typed; leaving then commits nothing more.
+#[test]
+fn a_button_above_an_inline_field_reads_the_typed_text() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (value, saved, commits): &mut (String, Vec<String>, u32)| {
+            if ui.add(rusty_components::Button::new("Save")).clicked() {
+                saved.push(value.clone());
+            }
+            if let Some(text) = InlineTextField::new("Caption", value).show(ui).committed {
+                *value = text;
+                *commits += 1;
+            }
+        },
+        ("lake".to_owned(), Vec::new(), 0),
+    );
+    focus_and_type(&mut harness, Role::TextInput, "Caption", "s");
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!(harness.state().1, ["lakes"]);
+    assert_eq!(harness.state().2, 1, "one commit for one edit");
+}
