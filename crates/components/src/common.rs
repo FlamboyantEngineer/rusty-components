@@ -139,17 +139,15 @@ pub fn paint_focus_inset(painter: &Painter, rect: Rect, corner: CornerRadius, th
 
 /// The frame of a menu, list box or popover: raised, bordered, shadowed (RC-MENU-1.1).
 pub fn overlay_frame(theme: &Theme) -> Frame {
-    Frame::new()
-        .fill(theme.raised())
-        .stroke(Stroke::new(1.0, theme.border()))
-        .corner_radius(rusty_theme::radius(theme.tokens.radius))
-        .shadow(rusty_theme::shadow(theme))
-        .inner_margin(Margin::same(4))
+    raised_frame(
+        theme,
+        rusty_theme::radius(theme.tokens.radius),
+        Margin::same(4),
+    )
 }
 
 /// A raised surface: `--ref-raised` fill, a 1 px `--ref-border`, `corner` and the token shadow,
 /// `padding` inside (menus, popovers, tooltips, toasts and toolbars differ only in these two).
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) fn raised_frame(theme: &Theme, corner: CornerRadius, padding: Margin) -> Frame {
     Frame::new()
         .fill(theme.raised())
@@ -159,25 +157,8 @@ pub(crate) fn raised_frame(theme: &Theme, corner: CornerRadius, padding: Margin)
         .inner_margin(padding)
 }
 
-/// [`raised_frame`]'s shadow and surface as one shape, for content already laid out: set it into
-/// a shape slot reserved before the content.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
-pub(crate) fn raised_shape(theme: &Theme, rect: Rect, corner: CornerRadius) -> egui::Shape {
-    egui::Shape::Vec(vec![
-        rusty_theme::shadow(theme).as_shape(rect, corner).into(),
-        egui::epaint::RectShape::new(
-            rect,
-            corner,
-            theme.raised(),
-            Stroke::new(1.0, theme.border()),
-            StrokeKind::Inside,
-        )
-        .into(),
-    ])
-}
-
 /// Whether the focused widget lies inside `rect` (as drawn last pass).
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
+#[cfg(feature = "conversation")]
 pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
     rect.is_some_and(|rect| {
         ctx.memory(egui::Memory::focused)
@@ -190,14 +171,14 @@ pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
 /// be sized first and the reading and tab order stay start to end. The width lives under the
 /// row's key; a change of more than half a pixel is stored and asks for one more frame.
 #[derive(Clone, Copy, Debug)]
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
+#[cfg(feature = "conversation")]
 pub(crate) struct Trail {
     key: egui::Id,
     /// The width the controls took last frame, 0 when there were none.
     pub(crate) width: f32,
 }
 
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
+#[cfg(feature = "conversation")]
 impl Trail {
     /// The trail of `key` with the width it measured last frame.
     pub(crate) fn remembered(ctx: &egui::Context, key: egui::Id) -> Self {

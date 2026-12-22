@@ -6,7 +6,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, radius};
 
-use crate::common::{focus_visible, paint_focus_inset};
+use crate::common::{focus_visible, memory, paint_focus_inset};
 
 /// Which way panes are laid out: side by side or stacked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -516,7 +516,7 @@ impl SplitView {
 
     /// The sizes the split `id` keeps, if it has been shown.
     pub fn state(ctx: &Context, id: Id) -> Option<SplitState> {
-        ctx.data_mut(|data| load_state(data, id))
+        memory::load_kept(ctx, id)
     }
 
     /// Collapses the collapsible pane `pane` of the split `id` the next time it shows.
@@ -536,7 +536,7 @@ impl SplitView {
         let outer = ui.available_rect_before_wrap();
         let (thickness, _, _) = handle_metrics(self.handle_size);
         let count = self.panes.len();
-        let loaded = ui.data_mut(|data| load_state(data, self.id));
+        let loaded = memory::load_kept::<SplitState>(ui.ctx(), self.id);
         let fresh = loaded.is_none();
         let mut state = loaded.unwrap_or_default();
         let reconciled = reconcile(&mut state, &self.panes);
@@ -649,7 +649,7 @@ impl SplitView {
         ui.allocate_rect(outer, Sense::hover());
         // The kept state is written only when it differs from what was read.
         if fresh || reconciled || changed {
-            ui.data_mut(|data| store_state(data, self.id, state.clone(), self.persist));
+            memory::store_kept(ui.ctx(), self.id, state.clone(), self.persist);
         }
         SplitResponse {
             state,
@@ -665,27 +665,6 @@ fn span_rect(inner: Rect, axis: usize, start: f32, length: f32) -> Rect {
     } else {
         Rect::from_min_size(pos2(inner.min.x, start), vec2(inner.width(), length))
     }
-}
-
-fn load_state(data: &mut egui::util::IdTypeMap, id: Id) -> Option<SplitState> {
-    #[cfg(feature = "persistence")]
-    {
-        data.get_persisted(id).or_else(|| data.get_temp(id))
-    }
-    #[cfg(not(feature = "persistence"))]
-    {
-        data.get_temp(id)
-    }
-}
-
-fn store_state(data: &mut egui::util::IdTypeMap, id: Id, state: SplitState, persist: bool) {
-    #[cfg(feature = "persistence")]
-    if persist {
-        data.insert_persisted(id, state);
-        return;
-    }
-    let _ = persist;
-    data.insert_temp(id, state);
 }
 
 /// Brings the kept state in line with the panes shown: sizes follow panes by id, new panes take

@@ -9,7 +9,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight, radius};
 
 use crate::button::{Button, Variant};
-use crate::common::{focus_visible, galley, paint_focus_inset};
+use crate::common::{focus_visible, galley, memory, paint_focus_inset};
 use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::glyph::Glyph;
 use crate::overlay::Edge;
@@ -308,7 +308,7 @@ impl<'a> DockPanel<'a> {
 
     /// The state the panel `id` keeps, if it has been shown.
     pub fn state(ctx: &Context, id: Id) -> Option<DockState> {
-        ctx.data_mut(|data| load(data, id))
+        memory::load_kept(ctx, id)
     }
 
     /// Selects and reveals `pane` the next time the panel `id` shows.
@@ -350,7 +350,7 @@ impl<'a> DockPanel<'a> {
             .max_size
             .min(parent_length - self.min_main_size)
             .max(self.min_size);
-        let loaded = ui.data_mut(|data| load(data, self.id));
+        let loaded = memory::load_kept::<DockState>(ui.ctx(), self.id);
         let fresh = loaded.is_none();
         let mut state = loaded.unwrap_or(DockState {
             selected: None,
@@ -448,7 +448,7 @@ impl<'a> DockPanel<'a> {
         }
         // The kept state is written only when it differs from what was read (B-23).
         if fresh || state != before {
-            ui.data_mut(|data| store(data, self.id, state.clone(), self.persist));
+            memory::store_kept(ui.ctx(), self.id, state.clone(), self.persist);
         }
         DockResponse {
             selection_changed: state.selected != before.selected,
@@ -1180,25 +1180,4 @@ fn queue(ctx: &Context, id: Id, command: Command) {
         data.get_temp_mut_or_default::<Vec<Command>>(id.with("commands"))
             .push(command);
     });
-}
-
-fn load(data: &mut egui::util::IdTypeMap, id: Id) -> Option<DockState> {
-    #[cfg(feature = "persistence")]
-    {
-        data.get_persisted(id).or_else(|| data.get_temp(id))
-    }
-    #[cfg(not(feature = "persistence"))]
-    {
-        data.get_temp(id)
-    }
-}
-
-fn store(data: &mut egui::util::IdTypeMap, id: Id, state: DockState, persist: bool) {
-    #[cfg(feature = "persistence")]
-    if persist {
-        data.insert_persisted(id, state);
-        return;
-    }
-    let _ = persist;
-    data.insert_temp(id, state);
 }

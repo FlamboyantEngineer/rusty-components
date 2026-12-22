@@ -13,7 +13,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
-use crate::common::{focus_visible, paint_focus_inset};
+use crate::common::{focus_visible, memory, paint_focus_inset};
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use crate::text_match::{MatchOptions, split_match_terms, text_matches_terms};
 use crate::{SearchField, strings};
@@ -812,25 +812,18 @@ impl<'a> CharacterGrid<'a> {
 }
 
 fn load_memory(ui: &Ui, id: Id) -> GridMemory {
-    ui.ctx().memory_mut(|m| {
-        let memory = m.data.get_temp::<GridMemory>(id).unwrap_or_default();
-        #[cfg(feature = "persistence")]
-        let memory = match m.data.get_persisted::<Vec<String>>(id.with("recent")) {
-            Some(recent) if memory.recent.is_empty() => GridMemory { recent, ..memory },
-            _ => memory,
-        };
-        memory
-    })
+    let mut state: GridMemory = memory::load(ui.ctx(), id).unwrap_or_default();
+    if state.recent.is_empty()
+        && let Some(recent) = memory::load_kept(ui.ctx(), id.with("recent"))
+    {
+        state.recent = recent;
+    }
+    state
 }
 
-fn store_memory(ui: &Ui, id: Id, memory: GridMemory, persist: bool) {
-    ui.ctx().memory_mut(|m| {
-        #[cfg(feature = "persistence")]
-        if persist {
-            m.data
-                .insert_persisted(id.with("recent"), memory.recent.clone());
-        }
-        let _ = persist;
-        m.data.insert_temp(id, memory);
-    });
+fn store_memory(ui: &Ui, id: Id, state: GridMemory, persist: bool) {
+    if persist {
+        memory::store_kept(ui.ctx(), id.with("recent"), state.recent.clone(), true);
+    }
+    memory::store(ui.ctx(), id, state);
 }

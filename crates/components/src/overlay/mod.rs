@@ -155,12 +155,7 @@ impl Edge {
 /// `--ref-raised` panel with the border, `--ref-radius-lg` and the shadow: popovers, hover cards
 /// and tours (`.ui-popover`).
 pub(crate) fn panel_frame(theme: &Theme, padding: Margin) -> Frame {
-    Frame::new()
-        .fill(theme.raised())
-        .stroke(Stroke::new(1.0, theme.border()))
-        .corner_radius(rusty_theme::radius(theme.tokens.radius_lg))
-        .shadow(rusty_theme::shadow(theme))
-        .inner_margin(padding)
+    crate::common::raised_frame(theme, rusty_theme::radius(theme.tokens.radius_lg), padding)
 }
 
 #[allow(clippy::too_many_arguments)]

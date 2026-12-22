@@ -337,11 +337,7 @@ impl<'a> CommandPalette<'a> {
                         .max_rect(panel)
                         .layout(egui::Layout::top_down(egui::Align::Min)),
                 );
-                let frame = Frame::new()
-                    .fill(theme.raised())
-                    .stroke(Stroke::new(1.0, theme.border()))
-                    .corner_radius(rusty_theme::radius(theme.tokens.radius_lg))
-                    .shadow(rusty_theme::shadow(&theme));
+                let frame = crate::overlay::panel_frame(&theme, Margin::ZERO);
                 let drawn = frame
                     .show(&mut child, |ui| {
                         ui.set_width(width - 2.0);

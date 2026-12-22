@@ -5,7 +5,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use egui::{
-    Context, EventFilter, FontId, Galley, Id, Key, Modifiers, Response, Sense, Ui,
+    Context, EventFilter, FontId, Galley, Id, Key, Response, Ui,
     text::{LayoutJob, TextFormat, TextWrapping},
 };
 
@@ -158,97 +158,8 @@ pub(crate) fn hold_arrows_of(ui: &Ui, id: Id) {
     });
 }
 
-/// How an item of a roving group senses: the tab stop takes focus, the others only clicks (the
-/// keys reach them through the group), a disabled item only the pointer's hover.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
-pub(crate) fn roving_sense(enabled: bool, is_stop: bool) -> Sense {
-    match (enabled, is_stop) {
-        (false, _) => Sense::hover(),
-        (true, true) => Sense::click(),
-        (true, false) => Sense::CLICK,
-    }
-}
-
-/// Roving focus over a group of keyed items (RC-FOCUS-1): one tab stop, the item the user last
-/// focused or pressed, and the item focused now. Keep it in the group's memory.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
-pub(crate) struct Roving<K> {
-    /// The item that takes Tab into the group.
-    pub(crate) stop: Option<K>,
-    /// The item that had focus at the end of the last pass.
-    pub(crate) focused: Option<K>,
-}
-
-impl<K> Default for Roving<K> {
-    fn default() -> Self {
-        Self {
-            stop: None,
-            focused: None,
-        }
-    }
-}
-
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
-impl<K: Clone + PartialEq> Roving<K> {
-    /// Whether `key` is the tab stop.
-    pub(crate) fn is_stop(&self, key: &K) -> bool {
-        self.stop.as_ref() == Some(key)
-    }
-
-    /// Keeps the stop on a usable item of `keys`: the remembered one while it is there and
-    /// usable, else the one nearest to where it was in `before` (the order last pass), else the
-    /// first usable. Returns the stop's position.
-    pub(crate) fn settle(
-        &mut self,
-        before: &[K],
-        keys: &[K],
-        usable: impl Fn(usize) -> bool,
-    ) -> Option<usize> {
-        let here = self
-            .stop
-            .as_ref()
-            .and_then(|stop| keys.iter().position(|key| key == stop))
-            .filter(|&index| usable(index));
-        let index = here.or_else(|| match &self.stop {
-            Some(stop) => nearest_remaining(before, stop, keys, &usable),
-            None => (0..keys.len()).find(|&index| usable(index)),
-        });
-        self.stop = index.map(|index| keys[index].clone());
-        index
-    }
-
-    /// Follows one item after it was drawn: a press or an assistive technology's focus request
-    /// on a usable item that is not the stop makes it the stop and focuses it; the focused item
-    /// keeps the arrow keys for the group and becomes the stop. Says whether it has focus.
-    pub(crate) fn track(&mut self, ui: &Ui, response: &Response, key: &K, enabled: bool) -> bool {
-        let asked = ui.input(|input| {
-            input.has_accesskit_action_request(response.id, egui::accesskit::Action::Focus)
-        });
-        if enabled && !self.is_stop(key) && (asked || response.clicked()) {
-            self.focus(ui, key.clone(), response.id);
-        }
-        let focused = response.has_focus();
-        if focused {
-            hold_arrows(ui, response);
-            self.stop = Some(key.clone());
-            self.focused = Some(key.clone());
-        }
-        focused
-    }
-
-    /// Moves focus to the item `key`, whose widget is `id`, and makes it the stop.
-    pub(crate) fn focus(&mut self, ui: &Ui, key: K, id: Id) {
-        ui.memory_mut(|memory| memory.request_focus(id));
-        self.stop = Some(key.clone());
-        self.focused = Some(key);
-        ui.ctx().request_repaint();
-    }
-}
-
 /// Where focus goes when the item `lost` left the group: the nearest usable item of `keys` to its
 /// place in `before`, looking after it first, then before it, else the first usable item.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) fn nearest_remaining<K: PartialEq>(
     before: &[K],
     lost: &K,
@@ -329,89 +240,6 @@ pub(crate) fn step_target(
         Step::Previous => (0..from).rev().find(|&index| usable(index)),
         Step::First => (0..count).find(|&index| usable(index)),
         Step::Last => (0..count).rev().find(|&index| usable(index)),
-    }
-}
-
-/// A focus move across a grid's cells.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
-pub(crate) enum GridStep {
-    Up,
-    Down,
-    Left,
-    Right,
-    /// Page Up: a page of rows up.
-    PageUp,
-    /// Page Down: a page of rows down.
-    PageDown,
-    /// Home: the row's first cell.
-    RowStart,
-    /// End: the row's last cell.
-    RowEnd,
-    /// Control or Command with Home: the first cell.
-    First,
-    /// Control or Command with End: the last cell.
-    Last,
-}
-
-/// Takes the grid move pressed this pass: the arrows, Home and End with no modifier, Page Up and
-/// Page Down when the grid pages (`page_keys`), and Control or Command with Home or End. The key
-/// is consumed, so egui and the views around do not move as well.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
-pub(crate) fn grid_step_pressed(ui: &Ui, page_keys: bool) -> Option<GridStep> {
-    ui.input_mut(|input| {
-        if input.modifiers.command_only() {
-            return if input.consume_key(Modifiers::COMMAND, Key::Home) {
-                Some(GridStep::First)
-            } else if input.consume_key(Modifiers::COMMAND, Key::End) {
-                Some(GridStep::Last)
-            } else {
-                None
-            };
-        }
-        if !input.modifiers.is_none() {
-            return None;
-        }
-        [
-            (Key::ArrowUp, GridStep::Up),
-            (Key::ArrowDown, GridStep::Down),
-            (Key::ArrowLeft, GridStep::Left),
-            (Key::ArrowRight, GridStep::Right),
-            (Key::PageUp, GridStep::PageUp),
-            (Key::PageDown, GridStep::PageDown),
-            (Key::Home, GridStep::RowStart),
-            (Key::End, GridStep::RowEnd),
-        ]
-        .into_iter()
-        .filter(|(key, _)| page_keys || !matches!(key, Key::PageUp | Key::PageDown))
-        .find(|(key, _)| input.consume_key(Modifiers::NONE, *key))
-        .map(|(_, step)| step)
-    })
-}
-
-/// The cell `(row, column)` that `step` reaches from `at` on a grid of `rows` by `columns`
-/// cells, `page` rows to a page, stopping at the edges.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
-pub(crate) fn grid_target(
-    (row, column): (usize, usize),
-    step: GridStep,
-    (rows, columns): (usize, usize),
-    page: usize,
-) -> (usize, usize) {
-    let last_row = rows.saturating_sub(1);
-    let last_column = columns.saturating_sub(1);
-    let page = page.max(1);
-    match step {
-        GridStep::Up => (row.saturating_sub(1), column),
-        GridStep::Down => ((row + 1).min(last_row), column),
-        GridStep::Left => (row, column.saturating_sub(1)),
-        GridStep::Right => (row, (column + 1).min(last_column)),
-        GridStep::PageUp => (row.saturating_sub(page), column),
-        GridStep::PageDown => ((row + page).min(last_row), column),
-        GridStep::RowStart => (row, 0),
-        GridStep::RowEnd => (row, last_column),
-        GridStep::First => (0, 0),
-        GridStep::Last => (last_row, last_column),
     }
 }
 
@@ -555,48 +383,27 @@ mod tests {
         assert_eq!(narrow, vec![0, 4]);
     }
 
+    // RC-LIST-ROW-1.2: the nearest usable item, after its place first, then before it.
     #[test]
-    fn grid_steps_stop_at_the_edges() {
-        let size = (4, 3);
-        assert_eq!(grid_target((0, 0), GridStep::Up, size, 2), (0, 0));
-        assert_eq!(grid_target((0, 0), GridStep::Down, size, 2), (1, 0));
-        assert_eq!(grid_target((3, 2), GridStep::Right, size, 2), (3, 2));
-        assert_eq!(grid_target((1, 1), GridStep::PageDown, size, 2), (3, 1));
-        assert_eq!(grid_target((3, 1), GridStep::PageUp, size, 10), (0, 1));
-        assert_eq!(grid_target((2, 1), GridStep::RowStart, size, 2), (2, 0));
-        assert_eq!(grid_target((2, 1), GridStep::RowEnd, size, 2), (2, 2));
-        assert_eq!(grid_target((2, 1), GridStep::First, size, 2), (0, 0));
-        assert_eq!(grid_target((0, 1), GridStep::Last, size, 2), (3, 2));
-    }
-
-    #[test]
-    fn roving_stop_settles_on_a_usable_item() {
+    fn focus_settles_on_the_nearest_remaining_item() {
         let keys = ["a", "b", "c", "d"];
-        let mut roving = Roving::<&str>::default();
-        assert_eq!(roving.settle(&[], &keys, |_| true), Some(0));
-        roving.stop = Some("c");
-        assert_eq!(roving.settle(&keys, &keys, |index| index != 2), Some(3));
-        assert_eq!(roving.stop, Some("d"));
-        // The stop left: the nearest remaining item after its place, then before it.
-        let after = ["a", "b"];
-        assert_eq!(roving.settle(&keys, &after, |_| true), Some(1));
-        assert!(roving.is_stop(&"b"));
         assert_eq!(
             nearest_remaining(&keys, &"b", &["a", "c"], |_| true),
-            Some(1),
-            "after its place first"
+            Some(1)
+        );
+        assert_eq!(
+            nearest_remaining(&keys, &"c", &["a", "b"], |_| true),
+            Some(1)
+        );
+        assert_eq!(
+            nearest_remaining(&keys, &"c", &keys, |index| index != 2),
+            Some(3)
         );
         assert_eq!(
             nearest_remaining(&keys, &"x", &["a", "d"], |index| index == 1),
-            Some(1)
+            Some(1),
+            "the first usable one for an item with no place"
         );
-    }
-
-    #[test]
-    fn roving_sense_by_state() {
-        assert_eq!(roving_sense(true, true), Sense::click());
-        assert_eq!(roving_sense(true, false), Sense::CLICK);
-        assert_eq!(roving_sense(false, true), Sense::hover());
     }
 
     // RC-LIST-ROW-3.2: a letter moves to the next match, wrapping; letters within the pause add to

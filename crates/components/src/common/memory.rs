@@ -7,18 +7,11 @@
 //! - [`store_if_changed`] for state that is the same on most frames (no write, no lock, at rest);
 //! - [`take_state`] and [`put_state`] for a widget's whole memory struct with maps or strings in
 //!   it: moved out and back into the same slot, never cloned (put it back on every path);
-//! - [`with_memory`] for state that callers and closures both reach: kept behind a shared cell, so
-//!   a read clones a pointer, not the maps;
 //! - [`load_kept`] and [`store_kept`] for state that the `persistence` feature saves;
 //! - [`memo`] for a result derived from inputs (a parsed document, a diff), not for what the user
 //!   did.
 
-use std::{
-    any::Any,
-    collections::HashMap,
-    hash::Hash,
-    sync::{Arc, Mutex},
-};
+use std::{any::Any, collections::HashMap, hash::Hash};
 
 use egui::{Context, Id, util::id_type_map::RawKey};
 
@@ -30,12 +23,6 @@ impl<T: 'static + Any + Clone + Send + Sync> Temp for T {}
 /// The value stored under `id`, cloned out.
 pub(crate) fn load<T: Temp>(ctx: &Context, id: Id) -> Option<T> {
     ctx.data(|data| data.get_temp(id))
-}
-
-/// The value stored under `id`, or the type's default.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
-pub(crate) fn load_or_default<T: Temp + Default>(ctx: &Context, id: Id) -> T {
-    load(ctx, id).unwrap_or_default()
 }
 
 /// Stores `value` under `id`.
@@ -57,12 +44,6 @@ pub(crate) fn store_if_changed<T: Temp + PartialEq>(ctx: &Context, id: Id, value
     !same
 }
 
-/// Removes the value stored under `id` and returns it.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
-pub(crate) fn remove<T: Temp + Default>(ctx: &Context, id: Id) -> Option<T> {
-    ctx.data_mut(|data| data.remove_temp(id))
-}
-
 /// Moves the state under `id` out, leaving the default in its slot: no clone of its maps or
 /// strings. Give it back with [`put_state`] on every path, early returns included.
 pub(crate) fn take_state<T: Temp + Default>(ctx: &Context, id: Id) -> T {
@@ -74,44 +55,9 @@ pub(crate) fn put_state<T: Temp + Default>(ctx: &Context, id: Id, state: T) {
     ctx.data_mut(|data| *data.get_temp_mut_or_default::<T>(id) = state);
 }
 
-/// Runs `change` on the state under `id`, kept behind a shared cell: a read clones the cell's
-/// pointer, not the state. The context is not locked while `change` runs, so it may use the
-/// context; it must not call `with_memory` for the same `id` again. The cell is its own type:
-/// [`load`] of `T` under the same `id` does not find it.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
-pub(crate) fn with_memory<T, R>(ctx: &Context, id: Id, change: impl FnOnce(&mut T) -> R) -> R
-where
-    T: 'static + Default + Send,
-{
-    let cell: Arc<Mutex<T>> =
-        ctx.data_mut(|data| data.get_temp_mut_or_default::<Shared<T>>(id).0.clone());
-    // A poisoned cell only means a widget panicked mid-change; the state is still the widget's.
-    let mut state = cell
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    change(&mut state)
-}
-
-/// The shared cell [`with_memory`] stores.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
-struct Shared<T>(Arc<Mutex<T>>);
-
-impl<T> Clone for Shared<T> {
-    fn clone(&self) -> Self {
-        Self(Arc::clone(&self.0))
-    }
-}
-
-impl<T: Default> Default for Shared<T> {
-    fn default() -> Self {
-        Self(Arc::new(Mutex::new(T::default())))
-    }
-}
-
 /// State the `persistence` feature keeps in egui's persisted memory, which eframe saves; without
 /// the feature, temporary state.
 #[cfg(feature = "persistence")]
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) trait Kept: egui::util::id_type_map::SerializableAny {}
 
 #[cfg(feature = "persistence")]
@@ -120,7 +66,6 @@ impl<T: egui::util::id_type_map::SerializableAny> Kept for T {}
 /// State the `persistence` feature keeps in egui's persisted memory, which eframe saves; without
 /// the feature, temporary state.
 #[cfg(not(feature = "persistence"))]
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) trait Kept: Temp {}
 
 #[cfg(not(feature = "persistence"))]
@@ -128,7 +73,6 @@ impl<T: Temp> Kept for T {}
 
 /// The state under `id`: the saved one when the `persistence` feature is on, else (or when
 /// nothing was saved) the temporary one.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) fn load_kept<T: Kept>(ctx: &Context, id: Id) -> Option<T> {
     #[cfg(feature = "persistence")]
     {
@@ -142,7 +86,6 @@ pub(crate) fn load_kept<T: Kept>(ctx: &Context, id: Id) -> Option<T> {
 
 /// Stores `state` under `id`: saved when `persist` is asked and the `persistence` feature is on,
 /// else temporary.
-#[allow(dead_code, reason = "shared helper the size review's area fixes adopt")]
 pub(crate) fn store_kept<T: Kept>(ctx: &Context, id: Id, state: T, persist: bool) {
     #[cfg(feature = "persistence")]
     if persist {
@@ -241,6 +184,7 @@ pub(crate) fn held<V: 'static + Send + Sync>(ctx: &Context) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     fn pass(ctx: &Context, run: impl FnMut(&Context)) {
         let mut run = run;
@@ -249,15 +193,12 @@ mod tests {
     }
 
     #[test]
-    fn stores_loads_and_removes() {
+    fn stores_and_loads() {
         let ctx = Context::default();
         let id = Id::unique("state");
         assert_eq!(load::<u32>(&ctx, id), None);
-        assert_eq!(load_or_default::<u32>(&ctx, id), 0);
         store(&ctx, id, 7_u32);
         assert_eq!(load::<u32>(&ctx, id), Some(7));
-        assert_eq!(remove::<u32>(&ctx, id), Some(7));
-        assert_eq!(load::<u32>(&ctx, id), None);
     }
 
     #[test]
@@ -283,20 +224,6 @@ mod tests {
         assert_eq!(taken, vec!["kept".to_owned()]);
         // While out, the slot holds the default.
         assert_eq!(load::<Vec<String>>(&ctx, id), Some(Vec::new()));
-    }
-
-    #[test]
-    fn shares_state_through_a_cell() {
-        let ctx = Context::default();
-        let id = Id::unique("shared");
-        with_memory(&ctx, id, |count: &mut u32| *count += 1);
-        let seen = with_memory(&ctx, id, |count: &mut u32| {
-            *count += 1;
-            *count
-        });
-        assert_eq!(seen, 2);
-        // The cell is not the plain type.
-        assert_eq!(load::<u32>(&ctx, id), None);
     }
 
     #[test]
