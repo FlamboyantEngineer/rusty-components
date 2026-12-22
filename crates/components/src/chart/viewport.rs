@@ -318,7 +318,19 @@ fn clamp_shown(scale: AxisScale, extent: (f64, f64), wanted: (f64, f64)) -> (f64
     let span = (wanted.1 - wanted.0).clamp(deepest, full);
     // Rounding can leave `e1 - span` a hair below `e0` when the view spans the whole extent.
     let start = wanted.0.clamp(e0, (e1 - span).max(e0));
-    (scale.back(start), scale.back(start + span))
+    // At the extent's ends the view takes them as they are, not as the scale rounds them.
+    (
+        if start <= e0 {
+            extent.0
+        } else {
+            scale.back(start)
+        },
+        if start + span >= e1 {
+            extent.1
+        } else {
+            scale.back(start + span)
+        },
+    )
 }
 
 impl ViewState {
@@ -334,13 +346,19 @@ impl ViewState {
         }
     }
 
+    /// Keeps the range the reader chose; the whole extent is kept as no range, so the view follows
+    /// data added later.
+    fn keep(&mut self, extent: (f64, f64), range: (f64, f64)) {
+        self.range = (range != extent).then_some(range);
+    }
+
     /// Shows `from..to` (source units), cut at the extent's ends.
     pub fn zoom_to(&mut self, scale: AxisScale, extent: (f64, f64), from: f64, to: f64) {
         let (low, high) = (from.min(to).max(extent.0), from.max(to).min(extent.1));
         if let (Some(a), Some(b)) = (scale.forward(low), scale.forward(high))
             && b > a
         {
-            self.range = Some(clamp_shown(scale, extent, (a, b)));
+            self.keep(extent, clamp_shown(scale, extent, (a, b)));
         }
     }
 
@@ -380,7 +398,7 @@ impl ViewState {
             anchor - (anchor - a) * factor,
             anchor + (b - anchor) * factor,
         );
-        self.range = Some(clamp_shown(scale, extent, wanted));
+        self.keep(extent, clamp_shown(scale, extent, wanted));
     }
 
     /// Moves the view by `share` of its span (negative moves left).
@@ -389,7 +407,7 @@ impl ViewState {
         let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
         let (a, b) = (shown(low), shown(high));
         let step = (b - a) * share;
-        self.range = Some(clamp_shown(scale, extent, (a + step, b + step)));
+        self.keep(extent, clamp_shown(scale, extent, (a + step, b + step)));
     }
 }
 
@@ -449,11 +467,8 @@ pub(crate) fn viewport(
             };
             let moved = shown_at(&start, from) - shown_at(&start, pos.x);
             let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
-            state.range = Some(clamp_shown(
-                scale,
-                extent,
-                (shown(range.0) + moved, shown(range.1) + moved),
-            ));
+            let wanted = (shown(range.0) + moved, shown(range.1) + moved);
+            state.keep(extent, clamp_shown(scale, extent, wanted));
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         }
         (Some(Drag::Select { from }), Some(pos)) if response.dragged() => {

@@ -589,3 +589,20 @@ fn a_y_axis_moves_from_where_the_button_went_down() {
     let range = harness.state().expect("the axis moved");
     assert!(close(range, (15.0, 25.0), 0.2), "{range:?}");
 }
+
+// RC-CHART-14.2: a view zoomed out to the whole capture shows the whole capture as it grows.
+#[test]
+fn zooming_all_the_way_out_follows_a_growing_capture() {
+    let mut harness = linked(Host::new(wave(100)), |channel, _| bare(channel));
+    let at = plot(&harness).center();
+    point_at(&mut harness, at);
+    harness.event(Event::Zoom(1.25));
+    harness.run_steps(2);
+    assert!(!close(harness.state().visible, (0.0, 100.0), 1.0));
+    harness.event(Event::Zoom(0.1));
+    harness.run_steps(2);
+    assert_eq!(harness.state().visible, (0.0, 100.0));
+    harness.state_mut().samples = wave(200).collect();
+    harness.run_steps(2);
+    assert_eq!(harness.state().visible, (0.0, 200.0));
+}
