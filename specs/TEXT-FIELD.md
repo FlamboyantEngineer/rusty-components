@@ -39,7 +39,8 @@ rule (no regular expressions in the library: a caller checks a format with `vali
   Escape inside an input method composition is the input method's. A commit reports the value
   (`TextFieldResponse::committed`) only when it differs from the committed value, so a repeated
   Enter or the blur after an Enter commits nothing again. Without `committed(…)` the field keeps
-  the committed value itself, starting at the value it first shows; with it the caller controls
+  the committed value itself: a value the caller changes while no part of the field has focus
+  (another record in the form, a late load) is the committed one from then on. With it the caller controls
   it, and the field stays dirty after a commit until the caller passes the new one.
 - **2.2** Escape pressed while the field is dirty puts the committed value back, keeps focus in
   the text and consumes the key (`reverted`). With nothing to revert, Escape takes focus away as

@@ -629,3 +629,95 @@ fn value_of(text: &str, typed: bool) -> String {
         String::new()
     }
 }
+
+/// Two records shown one at a time in one field, which `show` draws.
+#[derive(Default)]
+struct Records {
+    texts: [String; 2],
+    shown: usize,
+    commits: Vec<String>,
+    dirty: bool,
+}
+
+/// What a records field reports: its commit and whether it is dirty.
+type RecordField = fn(&mut egui::Ui, &mut String) -> (Option<String>, bool);
+
+fn records_harness(texts: [&str; 2], field: RecordField) -> Harness<'static, Records> {
+    Harness::new_ui_state(
+        move |ui, records: &mut Records| {
+            for (at, name) in ["First", "Second"].into_iter().enumerate() {
+                if ui.add(Button::new(name)).clicked() {
+                    records.shown = at;
+                }
+            }
+            let (committed, dirty) = field(ui, &mut records.texts[records.shown]);
+            records.commits.extend(committed);
+            records.dirty = dirty;
+        },
+        Records {
+            texts: texts.map(str::to_owned),
+            ..Records::default()
+        },
+    )
+}
+
+/// Shows the second record, then focuses the field, presses Escape and leaves it.
+fn visit_second(texts: [&str; 2], field: RecordField) {
+    let mut harness = records_harness(texts, field);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Second")
+        .click();
+    harness.run();
+    assert!(!harness.state().dirty, "another record is no edit");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Field")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "First").focus();
+    harness.run();
+    assert_eq!(harness.state().texts, texts);
+    assert_eq!(harness.state().commits, Vec::<String>::new());
+}
+
+// RC-TEXT-FIELD-2.1: a value that changes while the field is not being edited is the committed
+// one from then on, so Escape and leaving never bring back another record's text.
+#[test]
+fn another_records_value_is_the_committed_one() {
+    visit_second(["alpha", "beta"], |ui, text| {
+        let edit = TextField::new("Field", text).show(ui);
+        (edit.committed, edit.dirty)
+    });
+}
+
+// RC-MASKED-TEXT-FIELD-1.1: the same through a mask.
+#[test]
+fn another_records_masked_value_is_the_committed_one() {
+    visit_second(["12", "34"], |ui, text| {
+        let edit = rusty_components::MaskedTextField::new("Field", text, "99").show(ui);
+        (edit.committed, edit.text.dirty)
+    });
+}
+
+// RC-TEXT-FIELD-2.1: Escape still puts back the text the record had when its edit began.
+#[test]
+fn escape_reverts_to_the_shown_records_text() {
+    let mut harness = records_harness(["alpha", "beta"], |ui, text| {
+        let edit = TextField::new("Field", text).show(ui);
+        (edit.committed, edit.dirty)
+    });
+    harness
+        .get_by_role_and_label(Role::Button, "Second")
+        .click();
+    harness.run();
+    let field = harness.get_by_role_and_label(Role::TextInput, "Field");
+    field.focus();
+    field.type_text("!");
+    harness.run();
+    assert!(harness.state().dirty);
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().texts, ["alpha", "beta"]);
+}

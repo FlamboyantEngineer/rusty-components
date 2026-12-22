@@ -273,11 +273,16 @@ impl<'a> ExpressionField<'a> {
                     committed: Some(value.clone()),
                     ..Memory::default()
                 });
+        let had_focus = ui.memory(|m| m.has_focus(context.control_id));
+        // A source that changed while no edit was under way (another record, a late load) is the
+        // committed one from then on (RC-EXPRESSION-FIELD-1.3).
+        if !memory.focus_within && !had_focus {
+            memory.committed = Some(value.clone());
+        }
         let committed = controlled.map_or_else(
             || memory.committed.clone().unwrap_or_default(),
             str::to_owned,
         );
-        let had_focus = ui.memory(|m| m.has_focus(context.control_id));
 
         // The source row: the editor takes the room the unit and actions left last frame.
         let width = options.width.unwrap_or_else(|| ui.available_width());

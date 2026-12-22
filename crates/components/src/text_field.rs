@@ -801,6 +801,11 @@ impl<'a> TextField<'a> {
                     committed: Some(self.value.clone()),
                     ..Memory::default()
                 });
+        // A value that changed while no edit was under way (another record, a late load) is the
+        // committed one from then on (RC-TEXT-FIELD-2.1).
+        if !memory.focus_within && !ui.memory(|memory| memory.has_focus(control_id)) {
+            memory.committed = Some(self.value.clone());
+        }
         let committed = self.committed.map_or_else(
             || memory.committed.clone().unwrap_or_default(),
             str::to_owned,
