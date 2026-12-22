@@ -389,9 +389,9 @@ impl<'a> Questionnaire<'a> {
             plain_enter: true,
             ..CommitRule::default()
         };
-        let pressed_enter = commit_keys(ui, &mut memory.composing, rule).enter;
         // The input lets go of the focus as it takes Enter.
-        let enter = pressed_enter && (input_focus.is_some() || memory.input_focus.is_some());
+        let focused = input_focus.is_some() || memory.input_focus.is_some();
+        let enter = commit_keys(ui, focused, &mut memory.composing, rule).enter;
         memory.composing &= input_focus.is_some();
         memory.input_focus = input_focus;
         if enter {
