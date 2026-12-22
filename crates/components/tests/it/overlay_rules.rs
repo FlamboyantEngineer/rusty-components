@@ -9,8 +9,8 @@ use egui_kittest::{
 use rusty_components::{
     Button, CascaderField, CascaderOption, ColorField, Combobox, Date, DateTimeField, Dialog,
     Drawer, DropdownMenu, NavigationLink, NavigationMenu, PeoplePicker, PeriodField, PickerOption,
-    PickerPerson, Popover, RelativeDateField, Select, SelectField, TimeZoneField, Tour, TourStep,
-    TourTarget, context_menu,
+    PickerPerson, Popover, RelativeDateField, Select, SelectField, TimeZoneField, ToastContent,
+    ToastOptions, ToastQueue, ToastRegion, Tour, TourStep, TourTarget, context_menu,
 };
 
 /// Passes an overlay takes to open, close or settle at most.
@@ -313,4 +313,70 @@ fn a_tour_step_for_a_target_out_of_sight_stays_in_the_window() {
         harness.run_steps(PASSES);
         assert!(!harness.state().0);
     }
+}
+
+// --- Toasts --------------------------------------------------------------------------------------
+
+/// Draws one pass at `time` seconds.
+fn pass_at<S>(harness: &mut Harness<'_, S>, time: f64) {
+    harness.input_mut().time = Some(time);
+    harness.step();
+}
+
+// RC-TOAST-1.2: a toast's lifetime starts when it first shows, however long nothing was drawn
+// before it; so does the lifetime an update gives.
+#[test]
+fn a_toast_added_after_a_pause_lives_its_whole_time() {
+    let queue = ToastQueue::new();
+    let shown_queue = queue.clone();
+    let mut harness = Harness::new_ui_state(
+        move |ui, add: &mut Option<&'static str>| {
+            if let Some(title) = add.take() {
+                shown_queue.add(ToastContent::new(title), ToastOptions::default());
+            }
+            ToastRegion::new(&shown_queue).show(ui.ctx());
+        },
+        None,
+    );
+    pass_at(&mut harness, 1.0);
+    *harness.state_mut() = Some("Saved");
+    pass_at(&mut harness, 61.0);
+    assert_eq!(queue.toasts().len(), 1, "it shows");
+    pass_at(&mut harness, 65.5);
+    assert_eq!(queue.toasts().len(), 1, "still within its five seconds");
+    pass_at(&mut harness, 66.5);
+    assert_eq!(queue.toasts().len(), 0, "its time is up");
+
+    let key = queue.add(
+        ToastContent::new("Saving").pending(true),
+        ToastOptions::default(),
+    );
+    pass_at(&mut harness, 70.0);
+    queue.update(key, ToastContent::new("Saved"), Some(5000));
+    pass_at(&mut harness, 100.0);
+    assert_eq!(
+        queue.toasts().len(),
+        1,
+        "an update counts from its own pass"
+    );
+    pass_at(&mut harness, 105.5);
+    assert_eq!(queue.toasts().len(), 0);
+}
+
+// RC-TOAST-1.2, 1.3: a waiting toast's lifetime starts when its turn comes.
+#[test]
+fn a_waiting_toast_starts_its_time_when_it_shows() {
+    let queue = ToastQueue::new().max_visible(1);
+    let shown_queue = queue.clone();
+    let mut harness = Harness::new_ui(move |ui| {
+        ToastRegion::new(&shown_queue).show(ui.ctx());
+    });
+    pass_at(&mut harness, 1.0);
+    queue.add(ToastContent::new("Second"), ToastOptions::default());
+    let first = queue.add(ToastContent::new("First"), ToastOptions::default());
+    pass_at(&mut harness, 2.0);
+    queue.close(first);
+    pass_at(&mut harness, 60.0);
+    pass_at(&mut harness, 64.0);
+    assert_eq!(queue.toasts().len(), 1, "its five seconds run from 60");
 }
