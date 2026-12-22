@@ -323,11 +323,37 @@ impl DateTimeField<'_> {
 
     /// Whether a day can be picked: within the bounds' days and available.
     fn day_allowed(&self, date: Date) -> bool {
-        let min = self.bound(false).and_then(|bound| bound.date);
-        let max = self.bound(true).and_then(|bound| bound.date);
-        min.is_none_or(|min| date >= min)
-            && max.is_none_or(|max| date <= max)
+        self.day_bound(false).is_none_or(|min| date >= min)
+            && self.day_bound(true).is_none_or(|max| date <= max)
             && self.unavailable.as_ref().is_none_or(|refuse| !refuse(date))
+    }
+
+    /// The last day a range from `anchor` can end on, later or earlier (RC-DATE-TIME-FIELD-4.3):
+    /// the bound, or the day before an unavailable one. The days are asked for one by one only as
+    /// far as the months beside the one on `view`, which is all the calendar can show next.
+    fn reach(&self, anchor: Date, view: Date, later: bool) -> Date {
+        let years = if later { 10_000 } else { -10_000 };
+        let limit = self
+            .day_bound(later)
+            .unwrap_or_else(|| anchor.add_days(years * 366));
+        let Some(refuse) = &self.unavailable else {
+            return limit;
+        };
+        let (step, limit) = if later {
+            (1, limit.min(view.max(anchor).month_start(2).add_days(7)))
+        } else {
+            (-1, limit.max(view.min(anchor).month_start(-1).add_days(-7)))
+        };
+        let mut edge = anchor;
+        while (limit.days() - edge.days()) * step > 0 && !refuse(edge.add_days(step)) {
+            edge = edge.add_days(step);
+        }
+        edge
+    }
+
+    /// The bounds' first or last day.
+    fn day_bound(&self, maximum: bool) -> Option<Date> {
+        self.bound(maximum).and_then(|bound| bound.date)
     }
 
     /// The field's own issue with `moments` (one value or a range's ends), if any
@@ -792,18 +818,9 @@ impl DateTimeField<'_> {
                 _ => None,
             };
             let picking = memory.anchor.map(|anchor| {
-                let reach = |step: i64| {
-                    let mut edge = anchor;
-                    for _ in 0..3660 {
-                        let next = edge.add_days(step);
-                        if !self.day_allowed(next) {
-                            break;
-                        }
-                        edge = next;
-                    }
-                    edge
-                };
-                (anchor, reach(-1), reach(1))
+                let view = memory.view.unwrap_or(anchor);
+                let reach = |later| self.reach(anchor, view, later);
+                (anchor, reach(false), reach(true))
             });
             let preset_rows: Vec<(String, bool)> = self
                 .presets
@@ -834,7 +851,6 @@ impl DateTimeField<'_> {
             if !self.options.required {
                 actions.push((strings::CLEAR.to_owned(), !key.is_empty()));
             }
-            let day_bound = |maximum| self.bound(maximum).and_then(|bound| bound.date);
             let allowed = |date: Date| self.day_allowed(date);
             let shown = calendar::Calendar {
                 id,
@@ -847,7 +863,7 @@ impl DateTimeField<'_> {
                 selected,
                 range,
                 today,
-                bounds: (day_bound(false), day_bound(true)),
+                bounds: (self.day_bound(false), self.day_bound(true)),
                 disabled: false,
                 allowed: &allowed,
                 picking,

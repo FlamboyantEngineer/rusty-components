@@ -533,3 +533,57 @@ fn a_picked_day_replaces_the_shown_one() {
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-17"));
     assert_eq!(segment_text(&harness, "Day, Due"), "17");
 }
+
+fn trip(
+    value: Option<DateRange>,
+    build: impl Fn(DateTimeField<'_>) -> DateTimeField<'_> + 'static,
+) -> Harness<'static, State> {
+    Harness::new_ui_state(
+        move |ui, state: &mut State| {
+            let field = DateTimeField::date_range("Trip", &mut state.range).now(now());
+            let response = build(field).show(ui);
+            record(state, &response);
+        },
+        State {
+            range: value,
+            ..State::default()
+        },
+    )
+}
+
+// RC-DATE-TIME-FIELD-4.3: a range reaches as far as the reader pages; only an unavailable day
+// stops it.
+#[test]
+fn a_range_may_span_more_than_ten_years() {
+    for refuses in [false, true] {
+        let mut harness = trip(
+            Some(DateRange::new("2010-03-01", "2010-03-02")),
+            move |field| {
+                if refuses {
+                    field.unavailable(|date: Date| date.to_string() == "2021-03-20")
+                } else {
+                    field
+                }
+            },
+        );
+        open_calendar(&mut harness);
+        harness
+            .get_by_role_and_label(Role::Button, "Monday, March 1, 2010")
+            .click();
+        harness.run();
+        for _ in 0..11 * 12 {
+            harness.get_by_role_and_label(Role::Button, "Next").click();
+            harness.run();
+        }
+        let past = harness.get_by_role_and_label(Role::Button, "Monday, March 22, 2021");
+        assert_eq!(past.accesskit_node().is_disabled(), refuses);
+        harness
+            .get_by_role_and_label(Role::Button, "Monday, March 15, 2021")
+            .click();
+        harness.run();
+        assert_eq!(
+            harness.state().range,
+            Some(DateRange::new("2010-03-01", "2021-03-15"))
+        );
+    }
+}

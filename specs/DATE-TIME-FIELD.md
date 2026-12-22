@@ -63,7 +63,7 @@ month and year selects, the previous value line, restore and undo, `getDateState
 - **4.1** `granularity` (`Hour`, `Minute`, the default, or `Second`) sets the smallest time
   segment; `hour_cycle` shows hours 1 to 12 with AM or PM (the default) or 00 to 23.
 - **4.3** A range picks its first day, then its last (either order); while the second is chosen
-  the days past an unavailable day from the first are disabled.
+  the days past an unavailable day from the first are disabled. Nothing else limits its length.
 - **4.6** The wheel over a time segment steps it, one step a notch. A time field ends with later
   and earlier buttons (out of the tab order) that step the time segment focused last, else the
   hour.
