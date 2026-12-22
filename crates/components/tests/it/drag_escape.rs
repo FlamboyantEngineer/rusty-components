@@ -268,7 +268,7 @@ fn escape_abandons_a_table_row_drag() {
     assert_escape_abandons(
         |ui| {
             let rows = ["a", "b", "c"].map(str::to_owned);
-            Table::new("table", &rows, &columns(), |row| row.clone())
+            Table::new("table", &rows, &columns(), String::clone)
                 .reorder(Some(DragTrigger::Row))
                 .show(ui, &mut TableState::default())
                 .row_move
@@ -291,7 +291,7 @@ fn escape_abandons_a_table_column_drag() {
         move |ui| {
             let rows = ["a", "b"].map(str::to_owned);
             let before = state.layout.order.clone();
-            Table::new("table", &rows, &columns(), |row| row.clone()).show(ui, &mut state);
+            Table::new("table", &rows, &columns(), String::clone).show(ui, &mut state);
             state.layout.order != before
         },
         |harness| {

@@ -536,8 +536,8 @@ fn hold_drag(harness: &mut Harness<'_, Plan>, label: &str) -> Pos2 {
 #[test]
 fn a_drag_given_up_does_not_start_again() {
     // RC-TIMELINE-2.1: the item's days, the scale, the range or editing change under the drag.
-    let range = Some((day("2026-02-20"), day("2026-04-20")));
     type Change = fn(&mut Plan);
+    let range = Some((day("2026-02-20"), day("2026-04-20")));
     let cases: [(&str, Change); 4] = [
         ("days", |plan| {
             plan.items[1].start = day("2026-03-10");
