@@ -74,12 +74,14 @@ The [specifications](specs/README.md) describe every widget. By family:
 
 ```toml
 [dependencies]
-rusty-components = { git = "https://github.com/FlamboyantEngineer/rusty-components" }
+rusty-components = { git = "https://github.com/FlamboyantEngineer/rusty-components", features = ["charts", "code"] }
 ```
 
-or, with a checkout beside the application, `rusty-components = { path =
-"../rusty-components/crates/components" }`. Use the same egui version: the widgets draw into the
-application's own `egui::Ui`.
+or, with a checkout beside the application, `path = "../rusty-components/crates/components"` in
+place of `git`. The basic widgets are always there; a family with a name in parentheses above is
+behind that feature, and `features = ["full"]` turns everything on ([what each one
+costs](#size-and-features)). Use the same egui version: the widgets draw into the application's own
+`egui::Ui`.
 
 Install the theme once, then add widgets to any `egui::Ui`:
 
@@ -178,7 +180,7 @@ on every invocation. In Windows PowerShell, replace `python3` with `py -3`.
 ```sh
 python3 tools/clean-build.py --preview
 python3 tools/clean-build.py check --workspace
-python3 tools/clean-build.py test --workspace
+python3 tools/clean-build.py test --workspace --features rusty-components/full
 ```
 
 ## Labs
@@ -195,25 +197,31 @@ function names for reading a panic in the browser console.
 
 ## Size and features
 
-Every feature is on by default. An application that wants a smaller binary or a shorter build
-turns the defaults off and names what it shows:
+The defaults are the text fonts, `geist` and `fallback-fonts`. An application names the families it
+shows, and turns the defaults off when it brings its own fonts:
 
 ```toml
-rusty-components = { git = "…", default-features = false, features = ["geist", "fallback-fonts", "code"] }
+rusty-components = { git = "…", features = ["code"] }
+rusty-components = { git = "…", features = ["full"] }                            # everything
+rusty-components = { git = "…", default-features = false, features = ["code"] }  # own fonts
 ```
 
+Emoji need `system-emoji`, `color-emoji` or `monochrome-emoji`, or an emoji font the application
+installs: without one the emoji picker and the reactions draw boxes. A desktop application that
+shows time zones wants `time-zones` too.
+
 Measured with a minimal eframe app (release, stripped, x86-64 Linux; the app without this library is
-12.6 MB and 251 crates). One `Button` with no features costs 0.5 MB and 5 crates; with every default
-feature 2.2 MB and 116 crates. Showing Markdown with the defaults costs 9.6 MB, of which 4.9 MB
+12.6 MB and 251 crates). One `Button` with no features costs 0.5 MB and 5 crates; with `full`
+2.2 MB and 116 crates. Showing Markdown with `full` costs 9.6 MB, of which 4.9 MB
 are the Twemoji images: an app that leaves out `color-emoji` draws emoji with the system's font.
 
 "Crates" counts what a feature alone adds on Linux to the 65 crates of a build without features,
-egui's included; features share crates, and all the defaults together come to 170.
+egui's included; features share crates, and `full` comes to 170.
 
 | Feature | What it adds | Dependencies | Crates | Size |
 | --- | --- | --- | ---: | --- |
-| `geist` | Geist and Geist Mono, installed by `theme::install` |  | 0 | 0.56 MB |
-| `fallback-fonts` | egui's Hack and Ubuntu Light behind Geist, for the glyphs it lacks |  | 1 | 0.7 MB in apps without egui's `default_fonts` |
+| `geist` (default) | Geist and Geist Mono, installed by `theme::install` |  | 0 | 0.56 MB |
+| `fallback-fonts` (default) | egui's Hack and Ubuntu Light behind Geist, for the glyphs it lacks |  | 1 | 0.7 MB in apps without egui's `default_fonts` |
 | `monochrome-emoji` | egui's emoji fonts, for the monochrome emoji drawing |  | 1 | 0.74 MB |
 | `color-emoji` | the Twemoji images (3,994 PNGs) | twemoji-assets, image | 13 | 4.9 MB once emoji are drawn |
 | `system-emoji` | emoji drawn with the system's color emoji font | fontdb, swash | 9 |  |
@@ -228,8 +236,8 @@ egui's included; features share crates, and all the defaults together come to 17
 | `conversation` | Markdown, chat, comments, composers, message scroller (with `code` and `compare`) | pulldown-cmark, jiff | 12 | Markdown alone 1.0 MB |
 | `time-zones` | the IANA time zone database on every platform, for `data-views` and `conversation` | jiff's bundle | 0 | 0.2 MB once zones are read |
 | `pdf` | the PDF viewer | hayro | 39 |  |
-| `persistence` (off) | split view and dock panel sizes kept by eframe | serde | 7 |  |
-| `system-time-zones` (off) | reads `/usr/share/zoneinfo` instead of bundling; use without `time-zones` |  | 0 |  |
+| `persistence` (not in `full`) | split view and dock panel sizes kept by eframe | serde | 7 |  |
+| `system-time-zones` (not in `full`) | reads `/usr/share/zoneinfo` instead of bundling; use without `time-zones` |  | 0 |  |
 
 The linker drops widgets an app does not call, so a feature mostly costs build time until its
 widgets are used. `charts`, `data-views`, `canvas`, `compare` and `codes` together are a third of
