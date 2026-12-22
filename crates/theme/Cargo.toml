@@ -6,6 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 license = "MIT AND OFL-1.1"
 repository.workspace = true
+documentation.workspace = true
+readme.workspace = true
+keywords = ["egui", "theme", "design-tokens", "fonts", "ui"]
+categories.workspace = true
 
 [features]
 default = ["geist", "fallback-fonts"]
