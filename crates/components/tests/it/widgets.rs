@@ -8,8 +8,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Badge, Button, Checkbox, DropdownMenu, MenuItem, Radio, SegmentedChoice, Select, Shortcut,
-    Switch, Tabs, ToggleButton, Tone,
+    Badge, Button, Checkbox, DropdownMenu, MenuItem, ProgressBar, Radio, SegmentedChoice, Select,
+    Shortcut, Switch, Tabs, ToggleButton, Tone,
 };
 
 #[derive(Default)]
@@ -515,4 +515,18 @@ fn shortcut_reads_key_names() {
     });
     let _ = harness.get_by_label("Ctrl+Escape+K");
     let _ = harness.get_by_label("Shift+ArrowUp");
+}
+
+// RC-SEPARATOR-1.2: a rule is decoration, not a splitter between panes; its label is text.
+// Running the harness fails on any nameless node.
+#[test]
+fn a_separator_is_no_splitter() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(rusty_components::Separator::horizontal());
+        ui.add(rusty_components::Separator::horizontal().label("Older"));
+        ui.horizontal(|ui| ui.add(rusty_components::Separator::vertical()));
+    });
+    harness.run();
+    assert_eq!(harness.query_all_by_role(Role::Splitter).count(), 0);
+    harness.get_by_role_and_label(Role::Label, "Older");
 }
