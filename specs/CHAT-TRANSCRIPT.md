@@ -155,6 +155,7 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   `pressable` a button named "Quote from Ana: excerpt" whose bar turns to the accent with focus.
 - **5.2** `ChatDateSeparator`: Today, Yesterday or "Saturday, April 18, 2026" between two lines,
   extra small, muted, medium weight (`chat_day_label`); nothing for an unreadable date.
+  While it says Today or Yesterday it asks for a frame at the reader's next midnight.
 - **5.3** `ChatUnreadDivider`: "New messages" in the danger color and the strong weight between
   danger lines.
 - **5.4** `ChatTypingIndicator`: three 5 px dots pulsing one after another and "Ana is typing…",

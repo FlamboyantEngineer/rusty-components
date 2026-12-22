@@ -649,3 +649,29 @@ fn keys_at_the_bottom_keep_following() {
     harness.run_steps(4);
     harness.get_by_role_and_label(Role::Button, "Jump to latest");
 }
+
+// RC-CHAT-TRANSCRIPT-5.2: Today and Yesterday ask for a frame at the next midnight.
+#[test]
+fn a_day_separator_moves_on_at_midnight() {
+    // 2026-12-18 23:59:55 one hour east of UTC.
+    let now = 1_797_634_795.0;
+    let wait = |date: &str| {
+        let ctx = egui::Context::default();
+        let mut delay = std::time::Duration::ZERO;
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui.add(rusty_components::ChatDateSeparator::new(date, now).utc_offset_minutes(60));
+            });
+            out.textures_delta.clear();
+            delay = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        }
+        delay
+    };
+    let day = |days: f64| {
+        rusty_components::chat_day_label("2026-12-18", now + days * 86_400.0, 3_600).expect("a day")
+    };
+    assert_eq!([day(0.0), day(1.0)], ["Today", "Yesterday"]);
+    assert_eq!(wait("2026-12-18").as_secs(), 5);
+    assert_eq!(wait("2026-12-17").as_secs(), 5);
+    assert!(wait("2026-12-10").as_secs() > 86_400);
+}
