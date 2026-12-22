@@ -17,6 +17,7 @@ Before every commit, run these checks and confirm that all pass. Use `py -3` in 
 
 ```sh
 cargo fmt --all --check
+python3 tools/check-duplicates.py
 python3 -B tools/test-clean-build.py
 python3 tools/clean-build.py lint
 python3 tools/clean-build.py verify

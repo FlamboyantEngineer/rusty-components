@@ -36,6 +36,8 @@ jobs:
         run: cargo fmt --all --check
       - name: Tools parse
         run: for file in tools/*.mjs tools/interactions/*.mjs; do node --check "$file"; done
+      - name: No new duplicate crates
+        run: python3 tools/check-duplicates.py
       - name: Clean-build safety fixtures
         run: python3 -B tools/test-clean-build.py
       - name: Lint workspace, persistence, no defaults, each feature in isolation and the web

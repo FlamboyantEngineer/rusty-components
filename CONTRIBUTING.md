@@ -34,6 +34,10 @@ The egui family in `Cargo.lock` stays on the version the applications that use t
 so the tests and the showcase check the egui they ship. Every stage of the gates builds with
 `--locked`: a change to a `Cargo.toml` brings its lock file along.
 
+An application should get each crate once. `python3 tools/check-duplicates.py` lists the crates the
+library brings twice, and CI fails on one its short list does not name. When egui or hayro moves,
+pick releases that agree on skrifa and take the pair off the list.
+
 ## Branches
 
 Work on a short-lived branch from `dev` and open a pull request to `dev`. CI (`check`) runs the
