@@ -365,6 +365,9 @@ impl<'a> Questionnaire<'a> {
                         }
                     }
                 }
+                // A question that did not show takes no focus when it shows later: the host held
+                // the step back (RC-QUESTIONNAIRE-1.2).
+                memory.focus = None;
                 pressed = actions(
                     ui,
                     &theme,

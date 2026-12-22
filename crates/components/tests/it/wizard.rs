@@ -469,3 +469,68 @@ fn a_read_only_questionnaire_never_submits() {
     harness.run();
     assert!(harness.state().submitted.is_none());
 }
+
+// RC-QUESTIONNAIRE-1.2, RC-WIZARD-3.1: a host that holds the step back ends the move: nothing
+// repaints, and the step takes no focus when it shows later.
+#[test]
+fn a_step_the_host_holds_back_takes_no_focus_later() {
+    #[derive(Default)]
+    struct State {
+        question: String,
+        step: String,
+        hold: bool,
+        answers: Answers,
+        note: String,
+    }
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut State| {
+            let questions = [
+                Question::input("a", "First"),
+                Question::input("b", "Second"),
+            ];
+            let moved = Questionnaire::new("survey", &questions, &mut state.answers)
+                .stepping(true)
+                .current(&mut state.question)
+                .show(ui)
+                .moved;
+            if moved && state.hold {
+                state.question = "a".to_owned();
+            }
+            let steps = [WizardStep::new("one", "One"), WizardStep::new("two", "Two")];
+            let moved = Wizard::new("setup", &steps)
+                .current(&mut state.step)
+                .show(ui, |_, _| ())
+                .moved;
+            if moved && state.hold {
+                state.step = "one".to_owned();
+            }
+            let _ = TextField::new("Note", &mut state.note).show(ui);
+        },
+        State {
+            hold: true,
+            ..State::default()
+        },
+    );
+    for nth in 0..2 {
+        harness
+            .get_all_by_role_and_label(Role::Button, "Next")
+            .nth(nth)
+            .expect("both offer Next")
+            .click();
+        assert!(harness.try_run().is_ok(), "it keeps repainting");
+    }
+    harness
+        .get_by_role_and_label(Role::TextInput, "Note")
+        .focus();
+    harness.run();
+    harness.state_mut().question = "b".to_owned();
+    harness.state_mut().step = "two".to_owned();
+    harness.run();
+    harness.get_by_role_and_label(Role::TextInput, "Second");
+    harness.get_by_role_and_label(Role::Heading, "Two");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Note")
+            .is_focused()
+    );
+}

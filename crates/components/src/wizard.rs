@@ -440,6 +440,9 @@ impl<'a> Wizard<'a> {
             })
             .response;
 
+        // A step the host held back takes no focus when it shows later (RC-WIZARD-3.1).
+        memory.focus = None;
+
         // The moves the reader made this frame.
         if pending || finished {
             submitted &= !pending && !finished;

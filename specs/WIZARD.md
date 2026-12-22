@@ -46,4 +46,5 @@ own focus trap applies).
 ## RC-WIZARD-3 Accessibility
 
 - **3.1** After every move made from the wizard, focus moves to the new panel's heading, which
-  takes focus only then and is never a Tab stop. The first frame moves no focus.
+  takes focus only then and is never a Tab stop. The first frame moves no focus, and a step the
+  host held back takes none when it shows later.
