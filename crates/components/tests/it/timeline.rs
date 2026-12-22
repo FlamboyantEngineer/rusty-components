@@ -514,3 +514,83 @@ fn an_unreadable_range_shows_the_items() {
         );
     }
 }
+
+/// Presses the middle of `label` and moves it 96 px on, leaving the button down.
+fn hold_drag(harness: &mut Harness<'_, Plan>, label: &str) -> Pos2 {
+    let from = harness
+        .get_by_role_and_label(Role::Button, label)
+        .rect()
+        .center();
+    let to = from + egui::vec2(96.0, 0.0);
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    press(harness, from, true);
+    harness.run();
+    for t in [0.5, 1.0] {
+        harness.event(Event::PointerMoved(from.lerp(to, t)));
+        harness.run();
+    }
+    to
+}
+
+#[test]
+fn a_drag_given_up_does_not_start_again() {
+    // RC-TIMELINE-2.1: the item's days, the scale, the range or editing change under the drag.
+    let range = Some((day("2026-02-20"), day("2026-04-20")));
+    type Change = fn(&mut Plan);
+    let cases: [(&str, Change); 4] = [
+        ("days", |plan| {
+            plan.items[1].start = day("2026-03-10");
+            plan.items[1].end = Some(day("2026-03-12"));
+        }),
+        ("scale", |plan| plan.scale = TimelineScale::Week),
+        ("range", |plan| {
+            plan.range = Some((day("2026-02-20"), day("2026-05-20")));
+        }),
+        ("editing", |plan| plan.editable = false),
+    ];
+    for (case, change) in cases {
+        let mut harness = timeline(Plan { range, ..plan() });
+        harness.run();
+        let at = hold_drag(&mut harness, "Sketches");
+        change(harness.state_mut());
+        harness.run();
+        harness.state_mut().editable = true;
+        harness.run();
+        harness.event(Event::PointerMoved(at + egui::vec2(10.0, 0.0)));
+        harness.run();
+        press(&mut harness, at, false);
+        harness.run();
+        assert_eq!(harness.state().changes, [], "{case}");
+        // The next press drags again.
+        hold_drag(&mut harness, "Sketches");
+        press(&mut harness, at, false);
+        harness.run();
+        assert_eq!(harness.state().changes.len(), 1, "{case}");
+    }
+}
+
+#[test]
+fn a_drag_ends_with_the_chart() {
+    // RC-TIMELINE-2.1: let go while the table shows, the drag leaves nothing behind.
+    let mut harness = timeline(plan());
+    harness.run();
+    let before = harness
+        .get_by_role_and_label(Role::Button, "Sketches")
+        .rect();
+    let at = hold_drag(&mut harness, "Sketches");
+    harness.state_mut().view = TimelineView::Table;
+    harness.run();
+    press(&mut harness, at, false);
+    harness.run();
+    harness.state_mut().view = TimelineView::Chart;
+    harness.run();
+    harness.run();
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Button, "Sketches")
+            .rect(),
+        before
+    );
+    assert_eq!(harness.state().changes, []);
+}

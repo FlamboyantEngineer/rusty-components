@@ -239,9 +239,12 @@ enum Edge {
 struct Drag {
     item: String,
     edge: Edge,
-    /// The days the drag started from, and its pixels per day: a change to either gives it up.
+    /// The days and kind the drag started from, its pixels per day and the explicit range: a
+    /// change to any of them gives it up.
     source: (Date, Date),
+    kind: TimelineItemKind,
     pixels: f32,
+    range: Option<(Date, Date)>,
     draft: (Date, Date),
     moved: bool,
 }
@@ -453,13 +456,18 @@ impl<'a> Timeline<'a> {
             self.first_day_of_week,
         );
         let pixels = self.scale.pixels_per_day();
-        // A drag belongs to the days and scale it started with (RC-TIMELINE-2.1).
+        // A drag belongs to the days, scale and range it started with, and ends with the button,
+        // also when that was let go while no chart drew (RC-TIMELINE-2.1).
+        let held = ui.input(|input| input.pointer.any_down() || input.pointer.any_released());
         if let Some(drag) = &memory.drag {
             let current = self.items.iter().find(|item| item.id == drag.item);
-            let keep = self.editable
+            let keep = held
+                && self.editable
+                && drag.range == self.range
                 && (drag.pixels - pixels).abs() < f32::EPSILON
                 && current.is_some_and(|item| {
                     item.days() == drag.source
+                        && item.kind == drag.kind
                         && !item.read_only
                         && row_index.contains_key(item.row_id.as_str())
                 });
@@ -798,32 +806,37 @@ impl<'a> Timeline<'a> {
                         Some((edge, handle)) => (edge, handle),
                         None => (Edge::Body, response.clone()),
                     };
+                    // Only a new press starts a drag: one given up under a held button stays so.
+                    if (movable || edge != Edge::Body) && drag_response.drag_started() {
+                        memory.drag = Some(Drag {
+                            item: item.id.clone(),
+                            edge,
+                            source: item.days(),
+                            kind: item.kind,
+                            pixels,
+                            range: self.range,
+                            draft: item.days(),
+                            moved: false,
+                        });
+                    }
                     if (movable || edge != Edge::Body)
-                        && (drag_response.drag_started() || drag_response.dragged())
+                        && drag_response.dragged()
+                        && let Some(drag) = &mut memory.drag
+                        && drag.item == item.id
                     {
                         let press = ui.input(|input| input.pointer.press_origin());
                         let now = ui.input(|input| input.pointer.interact_pos());
                         if let (Some(press), Some(now)) = (press, now) {
                             let travel = now.x - press.x;
-                            let drag = memory.drag.get_or_insert_with(|| Drag {
-                                item: item.id.clone(),
-                                edge,
-                                source: item.days(),
-                                pixels,
-                                draft: item.days(),
-                                moved: false,
-                            });
-                            if drag.item == item.id {
-                                if travel.abs() >= 3.0 {
-                                    drag.moved = true;
-                                }
-                                if drag.moved {
-                                    #[allow(clippy::cast_possible_truncation)]
-                                    // Whole days on screen.
-                                    let delta = (travel / pixels).round() as i64;
-                                    drag.draft =
-                                        dragged_days(drag.source, drag.edge, delta, self.range);
-                                }
+                            if travel.abs() >= 3.0 {
+                                drag.moved = true;
+                            }
+                            if drag.moved {
+                                #[allow(clippy::cast_possible_truncation)]
+                                // Whole days on screen.
+                                let delta = (travel / pixels).round() as i64;
+                                drag.draft =
+                                    dragged_days(drag.source, drag.edge, delta, self.range);
                             }
                         }
                     }
