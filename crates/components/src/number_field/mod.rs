@@ -420,7 +420,8 @@ impl<'a> NumberField<'a> {
                 // Control+Enter submits what holds the field: read the draft first, and leave
                 // the key to the submit (RC-NUMBER-FIELD-2.1).
                 submit = input.modifiers.command && input.key_pressed(Key::Enter);
-                escape = input.consume_key(Modifiers::NONE, Key::Escape);
+                // With no draft to put back, the key goes on to what holds the field.
+                escape = draft.edited && input.consume_key(Modifiers::NONE, Key::Escape);
                 if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
                     step_key = Some(true);
                 } else if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
@@ -523,7 +524,7 @@ impl<'a> NumberField<'a> {
         };
 
         // Escape puts the value's text back and keeps focus (RC-NUMBER-FIELD-2.3).
-        if escape && draft.edited {
+        if escape {
             draft.text = self.write(*self.value);
             draft.edited = false;
         }

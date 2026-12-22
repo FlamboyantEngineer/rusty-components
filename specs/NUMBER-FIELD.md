@@ -45,7 +45,8 @@ serves every use.
   `decimalUnreadable` (validity `BadInput`); Enter and leaving leave the value as it was. Empty
   text is an empty value.
 - **2.3** Escape puts the value's text back in place of an edited draft and keeps focus (egui
-  would otherwise drop focus, which reads the draft).
+  would otherwise drop focus, which reads the draft). With no edited draft the key goes on, so the
+  next Escape closes a dialog around the field.
 - **2.4** A value set from outside the input replaces the text; a frame with the same value
   keeps what is being typed. Pasted text is read like typed text.
 - **2.5** Arrow Up and Arrow Down, and the step buttons, step the decimal the input shows (the

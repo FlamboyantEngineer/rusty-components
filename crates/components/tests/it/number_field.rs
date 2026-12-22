@@ -452,3 +452,28 @@ fn a_number_set_without_focus_commits() {
     assert_eq!(harness.state().value, Some(d("7")));
     assert_eq!(harness.state().commits, 1);
 }
+
+// RC-NUMBER-FIELD-2.3: Escape puts a typed draft back first; with nothing typed it goes on and
+// closes the dialog around the field.
+#[test]
+fn escape_without_a_draft_closes_the_dialog() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (open, value): &mut (bool, Option<Decimal>)| {
+            let _ = rusty_components::Dialog::new("settings")
+                .title("Settings")
+                .show(ui.ctx(), open, |ui, _| {
+                    let _ = NumberField::new("Level", value).show(ui);
+                });
+        },
+        (true, Some(d("5"))),
+    );
+    harness.run();
+    typed(&mut harness, "Level", "7");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.state().0, "the first Escape drops the draft");
+    assert_eq!(shown(&harness, "Level"), "5");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!harness.state().0, "the next closes the dialog");
+}
