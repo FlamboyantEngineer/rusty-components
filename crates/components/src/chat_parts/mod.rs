@@ -606,10 +606,13 @@ impl Drawer<'_, '_> {
                     let _ = self.math;
                     &part.tokens
                 };
-                let labels: Vec<String> = list_text_tokens(&part.text, tokens)
-                    .into_iter()
-                    .map(token_label)
-                    .collect();
+                // Only code blocks read them.
+                let labels = std::cell::LazyCell::new(|| -> Vec<String> {
+                    list_text_tokens(&part.text, tokens)
+                        .into_iter()
+                        .map(token_label)
+                        .collect()
+                });
                 let apply = self.apply.clone();
                 let mut applied = None;
                 let mut block_index = 0;
@@ -618,12 +621,16 @@ impl Drawer<'_, '_> {
                         return false;
                     };
                     block_index += 1;
-                    let code = restore_token_labels(text, &labels);
-                    let code = code.strip_suffix('\n').unwrap_or(&code).to_owned();
+                    let restored = if labels.is_empty() {
+                        Cow::Borrowed(text.as_str())
+                    } else {
+                        Cow::Owned(restore_token_labels(text, &labels))
+                    };
+                    let code = restored.strip_suffix('\n').unwrap_or(&restored);
                     let plain = language
                         .as_deref()
                         .is_none_or(|language| matches!(language, "text" | "txt" | "plain"));
-                    let mut view = CodeBlock::new(&code)
+                    let mut view = CodeBlock::new(code)
                         .id_salt(("fence", block_index))
                         .wrap(plain)
                         .in_reply();
@@ -637,7 +644,7 @@ impl Drawer<'_, '_> {
                         applied = Some(AppliedCode {
                             code: value,
                             part: ChatCodePart {
-                                code: code.clone(),
+                                code: code.to_owned(),
                                 language: language.clone(),
                                 ..ChatCodePart::default()
                             },

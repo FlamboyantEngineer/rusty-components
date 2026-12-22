@@ -94,8 +94,29 @@ impl HeadingIds {
     }
 }
 
+/// Puts `prefix` before the ids of the document's headings (RC-MARKDOWN-2.2).
+pub(super) fn prefix_heading_ids(document: &mut MarkdownDocument, prefix: &str) {
+    if prefix.is_empty() {
+        return;
+    }
+    let mut stack: Vec<&mut Vec<MarkdownBlock>> = vec![&mut document.children];
+    while let Some(blocks) = stack.pop() {
+        for block in blocks {
+            match block {
+                MarkdownBlock::Heading { id, .. } => id.insert_str(0, prefix),
+                MarkdownBlock::Blockquote(children) => stack.push(children),
+                MarkdownBlock::List(list) => {
+                    stack.extend(list.items.iter_mut().map(|item| &mut item.children));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// The document's headings in order, as [`Outline`](crate::Outline) takes them, with ids
-/// carrying the `heading_id_prefix` the `Markdown` that draws the document uses.
+/// carrying the `heading_id_prefix` the `Markdown` that draws the document uses: for a document
+/// parsed apart from it, as its response's document carries the prefix already.
 pub fn list_markdown_headings(
     document: &MarkdownDocument,
     heading_id_prefix: &str,

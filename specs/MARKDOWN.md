@@ -37,15 +37,16 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
 ## RC-MARKDOWN-2 Drawing
 
 - **2.1** `Markdown::new(id_salt, source).show(ui)` draws `source` (text, parsed once while it
-  stays the same, or a `MarkdownDocument`) top-down with the reference sheet's spacing: headings
+  stays the same, a `MarkdownDocument`, or an `Arc` of one, which is drawn without a copy) top-down with the reference sheet's spacing: headings
   strong at 1.6, 1.3, 1.1 and 1 em with `1.2em` above and `0.5em` below, paragraphs, lists and
   quotes `0.75em` apart (margins collapse; none above the first block or below the last),
   paragraphs of tight list items without spacing. Lists draw their bullet or number in a `1.5em`
   gutter; block quotes after a 3-point border in the muted color; thematic breaks as a
   separator.
-- **2.2** With `.heading_id_prefix`, the response's document and `list_markdown_headings`
-  carry prefixed ids. A link to `#slug` of one of the document's headings (as written or
-  percent-decoded once) scrolls to it.
+- **2.2** With `.heading_id_prefix`, the response's document carries prefixed ids; for a document
+  the host parsed itself, `list_markdown_headings` puts the same prefix before them. A link to
+  `#slug` of one of the document's headings, or to its prefixed id (as written or percent-decoded
+  once), scrolls to it.
 - **2.3** Links draw in the accent ink, underlined, as link nodes named by their text. A click
   reports the destination in `clicked_link` and opens it through egui (an absolute `http` or
   `https` URL in a new tab), unless it scrolls to a heading. A link holds no other link.
