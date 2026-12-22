@@ -44,7 +44,7 @@ use crate::{
         ChipIcon, ChipLayout, ChipMenu, ChipSpan, MessageReferencePresentation, chip_context_menus,
         paint_icons, paint_spans,
     },
-    safe_url::is_safe_url,
+    safe_url::{DEFAULT_URL_SCHEMES, is_openable_url, is_safe_url, leaves_page},
 };
 
 /// How images show (`images`).
@@ -109,6 +109,7 @@ pub struct MarkdownResponse {
     pub document: Arc<MarkdownDocument>,
     /// The destination of the link clicked this frame. Links to another place open through
     /// egui's `open_url`; a `#fragment` naming one of the document's headings scrolls to it.
+    /// Outside a web page a relative address is only reported here, for the host to resolve.
     pub clicked_link: Option<String>,
 }
 
@@ -299,11 +300,10 @@ impl<'a> Markdown<'a> {
             {
                 scroll_to = Some(heading);
                 ui.ctx().request_repaint();
-            } else {
-                let absolute = href.starts_with("http://") || href.starts_with("https://");
+            } else if is_openable_url(href, &DEFAULT_URL_SCHEMES) {
                 ui.ctx().open_url(OpenUrl {
                     url: href.clone(),
-                    new_tab: absolute,
+                    new_tab: leaves_page(href),
                 });
             }
         }

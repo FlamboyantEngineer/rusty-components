@@ -52,8 +52,11 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   `#slug` of one of the document's headings, or to its prefixed id (as written or percent-decoded
   once), scrolls to it.
 - **2.3** Links draw in the accent ink, underlined, as link nodes named by their text. A click
-  reports the destination in `clicked_link` and opens it through egui (an absolute `http` or
-  `https` URL in a new tab), unless it scrolls to a heading. A link holds no other link.
+  reports the destination in `clicked_link` and opens it through egui (an `http` or `https` URL,
+  in any case, or in a web page `//host`, in a new tab), unless it scrolls to a heading. Outside a
+  web page nothing resolves a relative address, and the platform would open it as a file or a
+  network share, so it is only reported; an address that starts with `\` or holds a control
+  character never opens. A link holds no other link.
 - **2.4** Code blocks draw monospace at `0.9em` on the surface with a border, scrolling
   sideways; inline code monospace on the surface.
 - **2.5** Tables draw through Prose Table, aligned as the divider row says, scrolling sideways

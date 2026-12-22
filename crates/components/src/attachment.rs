@@ -150,15 +150,15 @@ const SCHEMES: [&str; 5] = ["http", "https", "blob", "data", "bytes"];
 /// Whether an address is relative or uses one of the safe schemes, or one of `extra`, read as
 /// the shared check reads it (control characters ignored first). A blank address is none.
 fn is_safe_url(url: &str, extra: &[String]) -> bool {
-    if url.trim().is_empty() {
-        return false;
-    }
-    let schemes: Vec<&str> = SCHEMES
+    !url.trim().is_empty() && crate::safe_url::is_safe_url(url, &schemes(extra))
+}
+
+fn schemes(extra: &[String]) -> Vec<&str> {
+    SCHEMES
         .iter()
         .copied()
         .chain(extra.iter().map(String::as_str))
-        .collect();
-    crate::safe_url::is_safe_url(url, &schemes)
+        .collect()
 }
 
 /// The glyph of a kind; other files take their media family's (RC-ATTACHMENT-1.3).
@@ -532,7 +532,10 @@ impl<'a> Attachment<'a> {
     }
 
     fn has_download(&self, status: AttachmentStatus) -> bool {
-        status == AttachmentStatus::Complete && self.safe(self.data.url.as_ref()).is_some()
+        status == AttachmentStatus::Complete
+            && self.safe(self.data.url.as_ref()).is_some_and(|url| {
+                self.host_downloads || crate::safe_url::is_openable_url(url, &schemes(self.schemes))
+            })
     }
 
     /// Download: a small ghost button that opens the file's address in a new tab, which a

@@ -807,9 +807,8 @@ fn menu_id(button: &Response) -> Id {
 
 /// Follows `href` through egui's `open_url`.
 fn open(ui: &Ui, href: &str, external: bool) {
-    let absolute = href.starts_with("http://") || href.starts_with("https://");
     ui.ctx().open_url(OpenUrl {
         url: href.to_owned(),
-        new_tab: external || absolute,
+        new_tab: external || crate::safe_url::leaves_page(href),
     });
 }
