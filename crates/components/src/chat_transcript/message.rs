@@ -552,14 +552,16 @@ impl<'a> ChatMessage<'a> {
                 .override_text_color
                 .unwrap_or_else(|| theme.text());
             job.append(text, 0.0, egui::TextFormat::simple(font.clone(), color));
+            let width = ui.available_width();
+            let label = ui.add(egui::Label::new(job.clone()).wrap());
             if caret {
-                job.append(
-                    "\u{258d}",
-                    0.0,
-                    egui::TextFormat::simple(font, theme.muted()),
-                );
+                // The label's own layout, for where its text ends.
+                job.wrap.max_width = width;
+                let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+                let end = galley.pos_from_cursor(galley.end());
+                let at = label.rect.min + end.min.to_vec2();
+                paint_caret(ui, &theme, at, end.height());
             }
-            ui.add(egui::Label::new(job).wrap());
         })
     }
 
@@ -758,7 +760,10 @@ impl<'a> ChatMessage<'a> {
                         } else {
                             content(ui);
                             if caret {
-                                ui.label(egui::RichText::new("\u{258d}").color(theme.muted()));
+                                let line = ui.text_style_height(&egui::TextStyle::Body);
+                                let (rect, _) =
+                                    ui.allocate_exact_size(vec2(line, line), Sense::hover());
+                                paint_caret(ui, &theme, rect.min, line);
                             }
                             Some(())
                         }
@@ -1238,4 +1243,15 @@ impl<'a> ChatMessage<'a> {
         }
         bar
     }
+}
+
+/// The caret after a streaming message's text (`content: '▍'`, muted): the block's left three
+/// eighths, painted, since a font may lack the character.
+fn paint_caret(ui: &Ui, theme: &Theme, at: egui::Pos2, line: f32) {
+    let size = theme.tokens.font_size;
+    let rect = egui::Rect::from_min_size(
+        egui::pos2(at.x, at.y + (line - size) / 2.0),
+        vec2(size * 3.0 / 8.0, size),
+    );
+    ui.painter().rect_filled(rect, 0.0, theme.muted());
 }

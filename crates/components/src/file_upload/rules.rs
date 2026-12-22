@@ -6,7 +6,7 @@ use std::{path::PathBuf, sync::Arc};
 use crate::{Glyph, content::format_meta_line, strings};
 
 /// A file offered to an upload: chosen in the owner's file chooser, or dropped on the drop zone.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 #[must_use]
 pub struct OfferedFile {
     /// The file's name, with its extension.
@@ -19,7 +19,31 @@ pub struct OfferedFile {
     pub path: Option<PathBuf>,
     /// The file's bytes, where the system hands them over (on the web).
     pub bytes: Option<Arc<[u8]>>,
+    /// The system does not tell the size: `size` is 0 and the size limits are not checked.
+    pub size_unknown: bool,
+    /// egui's handle of a dropped file, which reads its contents (`bytes`, or `bytes_async` on the
+    /// web, where a file has no path to read).
+    pub handle: Option<egui::DroppedFileHandle>,
 }
+
+impl PartialEq for OfferedFile {
+    fn eq(&self, other: &Self) -> bool {
+        let same_handle = match (&self.handle, &other.handle) {
+            (Some(one), Some(two)) => Arc::ptr_eq(one, two),
+            (None, None) => true,
+            _ => false,
+        };
+        self.name == other.name
+            && self.mime == other.mime
+            && self.size == other.size
+            && self.path == other.path
+            && self.bytes == other.bytes
+            && self.size_unknown == other.size_unknown
+            && same_handle
+    }
+}
+
+impl Eq for OfferedFile {}
 
 impl OfferedFile {
     /// A file named `name` of MIME type `mime` (empty when unknown), `size` bytes long.
@@ -30,6 +54,8 @@ impl OfferedFile {
             size,
             path: None,
             bytes: None,
+            size_unknown: false,
+            handle: None,
         }
     }
 
@@ -42,13 +68,14 @@ impl OfferedFile {
     /// The file's bytes, which also give its size.
     pub fn bytes(mut self, bytes: Arc<[u8]>) -> Self {
         self.size = bytes.len() as u64;
+        self.size_unknown = false;
         self.bytes = Some(bytes);
         self
     }
 
     /// A file egui reports dropped: its name, its MIME type as its extension gives it, and its
-    /// size, read from the system where it gives paths (on the web it stays 0 until the owner
-    /// reads the file).
+    /// size: from the system where it gives paths, from the browser on the web. A size neither
+    /// tells is reported as [`OfferedFile::size_unknown`].
     pub fn from_dropped(dropped: &dyn egui::DroppedFile) -> Self {
         let path = dropped.path();
         let name = path
@@ -56,7 +83,10 @@ impl OfferedFile {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
         let mime = mime_of(&name);
-        Self::new(name, mime, file_size(path)).path(path.to_path_buf())
+        let size = dropped_size(dropped);
+        let mut file = Self::new(name, mime, size.unwrap_or(0)).path(path.to_path_buf());
+        file.size_unknown = size.is_none();
+        file
     }
 }
 
@@ -122,13 +152,15 @@ pub fn mime_of(name: &str) -> &'static str {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn file_size(path: &std::path::Path) -> u64 {
-    std::fs::metadata(path).map_or(0, |metadata| metadata.len())
+fn dropped_size(dropped: &dyn egui::DroppedFile) -> Option<u64> {
+    std::fs::metadata(dropped.path())
+        .ok()
+        .map(|metadata| metadata.len())
 }
 
 #[cfg(target_arch = "wasm32")]
-fn file_size(_path: &std::path::Path) -> u64 {
-    0
+fn dropped_size(dropped: &dyn egui::DroppedFile) -> Option<u64> {
+    dropped.web_file().map(|file| file.size() as u64)
 }
 
 /// Why an offered file was refused (RC-FILE-UPLOAD-2.3).
@@ -243,6 +275,8 @@ impl FileRules<'_> {
     fn check(&self, file: &OfferedFile) -> Option<RejectionReason> {
         if !is_file_type_accepted(&file.name, &file.mime, &self.accepted) {
             Some(RejectionReason::Type)
+        } else if file.size_unknown {
+            None
         } else if self.max_size.is_some_and(|max| max > 0 && file.size > max) {
             Some(RejectionReason::Size)
         } else if self.min_size.is_some_and(|min| file.size < min) {

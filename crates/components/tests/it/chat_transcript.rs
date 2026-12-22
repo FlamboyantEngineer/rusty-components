@@ -586,3 +586,31 @@ fn a_steer_stays_and_a_queued_message_glides() {
     harness.run_steps(45);
     assert!(top_of(&harness, "Queued question") < 60.0);
 }
+
+// RC-CHAT-TRANSCRIPT-2.13: the caret of a streaming message is painted, so it needs no font that holds
+// one; the harness panics for a character without a glyph.
+#[test]
+fn a_streaming_caret_needs_no_font_for_it() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = ChatMessage::new("text")
+            .status(ChatStatus::Streaming)
+            .streaming_caret(true)
+            .show_text(ui, "Hello");
+        let _ = ChatMessage::new("content")
+            .status(ChatStatus::Streaming)
+            .streaming_caret(true)
+            .show(ui, |ui| ui.label("Hello again"));
+    });
+    harness.run_steps(3);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let carets = harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => rect.fill == theme.muted() && rect.rect.width() < 8.0,
+            _ => false,
+        })
+        .count();
+    assert_eq!(carets, 2);
+}

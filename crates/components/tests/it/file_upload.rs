@@ -439,3 +439,97 @@ fn a_form_waits_for_a_running_upload() {
     harness.run();
     assert_eq!((harness.state().submitted, harness.state().blocked), (1, 1));
 }
+
+/// RC-FILE-UPLOAD-2.2, RC-FILE-UPLOAD-2.10: a file whose size the system does not tell passes the
+/// size limits, says so, and comes with egui's handle to read it.
+#[test]
+fn a_dropped_file_of_unknown_size_is_not_refused_for_it() {
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut Drops| {
+            let response = FileUpload::new("Upload")
+                .variant(FileUploadVariant::Dropzone)
+                .min_size(1)
+                .max_size(10)
+                .show(ui);
+            state.take(response);
+        },
+        Drops::default(),
+    );
+    harness.get_by_label("Browse").hover();
+    harness.run();
+    drop_file(&mut harness, "/nowhere/unread.txt");
+    let state = harness.state();
+    assert_eq!(state.refused, []);
+    assert_eq!(state.names(), ["unread.txt"]);
+    let file = &state.selected[0];
+    assert!(file.size_unknown);
+    let handle = file.handle.as_ref().expect("the drop's handle");
+    assert_eq!(handle.bytes(), Ok(Vec::new()));
+}
+
+
+/// RC-FILE-UPLOAD-1.5: a link inside a dropped folder that leads nowhere, or out of the folder,
+/// is passed over; the folder's own files are taken.
+#[cfg(unix)]
+#[test]
+fn a_dropped_folder_passes_over_links_it_cannot_follow() {
+    use std::os::unix::fs::symlink;
+    let root = std::env::temp_dir().join(format!("rc-dropped-folder-{}", std::process::id()));
+    let folder = root.join("photos");
+    let outside = root.join("private");
+    std::fs::create_dir_all(folder.join("inner")).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(folder.join("a.png"), "a").unwrap();
+    std::fs::write(folder.join("inner/b.png"), "b").unwrap();
+    std::fs::write(outside.join("secret.png"), "c").unwrap();
+    symlink(root.join("missing"), folder.join("broken.png")).unwrap();
+    symlink(&folder, folder.join("inner/up")).unwrap();
+    symlink(&outside, folder.join("elsewhere")).unwrap();
+    symlink(folder.join("a.png"), folder.join("same.png")).unwrap();
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut Drops| {
+            let response = FileUpload::new("Upload")
+                .variant(FileUploadVariant::Dropzone)
+                .accept_directory(true)
+                .show(ui);
+            assert_eq!(response.read_failure, None);
+            state.take(response);
+        },
+        Drops::default(),
+    );
+    harness.get_by_label("Browse").hover();
+    harness.run();
+    drop_file(&mut harness, &folder.to_string_lossy());
+    assert_eq!(harness.state().names(), ["a.png", "b.png", "same.png"]);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+
+/// RC-FILE-UPLOAD-3.1: the check of a complete upload is the library's glyph, so it needs no font
+/// that holds one; the harness panics for a character without a glyph.
+#[test]
+fn a_complete_upload_shows_its_check_without_a_font_for_it() {
+    let files = [FileUploadItem::new("1", "a.pdf").progress(100.0)];
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = FileUpload::new("Files").files(&files).show(ui);
+    });
+    harness.run();
+    let success = rusty_theme::Theme::of_ctx(&harness.ctx)
+        .tokens
+        .success
+        .color();
+    let strokes = |harness: &Harness<'_>| {
+        let shapes = &harness.output().shapes;
+        shapes
+            .iter()
+            .filter(|clipped| match &clipped.shape {
+                egui::Shape::Path(path) => {
+                    path.stroke.color == egui::epaint::ColorMode::Solid(success)
+                }
+                egui::Shape::Text(text) => text.galley.job.text.contains('\u{2713}'),
+                _ => false,
+            })
+            .count()
+    };
+    assert_eq!(strokes(&harness), 1);
+}

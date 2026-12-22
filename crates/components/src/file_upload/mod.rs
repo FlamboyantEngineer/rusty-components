@@ -792,6 +792,7 @@ fn read_dropped(
             }
         } else {
             let mut file = OfferedFile::from_dropped(entry.as_ref());
+            file.handle = Some(entry.clone());
             if file.mime.is_empty()
                 && let Some(mime) = types.get(index)
             {
@@ -819,16 +820,22 @@ fn read_folder(path: &std::path::Path, files: &mut Vec<OfferedFile>) -> Result<(
         .map_err(failed)?;
     entries.sort();
     for entry in entries {
-        if entry.is_dir() {
+        // The entry itself, not what a link leads to: a link to a folder may lead out of the
+        // dropped one or back up into it.
+        let Ok(own) = std::fs::symlink_metadata(&entry) else {
+            continue;
+        };
+        if own.is_dir() {
             read_folder(&entry, files)?;
-        } else {
+        } else if let Ok(metadata) = std::fs::metadata(&entry)
+            && !metadata.is_dir()
+        {
             let name = entry
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let size = std::fs::metadata(&entry).map_err(failed)?.len();
             let mime = rules::mime_of(&name);
-            files.push(OfferedFile::new(name, mime, size).path(entry));
+            files.push(OfferedFile::new(name, mime, metadata.len()).path(entry));
         }
     }
     Ok(())

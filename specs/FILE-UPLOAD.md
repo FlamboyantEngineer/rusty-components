@@ -11,8 +11,8 @@ MIME type, thumbnail, progress, error) to list them.
 egui has no system file chooser: the command reports `browse_requested`, and the owner opens one
 (with `rfd`, say) and passes the files it returns to `FileUpload::offer` on a later frame. Files
 dropped on the window over the drop zone arrive by themselves (`OfferedFile::from_dropped`; their
-MIME type comes from the extension, and on the web their size stays 0 until the owner reads
-them).
+MIME type comes from the extension, their size from the system or the browser), each with egui's
+handle of it (`OfferedFile::handle`), which reads its contents also on the web.
 
 Not ported: paste, answers the owner's check gives later (it answers at once), form submission
 and the required refusal of a native form, the drop zone's own keyboard drop target, keyboard
@@ -32,7 +32,8 @@ egui's loaders read).
 - **1.4** A disabled upload disables its buttons and the drop zone, which takes no drops.
 - **1.5** With `accept_directory`, a dropped folder is read through its subfolders, in name order,
   for its files; without it a dropped folder is ignored. A folder that cannot be read abandons the
-  drop and shows its failure, reported as `read_failure`.
+  drop and shows its failure, reported as `read_failure`. Links to folders are not followed, and
+  a link or file inside that cannot be read is passed over.
 - **1.6** A read-only upload lists its files without the command, the refusals or the remove
   buttons.
 - **1.7** An owner names the command by its own label followed by the command's text (a file
@@ -49,7 +50,8 @@ egui's loaders read).
   first offered file (`MultipleFileBehavior::First`) or refuses a multi-file offer whole
   (`Reject`).
 - **2.2** A file larger than `max_size` is refused (`Size`); **2.5** one smaller than `min_size`
-  too (`MinSize`).
+  too (`MinSize`). **2.10** A file whose size nothing tells (`size_unknown`) passes both: its
+  owner checks it once read.
 - **2.3** Refusals are reported as `rejected` and named in an alert below the command: by name
   for three refusals or fewer (`notes.txt is not an accepted type.`), else counted by reason;
   files over the limit are always counted, and each file the owner's check refused reads
