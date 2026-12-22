@@ -10,6 +10,7 @@ use egui::{
     accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
+use unicode_normalization::UnicodeNormalization as _;
 
 use crate::{
     Glyph, TextMatch, TextMatchQuery,
@@ -235,6 +236,16 @@ pub(crate) fn keep_entries(
                 })
             }
         })
+        .collect()
+}
+
+/// `text` folded for comparing whole labels: case and composition ignored, accents, separators and
+/// spaces kept (ui-components' `foldMatchCase`).
+pub(crate) fn fold_case(text: &str) -> String {
+    let lower = text.nfc().collect::<String>().to_lowercase();
+    lower
+        .nfc()
+        .map(|c| if c == 'ς' { 'σ' } else { c })
         .collect()
 }
 

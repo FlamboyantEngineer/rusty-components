@@ -1,7 +1,7 @@
 //! Behaviour of the combobox and the combobox field, driven through their accessibility tree by
 //! role and label, with keys and clicks as a user would.
 
-use egui::{Key, Role};
+use egui::{Event, ImeEvent, Key, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -367,4 +367,81 @@ fn field_validates_a_required_value() {
     harness.run();
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
     harness.get_by_label("A value is required.");
+}
+
+/// A combobox `Fruit` of the given options, each its own id.
+fn completing(labels: &'static [&'static str]) -> Harness<'static, Picks> {
+    single(move |combobox| {
+        combobox
+            .default_items(labels.iter().map(|label| PickerOption::new(*label, *label)))
+            .completes_inline(true)
+    })
+}
+
+fn preedit(text: &str) -> Event {
+    Event::Ime(ImeEvent::Preedit {
+        text: text.to_owned(),
+        active_range_chars: None,
+    })
+}
+
+// RC-COMBOBOX-3.4: every letter typed over the completion completes again; a deletion does not.
+#[test]
+fn inline_completion_follows_every_key() {
+    let mut harness = completing(&["Mango"]);
+    for key in ["m", "a", "n", "g"] {
+        type_into(&mut harness, key);
+        assert_eq!(harness.state().text.to_lowercase(), "mango", "after {key}");
+    }
+    harness.key_press(Key::Backspace);
+    harness.run();
+    assert_eq!(harness.state().text, "mang");
+    harness.key_press(Key::Backspace);
+    harness.run();
+    assert_eq!(harness.state().text, "man");
+}
+
+// RC-COMBOBOX-3.4: text being composed is left alone and completes once it is committed.
+#[test]
+fn inline_completion_waits_for_a_composition() {
+    let mut harness = completing(&["kiwi"]);
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .focus();
+    harness.run();
+    for composed in ["k", "ki", "kiw"] {
+        harness.event(preedit(composed));
+        harness.run();
+        assert_eq!(harness.state().text, composed);
+    }
+    harness.event(Event::Ime(ImeEvent::Commit("kiw".to_owned())));
+    harness.run();
+    assert_eq!(harness.state().text, "kiwi");
+    type_into(&mut harness, "x");
+    assert_eq!(harness.state().text, "kiwx");
+}
+
+// RC-COMBOBOX-3.4: the added part is the rest of the label after the letters typed, and an option
+// with nothing to add gives way to a longer one.
+#[test]
+fn inline_completion_adds_the_rest_of_the_label() {
+    let mut harness = completing(&["Go", "Google"]);
+    type_into(&mut harness, "go");
+    assert_eq!(harness.state().text, "google");
+    // The caller filters: spaces, separators and accents reach the completion as they are.
+    for (label, typed, text) in [
+        ("Apple", "a ", "a "),
+        ("Top-level", "top l", "top l"),
+        ("E\u{301}clair", "é", "éclair"),
+        ("Éclair", "e\u{301}c", "e\u{301}clair"),
+        ("Go", "go", "go"),
+    ] {
+        let mut harness = single(move |combobox| {
+            combobox
+                .items([PickerOption::new("only", label)])
+                .completes_inline(true)
+        });
+        type_into(&mut harness, typed);
+        assert_eq!(harness.state().text, text, "{typed:?} over {label}");
+    }
 }

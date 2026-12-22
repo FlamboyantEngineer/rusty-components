@@ -64,8 +64,10 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
   reports the text in `created` and closes the list.
 - **3.3** `auto_highlight` highlights the first enabled row after each change of the text.
 - **3.4** `completes_inline` completes text typed at the end of the input with the rest of the
-  first matching label, selecting the added part and highlighting that option; deleting never
-  completes.
+  first label that starts with it, ignoring case and composition, and goes on, selecting the added
+  part and highlighting that option; an option the text spells out whole is highlighted when no
+  longer one is left. Every insertion completes, also one typed over the added part; deleting
+  never does, and text being composed waits for its commit.
 - **3.5** A chip draws its option's icon before its label.
 - **3.7** The combobox remembers the option of every id it picked, and `known_options` names
   chosen ids the suggestions do not list; a listed option names an id first.
