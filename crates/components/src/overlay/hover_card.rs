@@ -257,7 +257,7 @@ impl HoverCard {
             if shared.current == Some(id) {
                 shared.current = None;
             }
-            Focus::new(id).close(&ctx, None);
+            Focus::new(id).close(&ctx);
             ctx.data_mut(|data| data.remove::<Rect>(card_rect_id));
         }
         if open {

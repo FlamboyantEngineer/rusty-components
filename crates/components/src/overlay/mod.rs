@@ -8,17 +8,18 @@ pub(crate) mod dialog;
 pub(crate) mod disclosure;
 pub(crate) mod drawer;
 pub(crate) mod hover_card;
+pub(crate) mod keeper;
 pub(crate) mod loading;
 pub(crate) mod popover;
 pub(crate) mod toast;
 pub(crate) mod tour;
 pub(crate) mod unsaved;
 
-use crate::common::access::{info_labeled, widget_info};
+use crate::common::access::{accesskit_node, widget_info};
 use egui::{
     Align2, Area, Color32, Context, FocusDirection, Frame, Id, InnerResponse, Key, LayerId, Margin,
     Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, Vec2, WidgetInfo,
-    emath::GuiRounding as _, pos2, vec2,
+    accesskit::Role, emath::GuiRounding as _, pos2, vec2,
 };
 use rusty_theme::Theme;
 
@@ -389,6 +390,10 @@ struct FocusState {
     opener: Option<Id>,
     by_pointer: bool,
     stage: u8,
+    /// The layer the overlay draws on, once it did.
+    layer: Option<LayerId>,
+    /// The last pass the overlay showed in.
+    seen: u64,
 }
 
 /// How focus enters an overlay when it opens.
@@ -417,32 +422,70 @@ impl Focus {
         }
     }
 
-    /// The overlay's dialog node, the anchor that focus moves through on open.
+    /// The focus handling whose state is kept under `id`.
+    fn of(id: Id) -> Self {
+        Self { id }
+    }
+
+    /// Records the opener the first pass the overlay shows: the widget with focus, or the one the
+    /// pointer clicked. Called on every pass the overlay is open; one it misses closes the overlay
+    /// (RC-OVERLAY-3.5).
+    pub(crate) fn open(&self, ctx: &Context) -> bool {
+        self.start(ctx, true)
+    }
+
+    /// [`Focus::open`] for a part of an open overlay, such as a tour's step: closing it returns
+    /// focus nowhere, which is the overlay's to do.
+    pub(crate) fn open_part(&self, ctx: &Context) -> bool {
+        self.start(ctx, false)
+    }
+
+    fn start(&self, ctx: &Context, returns: bool) -> bool {
+        let pass = ctx.cumulative_pass_nr();
+        let state = ctx.data(|data| data.get_temp::<FocusState>(self.id));
+        if let Some(mut state) = state.filter(|state| state.seen + 1 >= pass) {
+            state.seen = pass;
+            ctx.data_mut(|data| data.insert_temp(self.id, state));
+            return false;
+        }
+        let before = ctx.memory(egui::Memory::focused);
+        let clicked = keeper::clicked(ctx);
+        let by_pointer = (before.is_none() && clicked.is_some())
+            || ctx.input(|input| {
+                input.pointer.any_click() || input.pointer.any_pressed() || input.pointer.any_down()
+            });
+        let state = FocusState {
+            before,
+            opener: before.or(clicked).filter(|_| returns),
+            by_pointer,
+            stage: 0,
+            layer: None,
+            seen: pass,
+        };
+        ctx.data_mut(|data| data.insert_temp(self.id, state));
+        keeper::opened(ctx, self.id);
+        true
+    }
+
+    /// The overlay's own focus stop, which holds focus while the overlay opens.
     pub(crate) fn anchor_id(&self) -> Id {
         self.id.with("dialog")
     }
 
-    /// Records the opener the first pass the overlay shows.
-    pub(crate) fn open(&self, ctx: &Context) -> bool {
-        let fresh = ctx.data(|data| data.get_temp::<FocusState>(self.id).is_none());
-        if fresh {
-            let opener = ctx.memory(egui::Memory::focused);
-            let by_pointer = ctx.input(|input| {
-                input.pointer.any_click() || input.pointer.any_pressed() || input.pointer.any_down()
-            });
-            ctx.data_mut(|data| {
-                data.insert_temp(
-                    self.id,
-                    FocusState {
-                        before: opener,
-                        opener,
-                        by_pointer,
-                        stage: 0,
-                    },
-                );
-            });
-        }
-        fresh
+    /// The last pass the overlay showed in, while it is open.
+    fn seen(&self, ctx: &Context) -> Option<u64> {
+        ctx.data(|data| data.get_temp::<FocusState>(self.id))
+            .map(|state| state.seen)
+    }
+
+    /// Notes that the overlay draws in `ui`, for one that draws no [`Focus::anchor`] itself.
+    pub(crate) fn draws_in(&self, ui: &Ui) {
+        ui.data_mut(|data| {
+            if let Some(mut state) = data.get_temp::<FocusState>(self.id) {
+                state.layer = Some(ui.layer_id());
+                data.insert_temp(self.id, state);
+            }
+        });
     }
 
     /// Whether focus has moved, into the overlay or elsewhere, since it opened.
@@ -452,32 +495,30 @@ impl Focus {
             .is_some_and(|state| state.stage >= 2 || state.before != focused)
     }
 
-    /// Adds the overlay's dialog node at the current place in `ui`: a focus stop of no size, named
-    /// `label`, with `role`. Focus moves through it on open, so with [`InitialFocus::First`] the
-    /// next stop (the body's first) takes it.
-    pub(crate) fn anchor(
-        &self,
-        ui: &mut Ui,
-        role: egui::accesskit::Role,
-        label: &str,
-        initial: InitialFocus,
-    ) -> Response {
+    /// Names the layer `ui` draws on as the overlay's dialog node (see [`describe`]), and adds the
+    /// overlay's own focus stop, of no size, at the current place in `ui`. Focus moves through it
+    /// on open, so with [`InitialFocus::First`] the next stop (the body's first) takes it.
+    pub(crate) fn anchor(&self, ui: &mut Ui, role: Role, label: &str, initial: InitialFocus) {
+        let anchor_id = self.anchor_id();
         let state = ui.data(|data| data.get_temp::<FocusState>(self.id));
         // Focus moves on through the anchor: asked before the anchor registers, egui hands focus
         // to the next stop that registers after it.
         if let Some(state) = &state
             && state.stage == 2
-            && ui.memory(|memory| memory.has_focus(self.anchor_id()))
+            && ui.memory(|memory| memory.has_focus(anchor_id))
         {
             ui.memory_mut(|memory| memory.move_focus(FocusDirection::Next));
         }
         let rect = Rect::from_min_size(ui.cursor().min, Vec2::ZERO);
-        let response = ui.interact(rect, self.anchor_id(), Sense::FOCUSABLE);
-        let label = label.to_owned();
-        info_labeled(&response, role, true, &label);
+        let response = ui.interact(rect, anchor_id, Sense::FOCUSABLE);
+        widget_info(&response, &|| {
+            WidgetInfo::labeled(Role::GenericContainer, true, label)
+        });
+        describe(ui, role, label);
         let Some(mut state) = state else {
-            return response;
+            return;
         };
+        state.layer = Some(ui.layer_id());
         match (initial, state.stage) {
             (InitialFocus::None, _) => {}
             // The first pass: blocking starts with the next pass, so ask for the anchor then.
@@ -506,34 +547,21 @@ impl Focus {
             _ => {}
         }
         ui.data_mut(|data| data.insert_temp(self.id, state));
-        response
     }
 
-    /// Returns focus to the opener when the overlay has closed, if focus was still inside `layer`
-    /// or nowhere, and forgets the opening (RC-OVERLAY-3.3).
-    pub(crate) fn close(&self, ctx: &Context, layer: Option<LayerId>) {
-        let restore_id = self.id.with("restore");
-        let pass = ctx.cumulative_pass_nr();
+    /// Returns focus to the opener when the overlay has closed, if focus was still inside the
+    /// overlay or nowhere, and forgets the opening (RC-OVERLAY-3.3).
+    pub(crate) fn close(&self, ctx: &Context) {
+        // From here on the click that will open it is remembered.
+        keeper::install(ctx);
         // A closed overlay reads its state and finds none: no write lock while it stays closed.
         let state = ctx.data(|data| data.get_temp::<FocusState>(self.id));
-        if state.is_some() {
-            ctx.data_mut(|data| data.remove::<FocusState>(self.id));
-        }
         let Some(state) = state else {
-            // egui may run a pass again with the same input (`request_discard`); an Escape
-            // replayed then drops focus once more, so the pass after closing asks again.
-            if let Some((opener, closed)) = ctx.data(|data| data.get_temp::<(Id, u64)>(restore_id))
-            {
-                if pass <= closed + 1 && ctx.memory(egui::Memory::focused).is_none() {
-                    ctx.memory_mut(|memory| memory.request_focus(opener));
-                } else if pass > closed + 1 {
-                    ctx.data_mut(|data| data.remove::<(Id, u64)>(restore_id));
-                }
-            }
             return;
         };
+        ctx.data_mut(|data| data.remove::<FocusState>(self.id));
         let focused = ctx.memory(egui::Memory::focused);
-        let inside = match (focused, layer) {
+        let inside = match (focused, state.layer) {
             (None, _) => true,
             (Some(focused), Some(layer)) => ctx
                 .read_response(focused)
@@ -541,16 +569,32 @@ impl Focus {
             (Some(_), None) => false,
         };
         if inside && let Some(opener) = state.opener {
-            ctx.memory_mut(|memory| memory.request_focus(opener));
-            ctx.data_mut(|data| data.insert_temp(restore_id, (opener, pass)));
+            keeper::give_back(ctx, opener);
         }
     }
+}
+
+/// Makes the node of the layer `ui` draws on, which holds everything the overlay draws, the dialog
+/// assistive technology is told about: its `role`, its name and whether it is modal
+/// (RC-OVERLAY-3.4).
+pub(crate) fn describe(ui: &Ui, role: Role, label: &str) {
+    let modal = keeper::is_modal(ui.ctx(), ui.layer_id());
+    accesskit_node(ui.ctx(), ui.layer_id().id, &mut |node| {
+        node.set_role(role);
+        if !label.is_empty() {
+            node.set_label(label);
+        }
+        if modal {
+            node.set_modal();
+        }
+    });
 }
 
 /// Keeps keyboard focus inside `layer` and blocks the layers beneath it: Tab and Shift+Tab cycle
 /// through its focus stops and pointer presses land on it (RC-OVERLAY-3.2).
 pub(crate) fn trap_focus(ctx: &Context, layer: LayerId) {
     ctx.memory_mut(|memory| memory.set_modal_layer(layer));
+    keeper::modal(ctx, layer);
 }
 
 /// A full-viewport layer of `order` for a blocking overlay: a backdrop painted with `scrim` that
@@ -861,7 +905,7 @@ pub(crate) fn title_row(
             |ui| {
                 let response = ui.add(label);
                 widget_info(&response, &|| {
-                    WidgetInfo::labeled(egui::accesskit::Role::Heading, true, title)
+                    WidgetInfo::labeled(Role::Heading, true, title)
                 });
             },
         );

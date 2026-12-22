@@ -7,8 +7,8 @@ mod entries;
 use std::borrow::Cow;
 
 use egui::{
-    Color32, Context, Frame, Id, Key, KeyboardShortcut, LayerId, Margin, Modifiers, Order, Rect,
-    Response, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo,
+    Color32, Context, Frame, Id, Key, KeyboardShortcut, Margin, Modifiers, Order, Rect, Response,
+    Sense, Stroke, TextEdit, Ui, UiBuilder,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -19,7 +19,7 @@ use rusty_theme::{Size, Theme, Weight};
 pub use entries::{Command, CommandEntry, CommandFilter, rank_commands};
 use entries::{commands_in, find_command, resolve_page};
 
-use crate::common::access::{accesskit_node, widget_info};
+use crate::common::access::accesskit_node;
 use crate::{
     Button, CloseReason, Glyph, Menu, MenuItem, Spinner, TextMatchQuery, Variant,
     overlay::{Focus, blocking_layer, fade, stack_touch, take_escape},
@@ -160,10 +160,6 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
-    fn layer(&self) -> LayerId {
-        LayerId::new(Order::Foreground, self.id.with("layer"))
-    }
-
     /// Shows the palette while `open` is true, and opens it on its chord; running a command,
     /// Escape on an empty field, a press outside or the chord close it (RC-COMMAND-PALETTE-1.1).
     pub fn show(self, ctx: &Context, open: &mut bool) -> CommandPaletteResponse {
@@ -172,7 +168,7 @@ impl<'a> CommandPalette<'a> {
         let focus = Focus::new(id);
         let mut response = CommandPaletteResponse::default();
         if !*open {
-            focus.close(ctx, Some(self.layer()));
+            focus.close(ctx);
             ctx.data_mut(|data| data.remove::<PaletteState>(state_id));
             // RC-COMMAND-PALETTE-1.3: the chord opens it, unless another modal overlay is up.
             let other_modal = ctx.memory(egui::Memory::top_modal_layer).is_some();
@@ -325,12 +321,13 @@ impl<'a> CommandPalette<'a> {
                     vec2(width, max_height),
                 );
                 let last: Option<Rect> = ui.data(|data| data.get_temp(id.with("panel")));
-                let dialog = ui.interact(
+                ui.interact(
                     last.unwrap_or(panel),
                     id.with("dialog"),
                     Sense::CLICK | Sense::DRAG,
                 );
-                widget_info(&dialog, &|| WidgetInfo::labeled(Role::Dialog, true, &label));
+                focus.draws_in(ui);
+                crate::overlay::describe(ui, Role::Dialog, &label);
                 let mut child = ui.new_child(
                     UiBuilder::new()
                         .id_salt(id.with("panel-ui"))
@@ -433,7 +430,7 @@ impl<'a> CommandPalette<'a> {
         if let Some(reason) = close {
             *open = false;
             response.closed = Some(reason);
-            focus.close(ctx, Some(LayerId::new(Order::Foreground, layer_id)));
+            focus.close(ctx);
             ctx.data_mut(|data| data.remove::<PaletteState>(state_id));
             ctx.request_repaint();
         } else {

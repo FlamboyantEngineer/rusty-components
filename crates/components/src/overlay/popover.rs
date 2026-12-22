@@ -160,9 +160,12 @@ impl Popover {
     ) -> PopoverResponse<R> {
         let state = trigger.id.with(self.id).with("open");
         let ctx = trigger.ctx.clone();
-        let mut open = ctx.data(|data| data.get_temp::<bool>(state).unwrap_or(false));
+        let pass = ctx.cumulative_pass_nr();
+        let kept = ctx.data(|data| data.get_temp::<(bool, u64)>(state));
+        // A trigger that went away with its page took its popover along (RC-POPOVER-1.8).
+        let mut open = kept.is_some_and(|(open, seen)| open && seen + 1 >= pass);
         let response = self.show_open(&ctx, &mut open, Some(trigger), trigger.rect, content);
-        ctx.data_mut(|data| data.insert_temp(state, open));
+        ctx.data_mut(|data| data.insert_temp(state, (open, pass)));
         response
     }
 
@@ -209,13 +212,13 @@ impl Popover {
             // a non-modal one toggles.
             if *open {
                 *open = false;
-                focus.close(ctx, None);
+                focus.close(ctx);
                 return closed(Some(CloseReason::Trigger));
             }
             *open = true;
         }
         if !*open {
-            focus.close(ctx, None);
+            focus.close(ctx);
             return closed(None);
         }
         if focus.open(ctx) {
@@ -356,7 +359,7 @@ impl Popover {
         }
         if let Some(reason) = reason {
             *open = false;
-            focus.close(ctx, Some(layer));
+            focus.close(ctx);
             ctx.request_repaint();
             return PopoverResponse {
                 open: false,

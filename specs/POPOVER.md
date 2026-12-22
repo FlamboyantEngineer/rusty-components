@@ -15,6 +15,8 @@
 - **1.6** `match_trigger_width` makes the panel as wide as its trigger.
 - **1.7** `flush` lays the content against the panel's border without the body's padding, for
   content that lays out its own margins, such as the emoji picker.
+- **1.8** The state the popover keeps goes with its trigger: one whose trigger is not drawn any more
+  (its page changed) is closed when the trigger comes back.
 
 ## RC-POPOVER-2 Dismissal
 

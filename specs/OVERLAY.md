@@ -38,10 +38,18 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   ring on the stop it focused.
 - **3.2** A modal overlay traps focus: Tab and Shift+Tab cycle through its focus stops, and the
   layers beneath it take no presses.
-- **3.3** Closing returns focus to the widget that opened it, when focus was inside the overlay or
-  nowhere; focus the reader moved elsewhere stays there.
+- **3.3** Closing, by the reader or by the host, returns focus to the widget that opened it (the one
+  that had focus, or the one the pointer clicked), when focus was inside the overlay or nowhere;
+  focus the reader moved elsewhere stays there. Closing a dialog opened from a dialog returns focus
+  into the one beneath.
+- **3.4** For assistive technology the overlay is one node with its role and name that holds
+  everything in it, marked modal when it blocks the page; the page beneath a modal overlay is then
+  hidden, but for the messages of live regions.
+- **3.5** An overlay the host stops drawing, instead of telling it to close, is closed: focus returns
+  as above, and showing it again is a new opening.
 
 Differences from ui-components: egui has no DOM order, so the stops of an overlay follow the order
 in which it draws them, and the overlay's own node, which takes focus on open, is a Tab stop too.
 egui may run a pass again with the same input; focus returned on close is asked for again in the
-following pass so a replayed Escape cannot drop it.
+following passes while nothing has it, so a replayed Escape cannot drop it. A press in egui gives
+most widgets no focus, so the clicked widget counts as the opener.

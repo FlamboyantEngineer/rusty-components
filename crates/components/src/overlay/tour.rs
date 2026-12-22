@@ -124,7 +124,7 @@ impl<'a> Tour<'a> {
         let mut response = TourResponse::default();
         let focus = Focus::new(self.id);
         if !*open || self.steps.is_empty() {
-            focus.close(ctx, None);
+            focus.close(ctx);
             return response;
         }
         focus.open(ctx);
@@ -172,8 +172,9 @@ impl<'a> Tour<'a> {
         let step_index = *step;
         // Each step is a fresh dialog: focus moves to it.
         let step_focus = Focus::new(self.id.with(("step", step_index)));
-        step_focus.open(ctx);
+        step_focus.open_part(ctx);
         let panel = |ui: &mut Ui, action: &mut Option<Action>| {
+            focus.draws_in(ui);
             dialog(ui, &step_focus, current, step_index, count, &theme, action);
         };
         let float_id = self.id.with("panel");
@@ -203,12 +204,12 @@ impl<'a> Tour<'a> {
             Some(Action::Next) if step_index + 1 < count => {
                 *step += 1;
                 response.step_changed = Some(*step);
-                Focus::new(self.id.with(("step", step_index))).close(ctx, None);
+                Focus::new(self.id.with(("step", step_index))).close(ctx);
             }
             Some(Action::Back) if step_index > 0 => {
                 *step -= 1;
                 response.step_changed = Some(*step);
-                Focus::new(self.id.with(("step", step_index))).close(ctx, None);
+                Focus::new(self.id.with(("step", step_index))).close(ctx);
             }
             Some(Action::Next) => {
                 response.finished = true;
@@ -221,8 +222,8 @@ impl<'a> Tour<'a> {
         if response.finished || response.skipped.is_some() {
             *open = false;
             *step = 0;
-            Focus::new(self.id.with(("step", step_index))).close(ctx, None);
-            focus.close(ctx, None);
+            Focus::new(self.id.with(("step", step_index))).close(ctx);
+            focus.close(ctx);
             if let Some(key) = &self.persist_key {
                 memory::store_kept(ctx, completion_id(key), true, true);
             }

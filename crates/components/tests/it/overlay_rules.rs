@@ -7,11 +7,12 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, CascaderField, CascaderOption, ColorField, Combobox, Date, DateTimeField, Dialog,
-    Drawer, DropdownMenu, Input, LoadingCard, LoadingRegion, NavigationLink, NavigationMenu,
-    PeoplePicker, PeriodField, PickerOption, PickerPerson, Popover, RelativeDateField, Select,
-    SelectField, TimeZoneField, ToastContent, ToastOptions, ToastQueue, ToastRegion, Tour,
-    TourStep, TourTarget, context_menu,
+    Button, CascaderField, CascaderOption, ColorField, Combobox, Command, CommandPalette,
+    ConfirmDialog, ConfirmOutcome, Date, DateTimeField, Dialog, DialogAction, DialogFocus, Drawer,
+    DropdownMenu, Input, LoadingCard, LoadingRegion, NavigationLink, NavigationMenu, PeoplePicker,
+    PeriodField, PickerOption, PickerPerson, Popover, RelativeDateField, Select, SelectField,
+    TimeZoneField, ToastContent, ToastOptions, ToastQueue, ToastRegion, Tour, TourStep, TourTarget,
+    context_menu,
 };
 
 /// Passes an overlay takes to open, close or settle at most.
@@ -553,6 +554,207 @@ fn a_loading_card_fits_an_empty_region() {
     }
 }
 
+// --- What assistive technology hears -------------------------------------------------------------
+
+/// Whether a node named `label` is within reach of assistive technology.
+fn reachable<S>(harness: &Harness<'_, S>, label: &str) -> bool {
+    harness
+        .query_all_by_label(label)
+        .any(|node| !node.accesskit_node().is_hidden())
+}
+
+/// The overlays that block the page.
+const MODAL: [&str; 6] = ["dialog", "confirm", "drawer", "popover", "tour", "palette"];
+
+/// Draws the modal overlay `kind`, named "Host", over a page with a button that counts its clicks.
+fn modal(ui: &mut egui::Ui, kind: &str, open: &mut bool, clicks: &mut u32) {
+    if ui.add(Button::new("Behind")).clicked() {
+        *clicks += 1;
+    }
+    let ctx = ui.ctx().clone();
+    let inside = |ui: &mut egui::Ui| {
+        ui.add(Button::new("Inside"));
+    };
+    match kind {
+        "dialog" => {
+            Dialog::new("host")
+                .title("Host")
+                .show(&ctx, open, |ui, _| inside(ui));
+        }
+        "confirm" => {
+            ConfirmDialog::new("host", "Host")
+                .content(inside)
+                .show(&ctx, open);
+        }
+        "drawer" => {
+            Drawer::new("host")
+                .title("Host")
+                .show(&ctx, open, |ui, _| inside(ui));
+        }
+        "popover" => {
+            let anchor = Rect::from_min_size(Pos2::new(300.0, 100.0), vec2(60.0, 30.0));
+            Popover::new("host")
+                .title("Host")
+                .show_open(&ctx, open, None, anchor, |ui, _| inside(ui));
+        }
+        "tour" => {
+            let steps = [TourStep::new("Host", "Inside")];
+            Tour::new("host", &steps).show(&ctx, open, &mut 0);
+        }
+        _ => {
+            let commands = [Command::new("inside", "Inside").into()];
+            CommandPalette::new("host", &commands)
+                .label("Host")
+                .show(&ctx, open);
+        }
+    }
+}
+
+// RC-OVERLAY-3.4: a modal overlay is one named modal dialog that holds its content, and the page
+// behind it is out of reach of assistive technology.
+#[test]
+fn a_modal_overlay_hides_the_page_from_assistive_technology() {
+    for kind in MODAL {
+        let mut harness = harness((true, 0), move |ui, (open, clicks)| {
+            modal(ui, kind, open, clicks);
+        });
+        let dialogs: Vec<_> = harness
+            .query_all_by(|node| matches!(node.role(), Role::Dialog | Role::AlertDialog))
+            .map(|node| {
+                let node = node.accesskit_node();
+                (node.label(), node.is_modal(), node.children().count() > 0)
+            })
+            .collect();
+        assert_eq!(dialogs, [(Some("Host".to_owned()), true, true)], "{kind}");
+        assert!(reachable(&harness, "Inside"), "{kind}");
+        assert!(!reachable(&harness, "Behind"), "{kind}: the page is hidden");
+        harness.state_mut().0 = false;
+        harness.run_steps(PASSES);
+        assert!(reachable(&harness, "Behind"), "{kind}: and back after");
+        click(&mut harness, "Behind");
+        assert_eq!(harness.state().1, 1);
+    }
+}
+
+// --- Focus ---------------------------------------------------------------------------------------
+
+/// A page of three buttons, the middle one opening the overlay `kind`.
+fn opener(ui: &mut egui::Ui, kind: &str, open: &mut bool) {
+    ui.add(Button::new("Before"));
+    let trigger = ui.add(Button::new("Pick"));
+    let ctx = ui.ctx().clone();
+    if trigger.clicked() && !kind.contains("popover") {
+        *open = true;
+    }
+    let inside = |ui: &mut egui::Ui| {
+        ui.add(Button::new("Inside"));
+    };
+    match kind {
+        "dialog" => {
+            Dialog::new("host")
+                .title("Host")
+                .show(&ctx, open, |ui, _| inside(ui));
+        }
+        "confirm" => {
+            ConfirmDialog::new("host", "Host")
+                .content(inside)
+                .show(&ctx, open);
+        }
+        "drawer" => {
+            Drawer::new("host")
+                .title("Host")
+                .show(&ctx, open, |ui, _| inside(ui));
+        }
+        _ => {
+            Popover::new("host")
+                .title("Host")
+                .non_modal(kind != "popover")
+                .show_open(&ctx, open, Some(&trigger), trigger.rect, |ui, _| inside(ui));
+        }
+    }
+    ui.add(Button::new("After"));
+}
+
+const OPENED: [&str; 5] = ["dialog", "confirm", "drawer", "popover", "popover beside"];
+
+// RC-OVERLAY-3.3: an overlay opened with the mouse gives focus back to the button that was
+// pressed, whether the reader closes it or the host does.
+#[test]
+fn an_overlay_opened_by_mouse_returns_focus_to_its_trigger() {
+    for kind in OPENED {
+        for by_host in [false, true] {
+            let mut harness = harness(false, move |ui, open: &mut bool| opener(ui, kind, open));
+            click(&mut harness, "Pick");
+            assert!(shown(&harness, "Inside"), "{kind}");
+            if by_host {
+                *harness.state_mut() = false;
+                harness.run_steps(PASSES);
+            } else {
+                press(&mut harness, Key::Escape);
+            }
+            assert!(!shown(&harness, "Inside"), "{kind}");
+            assert_eq!(
+                focused(&harness).as_deref(),
+                Some("Pick"),
+                "{kind}, closed by the host: {by_host}"
+            );
+            press(&mut harness, Key::Tab);
+            assert_eq!(focused(&harness).as_deref(), Some("After"), "{kind}");
+        }
+    }
+}
+
+// RC-NAVIGATION-MENU-2.4: a panel opened with the mouse closes on Escape.
+#[test]
+fn escape_closes_a_navigation_panel_opened_by_mouse() {
+    let mut harness = harness(None, |ui, value: &mut Option<String>| {
+        Picker::Navigation.show(ui, value);
+    });
+    click(&mut harness, "Pick");
+    assert!(shown(&harness, "Planting"));
+    press(&mut harness, Key::Escape);
+    assert!(!shown(&harness, "Planting"));
+    assert_eq!(focused(&harness).as_deref(), Some("Pick"));
+}
+
+// RC-OVERLAY-3.3: a dialog opened from a dialog returns focus into it, whichever is drawn first.
+#[test]
+fn focus_returns_into_the_dialog_beneath() {
+    for second_first in [false, true] {
+        let mut harness = harness((true, false), move |ui, (first, second)| {
+            let ctx = ui.ctx().clone();
+            let ctx = &ctx;
+            let mut open_second = false;
+            let upper = |second: &mut bool| {
+                Dialog::new("second")
+                    .title("Second")
+                    .show(ctx, second, |ui, _| {
+                        ui.add(Button::new("Upper"));
+                    });
+            };
+            if second_first {
+                upper(second);
+            }
+            Dialog::new("first")
+                .title("First")
+                .show(ctx, first, |ui, _| {
+                    ui.add(Button::new("Lower"));
+                    open_second = ui.add(Button::new("More")).clicked();
+                });
+            *second |= open_second;
+            if !second_first {
+                upper(second);
+            }
+        });
+        focus(&mut harness, "More");
+        press(&mut harness, Key::Enter);
+        assert!(shown(&harness, "Upper"));
+        press(&mut harness, Key::Escape);
+        assert!(!shown(&harness, "Upper"));
+        assert_eq!(focused(&harness).as_deref(), Some("More"), "{second_first}");
+    }
+}
+
 // --- Dialog --------------------------------------------------------------------------------------
 
 // RC-DIALOG-8.1, RC-OVERLAY-1.4: the wheel over a floating dialog scrolls it, not the page.
@@ -586,4 +788,112 @@ fn the_wheel_over_a_non_modal_dialog_scrolls_it() {
     harness.run_steps(PASSES);
     assert_eq!(harness.get_by_label("Page top").rect().top(), page);
     assert!(harness.get_by_label("Line 0").rect().top() < line.top() - 50.0);
+}
+
+// RC-DIALOG-3.1, 21.8: a confirmation without Cancel starts on its confirm action, so Enter
+// acknowledges it.
+#[test]
+fn an_acknowledgement_starts_on_its_action() {
+    let mut harness = harness((false, None), |ui, (open, outcome)| {
+        if ui.add(Button::new("Ask")).clicked() {
+            *open = true;
+        }
+        let answer = ConfirmDialog::new("c", "Sure?")
+            .cancel_label(None::<String>)
+            .show(ui.ctx(), open);
+        if answer.is_some() {
+            *outcome = answer;
+            *open = false;
+        }
+    });
+    focus(&mut harness, "Ask");
+    press(&mut harness, Key::Enter);
+    assert_eq!(focused(&harness).as_deref(), Some("Confirm"));
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().1, Some(ConfirmOutcome::Confirm));
+}
+
+// RC-DIALOG-3.1: asked to start on a button it does not show, or a disabled one, a dialog starts
+// on its first focus stop.
+#[test]
+fn a_dialog_without_the_wanted_button_starts_on_its_first_stop() {
+    for (wanted, enabled) in [
+        (DialogFocus::Cancel, None),
+        (DialogFocus::Primary, None),
+        (DialogFocus::Primary, Some(false)),
+    ] {
+        let mut harness = harness(false, move |ui, open: &mut bool| {
+            *open |= ui.add(Button::new("Ask")).clicked();
+            let mut dialog = Dialog::new("d").title("Host").initial_focus(wanted);
+            if let Some(enabled) = enabled {
+                dialog = dialog.primary_action(DialogAction::new("Go").enabled(enabled));
+            }
+            dialog.show(ui.ctx(), open, |ui, _| {
+                ui.add(Button::new("Inside"));
+            });
+        });
+        focus(&mut harness, "Ask");
+        press(&mut harness, Key::Enter);
+        assert_eq!(
+            focused(&harness).as_deref(),
+            Some("Inside"),
+            "{wanted:?} {enabled:?}"
+        );
+    }
+}
+
+// RC-OVERLAY-3.5: an overlay the host stops drawing instead of closing is a new opening the next
+// time: focus moves in again, and back to the opener after each.
+#[test]
+fn an_overlay_left_undrawn_opens_afresh() {
+    for kind in ["dialog", "drawer", "popover", "palette"] {
+        let mut harness = harness(false, move |ui, open: &mut bool| {
+            ui.add(Button::new("Before"));
+            *open |= ui.add(Button::new("Pick")).clicked();
+            if *open {
+                modal(ui, kind, open, &mut 0);
+            }
+        });
+        focus(&mut harness, "Pick");
+        for turn in 0..3 {
+            press(&mut harness, Key::Enter);
+            let inside = harness
+                .query_by(|node| node.is_focused())
+                .map(|node| node.accesskit_node().id());
+            assert!(inside.is_some(), "{kind}, turn {turn}: focus moves in");
+            assert_ne!(
+                focused(&harness).as_deref(),
+                Some("Pick"),
+                "{kind}, turn {turn}"
+            );
+            *harness.state_mut() = false;
+            harness.run_steps(PASSES);
+            assert_eq!(
+                focused(&harness).as_deref(),
+                Some("Pick"),
+                "{kind}, turn {turn}"
+            );
+        }
+    }
+}
+
+// RC-POPOVER-1.8, RC-OVERLAY-3.5: a popover whose trigger went away with its page is closed when
+// the page comes back.
+#[test]
+fn a_popover_does_not_come_back_with_its_page() {
+    let mut harness = harness(true, |ui, page: &mut bool| {
+        if *page {
+            let trigger = ui.add(Button::new("Pick"));
+            Popover::new("p").label("P").show(&trigger, |ui, _| {
+                ui.add(Button::new("Inside"));
+            });
+        }
+    });
+    click(&mut harness, "Pick");
+    assert!(shown(&harness, "Inside"));
+    *harness.state_mut() = false;
+    harness.run_steps(PASSES);
+    *harness.state_mut() = true;
+    harness.run_steps(PASSES);
+    assert!(shown(&harness, "Pick") && !shown(&harness, "Inside"));
 }

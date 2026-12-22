@@ -18,6 +18,7 @@ use crate::button::Button;
 use crate::common::{focus_visible, live_region, paint_focus_halo};
 use crate::file_upload::file_glyph;
 use crate::glyph::Glyph;
+use crate::overlay::Focus;
 use crate::strings;
 use crate::theme::radius;
 use crate::zoom_control::{DEFAULT_ZOOM_LEVELS, ZoomControl, find_next_zoom_level};
@@ -350,11 +351,13 @@ impl<'a> MediaViewer<'a> {
                 }
             });
         }
+        // The dialog's own stop holds focus while it opens.
+        let dialog_stop = Focus::new(Id::unique(self.id)).anchor_id();
         let response = dialog.show(ctx, open, |ui, _| {
             // Asked before the viewport registers this pass, as egui expects.
             let lost = ui
                 .memory(egui::Memory::focused)
-                .is_none_or(|focused| focused != viewport && memory_opening(ui, focused));
+                .is_none_or(|focused| focused == dialog_stop);
             if focus_viewport && lost {
                 ui.memory_mut(|m| m.request_focus(viewport));
                 ui.ctx().request_repaint();
@@ -507,13 +510,6 @@ impl<'a> MediaViewer<'a> {
         ctx.data_mut(|d| d.insert_temp(memory_id, memory));
         out
     }
-}
-
-/// Whether `focused` is the dialog's own node, which holds focus while the dialog opens.
-fn memory_opening(ui: &Ui, focused: Id) -> bool {
-    ui.ctx()
-        .accesskit_node_builder(focused, |node| node.role() == AkRole::Dialog)
-        .unwrap_or(false)
 }
 
 /// The header's position, zoom and rotate controls for an image, and Download
