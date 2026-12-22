@@ -7,7 +7,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    PickerEntry, PickerOption, PickerSection, SelectField, TreeNode, ValidationStatus, ValueDisplay,
+    PickerEntry, PickerOption, PickerSection, SelectField, TreeNode, ValidationMode,
+    ValidationStatus, ValueDisplay,
 };
 
 fn fruits() -> Vec<PickerOption> {
@@ -141,6 +142,117 @@ fn keys_open_move_and_pick() {
         .query_all_by_role(Role::ListBoxOption)
         .find(|node| node.accesskit_node().label().as_deref() == Some("Quince"));
     assert!(quince.is_none(), "the list closed after the pick");
+}
+
+/// A short select between two buttons, the widgets the arrow keys could stray to.
+fn between_buttons(read_only: bool) -> Harness<'static, Picks> {
+    Harness::new_ui_state(
+        move |ui, picks: &mut Picks| {
+            let _ = ui.button("Before");
+            let response = SelectField::single("Fruit", &mut picks.value)
+                .options(fruits())
+                .read_only(read_only)
+                .show(ui);
+            record(picks, &response);
+            let _ = ui.button("After");
+        },
+        Picks::default(),
+    )
+}
+
+fn trigger_focused(harness: &Harness<'_, Picks>) -> bool {
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .is_focused()
+}
+
+// RC-SELECT-FIELD-3.1: the arrow keys open the list and move its highlight while the trigger
+// keeps focus, however focus reached it; they never move on to a neighbour.
+#[test]
+fn arrow_keys_keep_focus_on_the_trigger() {
+    let mut harness = between_buttons(false);
+    harness.key_press(Key::Tab);
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(trigger_focused(&harness));
+    for key in [Key::ArrowRight, Key::ArrowLeft] {
+        harness.key_press(key);
+        harness.run();
+        assert!(trigger_focused(&harness), "{key:?}");
+        assert!(!harness.state().open);
+    }
+    for _ in 0..3 {
+        harness.key_press(Key::ArrowDown);
+        harness.run();
+        assert!(trigger_focused(&harness));
+        assert!(harness.state().open);
+    }
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert!(trigger_focused(&harness));
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("apricot"));
+    assert!(trigger_focused(&harness));
+    // The list closed with focus back on the trigger: the arrows open it again.
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert!(harness.state().open);
+    assert!(trigger_focused(&harness));
+}
+
+// RC-SELECT-FIELD-1.3, RC-SELECT-FIELD-3.1: a read-only trigger keeps focus on the arrow keys
+// too, and stays closed.
+#[test]
+fn arrow_keys_keep_focus_on_a_read_only_trigger() {
+    let mut harness = between_buttons(true);
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert!(trigger_focused(&harness));
+    assert!(!harness.state().open);
+}
+
+// RC-SELECT-FIELD-3.1: pressing the trigger focuses it, so the keys work in the list it opened.
+#[test]
+fn a_press_focuses_the_trigger_for_the_keys() {
+    let mut harness = between_buttons(false);
+    open(&mut harness);
+    assert!(harness.state().open);
+    assert!(trigger_focused(&harness));
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("apricot"));
+    assert!(!harness.state().open);
+    // A second press closes the list and leaves focus on the trigger.
+    open(&mut harness);
+    open(&mut harness);
+    assert!(!harness.state().open);
+    assert!(trigger_focused(&harness));
+}
+
+// RC-SELECT-FIELD-1.3, RC-SELECT-FIELD-3.5: focus moving from the trigger into the open list's
+// search box does not leave the field, so its validation waits until the list closes.
+#[test]
+fn opening_a_searched_list_does_not_leave_the_field() {
+    let mut harness = single(|select| {
+        select
+            .filterable(true)
+            .required(true)
+            .validation_mode(ValidationMode::Blur)
+    });
+    open(&mut harness);
+    assert!(harness.get_by_label("Filter Fruit").is_focused());
+    assert_eq!(harness.state().status, ValidationStatus::Valid);
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().status, ValidationStatus::Invalid);
 }
 
 // RC-SELECT-FIELD-3.6: Escape closes the list without changing the value.

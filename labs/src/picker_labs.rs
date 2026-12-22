@@ -531,7 +531,7 @@ pub fn select_field(ui: &mut Ui, state: &mut PickerState) {
     section(
         ui,
         "Single",
-        "The trigger shows the choice. Use the arrows to move through the list. Open Plant and start typing to filter immediately, just like in the lab picker.",
+        "The trigger shows the choice. Press it or reach it with Tab, then use the arrows: they open the list and move through it, and never on to the next field. Open Plant and start typing to filter immediately, just like in the lab picker.",
         |ui| {
             row(ui, |ui| {
                 let response = SelectField::single("Fruit", &mut state.selects[0])
