@@ -9,7 +9,7 @@ use egui::{
 use rusty_theme::{Size, Theme};
 
 use super::{DEFAULT_MATH_MAX_LENGTH, MathDisplay, MathPreview, MathRenderer, MathStatus};
-use crate::{TextField, strings, text_field::TextFieldResponse};
+use crate::{TextField, common::memory::recall, strings, text_field::TextFieldResponse};
 
 /// What a math field did this frame.
 pub struct MathFieldResponse {
@@ -325,7 +325,7 @@ fn preview(
     group.widget_info(|| WidgetInfo::labeled(Role::Group, true, strings::MATH_PREVIEW));
     let shown = inner.inner;
     let problem = (shown.status == MathStatus::Invalid).then(|| {
-        if source.chars().count() > max_length {
+        if super::is_math_too_long(source, max_length) {
             strings::math_too_long(max_length)
         } else {
             let reason = shown_reason(ui, id);
@@ -349,7 +349,7 @@ fn preview(
 
 /// The renderer's reason the preview shows, read back from its kept state.
 fn shown_reason(ui: &Ui, id: Id) -> String {
-    ui.data(|data| data.get_temp::<super::Kept>(id.with("typeset")))
+    recall::<super::Kept>(ui.ctx(), id.with("typeset"), 0)
         .and_then(|kept| match kept.outcome {
             Some(super::Outcome::Invalid { message, .. }) => Some(message),
             _ => None,

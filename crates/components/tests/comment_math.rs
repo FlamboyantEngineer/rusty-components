@@ -124,3 +124,13 @@ fn thread_uses_its_renderer() {
     assert!(typeset(false));
     assert!(!typeset(true));
 }
+
+// RC-MARKDOWN-2.16: math longer than a preview typesets shows its source as written.
+#[test]
+fn keeps_overlong_math_as_written() {
+    static LONG: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| format!("Sum ${}x$ and $y$", "x+".repeat(5_000)));
+    let harness = harness(&LONG, MARKDOWN);
+    harness.get_by_role_and_label(Role::Math, "y");
+    assert_eq!(harness.query_all_by_role(Role::Math).count(), 1);
+}

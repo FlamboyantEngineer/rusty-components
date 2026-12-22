@@ -72,8 +72,8 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   RC-COMMENT-THREAD-3.7, RC-CHAT-PARTS-2.5): inline math is typeset in the flow of its line at 1.1
   em, on the text's baseline, its row made tall enough for it with the text centered; display math
   sits on a line of its own, centered, with 4 px above and below, through MathPreview. Each is a
-  math node named by its source. Math that does not typeset, or while its renderer works, shows its
-  source as written.
+  math node named by its source. Math that does not typeset, that is longer than 10,000 characters, or
+  while its renderer works, shows its source as written.
 
 ## RC-MARKDOWN-3 Accessibility
 

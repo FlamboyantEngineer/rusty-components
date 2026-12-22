@@ -91,6 +91,10 @@ const VOID: &[&str] = &[
     "wbr",
 ];
 
+/// The deepest markup read, far beyond any real formula: the tree is walked, laid out and dropped
+/// recursively, so deeper markup would overflow the stack.
+const MAX_DEPTH: usize = 128;
+
 /// A node of sanitized math: an element or its text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MathNode {
@@ -177,9 +181,9 @@ enum RawNode {
 /// presentation attributes and text; any other element is dropped with its content, and
 /// `mathcolor` and `mathbackground` keep a color word or hex value only. The first in document
 /// order is never nested in another, so math inside math draws once, inside its parent. `None`
-/// when the markup holds no math.
+/// when the markup holds no math, or nests elements more than 128 deep.
 pub fn sanitize_math_markup(markup: &str) -> Option<MathElement> {
-    let root = parse(markup);
+    let root = parse(markup)?;
     let math = first_math(&root.children)?;
     match keep(math) {
         Some(MathNode::Element(element)) => Some(element),
@@ -233,8 +237,8 @@ fn is_color(value: &str) -> bool {
 
 /// Reads markup into a tree the way an HTML parser forgives it: unclosed elements close at their
 /// parent's end, stray end tags are ignored, comments and declarations are skipped, and raw-text
-/// elements swallow their content.
-fn parse(markup: &str) -> Raw {
+/// elements swallow their content. `None` when elements nest past [`MAX_DEPTH`].
+fn parse(markup: &str) -> Option<Raw> {
     let mut stack = vec![Raw {
         name: String::new(),
         attributes: Vec::new(),
@@ -277,6 +281,9 @@ fn parse(markup: &str) -> Raw {
             if tag.closed || VOID.contains(&element.name.as_str()) {
                 push_child(&mut stack, RawNode::Element(element));
             } else {
+                if stack.len() > MAX_DEPTH {
+                    return None;
+                }
                 stack.push(element);
             }
         } else {
@@ -287,11 +294,7 @@ fn parse(markup: &str) -> Raw {
     while stack.len() > 1 {
         close_top(&mut stack);
     }
-    stack.pop().unwrap_or(Raw {
-        name: String::new(),
-        attributes: Vec::new(),
-        children: Vec::new(),
-    })
+    stack.pop()
 }
 
 struct Tag {
@@ -556,6 +559,26 @@ mod tests {
         let names: Vec<&str> = math.elements().map(MathElement::name).collect();
         assert_eq!(names, ["mo", "mrow", "mspace"]);
         assert_eq!(sanitize_math_markup("<p>no math</p>"), None);
+    }
+
+    // RC-MATH-PREVIEW-3.1: markup nested past the limit is refused, not walked: this thread's
+    // stack would not hold the walk.
+    #[test]
+    fn refuses_markup_nested_too_deep() {
+        let nested = |depth: usize| {
+            let (open, close) = ("<mrow>".repeat(depth), "</mrow>".repeat(depth));
+            format!("<math>{open}<mi>x</mi>{close}</math>")
+        };
+        let kept = sanitize_math_markup(&nested(MAX_DEPTH - 2)).expect("within the limit");
+        assert_eq!(kept.text(), "x");
+        assert_eq!(sanitize_math_markup(&nested(MAX_DEPTH)), None);
+        let refused = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || sanitize_math_markup(&nested(100_000)).is_none())
+            .expect("a thread")
+            .join()
+            .expect("no overflow");
+        assert!(refused);
     }
 
     #[test]

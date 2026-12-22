@@ -926,7 +926,7 @@ fn layout_inlines(
                                     Some(typeset) => rooms.push(math::append_room(
                                         ui,
                                         id.with("laid"),
-                                        (typeset, token),
+                                        (&typeset, token),
                                         (&mut job, &mut chars),
                                         &format(style, false),
                                     )),

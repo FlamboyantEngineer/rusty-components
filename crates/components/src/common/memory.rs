@@ -192,7 +192,21 @@ where
     V: 'static + Clone + Send + Sync,
 {
     let key = egui::util::hash(inputs);
-    let kept = ctx.memory_mut(|memory| {
+    if let Some(value) = recall(ctx, id, key) {
+        return value;
+    }
+    let value = compute();
+    remember(ctx, id, key, value.clone());
+    value
+}
+
+/// The [`memo`] result under `id` when it was computed from inputs hashing to `key`, kept for
+/// another pass. With [`remember`], for a widget that keeps only some of its results.
+pub(crate) fn recall<V>(ctx: &Context, id: Id, key: u64) -> Option<V>
+where
+    V: 'static + Clone + Send + Sync,
+{
+    ctx.memory_mut(|memory| {
         let memos = memory.caches.cache::<Memos<V>>();
         let pass = memos.pass;
         memos
@@ -203,17 +217,25 @@ where
                 *used = pass;
                 value.clone()
             })
-    });
-    if let Some(value) = kept {
-        return value;
-    }
-    let value = compute();
+    })
+}
+
+/// Keeps `value` as the [`memo`] result under `id`, computed from inputs hashing to `key`.
+pub(crate) fn remember<V>(ctx: &Context, id: Id, key: u64, value: V)
+where
+    V: 'static + Clone + Send + Sync,
+{
     ctx.memory_mut(|memory| {
         let memos = memory.caches.cache::<Memos<V>>();
         let pass = memos.pass;
-        memos.entries.insert(id, (key, pass, value.clone()));
+        memos.entries.insert(id, (key, pass, value));
     });
-    value
+}
+
+/// How many [`memo`] results of type `V` are kept.
+#[cfg(test)]
+pub(crate) fn held<V: 'static + Send + Sync>(ctx: &Context) -> usize {
+    ctx.memory_mut(|memory| egui::cache::CacheTrait::len(memory.caches.cache::<Memos<V>>()))
 }
 
 #[cfg(test)]
@@ -303,14 +325,13 @@ mod tests {
         assert_eq!(computed.get(), 1, "the same inputs reuse the result");
         pass(&ctx, |ctx| assert_eq!(*ask(ctx, "abcd"), 4));
         assert_eq!(computed.get(), 2, "new inputs compute again");
-        let held = |ctx: &Context| {
-            ctx.memory_mut(|memory| {
-                egui::cache::CacheTrait::len(memory.caches.cache::<Memos<Arc<usize>>>())
-            })
-        };
-        assert_eq!(held(&ctx), 1);
+        assert_eq!(held::<Arc<usize>>(&ctx), 1);
         pass(&ctx, |_| {});
-        assert_eq!(held(&ctx), 0, "a pass without the widget frees its result");
+        assert_eq!(
+            held::<Arc<usize>>(&ctx),
+            0,
+            "a pass without the widget frees its result"
+        );
         pass(&ctx, |ctx| assert_eq!(*ask(ctx, "abcd"), 4));
         assert_eq!(computed.get(), 3, "a returning widget computes again");
     }

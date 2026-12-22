@@ -9,7 +9,7 @@ mod markup;
 use std::{fmt, sync::Arc};
 
 use egui::{
-    Align, Color32, FontFamily, FontId, Galley, Id, IdSalt, Layout, Response, RichText, Sense, Ui,
+    Align, FontFamily, FontId, Galley, Id, IdSalt, Layout, Response, RichText, Sense, Ui,
     WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
@@ -19,7 +19,11 @@ pub use latex::render_latex_math;
 pub use markup::{MathElement, MathNode, math_markup, sanitize_math_markup};
 
 use crate::{
-    common::{focus_visible, paint_focus_inset},
+    common::{
+        focus_visible,
+        memory::{memo, recall, remember},
+        paint_focus_inset,
+    },
     sideways_scroll::scroll_sideways,
     strings,
 };
@@ -104,63 +108,49 @@ struct Kept {
     last: Option<Arc<MathElement>>,
 }
 
-/// Math laid out for a frame, kept while the math, its size, bold family, colors and the
-/// display's scale stay the same and egui's fonts still hold the glyphs it points into.
+/// Math laid out, with what its key only points to: holding them keeps their addresses theirs.
 #[derive(Clone)]
-pub(crate) struct KeptLayout {
-    math: Arc<MathElement>,
-    /// The size and the display's scale, as bits.
-    scale: [u32; 2],
-    bold: FontFamily,
-    colors: [Color32; 2],
-    /// An empty text laid out with the math: egui hands back the same galley until it drops its
-    /// laid-out text (when the font atlas fills or the fonts change), which the math's galleys
-    /// would not survive either.
-    probe: Arc<Galley>,
+struct KeptLayout {
+    _math: Arc<MathElement>,
+    _probe: Arc<Galley>,
     laid: Arc<MathBox>,
 }
 
-impl KeptLayout {
-    /// The math laid out at `size`, kept under `id` while nothing it depends on changes.
-    pub(crate) fn of(
-        ui: &Ui,
-        id: Id,
-        math: Arc<MathElement>,
-        size: f32,
-        bold: FontFamily,
-        colors: MathColors,
-    ) -> Arc<MathBox> {
-        let scale = [size.to_bits(), ui.ctx().pixels_per_point().to_bits()];
-        // An empty text: it rasterizes no glyph, so the probe leaves the font atlas as it is.
-        let probe = ui
-            .fonts_mut(|fonts| fonts.layout_no_wrap(String::new(), FontId::default(), colors.text));
-        let kept: Option<Self> = ui.data(|data| data.get_temp(id));
-        if let Some(kept) = kept
-            && Arc::ptr_eq(&kept.math, &math)
-            && kept.scale == scale
-            && kept.bold == bold
-            && kept.colors == [colors.text, colors.danger]
-            && Arc::ptr_eq(&kept.probe, &probe)
-        {
-            return kept.laid;
-        }
-        let laid =
-            Arc::new(ui.fonts_mut(|fonts| layout_math(fonts, &math, size, bold.clone(), colors)));
-        ui.data_mut(|data| {
-            data.insert_temp(
-                id,
-                Self {
-                    math,
-                    scale,
-                    bold,
-                    colors: [colors.text, colors.danger],
-                    probe,
-                    laid: Arc::clone(&laid),
-                },
-            );
-        });
-        laid
-    }
+/// The math laid out at `size`, kept under `id` while the math, its size, bold family, colors and
+/// the display's scale stay the same, egui's fonts still hold the glyphs it points into, and the
+/// math is drawn.
+pub(crate) fn lay_out(
+    ui: &Ui,
+    id: Id,
+    math: &Arc<MathElement>,
+    size: f32,
+    bold: &FontFamily,
+    colors: MathColors,
+) -> Arc<MathBox> {
+    // An empty text laid out with the math: egui hands back the same galley until it drops its
+    // laid-out text (when the font atlas fills or the fonts change), which the math's galleys
+    // would not survive either. It rasterizes no glyph, so it leaves the font atlas as it is.
+    let probe =
+        ui.fonts_mut(|fonts| fonts.layout_no_wrap(String::new(), FontId::default(), colors.text));
+    let inputs = (
+        [Arc::as_ptr(math).addr(), Arc::as_ptr(&probe).addr()],
+        [size.to_bits(), ui.ctx().pixels_per_point().to_bits()],
+        bold,
+        [colors.text, colors.danger],
+    );
+    memo(ui.ctx(), id, &inputs, || KeptLayout {
+        laid: Arc::new(ui.fonts_mut(|fonts| layout_math(fonts, math, size, bold.clone(), colors))),
+        _math: Arc::clone(math),
+        _probe: Arc::clone(&probe),
+    })
+    .laid
+}
+
+/// Whether `source` is longer than `max_length` characters, so it is not typeset
+/// (RC-MATH-PREVIEW-1.2).
+pub(crate) fn is_math_too_long(source: &str, max_length: usize) -> bool {
+    // As many bytes hold no more characters: only a longer source is counted.
+    source.len() > max_length && source.chars().count() > max_length
 }
 
 /// LaTeX source typeset as math (RC-MATH-PREVIEW-1): the renderer's MathML goes through an
@@ -230,7 +220,7 @@ impl<'a> MathPreview<'a> {
             (Outcome::Invalid { message, too_long }, _) if status == MathStatus::Invalid => {
                 self.invalid(ui, &theme, message, *too_long)
             }
-            (_, Some(math)) => self.math(ui, &theme, id, Arc::clone(math), stale),
+            (_, Some(math)) => self.math(ui, &theme, id, math, stale),
             _ if status == MathStatus::Pending => ui.label(
                 RichText::new(strings::MATH_PENDING)
                     .italics()
@@ -249,7 +239,8 @@ impl<'a> MathPreview<'a> {
     /// Asks the renderer when the source or display changed, or while it is pending.
     fn typeset(&self, ui: &Ui, id: Id) -> (Outcome, Option<Arc<MathElement>>) {
         let state_id = id.with("typeset");
-        let mut kept: Kept = ui.data(|data| data.get_temp(state_id)).unwrap_or_default();
+        // Kept while the preview is drawn, whatever its source.
+        let mut kept: Kept = recall(ui.ctx(), state_id, 0).unwrap_or_default();
         let fresh = !kept
             .asked
             .as_ref()
@@ -257,7 +248,7 @@ impl<'a> MathPreview<'a> {
         if fresh || matches!(kept.outcome, Some(Outcome::Pending) | None) {
             let outcome = if self.source.trim().is_empty() {
                 Outcome::Ready(None)
-            } else if self.source.chars().count() > self.max_length {
+            } else if is_math_too_long(self.source, self.max_length) {
                 Outcome::Invalid {
                     message: String::new(),
                     too_long: true,
@@ -268,9 +259,14 @@ impl<'a> MathPreview<'a> {
                     None => render_latex_math(self.source, self.display),
                 };
                 match answer {
-                    MathTypeset::Ready(markup) => {
-                        Outcome::Ready(sanitize_math_markup(&markup).map(Arc::new))
-                    }
+                    MathTypeset::Ready(markup) => match sanitize_math_markup(&markup) {
+                        Some(math) => Outcome::Ready(Some(Arc::new(math))),
+                        // No math to draw, or nested too deep to: the source shows instead.
+                        None => Outcome::Invalid {
+                            message: String::new(),
+                            too_long: false,
+                        },
+                    },
                     MathTypeset::Invalid(message) => Outcome::Invalid {
                         message,
                         too_long: false,
@@ -286,7 +282,7 @@ impl<'a> MathPreview<'a> {
             }
             kept.asked = Some((self.source.to_owned(), self.display));
             kept.outcome = Some(outcome);
-            ui.data_mut(|data| data.insert_temp(state_id, kept.clone()));
+            remember(ui.ctx(), state_id, 0, kept.clone());
         }
         (kept.outcome.unwrap_or(Outcome::Pending), kept.last)
     }
@@ -298,7 +294,7 @@ impl<'a> MathPreview<'a> {
         ui: &mut Ui,
         theme: &Theme,
         id: Id,
-        math: Arc<MathElement>,
+        math: &Arc<MathElement>,
         stale: bool,
     ) -> Response {
         let tokens = theme.tokens;
@@ -309,7 +305,7 @@ impl<'a> MathPreview<'a> {
             text: ui.visuals().text_color(),
             danger: tokens.danger.color(),
         };
-        let laid = KeptLayout::of(ui, id.with("laid"), math, size, bold, colors);
+        let laid = lay_out(ui, id.with("laid"), math, size, &bold, colors);
         let available = ui.available_width();
         let display = self.display == MathDisplay::Display;
         let room = if display {
@@ -391,26 +387,65 @@ impl<'a> MathPreview<'a> {
 mod tests {
     use super::*;
 
+    /// One pass that draws a preview of `source`, if any, and the math laid out in it.
+    fn draw(ctx: &egui::Context, source: Option<&str>) -> Option<Arc<MathBox>> {
+        let mut laid = None;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let Some(source) = source else { return };
+            let shown = MathPreview::new(source).id_salt("m").show(ui);
+            let theme = Theme::of(ui);
+            let size = theme.tokens.font_size_md * 1.1;
+            let colors = MathColors {
+                text: ui.visuals().text_color(),
+                danger: theme.tokens.danger.color(),
+            };
+            // Asking as the preview does answers what it kept.
+            laid = shown.math.map(|math| {
+                let id = ui.make_persistent_id(IdSalt::new("m")).with("laid");
+                let bold = theme.font(size, Weight::Strong).family;
+                lay_out(ui, id, &math, size, &bold, colors)
+            });
+        });
+        output.textures_delta.clear();
+        laid
+    }
+
     // RC-MATH-PREVIEW-1.1: an idle frame draws the math laid out before; new source lays it
     // out again.
     #[test]
     fn keeps_the_layout_between_frames() {
         let ctx = egui::Context::default();
-        let laid = |source: &str| {
-            let mut kept = None;
-            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                let _ = MathPreview::new(source).id_salt("m").show(ui);
-                let id = ui.make_persistent_id(IdSalt::new("m")).with("laid");
-                kept = ui
-                    .data(|data| data.get_temp::<KeptLayout>(id))
-                    .map(|kept| kept.laid);
-            });
-            output.textures_delta.clear();
-            kept.expect("the preview keeps its layout")
-        };
+        let laid = |source: &str| draw(&ctx, Some(source)).expect("the preview draws math");
         let first = laid("x^2");
         let second = laid("x^2");
         assert!(Arc::ptr_eq(&first, &second));
         assert!(!Arc::ptr_eq(&second, &laid("y^2")));
+    }
+
+    // RC-MATH-PREVIEW-1.3: a preview that is no longer drawn keeps neither its math nor its
+    // layout.
+    #[test]
+    fn frees_the_math_of_a_hidden_preview() {
+        use crate::common::memory::held;
+        let ctx = egui::Context::default();
+        draw(&ctx, Some("x^2"));
+        assert_eq!((held::<Kept>(&ctx), held::<KeptLayout>(&ctx)), (1, 1));
+        draw(&ctx, None);
+        assert_eq!((held::<Kept>(&ctx), held::<KeptLayout>(&ctx)), (0, 0));
+        assert!(draw(&ctx, Some("x^2")).is_some());
+    }
+
+    // RC-MATH-PREVIEW-3.1: source nested too deep to lay out shows as invalid; it never reaches
+    // the layout, which recurses once a level.
+    #[test]
+    fn deeply_nested_source_is_invalid() {
+        let source = format!("{}x{}", "{".repeat(4_999), "}".repeat(4_999));
+        let ctx = egui::Context::default();
+        let mut status = None;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            status = Some(MathPreview::new(&source).show(ui).status);
+        });
+        output.textures_delta.clear();
+        assert_eq!(status, Some(MathStatus::Invalid));
     }
 }
