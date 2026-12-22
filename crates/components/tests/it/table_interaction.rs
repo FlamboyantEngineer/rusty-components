@@ -553,3 +553,116 @@ fn a_keyboard_drag_ends_when_focus_leaves_its_handle() {
     assert_eq!(moved.len(), 1);
     assert_eq!(moved[0].keys, ["c"]);
 }
+
+fn toggles(table: Table<'_, Item>) -> Table<'_, Item> {
+    table.selection_mode(SelectionMode::Multiple)
+}
+
+fn replaces(table: Table<'_, Item>) -> Table<'_, Item> {
+    toggles(table).selection_behavior(SelectionBehavior::Replace)
+}
+
+#[test]
+fn shift_and_an_arrow_extend_the_selection() {
+    // RC-TABLE-3.1
+    for configure in [toggles as Configure, replaces] {
+        let mut harness = show(sheet(colors(), configure));
+        press_row(&mut harness, "b", Modifiers::NONE);
+        key(&mut harness, Modifiers::SHIFT, Key::ArrowDown);
+        key(&mut harness, Modifiers::SHIFT, Key::ArrowDown);
+        assert_eq!(selected(&harness), ["b", "c", "d"]);
+        assert!(focused_row(&harness, "d"), "focus goes along");
+        key(&mut harness, Modifiers::SHIFT, Key::ArrowUp);
+        assert_eq!(selected(&harness), ["b", "c"], "and back");
+        key(
+            &mut harness,
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            Key::End,
+        );
+        assert_eq!(selected(&harness), ["b", "c", "d", "e"]);
+        key(
+            &mut harness,
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            Key::Home,
+        );
+        assert_eq!(selected(&harness), ["a", "b"], "round the first row");
+    }
+}
+
+#[test]
+fn a_shift_press_selects_the_rows_between_and_keeps_the_others() {
+    // RC-TABLE-3.1
+    let mut harness = show(sheet(colors(), toggles));
+    press_row(&mut harness, "a", Modifiers::NONE);
+    press_row(&mut harness, "d", Modifiers::SHIFT);
+    assert_eq!(selected(&harness), ["a", "b", "c", "d"], "toggling");
+    let mut harness = show(sheet(colors(), replaces));
+    press_row(&mut harness, "a", Modifiers::NONE);
+    press_row(&mut harness, "c", Modifiers::COMMAND);
+    press_row(&mut harness, "e", Modifiers::SHIFT);
+    assert_eq!(selected(&harness), ["a", "c", "d", "e"], "a stays");
+    press_row(&mut harness, "d", Modifiers::SHIFT);
+    assert_eq!(selected(&harness), ["a", "c", "d"], "the range shrinks");
+}
+
+#[test]
+fn the_selection_follows_the_arrows_when_a_press_replaces_it() {
+    // RC-TABLE-3.1
+    let mut harness = show(sheet(colors(), |table| {
+        replaces(table).disabled_keys(&["d"])
+    }));
+    press_row(&mut harness, "a", Modifiers::NONE);
+    key(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    assert_eq!(selected(&harness), ["b"]);
+    key(&mut harness, Modifiers::COMMAND, Key::ArrowDown);
+    assert_eq!(selected(&harness), ["b"], "Ctrl moves focus alone");
+    assert!(focused_row(&harness, "c"));
+    key(&mut harness, Modifiers::NONE, Key::End);
+    assert_eq!(selected(&harness), ["e"]);
+    key(&mut harness, Modifiers::NONE, Key::ArrowUp);
+    assert_eq!(
+        selected(&harness),
+        [""; 0],
+        "a disabled row takes focus alone"
+    );
+    // In toggle mode the arrows move focus only.
+    let mut harness = show(sheet(colors(), toggles));
+    press_row(&mut harness, "a", Modifiers::NONE);
+    key(&mut harness, Modifiers::NONE, Key::ArrowDown);
+    assert_eq!(selected(&harness), ["a"]);
+}
+
+#[test]
+fn escape_clears_the_selection_and_keeps_focus() {
+    // RC-TABLE-3.1
+    let mut harness = show(sheet(colors(), toggles));
+    press_row(&mut harness, "a", Modifiers::NONE);
+    press_row(&mut harness, "b", Modifiers::NONE);
+    key(&mut harness, Modifiers::NONE, Key::Escape);
+    assert_eq!(selected(&harness), [""; 0]);
+    assert!(focused_row(&harness, "b"));
+    let mut harness = show(sheet(colors(), |table| {
+        toggles(table).disallow_empty_selection(true)
+    }));
+    press_row(&mut harness, "a", Modifiers::NONE);
+    key(&mut harness, Modifiers::NONE, Key::Escape);
+    assert_eq!(selected(&harness), ["a"], "one row stays selected");
+}
+
+#[test]
+fn typed_letters_find_a_row() {
+    // RC-TABLE-3.4
+    let rows = vec![
+        item("Apple", "Red"),
+        item("Banana", "Blue"),
+        item("Blackberry", "Red"),
+    ];
+    let mut harness = show(sheet(rows, toggles));
+    press_row(&mut harness, "Apple", Modifiers::NONE);
+    harness.event(Event::Text("b".to_owned()));
+    harness.step();
+    harness.event(Event::Text("l".to_owned()));
+    harness.run();
+    assert!(focused_row(&harness, "Blackberry"));
+    assert_eq!(selected(&harness), ["Apple"], "a search selects nothing");
+}

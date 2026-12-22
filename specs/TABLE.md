@@ -94,8 +94,14 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   press in `selection_pressed`). Multiple selection adds a 44 point checkbox column: a row's box
   toggles it, and the header's box (checked, mixed or clear) selects every enabled row the table
   presents, on every page and under closed rows, or clears them. Space toggles the focused row; Ctrl+A selects every
-  enabled row. In replace mode a press replaces the selection, Ctrl adds a row and Shift a range: the rows
+  enabled row. In replace mode a press replaces the selection and Ctrl adds a row. In both modes Shift with a
+  press selects a range from the row last pressed, in place of the last such range and beside the
+  other selected rows: the rows
   between the two as they are drawn, group by group, without the rows of closed rows and groups.
+  Shift with Up, Down, Page Up or Page Down, and Ctrl+Shift with Home or End, extend the range to
+  the row focus reaches. In replace mode the selection follows focus through the keys that move
+  between rows, except with Ctrl+Up and Ctrl+Down; a disabled row takes focus and leaves none
+  selected. Escape clears the selection.
   `disabled_keys` rows are muted and never selected or activated; `disallow_empty_selection` keeps
   one row selected. Selected rows are tinted and read as selected.
 - **3.2** With `row_actions`, a press on a row (in toggle mode, or a double press in replace
@@ -107,7 +113,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   rows, Page Up and Page Down by a view of rows, Home and End to the first and last row; Right
   moves into the row's cells and Left back out to the row. In cells, Left and Right move between
   cells, Home and End to the row's first and last cell, and Ctrl+Home and Ctrl+End to the first
-  and last row. Up from the first row reaches the header row, where Left and Right move between
+  and last row. Typed letters move focus to the next row of the page whose row header starts with
+  them, selecting nothing. Up from the first row reaches the header row, where Left and Right move between
   headers and resizers. A pointer press focuses its row. The focused row or cell is drawn with
   the inset focus ring when the keyboard moved there, follows its row through sorts and pages, and
   the row now at its place takes over when it goes.

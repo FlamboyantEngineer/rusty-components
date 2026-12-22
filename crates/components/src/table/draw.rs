@@ -33,7 +33,7 @@ use crate::{
     SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
     common::{focus_visible, paint_focus_inset, touch},
-    fit::{hold_arrows, one_line},
+    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold, hold_arrows, one_line},
     strings,
 };
 
@@ -146,8 +146,11 @@ struct Memory {
     resize: Option<Resize>,
     notice_height: f32,
     trailing_height: f32,
-    /// The row a Shift press extends the selection from.
+    /// The row Shift extends the selection from, and the row it last extended to.
     anchor: Option<String>,
+    extended_to: Option<String>,
+    /// The letters typed to find a row.
+    typeahead: Typeahead,
     /// The column whose filter dialog is open.
     filter_open: Option<String>,
     /// The rows a pointer drag moves, and the spot it would drop them at.
@@ -2479,9 +2482,30 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             );
         }
         hold_arrows(ui, response);
+        if self.escape_clears(spot) && response.has_focus() {
+            // Escape clears the selection first; egui would drop focus on it.
+            let filter = egui::EventFilter {
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                escape: true,
+                ..egui::EventFilter::default()
+            };
+            ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, filter));
+        }
         if response.has_focus() && focus_visible(response) {
             paint_focus_inset(ui.painter(), rect, CornerRadius::ZERO, &self.theme);
         }
+    }
+
+    /// Whether Escape at `spot` clears the selection: there is one, and nothing else to leave.
+    fn escape_clears(&self, spot: Spot) -> bool {
+        self.table.selection_mode != SelectionMode::None
+            && !self.table.disallow_empty
+            && !self.state.selected.is_empty()
+            && matches!(spot.part, Part::Cell | Part::Handle)
+            && self.memory.key_drag.is_none()
+            && self.memory.row_drag.is_none()
+            && self.memory.column_drag.is_none()
     }
 
     fn header_row(&mut self, ui: &mut Ui, rect: Rect) {
@@ -3230,6 +3254,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let keys: Vec<String> = self.selectable_keys().cloned().collect();
         self.out.selection_pressed = true;
         let before = self.state.selected.clone();
+        self.memory.anchor = None;
+        self.memory.extended_to = None;
         if all {
             if !self.table.disallow_empty {
                 for key in &keys {
@@ -3257,8 +3283,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.state.selected.clear();
             }
             self.state.selected.insert(key.to_owned());
+            self.anchor_at(key);
         }
-        self.memory.anchor = Some(key.to_owned());
         self.out.selection_changed |= before != self.state.selected;
     }
 
@@ -3267,24 +3293,108 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let next: BTreeSet<String> = std::iter::once(key.to_owned()).collect();
         self.out.selection_changed |= self.state.selected != next;
         self.state.selected = next;
-        self.memory.anchor = Some(key.to_owned());
+        self.anchor_at(key);
     }
 
-    /// Selects the rows from the anchor to `key`, in place of the selection.
+    /// Starts a range at `key`.
+    fn anchor_at(&mut self, key: &str) {
+        self.memory.anchor = Some(key.to_owned());
+        self.memory.extended_to = Some(key.to_owned());
+    }
+
+    /// Selects the rows from the anchor to `key` in place of the range selected from it last; the
+    /// other selected rows stay (RC-TABLE-3.1).
     fn select_range(&mut self, key: &str) {
         let anchor = self.memory.anchor.clone().unwrap_or(key.to_owned());
         let mut keys = self.keys_between(&anchor, key);
+        let mut next = self.state.selected.clone();
         if keys.is_empty() {
-            // The anchor is no longer shown.
+            // The anchor is no longer shown: a range starts here.
             keys = vec![key.to_owned()];
+            self.memory.anchor = Some(key.to_owned());
+        } else if let Some(last) = &self.memory.extended_to {
+            for known in self.keys_between(&anchor, last) {
+                next.remove(&known);
+            }
         }
+        self.memory.extended_to = Some(key.to_owned());
+        next.extend(keys.into_iter().filter(|known| !self.is_disabled(known)));
         self.out.selection_pressed = true;
-        let next: BTreeSet<String> = keys
-            .into_iter()
-            .filter(|known| !self.is_disabled(known))
-            .collect();
         self.out.selection_changed |= self.state.selected != next;
         self.state.selected = next;
+    }
+
+    /// Escape: no row stays selected.
+    fn clear_selection(&mut self) {
+        self.state.selected.clear();
+        self.memory.anchor = None;
+        self.memory.extended_to = None;
+        self.out.selection_pressed = true;
+        self.out.selection_changed = true;
+    }
+
+    /// The selection after a key moved focus to body row `row` (from 1): Shift extends it there,
+    /// and where a press replaces the selection, it follows focus. A disabled row takes focus
+    /// with no selection (RC-TABLE-3.1).
+    fn select_moved(&mut self, row: usize, select: Select) {
+        let Some(node) = self.page.get(row.wrapping_sub(1)) else {
+            return;
+        };
+        if node.kind != NodeKind::Data || self.notice.is_some() {
+            return;
+        }
+        let key = node.key.clone();
+        let mode = self.table.selection_mode;
+        if select == Select::Extend && mode == SelectionMode::Multiple {
+            self.select_range(&key);
+        } else if select != Select::Keep
+            && mode != SelectionMode::None
+            && self.table.selection_behavior == SelectionBehavior::Replace
+        {
+            if !self.is_disabled(&key) {
+                self.replace(&key);
+            } else if !self.table.disallow_empty && !self.state.selected.is_empty() {
+                self.clear_selection();
+            }
+        }
+    }
+
+    /// Letters typed on a row move focus to the next row whose header starts with them
+    /// (RC-TABLE-3.4).
+    fn find_typed(&mut self, ui: &Ui, at: Spot) {
+        let typed = ui.input(|input| {
+            let is_text = |event: &egui::Event| matches!(event, egui::Event::Text(_));
+            input.events.iter().any(is_text)
+        });
+        let rows = self.page.len();
+        if !typed || self.notice.is_some() || at.row == 0 || at.row > rows {
+            return;
+        }
+        let header = self.columns().get(self.row_header);
+        let names: Vec<Option<String>> = self
+            .page
+            .iter()
+            .map(|node| {
+                let named = header.filter(|_| node.kind == NodeKind::Data);
+                named.and_then(|column| column.text_of(node.row))
+            })
+            .collect();
+        let found = self.memory.typeahead.step(
+            ui,
+            TYPEAHEAD_PAUSE,
+            TypeaheadFold::Lowercase,
+            at.row - 1,
+            rows,
+            |index| names[index].as_deref(),
+        );
+        if let Some(index) = found
+            && index + 1 != at.row
+        {
+            self.next = Some(Spot {
+                part: Part::Cell,
+                ..at.with_row(index + 1)
+            });
+        }
     }
 
     /// The rows from `from` to `to`, either way round, as the page draws them, or as the table
@@ -3331,7 +3441,15 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     self.replace(key);
                 }
             }
-            SelectionBehavior::Toggle if selectable && !self.table.actions => self.toggle(key),
+            SelectionBehavior::Toggle if selectable && !self.table.actions => {
+                if self.table.selection_mode == SelectionMode::Multiple
+                    && ui.input(|input| input.modifiers.shift)
+                {
+                    self.select_range(key);
+                } else {
+                    self.toggle(key);
+                }
+            }
             _ if self.table.actions => self.out.row_action = Some(key.to_owned()),
             _ => {}
         }
@@ -3339,6 +3457,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// The keys of the focused row, cell or header (RC-TABLE-3.1, RC-TABLE-4.2).
     fn keys(&mut self, ui: &Ui, at: Spot) {
+        if self.escape_clears(at)
+            && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.clear_selection();
+            return;
+        }
         let has_history = self.table.history.is_some();
         let pressed = ui.input_mut(|input| {
             let modifiers = input.modifiers;
@@ -3356,18 +3480,27 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     }
                 }
             }
-            let command = modifiers.command_only();
-            if command {
-                if input.consume_key(Modifiers::COMMAND, Key::Home) {
-                    return Some(Press::Move(Move::Top));
-                }
-                if input.consume_key(Modifiers::COMMAND, Key::End) {
-                    return Some(Press::Move(Move::Bottom));
-                }
-                if input.consume_key(Modifiers::COMMAND, Key::A) {
+            // The rows a vertical move selects (RC-TABLE-3.1).
+            let along = if modifiers.shift {
+                Select::Extend
+            } else {
+                Select::Follow
+            };
+            if modifiers.command && !modifiers.alt {
+                let steps = if modifiers.shift { along } else { Select::Keep };
+                let mut take = |key| input.consume_key(Modifiers::COMMAND, key);
+                if !modifiers.shift && take(Key::A) {
                     return Some(Press::All);
                 }
-                return None;
+                return [
+                    (Key::Home, Press::Move(Move::Top, along)),
+                    (Key::End, Press::Move(Move::Bottom, along)),
+                    (Key::ArrowUp, Press::Move(Move::Up, steps)),
+                    (Key::ArrowDown, Press::Move(Move::Down, steps)),
+                ]
+                .into_iter()
+                .find(|(key, _)| take(*key))
+                .map(|(_, press)| press);
             }
             if modifiers.alt && !modifiers.ctrl && !modifiers.shift && !modifiers.command {
                 if input.consume_key(Modifiers::ALT, Key::ArrowLeft) {
@@ -3384,34 +3517,40 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 }
                 return None;
             }
-            if !modifiers.is_none() {
+            if modifiers.alt || modifiers.ctrl || modifiers.command {
                 return None;
             }
             let mut take = |key| input.consume_key(Modifiers::NONE, key);
-            [
-                (Key::ArrowUp, Press::Move(Move::Up)),
-                (Key::ArrowDown, Press::Move(Move::Down)),
-                (Key::ArrowLeft, Press::Move(Move::Left)),
-                (Key::ArrowRight, Press::Move(Move::Right)),
-                (Key::PageUp, Press::Move(Move::PageUp)),
-                (Key::PageDown, Press::Move(Move::PageDown)),
-                (Key::Home, Press::Move(Move::Home)),
-                (Key::End, Press::Move(Move::End)),
+            let rows = [
+                (Key::ArrowUp, Press::Move(Move::Up, along)),
+                (Key::ArrowDown, Press::Move(Move::Down, along)),
+                (Key::PageUp, Press::Move(Move::PageUp, along)),
+                (Key::PageDown, Press::Move(Move::PageDown, along)),
+            ];
+            let others = [
+                (Key::ArrowLeft, Press::Move(Move::Left, Select::Keep)),
+                (Key::ArrowRight, Press::Move(Move::Right, Select::Keep)),
+                (Key::Home, Press::Move(Move::Home, Select::Follow)),
+                (Key::End, Press::Move(Move::End, Select::Follow)),
                 (Key::F2, Press::Edit),
-            ]
-            .into_iter()
-            .find(|(key, _)| take(*key))
-            .map(|(_, press)| press)
+            ];
+            let others = others.into_iter().filter(|_| !modifiers.shift);
+            rows.into_iter()
+                .chain(others)
+                .find(|(key, _)| take(*key))
+                .map(|(_, press)| press)
         });
         let Some(pressed) = pressed else {
+            self.find_typed(ui, at);
             return;
         };
         match pressed {
-            Press::Move(step) if self.tree_step(at, step) => {}
-            Press::Move(step) => {
+            Press::Move(step, _) if self.tree_step(at, step) => {}
+            Press::Move(step, select) => {
                 let next = self.moved(at, step);
                 if next != at {
                     self.next = Some(next);
+                    self.select_moved(next.row, select);
                 }
             }
             Press::Row(step) => self.step_row(at, step),
@@ -3678,7 +3817,7 @@ impl Spot {
 /// A key the grid takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Press {
-    Move(Move),
+    Move(Move, Select),
     All,
     /// Alt and the left or right arrow: a column steps along.
     Column(isize),
@@ -3688,6 +3827,17 @@ enum Press {
     Edit,
     /// Control or Command with Z, Shift+Z or Y: the edit history steps (RC-TABLE-17.2).
     History(Step),
+}
+
+/// What a move of focus does to the selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Select {
+    /// The row focus reaches replaces it, where a press would.
+    Follow,
+    /// It extends to the row focus reaches.
+    Extend,
+    /// Nothing.
+    Keep,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
