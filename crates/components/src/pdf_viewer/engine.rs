@@ -157,16 +157,9 @@ impl Worker {
 }
 
 /// Runs `work` on a document, which may make the engine panic: `None` when it does, so the worker
-/// outlives it. The web, which cannot unwind, runs it as it is.
+/// outlives it. The web cannot unwind: there a panic still ends the page.
 fn guard<T>(work: impl FnOnce() -> T) -> Option<T> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok()
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        Some(work())
-    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok()
 }
 
 /// Opens a document and reads each page's size and its navigation.

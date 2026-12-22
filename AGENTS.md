@@ -23,8 +23,9 @@ python3 tools/clean-build.py verify
 ```
 
 The lint batch runs Clippy with warnings denied for all workspace targets, persistence, no
-defaults and each feature alone. The verification batch tests the workspace and the no-default
-component suite, builds examples and builds the native and WASM labs. CI also packages
+defaults, each feature alone and the web's code (it needs the `wasm32-unknown-unknown` target).
+The verification batch tests the workspace, builds the native and WASM labs and tests the
+components and the theme without default features. CI also packages
 `tools/build-web.sh` and enforces `tools/wasm-budget` on the `web-labs` artifact.
 
 Never weaken a lint, allow a warning crate-wide or skip a test to get green.

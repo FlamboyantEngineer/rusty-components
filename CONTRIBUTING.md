@@ -31,7 +31,8 @@ and cleaning the local workspace outputs. Use the same entry point in editor tas
 ## Dependencies
 
 The egui family in `Cargo.lock` stays on the version the applications that use these crates lock,
-so the tests and the showcase check the egui they ship.
+so the tests and the showcase check the egui they ship. Every stage of the gates builds with
+`--locked`: a change to a `Cargo.toml` brings its lock file along.
 
 ## Branches
 

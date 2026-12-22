@@ -79,6 +79,10 @@ pub fn run_native() -> eframe::Result {
 
 /// The web entry point: starts the labs on the page's `#lab-canvas`, reading the lab, theme and
 /// flavor from the query string.
+///
+/// # Panics
+///
+/// When the page has no `#lab-canvas`, or the browser cannot start the app on it.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start_web() {
