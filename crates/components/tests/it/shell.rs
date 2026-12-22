@@ -7,7 +7,9 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
-use rusty_components::{Button, Tabs};
+use rusty_components::{
+    Button, DropPosition, Orientation, SplitTabs, SplitTabsNode, TabMove, Tabs,
+};
 
 /// A window of `width` by `height` around `draw`.
 fn app<S: 'static>(
@@ -105,4 +107,64 @@ fn close_marks_are_no_tab_stops() {
         "every stop has a name: {walk:?}"
     );
     assert!(walk.contains(&"after".to_owned()), "{walk:?}");
+}
+
+// RC-TABS-2.1: a finger drops a tab where it lifts, though the touch ends the pointer in the
+// same frame.
+#[test]
+fn a_finger_drops_a_tab() {
+    let mut harness = app(
+        600.0,
+        120.0,
+        (0_usize, None),
+        |ui, (current, moved): &mut (usize, Option<TabMove<usize>>)| {
+            let out = Tabs::new(current, [(0, "One"), (1, "Two"), (2, "Three")])
+                .reorder(true)
+                .show(ui);
+            if out.moved.is_some() {
+                *moved = out.moved;
+            }
+        },
+    );
+    let from = harness.get_by_role_and_label(Role::Tab, "One").rect();
+    let onto = harness.get_by_role_and_label(Role::Tab, "Three").rect();
+    let end = pos2(onto.right() - 4.0, onto.center().y);
+    hold_along(&mut harness, &[from.center(), end]);
+    lift_finger(&mut harness, end);
+    assert_eq!(
+        harness.state().1,
+        Some(TabMove {
+            key: 0,
+            target: 2,
+            position: DropPosition::After,
+        })
+    );
+}
+
+// RC-SPLIT-TABS-2.1: a finger drops a tab on another view too.
+#[test]
+fn a_finger_drops_a_tab_in_another_view() {
+    let layout = SplitTabsNode::split(
+        "root",
+        Orientation::Horizontal,
+        vec![
+            SplitTabsNode::group("left", vec!["A", "B"]),
+            SplitTabsNode::group("right", vec!["C"]),
+        ],
+    );
+    let mut harness = app(600.0, 300.0, layout, |ui, layout| {
+        SplitTabs::new("views", layout).show(
+            ui,
+            |tab| (*tab).into(),
+            |ui, tab| {
+                ui.label(format!("panel {tab}"));
+            },
+        );
+    });
+    let from = harness.get_by_role_and_label(Role::Tab, "A").rect();
+    let end = harness.get_by_label("panel C").rect().center() + vec2(100.0, 80.0);
+    hold_along(&mut harness, &[from.center(), end]);
+    lift_finger(&mut harness, end);
+    let view = harness.state().group_of(&"A").map(|group| group.id.clone());
+    assert_eq!(view.as_deref(), Some("right"));
 }

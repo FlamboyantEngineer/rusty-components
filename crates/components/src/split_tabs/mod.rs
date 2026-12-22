@@ -408,7 +408,8 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
     /// (RC-SPLIT-TABS-2.1, RC-SPLIT-TABS-2.2).
     fn drop_target(&self, ui: &Ui, layout: &SplitTabsNode<T>) -> Option<SplitTabsDrop<T>> {
         let (source, key, _) = self.dragging.as_ref()?;
-        let pointer = ui.ctx().pointer_latest_pos()?;
+        // Also where a finger lifted, in the frame that ends the pointer.
+        let pointer = ui.input(|input| input.pointer.interact_pos())?;
         let theme = Theme::of(ui);
         let layer = ui
             .ctx()
