@@ -177,3 +177,38 @@ fn presses_that_choose_nothing_leave_the_menu_open() {
     click(&mut harness, "Live");
     assert!(!shown(&harness, "Live"));
 }
+
+// --- Placement -----------------------------------------------------------------------------------
+
+/// A menu of `rows` rows named `Row n` under a button `top` px down the page.
+fn long_menu(top: f32, rows: usize) -> impl FnMut(&mut egui::Ui, &mut ()) {
+    move |ui, ()| {
+        ui.add_space(top);
+        let _ = DropdownMenu::new("Pick").show(ui, |menu| {
+            for index in 0..rows {
+                let _ = menu.item(format!("Row {index}"));
+            }
+        });
+    }
+}
+
+// RC-MENU-1.2: a menu with too many rows for the room above or below its button rests at one
+// place, on the side with more room, inside the window.
+#[test]
+fn a_menu_too_tall_for_either_side_keeps_its_place() {
+    for (height, top, rows) in [
+        (700.0, 640.0, 24),
+        (700.0, 560.0, 40),
+        (400.0, 340.0, 14),
+        (700.0, 340.0, 500),
+    ] {
+        let mut harness = sized(vec2(900.0, height), (), long_menu(top, rows));
+        click(&mut harness, "Pick");
+        let first = row(&harness, "Row 0");
+        for _ in 0..6 {
+            harness.step();
+            assert_eq!(row(&harness, "Row 0"), first, "{rows} rows at {top}");
+        }
+        assert!(first.top() >= 8.0, "{rows} rows at {top}: {first:?}");
+    }
+}

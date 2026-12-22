@@ -650,6 +650,15 @@ fn show_menu_placed_dyn(
         return None;
     }
     let theme = Theme::of(ui);
+    // The popover scrolls a menu taller than the room on the side it opens
+    // (`.ui-menu-popover { overflow: auto }`): the side of its anchor with more room, 8 px clear of
+    // the window's edge, less the frame's 4 px padding and border. Measured from the anchor, not
+    // from where the menu stands, which depends on its height in turn (RC-MENU-1.2).
+    let window = ui.ctx().content_rect();
+    let side = popup.get_anchor_rect().map_or(window.height(), |anchor| {
+        (window.bottom() - anchor.bottom()).max(anchor.top() - window.top()) - gap
+    });
+    let room = (side - 8.0 - 10.0).max(ui.spacing().interact_size.y * 3.0);
     menu_popup(
         popup,
         overlay_frame(&theme).multiply_with_opacity(opacity),
@@ -660,11 +669,6 @@ fn show_menu_placed_dyn(
     .show(|ui| {
         ui.multiply_opacity(opacity);
         ui.set_min_width(min_width);
-        // The popover scrolls a menu taller than the room left in the viewport
-        // (`.ui-menu-popover { overflow: auto }`), keeping 8 px clear of its edge and the
-        // frame's 4 px padding and border.
-        let room = (ui.ctx().content_rect().bottom() - ui.max_rect().top() - 8.0 - 5.0)
-            .max(ui.spacing().interact_size.y * 3.0);
         // The popup's first pass is capped at egui's default area height (400).
         ui.set_max_height(room);
         egui::ScrollArea::vertical()
