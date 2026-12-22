@@ -83,6 +83,8 @@ struct Kept {
     rect: Option<Rect>,
     /// The last request was a dismissal.
     dismissing: bool,
+    /// What Markdown images draw, as the host set it this frame.
+    images: crate::MarkupImagePolicy,
 }
 
 /// The value standing for Other among a question's options.
@@ -144,6 +146,7 @@ pub struct ChatQuestion<'a> {
     dismissible: bool,
     mark: AnsweredMark,
     request: QuestionRequest,
+    images: crate::MarkupImagePolicy,
 }
 
 impl<'a> ChatQuestion<'a> {
@@ -155,7 +158,17 @@ impl<'a> ChatQuestion<'a> {
             dismissible: false,
             mark: AnsweredMark::Icon,
             request: QuestionRequest::Idle,
+            images: crate::MarkupImagePolicy::Show,
         }
+    }
+
+    /// What Markdown images in the questions, options and answers draw
+    /// (RC-CHAT-PARTS-2.6): the picture, fetched from its address once it comes near the view (the
+    /// default), or, for writers the reader does not trust, a link, which fetches nothing until
+    /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
+    pub fn images(mut self, images: crate::MarkupImagePolicy) -> Self {
+        self.images = images;
+        self
     }
 
     /// Offers Submit (`onSubmit`); without it the card is read-only.
@@ -220,7 +233,9 @@ impl<'a> ChatQuestion<'a> {
                     ui.spacing_mut().item_spacing.y = 12.0;
                     match self.data.status {
                         ChatQuestionStatus::Pending => self.pending(ui, id, &mut kept, &mut out),
-                        ChatQuestionStatus::Answered => summary::answered(ui, self.data),
+                        ChatQuestionStatus::Answered => {
+                            summary::answered(ui, self.data, self.images);
+                        }
                         ChatQuestionStatus::Dismissed => summary::dismissed(ui, self.data),
                     }
                 })
@@ -279,6 +294,7 @@ impl<'a> ChatQuestion<'a> {
         let draft = kept.drafts.get(&item.id).cloned().unwrap_or_default();
         let draft = normalize_draft(item, &draft);
         let enter = ui.push_id(("question", &item.id), |ui| {
+            kept.images = self.images;
             answer::question(ui, id, item, draft, kept, editable)
         });
         if let QuestionRequest::Failed(message) = &self.request {

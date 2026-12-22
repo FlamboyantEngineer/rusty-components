@@ -53,6 +53,10 @@ glyph on a group, DOM ids, hook classes and caller attributes.
   as RC-MARKDOWN-2.16 says; math in code shows as written. Math is on by default; `.math(false)`
   (also on `Chat`) keeps the dollars as text, plain text never reads math, and the composer is
   unchanged. `.math_renderer` (also on `Chat`) typesets with the host's renderer.
+- **2.6** Images: a Markdown image in text, reasoning or a question loads from its address once it
+  comes near the view (RC-IMAGE-1.7). `.images(MarkupImagePolicy::Link)` (also on
+  `ChatReasoning` and `ChatQuestion`, and `message_images` on `Chat`) loads none: each is a link to
+  its address, for writers the reader does not trust. (ui-components' chat has no such option.)
 
 ## RC-CHAT-PARTS-3 Agent parts
 

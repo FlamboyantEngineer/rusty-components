@@ -877,7 +877,7 @@ impl<'a> CommentThread<'a> {
         if let Some(quote) = &self.quote {
             // `.ui-comment-thread__quote { padding: 2px 0; font-size: md }`. A collapsed thread
             // keeps its title to one line, cut with an ellipsis and whole in a tooltip
-            // (RC-COMMENT-THREAD-1.20).
+            // (RC-COMMENT-THREAD-1.22).
             let folded = self.collapsible && !*expanded;
             let room = lead.available_width();
             lead.allocate_ui_with_layout(
@@ -1386,6 +1386,7 @@ impl<'a> CommentThread<'a> {
                             let mut text = CommentText::new(&comment.text)
                                 .format(comment.format)
                                 .math(self.math)
+                                .markup_images(self.markup_images)
                                 .id_salt(comment_id.with("text"));
                             #[cfg(feature = "math")]
                             if let Some(renderer) = self.math_renderer {

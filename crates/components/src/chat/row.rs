@@ -174,6 +174,7 @@ pub(super) fn draw(
             .streaming(streaming)
             .text_format(chat.text_format)
             .math(chat.math)
+            .images(chat.images)
             .approvable(chat.commands.approve && drives_assistant(chat))
             .deniable(chat.commands.deny && drives_assistant(chat))
             .always_allowable(chat.commands.always && drives_assistant(chat))

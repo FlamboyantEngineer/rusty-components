@@ -52,7 +52,7 @@ pub(super) fn question(
         );
         crate::common::access::info_labeled(&title_response, Role::Heading, true, title);
         if let Some(body) = &split.body {
-            Markdown::new("body", body).show(ui);
+            Markdown::new("body", body).images(kept.images).show(ui);
         }
         let focus_answer = std::mem::take(&mut kept.focus_answer);
         match item.selection {
@@ -197,7 +197,7 @@ fn choices(
         if let Some(option) =
             super::model::preview_option(item, draft, kept.focused_option.as_deref())
         {
-            preview_panel(ui, option);
+            preview_panel(ui, option, kept.images);
         }
     };
     let mut body = |ui: &mut Ui, kept: &mut Kept, draft: &mut QuestionDraft| {
@@ -334,7 +334,9 @@ fn rows(
                     {
                         ui.scope(|ui| {
                             ui.visuals_mut().override_text_color = Some(theme.muted());
-                            Markdown::new(("description", index), description.as_str()).show(ui);
+                            Markdown::new(("description", index), description.as_str())
+                                .images(kept.images)
+                                .show(ui);
                         });
                     }
                 });
@@ -520,7 +522,11 @@ fn paint_box(ui: &Ui, rect: Rect, ticked: bool, theme: &Theme) {
 
 /// An option's preview: Markdown on the canvas in a bordered box, at most 240 px tall
 /// (`.ui-chat-question__preview { padding: 8px 10px; max-height: 240px }`).
-fn preview_panel(ui: &mut Ui, option: &ChatQuestionOption) -> Response {
+fn preview_panel(
+    ui: &mut Ui,
+    option: &ChatQuestionOption,
+    images: crate::MarkupImagePolicy,
+) -> Response {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let name = strings::question_preview(&option.label);
@@ -540,6 +546,7 @@ fn preview_panel(ui: &mut Ui, option: &ChatQuestionOption) -> Response {
                         ("preview", &option.id),
                         option.preview.as_deref().unwrap_or(""),
                     )
+                    .images(images)
                     .show(ui);
                 });
         });

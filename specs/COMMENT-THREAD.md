@@ -130,3 +130,6 @@ caller attributes.
   reads math. `math_renderer` typesets with the host's renderer instead of `render_latex_math`.
   The text is walked once however many `$` it holds, and again only when it changes. Math is drawn
   as RC-MARKDOWN-2.16 says; math that does not typeset shows its source as written.
+- **3.8** A Markdown image the host does not resolve (3.6) loads from its address once it comes near
+  the view (RC-IMAGE-1.7); `markup_images(MarkupImagePolicy::Link)`, on `CommentText` and the
+  thread, makes each a link instead, for writers the reader does not trust.

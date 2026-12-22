@@ -326,6 +326,7 @@ pub struct Chat<'a> {
     apply_code: Option<String>,
     text_format: ChatTextFormat,
     math: bool,
+    images: crate::MarkupImagePolicy,
     #[cfg(feature = "math")]
     math_renderer: Option<crate::MathRenderer<'a>>,
     expands_activity: Option<bool>,
@@ -430,6 +431,7 @@ impl<'a> Chat<'a> {
             apply_code: None,
             text_format: ChatTextFormat::default(),
             math: true,
+            images: crate::MarkupImagePolicy::Show,
             #[cfg(feature = "math")]
             math_renderer: None,
             expands_activity: None,
@@ -840,6 +842,15 @@ impl<'a> Chat<'a> {
     /// How text parts read (`textFormat`).
     pub fn text_format(mut self, format: ChatTextFormat) -> Self {
         self.text_format = format;
+        self
+    }
+
+    /// What Markdown images in messages draw
+    /// (RC-CHAT-PARTS-2.6): the picture, fetched from its address once it comes near the view (the
+    /// default), or, for writers the reader does not trust, a link, which fetches nothing until
+    /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
+    pub fn message_images(mut self, images: crate::MarkupImagePolicy) -> Self {
+        self.images = images;
         self
     }
 
