@@ -5,8 +5,8 @@
 
 use crate::Date;
 use crate::common::flag;
-pub(crate) use crate::date::format_time;
-use crate::date::twelve;
+pub(crate) use crate::date::{SpanPart as Part, format_time};
+use crate::date::{drag_span, twelve};
 
 use super::{CalendarEvent, CalendarTime, CalendarWhen};
 
@@ -392,17 +392,6 @@ pub(crate) fn day_events(day: Date, events: &[CalendarEvent], placed: &[Placed])
     listed
 }
 
-/// What part of an event a drag or a key changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Part {
-    /// The whole event.
-    Body,
-    /// Its start.
-    Start,
-    /// Its end.
-    End,
-}
-
 /// The event moved by `days` and `minutes`, or one end of it, never past the other: an all-day
 /// event keeps at least its one day, a timed one 15 minutes. A shift of nothing keeps the event as it
 /// is, however short (`UIC-CALENDAR-VIEW-6.2`).
@@ -412,21 +401,8 @@ pub(crate) fn shifted(event: &CalendarEvent, part: Part, days: i64, minutes: i64
     }
     match event.when {
         CalendarWhen::AllDay { first, last } => {
-            let last = last.max(first);
-            match part {
-                Part::Body => CalendarWhen::AllDay {
-                    first: first.add_days(days),
-                    last: last.add_days(days),
-                },
-                Part::Start => CalendarWhen::AllDay {
-                    first: first.add_days(days).min(last),
-                    last,
-                },
-                Part::End => CalendarWhen::AllDay {
-                    first,
-                    last: last.add_days(days).max(first),
-                },
-            }
+            let (first, last) = drag_span((first, last.max(first)), part, days);
+            CalendarWhen::AllDay { first, last }
         }
         CalendarWhen::Timed { start, end } => {
             let start = instant(start);

@@ -234,6 +234,29 @@ pub(crate) const PLANNING_DAYS: (Date, Date) = (
     },
 );
 
+/// What part of a span of days, or of an event, a drag or a key changes.
+#[cfg(feature = "data-views")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum SpanPart {
+    /// The whole of it.
+    Body,
+    /// Its start.
+    Start,
+    /// Its end.
+    End,
+}
+
+/// The days from `first` to `last` with `part` of them moved by `days`, neither end past the
+/// other.
+#[cfg(feature = "data-views")]
+pub(crate) fn drag_span((first, last): (Date, Date), part: SpanPart, days: i64) -> (Date, Date) {
+    match part {
+        SpanPart::Body => (first.add_days(days), last.add_days(days)),
+        SpanPart::Start => (first.add_days(days).min(last), last),
+        SpanPart::End => (first, last.add_days(days).max(first)),
+    }
+}
+
 /// An hour of the day on a twelve-hour clock, with its half of the day: `(9, "AM")`.
 pub(crate) fn twelve(hour: u32) -> (u32, &'static str) {
     let period = if hour < 12 { "AM" } else { "PM" };

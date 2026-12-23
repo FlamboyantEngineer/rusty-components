@@ -22,7 +22,7 @@ use geometry::{
 use crate::{
     Date, ExpandToggle, SelectionMode, Tone,
     common::{dashed_line, drag_dropped, paint_focus_halo},
-    date::PLANNING_DAYS,
+    date::{PLANNING_DAYS, SpanPart as Edge, drag_span},
     fit::hold_arrows,
     focus_visible, strings,
 };
@@ -227,14 +227,6 @@ pub struct TimelineResponse {
 }
 
 type ChangeCheck<'a> = Box<dyn Fn(&TimelineItem, TimelineChangeKind) -> bool + 'a>;
-
-/// Which part of an item a drag holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Edge {
-    Body,
-    Start,
-    End,
-}
 
 #[derive(Clone, Debug)]
 struct Drag {
@@ -1055,8 +1047,7 @@ fn item_rect(
 }
 
 /// The days after a drag of `delta` days on `edge`, never past the other end or the supported
-/// days and, with an
-/// explicit range, never wholly out of it (RC-TIMELINE-2.1).
+/// days and, with an explicit range, never wholly out of it (RC-TIMELINE-2.1).
 fn dragged_days(
     source: (Date, Date),
     edge: Edge,
@@ -1081,11 +1072,7 @@ fn dragged_days(
             Edge::End => delta = delta.max(low.days() - end.days()),
         }
     }
-    match edge {
-        Edge::Body => (start.add_days(delta), end.add_days(delta)),
-        Edge::Start => (start.add_days(delta).min(end), end),
-        Edge::End => (start, end.add_days(delta).max(start)),
-    }
+    drag_span(source, edge, delta)
 }
 
 /// The labels of the items each item follows, by its id.

@@ -127,7 +127,6 @@ impl Default for CardMemory {
             rect: Rect::NOTHING,
             expanded: None,
             more_open: false,
-            leading: 0.0,
         }
     }
 }
@@ -138,7 +137,6 @@ struct CardMemory {
     rect: Rect,
     expanded: Option<bool>,
     more_open: bool,
-    leading: f32,
 }
 
 type Part<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
@@ -535,7 +533,7 @@ impl<'a> Card<'a> {
                             let row = self.header_row(
                                 ui,
                                 id,
-                                &mut memory,
+                                &memory,
                                 presentation,
                                 expanded,
                                 more_open,
@@ -556,7 +554,7 @@ impl<'a> Card<'a> {
                             // Moved regions show where they stand while More is open; actions on a
                             // line of their own.
                             if more_open {
-                                self.moved_text(ui, presentation, &theme);
+                                self.moved_text(ui, &theme);
                             }
                             let actions_moved = presentation != Presentation::Full;
                             if let Some(actions) = self.actions.take()
@@ -716,10 +714,7 @@ impl<'a> Card<'a> {
     }
 
     /// The moved description and metadata, shown below the header row while More is open.
-    fn moved_text(&self, ui: &mut Ui, presentation: Presentation, theme: &Theme) {
-        if presentation == Presentation::Full {
-            return;
-        }
+    fn moved_text(&self, ui: &mut Ui, theme: &Theme) {
         let tokens = theme.tokens;
         if !self.description.is_empty() {
             ui.label(
@@ -814,7 +809,7 @@ impl<'a> Card<'a> {
         &mut self,
         ui: &mut Ui,
         id: Id,
-        memory: &mut CardMemory,
+        memory: &CardMemory,
         presentation: Presentation,
         expanded: bool,
         more_open: bool,
@@ -858,9 +853,7 @@ impl<'a> Card<'a> {
                 child.set_clip_rect(rect.intersect(child.clip_rect()));
             }
             leading(&mut child);
-            let used = child.min_rect().width().min(room);
-            memory.leading = used;
-            x += used + gap.min(8.0);
+            x += child.min_rect().width().min(room) + gap.min(8.0);
             row_height = row_height.max(child.min_rect().height().max(28.0));
         }
         // The title block takes what is left.

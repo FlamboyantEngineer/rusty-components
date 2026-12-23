@@ -266,7 +266,6 @@ impl Calendar<'_> {
         );
         let rect = column.response.rect;
         // `padding-inline-end: 8px; border-inline-end: 1px`.
-        ui.add_space(0.0);
         ui.painter().vline(
             rect.right() + 4.0,
             rect.top()..=ui.max_rect().bottom().max(rect.bottom()),
