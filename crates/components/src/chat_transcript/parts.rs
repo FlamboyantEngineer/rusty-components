@@ -78,6 +78,7 @@ impl ChatQuote {
             Sense::hover()
         };
         let (rect, response) = ui.allocate_exact_size(size, sense);
+        let response = crate::common::press::once(response);
         if self.pressable {
             let label = strings::chat_quote_label(&author, &self.excerpt);
             crate::common::access::info_labeled(&response, Role::Button, true, &label);
@@ -355,7 +356,7 @@ impl Widget for ChatReadReceipts {
                 .label(label.clone()),
         );
         let id = ui.make_persistent_id(("chat-read-receipts", &names));
-        let button = ui.interact(group.rect, id, Sense::click());
+        let button = crate::common::press::button(ui, group.rect, id);
         crate::common::access::info_labeled(&button, Role::Button, true, &label);
         if focus_visible(&button) {
             let theme = Theme::of(ui);

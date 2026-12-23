@@ -173,7 +173,7 @@ impl<'a> DockUserMenu<'a> {
         } else {
             root.shrink2(vec2(12.0, 8.0))
         };
-        let mut response = ui.interact(button_rect, popup_id.with("button"), Sense::click());
+        let mut response = crate::common::press::button(ui, button_rect, popup_id.with("button"));
         let name = match (&self.label, compact, &self.description) {
             (Some(label), _, _) => label.clone(),
             (None, true, _) => strings::user_menu_for(&self.name),

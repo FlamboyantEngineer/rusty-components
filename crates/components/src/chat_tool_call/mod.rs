@@ -633,7 +633,7 @@ fn trigger(
     };
     let origin = ui.cursor().min - if row { vec2(4.0, 0.0) } else { Vec2::ZERO };
     let rect = Rect::from_min_size(origin, vec2(width, height));
-    let response = ui.interact(rect, id, Sense::click());
+    let response = crate::common::press::button(ui, rect, id);
     let painter = ui.painter();
     if !row && response.hovered() {
         painter.rect_filled(rect, rusty_theme::radius(tokens.radius_sm), theme.hover());

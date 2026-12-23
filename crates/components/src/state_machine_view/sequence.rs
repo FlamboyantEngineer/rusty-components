@@ -687,7 +687,7 @@ fn state_row(
         } else {
             Sense::CLICK
         };
-        let mut response = ui.interact(rect, widget, sense);
+        let mut response = crate::common::press::once(ui.interact(rect, widget, sense));
         if !state.disabled {
             response = response.on_hover_cursor(CursorIcon::PointingHand);
         }
@@ -833,8 +833,7 @@ fn label_responses(
         };
         let rect = label_rect(pass, route);
         let widget = pass.id.with(("transition", &transition.id));
-        let mut response = ui
-            .interact(rect, widget, Sense::click())
+        let mut response = crate::common::press::button(ui, rect, widget)
             .on_hover_cursor(CursorIcon::PointingHand);
         let hint = sequence
             .transition_hint

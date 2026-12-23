@@ -306,7 +306,7 @@ impl Look {
             pos2(row.min.x, row.center().y - track_height / 2.0),
             vec2(track_width, track_height),
         );
-        let response = ui.interact(row, id, Self::sense(state));
+        let response = crate::common::press::once(ui.interact(row, id, Self::sense(state)));
         let pressed = crate::form::flips(ui, &response) || label_pressed;
         let pick = pressed.then(|| self.next(value));
         let label = self.label.clone();

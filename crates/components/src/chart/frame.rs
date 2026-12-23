@@ -232,8 +232,7 @@ fn header(ui: &mut Ui, id: Id, label: &str, memory: &mut Memory, theme: &Theme) 
         ),
         toggle_size,
     );
-    let response = ui
-        .interact(rect, id.with("view-toggle"), Sense::click())
+    let response = crate::common::press::button(ui, rect, id.with("view-toggle"))
         .on_hover_cursor(CursorIcon::PointingHand);
     access::widget_info(&response, &|| {
         WidgetInfo::selected(Role::Button, true, memory.table, "Show as table")
@@ -372,8 +371,7 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
         } else {
             Sense::CLICK
         };
-        let response = ui
-            .interact(rect, group_id.with(index), sense)
+        let response = crate::common::press::once(ui.interact(rect, group_id.with(index), sense))
             .on_hover_cursor(CursorIcon::PointingHand);
         let shown = !memory.is_hidden(&item.id);
         access::widget_info(&response, &|| {

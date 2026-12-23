@@ -225,7 +225,7 @@ impl<'a> ChatSources<'a> {
         );
         let origin = ui.cursor().min - vec2(6.0, 0.0);
         let rect = Rect::from_min_size(origin, size);
-        let trigger = ui.interact(rect, id.with("trigger"), Sense::click());
+        let trigger = crate::common::press::button(ui, rect, id.with("trigger"));
         let hot = trigger.hovered();
         let painter = ui.painter();
         if hot {

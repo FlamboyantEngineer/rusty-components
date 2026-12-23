@@ -774,7 +774,7 @@ fn row_button(
 ) -> bool {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
-    let response = ui.interact(rect, id, Sense::click());
+    let response = crate::common::press::button(ui, rect, id);
     let name = if pending {
         strings::LOADING_MORE_CONVERSATIONS
     } else {

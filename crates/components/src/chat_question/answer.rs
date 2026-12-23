@@ -313,7 +313,7 @@ fn rows(
                     vec2(row_width + 2.0 * INSET, 40.0),
                 )
             });
-            let response = ui.interact(guess, row_id, sense);
+            let response = crate::common::press::once(ui.interact(guess, row_id, sense));
             let mut described = None;
             let content = Frame::new()
                 .inner_margin(Margin {

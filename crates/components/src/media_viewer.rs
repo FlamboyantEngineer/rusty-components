@@ -814,7 +814,7 @@ fn thumbnails(ui: &mut Ui, id: Id, items: &[MediaItem], shown: usize) -> Option<
 /// One thumbnail: a 64 by 48 frame around the item's preview or type glyph.
 fn thumbnail(ui: &mut Ui, id: Id, item: &MediaItem, current: bool, theme: &Theme) -> Response {
     let (_, rect) = ui.allocate_space(vec2(64.0, 48.0));
-    let response = ui.interact(rect, id.with(("thumbnail", &item.id)), Sense::click());
+    let response = crate::common::press::button(ui, rect, id.with(("thumbnail", &item.id)));
     access::widget_info(&response, &|| {
         WidgetInfo::labeled(Role::Button, true, &item.name)
     });

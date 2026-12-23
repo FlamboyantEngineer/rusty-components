@@ -471,7 +471,7 @@ impl<'a> Attachment<'a> {
                     }
                     let name = data.name.clone();
                     if self.previews {
-                        let preview = ui.interact(rect, id.with("preview"), Sense::click());
+                        let preview = crate::common::press::button(ui, rect, id.with("preview"));
                         let label = strings::view_attachment(&name);
                         preview.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
                         if preview.hovered() {
