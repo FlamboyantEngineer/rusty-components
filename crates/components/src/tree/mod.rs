@@ -584,19 +584,29 @@ impl<'a> Tree<'a> {
                 Line::Heading(_) | Line::Loader { .. } => None,
             })
             .collect();
-        let usable = |visit: usize| !visits[visit].node.disabled;
+        let usable = |visit: usize| visits.get(visit).is_some_and(|visit| !visit.node.disabled);
         memory.settle_rows(ui, id, &visits, &rows);
         let stop_index = memory
             .stop
             .as_ref()
-            .and_then(|stop| rows.iter().position(|row| &visits[*row].node.id == stop))
+            .and_then(|stop| {
+                rows.iter()
+                    .position(|row| visits.get(*row).is_some_and(|visit| &visit.node.id == stop))
+            })
             .or_else(|| {
                 self.current.as_ref().and_then(|current| {
-                    rows.iter().position(|row| &visits[*row].node.id == current)
+                    rows.iter().position(|row| {
+                        visits
+                            .get(*row)
+                            .is_some_and(|visit| &visit.node.id == current)
+                    })
                 })
             })
             .or_else(|| rows.iter().position(|row| usable(*row)));
-        let stop = stop_index.map(|index| visits[rows[index]].node.id.clone());
+        let stop = stop_index
+            .and_then(|index| rows.get(index))
+            .and_then(|row| visits.get(*row))
+            .map(|visit| visit.node.id.clone());
         let mixed = if self.propagates() {
             indeterminate(&visits, &state.selected)
         } else {
@@ -611,7 +621,7 @@ impl<'a> Tree<'a> {
         if let Some((target, focus)) = &self.reveal {
             response.reveal = Some(match lines
                 .iter()
-                .position(|line| matches!(line, Line::Row { visit, .. } if &visits[*visit].node.id == target))
+                .position(|line| matches!(line, Line::Row { visit, .. } if visits.get(*visit).is_some_and(|visit| &visit.node.id == target)))
             {
                 Some(index) => {
                     reveal_index = Some(index);
@@ -628,7 +638,7 @@ impl<'a> Tree<'a> {
         let pending_index = memory.pending_focus.as_ref().and_then(|pending| {
             lines
                 .iter()
-                .position(|line| matches!(line, Line::Row { visit, .. } if &visits[*visit].node.id == pending))
+                .position(|line| matches!(line, Line::Row { visit, .. } if visits.get(*visit).is_some_and(|visit| &visit.node.id == pending)))
         });
         if let Some(stop) = &memory.stop
             && ui.memory(|m| m.has_focus(id.with(("row", stop))))
@@ -665,7 +675,7 @@ impl<'a> Tree<'a> {
                     pos2(area.min.x, area.min.y + row_height * index as f32),
                     vec2(width, row_height),
                 );
-                let keep = matches!(line, Line::Row { visit, .. } if Some(visits[*visit].node.id.as_str()) == pass.stop)
+                let keep = matches!(line, Line::Row { visit, .. } if visits.get(*visit).map(|visit| visit.node.id.as_str()) == pass.stop)
                     || pending_index == Some(index);
                 if virtualized && !keep && !rect.intersects(clip) {
                     continue;
@@ -680,7 +690,11 @@ impl<'a> Tree<'a> {
                             ui, pass, &visits, &rows, visit, expanded, rect, &theme, actions,
                         );
                     }
-                    Line::Loader { visit } => self.loader(ui, pass, &visits[visit], rect),
+                    Line::Loader { visit } => {
+                        if let Some(visit) = visits.get(visit) {
+                            self.loader(ui, pass, visit, rect);
+                        }
+                    }
                 }
             }
         };
@@ -698,8 +712,13 @@ impl<'a> Tree<'a> {
         if let Some(focused) = *pass.focused {
             self.keys(ui, &mut pass, &visits, &rows, focused);
         }
-        memory.focused = focused_row.map(|focused| visits[focused].node.id.clone());
-        let shown_row = |key: &String| rows.iter().any(|row| &visits[*row].node.id == key);
+        memory.focused = focused_row
+            .and_then(|focused| visits.get(focused))
+            .map(|visit| visit.node.id.clone());
+        let shown_row = |key: &String| {
+            rows.iter()
+                .any(|row| visits.get(*row).is_some_and(|visit| &visit.node.id == key))
+        };
         if memory
             .pending_focus
             .as_ref()
@@ -707,11 +726,13 @@ impl<'a> Tree<'a> {
         {
             memory.pending_focus = None;
         }
-        response.focused = focused_row.map(|focused| visits[focused].node.id.clone());
+        response.focused = focused_row
+            .and_then(|focused| visits.get(focused))
+            .map(|visit| visit.node.id.clone());
         if let Some(focused) = focused_row
             && memory.pending_focus.is_none()
         {
-            memory.stop = Some(visits[focused].node.id.clone());
+            memory.stop = visits.get(focused).map(|visit| visit.node.id.clone());
         } else if !memory.stop.as_ref().is_some_and(shown_row) {
             memory.stop.clone_from(&stop);
         }
@@ -755,7 +776,9 @@ impl<'a> Tree<'a> {
                 if shown.is_some_and(|shown| !shown.contains(&index)) {
                     continue;
                 }
-                let node = visits[index].node;
+                let Some(node) = visits.get(index).map(|visit| visit.node) else {
+                    continue;
+                };
                 // The reader cannot open a disabled branch, but the owner and the filter can.
                 let expanded = node.expandable() && expanded_set.contains(&node.id);
                 lines.push(Line::Row {
@@ -868,7 +891,9 @@ impl<'a> Tree<'a> {
         theme: &Theme,
         actions: &mut dyn FnMut(&mut Ui, &TreeNode),
     ) {
-        let visit = &visits[index];
+        let Some(visit) = visits.get(index) else {
+            return;
+        };
         let node = visit.node;
         let tokens = theme.tokens;
         let row_id = pass.id.with(("row", &node.id));
@@ -1279,8 +1304,13 @@ impl<'a> Tree<'a> {
         index: usize,
         shift: bool,
     ) {
-        let id = &visits[index].node.id;
-        let place = |id: &String| rows.iter().position(|row| visits[*row].node.id == *id);
+        let Some(id) = visits.get(index).map(|visit| &visit.node.id) else {
+            return;
+        };
+        let place = |id: &String| {
+            rows.iter()
+                .position(|row| visits.get(*row).is_some_and(|visit| visit.node.id == *id))
+        };
         let from = (shift && self.selection_mode == SelectionMode::Multiple)
             .then(|| pass.memory.anchor.as_ref().and_then(place))
             .flatten();
@@ -1289,7 +1319,8 @@ impl<'a> Tree<'a> {
                 .get(from.min(to)..=from.max(to))
                 .unwrap_or_default()
                 .iter()
-                .map(|row| visits[*row].node)
+                .filter_map(|row| visits.get(*row))
+                .map(|visit| visit.node)
                 .filter(|node| !node.disabled)
                 .map(|node| node.id.clone())
                 .collect();
@@ -1321,7 +1352,9 @@ impl<'a> Tree<'a> {
         index: usize,
         expanded: bool,
     ) {
-        let node = visits[index].node;
+        let Some(node) = visits.get(index).map(|visit| visit.node) else {
+            return;
+        };
         if self.selects() && self.replaces() {
             let modifiers = ui.input(|input| input.modifiers);
             if modifiers.command && self.selection_mode == SelectionMode::Multiple {
@@ -1433,15 +1466,23 @@ impl<'a> Tree<'a> {
         rows: &[usize],
         focused: usize,
     ) {
-        let row_id = pass.id.with(("row", &visits[focused].node.id));
+        let Some(node) = visits.get(focused).map(|visit| visit.node) else {
+            return;
+        };
+        let row_id = pass.id.with(("row", &node.id));
         crate::fit::hold_arrows_of(ui, row_id);
-        let node = visits[focused].node;
         let place = rows.iter().position(|row| *row == focused).unwrap_or(0);
         let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         let expanded = pass.expanded_set().contains(&node.id);
         // Disabled rows are passed over.
-        let usable = |place: usize| !visits[rows[place]].node.disabled;
-        let to = |step| step_target(step, place, rows.len(), usable).map(|place| rows[place]);
+        let usable = |place: usize| {
+            rows.get(place)
+                .and_then(|row| visits.get(*row))
+                .is_some_and(|visit| !visit.node.disabled)
+        };
+        let to = |step| {
+            step_target(step, place, rows.len(), usable).and_then(|place| rows.get(place).copied())
+        };
         let mut target = None;
         if pressed(Key::ArrowDown) {
             target = to(Step::Next);
@@ -1460,7 +1501,9 @@ impl<'a> Tree<'a> {
                         .iter()
                         .copied()
                         .find(|next| {
-                            visits[*next].parent == Some(focused) && !visits[*next].node.disabled
+                            visits.get(*next).is_some_and(|next| {
+                                next.parent == Some(focused) && !next.node.disabled
+                            })
                         });
                 } else {
                     pass.toggle_expanded(&node.id, true);
@@ -1470,8 +1513,9 @@ impl<'a> Tree<'a> {
             if node.expandable() && expanded && !node.disabled {
                 pass.toggle_expanded(&node.id, false);
             } else {
-                target = std::iter::successors(visits[focused].parent, |up| visits[*up].parent)
-                    .find(|up| !visits[*up].node.disabled);
+                let parent = |at: usize| visits.get(at).and_then(|visit| visit.parent);
+                target = std::iter::successors(parent(focused), |up| parent(*up))
+                    .find(|up| visits.get(*up).is_some_and(|up| !up.node.disabled));
             }
         } else if pressed(Key::Enter) && !node.disabled {
             if self.actions || node.link {
@@ -1513,7 +1557,9 @@ impl<'a> Tree<'a> {
             if self.replaces() && !modifiers.command {
                 self.replace_selected(pass, visits, rows, target, modifiers.shift);
             }
-            let target_id = visits[target].node.id.clone();
+            let Some(target_id) = visits.get(target).map(|visit| visit.node.id.clone()) else {
+                return;
+            };
             pass.memory.stop = Some(target_id.clone());
             pass.memory.pending_focus = Some(target_id);
             ui.ctx().request_repaint();
@@ -1539,11 +1585,11 @@ impl<'a> Tree<'a> {
                 place,
                 rows.len(),
                 |index| {
-                    let node = visits[rows[index]].node;
+                    let node = visits.get(*rows.get(index)?)?.node;
                     (!node.disabled).then(|| node.text())
                 },
             )
-            .map(|index| rows[index])
+            .and_then(|index| rows.get(index).copied())
     }
 }
 
@@ -1620,25 +1666,35 @@ impl TreeMemory {
     /// shown ancestor, or when the row was removed to the nearest row left, with focus when the
     /// row had it (RC-TREE-3.1).
     fn settle_rows(&mut self, ui: &Ui, tree: Id, visits: &[Visit<'_>], rows: &[usize]) {
-        let id_of = |place: usize| &visits[rows[place]].node.id;
-        let lost = self
-            .stop
-            .take_if(|stop| !(0..rows.len()).any(|place| id_of(place) == stop));
+        let shown: Vec<&String> = rows
+            .iter()
+            .filter_map(|row| visits.get(*row))
+            .map(|visit| &visit.node.id)
+            .collect();
+        let lost = self.stop.take_if(|stop| !shown.contains(&&*stop));
         if let Some(lost) = lost {
-            let places: HashMap<&str, usize> = (0..rows.len())
-                .map(|place| (id_of(place).as_str(), place))
+            let places: HashMap<&str, usize> = shown
+                .iter()
+                .enumerate()
+                .map(|(place, id)| (id.as_str(), place))
                 .collect();
             let place = |id: &String| places.get(id.as_str()).copied();
-            let usable = |place: usize| !visits[rows[place]].node.disabled;
+            let usable = |place: usize| {
+                rows.get(place)
+                    .and_then(|row| visits.get(*row))
+                    .is_some_and(|visit| !visit.node.disabled)
+            };
             let hidden = visits.iter().find(|visit| visit.node.id == lost);
+            let parent = |at: usize| visits.get(at).and_then(|visit| visit.parent);
             let next = hidden
                 .and_then(|hidden| {
-                    std::iter::successors(hidden.parent, |up| visits[*up].parent)
-                        .filter_map(|up| place(&visits[up].node.id))
+                    std::iter::successors(hidden.parent, |up| parent(*up))
+                        .filter_map(|up| visits.get(up).and_then(|up| place(&up.node.id)))
                         .find(|place| usable(*place))
                 })
-                .or_else(|| nearest_remaining_by(&self.order, &lost, rows.len(), place, usable))
-                .map(|place| id_of(place).clone());
+                .or_else(|| nearest_remaining_by(&self.order, &lost, shown.len(), place, usable))
+                .and_then(|place| shown.get(place))
+                .map(|id| (*id).clone());
             let row_id = tree.with(("row", &lost));
             let had_focus = (self.focused.as_ref() == Some(&lost) && focus_is_free(ui, row_id))
                 || (self.rename.as_ref().is_some_and(|rename| rename.id == lost)
@@ -1649,11 +1705,11 @@ impl TreeMemory {
             self.stop = next;
         }
         // A rename ends with its row (RC-TREE-7.1).
-        self.rename
-            .take_if(|rename| !(0..rows.len()).any(|place| *id_of(place) == rename.id));
-        if self.order.len() != rows.len() || (0..rows.len()).any(|at| self.order[at] != *id_of(at))
+        self.rename.take_if(|rename| !shown.contains(&&rename.id));
+        if self.order.len() != shown.len()
+            || self.order.iter().zip(&shown).any(|(id, row)| id != *row)
         {
-            self.order = Arc::new((0..rows.len()).map(|place| id_of(place).clone()).collect());
+            self.order = Arc::new(shown.iter().map(|id| (*id).clone()).collect());
         }
     }
 }

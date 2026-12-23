@@ -133,7 +133,7 @@ impl Recall {
     }
 
     fn show(&mut self, history: &[ComposerMessage], back: usize) -> ComposerMessage {
-        let text = history[history.len() - 1 - back].clone();
+        let text = history.iter().rev().nth(back).cloned().unwrap_or_default();
         self.shown = Some((back, text.clone()));
         text
     }

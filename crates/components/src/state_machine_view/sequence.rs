@@ -320,15 +320,18 @@ impl<'a> StateMachineSequence<'a> {
             measured: &measured,
         });
         let named = |at: usize| {
-            self.transitions[at]
-                .label
-                .as_deref()
+            self.transitions
+                .get(at)
+                .and_then(|transition| transition.label.as_deref())
                 .is_some_and(|label| !label.trim().is_empty())
         };
         let transition_valid = |key: &Option<String>| {
             key.as_ref().is_some_and(|key| {
                 layout.routes.iter().any(|route| {
-                    &self.transitions[route.transition].id == key && named(route.transition)
+                    self.transitions
+                        .get(route.transition)
+                        .is_some_and(|transition| &transition.id == key)
+                        && named(route.transition)
                 })
             })
         };
@@ -644,7 +647,9 @@ fn measure(ui: &Ui, sequence: &StateMachineSequence<'_>, fonts: &Fonts) -> Measu
 }
 
 fn state_rect(pass: &Pass<'_, '_>, index: usize) -> Rect {
-    let place = pass.layout.states[index];
+    let Some(place) = pass.layout.states.get(index) else {
+        return Rect::NOTHING;
+    };
     Rect::from_min_size(
         pos2(place.x, pass.layout.row_y) + pass.origin,
         vec2(place.width, pass.layout.row_height),
@@ -747,8 +752,11 @@ fn state_row(
                     }
                     step
                 });
-                if let Some(next) = next {
-                    moved = Some(sequence.states[enabled[next]].id.clone());
+                if let Some(state) = next
+                    .and_then(|next| enabled.get(next))
+                    .and_then(|at| sequence.states.get(*at))
+                {
+                    moved = Some(state.id.clone());
                 }
             }
             if ui.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::F10)) {
@@ -925,7 +933,9 @@ fn paint_states(
     let painter = ui.painter();
     let count = sequence.states.len();
     for (index, response) in states {
-        let state = &sequence.states[*index];
+        let Some(state) = sequence.states.get(*index) else {
+            continue;
+        };
         let place = state_rect(pass, *index);
         let first = *index == 0;
         let last = *index + 1 == count;
@@ -1009,7 +1019,9 @@ fn paint_routes(
     let theme = pass.theme;
     let transitions = pass.sequence.transitions;
     let priority = |route: &&super::sequence_layout::Route| {
-        let transition = &transitions[route.transition];
+        let Some(transition) = transitions.get(route.transition) else {
+            return 0;
+        };
         u8::from(Some(transition.id.as_str()) == selected_transition) * 2
             + u8::from(Some(transition.from.as_str()) == selected)
     };
@@ -1047,8 +1059,8 @@ fn paint_labels(
         .map(|route| (route.transition, route))
         .collect();
     for (at, response) in labels {
-        let transition = &pass.sequence.transitions[*at];
-        let Some(route) = routes.get(at) else {
+        let (Some(transition), Some(route)) = (pass.sequence.transitions.get(*at), routes.get(at))
+        else {
             continue;
         };
         let rect = label_rect(pass, route);

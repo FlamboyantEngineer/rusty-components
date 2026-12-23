@@ -132,7 +132,11 @@ pub(super) fn show(
         };
         announcer.announce(
             ui.ctx(),
-            strings::file_moved(&files[from].name, landing + 1, files.len()),
+            strings::file_moved(
+                files.get(from).map_or("", |file| file.name.as_str()),
+                landing + 1,
+                files.len(),
+            ),
             Politeness::Polite,
         );
     }
@@ -411,11 +415,11 @@ fn drag_feedback(
     if dropped {
         return Some(FileUploadMove {
             key,
-            target_key: files[to].id.clone(),
+            target_key: files.get(to)?.id.clone(),
             position,
         });
     }
-    let rect = rows[to];
+    let rect = *rows.get(to)?;
     let y = match position {
         DropPosition::Before => rect.min.y,
         DropPosition::After => rect.max.y,

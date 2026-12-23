@@ -300,6 +300,11 @@ pub struct LinkedLineChart {
 }
 
 impl LinkedLineChart {
+    /// The channel at `index` in the declared order.
+    fn channel_at(&self, index: usize) -> Option<&LinkedChannel> {
+        self.channels.get(index).map(Arc::as_ref)
+    }
+
     /// A chart titled `label`; `id_salt` keys its state.
     pub fn new(id_salt: impl Hash + std::fmt::Debug, label: impl Into<String>) -> Self {
         Self {

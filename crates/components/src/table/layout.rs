@@ -41,13 +41,20 @@ pub fn ordered_columns<S: AsRef<str>>(ids: &[S], layout: &ColumnLayout) -> Vec<u
     let mut order = Vec::with_capacity(ids.len());
     for listed in &layout.order {
         if let Some(at) = ids.iter().position(|id| id.as_ref() == listed)
-            && !placed[at]
+            && let Some(slot) = placed.get_mut(at)
+            && !*slot
         {
-            placed[at] = true;
+            *slot = true;
             order.push(at);
         }
     }
-    order.extend((0..ids.len()).filter(|at| !placed[*at]));
+    order.extend(
+        placed
+            .iter()
+            .enumerate()
+            .filter(|(_, placed)| !**placed)
+            .map(|(at, _)| at),
+    );
     order
 }
 
@@ -60,7 +67,10 @@ pub fn arrange_columns<S: AsRef<str>>(
 ) -> Vec<usize> {
     let shown: Vec<usize> = ordered_columns(ids, layout)
         .into_iter()
-        .filter(|at| !layout.hidden.contains(ids[*at].as_ref()))
+        .filter(|at| {
+            ids.get(*at)
+                .is_some_and(|id| !layout.hidden.contains(id.as_ref()))
+        })
         .collect();
     let group = |pin: Option<ColumnPin>| {
         shown
@@ -101,7 +111,7 @@ pub fn move_column<S: AsRef<str>>(
     (order != before).then(|| ColumnLayout {
         order: order
             .iter()
-            .map(|at| ids[*at].as_ref().to_owned())
+            .filter_map(|at| ids.get(*at).map(|id| id.as_ref().to_owned()))
             .collect(),
         hidden: layout.hidden.clone(),
     })
@@ -119,7 +129,7 @@ pub fn step_column<S: AsRef<str>>(
     let drawn = arrange_columns(ids, pins, layout);
     let at = drawn
         .iter()
-        .position(|index| ids[*index].as_ref() == column)?;
+        .position(|index| ids.get(*index).is_some_and(|id| id.as_ref() == column))?;
     let next = at.checked_add_signed(step)?;
     let neighbour = *drawn.get(next)?;
     let position = if step < 0 {
@@ -127,7 +137,14 @@ pub fn step_column<S: AsRef<str>>(
     } else {
         ColumnPosition::After
     };
-    move_column(ids, pins, layout, column, ids[neighbour].as_ref(), position)
+    move_column(
+        ids,
+        pins,
+        layout,
+        column,
+        ids.get(neighbour)?.as_ref(),
+        position,
+    )
 }
 
 /// A group's header over a run of neighbouring drawn columns (`columnGroups`, RC-TABLE-8.7).
@@ -164,7 +181,9 @@ pub(crate) fn group_runs(
     let mut runs: Vec<(Option<usize>, usize, usize)> = Vec::new();
     for (at, (group, pin)) in lanes.iter().enumerate() {
         match runs.last_mut() {
-            Some((last, start, count)) if *last == *group && lanes[*start].1 == *pin => {
+            Some((last, start, count))
+                if *last == *group && lanes.get(*start).is_some_and(|(_, first)| first == pin) =>
+            {
                 *count += 1;
             }
             _ => runs.push((*group, at, 1)),

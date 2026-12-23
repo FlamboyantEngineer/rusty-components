@@ -55,8 +55,8 @@ pub(crate) struct Placed {
 fn end_of_string(source: &str, start: usize) -> usize {
     let bytes = source.as_bytes();
     let mut at = start + 1;
-    while at < bytes.len() {
-        match bytes[at] {
+    while let Some(&byte) = bytes.get(at) {
+        match byte {
             b'\n' | b'\r' => return at,
             b'"' => return at + 1,
             b'\\' if !matches!(bytes.get(at + 1), Some(b'\n' | b'\r') | None) => at += 2,
@@ -338,7 +338,7 @@ pub(crate) fn find_error(source: &str) -> Option<Location> {
             first_bad_string = string_error(source, token.start, token.end);
         }
     }
-    let done = stack.len() == 1 && stack[0].expects == Expects::Done;
+    let done = matches!(stack.as_slice(), [only] if only.expects == Expects::Done);
     if !done {
         return Some(location_at(source, source.len()));
     }

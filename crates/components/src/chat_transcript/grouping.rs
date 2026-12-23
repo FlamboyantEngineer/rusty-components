@@ -165,13 +165,12 @@ pub fn group_chat_messages(
             previous = None;
         }
         let joins = match (previous, moment) {
-            (Some((before, then)), Some(now)) => {
-                let earlier = &messages[before];
+            (Some((before, then)), Some(now)) => messages.get(before).is_some_and(|earlier| {
                 groupable(earlier)
                     && groupable(message)
                     && earlier.author_id == message.author_id
                     && ((now.instant - then.instant).abs() as f64) <= options.max_gap
-            }
+            }),
             _ => false,
         };
         placed.push(Placed::Message { index, joins });
@@ -204,7 +203,10 @@ pub fn group_chat_messages(
                     Some(Placed::Message { joins: true, .. })
                 );
                 ChatSequenceItem::Message {
-                    key: messages[*index].id.clone(),
+                    key: messages
+                        .get(*index)
+                        .map(|message| message.id.clone())
+                        .unwrap_or_default(),
                     index: *index,
                     position: match (joins, joins_next) {
                         (true, true) => GroupPosition::Middle,

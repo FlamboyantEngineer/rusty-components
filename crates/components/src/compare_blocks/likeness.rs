@@ -79,7 +79,7 @@ fn heaviest_common_words(a: &WordSequence, b: &WordSequence, max_matches: usize)
         let mut found = 0;
         let mut index = end;
         while index > 0 {
-            found = found.max(tree[index]);
+            found = found.max(tree.get(index).copied().unwrap_or_default());
             index &= index - 1;
         }
         found
@@ -89,10 +89,8 @@ fn heaviest_common_words(a: &WordSequence, b: &WordSequence, max_matches: usize)
         for &position in positions.get(id).map_or(&[][..], Vec::as_slice) {
             let value = best(&tree, position) + weight;
             let mut index = position + 1;
-            while index < tree.len() {
-                if tree[index] < value {
-                    tree[index] = value;
-                }
+            while let Some(slot) = tree.get_mut(index) {
+                *slot = (*slot).max(value);
                 index += index & index.wrapping_neg();
             }
         }

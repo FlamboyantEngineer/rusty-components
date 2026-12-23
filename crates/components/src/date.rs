@@ -29,9 +29,18 @@ pub(crate) const WEEKDAY_NAMES: [&str; 7] = [
     "Saturday",
 ];
 
+/// `January` for month 1; empty outside 1 to 12.
+pub(crate) fn month_name(month: u32) -> &'static str {
+    (month as usize)
+        .checked_sub(1)
+        .and_then(|at| MONTH_NAMES.get(at))
+        .copied()
+        .unwrap_or_default()
+}
+
 /// `Jan` for month 1.
 fn short_month(month: u32) -> &'static str {
-    MONTH_NAMES[month as usize - 1].get(..3).unwrap_or_default()
+    month_name(month).get(..3).unwrap_or_default()
 }
 
 /// A calendar day, never an instant, so no time zone moves it (`YYYY-MM-DD`).
@@ -140,8 +149,14 @@ impl Date {
 
     /// `Mon`.
     pub fn weekday_name(self) -> &'static str {
-        WEEKDAY_NAMES[self.weekday() as usize]
-            .get(..3)
+        self.long_weekday_name().get(..3).unwrap_or_default()
+    }
+
+    /// `Monday`.
+    pub(crate) fn long_weekday_name(self) -> &'static str {
+        WEEKDAY_NAMES
+            .get(self.weekday() as usize)
+            .copied()
             .unwrap_or_default()
     }
 }

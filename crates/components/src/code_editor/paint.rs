@@ -251,7 +251,10 @@ pub(crate) fn scroll_marks(ui: &Ui, theme: &Theme, rect: Rect, galley: &Galley, 
         .collect();
     let row_of = |char: usize| {
         let after = starts.partition_point(|start| *start <= char);
-        galley.rows[after.saturating_sub(1)].rect()
+        galley
+            .rows
+            .get(after.saturating_sub(1))
+            .map_or(Rect::NOTHING, egui::epaint::text::PlacedRow::rect)
     };
     let total = galley.rect.height().max(1.0);
     let width = ui.spacing().scroll.bar_width.min(6.0);

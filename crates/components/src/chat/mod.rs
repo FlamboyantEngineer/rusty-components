@@ -1472,7 +1472,9 @@ impl<'a> Chat<'a> {
             .iter()
             .map(|item| match item {
                 ChatSequenceItem::Message { key, index, .. } => {
-                    let m = &self.messages[*index];
+                    let Some(m) = self.messages.get(*index) else {
+                        return TranscriptEntry::part(key.as_str());
+                    };
                     // Its text is read by `texts` below, only once it is announced.
                     let mut message = TranscriptMessage::new(self.origin_of(m), "")
                         .status(m.status)
@@ -1514,9 +1516,11 @@ impl<'a> Chat<'a> {
         let highlighted = state.search.current.clone().or(jumped);
         let kept = state.actions_open.clone();
         let texts = |index: usize| match items.get(index) {
-            Some(ChatSequenceItem::Message { index, .. }) => {
-                read_message_text(&self.messages[*index]).into_owned()
-            }
+            Some(ChatSequenceItem::Message { index, .. }) => self
+                .messages
+                .get(*index)
+                .map(|message| read_message_text(message).into_owned())
+                .unwrap_or_default(),
             _ => String::new(),
         };
         let mut transcript = ChatTranscript::new(self.id_salt_for("transcript"), &entries)
@@ -1540,19 +1544,20 @@ impl<'a> Chat<'a> {
         let offset = self.utc_offset_minutes();
         let this = &*self;
         let shown = transcript.show(ui, |ui, transcript_row| {
-            match &items[transcript_row.index] {
-                ChatSequenceItem::Date { date, .. } => {
+            match items.get(transcript_row.index) {
+                None => {}
+                Some(ChatSequenceItem::Date { date, .. }) => {
                     ui.add(
                         crate::ChatDateSeparator::new(date.clone(), this.now.unwrap_or_default())
                             .utc_offset_minutes(offset),
                     );
                 }
-                ChatSequenceItem::Unread { .. } => {
+                Some(ChatSequenceItem::Unread { .. }) => {
                     ui.add(crate::ChatUnreadDivider);
                 }
-                ChatSequenceItem::Message {
+                Some(ChatSequenceItem::Message {
                     index, position, ..
-                } => {
+                }) => {
                     row::draw(
                         this,
                         ui,

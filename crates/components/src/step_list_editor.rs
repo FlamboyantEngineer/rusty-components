@@ -310,7 +310,9 @@ impl<'a> StepListEditor<'a> {
                         ui.spacing_mut().item_spacing.y = STEP_GAP;
                         let count = steps.len();
                         for index in 0..count {
-                            let step_id = steps[index].id.clone();
+                            let Some(step_id) = steps.get(index).map(|step| step.id.clone()) else {
+                                continue;
+                            };
                             let out = self.step(ui, id, steps, index, &mut memory);
                             changed |= out.edited;
                             rows.push((step_id.clone(), out.rect));
@@ -422,12 +424,20 @@ impl<'a> StepListEditor<'a> {
         let tokens = theme.tokens;
         let count = steps.len();
         let number = format_outline_number(&[index], &NumberOptions::default());
+        let Some(current) = steps.get(index) else {
+            return StepOutcome {
+                rect: Rect::NOTHING,
+                edited: false,
+                action: None,
+                by_keys: false,
+            };
+        };
         let committed_step = self
             .committed
-            .and_then(|committed| committed.iter().find(|step| step.id == steps[index].id));
+            .and_then(|committed| committed.iter().find(|step| step.id == current.id));
         let dirty =
-            self.committed.is_some() && is_step_dirty(&steps[index], committed_step, self.columns);
-        let step_id = steps[index].id.clone();
+            self.committed.is_some() && is_step_dirty(current, committed_step, self.columns);
+        let step_id = current.id.clone();
         let dragging = memory.drag.as_deref() == Some(step_id.as_str());
         let mut out = StepOutcome {
             rect: Rect::NOTHING,
@@ -469,8 +479,9 @@ impl<'a> StepListEditor<'a> {
                             keyed.push(handle);
                         }
                         Self::number(ui, &number);
-                        let edited =
-                            self.fields(ui, id, &mut steps[index], committed_step, &number, memory);
+                        let edited = steps.get_mut(index).is_some_and(|step| {
+                            self.fields(ui, id, step, committed_step, &number, memory)
+                        });
                         out.edited = edited;
                         if !self.read_only {
                             let (menu, asked) = Self::menu(ui, &number, index, count);
@@ -743,7 +754,7 @@ fn apply_action(
     match asked {
         StepAction::InsertAbove | StepAction::InsertBelow | StepAction::Duplicate => {
             let mut step = match asked {
-                StepAction::Duplicate => steps[index].clone(),
+                StepAction::Duplicate => steps.get(index).cloned().unwrap_or_default(),
                 StepAction::InsertAbove
                 | StepAction::InsertBelow
                 | StepAction::Move(_)

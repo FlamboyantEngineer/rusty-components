@@ -245,7 +245,9 @@ impl<T: PartialEq + Clone> SplitTabsNode<T> {
             return false;
         }
         let SplitTabsMove { key, drop } = tab_move;
-        let fallback = self.groups()[0].id.clone();
+        let Some(fallback) = self.groups().first().map(|group| group.id.clone()) else {
+            return false;
+        };
         for group in self.groups_mut() {
             take_tab(group, key);
         }

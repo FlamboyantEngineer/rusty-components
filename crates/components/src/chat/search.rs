@@ -190,7 +190,7 @@ impl Search {
                     }
                 }
             };
-            self.current = Some(matches[next].clone());
+            self.current = matches.get(next).cloned();
         }
         if out.close {
             self.close();

@@ -33,7 +33,7 @@ pub fn ean_check_digit(digits: &str) -> u8 {
 }
 
 fn digit_pattern(character: u8, set: u8) -> String {
-    let odd = SET_A[digit(character)];
+    let odd = SET_A.get(digit(character)).copied().unwrap_or_default();
     let right: String = odd
         .chars()
         .map(|bit| if bit == '1' { '0' } else { '1' })
@@ -60,12 +60,16 @@ pub(super) fn ean_modules(digits: &str) -> Vec<bool> {
     let sets = if eight {
         "AAAA"
     } else {
-        PARITIES[digit(bytes[0])]
+        bytes
+            .first()
+            .and_then(|&first| PARITIES.get(digit(first)))
+            .copied()
+            .unwrap_or_default()
     }
     .as_bytes();
     let mut bits = String::from(SIDE_GUARD);
-    for (index, &character) in left.iter().enumerate() {
-        bits.push_str(&digit_pattern(character, sets[index]));
+    for (&character, &set) in left.iter().zip(sets) {
+        bits.push_str(&digit_pattern(character, set));
     }
     bits.push_str(CENTRE_GUARD);
     for &character in right {

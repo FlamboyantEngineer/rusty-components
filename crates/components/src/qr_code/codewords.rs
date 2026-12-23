@@ -47,11 +47,17 @@ fn level_index(level: QrErrorCorrection) -> usize {
 }
 
 fn ecc_per_block(version: usize, level: QrErrorCorrection) -> usize {
-    usize::from(ECC_PER_BLOCK[level_index(level)][version])
+    ECC_PER_BLOCK
+        .get(level_index(level))
+        .and_then(|row| row.get(version))
+        .map_or(0, |&count| usize::from(count))
 }
 
 fn block_count(version: usize, level: QrErrorCorrection) -> usize {
-    usize::from(BLOCK_COUNT[level_index(level)][version])
+    BLOCK_COUNT
+        .get(level_index(level))
+        .and_then(|row| row.get(version))
+        .map_or(0, |&count| usize::from(count))
 }
 
 /// The modules of a version left for codewords once the function patterns are drawn.
@@ -127,11 +133,8 @@ pub(super) fn encode_data_codewords(
                 .fold(0u8, |acc, &bit| (acc << 1) | u8::from(bit))
         })
         .collect();
-    let mut pad = 0;
-    while codewords.len() < capacity / 8 {
-        codewords.push(PAD_CODEWORDS[pad % 2]);
-        pad += 1;
-    }
+    let missing = (capacity / 8).saturating_sub(codewords.len());
+    codewords.extend(PAD_CODEWORDS.iter().cycle().take(missing));
     codewords
 }
 
@@ -152,12 +155,16 @@ pub(super) fn create_generator(degree: usize) -> Vec<u8> {
     if degree == 0 {
         return coefficients;
     }
-    coefficients[degree - 1] = 1;
+    if let Some(last) = coefficients.last_mut() {
+        *last = 1;
+    }
     let mut root = 1u8;
     for _ in 0..degree {
         for index in 0..degree {
             let next = coefficients.get(index + 1).copied().unwrap_or(0);
-            coefficients[index] = multiply_field(coefficients[index], root) ^ next;
+            if let Some(coefficient) = coefficients.get_mut(index) {
+                *coefficient = multiply_field(*coefficient, root) ^ next;
+            }
         }
         root = multiply_field(root, 2);
     }

@@ -69,11 +69,9 @@ fn score_line(line: impl ExactSizeIterator<Item = bool>) -> u32 {
 /// The penalty of 2×2 blocks of one color.
 fn score_blocks(modules: &[Vec<bool>]) -> u32 {
     let mut score = 0;
-    for pair in modules.windows(2) {
-        let (row, next) = (&pair[0], &pair[1]);
-        for x in 0..row.len().saturating_sub(1) {
-            let dark = row[x];
-            if row[x + 1] == dark && next[x] == dark && next[x + 1] == dark {
+    for [row, next] in modules.array_windows() {
+        for (&[a, b], &[c, d]) in row.array_windows().zip(next.array_windows()) {
+            if a == b && a == c && a == d {
                 score += BLOCK_PENALTY;
             }
         }
@@ -105,7 +103,13 @@ pub(super) fn score_penalty(modules: &[Vec<bool>]) -> i64 {
         .map(|row| score_line(row.iter().copied()))
         .sum();
     let columns: u32 = (0..size)
-        .map(|x| score_line(modules.iter().map(move |row| row[x])))
+        .map(|x| {
+            score_line(
+                modules
+                    .iter()
+                    .map(move |row| row.get(x).copied().unwrap_or_default()),
+            )
+        })
         .sum();
     i64::from(rows + columns + score_blocks(modules)) + score_balance(modules)
 }

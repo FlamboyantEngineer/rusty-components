@@ -126,7 +126,7 @@ pub(crate) struct Mark {
 
 /// A value's name (`<series>, <place>: <value>`, RC-CHART-4.2) and tooltip, by its index among
 /// the marks.
-pub(crate) type Describe<'a> = &'a dyn Fn(usize) -> (String, Tip);
+pub(crate) type Describe<'a> = &'a dyn Fn(usize, &Mark) -> Option<(String, Tip)>;
 
 /// How the arrow keys move between values.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -172,7 +172,8 @@ fn rows(marks: &[Mark]) -> Vec<Vec<usize>> {
     }
     rows.into_iter()
         .map(|(_, mut members)| {
-            members.sort_by(|a, b| marks[*a].along.total_cmp(&marks[*b].along));
+            let along = |at: &usize| marks.get(*at).map_or(f64::NAN, |mark| mark.along);
+            members.sort_by(|a, b| along(a).total_cmp(&along(b)));
             members
         })
         .collect()
@@ -224,20 +225,24 @@ fn step(marks: &[Mark], current: usize, nav: Nav, ui: &Ui) -> Option<usize> {
             .position(|member| *member == current)
             .map(|place| (row, place))
     })?;
-    let members = &rows[row];
+    let members = rows.get(row)?;
+    let along = |at: usize| marks.get(at).map_or(f64::NAN, |mark| mark.along);
     let nearest = |row: &Vec<usize>| {
-        let along = marks[current].along;
+        let here = along(current);
         row.iter().copied().min_by(|a, b| {
-            (marks[*a].along - along)
+            (along(*a) - here)
                 .abs()
-                .total_cmp(&(marks[*b].along - along).abs())
+                .total_cmp(&(along(*b) - here).abs())
                 .then(a.cmp(b))
         })
     };
     if pressed(next) {
         members.get(place + 1).copied()
     } else if pressed(previous) {
-        place.checked_sub(1).map(|place| members[place])
+        place
+            .checked_sub(1)
+            .and_then(|place| members.get(place))
+            .copied()
     } else if pressed(Key::Home) {
         members.first().copied()
     } else if pressed(Key::End) {
@@ -245,7 +250,9 @@ fn step(marks: &[Mark], current: usize, nav: Nav, ui: &Ui) -> Option<usize> {
     } else if pressed(next_row) {
         rows.get(row + 1).and_then(nearest)
     } else if pressed(previous_row) {
-        row.checked_sub(1).and_then(|row| nearest(&rows[row]))
+        row.checked_sub(1)
+            .and_then(|row| rows.get(row))
+            .and_then(nearest)
     } else {
         None
     }
@@ -271,11 +278,14 @@ pub(crate) fn interact(
         .as_ref()
         .and_then(|key| marks.iter().position(|mark| &mark.key == key))
         .unwrap_or(0);
+    let id_at = |at: usize| marks.get(at).map(|mark| value_id(chart, &mark.key));
     let mut moved = false;
-    if ui.memory(|m| m.has_focus(value_id(chart, &marks[current].key))) {
+    if let Some(current_id) = id_at(current)
+        && ui.memory(|m| m.has_focus(current_id))
+    {
         ui.memory_mut(|m| {
             m.set_focus_lock_filter(
-                value_id(chart, &marks[current].key),
+                current_id,
                 EventFilter {
                     horizontal_arrows: true,
                     vertical_arrows: true,
@@ -284,10 +294,12 @@ pub(crate) fn interact(
                 },
             );
         });
-        if let Some(next) = step(marks, current, nav, ui).filter(|next| *next != current) {
+        if let Some(next) = step(marks, current, nav, ui).filter(|next| *next != current)
+            && let Some(next_id) = id_at(next)
+        {
             current = next;
             moved = true;
-            ui.memory_mut(|m| m.request_focus(value_id(chart, &marks[next].key)));
+            ui.memory_mut(|m| m.request_focus(next_id));
         }
     }
     let hovered = if ui.rect_contains_pointer(area) {
@@ -299,11 +311,12 @@ pub(crate) fn interact(
     };
     if let Some(hovered) = hovered
         && ui.input(|input| input.pointer.primary_pressed())
+        && let Some(hovered_id) = id_at(hovered)
     {
         current = hovered;
-        ui.memory_mut(|m| m.request_focus(value_id(chart, &marks[hovered].key)));
+        ui.memory_mut(|m| m.request_focus(hovered_id));
     }
-    memory.current = Some(marks[current].key.clone());
+    memory.current = marks.get(current).map(|mark| mark.key.clone());
     let mut focused = None;
     for (index, mark) in marks.iter().enumerate() {
         let sense = if index == current {
@@ -313,7 +326,8 @@ pub(crate) fn interact(
         };
         let response = ui.interact(mark.hit.bounds(), value_id(chart, &mark.key), sense);
         access::widget_info(&response, &|| {
-            WidgetInfo::labeled(Role::Image, true, describe(index).0)
+            let name = describe(index, mark).map(|(name, _)| name);
+            WidgetInfo::labeled(Role::Image, true, name.unwrap_or_default())
         });
         if index == current && response.has_focus() {
             focused = Some((index, focus_visible(&response)));
@@ -324,7 +338,9 @@ pub(crate) fn interact(
         }
     }
     let active = hovered.or(focused.map(|(index, _)| index));
-    let active_key = active.map(|index| &marks[index].key);
+    let active_key = active
+        .and_then(|index| marks.get(index))
+        .map(|mark| &mark.key);
     if active_key != memory.dismissed.as_ref() {
         memory.dismissed = None;
     }
@@ -340,8 +356,10 @@ pub(crate) fn interact(
     }
     if let Some(index) = active
         && memory.dismissed.is_none()
+        && let Some(mark) = marks.get(index)
+        && let Some((_, tip)) = describe(index, mark)
     {
-        tooltip(ui, chart, &marks[index], &describe(index).1);
+        tooltip(ui, chart, mark, &tip);
     }
     State {
         active,
@@ -351,9 +369,10 @@ pub(crate) fn interact(
 
 /// The active value as the chart reports it.
 pub(crate) fn active_ref(marks: &[Mark], state: State) -> Option<ValueRef> {
-    state.active.map(|index| ValueRef {
-        series: marks[index].key.0.clone(),
-        index: marks[index].index,
+    let mark = marks.get(state.active?)?;
+    Some(ValueRef {
+        series: mark.key.0.clone(),
+        index: mark.index,
     })
 }
 
@@ -503,16 +522,16 @@ mod tests {
                 color: Color32::RED,
             })
             .collect();
-        let describe = |index: usize| {
+        let describe = |index: usize, _: &Mark| {
             calls.set(calls.get() + 1);
-            (
+            Some((
                 format!("s, {index}"),
                 Tip {
                     title: None,
                     label: "s".to_owned(),
                     value: index.to_string(),
                 },
-            )
+            ))
         };
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0))),

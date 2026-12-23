@@ -96,11 +96,11 @@ impl Column {
 
     /// Where the view's top edge `y` falls (RC-PDF-VIEWER-11.4).
     pub(crate) fn position_at(&self, y: f32) -> PdfPosition {
-        if self.pages.is_empty() {
-            return PdfPosition::default();
-        }
         let page = self.page_at(y);
-        let top = ((y - self.pages[page].top()) / self.scale).max(0.0);
+        let Some(rect) = self.pages.get(page) else {
+            return PdfPosition::default();
+        };
+        let top = ((y - rect.top()) / self.scale).max(0.0);
         PdfPosition { page, top }
     }
 

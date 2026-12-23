@@ -18,6 +18,29 @@ pub(super) struct Forest<'a, T> {
 }
 
 impl<'a, T> Forest<'a, T> {
+    /// The row at `at`, if the forest holds one there.
+    pub fn row(&self, at: usize) -> Option<&'a T> {
+        self.rows.get(at).copied()
+    }
+
+    /// Each row's parent, by index; `None` for a top-level row.
+    pub fn parents(&self) -> Vec<Option<usize>> {
+        let mut parents = vec![None; self.rows.len()];
+        for (at, list) in self.children.iter().enumerate() {
+            for child in list {
+                if let Some(parent) = parents.get_mut(*child) {
+                    *parent = Some(at);
+                }
+            }
+        }
+        parents
+    }
+
+    /// The rows nested under the row at `at`, in order.
+    pub fn children_of(&self, at: usize) -> &[usize] {
+        self.children.get(at).map_or(&[], Vec::as_slice)
+    }
+
     /// The forest of `rows`, each with the rows `child_rows` nests under it.
     pub fn build(rows: &'a [T], child_rows: Option<&ChildRows<'a, T>>) -> Self {
         let mut forest = Self {
@@ -30,12 +53,14 @@ impl<'a, T> Forest<'a, T> {
         };
         // Breadth first: a row's nested rows always come after it.
         let mut at = 0;
-        while at < forest.rows.len() {
-            let nested = child_rows(forest.rows[at]);
+        while let Some(row) = forest.row(at) {
+            let nested = child_rows(row);
             let start = forest.rows.len();
             forest.rows.extend(nested.iter());
             forest.children.extend(nested.iter().map(|_| Vec::new()));
-            forest.children[at] = (start..forest.rows.len()).collect();
+            if let Some(list) = forest.children.get_mut(at) {
+                *list = (start..forest.rows.len()).collect();
+            }
             at += 1;
         }
         forest
@@ -45,23 +70,33 @@ impl<'a, T> Forest<'a, T> {
     /// rows that are kept (RC-TABLE-9.3).
     pub fn retain(&mut self, mut passes: impl FnMut(&'a T) -> bool) {
         let mut kept = vec![false; self.rows.len()];
+        let is_kept = |kept: &[bool], at: &usize| kept.get(*at).copied().unwrap_or(false);
         // Nested rows come after their row, so a reverse walk settles them first.
-        for at in (0..self.rows.len()).rev() {
-            kept[at] = passes(self.rows[at]) || self.children[at].iter().any(|child| kept[*child]);
+        for (at, (row, children)) in self.rows.iter().zip(&self.children).enumerate().rev() {
+            let keep = passes(row) || children.iter().any(|child| is_kept(&kept, child));
+            if let Some(slot) = kept.get_mut(at) {
+                *slot = keep;
+            }
         }
         for list in &mut self.children {
-            list.retain(|child| kept[*child]);
+            list.retain(|child| is_kept(&kept, child));
         }
-        self.roots.retain(|root| kept[*root]);
+        self.roots.retain(|root| is_kept(&kept, root));
     }
 
     /// Orders each row's siblings by `order`, which returns the new order of a list of rows as
     /// positions into it.
     pub fn sort(&mut self, mut order: impl FnMut(&[&'a T]) -> Vec<usize>) {
         let mut sort = |list: &mut Vec<usize>, rows: &[&'a T]| {
-            let siblings: Vec<&'a T> = list.iter().map(|at| rows[*at]).collect();
+            let siblings: Vec<&'a T> = list
+                .iter()
+                .filter_map(|at| rows.get(*at).copied())
+                .collect();
             let sorted = order(&siblings);
-            *list = sorted.into_iter().map(|at| list[at]).collect();
+            *list = sorted
+                .into_iter()
+                .filter_map(|at| list.get(at).copied())
+                .collect();
         };
         let rows = self.rows.clone();
         sort(&mut self.roots, &rows);
@@ -83,13 +118,9 @@ impl<'a, T> Forest<'a, T> {
         let mut stack: Vec<(usize, usize)> = roots.iter().rev().map(|root| (*root, 1)).collect();
         while let Some((at, level)) = stack.pop() {
             out.push((at, level));
-            if !self.children[at].is_empty() && open(at) {
-                stack.extend(
-                    self.children[at]
-                        .iter()
-                        .rev()
-                        .map(|child| (*child, level + 1)),
-                );
+            let children = self.children_of(at);
+            if !children.is_empty() && open(at) {
+                stack.extend(children.iter().rev().map(|child| (*child, level + 1)));
             }
         }
         out
@@ -149,28 +180,37 @@ pub(super) fn lay_out<'a, T>(
 ) -> Vec<Node<'a, T>> {
     let keys: Vec<Option<String>> = vec![None; forest.rows.len()];
     let mut keys = keys;
-    let mut key_of =
-        |at: usize| -> String { keys[at].get_or_insert_with(|| key(forest.rows[at])).clone() };
-    let mut parents: Vec<Option<usize>> = vec![None; forest.rows.len()];
-    for (at, list) in forest.children.iter().enumerate() {
-        for child in list {
-            parents[*child] = Some(at);
+    let mut key_of = |at: usize, row: &T| -> String {
+        match keys.get_mut(at) {
+            Some(kept) => kept.get_or_insert_with(|| key(row)).clone(),
+            None => key(row),
         }
-    }
-    let detail = |at: usize| has_detail.is_some_and(|has| has(forest.rows[at]));
-    let walked = forest.walk(roots, |at| expanded.contains(&key(forest.rows[at])));
+    };
+    let parents = forest.parents();
+    let walked = forest.walk(roots, |at| {
+        forest
+            .row(at)
+            .is_some_and(|row| expanded.contains(&key(row)))
+    });
     let mut nodes = Vec::with_capacity(walked.len());
     for (at, level) in walked {
-        let row_key = key_of(at);
+        let Some(row) = forest.row(at) else {
+            continue;
+        };
+        let row_key = key_of(at, row);
         let open = expanded.contains(&row_key);
-        let with_detail = detail(at);
-        let parent = parents[at].map(&mut key_of);
+        let with_detail = has_detail.is_some_and(|has| has(row));
+        let parent = parents
+            .get(at)
+            .copied()
+            .flatten()
+            .and_then(|parent| forest.row(parent).map(|row| key_of(parent, row)));
         nodes.push(Node {
-            row: forest.rows[at],
+            row,
             key: row_key.clone(),
             level,
             kind: NodeKind::Data,
-            expandable: with_detail || !forest.children[at].is_empty(),
+            expandable: with_detail || !forest.children_of(at).is_empty(),
             expanded: open,
             parent,
             group: None,
@@ -178,7 +218,7 @@ pub(super) fn lay_out<'a, T>(
         });
         if open && with_detail {
             nodes.push(Node {
-                row: forest.rows[at],
+                row,
                 key: detail_key(&row_key),
                 level,
                 kind: NodeKind::Detail,

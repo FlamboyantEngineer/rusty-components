@@ -335,7 +335,7 @@ impl<'a> MergeView<'a> {
         let (titles, _) = ui.allocate_exact_size(vec2(width, title_height), Sense::hover());
         for (at, side) in shown.iter().enumerate() {
             let galley = ui.painter().layout_no_wrap(
-                self.titles[*side].clone(),
+                self.titles.get(*side).cloned().unwrap_or_default(),
                 title_font.clone(),
                 theme.muted(),
             );
@@ -369,16 +369,18 @@ impl<'a> MergeView<'a> {
                 let last = blocks
                     .iter()
                     .rev()
-                    .find_map(|block| block.lines[*side].last())
+                    .find_map(|block| block.lines.get(*side)?.last())
                     .map_or(0, |line| line.number);
                 // `.ui-merge-view__number { min-width: 3ch; padding: 0 8px }`, marker `0 4px`.
                 let numbers = last.to_string().len().max(3) as f32 * char_width + 16.0;
                 let content = rect.left() + numbers + char_width + 8.0 + 4.0;
                 let pane_id = id.with(("pane", *side));
                 let pane = ui.interact(rect, pane_id, Sense::FOCUSABLE);
-                let title = self.titles[*side].clone();
+                let title = self.titles.get(*side).cloned().unwrap_or_default();
                 pane.widget_info(|| WidgetInfo::labeled(Role::Group, true, &title));
-                let max = (memory.widths[*side] + 12.0 - (rect.right() - content)).max(0.0);
+                let max = (memory.widths.get(*side).copied().unwrap_or_default() + 12.0
+                    - (rect.right() - content))
+                    .max(0.0);
                 let offset = scroll_sideways(ui, &pane, pane_id.with("x"), max);
                 if pane.has_focus() {
                     let step = ui.input_mut(|input| {
@@ -414,7 +416,9 @@ impl<'a> MergeView<'a> {
                 let current = block.conflict.is_some() && block.conflict == memory.current;
                 for (column, _) in &columns {
                     let drawn = paint_chunk(ui, theme, &font, id, block, column, rect, current);
-                    memory.widths[column.side] = memory.widths[column.side].max(drawn);
+                    if let Some(width) = memory.widths.get_mut(column.side) {
+                        *width = width.max(drawn);
+                    }
                 }
             }
             memory.side_tops.push(ui.cursor().min.y - top);
@@ -526,7 +530,11 @@ impl<'a> MergeView<'a> {
         markers: &ConflictMarkers,
     ) -> bool {
         let tokens = theme.tokens;
-        let resolution = memory.resolutions[conflict].clone();
+        let resolution = memory
+            .resolutions
+            .get(conflict)
+            .cloned()
+            .unwrap_or(MergeConflictResolution::Unresolved);
         let resolved = resolution != MergeConflictResolution::Unresolved;
         let tone = if resolved {
             tokens.success.color()
@@ -642,7 +650,9 @@ impl<'a> MergeView<'a> {
         }
         match changed {
             Some(resolution) => {
-                memory.resolutions[conflict] = resolution;
+                if let Some(slot) = memory.resolutions.get_mut(conflict) {
+                    *slot = resolution;
+                }
                 memory.current = Some(conflict);
                 true
             }
@@ -653,24 +663,23 @@ impl<'a> MergeView<'a> {
     /// Keeps the sides and the result at the same chunk: when one pane scrolled, the other goes
     /// to the same place within the same chunk next frame (RC-MERGE-VIEW-1.3).
     fn sync_scroll(ui: &Ui, memory: &mut Memory) {
-        let moved = |at: usize| (memory.offsets[at] - memory.synced[at]).abs() > 0.5;
-        let (from, to) = match (moved(0), moved(1)) {
-            (true, false) => (0, 1),
-            (false, true) => (1, 0),
-            _ => {
-                memory.synced = memory.offsets;
-                return;
-            }
-        };
-        let (source, target) = if from == 0 {
-            (&memory.side_tops, &memory.result_tops)
-        } else {
-            (&memory.result_tops, &memory.side_tops)
-        };
-        let mapped = map_offset(memory.offsets[from], source, target);
-        memory.apply[to] = Some(mapped);
+        let [side, result] = memory.offsets;
+        let [side_synced, result_synced] = memory.synced;
+        let moved = |offset: f32, synced: f32| (offset - synced).abs() > 0.5;
         memory.synced = memory.offsets;
-        memory.synced[to] = mapped;
+        match (moved(side, side_synced), moved(result, result_synced)) {
+            (true, false) => {
+                let mapped = map_offset(side, &memory.side_tops, &memory.result_tops);
+                memory.apply[1] = Some(mapped);
+                memory.synced[1] = mapped;
+            }
+            (false, true) => {
+                let mapped = map_offset(result, &memory.result_tops, &memory.side_tops);
+                memory.apply[0] = Some(mapped);
+                memory.synced[0] = mapped;
+            }
+            (true, true) | (false, false) => return,
+        }
         ui.ctx().request_repaint();
     }
 }
@@ -679,15 +688,15 @@ impl<'a> MergeView<'a> {
 /// share of it.
 fn map_offset(offset: f32, source: &[f32], target: &[f32]) -> f32 {
     let count = source.len().min(target.len());
-    for at in 1..count {
-        if offset < source[at] || at + 1 == count {
-            let (start, end) = (source[at - 1], source[at]);
+    let pairs = source.array_windows().zip(target.array_windows());
+    for (at, (&[start, end], &[target_start, target_end])) in pairs.enumerate() {
+        if offset < end || at + 2 == count {
             let share = if end > start {
                 ((offset - start) / (end - start)).clamp(0.0, 1.0)
             } else {
                 0.0
             };
-            return target[at - 1] + share * (target[at] - target[at - 1]);
+            return target_start + share * (target_end - target_start);
         }
     }
     offset
@@ -719,7 +728,11 @@ fn paint_chunk(
         if !ui.is_rect_visible(cell) {
             continue;
         }
-        let Some(line) = block.lines[column.side].get(row) else {
+        let Some(line) = block
+            .lines
+            .get(column.side)
+            .and_then(|lines| lines.get(row))
+        else {
             paint_filler(ui, theme, cell);
             if current {
                 ui.painter()

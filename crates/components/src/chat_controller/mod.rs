@@ -75,16 +75,19 @@ impl Continuations {
             .find_map(|(key, targets)| (key == id).then_some(targets))
     }
 
-    fn entry(&mut self, id: &str) -> &mut HashSet<String> {
-        let index = self
-            .0
-            .iter()
-            .position(|(key, _)| key == id)
-            .unwrap_or_else(|| {
-                self.0.push((id.to_owned(), HashSet::new()));
-                self.0.len() - 1
-            });
-        &mut self.0[index].1
+    /// Adds the reply `id` at the end when it is not waiting yet.
+    fn add(&mut self, id: &str) {
+        if !self.contains(id) {
+            self.0.push((id.to_owned(), HashSet::new()));
+        }
+    }
+
+    /// Notes the part `target` as responded to in the reply `id`, adding the reply if needed.
+    fn insert(&mut self, id: &str, target: String) {
+        self.add(id);
+        if let Some((_, targets)) = self.0.iter_mut().find(|(key, _)| key == id) {
+            targets.insert(target);
+        }
     }
 
     fn remove(&mut self, id: &str) {
@@ -303,7 +306,8 @@ impl ChatController {
             return None;
         }
         self.current_reply_index()
-            .and_then(|index| self.messages[index].status_text.as_deref())
+            .and_then(|index| self.messages.get(index))
+            .and_then(|message| message.status_text.as_deref())
     }
 
     /// The reader's messages, oldest first, for the composer's Up-arrow recall (`history`,
@@ -364,6 +368,13 @@ impl ChatController {
 
     fn index_of(&self, id: &str) -> Option<usize> {
         self.messages.iter().rposition(|message| message.id == id)
+    }
+
+    fn message_mut(&mut self, id: &str) -> Option<&mut ChatMessageData> {
+        self.messages
+            .iter_mut()
+            .rev()
+            .find(|message| message.id == id)
     }
 }
 

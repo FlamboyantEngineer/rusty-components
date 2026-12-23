@@ -50,14 +50,22 @@ findings, and 619 of the source rules below, 3,811 in all). Rather than turn the
 
 | Lint | Held at adoption | Held now | Why it is slop |
 | --- | ---: | ---: | --- |
-| `indexing_slicing` | 1,602 | 1,449 | an index that panics when out of range, in code that runs every frame |
+| `indexing_slicing` | 1,602 | 0 | an index that panics when out of range, in code that runs every frame |
 | `string_slice` | 328 | 0 | a byte slice of a string panics inside a multi-byte character |
 | `cognitive_complexity` | 32 | 32 | a function too tangled to review |
 | `expect_used`, `unwrap_used`, `panic`, `panic_in_result_fn` | 36, 10, 4, 1 | 0 | a panic in library code |
 
 A byte range of a string or a slice reads with `get(range)`, and an empty string or slice
 where the range is off a boundary or past the end: a widget draws less rather than panic
-mid-frame. A range that writes takes `get_mut` and does nothing when it misses.
+mid-frame. A range that writes takes `get_mut` and does nothing when it misses. An element reads
+the same way: walk the items with `iter`, `zip`, `array_windows` or a slice pattern where the
+index only pairs two lists, and take `get` with `let … else` or `?` where it is looked up. A
+function that indexes a structure it built itself (a graph's node table, a const lookup table)
+carries `#[expect(clippy::indexing_slicing, reason = "...")]` naming the invariant.
+
+These zeroed lints stay in the ratchet rather than in the workspace table: the helpers of
+`tests/` index, unwrap and panic, and `clippy.toml`'s test allowances reach only `#[test]`
+functions, so a workspace `warn` would fail the test crates.
 
 `#[test]` functions may panic, unwrap, expect and index (`clippy.toml`). The helpers they call are
 not marked as tests, so in test files (`tests/`, `tests.rs`) the ratchet does not count these six
@@ -80,7 +88,8 @@ The ratchet fails on:
 
 `--update` never raises a count. `--accept` takes the current counts, for code that moved between
 files or a lint newly held; review reads that diff. When a lint reaches zero, it moves from
-`CLIPPY_RATCHET` to the workspace table.
+`CLIPPY_RATCHET` to the workspace table, except the lints that test files may break
+(`TEST_PANICS`), which stay in the ratchet at zero.
 
 Clippy runs once for the ratchet, with `--workspace --all-targets --features
 rusty-components/full`; code behind `persistence` or only on the web is linted by the denied

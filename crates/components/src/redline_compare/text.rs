@@ -94,9 +94,9 @@ pub(crate) fn cut_at_marks(text: &str, block: &DocumentBlock, start: usize) -> V
     points.sort_unstable();
     points.dedup();
     points
-        .windows(2)
-        .map(|pair| {
-            let (from, to) = (pair[0], pair[1]);
+        .array_windows()
+        .map(|&[first, second]| {
+            let (from, to) = (first, second);
             MarkedRun {
                 text: text
                     .get(from - start..to - start)

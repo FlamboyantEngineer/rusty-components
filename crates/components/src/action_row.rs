@@ -232,13 +232,13 @@ impl ActionRow {
         let gap = if size == Size::Lg { 4.0 } else { 2.0 };
         let keys: Vec<Id> = actions.iter().map(|action| id.with(&action.id)).collect();
         let mut widths = Widths::load(ui.ctx(), id);
-        for (index, action) in actions.iter().enumerate() {
-            if widths.get(keys[index]).is_none() {
+        for (action, &key) in actions.iter().zip(&keys) {
+            if widths.get(key).is_none() {
                 let button = action.button(size);
-                let width = measure(ui, keys[index], |ui| {
+                let width = measure(ui, key, |ui| {
                     ui.add(button);
                 });
-                widths.record(keys[index], width);
+                widths.record(key, width);
             }
         }
         let sizes: Vec<f32> = keys
@@ -288,7 +288,11 @@ impl ActionRow {
         let mut stop: Option<String> = ui
             .data(|data| data.get_temp::<Option<String>>(stop_id))
             .flatten();
-        let drawn_ids: Vec<&str> = visible.iter().map(|&i| actions[i].id.as_str()).collect();
+        let drawn_ids: Vec<&str> = visible
+            .iter()
+            .filter_map(|&i| actions.get(i))
+            .map(|action| action.id.as_str())
+            .collect();
         if stop.as_deref().is_none_or(|s| !drawn_ids.contains(&s)) {
             stop = drawn_ids.first().map(|s| (*s).to_owned());
         }
@@ -331,7 +335,7 @@ impl ActionRow {
             };
             widths.record(lead_key, natural);
         }
-        let actions_width: f32 = visible.iter().map(|&i| sizes[i]).sum::<f32>()
+        let actions_width: f32 = visible.iter().filter_map(|&i| sizes.get(i)).sum::<f32>()
             + gap * visible.len().saturating_sub(1) as f32
             + if hidden.is_empty() { 0.0 } else { gap + height };
         let actions_rect = Rect::from_min_size(
@@ -347,11 +351,13 @@ impl ActionRow {
         strip.spacing_mut().item_spacing.x = gap;
         let toolbar = self.toolbar.is_some();
         for (position, &index) in visible.iter().enumerate() {
-            let action = &actions[index];
+            let (Some(action), Some(&key)) = (actions.get(index), keys.get(index)) else {
+                continue;
+            };
             let is_stop = !toolbar || stop.as_deref() == Some(action.id.as_str());
             let button = action.button(size).tab_stop(is_stop);
             let response = strip
-                .push_id(keys[index], |ui| {
+                .push_id(key, |ui| {
                     if action.items.is_empty() {
                         (ui.add(button), None)
                     } else if action.enabled && !action.pending {
@@ -368,7 +374,7 @@ impl ActionRow {
             if let Some(item) = item {
                 chosen = Some((action.id.clone(), item));
             }
-            widths.record(keys[index], response.rect.width());
+            widths.record(key, response.rect.width());
             button_ids.insert(action.id.clone(), response.id);
             if action.items.is_empty() && response.clicked() {
                 pressed = Some(action.id.clone());
@@ -414,8 +420,7 @@ impl ActionRow {
                         .size(if size == Size::Xs { Size::Sm } else { size })
                         .show(ui, |menu| {
                             let mut result = None;
-                            for &index in &hidden {
-                                let action = &actions[index];
+                            for action in hidden.iter().filter_map(|&index| actions.get(index)) {
                                 let blocked = !action.enabled || action.pending;
                                 if action.items.is_empty() {
                                     let mut item =
@@ -464,10 +469,10 @@ impl ActionRow {
         }
         // Arrow keys in a toolbar move focus between its buttons and the more button.
         if let Some(target) = step_to {
-            let key = visible.get(target).map_or_else(
-                || "\u{0}more".to_owned(),
-                |&index| actions[index].id.clone(),
-            );
+            let key = visible
+                .get(target)
+                .and_then(|&index| actions.get(index))
+                .map_or_else(|| "\u{0}more".to_owned(), |action| action.id.clone());
             if let Some(&button) = button_ids.get(&key) {
                 ui.memory_mut(|memory| memory.request_focus(button));
             }
@@ -488,7 +493,9 @@ impl ActionRow {
             let previous = visible.iter().rev().find(|&&index| index < old).copied();
             let key = match (next, hidden.is_empty(), previous) {
                 (None, false, _) => Some("\u{0}more".to_owned()),
-                (Some(index), _, _) | (None, true, Some(index)) => Some(actions[index].id.clone()),
+                (Some(index), _, _) | (None, true, Some(index)) => {
+                    actions.get(index).map(|action| action.id.clone())
+                }
                 _ => None,
             };
             if let Some(key) = key
@@ -518,7 +525,11 @@ impl ActionRow {
             response,
             pressed,
             chosen,
-            hidden: hidden.iter().map(|&i| actions[i].id.clone()).collect(),
+            hidden: hidden
+                .iter()
+                .filter_map(|&i| actions.get(i))
+                .map(|action| action.id.clone())
+                .collect(),
         }
     }
 }

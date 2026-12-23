@@ -392,7 +392,9 @@ impl PdfViewer<'_> {
             if !current && !find.options.highlight_all {
                 continue;
             }
-            let found = find.matches[at];
+            let Some(&found) = find.matches.get(at) else {
+                continue;
+            };
             let color = if current {
                 theme.tokens.highlight_current.color()
             } else {

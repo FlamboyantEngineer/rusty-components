@@ -824,7 +824,7 @@ impl<'a> CascaderField<'a> {
                             .active
                             .get(..level.min(memory.active.len()))
                             .unwrap_or_default()
-                    && path[level] == option.id
+                    && path.get(level) == Some(&option.id)
             });
             let row_id = id.with(("option", level, option.id.as_str()));
             let response = option_row(ui, row_id, option, focused, active || chosen_leaf);
@@ -856,7 +856,10 @@ impl<'a> CascaderField<'a> {
                         step = enabled.get(position + 1).copied();
                     }
                     if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
-                        step = position.checked_sub(1).map(|at| enabled[at]);
+                        step = position
+                            .checked_sub(1)
+                            .and_then(|at| enabled.get(at))
+                            .copied();
                     }
                 }
                 if input.consume_key(Modifiers::NONE, Key::Home) {
@@ -869,22 +872,31 @@ impl<'a> CascaderField<'a> {
                 let backward = input.consume_key(Modifiers::NONE, Key::ArrowLeft);
                 (step, forward, backward)
             });
-            if let Some(at) = step {
-                *moves = Some(Move::Focus(level, options[at].id.clone()));
+            if let Some(target) = step.and_then(|at| options.get(at)) {
+                *moves = Some(Move::Focus(level, target.id.clone()));
             } else if forward && option.is_branch() && !option.disabled {
                 *moves = Some(Move::Open(level, option.id.clone(), true));
-            } else if backward && level > 0 {
-                *moves = Some(Move::Focus(level - 1, memory.active[level - 1].clone()));
+            } else if backward
+                && let Some(parent) = level.checked_sub(1)
+                && let Some(active) = memory.active.get(parent)
+            {
+                *moves = Some(Move::Focus(parent, active.clone()));
             } else if let Some(at) = memory.typeahead.step(
                 ui,
                 TYPEAHEAD_PAUSE,
                 TypeaheadFold::Lowercase,
                 index,
                 options.len(),
-                |at| (!options[at].disabled).then(|| options[at].label.as_str()),
+                |at| {
+                    options
+                        .get(at)
+                        .filter(|option| !option.disabled)
+                        .map(|option| option.label.as_str())
+                },
             ) && at != index
+                && let Some(target) = options.get(at)
             {
-                *moves = Some(Move::Focus(level, options[at].id.clone()));
+                *moves = Some(Move::Focus(level, target.id.clone()));
             }
         }
     }

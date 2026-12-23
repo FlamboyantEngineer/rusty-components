@@ -10,7 +10,7 @@ use rusty_components::{
     Switch, Tone,
 };
 
-use crate::section::{row, section};
+use crate::section::{cycled, row, section};
 
 /// What the signal samples keep between frames.
 #[derive(Default)]
@@ -250,8 +250,8 @@ pub fn signals_lab(ui: &mut Ui, state: &mut SignalState) {
                 ));
             });
             ui.add_space(8.0);
-            let radix = [Radix::Hex, Radix::Dec, Radix::Bin][state.radix.min(2)];
-            let mut mark = SampleMark::new(SampleShape::ALL[state.mark_shape.min(5)]);
+            let radix = *cycled(&[Radix::Hex, Radix::Dec, Radix::Bin], state.radix.min(2));
+            let mut mark = SampleMark::new(*cycled(&SampleShape::ALL, state.mark_shape.min(5)));
             match state.mark_color {
                 1 => mark = mark.tone(Tone::Warning),
                 2 => mark = mark.tone(Tone::Info),
@@ -277,7 +277,7 @@ pub fn signals_lab(ui: &mut Ui, state: &mut SignalState) {
         "I2C bus",
         "One I2C transaction at 100 kHz: a write of register 0x10 to device 0x50, then a repeated start and a one-byte read ended by NACK. SDA is read in the middle of each SCL high, 2.5 µs after the rising edge; the decoded row names start, address, direction, ACK, NACK and stop, shortened to a letter where a name does not fit until you zoom in.",
         |ui| {
-            let radix = [Radix::Hex, Radix::Dec, Radix::Bin][state.radix.min(2)];
+            let radix = *cycled(&[Radix::Hex, Radix::Dec, Radix::Bin], state.radix.min(2));
             let mut chart = LinkedLineChart::new("signals-i2c", "I2C transaction")
                 .layout(LinkedLayout::Rows)
                 .default_cursors(vec![
@@ -552,7 +552,7 @@ fn i2c(radix: Radix) -> Vec<LinkedChannel> {
 
 /// Streams fed from the frame clock, standing in for samples arriving from devices.
 struct Live {
-    streams: Vec<ChannelStream>,
+    streams: [ChannelStream; 4],
     start: Option<f64>,
     /// The last time each stream was fed up to, in seconds since the start.
     fed: [f64; 4],
@@ -560,7 +560,7 @@ struct Live {
 
 impl Live {
     fn new(ctx: &egui::Context) -> Self {
-        let streams = vec![
+        let streams = [
             ChannelStream::new(LinkedChannel::new("voltage", "Voltage", []).unit("V")),
             ChannelStream::new(LinkedChannel::states(
                 "enable",
@@ -574,10 +574,7 @@ impl Live {
             ),
             ChannelStream::new(LinkedChannel::states("clock", "Clock", bit_states(), [])),
         ];
-        let streams: Vec<ChannelStream> = streams
-            .into_iter()
-            .map(|stream| stream.keep_span(60.0))
-            .collect();
+        let streams = streams.map(|stream| stream.keep_span(60.0));
         for stream in &streams {
             stream.repaint_on_push(ctx);
         }

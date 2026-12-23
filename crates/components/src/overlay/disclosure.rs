@@ -498,9 +498,9 @@ fn move_between_triggers(ui: &Ui, triggers: &[(Id, bool)]) {
             None
         }
     });
-    if let Some(target) = target {
+    if let Some(&target) = target.and_then(|target| enabled.get(target)) {
         ui.memory_mut(|memory| {
-            memory.request_focus(enabled[target]);
+            memory.request_focus(target);
             // egui moves focus by arrow keys on its own too: the key is handled here.
             memory.move_focus(egui::FocusDirection::None);
         });

@@ -406,16 +406,23 @@ impl<'a> Questionnaire<'a> {
         if pressed.previous && stepping && index > 0 {
             moved = Some(index - 1);
         }
-        if pressed.skip && stepping && !last {
-            let name = &questions[index].name;
+        if pressed.skip
+            && stepping
+            && !last
+            && let Some(question) = questions.get(index)
+        {
+            let name = &question.name;
             if !memory.skipped.contains(name) {
                 memory.skipped.push(name.clone());
             }
             moved = Some(index + 1);
         }
-        if pressed.next && stepping && !last {
+        if pressed.next
+            && stepping
+            && !last
+            && let Some(question) = questions.get(index)
+        {
             // RC-QUESTIONNAIRE-2.2: Next stops at a required question without an answer.
-            let question = &questions[index];
             if blocks(question, answers) {
                 if !memory.invalid.contains(&question.name) {
                     memory.invalid.push(question.name.clone());
@@ -434,13 +441,15 @@ impl<'a> Questionnaire<'a> {
                 .map(|(position, _)| position)
                 .collect();
             if let Some(&first) = blocking.first() {
-                for &position in &blocking {
-                    let name = &questions[position].name;
-                    if !memory.invalid.contains(name) {
-                        memory.invalid.push(name.clone());
+                for question in blocking
+                    .iter()
+                    .filter_map(|&position| questions.get(position))
+                {
+                    if !memory.invalid.contains(&question.name) {
+                        memory.invalid.push(question.name.clone());
                     }
                 }
-                memory.focus = Some(questions[first].name.clone());
+                memory.focus = questions.get(first).map(|question| question.name.clone());
                 if stepping && first != index {
                     moved = Some(first);
                 }
@@ -465,9 +474,12 @@ impl<'a> Questionnaire<'a> {
                 );
             }
         }
-        let mut current = stepping.then(|| questions[index].name.clone());
-        if let Some(target) = moved {
-            let name = questions[target].name.clone();
+        let mut current = questions
+            .get(index)
+            .filter(|_| stepping)
+            .map(|question| question.name.clone());
+        if let Some(question) = moved.and_then(|target| questions.get(target)) {
+            let name = question.name.clone();
             memory.focus = Some(name.clone());
             match self.current {
                 Some(held) => held.clone_from(&name),

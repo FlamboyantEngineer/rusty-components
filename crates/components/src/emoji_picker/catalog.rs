@@ -352,7 +352,7 @@ pub fn to_hexcode(unicode: &str) -> String {
 /// The glyph in a skin tone, or the plain glyph when the emoji takes none (`applySkinTone`).
 pub fn apply_skin_tone(emoji: &NativeEmoji, tone: SkinTone) -> &str {
     match (tone.index(), &emoji.skins) {
-        (Some(index), Some(skins)) => &skins[index],
+        (Some(index), Some(skins)) => skins.get(index).unwrap_or(&emoji.unicode),
         _ => &emoji.unicode,
     }
 }

@@ -50,8 +50,10 @@ fn paragraph(content: &[serde_json::Value]) -> serde_json::Value {
 
 fn item(kind: &str, content: &str, checked: Option<bool>) -> serde_json::Value {
     let mut node = json!({ "type": kind, "content": [paragraph(&[text(content)])] });
-    if let Some(checked) = checked {
-        node["attrs"] = json!({ "checked": checked });
+    if let Some(checked) = checked
+        && let Some(fields) = node.as_object_mut()
+    {
+        fields.insert("attrs".to_owned(), json!({ "checked": checked }));
     }
     node
 }

@@ -345,8 +345,10 @@ impl DateTimeField<'_> {
             text.as_deref()
                 .and_then(|text| parse_bound(text, self.mode, maximum))
         };
-        self.bounds
-            .get_or_init(|| [read(&self.min, false), read(&self.max, true)])[usize::from(maximum)]
+        let [min, max] = *self
+            .bounds
+            .get_or_init(|| [read(&self.min, false), read(&self.max, true)]);
+        if maximum { max } else { min }
     }
 
     /// Whether a day can be picked: within the bounds' days and available.
@@ -516,8 +518,8 @@ impl DateTimeField<'_> {
             let moments = self.moments_of(&key);
             memory.unreadable = !key.is_empty() && moments.is_none();
             memory.parts = Default::default();
-            for (at, moment) in moments.iter().flatten().enumerate().take(2) {
-                memory.parts[at] = Part::of(*moment, cycle);
+            for (part, moment) in memory.parts.iter_mut().zip(moments.iter().flatten()) {
+                *part = Part::of(*moment, cycle);
             }
             memory.typed = None;
             memory.synced = Some(key.clone());
@@ -619,7 +621,13 @@ impl DateTimeField<'_> {
                     .as_ref()
                     .filter(|(at, typed_kind, _)| *at == part && *typed_kind == kind)
                     .map(|(_, _, digits)| digits.as_str());
-                let (text, placeholder) = memory.parts[part].text(kind, typed, cycle);
+                let Some((text, placeholder)) = memory
+                    .parts
+                    .get(part)
+                    .map(|shown| shown.text(kind, typed, cycle))
+                else {
+                    continue;
+                };
                 let shown = galley(ui, text.as_str(), font.clone());
                 // `.ui-date-time-field__segment { padding: 0 1px }`.
                 let rect = Rect::from_min_size(
@@ -658,7 +666,9 @@ impl DateTimeField<'_> {
                     let steps = crate::common::access::asked_steps(&response);
                     if steps != 0 {
                         let fallback = now.map_or(0, |now| start_of(kind, now, cycle));
-                        memory.parts[part].step(kind, steps, cycle, fallback);
+                        if let Some(shown) = memory.parts.get_mut(part) {
+                            shown.step(kind, steps, cycle, fallback);
+                        }
                         memory.typed = None;
                         edited = true;
                     }
@@ -693,7 +703,9 @@ impl DateTimeField<'_> {
                     });
                     if notches != 0 {
                         let fallback = now.map_or(0, |now| start_of(kind, now, cycle));
-                        memory.parts[part].step(kind, notches, cycle, fallback);
+                        if let Some(shown) = memory.parts.get_mut(part) {
+                            shown.step(kind, notches, cycle, fallback);
+                        }
                         ui.input_mut(|input| {
                             input.smooth_scroll_delta = Vec2::ZERO;
                         });
@@ -757,7 +769,9 @@ impl DateTimeField<'_> {
                 if response.clicked() {
                     let (part, kind) = memory.last_time.unwrap_or((0, Kind::Hour));
                     let fallback = now.map_or(0, |now| start_of(kind, now, cycle));
-                    memory.parts[part].step(kind, if later { 1 } else { -1 }, cycle, fallback);
+                    if let Some(shown) = memory.parts.get_mut(part) {
+                        shown.step(kind, if later { 1 } else { -1 }, cycle, fallback);
+                    }
                     edited = true;
                     if let Some(at) = memory.last_time {
                         ui.memory_mut(|m| m.request_focus(segment_id(at)));
@@ -833,7 +847,8 @@ impl DateTimeField<'_> {
         // The value the segments make (RC-DATE-TIME-FIELD-1.3, RC-DATE-TIME-FIELD-5).
         let mut changed = false;
         let fills: Vec<Fill> = (0..part_count)
-            .map(|part| memory.parts[part].fill(&kinds, cycle))
+            .filter_map(|part| memory.parts.get(part))
+            .map(|part| part.fill(&kinds, cycle))
             .collect();
         let complete: Option<Vec<Moment>> = fills
             .iter()
@@ -893,10 +908,14 @@ impl DateTimeField<'_> {
             let group = frame_rect.union(button.rect);
             let today = now.and_then(|now| now.date);
             let selected = match (&self.value, &complete) {
-                (Value::Single(_), Some(moments)) => moments[0].date.map(|date| (date, date)),
-                (Value::Range(_), Some(moments)) => moments[0]
-                    .date
-                    .zip(moments[1].date)
+                (Value::Single(_), Some(moments)) => moments
+                    .first()
+                    .and_then(|moment| moment.date)
+                    .map(|date| (date, date)),
+                (Value::Range(_), Some(moments)) => moments
+                    .first()
+                    .and_then(|moment| moment.date)
+                    .zip(moments.get(1).and_then(|moment| moment.date))
                     .map(|(start, end)| (start.min(end), start.max(end))),
                 _ => None,
             };
@@ -987,20 +1006,20 @@ impl DateTimeField<'_> {
                     }
                 }
             }
-            if let Some(at) = shown.preset {
-                picked = self.preset_moments(&self.presets[at]);
+            if let Some(preset) = shown.preset.and_then(|at| self.presets.get(at)) {
+                picked = self.preset_moments(preset);
             }
             let mut clear = false;
-            if let Some(at) = shown.action {
-                if actions[at].0 == strings::CLEAR {
+            if let Some((action, _)) = shown.action.and_then(|at| actions.get(at)) {
+                if *action == strings::CLEAR {
                     clear = true;
                 } else {
                     picked = quick_moment.map(|moment| vec![moment]);
                 }
             }
             if let Some(moments) = picked.filter(|moments| self.refusal(moments).is_none()) {
-                for (part, moment) in moments.iter().enumerate() {
-                    memory.parts[part] = Part::of(*moment, cycle);
+                for (part, moment) in memory.parts.iter_mut().zip(&moments) {
+                    *part = Part::of(*moment, cycle);
                 }
                 changed |= self.set_value(Some(&moments));
                 commit_now = true;
@@ -1062,10 +1081,10 @@ impl DateTimeField<'_> {
         {
             // The segments show what was saved: February 31 becomes February 28
             // (RC-DATE-TIME-FIELD-5.3).
-            for (part, moment) in moments.iter().enumerate() {
+            for (part, moment) in memory.parts.iter_mut().zip(moments) {
                 let corrected = Part::of(*moment, cycle);
-                if memory.parts[part] != corrected {
-                    memory.parts[part] = corrected;
+                if *part != corrected {
+                    *part = corrected;
                     ui.ctx().request_repaint();
                 }
             }
@@ -1261,7 +1280,9 @@ impl Typing<'_> {
         out: &mut Typed,
     ) {
         let (part, kind) = out.at;
-        let part = &mut memory.parts[part];
+        let Some(part) = memory.parts.get_mut(part) else {
+            return;
+        };
         let done = if kind == Kind::Period {
             if !part.type_period(character) {
                 return;
@@ -1287,7 +1308,9 @@ impl Typing<'_> {
     )]
     fn key(&self, key: Key, memory: &mut Memory, digits: &mut String, out: &mut Typed) {
         let (part, kind) = out.at;
-        let part = &mut memory.parts[part];
+        let Some(part) = memory.parts.get_mut(part) else {
+            return;
+        };
         match key {
             Key::ArrowUp | Key::ArrowDown => {
                 let delta = if key == Key::ArrowUp { 1 } else { -1 };

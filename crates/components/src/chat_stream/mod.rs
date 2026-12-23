@@ -200,9 +200,7 @@ pub fn reduce_chat_stream(
         ChatStreamEvent::TextDelta(text) => append_text(parts, text, context),
         ChatStreamEvent::ReasoningDelta { id, text } => append_reasoning(parts, id, text, context),
         ChatStreamEvent::ReasoningEnd { id, duration_ms } => {
-            if let Some(index) = find_part(parts, "reasoning", id)
-                && let ChatPart::Reasoning(part) = &mut parts[index]
-            {
+            if let Some(ChatPart::Reasoning(part)) = find_part(parts, "reasoning", id) {
                 part.status = ReasoningStatus::Complete;
                 part.duration_ms = duration_ms
                     .or(part.duration_ms)
@@ -274,9 +272,7 @@ pub fn reduce_chat_stream(
             step_id,
             status,
         } => {
-            if let Some(index) = find_part(parts, "plan", plan_id)
-                && let ChatPart::Plan(plan) = &mut parts[index]
-            {
+            if let Some(ChatPart::Plan(plan)) = find_part(parts, "plan", plan_id) {
                 for step in plan.steps.iter_mut().filter(|step| step.id == *step_id) {
                     step.status = *status;
                 }
@@ -355,9 +351,7 @@ fn append_reasoning(
         context,
         |part| matches!(part, ChatPart::Reasoning(reasoning) if reasoning.id == id),
     );
-    if let Some(index) = find_part(parts, "reasoning", id)
-        && let ChatPart::Reasoning(part) = &mut parts[index]
-    {
+    if let Some(ChatPart::Reasoning(part)) = find_part(parts, "reasoning", id) {
         part.text.push_str(text);
         return;
     }

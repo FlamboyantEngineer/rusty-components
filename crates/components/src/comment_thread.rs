@@ -1118,7 +1118,8 @@ impl<'a> CommentThread<'a> {
                                     .clicked()
                                 {
                                     memory.show_all = true;
-                                    memory.focus_reply = Some(comments[range.start].id.clone());
+                                    memory.focus_reply =
+                                        comments.get(range.start).map(|comment| comment.id.clone());
                                 }
                             });
                         }

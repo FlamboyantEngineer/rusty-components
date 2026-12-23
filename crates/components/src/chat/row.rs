@@ -29,7 +29,9 @@ pub(super) fn draw(
     state: &mut State,
     out: &mut ChatResponse,
 ) {
-    let message = &chat.messages[index];
+    let Some(message) = chat.messages.get(index) else {
+        return;
+    };
     let origin = chat.origin_of(message);
     let sent = origin == ChatOrigin::Sent;
     let system = origin == ChatOrigin::System;

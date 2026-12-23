@@ -407,8 +407,8 @@ fn percent_decode(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%'
+    while let Some(&byte) = bytes.get(index) {
+        if byte == b'%'
             && let Some(hex) = text.get(index + 1..index + 3)
             && let Ok(byte) = u8::from_str_radix(hex, 16)
         {
@@ -416,7 +416,7 @@ fn percent_decode(text: &str) -> String {
             index += 3;
             continue;
         }
-        out.push(bytes[index]);
+        out.push(byte);
         index += 1;
     }
     String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
@@ -467,8 +467,12 @@ fn draw_blocks(
     }
     let theme = context.theme;
     let gap = |index: usize| {
-        let (_, above) = block_margins(theme, &blocks[index - 1], tight);
-        let (below, _) = block_margins(theme, &blocks[index], tight);
+        let margins = |at: Option<usize>| {
+            at.and_then(|at| blocks.get(at))
+                .map_or((0.0, 0.0), |block| block_margins(theme, block, tight))
+        };
+        let (_, above) = margins(index.checked_sub(1));
+        let (below, _) = margins(Some(index));
         f32::max(above, below)
     };
     draw_run(
@@ -477,7 +481,9 @@ fn draw_blocks(
         blocks.len(),
         &gap,
         &mut |ui, context, index| {
-            draw_block(ui, context, &blocks[index], depth);
+            if let Some(block) = blocks.get(index) {
+                draw_block(ui, context, block, depth);
+            }
         },
     );
 }
@@ -635,7 +641,9 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
         }
     };
     let mut draw_item = |list_ui: &mut Ui, context: &mut Context<'_, '_>, index: usize| {
-        let item = &list.items[index];
+        let Some(item) = list.items.get(index) else {
+            return;
+        };
         let item_top = list_ui.cursor().min.y;
         let mut item_ui = list_ui.new_child(
             UiBuilder::new()
@@ -801,15 +809,20 @@ fn draw_inlines(
                     key,
                     |_| true,
                     |ui, index, response| {
-                        if let Some(number) = citation_number(&links[index].href) {
-                            citation_card(ui, number, &citations[number - 1], response);
+                        if let Some(number) = links
+                            .get(index)
+                            .and_then(|link| citation_number(&link.href))
+                            && let Some(citation) =
+                                number.checked_sub(1).and_then(|at| citations.get(at))
+                        {
+                            citation_card(ui, number, citation, response);
                         }
                     },
                 );
-                if let Some(index) = clicked
-                    && citation_number(&links[index].href).is_none()
+                if let Some(link) = clicked.and_then(|index| links.get(index))
+                    && citation_number(&link.href).is_none()
                 {
-                    context.clicked = Some(links[index].href.clone());
+                    context.clicked = Some(link.href.clone());
                 }
                 let icons_key = context.key();
                 if let Some(href) =
@@ -939,8 +952,9 @@ fn layout_inlines(
                   text: &str,
                   format: TextFormat| {
         let count = text.chars().count();
-        if let Some(Some(index)) = open_link.last() {
-            let link = &mut links[*index];
+        if let Some(Some(index)) = open_link.last()
+            && let Some(link) = links.get_mut(*index)
+        {
             link.chars.end = *chars + count;
             link.text.push_str(text);
         }
@@ -1005,7 +1019,11 @@ fn layout_inlines(
                                         &mut links,
                                         &mut chars,
                                         &open_link,
-                                        &context.pills[index].0,
+                                        context
+                                            .pills
+                                            .get(index)
+                                            .map(|(source, _)| source.as_str())
+                                            .unwrap_or_default(),
                                         format(style, false),
                                     ),
                                 }
@@ -1023,8 +1041,9 @@ fn layout_inlines(
                                     !in_link,
                                     &mut chars,
                                 );
-                                if let Some(Some(open)) = open_link.last() {
-                                    let link = &mut links[*open];
+                                if let Some(Some(open)) = open_link.last()
+                                    && let Some(link) = links.get_mut(*open)
+                                {
                                     link.chars.end = chars;
                                     link.text.push_str(&crate::message_reference::chip_text(
                                         label,
@@ -1050,7 +1069,9 @@ fn layout_inlines(
                                 spans.extend(chip.spans);
                                 continue;
                             }
-                            let (label, kind) = &context.pills[index];
+                            let Some((label, kind)) = context.pills.get(index) else {
+                                continue;
+                            };
                             append(
                                 &mut job,
                                 &mut links,

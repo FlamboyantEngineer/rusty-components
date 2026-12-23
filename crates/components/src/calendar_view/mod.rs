@@ -421,7 +421,10 @@ impl<'a> CalendarView<'a> {
         } else if self.views.contains(&CalendarViewKind::Month) {
             CalendarViewKind::Month
         } else {
-            self.views[0]
+            self.views
+                .first()
+                .copied()
+                .unwrap_or(CalendarViewKind::Month)
         };
         // A key step the owner applied: the day it reached is the focused day, and focus stays on
         // what it moved. One it did not apply leaves both (RC-CALENDAR-VIEW-6.3).
@@ -431,7 +434,7 @@ impl<'a> CalendarView<'a> {
                 .events
                 .iter()
                 .position(|event| event.id == step.event)?;
-            let event = &self.events[index];
+            let event = self.events.get(index)?;
             if event.when == step.source {
                 return None;
             }
@@ -801,7 +804,7 @@ impl Run<'_> {
             .placed
             .iter()
             .filter(|placed| placed.start_day <= date && date <= placed.end_day)
-            .map(|placed| &self.events[placed.index])
+            .filter_map(|placed| self.events.get(placed.index))
             .collect();
         note(&CalendarDay {
             date,
@@ -870,7 +873,7 @@ impl Run<'_> {
             .entry((drawn.placed.index, kind))
             .and_modify(|count| *count += 1)
             .or_insert(0);
-        let event = &self.events[drawn.placed.index].id;
+        let event = self.events.get(drawn.placed.index).map(|event| &event.id);
         self.id.with(("event", event, kind, *nth))
     }
 
@@ -880,7 +883,9 @@ impl Run<'_> {
         if drawn.shape == EventShape::List {
             return;
         }
-        let event = &self.events[drawn.placed.index];
+        let Some(event) = self.events.get(drawn.placed.index) else {
+            return;
+        };
         let place = FocusPlace {
             id: response.id,
             part,
@@ -988,7 +993,7 @@ impl Run<'_> {
             .position(|event| event.id == drag.event)?;
         let event = CalendarEvent {
             when: drag.draft,
-            ..self.events[index].clone()
+            ..self.events.get(index)?.clone()
         };
         Some(layout::place(index, &event))
     }

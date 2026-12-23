@@ -340,8 +340,15 @@ impl<'a> ColorSwatchPicker<'a> {
             .as_deref()
             .and_then(SwatchColor::parse)
             .map(SwatchColor::key);
-        let selected = |index: usize| picked_key.is_some_and(|key| items[index].1.key() == key);
-        let usable = |index: usize| enabled && !items[index].0.disabled;
+        let selected = |index: usize| {
+            picked_key.is_some_and(|key| {
+                items
+                    .get(index)
+                    .is_some_and(|(_, color)| color.key() == key)
+            })
+        };
+        let usable =
+            |index: usize| enabled && items.get(index).is_some_and(|(item, _)| !item.disabled);
         let item_id = |index: usize| id.with(("swatch", index));
 
         // `.ui-color-swatch-picker__item { padding: 2px }` around the swatch, `gap: 4px`.

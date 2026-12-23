@@ -407,13 +407,16 @@ impl LineChart {
                 let kept = self.keep(&series.points, &run, &xscale, plot.width());
                 lines.push(
                     kept.iter()
-                        .map(|index| place(&series.points[*index]))
+                        .filter_map(|index| series.points.get(*index))
+                        .map(place)
                         .collect(),
                 );
                 let single = kept.len() == 1;
                 for index in kept {
+                    let Some(point) = series.points.get(index) else {
+                        continue;
+                    };
                     lone.push(single);
-                    let point = &series.points[index];
                     // The points are in x order: those before it at its x come right before it.
                     let first = series.points.partition_point(|other| other.0 < point.0);
                     let at = (point.0.to_bits(), index - first);
@@ -434,10 +437,9 @@ impl LineChart {
                 lines,
             ));
         }
-        let describe = |at: usize| {
-            let mark: &Mark = &marks[at];
-            let series = &read[mark.row];
-            let point = &series.points[mark.index];
+        let describe = |_: usize, mark: &Mark| {
+            let series = read.get(mark.row)?;
+            let point = series.points.get(mark.index)?;
             let (place, text) = (point.2.text(), format::number(point.1));
             let name = format!("{}, {place}: {text}", series.series.label);
             let tip = Tip {
@@ -445,7 +447,7 @@ impl LineChart {
                 label: series.series.label.clone(),
                 value: text,
             };
-            (name, tip)
+            Some((name, tip))
         };
         let state = marks::interact(
             ui,
@@ -479,15 +481,15 @@ impl LineChart {
                 }
             }
         }
-        let mut order: Vec<usize> = (0..marks.len()).collect();
-        order.sort_by_key(|index| last(&marks[*index].key.0));
-        for index in order {
-            let mark = &marks[index];
+        let mut order: Vec<(usize, (&Mark, bool))> =
+            marks.iter().zip(lone.iter().copied()).enumerate().collect();
+        order.sort_by_key(|(_, (mark, _))| last(&mark.key.0));
+        for (index, (mark, alone)) in order {
             let Hit::Circle(centre, radius) = mark.hit else {
                 continue;
             };
             let resting = !state.is_active(index) && !state.has_ring(index);
-            if !self.points && resting && !lone[index] {
+            if !self.points && resting && !alone {
                 continue;
             }
             let fill = if state.is_active(index) {
@@ -520,30 +522,31 @@ impl LineChart {
             return run.to_vec();
         }
         path::decimate(
-            run.len(),
-            |at| xscale.map(points[run[at]].0).floor(),
-            |at| points[run[at]].1,
+            run,
+            |&at| points.get(at).map(|point| xscale.map(point.0).floor()),
+            |&at| points.get(at).map_or(f64::NAN, |point| point.1),
         )
-        .into_iter()
-        .map(|at| run[at])
-        .collect()
     }
 }
 
 /// The runs of finite values between missing ones, or one run across them.
 fn runs(points: &[(f64, f64, XValue)], connects: bool) -> Vec<Vec<usize>> {
-    let finite = |index: usize| points[index].1.is_finite();
+    let finite = |point: &(f64, f64, XValue)| point.1.is_finite();
     if connects {
-        let all: Vec<usize> = (0..points.len()).filter(|&index| finite(index)).collect();
+        let all: Vec<usize> = (0..points.len())
+            .zip(points)
+            .filter(|(_, point)| finite(point))
+            .map(|(index, _)| index)
+            .collect();
         return if all.is_empty() {
             Vec::new()
         } else {
             vec![all]
         };
     }
-    path::runs(points.len(), finite)
+    path::runs(points, finite)
         .into_iter()
-        .map(Iterator::collect)
+        .map(|(start, run)| (start..start + run.len()).collect())
         .collect()
 }
 
@@ -553,7 +556,9 @@ fn area(line: &[Pos2], baseline: f32, color: Color32) -> Shape {
     let mut edges = Vec::with_capacity(line.len() * 2);
     edges.extend(line.first().map(|point| down(*point)));
     for pair in line.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
+        let &[a, b] = pair else {
+            continue;
+        };
         let (da, db) = (a.y - baseline, b.y - baseline);
         if da * db < 0.0 {
             let t = da / (da - db);

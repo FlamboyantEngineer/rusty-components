@@ -184,11 +184,12 @@ fn place_states(input: &LayoutInput<'_>, gap: f32) -> (Vec<PlacedState>, f32) {
 
 /// Sorts by span, then by id, so packing does not depend on the caller's order.
 fn compare(a: &Route, b: &Route, transitions: &[StateMachineTransition]) -> Ordering {
-    a.span.cmp(&b.span).then_with(|| {
-        transitions[a.transition]
-            .id
-            .cmp(&transitions[b.transition].id)
-    })
+    let id = |route: &Route| {
+        transitions
+            .get(route.transition)
+            .map(|transition| &transition.id)
+    };
+    a.span.cmp(&b.span).then_with(|| id(a).cmp(&id(b)))
 }
 
 #[expect(clippy::cast_precision_loss, reason = "attachment counts are small")]
@@ -203,7 +204,9 @@ fn attach_routes(
     let mut order: Vec<(String, Vec<(usize, bool)>)> = Vec::new();
     let mut groups: HashMap<String, usize> = HashMap::new();
     for (at, route) in routes.iter().enumerate() {
-        let transition = &transitions[route.transition];
+        let Some(transition) = transitions.get(route.transition) else {
+            continue;
+        };
         for source in [true, false] {
             let id = if source {
                 &transition.from
@@ -215,16 +218,21 @@ fn attach_routes(
                 order.push((key, Vec::new()));
                 order.len() - 1
             });
-            order[slot].1.push((at, source));
+            if let Some((_, ports)) = order.get_mut(slot) {
+                ports.push((at, source));
+            }
         }
     }
     for (_, group) in &order {
         let Some(&(first, first_source)) = group.first() else {
             continue;
         };
-        let right = first_source == routes[first].forward;
-        let (loops, mut spans): (Vec<Port>, Vec<Port>) =
-            group.iter().partition(|(at, _)| routes[*at].span == 0);
+        let right = routes
+            .get(first)
+            .is_some_and(|route| first_source == route.forward);
+        let (loops, mut spans): (Vec<Port>, Vec<Port>) = group
+            .iter()
+            .partition(|(at, _)| routes.get(*at).is_some_and(|route| route.span == 0));
         // Outer routes wrap around inner ones; loops stay between incoming and outgoing ports.
         let ordered: Vec<Port> = if right {
             spans.reverse();
@@ -234,21 +242,26 @@ fn attach_routes(
         };
         let total = group.len() as f32 + 1.0;
         for (index, (at, source)) in ordered.into_iter().enumerate() {
-            let transition = &transitions[routes[at].transition];
+            let Some(route) = routes.get_mut(at) else {
+                continue;
+            };
+            let Some(transition) = transitions.get(route.transition) else {
+                continue;
+            };
             let id = if source {
                 &transition.from
             } else {
                 &transition.to
             };
-            let Some(place) = index_of.get(id.as_str()).map(|&i| boxes[i]) else {
+            let Some(place) = index_of.get(id.as_str()).and_then(|&i| boxes.get(i)) else {
                 continue;
             };
             let base = if right { 0.55 } else { 0.2 };
             let x = place.x + place.width * (base + 0.25 * (index as f32 + 1.0) / total);
             if source {
-                routes[at].source_x = x;
+                route.source_x = x;
             } else {
-                routes[at].target_x = x;
+                route.target_x = x;
             }
         }
     }
@@ -284,7 +297,9 @@ fn pack_routes(routes: &mut [&mut Route]) {
         if lanes.len() <= lane {
             lanes.resize(lane + 1, Vec::new());
         }
-        lanes[lane].push((start, end));
+        if let Some(taken) = lanes.get_mut(lane) {
+            taken.push((start, end));
+        }
         route.lane = lane;
     }
 }
@@ -403,8 +418,8 @@ pub(crate) fn layout_sequence(input: &LayoutInput<'_>) -> SequenceLayout {
             Some(Route {
                 transition: at,
                 forward: to >= from,
-                source_x: states[from].x,
-                target_x: states[to].x,
+                source_x: states.get(from)?.x,
+                target_x: states.get(to)?.x,
                 label_x: 0.0,
                 label_size,
                 span: from.abs_diff(to),

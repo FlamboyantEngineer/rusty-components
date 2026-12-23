@@ -176,7 +176,7 @@ fn parse_rgb(text: &str) -> Option<SwatchColor> {
     if parts.len() < 3 {
         return None;
     }
-    let channel = |at: usize| parts[at].clamp(0.0, 255.0);
+    let channel = |at: usize| parts.get(at).copied().unwrap_or_default().clamp(0.0, 255.0);
     Some(SwatchColor {
         red: channel(0),
         green: channel(1),
@@ -196,13 +196,15 @@ fn parse_cylinder(text: &str, name: &str) -> Option<[f64; 4]> {
         )
     };
     let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
-    if parts.len() != if with_alpha { 4 } else { 3 } {
-        return None;
-    }
-    let hue = number(parts[0])?;
-    let first = number(parts[1].strip_suffix('%')?)?;
-    let second = number(parts[2].strip_suffix('%')?)?;
-    let alpha = if with_alpha { number(parts[3])? } else { 1.0 };
+    let (&[hue, first, second], rest) = parts.split_first_chunk::<3>()?;
+    let alpha = match (with_alpha, rest) {
+        (true, &[alpha]) => number(alpha)?,
+        (false, []) => 1.0,
+        _ => return None,
+    };
+    let hue = number(hue)?;
+    let first = number(first.strip_suffix('%')?)?;
+    let second = number(second.strip_suffix('%')?)?;
     let hue = if (hue - 360.0).abs() < f64::EPSILON {
         hue
     } else {

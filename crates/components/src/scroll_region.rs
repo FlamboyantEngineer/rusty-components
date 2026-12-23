@@ -414,14 +414,15 @@ impl ScrollRegion {
         // RC-SCROLL-REGION-2: overlay tracks and thumbs.
         if !native {
             let shown = |axis: usize, thumb_focused: bool| {
-                let scrolls = enabled[axis];
+                let scrolls = enabled.get(axis).copied().unwrap_or(false);
+                let overflows = overflow.get(axis).copied().unwrap_or(false);
                 match self.visibility {
                     _ if thumb_focused => scrolls,
-                    ScrollbarVisibility::Auto => overflow[axis],
+                    ScrollbarVisibility::Auto => overflows,
                     ScrollbarVisibility::Always => scrolls,
-                    ScrollbarVisibility::Scroll => overflow[axis] && scrolling,
+                    ScrollbarVisibility::Scroll => overflows && scrolling,
                     ScrollbarVisibility::Hover => {
-                        overflow[axis] && (scrolling || now - state.hover_left < delay)
+                        overflows && (scrolling || now - state.hover_left < delay)
                     }
                 }
             };
@@ -729,7 +730,7 @@ pub fn overview_segments(
     for pixel in 0..pixels {
         let colors: Vec<Color32> = per_layer
             .iter()
-            .filter_map(|column| column[pixel].map(|(_, color)| color))
+            .filter_map(|column| column.get(pixel).copied().flatten().map(|(_, color)| color))
             .collect();
         let Some(first) = colors.first().copied() else {
             continue;

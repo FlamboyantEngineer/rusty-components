@@ -243,7 +243,7 @@ fn apply(
         }
         Action::Duplicate(id) => {
             let (parent, index) = root.parent_of_mut(&id)?;
-            let copy = copy_node(&parent.rules[index], &mut ids);
+            let copy = copy_node(parent.rules.get(index)?, &mut ids);
             let focus = first_rule(&copy);
             parent.rules.insert(index + 1, copy);
             Some((focus, Target::Field))

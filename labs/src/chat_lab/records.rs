@@ -12,7 +12,7 @@ use rusty_components::{
 
 use super::host::lab_time;
 use super::{ChatLab, PLANNER, READER, assistant_people, narrow, text_message};
-use crate::section::{caption, section};
+use crate::section::{caption, either, either_mut, section};
 
 /// A sample record: its id, label, and what the host shows for it.
 struct Record {
@@ -216,8 +216,9 @@ impl Accepting {
             self.failed = true;
             return Submission::Pending;
         }
-        self.log = format!("{}: {}", scopes[index], reference_ids(&sent));
-        accepted(&mut messages[index], sent, lab_time_now());
+        let second = index == 1;
+        self.log = format!("{}: {}", either(&scopes, second), reference_ids(&sent));
+        accepted(either_mut(messages, second), sent, lab_time_now());
         Submission::Idle
     }
 }
@@ -310,26 +311,32 @@ pub(crate) fn record_references(ui: &mut Ui, lab: &mut ChatLab) {
                 ])
                 .show(ui);
             ui.add(Checkbox::new(&mut state.host.refuses, "Refuse messages"));
-            let index = usize::from(state.lisbon == Some(false));
+            let second = state.lisbon == Some(false);
+            let index = usize::from(second);
             let submission = state.host.submission(ui, &mut state.messages, scopes);
             let people = assistant_people();
             let sections = reference_menu();
             let found = |reference: &MessageReferenceData| Some(lookup(reference));
             let resolve: rusty_components::MessageReferenceResolver<'_> = &found;
             let out = narrow(ui, 560.0, |ui| {
-                Chat::new("lab-references", &state.messages[index], &people, READER)
-                    .conversation(&format!("lab-references-{}", scopes[index]))
-                    .title("Trip planner")
-                    .composer(true)
-                    .height(420.0)
-                    .references(resolve)
-                    .placeholder("Add references from the + menu")
-                    .replies(true)
-                    .submission(submission)
-                    .composer_start_controls(|ui, controls| {
-                        controls.menu(ui, &sections);
-                    })
-                    .show(ui)
+                Chat::new(
+                    "lab-references",
+                    either(&state.messages, second).as_slice(),
+                    &people,
+                    READER,
+                )
+                .conversation(&format!("lab-references-{}", either(&scopes, second)))
+                .title("Trip planner")
+                .composer(true)
+                .height(420.0)
+                .references(resolve)
+                .placeholder("Add references from the + menu")
+                .replies(true)
+                .submission(submission)
+                .composer_start_controls(|ui, controls| {
+                    controls.menu(ui, &sections);
+                })
+                .show(ui)
             });
             if let Some(sent) = out.sent {
                 let now = ui.input(|i| i.time);
@@ -387,7 +394,8 @@ pub(crate) fn records_from_sidebar(ui: &mut Ui, lab: &mut ChatLab) {
                 ])
                 .show(ui);
             ui.add(Checkbox::new(&mut state.host.refuses, "Refuse messages"));
-            let index = usize::from(state.existing == Some(true));
+            let second = state.existing == Some(true);
+            let index = usize::from(second);
             let submission = state.host.submission(ui, &mut state.messages, scopes);
             let people = assistant_people();
             let found = |reference: &MessageReferenceData| Some(lookup(reference));
@@ -398,7 +406,9 @@ pub(crate) fn records_from_sidebar(ui: &mut Ui, lab: &mut ChatLab) {
                     caption(ui, "Records");
                     for record in &RECORDS[..3] {
                         ui.horizontal(|ui| {
-                            let held = state.drafts[index].iter().any(|id| id == record.id);
+                            let held = either(&state.drafts, second)
+                                .iter()
+                                .any(|id| id == record.id);
                             let name = format!("Add {} to the message", record.label);
                             let button = Button::icon(Glyph::Plus, name).size(Size::Sm);
                             if ui.add(button).clicked() {
@@ -406,7 +416,9 @@ pub(crate) fn records_from_sidebar(ui: &mut Ui, lab: &mut ChatLab) {
                                     state.outcome =
                                         format!("{} is already in the draft", record.label);
                                 } else {
-                                    state.inserts.push(Some(scopes[index]), [token(record)]);
+                                    state
+                                        .inserts
+                                        .push(Some(*either(&scopes, second)), [token(record)]);
                                 }
                             }
                             ui.label(format!(
@@ -418,22 +430,27 @@ pub(crate) fn records_from_sidebar(ui: &mut Ui, lab: &mut ChatLab) {
                     }
                 });
                 let out = narrow(ui, 520.0, |ui| {
-                    Chat::new("lab-records", &state.messages[index], &people, READER)
-                        .conversation(scopes[index])
-                        .title("Trip planner")
-                        .composer(true)
-                        .height(420.0)
-                        .references(resolve)
-                        .insertions(&mut state.inserts)
-                        .submission(submission)
-                        .show(ui)
+                    Chat::new(
+                        "lab-records",
+                        either(&state.messages, second).as_slice(),
+                        &people,
+                        READER,
+                    )
+                    .conversation(either::<&str>(&scopes, second))
+                    .title("Trip planner")
+                    .composer(true)
+                    .height(420.0)
+                    .references(resolve)
+                    .insertions(&mut state.inserts)
+                    .submission(submission)
+                    .show(ui)
                 });
                 if let Some(sent) = out.sent {
                     let now = ui.input(|i| i.time);
                     state.host.waiting = Some((index, sent, now + 0.7));
                 }
                 if let Some(draft) = out.draft_changed {
-                    state.drafts[index] = draft
+                    *either_mut(&mut state.drafts, second) = draft
                         .tokens
                         .iter()
                         .filter(|t| t.kind == TokenKind::Reference)

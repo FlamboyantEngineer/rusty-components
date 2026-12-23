@@ -7,7 +7,7 @@ use rusty_components::{
     RelationPath, StepColumn, StepListEditor, TransferItem, TransferList,
 };
 
-use crate::section::{caption, section};
+use crate::section::{caption, cycled, section};
 
 /// What the arranging samples keep between frames.
 #[derive(Debug)]
@@ -168,7 +168,7 @@ const CITY_NAMES: [&str; 12] = [
 fn city_options() -> Vec<FacetOption> {
     (0..240)
         .map(|index| {
-            let name = CITY_NAMES[index % CITY_NAMES.len()];
+            let name = *cycled(&CITY_NAMES, index);
             let round = index / CITY_NAMES.len();
             let label = if round == 0 {
                 name.to_owned()

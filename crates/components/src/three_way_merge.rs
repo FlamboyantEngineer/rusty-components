@@ -126,6 +126,13 @@ fn to_chunk(
     }
 }
 
+/// The first change of `changes`, taken off it.
+fn take_first<'c>(changes: &mut &'c [SideChange]) -> Option<&'c SideChange> {
+    let (first, rest) = changes.split_first()?;
+    *changes = rest;
+    Some(first)
+}
+
 /// The three-way merge of two texts that each changed a common `base`: chunks in reading order,
 /// each a run the sides left alone, a change one side made, the same change on both sides, or a
 /// conflict where they changed the same lines differently. Changes join a conflict when their
@@ -136,7 +143,8 @@ pub fn merge_three_way(base: &str, ours: &str, theirs: &str) -> Vec<MergeChunk> 
         find_changes(&base_lines, &split_lines(ours)),
         find_changes(&base_lines, &split_lines(theirs)),
     ];
-    let mut positions = [0_usize; 2];
+    // Each side's changes not taken yet.
+    let mut rest: [&[SideChange]; 2] = [&queues[0], &queues[1]];
     let mut chunks = Vec::new();
     let mut position = 0;
     let push_unchanged = |chunks: &mut Vec<MergeChunk>, from: usize, end: usize| {
@@ -150,30 +158,32 @@ pub fn merge_three_way(base: &str, ours: &str, theirs: &str) -> Vec<MergeChunk> 
             });
         }
     };
-    while positions[0] < queues[0].len() || positions[1] < queues[1].len() {
+    loop {
         // The earliest change starts the chunk; ours wins a tie.
-        let start = |side: usize| {
-            queues[side]
-                .get(positions[side])
-                .map_or(usize::MAX, |change| change.start)
-        };
-        let side = usize::from(start(1) < start(0));
-        let first = &queues[side][positions[side]];
-        positions[side] += 1;
+        let start = |side: &[SideChange]| side.first().map_or(usize::MAX, |change| change.start);
         let mut taken: [Vec<&SideChange>; 2] = [Vec::new(), Vec::new()];
-        taken[side].push(first);
+        let [ours, theirs] = &mut rest;
+        let [ours_taken, theirs_taken] = &mut taken;
+        let (from, into) = if start(theirs) < start(ours) {
+            (theirs, theirs_taken)
+        } else {
+            (ours, ours_taken)
+        };
+        let Some(first) = take_first(from) else {
+            break;
+        };
+        into.push(first);
         let mut span = Span {
             start: first.start,
             end: first.end,
         };
         loop {
             let mut grew = false;
-            for from in [0, 1] {
-                if let Some(next) = queues[from].get(positions[from])
-                    && joins(span, next)
+            for (from, into) in rest.iter_mut().zip(taken.iter_mut()) {
+                if from.first().is_some_and(|next| joins(span, next))
+                    && let Some(next) = take_first(from)
                 {
-                    taken[from].push(next);
-                    positions[from] += 1;
+                    into.push(next);
                     span.start = span.start.min(next.start);
                     span.end = span.end.max(next.end);
                     grew = true;

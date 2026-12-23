@@ -489,9 +489,10 @@ impl<'a> SearchPane<'a> {
             .and_then(|key| results.iter().position(|result| &result.id == key));
         if current_index.is_none()
             && let Some(note) = memory.note.take()
+            && let index = note.index.min(results.len().saturating_sub(1))
+            && let Some(result) = results.get(index)
         {
-            let index = note.index.min(results.len() - 1);
-            let key = results[index].id.clone();
+            let key = result.id.clone();
             *self.current = Some(key.clone());
             current_changed = Some(key);
             current_index = Some(index);
@@ -526,7 +527,7 @@ impl<'a> SearchPane<'a> {
             bar_left += height + 4.0;
         }
         let ready = state == SearchPaneState::Results;
-        let current = current_index.map(|index| &results[index]);
+        let current = current_index.and_then(|index| results.get(index));
         let mut bar_ui = ui.new_child(
             UiBuilder::new()
                 .id_salt("find")
@@ -587,8 +588,10 @@ impl<'a> SearchPane<'a> {
             activate = step_search_result(current_index, results.len(), false);
         }
         let mut replace = None;
-        if let (Some(replacement), Some(index)) = (found.replace, current_index) {
-            let key = results[index].id.clone();
+        if let (Some(replacement), Some(index)) = (found.replace, current_index)
+            && let Some(result) = results.get(index)
+        {
+            let key = result.id.clone();
             memory.note = Some(ReplacedNote {
                 key: key.clone(),
                 index,
@@ -663,9 +666,9 @@ impl<'a> SearchPane<'a> {
             }
         }
 
-        if let Some(index) = activate {
+        if let Some(result) = activate.and_then(|index| results.get(index)) {
             // Choosing the current result again still asks the caller to reveal it.
-            let key = results[index].id.clone();
+            let key = result.id.clone();
             *self.current = Some(key.clone());
             current_changed = Some(key);
         }
@@ -709,7 +712,10 @@ struct ResultList<'r> {
 
 impl ResultList<'_> {
     fn row_id(&self, index: usize) -> Id {
-        self.id.with(("result", &self.results[index].id))
+        match self.results.get(index) {
+            Some(result) => self.id.with(("result", &result.id)),
+            None => self.id.with(("result", index)),
+        }
     }
 
     /// The first row of the page shown: the current result's page, or the one a Show button
@@ -719,7 +725,8 @@ impl ResultList<'_> {
         let owner = (
             self.current_index,
             self.current_index
-                .map(|index| self.results[index].id.clone()),
+                .and_then(|index| self.results.get(index))
+                .map(|result| result.id.clone()),
         );
         if memory
             .turned
@@ -756,7 +763,8 @@ impl ResultList<'_> {
             owner: (
                 self.current_index,
                 self.current_index
-                    .map(|index| self.results[index].id.clone()),
+                    .and_then(|index| self.results.get(index))
+                    .map(|result| result.id.clone()),
             ),
         });
         // The new page's first row takes focus from the Show button.
@@ -829,10 +837,13 @@ impl ResultList<'_> {
         let mut move_to = None;
         let current_key = self
             .current_index
-            .map(|index| self.results[index].id.clone());
+            .and_then(|index| self.results.get(index))
+            .map(|result| result.id.clone());
         let scroll_current = current_key.is_some() && memory.shown_current != current_key;
         for index in page.clone() {
-            let result = &self.results[index];
+            let Some(result) = self.results.get(index) else {
+                continue;
+            };
             let row_id = self.row_id(index);
             let read_only = self.read_only && !result.replaceable;
             let has_meta = result.label.is_some() || result.description.is_some() || read_only;

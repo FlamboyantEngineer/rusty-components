@@ -12,7 +12,7 @@ use super::host::PeopleHost;
 use super::{
     ChatLab, LAB_NOW, READER, ana, ben, cells, log_line, mia, reader, team_people, text_message,
 };
-use crate::section::{caption, section};
+use crate::section::{caption, cycled, section};
 
 const ANA_REPLIES: [&str; 3] = [
     "Sounds good!",
@@ -260,7 +260,7 @@ fn long_history(count: usize) -> Vec<ChatMessageData> {
                 format!(
                     "Message {}: a note about {}.",
                     index + 1,
-                    TOPICS[index % TOPICS.len()]
+                    *cycled(&TOPICS, index)
                 )
             };
             let at =
@@ -269,7 +269,7 @@ fn long_history(count: usize) -> Vec<ChatMessageData> {
                     .unwrap_or_default();
             ChatMessageData::new(
                 format!("long-{}", index + 1),
-                Some(AUTHORS[index % 4]),
+                Some(*cycled(&AUTHORS, index)),
                 at,
                 vec![ChatPart::text(text)],
             )
@@ -502,7 +502,7 @@ pub(crate) fn chrome(ui: &mut Ui, lab: &mut ChatLab) {
                 ui.spacing_mut().item_spacing.x = 16.0;
                 cells(ui, list_width, items.into_iter().take(1), |ui, _| {
                     let out = ChatList::new("lab-chrome-list", &rows)
-                        .selected(Some(conversations[*selected].id))
+                        .selected(conversations.get(*selected).map(|c| c.id))
                         .now(LAB_NOW)
                         .height(480.0)
                         .show(ui);
@@ -515,7 +515,9 @@ pub(crate) fn chrome(ui: &mut Ui, lab: &mut ChatLab) {
                 let width = ui.available_width();
                 ui.vertical(|ui| {
                     ui.set_width(width);
-                    let conversation = &mut conversations[*selected];
+                    let Some(conversation) = conversations.get_mut(*selected) else {
+                        return;
+                    };
                     if conversation.checking {
                         ui.add(LoadingCard::new().label("Checking the route…"));
                         if ui.add(Button::new("Stop checking")).clicked() {
@@ -558,7 +560,9 @@ pub(crate) fn chrome(ui: &mut Ui, lab: &mut ChatLab) {
                     conversation.host.apply(&out, ui);
                 });
             });
-            log_line(ui, "Copied", &conversations[*selected].host.log);
+            if let Some(conversation) = conversations.get(*selected) {
+                log_line(ui, "Copied", &conversation.host.log);
+            }
         },
     );
 }

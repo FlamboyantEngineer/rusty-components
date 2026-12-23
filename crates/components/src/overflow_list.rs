@@ -132,10 +132,10 @@ impl OverflowList {
         let mut widths = Widths::load(ui.ctx(), id);
         let available = ui.available_width();
         // Items seen for the first time are measured off screen, at their natural size.
-        for (index, entry) in items.iter().enumerate() {
-            if widths.get(keys[index]).is_none() {
-                let width = measure(ui, keys[index], |ui| item(ui, entry, index));
-                widths.record(keys[index], width);
+        for (index, (entry, &key)) in items.iter().zip(&keys).enumerate() {
+            if widths.get(key).is_none() {
+                let width = measure(ui, key, |ui| item(ui, entry, index));
+                widths.record(key, width);
             }
         }
         let sizes: Vec<f32> = keys
@@ -155,7 +155,10 @@ impl OverflowList {
         let hidden: Vec<usize> = (0..items.len())
             .filter(|index| !visible.contains(index))
             .collect();
-        let hidden_items: Vec<&T> = hidden.iter().map(|&index| &items[index]).collect();
+        let hidden_items: Vec<&T> = hidden
+            .iter()
+            .filter_map(|&index| items.get(index))
+            .collect();
         let layout = Layout::left_to_right(Align::Center);
         let mut remeasure = false;
         let inner = ui.allocate_ui_with_layout(vec2(available, 0.0), layout, |ui| {
@@ -178,12 +181,15 @@ impl OverflowList {
                 remeasure |= draw_indicator(ui, &mut widths);
             }
             for &index in &visible {
+                let (Some(entry), Some(&key)) = (items.get(index), keys.get(index)) else {
+                    continue;
+                };
                 let drawn = ui
-                    .scope_builder(UiBuilder::new().id_salt(keys[index]), |ui| {
-                        ui.horizontal(|ui| item(ui, &items[index], index)).response
+                    .scope_builder(UiBuilder::new().id_salt(key), |ui| {
+                        ui.horizontal(|ui| item(ui, entry, index)).response
                     })
                     .inner;
-                remeasure |= widths.record(keys[index], drawn.rect.width());
+                remeasure |= widths.record(key, drawn.rect.width());
             }
             if self.collapse_from == CollapseFrom::End {
                 remeasure |= draw_indicator(ui, &mut widths);

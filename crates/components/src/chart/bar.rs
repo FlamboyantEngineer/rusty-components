@@ -372,10 +372,9 @@ impl BarChart {
                 });
             }
         }
-        let describe = |at: usize| {
-            let mark: &Mark = &marks[at];
-            let (series, index) = (shown[mark.row].1, mark.index);
-            let category = &self.categories[index];
+        let describe = |_: usize, mark: &Mark| {
+            let (series, index) = (shown.get(mark.row)?.1, mark.index);
+            let category = self.categories.get(index)?;
             let text = series
                 .values
                 .get(index)
@@ -387,7 +386,7 @@ impl BarChart {
                 label: series.label.clone(),
                 value: text,
             };
-            (name, tip)
+            Some((name, tip))
         };
         let state = marks::interact(
             ui,

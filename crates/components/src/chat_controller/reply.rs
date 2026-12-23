@@ -77,8 +77,10 @@ pub(super) fn find_awaiting_message(
     target: &ChatRequestTarget,
     response: &ChatReaderResponse,
 ) -> Option<usize> {
-    let index = messages.iter().position(|m| m.id == target.message_id)?;
-    let message = &messages[index];
+    let (index, message) = messages
+        .iter()
+        .enumerate()
+        .find(|(_, m)| m.id == target.message_id)?;
     (!is_closed(message)
         && message
             .parts

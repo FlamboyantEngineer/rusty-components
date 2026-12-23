@@ -131,7 +131,10 @@ impl<'a> Tour<'a> {
         stack_touch(ctx, self.id);
         let count = self.steps.len();
         *step = (*step).min(count - 1);
-        let current = &self.steps[*step];
+        let Some(current) = self.steps.get(*step) else {
+            focus.close(ctx);
+            return response;
+        };
         let target = match current.target {
             TourTarget::Widget(id) => ctx
                 .read_response(id)

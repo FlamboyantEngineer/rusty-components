@@ -268,7 +268,11 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         };
         let values = &items;
         let mut extra = menu.as_mut().map(|menu| {
-            move |entries: &mut Menu<'_>, index: usize| menu(entries, &values[index].0)
+            move |entries: &mut Menu<'_>, index: usize| {
+                if let Some((value, _)) = values.get(index) {
+                    menu(entries, value);
+                }
+            }
         });
         let out = strip.show(
             ui,
@@ -286,7 +290,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             rects,
             ids,
         } = out;
-        let key = |index: usize| items[index].0.clone();
+        let key = |index: usize| items.get(index).map(|(value, _)| value.clone());
         if let Some(index) = pick
             && let Some((value, _)) = items.get(index)
             && *current != *value
@@ -294,15 +298,19 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
             *current = value.clone();
             group.mark_changed();
         }
-        let moved = moved.map(|(index, target, position)| TabMove {
-            key: key(index),
-            target: key(target),
-            position,
+        let moved = moved.and_then(|(index, target, position)| {
+            Some(TabMove {
+                key: key(index)?,
+                target: key(target)?,
+                position,
+            })
         });
-        let removal = removal.map(|(kind, index, keys)| TabRemoval {
-            kind,
-            key: key(index),
-            keys: keys.into_iter().map(key).collect(),
+        let removal = removal.and_then(|(kind, index, keys)| {
+            Some(TabRemoval {
+                kind,
+                key: key(index)?,
+                keys: keys.into_iter().filter_map(key).collect(),
+            })
         });
         if let Some(removal) = &removal {
             select_survivor(current, &items, removal, &mut group);
@@ -310,17 +318,19 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
                 focus_next = items.iter().position(|(value, _)| value == current);
             }
         }
-        if let Some(next) = focus_next {
-            ui.memory_mut(|memory| memory.request_focus(ids[next]));
+        if let Some(&next) = focus_next.and_then(|next| ids.get(next)) {
+            ui.memory_mut(|memory| memory.request_focus(next));
         }
         TabsResponse {
             tab_ids: ids,
             response: group,
             moved,
             removal,
-            dragging: drag.map(|(index, released)| TabDrag {
-                key: key(index),
-                released,
+            dragging: drag.and_then(|(index, released)| {
+                Some(TabDrag {
+                    key: key(index)?,
+                    released,
+                })
             }),
             tab_rects: rects,
         }
@@ -499,8 +509,8 @@ impl Strip<'_> {
                 && usable(&index)
                 && ui.input(|input| input.has_accesskit_action_request(*id, Action::Focus))
         });
-        if let Some(asked) = asked {
-            ui.memory_mut(|memory| memory.request_focus(ids[asked]));
+        if let Some(&asked) = asked.and_then(|asked| ids.get(asked)) {
+            ui.memory_mut(|memory| memory.request_focus(asked));
         }
         let tab_stop = asked
             .or_else(|| ids.iter().position(|id| Some(*id) == focused))
@@ -558,10 +568,11 @@ impl Strip<'_> {
                 // Reveal the selected tab when the selection changes, and on the first pass.
                 let revealed = group.id.with("revealed");
                 if let Some(selected) = selected_index
-                    && ui.data(|data| data.get_temp::<egui::Id>(revealed)) != Some(ids[selected])
+                    && let (Some(&id), Some(&rect)) = (ids.get(selected), rects.get(selected))
+                    && ui.data(|data| data.get_temp::<egui::Id>(revealed)) != Some(id)
                 {
-                    ui.scroll_to_rect(rects[selected], Some(Align::Center));
-                    ui.data_mut(|data| data.insert_temp(revealed, ids[selected]));
+                    ui.scroll_to_rect(rect, Some(Align::Center));
+                    ui.data_mut(|data| data.insert_temp(revealed, id));
                 }
                 let mut pick = None;
                 let mut moved = None;
@@ -570,9 +581,14 @@ impl Strip<'_> {
                 let mut focus_next = None;
                 let mut drag = None;
                 let mut selected_rect = None;
-                for (index, (label_text, reserved)) in self.labels.iter().zip(&strong).enumerate() {
-                    let rect = rects[index];
-                    let id = ids[index];
+                for (index, (((label_text, reserved), &rect), &id)) in self
+                    .labels
+                    .iter()
+                    .zip(&strong)
+                    .zip(&rects)
+                    .zip(&ids)
+                    .enumerate()
+                {
                     let enabled = enabled && !self.is_disabled(index);
                     let sense = match (enabled, reorder) {
                         (false, _) => Sense::hover(),
@@ -866,10 +882,11 @@ impl Strip<'_> {
                         .input(|input| input.pointer.interact_pos())
                         .filter(|pointer| list.expand2(vec2(0.0, height / 2.0)).contains(*pointer))
                         .and_then(|pointer| {
-                            let target = rects
+                            let (target, hit) = rects
                                 .iter()
-                                .position(|rect| rect.x_range().contains(pointer.x))?;
-                            let position = if pointer.x < rects[target].center().x {
+                                .enumerate()
+                                .find(|(_, rect)| rect.x_range().contains(pointer.x))?;
+                            let position = if pointer.x < hit.center().x {
                                 DropPosition::Before
                             } else {
                                 DropPosition::After
@@ -883,9 +900,8 @@ impl Strip<'_> {
                     if let Some((target, position, tab_move)) = drop {
                         if dropped {
                             moved = Some(tab_move);
-                        } else {
+                        } else if let Some(&edge) = rects.get(target) {
                             // .ui-tabs__tab[data-drop-position] { box-shadow: inset 2px 0 0 accent }
-                            let edge = rects[target];
                             let bar = match position {
                                 DropPosition::Before => {
                                     Rect::from_min_max(edge.min, pos2(edge.min.x + 2.0, edge.max.y))

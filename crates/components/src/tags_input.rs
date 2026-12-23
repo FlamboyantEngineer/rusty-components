@@ -178,7 +178,9 @@ impl TagRules<'_> {
             return Err(issue);
         }
         let mut next = value.to_vec();
-        tag.clone_into(&mut next[index]);
+        if let Some(slot) = next.get_mut(index) {
+            tag.clone_into(slot);
+        }
         Ok(Some(next))
     }
 }

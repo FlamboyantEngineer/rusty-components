@@ -248,10 +248,13 @@ fn fold_lines<'a>(
         return (lines, None, &[]);
     }
     let count = lines.len() - lead - trail;
+    let Some(first) = lines.get(lead) else {
+        return (lines, None, &[]);
+    };
     let fold = Fold {
         block: index,
         count,
-        first_id: lines[lead].line.id.clone(),
+        first_id: first.line.id.clone(),
     };
     (
         lines.get(..lead).unwrap_or_default(),

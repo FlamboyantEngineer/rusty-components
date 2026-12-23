@@ -122,8 +122,10 @@ fn takes_focus(ui: &Ui, id: egui::Id) -> bool {
 
 /// Draws one event and handles its press, menu, drags and keys.
 pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
-    let event = &run.events[drawn.placed.index];
     let id = run.event_id(drawn);
+    let Some(event) = run.events.get(drawn.placed.index) else {
+        return ui.interact(drawn.rect, id, Sense::hover());
+    };
     let changes = drawn.shape.changes();
     let movable = changes
         && run.drag_mode == CalendarDragMode::Move
@@ -409,7 +411,9 @@ struct Look {
 fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
     let theme = &run.theme;
     let tokens = theme.tokens;
-    let event = &run.events[drawn.placed.index];
+    let Some(event) = run.events.get(drawn.placed.index) else {
+        return;
+    };
     let rect = drawn.rect;
     let mut painter = ui.painter_at(rect.expand(2.0));
     if look.dragging {

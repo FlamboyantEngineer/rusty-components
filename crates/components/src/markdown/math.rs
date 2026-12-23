@@ -63,7 +63,9 @@ pub(crate) fn math_tokens(text: &str, tokens: &[MessageToken]) -> MathTokens {
     for piece in split_text_tokens(text, &listed) {
         match piece {
             TokenPiece::Token(index) => {
-                let token = listed[index];
+                let Some(&token) = listed.get(index) else {
+                    continue;
+                };
                 at = token.range.end;
                 out.tokens.push(token.clone());
                 out.math.push(None);

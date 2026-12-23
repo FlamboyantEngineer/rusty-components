@@ -307,7 +307,7 @@ pub(crate) fn trigger_query(
     }
     let (at, opener, width) = found?;
     let query = text.get(at + width..caret).unwrap_or_default();
-    let spaces = openers[opener].1;
+    let &(_, spaces) = openers.get(opener)?;
     // A query runs to the caret over words, but a pill or a double space ends it, and any space
     // when its opener takes none.
     if query.starts_with(' ')

@@ -982,8 +982,10 @@ fn mention_tokens(text: &str) -> Vec<Token> {
             let mut run_start = start + open;
             let bytes = raw.as_bytes();
             let mut i = open;
-            while i < bytes.len() && bytes[i] != b']' {
-                if bytes[i] == b'\\' {
+            while let Some(&byte) = bytes.get(i)
+                && byte != b']'
+            {
+                if byte == b'\\' {
                     if start + i > run_start {
                         shown.push(run_start..start + i);
                     }

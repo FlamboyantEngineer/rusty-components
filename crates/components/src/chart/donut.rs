@@ -188,15 +188,9 @@ impl DonutChart {
                     });
                     start = end;
                 }
-                let describe = |at: usize| {
-                    let (Some((_, segment)), Some(share)) = (shown.get(at), shares.get(at)) else {
-                        let tip = Tip {
-                            title: None,
-                            label: String::new(),
-                            value: String::new(),
-                        };
-                        return (String::new(), tip);
-                    };
+                let describe = |at: usize, _: &Mark| {
+                    let (_, segment) = shown.get(at)?;
+                    let share = shares.get(at)?;
                     let value = format::number(segment.amount());
                     let percent = format::percent(*share);
                     let name = format!("{}: {value}, {percent}", segment.label);
@@ -205,7 +199,7 @@ impl DonutChart {
                         label: segment.label.clone(),
                         value: format!("{value} ({percent})"),
                     };
-                    (name, tip)
+                    Some((name, tip))
                 };
                 let state = marks::interact(
                     ui,

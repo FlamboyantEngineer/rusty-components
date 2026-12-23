@@ -478,7 +478,12 @@ fn simplify(points: &[Pos2]) -> Vec<Pos2> {
     let distinct: Vec<Pos2> = points
         .iter()
         .enumerate()
-        .filter(|(index, point)| *index == 0 || (**point - points[index - 1]).length() > 1e-6)
+        .filter(|&(index, point)| {
+            index
+                .checked_sub(1)
+                .and_then(|before| points.get(before))
+                .is_none_or(|before| (*point - *before).length() > 1e-6)
+        })
         .map(|(_, point)| *point)
         .collect();
     distinct
@@ -504,14 +509,14 @@ fn simplify(points: &[Pos2]) -> Vec<Pos2> {
 /// The point halfway along a polyline.
 fn polyline_middle(points: &[Pos2]) -> Pos2 {
     let total: f32 = points
-        .windows(2)
-        .map(|pair| (pair[1] - pair[0]).length())
+        .array_windows()
+        .map(|&[first, second]| (second - first).length())
         .sum();
     let mut remaining = total / 2.0;
-    for pair in points.windows(2) {
-        let size = (pair[1] - pair[0]).length();
+    for &[first, second] in points.array_windows() {
+        let size = (second - first).length();
         if remaining <= size && size > 0.0 {
-            return pair[0] + (pair[1] - pair[0]) * (remaining / size);
+            return first + (second - first) * (remaining / size);
         }
         remaining -= size;
     }
@@ -628,12 +633,12 @@ fn crosses_box(a: Pos2, b: Pos2, rect: Rect) -> bool {
 fn measure(points: &[Pos2], boxes: [Rect; 2]) -> (usize, f32) {
     let mut crossings = 0;
     let mut size = 0.0;
-    for pair in points.windows(2) {
+    for &[first, second] in points.array_windows() {
         crossings += boxes
             .iter()
-            .filter(|rect| crosses_box(pair[0], pair[1], **rect))
+            .filter(|rect| crosses_box(first, second, **rect))
             .count();
-        size += (pair[1] - pair[0]).length();
+        size += (second - first).length();
     }
     (crossings, size)
 }
@@ -719,14 +724,14 @@ fn level_corners(from: End, to: End, boxes: [Rect; 2], shift: f32) -> Vec<Pos2> 
             (corners, crossings, size)
         })
         .collect();
-    if scored
-        .first()
-        .is_some_and(|(_, crossings, _)| *crossings == 0)
-    {
-        return scored[0].0.clone();
+    let Some((first, rest)) = scored.split_first() else {
+        return Vec::new();
+    };
+    if first.1 == 0 {
+        return first.0.clone();
     }
-    let mut chosen = &scored[0];
-    for option in scored.get(1..).unwrap_or_default() {
+    let mut chosen = first;
+    for option in rest {
         if option.1 < chosen.1 || (option.1 == chosen.1 && option.2 < chosen.2) {
             chosen = option;
         }

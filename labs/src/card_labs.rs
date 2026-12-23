@@ -62,7 +62,7 @@ pub fn card(ui: &mut Ui, state: &mut CardState) {
         "Parts",
         "Header with a title, description and actions; body; footer.",
         |ui| {
-            ui.columns(2, |columns| {
+            ui.columns_const(|[left, right]| {
                 Card::new("parts")
                     .title("Orchard row 4")
                     .description("Twelve plum trees along the south wall")
@@ -77,7 +77,7 @@ pub fn card(ui: &mut Ui, state: &mut CardState) {
                     .footer(|ui| {
                         ui.label("Updated Monday");
                     })
-                    .show(&mut columns[0], |ui| {
+                    .show(left, |ui| {
                         ui.label("Last pruned in March. Next feed due in two weeks.");
                     });
                 let response = Card::new("action")
@@ -85,7 +85,7 @@ pub fn card(ui: &mut Ui, state: &mut CardState) {
                     .description("Press anywhere on the card to open it")
                     .action()
                     .interactive(true)
-                    .show(&mut columns[1], |ui| {
+                    .show(right, |ui| {
                         ui.label("Two hundred varieties, sorted by sowing month.");
                     });
                 if response.activated {
@@ -99,12 +99,12 @@ pub fn card(ui: &mut Ui, state: &mut CardState) {
         "Variants, sizes and densities",
         "Default and panel; md and sm; one interior padding.",
         |ui| {
-            ui.columns(3, |columns| {
+            ui.columns_const(|[first, second, third]| {
                 Card::new("panel")
                     .title("Panel")
                     .description("A chrome region")
                     .variant(CardVariant::Panel)
-                    .show(&mut columns[0], |ui| {
+                    .show(first, |ui| {
                         ui.label("Muted surface.");
                     });
                 Card::new("small")
@@ -112,7 +112,7 @@ pub fn card(ui: &mut Ui, state: &mut CardState) {
                     .description("Smaller insets")
                     .size(Size::Sm)
                     .selected(true)
-                    .show(&mut columns[1], |ui| {
+                    .show(second, |ui| {
                         ui.label("Selected edge.");
                     });
                 Card::new("compact")
@@ -121,7 +121,7 @@ pub fn card(ui: &mut Ui, state: &mut CardState) {
                     .footer(|ui| {
                         ui.label("8 px interior");
                     })
-                    .show(&mut columns[2], |ui| {
+                    .show(third, |ui| {
                         ui.label("No borders between parts.");
                     });
             });
@@ -135,7 +135,7 @@ pub fn card(ui: &mut Ui, state: &mut CardState) {
             row(ui, |ui| {
                 ui.add(Switch::new(&mut state.loading, "Loading"));
             });
-            ui.columns(2, |columns| {
+            ui.columns_const(|[left, right]| {
                 let response = Card::new("collapse")
                     .title("Harvest")
                     .leading(|ui| {
@@ -148,7 +148,7 @@ pub fn card(ui: &mut Ui, state: &mut CardState) {
                     .summary(|ui| {
                         ui.add(ProgressBar::new(0.4).label("Harvest"));
                     })
-                    .show(&mut columns[0], |ui| {
+                    .show(left, |ui| {
                         ui.label("Forty crates picked of a hundred.");
                     });
                 if let Some(expanded) = response.expand_requested {
@@ -159,7 +159,7 @@ pub fn card(ui: &mut Ui, state: &mut CardState) {
                     .title("Weather")
                     .description("Next seven days")
                     .loading(state.loading)
-                    .show(&mut columns[1], |ui| {
+                    .show(right, |ui| {
                         ui.label("Dry until Thursday, then showers.");
                     });
             });

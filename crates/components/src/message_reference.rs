@@ -586,7 +586,10 @@ pub(crate) fn interact_chip(
     if let Some(index) =
         crate::inline_links::interact_links(ui, theme, galley, origin, links, id, |_| true)
     {
-        let href = links[index].href.clone();
+        let href = links
+            .get(index)
+            .map(|link| link.href.clone())
+            .unwrap_or_default();
         open(ui, &href, false);
         opened = Some(href);
     }

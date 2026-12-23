@@ -146,8 +146,10 @@ fn alt_runs(raw: &str, start: usize, sized: bool) -> Vec<Range<usize>> {
     let mut run_start = 2;
     let mut i = 2;
     let mut bar = None;
-    while i < bytes.len() && bytes[i] != b']' {
-        match bytes[i] {
+    while let Some(&byte) = bytes.get(i)
+        && byte != b']'
+    {
+        match byte {
             b'\\' => {
                 if i > run_start {
                     runs.push(run_start..i);
@@ -169,7 +171,7 @@ fn alt_runs(raw: &str, start: usize, sized: bool) -> Vec<Range<usize>> {
         runs.truncate(count + 1);
         if let Some(last) = runs.last_mut() {
             last.end = at.min(last.end);
-            while last.end > last.start && bytes[last.end - 1] == b' ' {
+            while last.end > last.start && bytes.get(last.end - 1) == Some(&b' ') {
                 last.end -= 1;
             }
         }

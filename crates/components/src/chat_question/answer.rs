@@ -476,8 +476,10 @@ fn rows(
         Role::Group
     };
     crate::common::access::info_labeled(&group.response, group_role, true, &label);
-    if let Some((index, by_arrow)) = picked {
-        let value = values[index].0.clone();
+    if let Some((index, by_arrow)) = picked
+        && let Some((value, ..)) = values.get(index)
+    {
+        let value = value.clone();
         if single {
             if editable {
                 if value == OTHER {

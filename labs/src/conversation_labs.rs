@@ -21,7 +21,7 @@ use rusty_components::{
     group_chat_messages, parse_mentions, serialize_mention,
 };
 
-use crate::section::{caption, section};
+use crate::section::{caption, cycled, section};
 
 /// What the conversation samples keep between frames.
 #[derive(Debug, Default)]
@@ -142,7 +142,7 @@ impl ThreadSamples {
         ];
         let long = (1..=6)
             .map(|n| {
-                let who = ["Ben Okafor", "Chloe Martin", "Dev Patel"][n % 3];
+                let who = *cycled(&["Ben Okafor", "Chloe Martin", "Dev Patel"], n);
                 ThreadComment::new(
                     format!("l{n}"),
                     person(who),
@@ -780,7 +780,8 @@ fn toggle_reaction(list: &mut Vec<Reaction>, emoji: &str, on: bool) {
     let me = "Ana Lopez";
     let existing = list.iter().position(|r| r.emoji() == emoji);
     let mut people: Vec<String> = existing
-        .map(|i| list[i].names().to_vec())
+        .and_then(|i| list.get(i))
+        .map(|reaction| reaction.names().to_vec())
         .unwrap_or_default();
     people.retain(|name| name != me);
     if on {
@@ -791,7 +792,11 @@ fn toggle_reaction(list: &mut Vec<Reaction>, emoji: &str, on: bool) {
         (Some(i), true) => {
             list.remove(i);
         }
-        (Some(i), false) => list[i] = next,
+        (Some(i), false) => {
+            if let Some(slot) = list.get_mut(i) {
+                *slot = next;
+            }
+        }
         (None, false) => list.push(next),
         (None, true) => {}
     }
@@ -936,7 +941,7 @@ impl TranscriptSamples {
                 let who = if n % 3 == 0 {
                     Some(ME)
                 } else {
-                    Some(["Ben Okafor", "Chloe Martin"][n % 2])
+                    Some(*cycled(&["Ben Okafor", "Chloe Martin"], n))
                 };
                 Sample::new(
                     format!("h{n}"),
@@ -948,7 +953,7 @@ impl TranscriptSamples {
             .collect();
         let long: Vec<Sample> = (0..5000)
             .map(|n| {
-                let who = if n % 4 == 0 { Some(ME) } else { Some(["Ben Okafor", "Chloe Martin", "Dev Patel"][n % 3]) };
+                let who = if n % 4 == 0 { Some(ME) } else { Some(*cycled(&["Ben Okafor", "Chloe Martin", "Dev Patel"], n)) };
                 let text = if n % 7 == 0 {
                     format!("Note {n}: a longer message that wraps onto a second line so the rows have different heights.")
                 } else {
@@ -999,7 +1004,9 @@ fn transcript_rows(
         .iter()
         .map(|item| match item {
             ChatSequenceItem::Message { key, index, .. } => {
-                let s = &samples[*index];
+                let Some(s) = samples.get(*index) else {
+                    return TranscriptEntry::part(key.clone());
+                };
                 let origin = if s.system {
                     ChatOrigin::System
                 } else if s.sent {
@@ -1046,7 +1053,9 @@ fn draw_row(
         } => {
             let mut copied = false;
             let mut toggled = None;
-            let sample = &mut samples[*index];
+            let Some(sample) = samples.get_mut(*index) else {
+                return;
+            };
             let origin = if sample.system {
                 ChatOrigin::System
             } else if sample.sent {
@@ -1165,7 +1174,9 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                 .scroll_mode(mode)
                 .height(380.0)
                 .show(ui, |ui, row| {
-                    draw_row(ui, row, &items[row.index], chat, &mut events);
+                    if let Some(item) = items.get(row.index) {
+                        draw_row(ui, row, item, chat, &mut events);
+                    }
                 });
             if let Some(read) = out.read {
                 samples.read = Some(read);
@@ -1242,7 +1253,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                     let batch = samples.older_left;
                     let older: Vec<Sample> = (0..10)
                         .map(|n| {
-                            let who = Some(["Ben Okafor", "Chloe Martin", ME][n % 3]);
+                            let who = Some(*cycled(&["Ben Okafor", "Chloe Martin", ME], n));
                             Sample::new(
                                 format!("o{batch}-{n}"),
                                 who,
@@ -1283,7 +1294,9 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                 .highlighted(samples.highlight.as_deref())
                 .height(360.0)
                 .show(ui, |ui, row| {
-                    draw_row(ui, row, &items[row.index], history, &mut events);
+                    if let Some(item) = items.get(row.index) {
+                        draw_row(ui, row, item, history, &mut events);
+                    }
                 });
             if out.load_older && samples.loading_since.is_none() {
                 samples.loading_since = Some(now);
@@ -1429,7 +1442,9 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                 .virtualized(true)
                 .height(320.0)
                 .show(ui, |ui, row| {
-                    draw_row(ui, row, &items[row.index], long, &mut events);
+                    if let Some(item) = items.get(row.index) {
+                        draw_row(ui, row, item, long, &mut events);
+                    }
                 });
             ui.add_space(12.0);
             egui::Frame::new()
@@ -1597,8 +1612,9 @@ pub fn message_scroller(ui: &mut Ui, state: &mut ConversationState) {
                 .jump_button(ScrollerEdge::Start, None)
                 .jump_button(ScrollerEdge::End, None)
                 .show(ui, |ui, index| {
-                    let (id, mine, text, streaming) = &rows[index];
-                    scroller_row(ui, id, *mine, text, *streaming);
+                    if let Some((id, mine, text, streaming)) = rows.get(index) {
+                        scroller_row(ui, id, *mine, text, *streaming);
+                    }
                 });
             if let Some(edge) = out.jumped {
                 samples.jumped = Some(format!("Jumped to the {edge:?}."));
@@ -1638,8 +1654,9 @@ pub fn message_scroller(ui: &mut Ui, state: &mut ConversationState) {
                                 .label(format!("{name}, {mode_name}"))
                                 .height(144.0)
                                 .show(ui, |ui, index| {
-                                    let (id, mine, text, streaming) = &rows[index];
-                                    scroller_row(ui, id, *mine, text, *streaming);
+                                    if let Some((id, mine, text, streaming)) = rows.get(index) {
+                                        scroller_row(ui, id, *mine, text, *streaming);
+                                    }
                                 });
                         });
                     }
@@ -1921,8 +1938,9 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
                 .placeholder("Press Up to edit your last message")
                 .edit_last(true)
                 .width(560.0);
-            if let Some(index) = editing {
-                let text = samples.history[index].clone();
+            if let Some(index) = editing
+                && let Some(text) = samples.history.get(index).cloned()
+            {
                 composer = composer.edit(index, text).banner(|ui| {
                     ui.label("Editing your message");
                 });
@@ -1933,8 +1951,9 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
             }
             if let Some(message) = out.saved
                 && let Some(index) = samples.editing.take()
+                && let Some(slot) = samples.history.get_mut(index)
             {
-                samples.history[index] = message;
+                *slot = message;
             }
             if out.cancelled {
                 samples.editing = None;
@@ -2226,7 +2245,7 @@ pub fn chat_activity(ui: &mut Ui, state: &mut ConversationState) {
             });
             ui.add_space(8.0);
             ChatStatusLine::new("live")
-                .text(Some(STATUS_TEXTS[samples.status]))
+                .text(Some(*cycled(&STATUS_TEXTS, samples.status)))
                 .activity(if samples.writing {
                     StatusLineActivity::Writing
                 } else {
@@ -2391,7 +2410,9 @@ pub fn chat_tool_call(ui: &mut Ui, state: &mut ConversationState) {
             }
             ui.add_space(8.0);
             for index in 0..samples.calls.len() {
-                let call = samples.calls[index].clone();
+                let Some(call) = samples.calls.get(index).cloned() else {
+                    continue;
+                };
                 let mut tool = ChatToolCall::new(&call)
                     .approvable(true)
                     .deniable(true)
@@ -2417,7 +2438,9 @@ pub fn chat_tool_call(ui: &mut Ui, state: &mut ConversationState) {
                 };
                 if let Some((decision, reason, status)) = decision {
                     samples.events.push(format!("{}: {decision:?}", call.id));
-                    let call = &mut samples.calls[index];
+                    let Some(call) = samples.calls.get_mut(index) else {
+                        continue;
+                    };
                     call.status = status;
                     if let Some(approval) = call.approval.as_mut() {
                         approval.decision = Some(decision);
@@ -2875,9 +2898,9 @@ pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
             samples.sending = None;
             if std::mem::take(&mut samples.fail_next) {
                 samples.failed = Some(index);
-            } else {
-                samples.cards[index].status = rusty_components::ChatQuestionStatus::Answered;
-                samples.cards[index].answers = answers;
+            } else if let Some(card) = samples.cards.get_mut(index) {
+                card.status = rusty_components::ChatQuestionStatus::Answered;
+                card.answers = answers;
             }
         } else {
             ui.ctx()
@@ -2901,7 +2924,9 @@ pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
                 }
             });
             ui.add_space(8.0);
-            let card = samples.cards[0].clone();
+            let Some(card) = samples.cards.first().cloned() else {
+                return;
+            };
             let request = if samples
                 .sending
                 .as_ref()
@@ -2927,7 +2952,9 @@ pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
             }
             if response.dismissed {
                 samples.events.push("dismissed".to_owned());
-                samples.cards[0].status = rusty_components::ChatQuestionStatus::Dismissed;
+                if let Some(card) = samples.cards.first_mut() {
+                    card.status = rusty_components::ChatQuestionStatus::Dismissed;
+                }
             }
             caption(
                 ui,
@@ -3002,10 +3029,13 @@ impl ActionSamples {
                 "Yes, let's shape at eight and bake by ten.",
             ),
         ];
-        people[0].reactions = vec![
+        let reactions = vec![
             ChatReaction::by("\u{1F44D}", ["chloe", "me"]),
             ChatReaction::by("\u{1F389}", ["chloe"]),
         ];
+        if let Some(first) = people.first_mut() {
+            first.reactions = reactions;
+        }
         Self {
             assistant: vec![
                 message("a1", Some("You"), true, "How long should the dough rest?"),
@@ -3445,7 +3475,7 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
                 .efforts(&efforts)
                 .default_model("balanced")
                 .menu_style(ChatModelMenuStyle::Submenus)
-                .order(&PART_ORDERS[samples.order].1)
+                .order(&cycled(&PART_ORDERS, samples.order).1)
                 .effort_info(LAB_EFFORT_INFO)
                 .more_models_info(LAB_MORE_MODELS_INFO)
                 .show(ui);
@@ -3462,7 +3492,7 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
                 .default_model("balanced")
                 .menu_style(ChatModelMenuStyle::Submenus)
                 .effort_display(ChatEffortDisplay::Slider)
-                .order(&PART_ORDERS[samples.slider_order].1)
+                .order(&cycled(&PART_ORDERS, samples.slider_order).1)
                 .effort_info(LAB_EFFORT_INFO)
                 .more_models_info(LAB_MORE_MODELS_INFO)
                 .show(ui);
@@ -4251,7 +4281,10 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
             ];
             let models = chat_lab_models();
             let efforts = lab_efforts();
-            let pair = [participants[0].clone(), participants[3].clone()];
+            let pair: Vec<_> = [0, 3]
+                .iter()
+                .filter_map(|&at| participants.get(at).cloned())
+                .collect();
             let out =
                 rusty_components::Chat::new("lab-chat-assistant", &samples.assistant, &pair, "me")
                     .conversation("trip")
@@ -4417,7 +4450,7 @@ fn mention_sample(
     participants: &[rusty_components::ChatParticipant],
 ) {
     use rusty_components::{Button, Checkbox, InsertOutcome, SegmentedChoice};
-    let conversations = ["route", "markers"];
+    let conversation = |second: bool| if second { "markers" } else { "route" };
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(220.0);
@@ -4431,7 +4464,7 @@ fn mention_sample(
                 .filter(|(_, picked)| *picked)
                 .map(|((id, name), _)| MessageToken::new(TokenKind::Mention, *id, *name))
                 .collect();
-            let shown = conversations[usize::from(mentions.second)];
+            let shown = conversation(mentions.second);
             if ui
                 .add_enabled(!chosen.is_empty(), Button::new("Mention"))
                 .clicked()
@@ -4456,7 +4489,7 @@ fn mention_sample(
                 }
             }
             ui.add_space(12.0);
-            let other = conversations[usize::from(!mentions.second)];
+            let other = conversation(!mentions.second);
             if ui
                 .add(Button::new(format!("Mention Ada Lee in \"{other}\"")))
                 .clicked()
@@ -4475,14 +4508,15 @@ fn mention_sample(
         });
         ui.vertical(|ui| {
             let index = usize::from(mentions.second);
-            let messages = &mut mentions.messages[index];
+            let [route, markers] = &mut mentions.messages;
+            let messages = if index == 1 { markers } else { route };
             let out = rusty_components::Chat::new(
                 "lab-chat-mentions",
                 messages,
                 participants.get(..3).unwrap_or_default(),
                 "me",
             )
-            .conversation(conversations[index])
+            .conversation(conversation(index == 1))
             .preset(rusty_components::ChatPreset::Standard)
             .title(if index == 0 {
                 "Route check"
@@ -4525,7 +4559,7 @@ fn mention_sample(
                     }
                 ));
                 let mut mine = chat_message(
-                    &format!("{}{}", conversations[index], messages.len() + 1),
+                    &format!("{}{}", conversation(index == 1), messages.len() + 1),
                     Some("me"),
                     "2026-03-02T10:05:00Z",
                     &message.text,
@@ -4623,7 +4657,7 @@ fn history_page(page: usize) -> Vec<ChatConversation> {
             "Hostel check-in",
         ],
     ];
-    titles[page % titles.len()]
+    cycled(&titles, page)
         .iter()
         .enumerate()
         .map(|(index, title)| {

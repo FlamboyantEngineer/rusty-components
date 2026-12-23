@@ -9,7 +9,7 @@ use rusty_components::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::section::{caption, row, section};
+use crate::section::{caption, cycled, row, section};
 
 /// The kinds of tool call, each with a sample call.
 const KINDS: [(ChatToolKind, &str, &str); 6] = [
@@ -158,7 +158,7 @@ fn animated(ui: &mut Ui) {
                         let (rect, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
                         let seconds = if glyph == AnimatedGlyph::Book {
                             // Sample the first turn (1.10–1.58 s) just before, at and after edge-on.
-                            [1.10, 1.20, 1.30, 1.33, 1.34, 1.35, 1.42, 1.58][frame]
+                            *cycled(&[1.10, 1.20, 1.30, 1.33, 1.34, 1.35, 1.42, 1.58], frame)
                         } else {
                             glyph.period() * frame as f32 / 8.0
                         };

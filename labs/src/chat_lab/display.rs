@@ -12,7 +12,7 @@ use super::agent::{ScriptedAgent, answer_script};
 use super::{
     ChatLab, LAB_NOW, PLANNER, READER, assistant_people, reasoning_part, text_message, tool_part,
 };
-use crate::section::{caption, section};
+use crate::section::{caption, cycled, section};
 
 /// The display options under the reader's control, and the demos' agents.
 #[derive(Debug)]
@@ -245,7 +245,7 @@ fn long_message(index: usize) -> ChatMessageData {
         .unwrap_or_default();
     let id = format!("long-{}", index + 1);
     if index.is_multiple_of(2) {
-        let mut parts = vec![ChatPart::text(LONG_QUESTIONS[index % 3])];
+        let mut parts = vec![ChatPart::text(*cycled(&LONG_QUESTIONS, index))];
         if index.is_multiple_of(6) {
             parts.push(pictures(index, 2));
         }
@@ -258,7 +258,7 @@ fn long_message(index: usize) -> ChatMessageData {
         Some(4200),
     )];
     for call in 0..3 + index % 4 {
-        let (name, kind) = LONG_TOOLS[(index + call) % LONG_TOOLS.len()];
+        let (name, kind) = *cycled(&LONG_TOOLS, index + call);
         let failed = (index + call).is_multiple_of(11);
         let ChatPart::ToolCall(mut part) = tool_part(
             &format!("long-{index}-call-{call}"),
@@ -284,7 +284,7 @@ fn long_message(index: usize) -> ChatMessageData {
             Some(r#"{"count":2,"places":["Lighthouse café","Market hall"]}"#.to_owned());
         parts.push(ChatPart::ToolCall(part));
     }
-    parts.push(ChatPart::text(LONG_ANSWERS[index % 3]));
+    parts.push(ChatPart::text(*cycled(&LONG_ANSWERS, index)));
     if index % 4 == 1 {
         parts.push(pictures(index, 1));
     }

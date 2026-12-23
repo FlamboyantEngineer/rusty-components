@@ -2199,7 +2199,11 @@ fn tabs(ui: &mut Ui, state: &mut State) {
             "Names, access and notifications.",
             "Who can see and edit.",
         ];
-        ui.label(text[usize::from(state.tab)]);
+        ui.label(
+            text.get(usize::from(state.tab))
+                .copied()
+                .unwrap_or_default(),
+        );
     });
     section(
         ui,

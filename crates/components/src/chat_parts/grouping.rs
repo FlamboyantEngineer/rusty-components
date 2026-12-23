@@ -43,12 +43,13 @@ pub(crate) fn group_chat_parts(parts: &[ChatPart]) -> Vec<PartsItem<'_>> {
     let mut start = 0;
     let mut source_start = 1;
     while start < parts.len() {
-        let mut end = start;
-        while end < parts.len() && is_step(&parts[end]) {
-            end += 1;
-        }
-        let steps: Vec<(usize, &ChatPart)> =
-            (start..end).map(|index| (index, &parts[index])).collect();
+        let steps: Vec<(usize, &ChatPart)> = parts
+            .iter()
+            .enumerate()
+            .skip(start)
+            .take_while(|(_, part)| is_step(part))
+            .collect();
+        let end = start + steps.len();
         let grouped = steps
             .iter()
             .any(|(_, step)| matches!(step, ChatPart::ToolCall(_)));

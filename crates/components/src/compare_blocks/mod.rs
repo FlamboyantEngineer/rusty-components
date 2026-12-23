@@ -391,7 +391,9 @@ fn find_moves(alignment: &mut Alignment<'_>, runs: &[&ChangeRun]) {
     let mut waiting: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
     for (run_index, run) in runs.iter().enumerate() {
         for &index in &run.inserted {
-            let block = &alignment.new_blocks[index];
+            let Some(block) = alignment.new_blocks.get(index) else {
+                continue;
+            };
             if block.id.is_none() && block.text.trim().is_empty() {
                 continue;
             }
@@ -406,7 +408,11 @@ fn find_moves(alignment: &mut Alignment<'_>, runs: &[&ChangeRun]) {
     }
     for (run_index, run) in runs.iter().enumerate() {
         for &index in &run.deleted {
-            let Some(entries) = waiting.get_mut(&identity(&alignment.old_blocks[index])) else {
+            let Some(entries) = alignment
+                .old_blocks
+                .get(index)
+                .and_then(|block| waiting.get_mut(&identity(block)))
+            else {
                 continue;
             };
             let Some(&(target, target_run)) = entries.last() else {
@@ -454,9 +460,9 @@ fn compare_versions(
 fn pair_row(
     alignment: &mut Alignment<'_>,
     (old_index, new_index): (usize, usize),
-) -> ComparedBlockRow {
-    let old_block = &alignment.old_blocks[old_index];
-    let new_block = &alignment.new_blocks[new_index];
+) -> Option<ComparedBlockRow> {
+    let old_block = alignment.old_blocks.get(old_index)?;
+    let new_block = alignment.new_blocks.get(new_index)?;
     let key = if old_block.id.is_none() {
         format!("pair:{old_index}:{new_index}")
     } else {
@@ -471,19 +477,23 @@ fn pair_row(
     row.new_block = Some(new_block.clone());
     row.old_index = Some(old_index);
     row.new_index = Some(new_index);
-    row
+    Some(row)
 }
 
 /// A block only the old document holds here: removed, or the old position of a moved block.
-fn old_row(alignment: &mut Alignment<'_>, old_index: usize) -> ComparedBlockRow {
-    let old_block = &alignment.old_blocks[old_index];
-    let mut row = if let Some(&target) = alignment.moved_to.get(&old_index) {
+fn old_row(alignment: &mut Alignment<'_>, old_index: usize) -> Option<ComparedBlockRow> {
+    let old_block = alignment.old_blocks.get(old_index)?;
+    let moved = alignment
+        .moved_to
+        .get(&old_index)
+        .and_then(|&target| Some((target, alignment.new_blocks.get(target)?)));
+    let mut row = if let Some((target, new_block)) = moved {
         let mut row = ComparedBlockRow::new(
             format!("moved-from:{}", row_key(old_block, "old", old_index)),
             BlockChange::Moved,
         );
         row.moved = Some(BlockMove::From);
-        row.counterpart_key = Some(row_key(&alignment.new_blocks[target], "new", target));
+        row.counterpart_key = Some(row_key(new_block, "new", target));
         row
     } else {
         alignment.counts.removed += 1;
@@ -491,16 +501,19 @@ fn old_row(alignment: &mut Alignment<'_>, old_index: usize) -> ComparedBlockRow 
     };
     row.old_block = Some(old_block.clone());
     row.old_index = Some(old_index);
-    row
+    Some(row)
 }
 
 /// A block only the new document holds here: added, or the new position of a moved block.
-fn new_row(alignment: &mut Alignment<'_>, new_index: usize) -> ComparedBlockRow {
-    let new_block = &alignment.new_blocks[new_index];
+fn new_row(alignment: &mut Alignment<'_>, new_index: usize) -> Option<ComparedBlockRow> {
+    let new_block = alignment.new_blocks.get(new_index)?;
     let key = row_key(new_block, "new", new_index);
-    let mut row = if let Some(&source) = alignment.moved_from.get(&new_index) {
+    let moved = alignment
+        .moved_from
+        .get(&new_index)
+        .and_then(|&source| Some((source, alignment.old_blocks.get(source)?)));
+    let mut row = if let Some((source, old_block)) = moved {
         alignment.counts.moved += 1;
-        let old_block = &alignment.old_blocks[source];
         let mut row = ComparedBlockRow::new(key, BlockChange::Moved);
         compare_versions(&mut row, old_block, new_block);
         row.old_block = Some(old_block.clone());
@@ -514,7 +527,7 @@ fn new_row(alignment: &mut Alignment<'_>, new_index: usize) -> ComparedBlockRow 
     };
     row.new_block = Some(new_block.clone());
     row.new_index = Some(new_index);
-    row
+    Some(row)
 }
 
 /// The rows of a change run: before each similar pair, the deleted and then the inserted blocks
@@ -529,18 +542,19 @@ fn run_rows(alignment: &mut Alignment<'_>, run: &ChangeRun, rows: &mut Vec<Compa
         .chain([(run.deleted.len(), run.inserted.len(), false)]);
     for (old_end, new_end, paired) in ends {
         for &index in run.deleted.get(deleted..old_end).unwrap_or_default() {
-            rows.push(old_row(alignment, index));
+            rows.extend(old_row(alignment, index));
         }
         for &index in run.inserted.get(inserted..new_end).unwrap_or_default() {
-            rows.push(new_row(alignment, index));
+            rows.extend(new_row(alignment, index));
         }
         deleted = old_end;
         inserted = new_end;
         if paired {
-            rows.push(pair_row(
-                alignment,
-                (run.deleted[old_end], run.inserted[new_end]),
-            ));
+            if let (Some(&old_index), Some(&new_index)) =
+                (run.deleted.get(old_end), run.inserted.get(new_end))
+            {
+                rows.extend(pair_row(alignment, (old_index, new_index)));
+            }
             deleted += 1;
             inserted += 1;
         }
@@ -581,7 +595,7 @@ pub fn compare_blocks(
         match segment {
             Segment::Equal(pairs) => {
                 for &pair in pairs {
-                    rows.push(pair_row(&mut alignment, pair));
+                    rows.extend(pair_row(&mut alignment, pair));
                 }
             }
             Segment::Run(run) => run_rows(&mut alignment, run, &mut rows),

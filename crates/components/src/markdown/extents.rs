@@ -78,9 +78,8 @@ pub(super) fn draw_run<'c, 'r>(
             ui.add_space(gap(index));
         }
         if left_out.get(index) == Some(&true)
-            && let Some(known) = &known
+            && let Some(&part) = known.as_ref().and_then(|known| known.parts.get(index))
         {
-            let part = known.parts[index];
             ui.allocate_space(vec2(width, part.height));
             context.next += part.keys;
             context.stops += part.stops;
@@ -135,7 +134,7 @@ fn left_out(ui: &Ui, known: &Extents, gap: &dyn Fn(usize) -> f32) -> Vec<bool> {
         out.push(!seen);
     }
     // The nearest links around the view and around the focused part.
-    let stop = |index: &usize| known.parts[*index].stops > 0;
+    let stop = |index: &usize| known.parts.get(*index).is_some_and(|part| part.stops > 0);
     let count = known.parts.len();
     let mut around = vec![(start, end)];
     around.extend(known.focused.map(|index| (index, index + 1)));
@@ -145,7 +144,9 @@ fn left_out(ui: &Ui, known: &Extents, gap: &dyn Fn(usize) -> f32) -> Vec<bool> {
             .chain([known.focused])
             .flatten()
         {
-            out[index] = false;
+            if let Some(shown) = out.get_mut(index) {
+                *shown = false;
+            }
         }
     }
     out

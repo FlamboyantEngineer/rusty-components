@@ -92,12 +92,15 @@ pub(crate) fn merge_blocks(chunks: Vec<MergeChunk>) -> Vec<MergeBlock> {
     chunks
         .into_iter()
         .map(|chunk| {
-            let lines = [&chunk.ours, &chunk.base, &chunk.theirs];
-            let lines: [Vec<MergeLine>; 3] = std::array::from_fn(|side| {
+            let mut sides = next.iter_mut().enumerate();
+            let lines = [&chunk.ours, &chunk.base, &chunk.theirs].map(|texts| {
+                let Some((side, next)) = sides.next() else {
+                    return Vec::new();
+                };
                 let change = line_change(chunk.kind, side);
-                let start = next[side];
-                next[side] += lines[side].len();
-                lines[side]
+                let start = *next;
+                *next += texts.len();
+                texts
                     .iter()
                     .enumerate()
                     .map(|(offset, text)| MergeLine {

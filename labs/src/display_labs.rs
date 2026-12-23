@@ -364,17 +364,20 @@ pub fn expand_toggle(ui: &mut Ui, state: &mut DisplayState) {
         |ui| {
             let names = ["Documents", "Notes.txt", "Pictures"];
             for (index, name) in names.into_iter().enumerate() {
+                let Some(open) = state.rows.get_mut(index) else {
+                    continue;
+                };
                 ui.horizontal(|ui| {
                     let expandable = index != 1;
                     let pending = index == 2 && state.pending_row;
                     ui.add(
-                        ExpandToggle::new(&mut state.rows[index])
+                        ExpandToggle::new(&mut *open)
                             .expandable(expandable)
                             .pending(pending),
                     );
                     ui.label(name);
                 });
-                if state.rows[index] && index != 1 {
+                if *open && index != 1 {
                     ui.horizontal(|ui| {
                         ui.add_space(32.0);
                         caption(ui, "2 items");
@@ -546,10 +549,12 @@ pub fn banner(ui: &mut Ui, state: &mut DisplayState) {
                 ("Could not sync", "Your changes are kept on this device."),
             ];
             for (index, tone) in Tone::ALL.into_iter().enumerate() {
-                if !state.banners[index] {
+                if !state.banners.get(index).copied().unwrap_or(false) {
                     continue;
                 }
-                let (title, description) = copy[index];
+                let Some(&(title, description)) = copy.get(index) else {
+                    continue;
+                };
                 let mut banner = Banner::new(tone.name())
                     .tone(tone)
                     .title(title)
@@ -563,7 +568,9 @@ pub fn banner(ui: &mut Ui, state: &mut DisplayState) {
                 }
                 let response = banner.show(ui);
                 if response.dismissed {
-                    state.banners[index] = false;
+                    if let Some(shown) = state.banners.get_mut(index) {
+                        *shown = false;
+                    }
                     state.log(format!("Dismissed {}", tone.name()));
                 }
                 if let Some(action) = response.action {

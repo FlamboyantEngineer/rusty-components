@@ -13,7 +13,7 @@ use rusty_components::{
 
 use super::agent::{ScriptedAgent, Step, pause, words};
 use super::{ChatLab, LAB_NOW, PLANNER, READER, assistant_people, narrow, queued};
-use crate::section::{caption, section};
+use crate::section::{caption, cycled, either_mut, section};
 
 /// The keys of the Shortcuts and queue section (`presets`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -102,11 +102,9 @@ enum Room {
 }
 
 impl Room {
-    fn index(self) -> usize {
-        match self {
-            Self::East => 0,
-            Self::West => 1,
-        }
+    /// This room's entry of a pair kept per room.
+    const fn of<T>(self, pair: &mut [T; 2]) -> &mut T {
+        either_mut(pair, matches!(self, Self::West))
     }
 }
 
@@ -271,7 +269,7 @@ pub(crate) fn shortcuts_and_queue(ui: &mut Ui, lab: &mut ChatLab) {
                     .add(Button::new("Attach a sample image").size(Size::Sm))
                     .clicked()
                 {
-                    let name = SAMPLE_IMAGES[state.pasted % SAMPLE_IMAGES.len()];
+                    let name = *cycled(&SAMPLE_IMAGES, state.pasted);
                     state.pasted += 1;
                     agent.controller.attach(vec![
                         ChatFile::new(name).media_type("image/png").size(18_432),
@@ -314,7 +312,7 @@ pub(crate) fn shortcuts_and_queue(ui: &mut Ui, lab: &mut ChatLab) {
             });
             controller.apply(&out);
             if out.attach {
-                let name = SAMPLE_IMAGES[state.pasted % SAMPLE_IMAGES.len()];
+                let name = *cycled(&SAMPLE_IMAGES, state.pasted);
                 state.pasted += 1;
                 controller.attach(vec![
                     ChatFile::new(name).media_type("image/png").size(18_432),
@@ -448,7 +446,7 @@ pub(crate) fn independent_queues(ui: &mut Ui, lab: &mut ChatLab) {
         if time < *due {
             return true;
         }
-        rooms[room.index()].clone_from(queue);
+        room.of(rooms).clone_from(queue);
         false
     });
     if !state.saves.is_empty() {
@@ -480,7 +478,7 @@ pub(crate) fn independent_queues(ui: &mut Ui, lab: &mut ChatLab) {
                     .title(name)
                     .label(name)
                     .height(320.0)
-                    .queue(&rooms[room.index()])
+                    .queue(room.of(rooms))
                     .queue_changes(true)
                     .submission(if saving {
                         Submission::Pending
@@ -495,7 +493,8 @@ pub(crate) fn independent_queues(ui: &mut Ui, lab: &mut ChatLab) {
             }
             if let Some(message) = out.sent {
                 state.added += 1;
-                rooms[room.index()].push(queued(&format!("added-{}", state.added), &message.text));
+                room.of(rooms)
+                    .push(queued(&format!("added-{}", state.added), &message.text));
             }
         },
     );

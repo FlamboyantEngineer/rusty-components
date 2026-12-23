@@ -252,6 +252,10 @@ def generated(parts, path):
             and re.fullmatch(r"[a-f0-9]{16}", parts[3])
             and re.fullmatch(rf"\w+-{parts[3]}\.long-type-\d+\.txt", name)):
         return True
+    # Cargo's legacy layout keeps those notes in deps/, beside the unit's own files.
+    if (len(parts) == 3 and parts[1] == "deps"
+            and re.fullmatch(r"\w+-[a-f0-9]{16}\.long-type-\d+\.txt", name)):
+        return True
     if any(s.startswith("rustc") for s in parts) and ext in {".natvis", ".rc"}:
         return True
     if len(parts) > 2 and parts[1] not in {"build", "deps", "examples", "native", "bundle"}:

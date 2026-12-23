@@ -72,17 +72,18 @@ impl CodeEditor<'_> {
         let mut reveal = None;
         if let Some(forward) = forward {
             let current = selection(ui, text_id, self.value);
-            if let Some(index) = diagnostics::step(marks, &current, forward) {
-                let mark = &marks[index];
+            if let Some(mark) =
+                diagnostics::step(marks, &current, forward).and_then(|index| marks.get(index))
+            {
                 select(ui, text_id, self.value, &mark.range);
                 memory.tip = Some(Tip {
                     offset: mark.range.start,
                     pinned: true,
                     hide_at: None,
                 });
-                memory
-                    .announcement
-                    .clone_from(&self.diagnostics[mark.index].message);
+                if let Some(diagnostic) = self.diagnostics.get(mark.index) {
+                    memory.announcement.clone_from(&diagnostic.message);
+                }
                 reveal = Some(mark.range.clone());
             }
         }
@@ -139,7 +140,7 @@ impl CodeEditor<'_> {
             matches = search::find_matches(self.value, &search.query);
             let caret = selection(ui, text_id, self.value).start;
             search.current = search::first_from(&matches, caret);
-            reveal = search.current.map(|index| matches[index].clone());
+            reveal = search.current.and_then(|index| matches.get(index).cloned());
         }
         let count = matches.len();
         if count > 0 && (response.next || response.previous) {
@@ -150,7 +151,7 @@ impl CodeEditor<'_> {
                 (current + count - 1) % count
             };
             search.current = Some(next);
-            reveal = Some(matches[next].clone());
+            reveal = matches.get(next).cloned();
         }
         if editable
             && let Some(with) = response.replace
@@ -162,7 +163,7 @@ impl CodeEditor<'_> {
             replaced = true;
             matches = search::find_matches(self.value, &search.query);
             search.current = search::first_from(&matches, after);
-            reveal = search.current.map(|index| matches[index].clone());
+            reveal = search.current.and_then(|index| matches.get(index).cloned());
         }
         if editable
             && let Some(with) = response.replace_all
@@ -284,11 +285,11 @@ impl CodeEditor<'_> {
                     && (offset < mark.range.end
                         || (mark.range.is_empty() && offset == mark.range.start))
             })
-            .map(|mark| {
-                (
-                    self.diagnostics[mark.index].message.clone(),
+            .filter_map(|mark| {
+                Some((
+                    self.diagnostics.get(mark.index)?.message.clone(),
                     severity_color(theme, mark.severity),
-                )
+                ))
             })
             .collect();
         if let Some(hover) = self.hover

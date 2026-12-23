@@ -136,7 +136,7 @@ impl<'b> TokenCache<'b> {
     }
 
     fn get(&mut self, index: usize, reader: &mut WordReader) -> &Entry {
-        let text = self.texts[index];
+        let text = self.texts.get(index).copied().unwrap_or_default();
         self.entries.entry(index).or_insert_with(|| Entry {
             length: text.len(),
             counts: count_tokens(text),
@@ -186,7 +186,7 @@ fn find_candidates(
     let mut positions: Vec<usize> = hits.keys().copied().collect();
     positions.sort_unstable();
     positions.truncate(MAX_CANDIDATES);
-    positions.sort_by(|a, b| hits[b].cmp(&hits[a]).then(a.cmp(b)));
+    positions.sort_by(|a, b| hits.get(b).cmp(&hits.get(a)).then(a.cmp(b)));
     positions
 }
 
@@ -201,8 +201,12 @@ pub(super) fn pair_similar(alignment: &mut Alignment<'_>, run: &ChangeRun) -> Ve
     let old_blocks = alignment.old_blocks;
     let new_blocks = alignment.new_blocks;
     let moved_from: HashSet<usize> = alignment.moved_from.keys().copied().collect();
-    let is_candidate =
-        |new_index: usize| new_blocks[new_index].id.is_none() && !moved_from.contains(&new_index);
+    let is_candidate = |new_index: usize| {
+        new_blocks
+            .get(new_index)
+            .is_some_and(|block| block.id.is_none())
+            && !moved_from.contains(&new_index)
+    };
     let mut reader = WordReader::default();
     let mut old_tokens = TokenCache::new(old_blocks.iter().map(|b| b.text.as_str()).collect());
     let mut new_tokens = TokenCache::new(new_blocks.iter().map(|b| b.text.as_str()).collect());
@@ -222,7 +226,9 @@ pub(super) fn pair_similar(alignment: &mut Alignment<'_>, run: &ChangeRun) -> Ve
     let mut pairs = Vec::new();
     let mut from = 0;
     for (deleted, &old_index) in run.deleted.iter().enumerate() {
-        let old_block = &old_blocks[old_index];
+        let Some(old_block) = old_blocks.get(old_index) else {
+            continue;
+        };
         if old_block.id.is_some() || alignment.moved_to.contains_key(&old_index) {
             continue;
         }
@@ -236,13 +242,17 @@ pub(super) fn pair_similar(alignment: &mut Alignment<'_>, run: &ChangeRun) -> Ve
             if weighed == MAX_WEIGHED {
                 break;
             }
-            let new_index = run.inserted[inserted];
+            let Some(&new_index) = run.inserted.get(inserted) else {
+                continue;
+            };
             if !is_candidate(new_index) {
                 continue;
             }
             new_tokens.get(new_index, &mut reader);
             let old_entry = old_tokens.get(old_index, &mut reader);
-            let new_entry = &new_tokens.entries[&new_index];
+            let Some(new_entry) = new_tokens.entries.get(&new_index) else {
+                continue;
+            };
             if !could_be_similar(old_entry, new_entry) {
                 continue;
             }
@@ -264,7 +274,9 @@ pub(super) fn pair_similar(alignment: &mut Alignment<'_>, run: &ChangeRun) -> Ve
         };
         ranked.sort_by(|a, b| rank(b).total_cmp(&rank(a)));
         for candidate in ranked.iter().take(MAX_SIMILARITY_DIFFS) {
-            let new_block = &new_blocks[candidate.new_index];
+            let Some(new_block) = new_blocks.get(candidate.new_index) else {
+                continue;
+            };
             let similarity = if alignment.pairing_work.remaining > 0 {
                 measure_similarity(
                     &old_block.text,

@@ -1,58 +1,55 @@
 //! The paths every line-drawing chart shares: runs between missing values, the per-pixel-column
 //! decimation of dense runs (UIC-CHART-6.6, 15.1) and the filled strip between two edges.
 
-use std::ops::Range;
-
 use egui::{Color32, Mesh, Pos2, Shape};
 
-/// The maximal runs of consecutive indices below `len` for which `present` holds: a missing
-/// value breaks a line.
-pub(super) fn runs(len: usize, present: impl Fn(usize) -> bool) -> Vec<Range<usize>> {
+/// The maximal runs of consecutive items for which `present` holds, each with the position of
+/// its first item: a missing value breaks a line.
+pub(super) fn runs<T>(items: &[T], present: impl Fn(&T) -> bool) -> Vec<(usize, &[T])> {
+    let mut start = 0;
     let mut runs = Vec::new();
-    let mut start = None;
-    for index in 0..len {
-        match (present(index), start) {
-            (true, None) => start = Some(index),
-            (false, Some(from)) => {
-                runs.push(from..index);
-                start = None;
-            }
-            _ => {}
+    for run in items.chunk_by(|a, b| present(a) == present(b)) {
+        if run.first().is_some_and(&present) {
+            runs.push((start, run));
         }
-    }
-    if let Some(from) = start {
-        runs.push(from..len);
+        start += run.len();
     }
     runs
 }
 
-/// Of the `len` points of a run in x order, the positions to draw: in each pixel column (points
-/// with equal `column` next to each other) the first, the lowest `key` (the first of equals), the
-/// highest `key` (the last of equals) and the last, in order and each once. A column with one
-/// point keeps it, so a sparse run keeps every point.
-pub(super) fn decimate<C: PartialEq>(
-    len: usize,
-    column: impl Fn(usize) -> C,
-    key: impl Fn(usize) -> f64,
-) -> Vec<usize> {
+/// Of the points of a run in x order, the ones to draw: in each pixel column (points with equal
+/// `column` next to each other) the first, the lowest `key` (the first of equals), the highest
+/// `key` (the last of equals) and the last, in order and each once. A column with one point
+/// keeps it, so a sparse run keeps every point.
+pub(super) fn decimate<T: Copy, C: PartialEq>(
+    items: &[T],
+    column: impl Fn(&T) -> C,
+    key: impl Fn(&T) -> f64,
+) -> Vec<T> {
     let mut kept = Vec::new();
-    let mut start = 0;
-    while start < len {
-        let at = column(start);
-        let end = (start + 1..len)
-            .find(|&index| column(index) != at)
-            .unwrap_or(len);
-        let by_key = |a: &usize, b: &usize| key(*a).total_cmp(&key(*b));
-        let lowest = (start..end).min_by(by_key).unwrap_or(start);
-        let highest = (start..end).max_by(by_key).unwrap_or(start);
-        let mut chosen = [start, lowest, highest, end - 1];
+    for group in items.chunk_by(|a, b| column(a) == column(b)) {
+        let by_key = |a: &(usize, &T), b: &(usize, &T)| key(a.1).total_cmp(&key(b.1));
+        let lowest = group
+            .iter()
+            .enumerate()
+            .min_by(by_key)
+            .map_or(0, |(at, _)| at);
+        let highest = group
+            .iter()
+            .enumerate()
+            .max_by(by_key)
+            .map_or(0, |(at, _)| at);
+        let mut chosen = [0, lowest, highest, group.len().saturating_sub(1)];
         chosen.sort_unstable();
-        for index in chosen {
-            if kept.last() != Some(&index) {
-                kept.push(index);
+        let mut previous = None;
+        for at in chosen {
+            if previous != Some(at)
+                && let Some(&item) = group.get(at)
+            {
+                kept.push(item);
             }
+            previous = Some(at);
         }
-        start = end;
     }
     kept
 }
@@ -84,9 +81,13 @@ mod tests {
     #[test]
     fn runs_break_at_missing_values() {
         let values = [1.0, f64::NAN, 2.0, 3.0, f64::NAN, f64::NAN, 4.0];
-        let present = |index: usize| values[index].is_finite();
-        assert_eq!(runs(values.len(), present), vec![0..1, 2..4, 6..7]);
-        assert_eq!(runs(0, present), Vec::<Range<usize>>::new());
+        let found: Vec<(usize, usize)> = runs(&values, |value| value.is_finite())
+            .into_iter()
+            .map(|(start, run)| (start, run.len()))
+            .collect();
+        assert_eq!(found, vec![(0, 1), (2, 2), (6, 1)]);
+        let none: [f64; 0] = [];
+        assert_eq!(runs(&none, |value| value.is_finite()).len(), 0);
     }
 
     // RC-CHART-6.5, 15.1, UIC-CHART-6.6: each pixel column keeps its first, lowest, highest and
@@ -104,13 +105,20 @@ mod tests {
             (2.1, 4.0),
             (2.9, 4.0),
         ];
-        let kept = decimate(
-            points.len(),
-            |index| (points[index].0 as f32).floor(),
-            |index| points[index].1,
+        let kept = decimate(&points, |point| (point.0 as f32).floor(), |point| point.1);
+        assert_eq!(
+            kept,
+            vec![
+                (0.1, 3.0),
+                (0.2, 1.0),
+                (0.4, 5.0),
+                (0.5, 2.0),
+                (1.5, 9.0),
+                (2.1, 4.0),
+                (2.9, 4.0)
+            ]
         );
-        assert_eq!(kept, vec![0, 1, 3, 4, 5, 6, 7]);
-        let sparse = decimate(3, |index| index, |_| 0.0);
+        let sparse = decimate(&[0, 1, 2], |index| *index, |_| 0.0);
         assert_eq!(sparse, vec![0, 1, 2]);
     }
 

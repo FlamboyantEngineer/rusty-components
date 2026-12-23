@@ -211,7 +211,7 @@ impl<'a> CodeBlock<'a> {
                 .unwrap_or_default()
                 .find('\n')
                 .map_or(code.len(), |at| start + at);
-            let text_end = if end > start && code.as_bytes()[end - 1] == b'\r' {
+            let text_end = if end > start && code.as_bytes().get(end - 1) == Some(&b'\r') {
                 end - 1
             } else {
                 end

@@ -28,10 +28,10 @@ impl ChatController {
     /// calls are cancelled.
     fn dismiss_reply(&mut self, id: &str) {
         self.continuations.remove(id);
-        let Some(index) = self.index_of(id) else {
+        let Some(message) = self.index_of(id).and_then(|index| self.messages.get(index)) else {
             return;
         };
-        let waiting: Vec<(String, ChatReaderResponse)> = self.messages[index]
+        let waiting: Vec<(String, ChatReaderResponse)> = message
             .parts
             .iter()
             .filter(|part| is_awaiting_reader(part))
@@ -46,22 +46,26 @@ impl ChatController {
         }
         if self.run.as_ref().is_none_or(|run| run.reply_id != id) {
             self.call_starts.remove(id);
-            if let Some(index) = self.index_of(id) {
-                cancel_unfinished_calls(&mut self.messages[index]);
+            if let Some(message) = self.message_mut(id) {
+                cancel_unfinished_calls(message);
             }
         }
     }
 
     /// A ready continuation can have run while an earlier question still holds the queue.
     fn dismiss_waiting(&mut self) {
-        if let Some(index) = self.current_reply_index() {
-            let id = self.messages[index].id.clone();
+        if let Some(message) = self
+            .current_reply_index()
+            .and_then(|index| self.messages.get(index))
+        {
+            let id = message.id.clone();
             self.dismiss_reply(&id);
         }
         for id in self.continuations.keys() {
             let waits = self
                 .index_of(&id)
-                .is_some_and(|index| self.messages[index].parts.iter().any(is_awaiting_reader));
+                .and_then(|index| self.messages.get(index))
+                .is_some_and(|message| message.parts.iter().any(is_awaiting_reader));
             if waits {
                 self.dismiss_reply(&id);
             }
@@ -210,10 +214,13 @@ impl ChatController {
     /// Retries only when `message_id` is the failed reply (`onRetry`).
     pub fn retry_message(&mut self, message_id: Option<&str>) {
         self.drain();
-        let Some(index) = self.current_reply_index() else {
+        let Some(reply) = self
+            .current_reply_index()
+            .and_then(|index| self.messages.get(index))
+            .cloned()
+        else {
             return;
         };
-        let reply = self.messages[index].clone();
         if !self.can_retry(&reply) || message_id.is_some_and(|id| id != reply.id) {
             return;
         }
@@ -248,12 +255,8 @@ impl ChatController {
             } else {
                 self.continuations.remove(&changed);
                 self.call_starts.remove(&changed);
-                if let Some(index) = self.index_of(&changed) {
-                    end_chat_reply(
-                        &mut self.messages[index],
-                        &outcome,
-                        &ChatStreamContext::default(),
-                    );
+                if let Some(message) = self.message_mut(&changed) {
+                    end_chat_reply(message, &outcome, &ChatStreamContext::default());
                 }
             }
             return;

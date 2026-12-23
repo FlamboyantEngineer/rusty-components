@@ -226,7 +226,10 @@ pub(super) fn lane_view(
     let plot = lane.plot;
     let scale = chart.view.scale;
     let name = match chart.layout {
-        LinkedLayout::Stacked | LinkedLayout::Rows => chart.channels[index].label.clone(),
+        LinkedLayout::Stacked | LinkedLayout::Rows => chart
+            .channel_at(index)
+            .map(|channel| channel.label.clone())
+            .unwrap_or_default(),
         LinkedLayout::Overlay => chart.label.clone(),
     };
     let (axis, surface) = viewport::viewport(
@@ -257,12 +260,14 @@ fn gutters(
     let plot = lane.plot;
     let mut right = plot.min.x;
     for &index in &lane.channels {
-        let channel = &chart.channels[index];
+        let Some(channel) = chart.channel_at(index) else {
+            continue;
+        };
         let width = match chart.layout {
             LinkedLayout::Stacked | LinkedLayout::Rows => {
                 widths.iter().copied().fold(24.0, f32::max)
             }
-            LinkedLayout::Overlay => widths[index],
+            LinkedLayout::Overlay => widths.get(index).copied().unwrap_or_default(),
         };
         let strip = Rect::from_x_y_ranges(right - width..=right, plot.y_range());
         right -= width;
@@ -338,7 +343,7 @@ fn gutters(
                             .iter()
                             .filter(|&&other| other != index)
                             .filter_map(|&other| {
-                                let other_channel = &chart.channels[other];
+                                let other_channel = chart.channel_at(other)?;
                                 let other_axis = y_axis(other_channel, linked, plot);
                                 (other_channel.y_scale == AxisScale::Linear
                                     && other_axis.contains(0.0))
@@ -400,7 +405,9 @@ fn axis_menu(
     plot: Rect,
     linked: &mut LinkedMemory,
 ) {
-    let channel = &chart.channels[index];
+    let Some(channel) = chart.channel_at(index) else {
+        return;
+    };
     let axis = y_axis(channel, linked, plot);
     let span = axis.domain.1 - axis.domain.0;
     let home = channel.home();
@@ -410,7 +417,9 @@ fn axis_menu(
             set_shown(linked, channel, (-span / 2.0, span / 2.0), home);
         }
         for &other in lane.channels.iter().filter(|&&other| other != index) {
-            let other_channel = &chart.channels[other];
+            let Some(other_channel) = chart.channel_at(other) else {
+                continue;
+            };
             let other_axis = y_axis(other_channel, linked, plot);
             let Some(target) = (other_channel.y_scale == AxisScale::Linear
                 && other_axis.contains(0.0))
@@ -522,7 +531,9 @@ fn plot_menu(
                 apply(linked, &place, here);
             }
             for &index in channels {
-                let channel = &chart.channels[index];
+                let Some(channel) = chart.channel_at(index) else {
+                    continue;
+                };
                 if channels.len() > 1 {
                     menu.section(channel.title());
                 }
@@ -548,7 +559,9 @@ fn plot_menu(
         });
     }
     for &index in channels {
-        let channel = &chart.channels[index];
+        let Some(channel) = chart.channel_at(index) else {
+            continue;
+        };
         let low = channel.place(Target::Minimum, visible);
         let high = channel.place(Target::Maximum, visible);
         let label = if channels.len() > 1 {
@@ -618,7 +631,9 @@ fn title_row(
     linked: &mut LinkedMemory,
     theme: &Theme,
 ) {
-    let channel = &chart.channels[index];
+    let Some(channel) = chart.channel_at(index) else {
+        return;
+    };
     let font = theme.font(theme.tokens.font_size_sm, Weight::Strong);
     let title = galley(ui, channel.title(), font);
     let (rect, _) = ui.allocate_exact_size(
@@ -677,10 +692,12 @@ fn toggle(
     linked: &mut LinkedMemory,
     theme: &Theme,
 ) -> Response {
-    let channel = &chart.channels[index];
     let response = ui
         .interact(rect, id.with(("layer", index, layer as u8)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
+    let Some(channel) = chart.channel_at(index) else {
+        return response;
+    };
     let shown = linked.shows(&channel.id, layer);
     access::widget_info(&response, &|| {
         WidgetInfo::selected(Role::Button, true, shown, label)
@@ -843,7 +860,9 @@ pub(super) fn paint_lane(
         &lane.channels[..]
     };
     for (place, &index) in y_axes.iter().enumerate() {
-        let channel = &chart.channels[index];
+        let Some(channel) = chart.channel_at(index) else {
+            continue;
+        };
         let y = y_axis(channel, linked, plot);
         let ticks: Vec<Tick> = y_ticks(channel, &y)
             .into_iter()
@@ -864,7 +883,7 @@ pub(super) fn paint_lane(
             ui.painter()
                 .galley(at.min, text, color.unwrap_or(theme.text()));
         }
-        offset += widths[index];
+        offset += widths.get(index).copied().unwrap_or_default();
     }
     if chart.layout != LinkedLayout::Rows {
         frame::paint_axis(ui, plot, Side::Bottom, &x_ticks, true);
@@ -881,9 +900,11 @@ pub(super) fn paint_lane(
     );
     let mut order = lane.channels.clone();
     if let Some(front) = &linked.front
-        && let Some(place) = order
-            .iter()
-            .position(|&index| chart.channels[index].id == *front)
+        && let Some(place) = order.iter().position(|&index| {
+            chart
+                .channel_at(index)
+                .is_some_and(|channel| channel.id == *front)
+        })
     {
         let index = order.remove(place);
         order.push(index);
@@ -891,7 +912,9 @@ pub(super) fn paint_lane(
     let painter = ui.painter_at(plot.expand(1.0));
     let columns = plot.width();
     for index in order {
-        let channel = &chart.channels[index];
+        let Some(channel) = chart.channel_at(index) else {
+            continue;
+        };
         let y = y_axis(channel, linked, plot);
         let color = channel_color(chart, theme, index);
         let window = channel.window(axis.domain);
@@ -967,7 +990,9 @@ pub(super) fn paint_lane(
     // Peak-to-peak rings each channel's lowest and highest sample in view.
     if linked.selected.as_deref() == Some("peak") {
         for &index in &lane.channels {
-            let channel = &chart.channels[index];
+            let Some(channel) = chart.channel_at(index) else {
+                continue;
+            };
             let y = y_axis(channel, linked, plot);
             for target in [Target::Minimum, Target::Maximum] {
                 if let Some(x) = channel.place(target, axis.domain)
@@ -1019,10 +1044,10 @@ pub(super) fn trace(window: &[Sample], x: &Axis, y: &Axis) -> Vec<Vec<Pos2>> {
             sample.y.is_finite().then_some(point)
         })
         .collect();
-    path::runs(placed.len(), |index| placed[index].is_some())
+    path::runs(&placed, Option::is_some)
         .into_iter()
-        .filter(|run| run.len() > 1)
-        .map(|run| thin(&placed[run].iter().flatten().copied().collect::<Vec<_>>()))
+        .filter(|(_, run)| run.len() > 1)
+        .map(|(_, run)| thin(&run.iter().flatten().copied().collect::<Vec<_>>()))
         .collect()
 }
 
@@ -1044,14 +1069,7 @@ fn thin_dense(line: &[Pos2], columns: f32) -> Vec<Pos2> {
 
 /// A line's points with each pixel column's first, lowest, highest and last only.
 fn thin(line: &[Pos2]) -> Vec<Pos2> {
-    path::decimate(
-        line.len(),
-        |index| line[index].x.floor(),
-        |index| f64::from(line[index].y),
-    )
-    .into_iter()
-    .map(|index| line[index])
-    .collect()
+    path::decimate(line, |point| point.x.floor(), |point| f64::from(point.y))
 }
 
 /// An envelope's `(lower, upper)` edges, thinned per pixel column when dense on a plot `columns`
@@ -1062,19 +1080,19 @@ fn thin_edges(edges: &[Option<(Pos2, Pos2)>], columns: f32) -> Vec<Option<(Pos2,
         return edges.to_vec();
     }
     let mut thinned = Vec::with_capacity(edges.len().min(4096));
-    for run in path::runs(edges.len(), |index| edges[index].is_some()) {
-        let run: Vec<(Pos2, Pos2)> = edges[run].iter().flatten().copied().collect();
-        let column = |index: usize| run[index].0.x.floor();
-        let mut kept = path::decimate(run.len(), column, |index| f64::from(run[index].0.y));
-        kept.extend(path::decimate(run.len(), column, |index| {
-            f64::from(run[index].1.y)
+    for (_, run) in path::runs(edges, Option::is_some) {
+        let run: Vec<(usize, (Pos2, Pos2))> = run.iter().flatten().copied().enumerate().collect();
+        let column = |(_, edge): &(usize, (Pos2, Pos2))| edge.0.x.floor();
+        let mut kept = path::decimate(&run, column, |(_, edge)| f64::from(edge.0.y));
+        kept.extend(path::decimate(&run, column, |(_, edge)| {
+            f64::from(edge.1.y)
         }));
-        kept.sort_unstable();
-        kept.dedup();
+        kept.sort_unstable_by_key(|(at, _)| *at);
+        kept.dedup_by_key(|(at, _)| *at);
         if !thinned.is_empty() {
             thinned.push(None);
         }
-        thinned.extend(kept.into_iter().map(|index| Some(run[index])));
+        thinned.extend(kept.into_iter().map(|(_, edge)| Some(edge)));
     }
     thinned
 }
@@ -1091,16 +1109,19 @@ fn inside_dashes(mut line: Vec<Pos2>, plot: Rect) -> Vec<Pos2> {
         let length = a.distance(b);
         let before = length * (left - a.x) / (b.x - a.x);
         let skipped = (before / period).floor() * period;
-        if skipped > 0.0 && skipped < length {
-            line[0] = a + (b - a) * (skipped / length);
+        if skipped > 0.0
+            && skipped < length
+            && let Some(first) = line.first_mut()
+        {
+            *first = a + (b - a) * (skipped / length);
         }
     }
     if let [.., a, b] = line[..]
         && b.x > right
         && b.x > a.x
+        && let Some(end) = line.last_mut()
     {
-        let last = line.len() - 1;
-        line[last] = a + (b - a) * ((right - a.x) / (b.x - a.x)).max(0.0);
+        *end = a + (b - a) * ((right - a.x) / (b.x - a.x)).max(0.0);
     }
     line
 }
@@ -1123,7 +1144,9 @@ fn points(
     theme: &Theme,
 ) -> Vec<Rect> {
     let mut labels = Vec::new();
-    let channel = &chart.channels[index];
+    let Some(channel) = chart.channel_at(index) else {
+        return labels;
+    };
     let color = channel_color(chart, theme, index);
     for point in &channel.points {
         let (Some(px), Some(py)) = (x.map(point.x), y.map(point.y)) else {
@@ -1188,7 +1211,9 @@ fn snap(chart: &LinkedLineChart, channels: &[usize], raw: f64, axis: &Axis) -> f
     channels
         .iter()
         .flat_map(|&index| {
-            let samples = &chart.channels[index].samples;
+            let samples = chart
+                .channel_at(index)
+                .map_or(&[][..], |channel| &channel.samples[..]);
             let after = samples.partition_point(|s| s.x < raw);
             [after.checked_sub(1), Some(after)]
                 .into_iter()
@@ -1395,7 +1420,9 @@ pub(super) fn lines(
                 ui.painter().galley(at.min, text, color);
             }
             for &index in &lane.channels {
-                let channel = &chart.channels[index];
+                let Some(channel) = chart.channel_at(index) else {
+                    continue;
+                };
                 if !linked.shows(&channel.id, Layer::Trace) {
                     continue;
                 }
@@ -1436,7 +1463,9 @@ fn slider_text(
     )];
     for lane in lanes {
         for &index in &lane.channels {
-            let channel = &chart.channels[index];
+            let Some(channel) = chart.channel_at(index) else {
+                continue;
+            };
             let reading = channel.sample_at(value, chart.view.scale).map_or_else(
                 || "No data".to_owned(),
                 |reading| {

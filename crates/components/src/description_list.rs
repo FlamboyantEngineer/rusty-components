@@ -162,7 +162,9 @@ impl DescriptionList {
                             theme.text(),
                             label_wrap(track, track),
                         );
-                        label_width[*column] = label_width[*column].max(text.size().x);
+                        if let Some(width) = label_width.get_mut(*column) {
+                            *width = width.max(text.size().x);
+                        }
                     }
                 }
             }
@@ -182,7 +184,8 @@ impl DescriptionList {
                     let (value_x, value_y) = if self.stacked {
                         (left, y + label.size().y + 4.0)
                     } else {
-                        (left + label_width[*column] + column_gap, y)
+                        let label_width = label_width.get(*column).copied().unwrap_or_default();
+                        (left + label_width + column_gap, y)
                     };
                     let value_width = left + cell - value_x;
                     let value = layout(

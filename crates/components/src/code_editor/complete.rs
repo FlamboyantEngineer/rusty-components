@@ -591,7 +591,9 @@ impl CodeEditor<'_> {
         }
         let shift = |at: usize| at + changed.end - old_end;
         let current = snippet.current;
-        snippet.fields[current].end = shift(field.end);
+        if let Some(edited) = snippet.fields.get_mut(current) {
+            edited.end = shift(field.end);
+        }
         for later in snippet.fields.get_mut(current + 1..).unwrap_or_default() {
             *later = shift(later.start)..shift(later.end);
         }

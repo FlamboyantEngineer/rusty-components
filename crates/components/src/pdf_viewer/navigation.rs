@@ -315,7 +315,9 @@ impl<'p> Reader<'p> {
         let Some(page) = self.pdf.pages().get(index) else {
             return Vec::new();
         };
-        let transform = self.transforms[index];
+        let Some(&transform) = self.transforms.get(index) else {
+            return Vec::new();
+        };
         let Some(annotations) = page.raw().get::<Array<'_>>(keys::ANNOTS) else {
             return Vec::new();
         };

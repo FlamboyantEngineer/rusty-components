@@ -42,7 +42,10 @@ pub fn find_next_zoom_level(levels: &[f64], value: f64, up: bool) -> Option<f64>
         return if up {
             levels.get(exact + 1).copied()
         } else {
-            exact.checked_sub(1).map(|index| levels[index])
+            exact
+                .checked_sub(1)
+                .and_then(|index| levels.get(index))
+                .copied()
         };
     }
     if up {

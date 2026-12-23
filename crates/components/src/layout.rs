@@ -631,14 +631,15 @@ impl ToolbarRow {
         let hides = [offset > 0.5, offset < range - 0.5];
         if self.scroll_buttons {
             let mut moved = None;
-            for (index, (glyph, label)) in [
+            for (index, ((glyph, label), hides)) in [
                 (crate::Glyph::ChevronLeft, crate::strings::SCROLL_BACKWARD),
                 (crate::Glyph::ChevronRight, crate::strings::SCROLL_FORWARD),
             ]
             .into_iter()
+            .zip(hides)
             .enumerate()
             {
-                if !hides[index] {
+                if !hides {
                     continue;
                 }
                 // `.ui-toolbar-row__scroll-button`: a small ghost button over the edge, on the

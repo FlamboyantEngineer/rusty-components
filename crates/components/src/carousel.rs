@@ -457,12 +457,12 @@ impl<'a> Carousel<'a> {
                             vec2(column, f32::INFINITY),
                         )
                     };
-                    for slide_index in 0..count {
+                    for (slide_index, visited) in state.visited.iter_mut().enumerate().take(count) {
                         let shown = slide_index >= index && slide_index < index + per_page;
                         if shown {
-                            state.visited[slide_index] = true;
+                            *visited = true;
                         }
-                        let mounted = self.mount == MountSlides::All || state.visited[slide_index];
+                        let mounted = self.mount == MountSlides::All || *visited;
                         let slot = if shown { slide_index - index } else { 0 };
                         let rect = slot_rect(slot);
                         let slide_id = id.with(("slide", slide_index));

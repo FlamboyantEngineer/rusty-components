@@ -344,10 +344,10 @@ impl LinkedChannel {
         let mut start = self.samples.partition_point(|s| s.x < range.0);
         let mut end = self.samples.partition_point(|s| s.x <= range.1);
         start = start.saturating_sub(1);
-        while start > 0 && on(&self.samples[start]) {
+        while start > 0 && self.samples.get(start).is_some_and(on) {
             start -= 1;
         }
-        while end < self.samples.len() && on(&self.samples[end]) {
+        while self.samples.get(end).is_some_and(on) {
             end += 1;
         }
         let end = (end + 1).min(self.samples.len());
@@ -519,7 +519,10 @@ impl LinkedChannel {
     /// amplitude.
     pub(crate) fn text(&self, reading: Reading, radix: Option<Radix>) -> String {
         if let (Some(states), Some(state)) = (&self.states, reading.state) {
-            return states.list[state].label.clone();
+            return states
+                .state(state)
+                .map(|state| state.label.clone())
+                .unwrap_or_default();
         }
         if let (Some(bus), Some(value)) = (self.states.as_ref().and_then(|s| s.bus), reading.value)
         {
@@ -643,7 +646,7 @@ impl LinkedChannel {
         if self.states.is_some() {
             // A state holds from its sample to the next (RC-CHART-17.4).
             let held = self.samples.partition_point(|s| s.x <= x).checked_sub(1)?;
-            let sample = self.samples[held];
+            let sample = *self.samples.get(held)?;
             return (sample.state.is_some() || sample.value.is_some()).then_some(Reading {
                 y: sample.y,
                 interpolated: false,
@@ -720,7 +723,9 @@ impl LinkedChannel {
                 let level = self.threshold?;
                 let samples: Vec<&Sample> = self.inside(range).collect();
                 samples.windows(2).find_map(|pair| {
-                    let (a, b) = (pair[0], pair[1]);
+                    let &[a, b] = pair else {
+                        return None;
+                    };
                     if !a.y.is_finite() || !b.y.is_finite() {
                         return None;
                     }

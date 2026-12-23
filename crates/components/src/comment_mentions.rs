@@ -199,7 +199,7 @@ fn read_mention_part(text: &str, start: usize, closer: u8) -> Option<(String, us
     let mut at = start;
     while at < text.len() && budget > 0 {
         let c = text.get(at..).unwrap_or_default().chars().next()?;
-        let byte = bytes[at];
+        let byte = *bytes.get(at)?;
         if byte == closer {
             return Some((value, at + 1));
         }
@@ -284,8 +284,8 @@ fn index_code_fences(text: &str) -> HashMap<usize, VecDeque<(usize, usize)>> {
     let mut fences: HashMap<usize, VecDeque<(usize, usize)>> = HashMap::new();
     let mut paragraph = 0;
     let mut at = 0;
-    while at < bytes.len() {
-        match bytes[at] {
+    while let Some(&byte) = bytes.get(at) {
+        match byte {
             b'`' => {
                 let start = at;
                 while bytes.get(at) == Some(&b'`') {
@@ -299,7 +299,7 @@ fn index_code_fences(text: &str) -> HashMap<usize, VecDeque<(usize, usize)>> {
             b'\r' | b'\n' => {
                 // A line break, spaces or tabs, then another line break: a blank line.
                 let mut end = at + 1;
-                if bytes[at] == b'\r' && bytes.get(end) == Some(&b'\n') {
+                if byte == b'\r' && bytes.get(end) == Some(&b'\n') {
                     end += 1;
                 }
                 let mut gap = end;
@@ -332,8 +332,8 @@ fn scan_mentions(text: &str) -> Vec<Span> {
     let mut spans = Vec::new();
     let mut fences = None;
     let mut at = 0;
-    while at < bytes.len() {
-        match bytes[at] {
+    while let Some(&byte) = bytes.get(at) {
+        match byte {
             b'\\' => {
                 let next = text
                     .get(at + 1..)

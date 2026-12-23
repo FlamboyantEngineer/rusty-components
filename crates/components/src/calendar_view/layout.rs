@@ -4,6 +4,7 @@
 //! `calendar-event-change.ts`, `use-calendar-format.ts`).
 
 use crate::Date;
+use crate::common::flag;
 
 use super::{CalendarEvent, CalendarTime, CalendarWhen};
 
@@ -108,9 +109,13 @@ pub(crate) fn week_start(day: Date, first_day: u32) -> Date {
 }
 
 /// The seven days of the week holding `day`.
-pub(crate) fn week_days(day: Date, first_day: u32) -> Vec<Date> {
-    let start = week_start(day, first_day);
-    (0..7).map(|offset| start.add_days(offset)).collect()
+pub(crate) fn week_days(day: Date, first_day: u32) -> [Date; 7] {
+    let mut next = week_start(day, first_day);
+    [(); 7].map(|()| {
+        let this = next;
+        next = next.add_days(1);
+        this
+    })
 }
 
 /// The weeks showing part of the month holding `day`.
@@ -142,10 +147,17 @@ fn compare_events(first: &Placed, second: &Placed, events: &[CalendarEvent]) -> 
         .then(first.start_day.cmp(&second.start_day))
         .then(second.end_day.cmp(&first.end_day))
         .then(first.start.cmp(&second.start))
-        .then_with(|| compare_titles(&events[first.index].title, &events[second.index].title))
+        .then_with(|| compare_titles(title_of(events, first), title_of(events, second)))
 }
 
 /// Titles in reading order, ignoring case, as a collator for English does.
+/// The title of a placed event, empty when it is not listed.
+fn title_of<'e>(events: &'e [CalendarEvent], placed: &Placed) -> &'e str {
+    events
+        .get(placed.index)
+        .map_or("", |event| event.title.as_str())
+}
+
 fn compare_titles(first: &str, second: &str) -> std::cmp::Ordering {
     first
         .to_lowercase()
@@ -170,8 +182,9 @@ pub(crate) struct Segment {
 
 /// The columns of a run of days an event covers, and whether it goes on past either end.
 fn week_span(placed: &Placed, days: &[Date]) -> (usize, usize, bool, bool) {
-    let first = days[0];
-    let last = days[days.len() - 1];
+    let (Some(&first), Some(&last)) = (days.first(), days.last()) else {
+        return (0, 0, false, false);
+    };
     let before = placed.start_day < first;
     let after = placed.end_day > last;
     let column = if before {
@@ -217,13 +230,14 @@ pub(crate) fn layout_week(
             let (column, span, before, after) = week_span(item, days);
             let free = lanes
                 .iter()
-                .position(|lane| (column..column + span).all(|at| !lane[at]));
+                .position(|lane| (column..column + span).all(|at| !flag(lane, at)));
             let lane = free.unwrap_or_else(|| {
                 lanes.push(vec![false; days.len()]);
                 lanes.len() - 1
             });
-            for taken in lanes[lane]
-                .get_mut(column..column + span)
+            for taken in lanes
+                .get_mut(lane)
+                .and_then(|lane| lane.get_mut(column..column + span))
                 .unwrap_or_default()
             {
                 *taken = true;
@@ -353,7 +367,9 @@ pub(crate) fn layout_day(day: Date, placed: &[Placed], min_minutes: f32) -> Vec<
             flush(&mut cluster, &mut column_ends, &mut result);
         }
         let column = if let Some(free) = column_ends.iter().position(|end| *end <= block.top) {
-            column_ends[free] = bottom;
+            if let Some(end) = column_ends.get_mut(free) {
+                *end = bottom;
+            }
             free
         } else {
             column_ends.push(bottom);
@@ -384,7 +400,7 @@ pub(crate) fn day_events(day: Date, events: &[CalendarEvent], placed: &[Placed])
             .cmp(&a.all_day)
             .then(a.start.cmp(&b.start))
             .then(a.end.cmp(&b.end))
-            .then_with(|| compare_titles(&events[a.index].title, &events[b.index].title))
+            .then_with(|| compare_titles(title_of(events, a), title_of(events, b)))
     });
     listed
 }
@@ -466,7 +482,7 @@ pub(crate) fn format_time(minute: u32) -> String {
 /// `March 2`.
 fn long_month_day(day: Date) -> String {
     let (_, month, number) = day.ymd();
-    format!("{} {number}", crate::date::MONTH_NAMES[month as usize - 1])
+    format!("{} {number}", crate::date::month_name(month))
 }
 
 /// When an event happens: `March 2`, `March 2 – 4`, `March 30 – April 2`, `9:00 – 10:30 AM`,

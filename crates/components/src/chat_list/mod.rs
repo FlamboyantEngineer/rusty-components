@@ -458,7 +458,10 @@ impl ChatList<'_> {
                 };
                 found = (0..keys.len())
                     .map(|offset| (from + offset) % keys.len())
-                    .find(|&at| rows[at].title.to_lowercase().starts_with(&typed));
+                    .find(|&at| {
+                        rows.get(at)
+                            .is_some_and(|row| row.title.to_lowercase().starts_with(&typed))
+                    });
             }
             let choose = state.typed.is_empty()
                 && list.input_mut(|input| {
@@ -469,16 +472,16 @@ impl ChatList<'_> {
                 // The space belongs to the title being typed: the focused row takes no press.
                 list.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Space));
             }
-            if choose {
-                out.selected = Some(keys[index].to_owned());
+            if choose && let Some(key) = keys.get(index) {
+                out.selected = Some((*key).to_owned());
             }
-            if let Some(target) = target.or(found) {
-                state.focus = Some(keys[target].to_owned());
+            if let Some(key) = target.or(found).and_then(|target| keys.get(target)) {
+                state.focus = Some((*key).to_owned());
                 state.keyboard = true;
                 // egui's own arrow navigation would move focus again.
                 list.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
             }
-            if self.has_menu(rows[index])
+            if rows.get(index).is_some_and(|&row| self.has_menu(row))
                 && list.input_mut(|input| {
                     input.consume_key(Modifiers::SHIFT, Key::F10)
                         || input.consume_key(Modifiers::NONE, Key::Menu)
@@ -869,7 +872,7 @@ fn skeleton_rows(ui: &mut Ui, theme: &Theme, count: usize, shape: ChatListLoadin
                     .size(preview.size()),
             );
         } else {
-            let length = lengths[row % lengths.len()];
+            let length = lengths.get(row % lengths.len()).copied().unwrap_or(1.0);
             let title = Rect::from_min_size(
                 pos2(left, rect.center().y - line / 2.0),
                 vec2(text_width * length, line),

@@ -7,7 +7,7 @@ use rusty_components::{
     ValidationMode, Variant,
 };
 
-use crate::section::{caption, section};
+use crate::section::{caption, cycled, section};
 
 /// The mock host's named constants.
 const CONSTANTS: [(&str, f64); 3] = [("width", 12.5), ("height", 3.0), ("rate", 0.07)];
@@ -268,13 +268,15 @@ pub fn expression_field(ui: &mut Ui, state: &mut ExpressionState) {
         |ui| {
             for (index, source) in state.states.iter_mut().enumerate() {
                 let result = state_result(index, source);
-                let mut field =
-                    ExpressionField::new(format!("Expression, {}", STATE_NAMES[index]), source)
-                        .tokenize(tokenizer)
-                        .placeholder("2 * width")
-                        .read_only(index == 6)
-                        .enabled(index != 7)
-                        .width(360.0);
+                let mut field = ExpressionField::new(
+                    format!("Expression, {}", cycled(&STATE_NAMES, index)),
+                    source,
+                )
+                .tokenize(tokenizer)
+                .placeholder("2 * width")
+                .read_only(index == 6)
+                .enabled(index != 7)
+                .width(360.0);
                 if let Some(result) = &result {
                     field = field.result(result);
                 }

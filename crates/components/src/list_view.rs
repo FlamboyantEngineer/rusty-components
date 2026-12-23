@@ -761,7 +761,9 @@ impl ListView {
         match line {
             Line::Header(section) => header(ui, section, fixed, theme),
             Line::Item(item) => {
-                let previous_item = index > 0 && matches!(lines[index - 1], Line::Item(_));
+                let previous_item = index
+                    .checked_sub(1)
+                    .is_some_and(|before| matches!(lines.get(before), Some(Line::Item(_))));
                 self.draw_item(ui, pass, index, item, previous_item, fixed, trailing, theme)
             }
         }
@@ -1277,7 +1279,7 @@ impl ListView {
     /// tab stop.
     fn finish(&self, ui: &Ui, pass: &mut Pass<'_>, items: &[&ListViewItem<'_>]) {
         let keys: Vec<&str> = items.iter().map(|item| &*item.key).collect();
-        let usable = |index: usize| !self.is_disabled(keys[index]);
+        let usable = |index: usize| keys.get(index).is_some_and(|key| !self.is_disabled(key));
         let mut target: Option<usize> = None;
         if let Some(focused) = &pass.focused {
             let from = keys.iter().position(|key| key == focused);
@@ -1295,13 +1297,20 @@ impl ListView {
                         TypeaheadFold::Lowercase,
                         from,
                         keys.len(),
-                        |index| usable(index).then(|| items[index].text()),
+                        |index| {
+                            items
+                                .get(index)
+                                .filter(|_| usable(index))
+                                .map(|item| item.text())
+                        },
                     )
                     .or(target);
             }
         }
-        if let Some(target) = target {
-            let key = keys[target].to_owned();
+        if let Some(target) = target
+            && let Some(&key) = keys.get(target)
+        {
+            let key = key.to_owned();
             if self.selection_behavior == SelectionBehavior::Replace
                 && self.selection_mode != SelectionMode::None
                 && !ui.input(|input| input.modifiers.command)
@@ -1341,7 +1350,8 @@ impl ListView {
                 |key| places.get(key.as_str()).copied(),
                 usable,
             )
-            .map(|index| keys[index].to_owned());
+            .and_then(|index| keys.get(index))
+            .map(|key| (*key).to_owned());
             let had_focus = pass.focused.is_none()
                 && pass.memory.focused.as_ref() == Some(&lost)
                 && pass
@@ -1489,7 +1499,9 @@ fn paint_sticky_header(ui: &Ui, headers: &[(&&ListViewSection<'_>, Rect)], theme
     let Some(current) = headers.iter().rposition(|(_, rect)| rect.top() < top) else {
         return;
     };
-    let (section, rect) = headers[current];
+    let Some(&(section, rect)) = headers.get(current) else {
+        return;
+    };
     let mut y = top;
     if let Some((_, next)) = headers.get(current + 1) {
         y = y.min(next.top() - rect.height());

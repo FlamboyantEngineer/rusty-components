@@ -347,13 +347,15 @@ impl Layout<'_, '_> {
                 (a.max(laid.ascent), d.max(laid.descent))
             });
         for (index, position) in stretched {
-            let child = children[index];
+            let (Some(&child), Some(slot)) = (children.get(index), laid.get_mut(index)) else {
+                continue;
+            };
             let target = (ascent > 0.0 || descent > 0.0).then_some((ascent, descent));
             let mut fence = self.operator(child, style, Some(position));
             if let Some(target) = target {
                 fence = self.stretch(child, fence, target, style);
             }
-            laid[index] = Some(fence);
+            *slot = Some(fence);
         }
         let mut row = MathBox::empty();
         let single = (count == 1)
@@ -1023,8 +1025,8 @@ impl Layout<'_, '_> {
         let columns = cells.iter().map(Vec::len).max().unwrap_or(0);
         let mut widths = vec![0.0_f32; columns];
         for row in &cells {
-            for (column, cell) in row.iter().enumerate() {
-                widths[column] = widths[column].max(cell.width);
+            for (width, cell) in widths.iter_mut().zip(row) {
+                *width = width.max(cell.width);
             }
         }
         let column_gaps = list_lengths(
@@ -1066,15 +1068,15 @@ impl Layout<'_, '_> {
         for (index, (row, (ascent, descent))) in cells.into_iter().zip(&heights).enumerate() {
             let baseline = y + ascent;
             let mut x = 0.0;
-            for (column, cell) in row.into_iter().enumerate() {
-                let slack = widths[column] - cell.width;
+            for (column, (cell, &column_width)) in row.into_iter().zip(&widths).enumerate() {
+                let slack = column_width - cell.width;
                 let offset = match aligns.get(column).map(String::as_str) {
                     Some("left") => 0.0,
                     Some("right") => slack,
                     _ => slack / 2.0,
                 };
                 laid.place(cell, vec2(x + offset, baseline));
-                x += widths[column] + column_gaps.get(column).copied().unwrap_or(0.0);
+                x += column_width + column_gaps.get(column).copied().unwrap_or(0.0);
             }
             y = baseline + descent;
             if let Some(gap) = row_gaps.get(index) {

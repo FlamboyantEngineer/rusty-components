@@ -513,7 +513,7 @@ impl<'q> ToastRegion<'q> {
                 } else if index < 3 {
                     // Piled behind the newest: 10 px higher and 5% narrower per step.
                     let step = index as f32;
-                    let front = height_of(keys[0]);
+                    let front = keys.first().map_or(0.0, |&first| height_of(first));
                     let narrow = width * (1.0 - 0.05 * step);
                     let rect = Rect::from_min_size(
                         pos2(

@@ -89,10 +89,12 @@ impl Completion {
 /// Whether `index` of `label` starts a word: the label's start, after a space, `.`, `_`, `-`, `/`
 /// or `:`, or at a lowercase-to-uppercase change.
 fn is_word_start(label: &[char], index: usize) -> bool {
-    let Some(previous) = index.checked_sub(1).map(|at| label[at]) else {
+    let Some(&previous) = index.checked_sub(1).and_then(|at| label.get(at)) else {
         return true;
     };
-    let character = label[index];
+    let Some(&character) = label.get(index) else {
+        return false;
+    };
     previous.is_whitespace()
         || matches!(previous, '.' | '_' | '-' | '/' | ':')
         || (character.is_uppercase() && !previous.is_uppercase())
@@ -136,8 +138,11 @@ pub fn score_completion(label: &str, query: &str) -> Option<usize> {
         .map(|c| c.to_lowercase().next().unwrap_or(c))
         .collect();
     let first = *needle.first()?;
-    (0..lower.len())
-        .filter(|&index| lower[index] == first && is_word_start(&original, index))
+    lower
+        .iter()
+        .enumerate()
+        .filter(|&(index, &character)| character == first && is_word_start(&original, index))
+        .map(|(index, _)| index)
         .filter_map(|index| gaps_from(&lower, &needle, index))
         .min()
         .map(|gaps| 1 + gaps)
@@ -518,7 +523,9 @@ fn option_row(
     active: bool,
 ) -> Rect {
     let tokens = &theme.tokens;
-    let row = &look.rows[index];
+    let Some(row) = look.rows.get(index) else {
+        return Rect::NOTHING;
+    };
     let width = ui.available_width();
     let label_room = (width - 12.0 - look.kind_width - look.description_width)
         .max(look.label_width.min(8.0 * tokens.font_size_md));

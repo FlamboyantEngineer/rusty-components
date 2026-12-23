@@ -234,6 +234,23 @@ class CleanBuild(unittest.TestCase):
             stage.assert_called_once()
         self.assertFalse(note.exists())
 
+    def test_long_type_notes_in_legacy_deps(self):
+        m = self.m
+        key = "988f0d4a57c6df2b"
+        note = self.seed(m.WORK / f"debug/deps/rusty_components-{key}.long-type-16680104683115864570.txt")
+        with patch.object(m, "stage") as stage:
+            for name in ["rusty_components-short.long-type-1.txt",
+                         f"rusty_components-{key}.long-type-notes.txt", "long-type-1.txt"]:
+                with self.subTest(name=name):
+                    other = self.seed(note.with_name(name))
+                    with self.assertRaises(m.Unsafe):
+                        m.main(["build"])
+                    stage.assert_not_called()
+                    other.unlink()
+            m.main(["build"])
+            stage.assert_called_once()
+        self.assertFalse(note.exists())
+
     def test_lint_batch_ends_with_the_anti_slop_ratchet(self):
         self.assertEqual(self.m.batch("lint")[-1], ["anti-slop"])
         self.assertEqual(self.m.batch("anti-slop"), [["anti-slop"]])

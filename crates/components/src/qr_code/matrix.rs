@@ -54,8 +54,12 @@ impl QrGrid {
         if x >= self.size || y >= self.size {
             return;
         }
-        self.modules[y][x] = dark;
-        self.reserved[y][x] = true;
+        if let Some(module) = self.modules.get_mut(y).and_then(|row| row.get_mut(x)) {
+            *module = dark;
+        }
+        if let Some(reserved) = self.reserved.get_mut(y).and_then(|row| row.get_mut(x)) {
+            *reserved = true;
+        }
     }
 
     /// Draws a square of rings around a centre, dark or light by their distance from it.
@@ -165,10 +169,19 @@ impl QrGrid {
         let total = codewords.len() * 8;
         let mut index = 0;
         for (x, y) in placement_order(self.size) {
-            if self.reserved[y][x] || index >= total {
+            let reserved = self
+                .reserved
+                .get(y)
+                .and_then(|row| row.get(x))
+                .is_none_or(|&reserved| reserved);
+            if reserved || index >= total {
                 continue;
             }
-            self.modules[y][x] = (codewords[index >> 3] >> (7 - (index & 7))) & 1 == 1;
+            let Some(module) = self.modules.get_mut(y).and_then(|row| row.get_mut(x)) else {
+                continue;
+            };
+            let byte = codewords.get(index >> 3).copied().unwrap_or(0);
+            *module = (byte >> (7 - (index & 7))) & 1 == 1;
             index += 1;
         }
     }

@@ -407,7 +407,9 @@ fn columns_menu<T>(ui: &mut Ui, id: Id, table: &Table<'_, T>, state: &mut TableS
         .close_on_select(false)
         .show(ui, |menu| {
             for at in order {
-                let column = &table.columns[at];
+                let Some(column) = table.columns.get(at) else {
+                    continue;
+                };
                 if !column.hideable {
                     continue;
                 }
@@ -472,7 +474,7 @@ fn present<'a, T>(
         let mut reserved: BTreeSet<String> = forest.rows.iter().map(|row| key(row)).collect();
         let positioned: Vec<(usize, &'a T)> = page_roots
             .iter()
-            .map(|at| (*at, forest.rows[*at]))
+            .filter_map(|at| Some((*at, forest.row(*at)?)))
             .collect();
         let grouped = group_rows(&positioned, &groupings, &mut reserved, &mut groups);
         let depth = groupings.len();
@@ -482,10 +484,15 @@ fn present<'a, T>(
         while let Some((item, parent)) = stack.pop() {
             match item {
                 Grouped::Group(at, children) => {
-                    let head = &groups[*at];
+                    let Some((head, &first)) = groups
+                        .get(*at)
+                        .and_then(|head: &GroupHead<'a, T>| Some((head, head.rows.first()?)))
+                    else {
+                        continue;
+                    };
                     let open = !state.collapsed_groups.contains(&head.key);
                     nodes.push(Node {
-                        row: head.rows[0],
+                        row: first,
                         key: head.key.clone(),
                         level: head.level,
                         kind: NodeKind::Group,
@@ -524,46 +531,53 @@ fn present<'a, T>(
             .map(|(at, _)| at)
             .chain(pinned_top.iter().copied())
             .chain(pinned_bottom.iter().copied())
-            .map(|at| key(forest.rows[at]))
+            .filter_map(|at| forest.row(at).map(key))
             .collect();
         let page_root_keys = page_roots
             .iter()
             .chain(&pinned_top)
             .chain(&pinned_bottom)
-            .map(|at| key(forest.rows[*at]))
+            .filter_map(|at| forest.row(*at).map(key))
             .collect();
         (kept, page_root_keys)
     } else {
         (BTreeSet::new(), BTreeSet::new())
     };
-    let pinned_node = |at: &usize, pin| Node {
-        row: forest.rows[*at],
-        key: key(forest.rows[*at]),
-        level: 1,
-        kind: NodeKind::Data,
-        expandable: false,
-        expanded: false,
-        parent: None,
-        group: None,
-        pin: Some(pin),
+    let pinned_node = |at: &usize, pin| {
+        let row = forest.row(*at)?;
+        Some(Node {
+            row,
+            key: key(row),
+            level: 1,
+            kind: NodeKind::Data,
+            expandable: false,
+            expanded: false,
+            parent: None,
+            group: None,
+            pin: Some(pin),
+        })
     };
     let page: Vec<Node<'a, T>> = pinned_top
         .iter()
-        .map(|at| pinned_node(at, RowPin::Top))
+        .filter_map(|at| pinned_node(at, RowPin::Top))
         .chain(page)
         .chain(
             pinned_bottom
                 .iter()
-                .map(|at| pinned_node(at, RowPin::Bottom)),
+                .filter_map(|at| pinned_node(at, RowPin::Bottom)),
         )
         .collect();
-    let walked = forest.walk(&roots, |at| state.expanded.contains(&key(forest.rows[at])));
+    let walked = forest.walk(&roots, |at| {
+        forest
+            .row(at)
+            .is_some_and(|row| state.expanded.contains(&key(row)))
+    });
     let presented = pinned_top
         .iter()
         .copied()
         .chain(walked.into_iter().map(|(at, _)| at))
         .chain(pinned_bottom.iter().copied())
-        .map(|at| key(forest.rows[at]))
+        .filter_map(|at| forest.row(at).map(key))
         .collect();
     // Select all reaches the rows under closed rows too (RC-TABLE-3.1).
     let selectable = (table.child_rows.is_some()
@@ -575,14 +589,14 @@ fn present<'a, T>(
                 .copied()
                 .chain(walked.into_iter().map(|(at, _)| at))
                 .chain(pinned_bottom.iter().copied())
-                .map(|at| key(forest.rows[at]))
+                .filter_map(|at| forest.row(at).map(key))
                 .collect()
         });
     let top = pinned_top
         .iter()
         .chain(&roots)
         .chain(&pinned_bottom)
-        .map(|at| forest.rows[*at])
+        .filter_map(|at| forest.row(*at))
         .collect();
     Presented {
         kept,
@@ -722,7 +736,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         // Without a drawn data column there is nothing to select or act on (RC-TABLE-8.1).
         let no_columns = drawn.is_empty();
         if !no_columns {
-            let pinned = |edge| drawn.iter().any(|at| column_pins[*at] == Some(edge));
+            let pin_of = |at: usize| column_pins.get(at).copied().flatten();
+            let pinned = |edge| drawn.iter().any(|&at| pin_of(at) == Some(edge));
             // The selection column pins with the start columns, the actions column with the end
             // columns (RC-TABLE-8.6).
             if table.selection_mode == SelectionMode::Multiple {
@@ -731,7 +746,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             }
             for &at in &drawn {
                 lanes.push(Lane::Data(at));
-                pins.push(column_pins[at]);
+                pins.push(pin_of(at));
             }
             if table.row_controls {
                 lanes.push(Lane::Actions);
@@ -830,7 +845,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             run.order = run
                 .order_at
                 .iter()
-                .map(|&at| run.page[at].key.clone())
+                .filter_map(|&at| run.page.get(at).map(|node| node.key.clone()))
                 .collect();
         } else {
             run.memory.row_drag = None;
@@ -840,7 +855,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let named = run.table.tree_column.as_ref().and_then(|id| {
                 run.lanes
                     .iter()
-                    .position(|lane| matches!(lane, Lane::Data(at) if &run.columns()[*at].id == id))
+                    .position(|lane| matches!(lane, Lane::Data(at) if run.column(*at).is_some_and(|column| column.id == *id)))
             });
             run.tree_lane = named.or_else(|| {
                 run.lanes
@@ -863,7 +878,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .lanes
             .iter()
             .filter_map(|lane| match lane {
-                Lane::Data(at) => Some(self.table.columns[*at].id.as_str()),
+                Lane::Data(at) => self.table.columns.get(*at).map(|column| column.id.as_str()),
                 Lane::Select | Lane::Actions => None,
             })
             .collect();
@@ -881,11 +896,54 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         self.table.columns
     }
 
+    fn lane(&self, lane: usize) -> Option<Lane> {
+        self.lanes.get(lane).copied()
+    }
+
+    fn node(&self, at: usize) -> Option<&Node<'a, T>> {
+        self.page.get(at)
+    }
+
+    fn column(&self, at: usize) -> Option<&'a TableColumn<'a, T>> {
+        self.columns().get(at)
+    }
+
+    /// A body row's top from the body's start; past the last row, the body's end.
+    fn row_top(&self, at: usize) -> f32 {
+        self.tops
+            .get(at)
+            .or(self.tops.last())
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// A body row's height.
+    fn row_span(&self, at: usize) -> f32 {
+        self.row_top(at + 1) - self.row_top(at)
+    }
+
+    fn lane_width(&self, lane: usize) -> f32 {
+        self.widths.get(lane).copied().unwrap_or_default()
+    }
+
+    /// Where a lane starts from the grid's left edge, pinned or not.
+    fn natural_left(&self, lane: usize) -> f32 {
+        self.lefts.get(lane).copied().unwrap_or_default()
+    }
+
+    fn lane_pin(&self, lane: usize) -> Option<ColumnPin> {
+        self.pins.get(lane).copied().flatten()
+    }
+
+    fn pin_offset(&self, lane: usize) -> f32 {
+        self.pin_offsets.get(lane).copied().unwrap_or_default()
+    }
+
     fn lane_key(&self, lane: Lane) -> &str {
         match lane {
             Lane::Select => "\u{0}select",
             Lane::Actions => "\u{0}actions",
-            Lane::Data(at) => &self.columns()[at].id,
+            Lane::Data(at) => self.column(at).map_or("", |column| column.id.as_str()),
         }
     }
 
@@ -895,7 +953,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// The declared track of a data column, with a kept or previewed width over it.
     fn track(&self, ui: &Ui, at: usize) -> Track {
-        let column = &self.columns()[at];
+        let Some(column) = self.column(at) else {
+            return Track::default();
+        };
         let declared = Track {
             width: column.width,
             min: column.min_width,
@@ -926,7 +986,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// The widest header or text cell of a `content` column (RC-TABLE-4.1).
     fn measure_column(&self, ui: &Ui, at: usize) -> f32 {
-        let column = &self.columns()[at];
+        let Some(column) = self.column(at) else {
+            return 0.0;
+        };
         let tokens = self.theme.tokens;
         let header_font = self.theme.font(tokens.font_size_md, Weight::Strong);
         let font = self.theme.font(tokens.font_size_md, Weight::Regular);
@@ -1011,10 +1073,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// Where a lane starts from the grid's left edge: its place, or held at its pinned edge of
     /// the view (RC-TABLE-8.6).
     fn lane_left(&self, lane: usize) -> f32 {
-        let natural = self.lefts[lane];
-        match self.pins[lane] {
-            Some(ColumnPin::Start) => natural.max(self.view.min.x + self.pin_offsets[lane]),
-            Some(ColumnPin::End) => natural.min(self.view.max.x - self.pin_offsets[lane]),
+        let natural = self.natural_left(lane);
+        match self.lane_pin(lane) {
+            Some(ColumnPin::Start) => natural.max(self.view.min.x + self.pin_offset(lane)),
+            Some(ColumnPin::End) => natural.min(self.view.max.x - self.pin_offset(lane)),
             None => natural,
         }
     }
@@ -1024,8 +1086,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let lanes = 0..self.lanes.len();
         lanes
             .clone()
-            .filter(|lane| self.pins[*lane].is_none())
-            .chain(lanes.filter(|lane| self.pins[*lane].is_some()))
+            .filter(|lane| self.lane_pin(*lane).is_none())
+            .chain(lanes.filter(|lane| self.lane_pin(*lane).is_some()))
             .collect()
     }
 
@@ -1038,8 +1100,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .enumerate()
             .filter_map(|(lane, kind)| match kind {
                 Lane::Data(at)
-                    if self.wrap_of(&self.columns()[*at]) != CellWrap::NoWrap
-                        && !self.columns()[*at].custom =>
+                    if self.column(*at).is_some_and(|column| {
+                        self.wrap_of(column) != CellWrap::NoWrap && !column.custom
+                    }) =>
                 {
                     Some((lane, *at))
                 }
@@ -1071,7 +1134,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 continue;
             }
             for &(lane, at) in &wrapping {
-                let column = &self.columns()[at];
+                let Some(column) = self.column(at) else {
+                    continue;
+                };
                 if let Some(text) = column.text_of(node.row) {
                     let strong = column.is_strong(node.row);
                     let galley =
@@ -1101,7 +1166,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             Weight::Regular
         };
         let font = self.theme.font(tokens.font_size_md, weight);
-        let width = (self.widths[lane] - 2.0 * PADDING).max(0.0);
+        let width = (self.lane_width(lane) - 2.0 * PADDING).max(0.0);
         let wrap = self.wrap_of(column);
         if wrap == CellWrap::NoWrap {
             return one_line(ui, text, font, color, width).0;
@@ -1132,8 +1197,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let remembered = self.memory.current.clone().unwrap_or(Current {
             row: if self.notice.is_some() {
                 RowRef::Notice
-            } else if rows > 0 {
-                RowRef::Body(self.page[0].key.clone())
+            } else if let Some(first) = self.page.first()
+                && rows > 0
+            {
+                RowRef::Body(first.key.clone())
             } else {
                 RowRef::Header
             },
@@ -1267,11 +1334,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn resizable(&self, lane: usize) -> bool {
-        matches!(self.lanes.get(lane), Some(Lane::Data(at)) if self.columns()[*at].resizable)
+        matches!(self.lanes.get(lane), Some(Lane::Data(at)) if self.column(*at).is_some_and(|column| column.resizable))
     }
 
     fn filterable(&self, lane: usize) -> bool {
-        matches!(self.lanes.get(lane), Some(Lane::Data(at)) if self.columns()[*at].filter.is_some())
+        matches!(self.lanes.get(lane), Some(Lane::Data(at)) if self.column(*at).is_some_and(|column| column.filter.is_some()))
     }
 
     fn notice_id(&self) -> Id {
@@ -1384,14 +1451,16 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             0 => RowRef::Header,
             at if at > rows && self.has_footer() => RowRef::Footer,
             _ if self.notice.is_some() => RowRef::Notice,
-            _ if self.page.is_empty() => RowRef::Header,
-            at => RowRef::Body(self.page[(at - 1).min(rows.saturating_sub(1))].key.clone()),
+            at => self
+                .node((at - 1).min(rows.saturating_sub(1)))
+                .map_or(RowRef::Header, |node| RowRef::Body(node.key.clone())),
         };
         self.memory.current = Some(Current {
             row,
             lane: spot
                 .lane
-                .map(|lane| self.lane_key(self.lanes[lane]).to_owned()),
+                .and_then(|lane| self.lane(lane))
+                .map(|lane| self.lane_key(lane).to_owned()),
             part: spot.part,
             at: spot.row,
         });
@@ -1448,10 +1517,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if let Some((at, lane)) = self.reveal_at.take() {
                 self.scroll_to_row(ui, origin, body_top, at, lane);
             }
-            drawn.retain(|at| self.page[*at].pin.is_none());
+            drawn.retain(|at| self.node(*at).is_some_and(|node| node.pin.is_none()));
             for at in drawn {
-                let top = body_top + self.tops[at];
-                let height = self.tops[at + 1] - self.tops[at];
+                let top = body_top + self.row_top(at);
+                let height = self.row_span(at);
                 let rect = Rect::from_min_size(pos2(origin.x, top), vec2(width, height));
                 self.body_row(ui, at, rect, cell);
             }
@@ -1509,7 +1578,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let lane = column.and_then(|id| {
             self.lanes
                 .iter()
-                .position(|lane| matches!(lane, Lane::Data(at) if self.columns()[*at].id == id))
+                .position(|lane| matches!(lane, Lane::Data(at) if self.column(*at).is_some_and(|column| column.id == *id)))
         });
         if focus {
             self.current = Some(Spot {
@@ -1535,23 +1604,24 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     ) -> super::TableRevealMiss {
         use super::TableRevealMiss as Miss;
         let forest = Forest::build(self.table.rows, self.table.child_rows.as_ref());
-        let key_of = |at: usize| (self.table.key)(forest.rows[at]);
-        let mut parents = vec![None; forest.rows.len()];
-        for (at, children) in forest.children.iter().enumerate() {
-            for child in children {
-                parents[*child] = Some(at);
-            }
-        }
-        let Some(mut at) = (0..forest.rows.len()).find(|at| key_of(*at) == key) else {
+        let parents = forest.parents();
+        let Some(mut at) = forest
+            .rows
+            .iter()
+            .position(|row| (self.table.key)(row) == key)
+        else {
             return Miss::Missing;
         };
         if !kept.contains(key) {
             return Miss::Filtered;
         }
-        while let Some(parent) = parents[at] {
+        while let Some(parent) = parents.get(at).copied().flatten() {
             at = parent;
         }
-        if page_roots.contains(&key_of(at)) {
+        if forest
+            .row(at)
+            .is_some_and(|row| page_roots.contains(&(self.table.key)(row)))
+        {
             Miss::Collapsed
         } else {
             Miss::Paged
@@ -1562,10 +1632,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// header and the rows pinned at the top, and of the rows pinned at the bottom and a sticky
     /// summary (`scroll-margin` in `labs/reference/table.css`, RC-TABLE-18.4).
     fn clear_margins(&self) -> (f32, f32) {
-        let height = |at: usize| self.tops[at + 1] - self.tops[at];
+        let height = |at: usize| self.row_span(at);
         let pinned = |pin| -> f32 {
             (0..self.page.len().min(self.tops.len().saturating_sub(1)))
-                .filter(|at| self.page[*at].pin == Some(pin))
+                .filter(|at| self.node(*at).is_some_and(|node| node.pin == Some(pin)))
                 .map(height)
                 .sum()
         };
@@ -1584,12 +1654,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// the pinned rows.
     fn scroll_to_row(&self, ui: &Ui, origin: Pos2, body_top: f32, at: usize, lane: Option<usize>) {
         let (left, width) = match lane {
-            Some(lane) => (origin.x + self.lane_left(lane), self.widths[lane]),
+            Some(lane) => (origin.x + self.lane_left(lane), self.lane_width(lane)),
             None => (origin.x, 0.0),
         };
         let (above, below) = self.clear_margins();
-        let top = body_top + self.tops[at];
-        let bottom = body_top + self.tops[at + 1];
+        let top = body_top + self.row_top(at);
+        let bottom = body_top + self.row_top(at + 1);
         let rect = Rect::from_min_max(pos2(left, top - above), pos2(left + width, bottom + below));
         ui.scroll_to_rect(rect, None);
     }
@@ -1615,27 +1685,33 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let bottom_edge = origin.y + viewport.max.y - footer;
         let tops: Vec<usize> = (0..self.page.len())
-            .filter(|at| self.page[*at].pin == Some(RowPin::Top))
+            .filter(|at| {
+                self.node(*at)
+                    .is_some_and(|node| node.pin == Some(RowPin::Top))
+            })
             .collect();
         let bottoms: Vec<usize> = (0..self.page.len())
-            .filter(|at| self.page[*at].pin == Some(RowPin::Bottom))
+            .filter(|at| {
+                self.node(*at)
+                    .is_some_and(|node| node.pin == Some(RowPin::Bottom))
+            })
             .collect();
         let mut places = Vec::new();
         let mut above = 0.0;
         for at in tops {
-            let height = self.tops[at + 1] - self.tops[at];
-            places.push((at, (body_top + self.tops[at]).max(top_edge + above)));
+            let height = self.row_span(at);
+            places.push((at, (body_top + self.row_top(at)).max(top_edge + above)));
             above += height;
         }
         let mut below = 0.0;
         for at in bottoms.into_iter().rev() {
-            let height = self.tops[at + 1] - self.tops[at];
-            let top = (body_top + self.tops[at]).min(bottom_edge - below - height);
+            let height = self.row_span(at);
+            let top = (body_top + self.row_top(at)).min(bottom_edge - below - height);
             places.push((at, top));
             below += height;
         }
         for (at, top) in places {
-            let height = self.tops[at + 1] - self.tops[at];
+            let height = self.row_span(at);
             let rect = Rect::from_min_size(pos2(origin.x, top), vec2(width, height));
             // `.ui-table__row[data-pinned] { background: var(--ref-surface) }`: opaque.
             ui.painter()
@@ -1654,9 +1730,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
         let theme = self.theme;
-        let row: &'a T = self.page[at].row;
-        let key = self.page[at].key.clone();
-        let level = self.page[at].level;
+        let Some(node) = self.node(at) else {
+            return;
+        };
+        let row: &'a T = node.row;
+        let key = node.key.clone();
+        let level = node.level;
         let spot = Spot {
             row: at + 1,
             lane: None,
@@ -1735,7 +1814,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     fn expand_button(&mut self, ui: &Ui, at: usize, cell: Rect, start: f32, name: &str) -> f32 {
         let theme = self.theme;
         let tokens = theme.tokens;
-        let node = &self.page[at];
+        let Some(node) = self.node(at) else {
+            return 0.0;
+        };
         // `padding-inline-start: calc(8px + (level - 1) * var(--ref-indent))`, then a 20px
         // button or spacer and a 4px gap.
         let indent = (node.level.saturating_sub(1)) as f32 * tokens.indent;
@@ -1789,8 +1870,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let Some(at) = self.order.iter().position(|known| known == key) else {
             return false;
         };
-        let row = self.page[self.order_at[at]].row;
-        self.table.can_move.as_ref().is_none_or(|can| can(row))
+        let Some(node) = self.order_at.get(at).and_then(|&row| self.node(row)) else {
+            return false;
+        };
+        self.table.can_move.as_ref().is_none_or(|can| can(node.row))
     }
 
     /// Whether body row `row` (from 1) draws a drag handle: a top-level row while reordering.
@@ -1833,7 +1916,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         let theme = self.theme;
         let tokens = theme.tokens;
-        let key = self.page[at].key.clone();
+        let Some(key) = self.node(at).map(|node| node.key.clone()) else {
+            return room;
+        };
         let enabled = self.movable(&key);
         let rect = Rect::from_min_size(
             pos2(cell.left() + PADDING, cell.center().y - size / 2.0),
@@ -1955,8 +2040,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .iter()
             .map(|&at| {
                 (
-                    self.body_top + self.tops[at],
-                    self.body_top + self.tops[at + 1],
+                    self.body_top + self.row_top(at),
+                    self.body_top + self.row_top(at + 1),
                 )
             })
             .collect();
@@ -2155,16 +2240,19 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         rect: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
-        if self.page[at].kind == NodeKind::Detail {
+        let Some(node) = self.node(at) else {
+            return;
+        };
+        if node.kind == NodeKind::Detail {
             self.detail_row(ui, at, rect, cell);
             return;
         }
-        if self.page[at].kind == NodeKind::Group {
+        if node.kind == NodeKind::Group {
             self.group_header_row(ui, at, rect);
             return;
         }
-        let row: &'a T = self.page[at].row;
-        let key = self.page[at].key.clone();
+        let row: &'a T = node.row;
+        let key = node.key.clone();
         let spot_row = at + 1;
         let selected = self.state.selected.contains(&key);
         let disabled = self.is_disabled(&key);
@@ -2193,10 +2281,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .and_then(|column| column.text_of(row))
             .unwrap_or_else(|| key.clone());
         row_response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, !disabled, &name));
-        let (level, expandable, expanded) = {
-            let node = &self.page[at];
+        let (level, expandable, expanded) = self.node(at).map_or((0, false, false), |node| {
             (node.level, node.expandable, node.expanded)
-        };
+        });
         let nests = self.tree_lane.is_some();
         ui.ctx().accesskit_node_builder(row_id, |node| {
             node.set_role(accesskit::Role::Row);
@@ -2243,12 +2330,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .iter()
             .rposition(|lane| matches!(lane, Lane::Data(_)));
         for lane in self.draw_order() {
-            let kind = self.lanes[lane];
+            let Some(kind) = self.lane(lane) else {
+                continue;
+            };
             let cell_rect = Rect::from_min_size(
                 pos2(rect.left() + self.lane_left(lane), rect.top()),
-                vec2(self.widths[lane], rect.height() - 1.0),
+                vec2(self.lane_width(lane), rect.height() - 1.0),
             );
-            if self.pins[lane].is_some() {
+            if self.lane_pin(lane).is_some() {
                 // A pinned cell covers what scrolls under it with the row's own fills.
                 let full = Rect::from_min_max(cell_rect.min, pos2(cell_rect.max.x, rect.max.y));
                 let painter = ui.painter();
@@ -2428,7 +2517,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let label = match kind {
                 Lane::Select => strings::SELECT_ROW.to_owned(),
                 Lane::Actions => String::new(),
-                Lane::Data(at) => self.columns()[at].text_of(row).unwrap_or_default(),
+                Lane::Data(at) => self
+                    .column(at)
+                    .and_then(|column| column.text_of(row))
+                    .unwrap_or_default(),
             };
             WidgetInfo::labeled(role, !disabled, label)
         });
@@ -2494,7 +2586,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 cell(&mut child, row, TableSlot::Actions);
             }
             Lane::Data(at) => {
-                let column = &self.columns()[at];
+                let Some(column) = self.column(at) else {
+                    return;
+                };
                 if column.custom {
                     // A left-to-right layout ignores its main alignment, so an end-aligned
                     // cell lays out from the right.
@@ -2618,9 +2712,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         for lane in self.draw_order() {
             let cell_rect = Rect::from_min_size(
                 pos2(rect.left() + self.lane_left(lane), top),
-                vec2(self.widths[lane], self.row_height - 1.0),
+                vec2(self.lane_width(lane), self.row_height - 1.0),
             );
-            if self.pins[lane].is_some() {
+            if self.lane_pin(lane).is_some() {
                 let painter = ui.painter();
                 let full = cell_rect.with_max_y(cell_rect.max.y + 1.0);
                 painter.rect_filled(full, self.round(full), theme.surface());
@@ -2645,13 +2739,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .zip(&self.pins)
             .map(|(lane, pin)| {
                 let group = match lane {
-                    Lane::Data(at) => {
-                        let id = &self.columns()[*at].id;
+                    Lane::Data(at) => self.column(*at).and_then(|data| {
                         self.table
                             .groups
                             .iter()
-                            .position(|group| group.columns.iter().any(|column| column == id))
-                    }
+                            .position(|group| group.columns.contains(&data.id))
+                    }),
                     Lane::Select | Lane::Actions => None,
                 };
                 (group, *pin)
@@ -2662,11 +2755,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let order = runs
             .iter()
             .enumerate()
-            .filter(|(_, run)| lanes[run.1].1.is_none())
+            .filter(|(_, run)| lanes.get(run.1).is_some_and(|(_, pin)| pin.is_none()))
             .chain(
                 runs.iter()
                     .enumerate()
-                    .filter(|(_, run)| lanes[run.1].1.is_some()),
+                    .filter(|(_, run)| lanes.get(run.1).is_some_and(|(_, pin)| pin.is_some())),
             );
         let line = Stroke::new(1.0, theme.border());
         for (at, &(group, first, count)) in order {
@@ -2682,14 +2775,19 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             painter.rect_filled(cell, self.round(cell), theme.surface());
             painter.hline(cell.x_range(), cell.bottom() - 0.5, line);
             // A border between a group and its neighbours.
-            let previous = at.checked_sub(1).map(|before| runs[before].0);
+            let previous = at
+                .checked_sub(1)
+                .and_then(|before| runs.get(before))
+                .map(|run| run.0);
             if previous.is_some() && (group.is_some() || previous.flatten().is_some()) {
                 painter.vline(cell.left() + 0.5, cell.y_range(), line);
             }
             let Some(group) = group else {
                 continue;
             };
-            let header = &self.table.groups[group].header;
+            let Some(header) = self.table.groups.get(group).map(|known| &known.header) else {
+                continue;
+            };
             let id = self.id.with(("group", group, first));
             let response = ui.interact(cell, id, Sense::hover());
             response
@@ -2716,11 +2814,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .sort
             .iter()
             .position(|sorted| sorted.column == column)
-            .map(|at| (at, self.state.sort[at].direction))
+            .and_then(|at| Some((at, self.state.sort.get(at)?.direction)))
     }
 
     fn header_cell(&mut self, ui: &Ui, lane: usize, rect: Rect) {
-        let kind = self.lanes[lane];
+        let Some(kind) = self.lane(lane) else {
+            return;
+        };
         let theme = self.theme;
         let tokens = theme.tokens;
         let spot = Spot {
@@ -2730,7 +2830,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let is_current = self.current == Some(spot);
         let id = self.header_id(kind);
-        let reorderable = matches!(kind, Lane::Data(at) if self.columns()[at].reorderable);
+        let reorderable = matches!(kind, Lane::Data(at) if self.column(at).is_some_and(|column| column.reorderable));
         let mut sense = if is_current {
             Sense::click()
         } else {
@@ -2743,12 +2843,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let (label, sort) = match kind {
             Lane::Select => (strings::SELECT_ALL.to_owned(), None),
             Lane::Actions => (strings::ROW_ACTIONS.to_owned(), None),
-            Lane::Data(at) => {
-                let column = &self.columns()[at];
+            Lane::Data(at) => self.column(at).map_or((String::new(), None), |column| {
                 (column.header.clone(), self.sort_of(&column.id))
-            }
+            }),
         };
-        let sortable = matches!(kind, Lane::Data(at) if self.columns()[at].sortable);
+        let sortable =
+            matches!(kind, Lane::Data(at) if self.column(at).is_some_and(|column| column.sortable));
         let role = if kind == Lane::Select {
             accesskit::Role::CheckBox
         } else {
@@ -2854,7 +2954,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// target header, and the move when it drops (RC-TABLE-8.4).
     fn column_drag(&mut self, ui: &Ui, response: &Response, at: usize, rect: Rect) {
         let theme = self.theme;
-        let column = self.columns()[at].id.clone();
+        let Some(column) = self.column(at).map(|column| column.id.clone()) else {
+            return;
+        };
         if touch::drag_started(ui, response) {
             self.memory.column_drag = Some(column.clone());
             self.memory.column_drop = None;
@@ -2864,17 +2966,17 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             && response.dragged()
             && let Some(pointer) = response.interact_pointer_pos()
         {
-            let pin = self.columns()[at].pin;
+            let pin = self.column(at).and_then(|column| column.pin);
             self.memory.column_drop = self.lanes.iter().enumerate().find_map(|(lane, kind)| {
                 let Lane::Data(target) = *kind else {
                     return None;
                 };
-                let target_column = &self.columns()[target];
+                let target_column = self.column(target)?;
                 if target == at || target_column.pin != pin {
                     return None;
                 }
                 let left = self.origin.x + self.lane_left(lane);
-                let right = left + self.widths[lane];
+                let right = left + self.lane_width(lane);
                 (left..right).contains(&pointer.x).then(|| {
                     let position = if pointer.x < f32::midpoint(left, right) {
                         ColumnPosition::Before
@@ -2925,7 +3027,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// type and Clear filter; each change filters the rows at once (RC-TABLE-2.8).
     fn filter_button(&mut self, ui: &Ui, lane: usize, at: usize, rect: Rect) {
         let theme = self.theme;
-        let column = &self.columns()[at];
+        let Some(column) = self.column(at) else {
+            return;
+        };
         let Some(kind) = column.filter.clone() else {
             return;
         };
@@ -2938,7 +3042,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             part: Part::Filter,
         };
         let is_current = self.current == Some(spot);
-        let id = self.header_id(self.lanes[lane]).with("filter");
+        let id = self.header_id(Lane::Data(at)).with("filter");
         let response = ui.interact(
             rect,
             id,
@@ -3056,7 +3160,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     ) -> (bool, Option<Rect>) {
         let theme = self.theme;
         let tokens = theme.tokens;
-        let column = &self.columns()[at];
+        let Some(column) = self.column(at) else {
+            return (false, None);
+        };
         let color = if hovered || sort.is_some() {
             theme.text()
         } else {
@@ -3135,12 +3241,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn resizer(&mut self, ui: &Ui, lane: usize, header: Rect) {
-        let kind = self.lanes[lane];
-        let Lane::Data(at) = kind else {
+        let Some(kind @ Lane::Data(at)) = self.lane(lane) else {
             return;
         };
         let theme = self.theme;
-        let column_id = self.columns()[at].id.clone();
+        let Some(column) = self.column(at) else {
+            return;
+        };
+        let column_id = column.id.clone();
         let rect = Rect::from_min_max(
             pos2(header.right() - RESIZER_WIDTH, header.top()),
             header.right_bottom(),
@@ -3163,13 +3271,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         );
         let response = crate::common::drag::primary(response);
         let response = response.on_hover_cursor(egui::CursorIcon::ResizeColumn);
-        let width = self.widths[lane];
-        let name = strings::resize_column(&self.columns()[at].header);
+        let width = self.lane_width(lane);
+        let name = strings::resize_column(&column.header);
         response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Slider, true, &name));
         let declared = Track {
-            width: self.columns()[at].width,
-            min: self.columns()[at].min_width,
-            max: self.columns()[at].max_width,
+            width: column.width,
+            min: column.min_width,
+            max: column.max_width,
         };
         let (min, max) = declared.resize_bounds();
         let reach = crate::common::access::Adjustable {
@@ -3343,9 +3451,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     fn activate_header(&mut self, ui: &Ui, kind: Lane) {
         match kind {
             Lane::Select => self.toggle_all(),
-            Lane::Data(at) if self.columns()[at].sortable => {
+            Lane::Data(at)
+                if let Some(column) = self.column(at).filter(|column| column.sortable) =>
+            {
                 let keep = self.table.multiple_sort && ui.input(|input| input.modifiers.shift);
-                let column = self.columns()[at].id.clone();
+                let column = column.id.clone();
                 self.state.sort = next_sort(&self.state.sort, &column, keep);
                 self.out.sort_changed = true;
             }
@@ -3509,7 +3619,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             TypeaheadFold::Lowercase,
             at.row - 1,
             rows,
-            |index| names[index].as_deref(),
+            |index| names.get(index).and_then(Option::as_deref),
         );
         if let Some(index) = found
             && index + 1 != at.row
@@ -3694,11 +3804,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 // (RC-TABLE-8.5).
                 if at.row == 0
                     && at.part == Part::Cell
-                    && let Some(Lane::Data(column)) = at.lane.map(|lane| self.lanes[lane])
-                    && self.columns()[column].reorderable
+                    && let Some(Lane::Data(column)) = at.lane.and_then(|lane| self.lanes.get(lane))
+                    && let Some(column) = self.column(*column).filter(|column| column.reorderable)
                 {
                     let (ids, pins) = self.column_keys();
-                    let id = self.columns()[column].id.clone();
+                    let id = column.id.clone();
                     if let Some(layout) = step_column(&ids, &pins, &self.state.layout, &id, step) {
                         self.state.layout = layout;
                         self.out.layout_changed = true;
@@ -3785,7 +3895,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let Some(before) = from.checked_sub(1) else {
                 return;
             };
-            (self.order[before].clone(), DropPosition::Before)
+            let Some(target) = self.order.get(before) else {
+                return;
+            };
+            (target.clone(), DropPosition::Before)
         } else {
             let Some(after) = self.order.get(from + 1) else {
                 return;
@@ -3864,9 +3977,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             let here = parts(lane);
             let place = here.iter().position(|part| *part == at.part).unwrap_or(0);
             return match step {
-                Move::Right if place + 1 < here.len() => header(lane, here[place + 1]),
+                Move::Right if let Some(&part) = here.get(place + 1) => header(lane, part),
                 Move::Right if lane + 1 < lanes => header(lane + 1, Part::Cell),
-                Move::Left if place > 0 => header(lane, here[place - 1]),
+                Move::Left
+                    if let Some(&part) =
+                        place.checked_sub(1).and_then(|before| here.get(before)) =>
+                {
+                    header(lane, part)
+                }
                 Move::Left if lane > 0 => header(
                     lane - 1,
                     parts(lane - 1).last().copied().unwrap_or_default(),
@@ -3938,7 +4056,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 } else {
                     place.saturating_sub(1)
                 };
-                let (lane, part) = stops[next];
+                let Some(&(lane, part)) = stops.get(next) else {
+                    return at;
+                };
                 let spot = body(at.row, lane);
                 if spot.lane == lane {
                     Spot { part, ..spot }

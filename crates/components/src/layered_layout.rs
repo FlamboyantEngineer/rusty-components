@@ -54,6 +54,10 @@ fn push_unique(list: &mut Vec<usize>, value: usize) {
     }
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "node positions come from the index of the listed nodes, below the graph's length"
+)]
 fn build_graph(nodes: &[LayeredNode], edges: &[LayeredEdge]) -> Graph {
     let mut index: HashMap<&str, usize> = HashMap::with_capacity(nodes.len());
     for (position, node) in nodes.iter().enumerate() {
@@ -76,6 +80,10 @@ fn build_graph(nodes: &[LayeredNode], edges: &[LayeredEdge]) -> Graph {
 }
 
 /// The graph with every edge that closes a cycle (found depth first, in node order) reversed.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every node index is below the graph's length: build_graph keeps only edges between listed nodes, and each per-node list here is sized to the graph"
+)]
 fn break_cycles(graph: &Graph) -> Graph {
     #[derive(Clone, Copy, PartialEq)]
     enum Mark {
@@ -114,6 +122,10 @@ fn break_cycles(graph: &Graph) -> Graph {
 }
 
 /// Each node's layer: one more than the deepest layer that leads to it.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every node index is below the graph's length: build_graph keeps only edges between listed nodes, and each per-node list here is sized to the graph"
+)]
 fn assign_layers(graph: &Graph) -> Vec<usize> {
     let mut incoming = vec![0_usize; graph.len()];
     for targets in graph {
@@ -145,6 +157,10 @@ fn assign_layers(graph: &Graph) -> Vec<usize> {
     clippy::cast_precision_loss,
     reason = "positions and counts are small whole numbers"
 )]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every node index is below the graph's length: build_graph keeps only edges between listed nodes, and each per-node list here is sized to the graph; centres holds every node of the layer"
+)]
 fn sort_by_barycentre(layer: &mut [usize], neighbours: &Graph, positions: &mut [usize]) {
     let centres: HashMap<usize, f64> = layer
         .iter()
@@ -170,6 +186,10 @@ fn sort_by_barycentre(layer: &mut [usize], neighbours: &Graph, positions: &mut [
 }
 
 /// The nodes of each layer, ordered to reduce crossings.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every node index is below the graph's length: build_graph keeps only edges between listed nodes, and each per-node list here is sized to the graph; rows has a row for every layer up to the deepest"
+)]
 fn order_layers(graph: &Graph, layers: &[usize]) -> Vec<Vec<usize>> {
     let count = layers.iter().max().map_or(0, |deepest| deepest + 1);
     let mut rows: Vec<Vec<usize>> = vec![Vec::new(); count];
@@ -203,6 +223,10 @@ fn order_layers(graph: &Graph, layers: &[usize]) -> Vec<Vec<usize>> {
 /// except those that close a cycle, nodes within a layer are ordered to reduce crossings, and
 /// each layer is centred across the widest one. `Horizontal` places the layers left to right,
 /// `Vertical` top to bottom. Returns the positions in the order of `nodes`.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every node index is below the graph's length: build_graph keeps only edges between listed nodes, and each per-node list here is sized to the graph; extents has an entry for every row"
+)]
 pub fn layout_layered_graph(
     nodes: &[LayeredNode],
     edges: &[LayeredEdge],

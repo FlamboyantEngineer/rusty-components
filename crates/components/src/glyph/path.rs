@@ -22,9 +22,7 @@ struct Reader<'a> {
 
 impl Reader<'_> {
     fn skip_separators(&mut self) {
-        while self.at < self.bytes.len()
-            && matches!(self.bytes[self.at], b' ' | b',' | b'\n' | b'\t')
-        {
+        while matches!(self.bytes.get(self.at), Some(b' ' | b',' | b'\n' | b'\t')) {
             self.at += 1;
         }
     }
@@ -54,7 +52,11 @@ impl Reader<'_> {
         let mut seen_exponent = false;
         while let Some(&byte) = self.bytes.get(self.at) {
             let first = self.at == start;
-            let after_exponent = self.at > start && matches!(self.bytes[self.at - 1], b'e' | b'E');
+            let after_exponent = self.at > start
+                && matches!(
+                    self.at.checked_sub(1).and_then(|at| self.bytes.get(at)),
+                    Some(b'e' | b'E')
+                );
             match byte {
                 b'-' | b'+' if first || after_exponent => {}
                 b'.' if !seen_dot && !seen_exponent => seen_dot = true,

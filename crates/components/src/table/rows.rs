@@ -287,7 +287,10 @@ pub fn sort_order(
     }
     order.sort_by(|&a, &b| {
         for (column, direction) in &keys {
-            let order = compare_keys(&column[a], &column[b]);
+            let (Some(first), Some(second)) = (column.get(a), column.get(b)) else {
+                continue;
+            };
+            let order = compare_keys(first, second);
             let order = match direction {
                 SortDirection::Ascending => order,
                 SortDirection::Descending => order.reverse(),
@@ -328,7 +331,10 @@ pub fn filter_order(
 /// sort) the others stay and the column steps in place or joins last (RC-TABLE-2.1, RC-TABLE-2.6).
 pub fn next_sort(sort: &[SortDescriptor], column: &str, keep: bool) -> Vec<SortDescriptor> {
     let current = sort.iter().position(|sorted| sorted.column == column);
-    let step = match current.map(|at| sort[at].direction) {
+    let step = match current
+        .and_then(|at| sort.get(at))
+        .map(|sorted| sorted.direction)
+    {
         None => Some(SortDirection::Ascending),
         Some(SortDirection::Ascending) => Some(SortDirection::Descending),
         Some(SortDirection::Descending) => None,
@@ -344,7 +350,11 @@ pub fn next_sort(sort: &[SortDescriptor], column: &str, keep: bool) -> Vec<SortD
     }
     let mut next = sort.to_vec();
     match (current, step) {
-        (Some(at), Some(direction)) => next[at].direction = direction,
+        (Some(at), Some(direction)) => {
+            if let Some(sorted) = next.get_mut(at) {
+                sorted.direction = direction;
+            }
+        }
         (Some(at), None) => {
             next.remove(at);
         }

@@ -11,7 +11,7 @@ use super::{
     ChatLab, LAB_NOW, PLANNER, READER, assistant_people, cells, reasoning_part, text_message,
     tool_part,
 };
-use crate::section::{caption, section};
+use crate::section::{caption, cycled, section};
 
 /// The thinking styles' replays: the phase each shows and when it moves on.
 #[derive(Debug, Default)]
@@ -262,9 +262,14 @@ pub(crate) fn thinking_styles(ui: &mut Ui, lab: &mut ChatLab) {
                         *index = 0;
                         *next = Some(now + TICK);
                     }
-                    caption(ui, &format!("Phase: {}", PHASES[*index]));
+                    caption(ui, &format!("Phase: {}", cycled(&PHASES, *index)));
                 });
-                style_chat(ui, style, PHASES[*index], &format!("replay-{style}"));
+                style_chat(
+                    ui,
+                    style,
+                    cycled::<&str, _>(&PHASES, *index),
+                    &format!("replay-{style}"),
+                );
             });
             ui.add_space(16.0);
             let items = STYLES.into_iter().flat_map(|style| {

@@ -303,15 +303,17 @@ pub(crate) fn dashed_line(
 ) -> Vec<egui::Shape> {
     // Longer than any line that shows whole.
     const LONG: f32 = 10_000.0;
-    let length: f32 = path.windows(2).map(|ends| ends[0].distance(ends[1])).sum();
+    let length: f32 = path
+        .array_windows()
+        .map(|&[from, to]| from.distance(to))
+        .sum();
     if length <= LONG {
         return egui::Shape::dashed_line(path, stroke, dash, gap);
     }
     let period = dash + gap;
     let near = clip.expand(period);
     let mut shapes = Vec::new();
-    for ends in path.windows(2) {
-        let (from, to) = (ends[0], ends[1]);
+    for &[from, to] in path.array_windows() {
         let length = from.distance(to);
         if length <= 0.0 || !Rect::from_two_pos(from, to).intersects(near) {
             continue;
@@ -752,6 +754,18 @@ pub(crate) fn hold_strip_wheel<R>(
                 input.smooth_scroll_delta = egui::Vec2::ZERO;
             }
         });
+    }
+}
+
+/// The flag at `at` of a list kept beside another, false past its end.
+pub(crate) fn flag(flags: &[bool], at: usize) -> bool {
+    flags.get(at).copied().unwrap_or(false)
+}
+
+/// Sets the flag at `at` of a list kept beside another; past its end it changes nothing.
+pub(crate) fn set_flag(flags: &mut [bool], at: usize, value: bool) {
+    if let Some(slot) = flags.get_mut(at) {
+        *slot = value;
     }
 }
 

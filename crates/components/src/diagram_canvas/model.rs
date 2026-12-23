@@ -371,7 +371,9 @@ pub fn spread_parallel_edges(edges: &[DiagramEdge]) -> HashMap<String, f32> {
     }
     let mut offsets = HashMap::new();
     for key in order {
-        let group = &groups[&key];
+        let Some(group) = groups.get(&key) else {
+            continue;
+        };
         let (first, second) = key;
         let count = group.len() as f32;
         for (index, edge) in group.iter().enumerate() {

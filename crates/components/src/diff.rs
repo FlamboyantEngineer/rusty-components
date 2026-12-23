@@ -123,7 +123,7 @@ impl<T: PartialEq> Bisection<'_, T> {
             } else {
                 (x, y)
             };
-            if self.a[to_usize(at_a)] != self.b[to_usize(at_b)] {
+            if self.a.get(to_usize(at_a)) != self.b.get(to_usize(at_b)) {
                 break;
             }
             x += 1;
@@ -227,7 +227,9 @@ fn find_split<T: PartialEq>(a: &[T], b: &[T], work: &mut DiffWork) -> Option<(us
         .min(MIN_SEARCH_STEPS.max(SEARCH_BUDGET / length.max(1)));
     let direction = || {
         let mut reach = vec![-1; 2 * steps + 2];
-        reach[steps + 1] = 0;
+        if let Some(start) = reach.get_mut(steps + 1) {
+            *start = 0;
+        }
         Direction {
             reach,
             trim_start: 0,
@@ -459,7 +461,11 @@ fn join_spaced_changes(hunks: Vec<Edit<&str>>) -> Vec<Edit<&str>> {
     let mut edits = Vec::new();
     for (index, (kind, tokens)) in hunks.into_iter().enumerate() {
         let space = kind == DiffKind::Equal && tokens.iter().all(|token| token.trim().is_empty());
-        let between = index > 0 && index + 1 < count && kinds[index + 1] != DiffKind::Equal;
+        let between = index > 0
+            && index + 1 < count
+            && kinds
+                .get(index + 1)
+                .is_some_and(|kind| *kind != DiffKind::Equal);
         if space && between {
             edits.push((DiffKind::Delete, tokens.clone()));
             edits.push((DiffKind::Insert, tokens));

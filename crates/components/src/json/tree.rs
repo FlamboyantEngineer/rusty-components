@@ -71,7 +71,11 @@ impl Node {
         let mut places: HashMap<&str, usize> = HashMap::with_capacity(properties.len());
         for property in properties {
             match places.entry(&property.key) {
-                Entry::Occupied(place) => members[*place.get()] = property,
+                Entry::Occupied(place) => {
+                    if let Some(member) = members.get_mut(*place.get()) {
+                        *member = property;
+                    }
+                }
                 Entry::Vacant(place) => {
                     place.insert(members.len());
                     members.push(property);

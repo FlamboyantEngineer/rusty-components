@@ -531,8 +531,11 @@ pub fn file_upload(ui: &mut Ui, state: &mut FileState) {
 
 /// A wavy line through the drawing space, as a drawn stroke.
 fn sample_stroke(points: &[(f32, f32)]) -> String {
-    let mut stroke = SignatureStroke::new(egui::pos2(points[0].0, points[0].1));
-    for &(x, y) in points.get(1..).unwrap_or_default() {
+    let Some((&(x, y), rest)) = points.split_first() else {
+        return String::new();
+    };
+    let mut stroke = SignatureStroke::new(egui::pos2(x, y));
+    for &(x, y) in rest {
         stroke.add(egui::pos2(x, y));
     }
     stroke.path().to_owned()

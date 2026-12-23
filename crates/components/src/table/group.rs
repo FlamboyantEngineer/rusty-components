@@ -274,6 +274,10 @@ pub(super) fn group_rows<'a, T>(
 }
 
 /// The list a path of group positions reaches.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "paths come from group_rows' own walk, so each step names a group it placed"
+)]
 fn slot<'v>(top: &'v mut Vec<Grouped>, path: &[usize]) -> &'v mut Vec<Grouped> {
     let mut list = top;
     for &at in path {

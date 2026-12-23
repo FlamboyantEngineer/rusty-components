@@ -183,10 +183,10 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
         theme.surface(),
     );
     let head_font = theme.font(tokens.font_size_sm, Weight::Strong);
-    for (column, day) in weeks[0].iter().enumerate() {
+    for (column, day) in weeks.first().into_iter().flatten().enumerate() {
         let left = frame.min.x + column as f32 * column_width;
         let rect = Rect::from_min_size(pos2(left, frame.min.y), vec2(column_width, header_height));
-        let long = crate::date::WEEKDAY_NAMES[day.weekday() as usize];
+        let long = day.long_weekday_name();
         column_header(ui, run, rect, long, i64::from(day.weekday()));
         let text = galley(ui, long.get(..3).unwrap_or_default(), head_font.clone());
         ui.painter_at(rect).galley(
@@ -216,8 +216,8 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
             let response = cell(ui, run, *day, rect);
             cells.push(response);
         }
-        for (column, day) in days.iter().enumerate() {
-            let rect = cells[column].rect;
+        for ((column, day), cell) in days.iter().enumerate().zip(&cells) {
+            let rect = cell.rect;
             let outside = day.month_start(0) != month;
             paint_number(
                 ui,
@@ -227,7 +227,7 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
                 run.today == Some(*day),
                 outside,
             );
-            if let Some(note) = &notes[column] {
+            if let Some(Some(note)) = notes.get(column) {
                 paint_note(
                     ui,
                     &theme,
@@ -250,12 +250,12 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
                 },
                 time: TimeText::Start,
                 tab_stop: covers(days, segment, run.focus),
-                key: (0, days[segment.column].days()),
+                key: (0, days.get(segment.column).map_or(0, |day| day.days())),
             };
             event::show(ui, run, &drawn);
         }
         if *crowded {
-            for (column, day) in days.iter().enumerate() {
+            for ((column, day), cell) in days.iter().enumerate().zip(&cells) {
                 let hidden = layout::covering(segments, column)
                     .filter(|segment| segment.lane >= *shown)
                     .count();
@@ -264,7 +264,7 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
                 }
                 let y = events_top.y + *shown as f32 * LANE;
                 let rect = Rect::from_min_size(
-                    pos2(cells[column].rect.min.x + 4.0, y),
+                    pos2(cell.rect.min.x + 4.0, y),
                     vec2(column_width - 8.0, EVENT_HEIGHT),
                 );
                 more(ui, run, *day, hidden, rect);
@@ -359,7 +359,7 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
     let days = if run.view == CalendarViewKind::Day {
         vec![run.focus]
     } else {
-        layout::week_days(run.focus, run.first_day)
+        layout::week_days(run.focus, run.first_day).to_vec()
     };
     let width = ui.available_width();
     let column_width = (width - GUTTER) / days.len() as f32;
@@ -477,7 +477,7 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
             },
             time: TimeText::None,
             tab_stop: covers(&days, segment, run.focus),
-            key: (1, days[segment.column].days()),
+            key: (1, days.get(segment.column).map_or(0, |day| day.days())),
         };
         event::show(ui, run, &drawn);
     }

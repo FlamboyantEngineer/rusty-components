@@ -186,7 +186,10 @@ pub(crate) fn assistant_live(ui: &mut Ui, lab: &mut ChatLab) {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
                 cells(ui, 260.0, [(String::new(), ())], |ui, ()| {
-                    let open = state.conversations[state.open].id.clone();
+                    let Some(open) = state.conversations.get(state.open).map(|c| c.id.clone())
+                    else {
+                        return;
+                    };
                     let out = ChatList::new("lab-live-list", &rows)
                         .label("Conversations")
                         .heading("Recents")
@@ -206,7 +209,9 @@ pub(crate) fn assistant_live(ui: &mut Ui, lab: &mut ChatLab) {
                 let width = ui.available_width();
                 ui.vertical(|ui| {
                     ui.set_width(width);
-                    let open = &mut state.conversations[state.open];
+                    let Some(open) = state.conversations.get_mut(state.open) else {
+                        return;
+                    };
                     let now = open.agent.now();
                     let controller = &mut open.agent.controller;
                     let chat = controller
@@ -251,10 +256,11 @@ pub(crate) fn assistant_live(ui: &mut Ui, lab: &mut ChatLab) {
             if new_chat {
                 start_new(state);
             }
-            let allowed = state.conversations[state.open]
-                .agent
-                .controller
-                .always_allowed();
+            let allowed = state
+                .conversations
+                .get(state.open)
+                .map(|open| open.agent.controller.always_allowed())
+                .unwrap_or_default();
             caption(
                 ui,
                 &format!(

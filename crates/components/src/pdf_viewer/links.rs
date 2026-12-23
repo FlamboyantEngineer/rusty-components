@@ -8,7 +8,7 @@ use std::sync::{Arc, PoisonError};
 use egui::{CursorIcon, OpenUrl, Pos2, Rect, Response, Sense, Ui, UiBuilder, Vec2, vec2};
 
 use super::geometry::{Column, PADDING};
-use super::navigation::{PageAction, PdfDestination, PdfLinkTarget};
+use super::navigation::{PageAction, PageLink, PdfDestination, PdfLinkTarget};
 use crate::link_address::show_link_address;
 
 use super::{Inner, PdfViewer, Phase, Report, Shared, Target, strings};
@@ -191,16 +191,18 @@ impl PdfViewer<'_> {
         };
         let mut followed = None;
         let id = |at: usize| ui.scope_id().with(("pdf-link", index, at));
-        let place = |at: usize| {
-            let shown = inner.turned(index, links[at].rect);
+        let place = |link: &PageLink| {
+            let shown = inner.turned(index, link.rect);
             Rect::from_min_max(
                 page.min + shown.min.to_vec2() * scale,
                 page.min + shown.max.to_vec2() * scale,
             )
         };
         let focus = ui.memory(egui::Memory::focused);
-        let there: Vec<bool> = (0..links.len())
-            .map(|at| ui.is_rect_visible(place(at)) || focus == Some(id(at)))
+        let there: Vec<bool> = links
+            .iter()
+            .enumerate()
+            .map(|(at, link)| ui.is_rect_visible(place(link)) || focus == Some(id(at)))
             .collect();
         for (at, link) in links.iter().enumerate() {
             let first = at.saturating_sub(1);
@@ -213,7 +215,7 @@ impl PdfViewer<'_> {
             {
                 continue;
             }
-            let response = ui.interact(place(at), id(at), Sense::click());
+            let response = ui.interact(place(link), id(at), Sense::click());
             let label = match &link.target {
                 PdfLinkTarget::Uri(uri) => uri.clone(),
                 PdfLinkTarget::Destination(destination) => {

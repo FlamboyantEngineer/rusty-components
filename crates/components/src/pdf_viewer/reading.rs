@@ -90,12 +90,9 @@ pub(super) struct OpenMenu {
 impl PdfViewer<'_> {
     /// The spot under `pointer`, on the page nearest it vertically, if it is on a page.
     fn spot_at(column: &Column, origin: Pos2, pointer: Pos2) -> Option<PdfPageSpot> {
-        if column.pages.is_empty() {
-            return None;
-        }
         let at = pointer - origin.to_vec2();
         let page = column.page_at(at.y);
-        let rect = column.pages[page];
+        let rect = *column.pages.get(page)?;
         rect.contains(at).then(|| PdfPageSpot {
             page,
             point: ((at - rect.min) / column.scale).to_pos2(),
@@ -106,12 +103,9 @@ impl PdfViewer<'_> {
     /// The caret nearest `pointer`, on a page whose text is read.
     fn caret_at(inner: &Inner, origin: Pos2, pointer: Pos2) -> Option<Caret> {
         let column = &inner.column;
-        if column.pages.is_empty() {
-            return None;
-        }
         let at = pointer - origin.to_vec2();
         let page = column.page_at(at.y);
-        let rect = column.pages[page];
+        let rect = *column.pages.get(page)?;
         let text = inner.texts.get(&page)?;
         let point = inner.unturned(page, ((at - rect.min) / column.scale).to_pos2());
         Some(Caret {

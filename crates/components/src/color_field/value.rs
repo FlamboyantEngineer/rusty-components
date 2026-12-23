@@ -331,7 +331,7 @@ pub(super) fn parse_color(text: &str) -> Option<Rgba> {
     }
     let lower = text.to_ascii_lowercase();
     if let Ok(at) = CSS_COLOR_NAMES.binary_search_by(|(name, _)| (*name).cmp(lower.as_str())) {
-        return parse_hex(CSS_COLOR_NAMES[at].1);
+        return CSS_COLOR_NAMES.get(at).and_then(|(_, hex)| parse_hex(hex));
     }
     parse_function(&lower).or_else(|| parse_hex(lower.strip_prefix('#').unwrap_or(&lower)))
 }
@@ -388,10 +388,11 @@ fn parse_function(text: &str) -> Option<Rgba> {
         Some(_) => return None,
         None => {}
     }
-    if !(3..=4).contains(&values.len()) {
+    let (&[a, b, c], rest) = values.split_first_chunk::<3>()?;
+    if rest.len() > 1 {
         return None;
     }
-    let alpha = match values.get(3) {
+    let alpha = match rest.first() {
         Some(text) => match text.strip_suffix('%') {
             Some(percent) => number(percent)? / 100.0,
             None => number(text)?,
@@ -408,13 +409,13 @@ fn parse_function(text: &str) -> Option<Rgba> {
             Some(value.clamp(0.0, 255.0))
         };
         return Some(Rgba {
-            red: channel(values[0])?,
-            green: channel(values[1])?,
-            blue: channel(values[2])?,
+            red: channel(a)?,
+            green: channel(b)?,
+            blue: channel(c)?,
             alpha,
         });
     }
-    let hue = number(values[0].strip_suffix("deg").unwrap_or(values[0]))?;
+    let hue = number(a.strip_suffix("deg").unwrap_or(a))?;
     let hue = if (hue - 360.0).abs() < f64::EPSILON {
         hue
     } else {
@@ -423,7 +424,7 @@ fn parse_function(text: &str) -> Option<Rgba> {
     let percent = |text: &str| {
         number(text.strip_suffix('%').unwrap_or(text)).map(|value| value.clamp(0.0, 100.0))
     };
-    let (first, second) = (percent(values[1])?, percent(values[2])?);
+    let (first, second) = (percent(b)?, percent(c)?);
     let hsba = if space == "hsl" {
         Hsba::from_hsl(hue, first, second, alpha)
     } else {

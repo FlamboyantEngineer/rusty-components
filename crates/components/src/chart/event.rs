@@ -272,8 +272,8 @@ impl EventChart {
                 })
             })
             .collect();
-        let describe = |at: usize| {
-            let event = &events[marks[at].index];
+        let describe = |_: usize, mark: &Mark| {
+            let event = events.get(mark.index)?;
             let detail = self.detail(event);
             let name = format!("{}, {detail}", event.label);
             let tip = Tip {
@@ -281,7 +281,7 @@ impl EventChart {
                 label: event.label.clone(),
                 value: detail,
             };
-            (name, tip)
+            Some((name, tip))
         };
         let state = marks::interact(
             ui,

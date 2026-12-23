@@ -13,6 +13,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 pub use moves::{BoardColumnMove, BoardMove, BoardPosition, apply_board_move, apply_column_move};
 
+use crate::common::flag;
 use crate::{
     Button, DragHandle, EmptyState, ExpandToggle, Glyph, Variant,
     common::{
@@ -362,10 +363,18 @@ impl<T> Board<'_, T> {
                 }
                 _ => 0,
             };
-            cells[lane][column].push(index);
+            if let Some(cell) = cells.get_mut(lane).and_then(|lane| lane.get_mut(column)) {
+                cell.push(index);
+            }
         }
         let counts: Vec<usize> = (0..self.columns.len())
-            .map(|column| cells.iter().map(|lane| lane[column].len()).sum())
+            .map(|column| {
+                cells
+                    .iter()
+                    .filter_map(|lane| lane.get(column))
+                    .map(Vec::len)
+                    .sum()
+            })
             .collect();
         let collapsed: Vec<bool> = self
             .columns
@@ -434,9 +443,14 @@ impl<T> Board<'_, T> {
                 let origin = header_row.min;
                 // Column headers (RC-BOARD-1.1, 1.2, 1.4, 1.9, 1.10, 3).
                 for (index, column) in self.columns.iter().enumerate() {
+                    let (Some(&left), Some(&width), Some(&count)) =
+                        (lefts.get(index), widths.get(index), counts.get(index))
+                    else {
+                        continue;
+                    };
                     let rect = Rect::from_min_size(
-                        pos2(origin.x + lefts[index], origin.y),
-                        vec2(widths[index], HEADER_HEIGHT),
+                        pos2(origin.x + left, origin.y),
+                        vec2(width, HEADER_HEIGHT),
                     );
                     next_headers.push((rect, index));
                     self.header(
@@ -447,7 +461,7 @@ impl<T> Board<'_, T> {
                         &mut out,
                         rect,
                         index,
-                        counts[index],
+                        count,
                         column_landing.as_ref(),
                     );
                     let _ = column;
@@ -481,9 +495,17 @@ impl<T> Board<'_, T> {
                         ui.allocate_exact_size(vec2(total_width, height), Sense::hover());
                     let mut tallest: f32 = CELL_MIN_HEIGHT;
                     for (column_index, column) in self.columns.iter().enumerate() {
+                        let (Some(&left), Some(&width), Some(cell)) = (
+                            lefts.get(column_index),
+                            widths.get(column_index),
+                            lane_cells.get(column_index),
+                        ) else {
+                            continue;
+                        };
+                        let is_collapsed = flag(&collapsed, column_index);
                         let rect = Rect::from_min_size(
-                            pos2(row.min.x + lefts[column_index], row.min.y),
-                            vec2(widths[column_index], height),
+                            pos2(row.min.x + left, row.min.y),
+                            vec2(width, height),
                         );
                         next_cells.push((rect, lane_index, column_index));
                         let mut name = column.title.clone();
@@ -512,17 +534,21 @@ impl<T> Board<'_, T> {
                         );
                         cell_ui.spacing_mut().item_spacing.y = 0.0;
                         cell_ui.add_space(4.0);
-                        let cell = &lane_cells[column_index];
                         let current = memory
                             .current
                             .get(&(lane_index, column_index))
-                            .filter(|key| cell.iter().any(|index| keys[*index] == **key))
+                            .filter(|key| cell.iter().any(|index| keys.get(*index) == Some(*key)))
                             .cloned()
-                            .or_else(|| cell.first().map(|index| keys[*index].clone()));
+                            .or_else(|| cell.first().and_then(|index| keys.get(*index)).cloned());
                         memory.grown = 0.0;
-                        for (position, item_index) in lane_cells[column_index].iter().enumerate() {
-                            let key = &keys[*item_index];
-                            let item = &self.items[*item_index];
+                        for (position, item_index) in cell.iter().enumerate() {
+                            let (Some(key), Some(item), Some(text)) = (
+                                keys.get(*item_index),
+                                self.items.get(*item_index),
+                                texts.get(*item_index),
+                            ) else {
+                                continue;
+                            };
                             let rect = self.card(
                                 &mut cell_ui,
                                 id,
@@ -533,18 +559,19 @@ impl<T> Board<'_, T> {
                                 &CardPlace {
                                     item,
                                     key,
-                                    text: &texts[*item_index],
+                                    text,
                                     lane: lane_index,
                                     column: column_index,
                                     position,
                                     current: current.as_deref() == Some(key.as_str()),
-                                    collapsed: collapsed[column_index],
+                                    collapsed: is_collapsed,
                                     keys: &keys,
                                     cell,
                                     neighbours: (
                                         column_index
                                             .checked_sub(1)
-                                            .map(|left| lane_cells[left].as_slice()),
+                                            .and_then(|left| lane_cells.get(left))
+                                            .map(Vec::as_slice),
                                         lane_cells.get(column_index + 1).map(Vec::as_slice),
                                     ),
                                 },
@@ -553,7 +580,7 @@ impl<T> Board<'_, T> {
                             next_cards.push((rect, key.clone(), lane_index, column_index));
                             cell_ui.add_space(CARD_SPACING);
                         }
-                        let open = !collapsed[column_index];
+                        let open = !is_collapsed;
                         if open && cell.is_empty() {
                             let text = self.empty_text.as_deref().unwrap_or(strings::NO_CARDS);
                             cell_ui.vertical_centered(|ui| {
@@ -638,10 +665,11 @@ impl<T> Board<'_, T> {
             if let Some(drag) = memory.drag.take()
                 && drag.moved
                 && let Some(landing) = landing
+                && let Some(column) = self.columns.get(landing.column)
             {
                 out.moved = Some(BoardMove {
                     key: drag.key.clone(),
-                    column: self.columns[landing.column].id.clone(),
+                    column: column.id.clone(),
                     lane: self.lanes.get(landing.lane).map(|lane| lane.id.clone()),
                     target: landing.target,
                     position: landing.position,
@@ -655,10 +683,11 @@ impl<T> Board<'_, T> {
             if let Some(drag) = memory.column_drag.take()
                 && drag.moved
                 && let Some((target, position)) = column_landing
+                && let Some(target) = self.columns.get(target)
             {
                 out.column_moved = Some(BoardColumnMove {
                     key: drag.key,
-                    target: self.columns[target].id.clone(),
+                    target: target.id.clone(),
                     position,
                 });
             }
@@ -671,9 +700,10 @@ impl<T> Board<'_, T> {
             && crate::common::focus_is_free(ui, id.with(("card", key.as_str())))
             && let Some(cell) = cells.get(lane).and_then(|lane| lane.get(column))
             && let Some(next) = cell.get(position).or(cell.last())
+            && let Some(next) = keys.get(*next)
         {
-            memory.current.insert((lane, column), keys[*next].clone());
-            memory.focus = Some(keys[*next].clone());
+            memory.current.insert((lane, column), next.clone());
+            memory.focus = Some(next.clone());
             ui.ctx().request_repaint();
         }
         memory.cells = next_cells;
@@ -757,7 +787,9 @@ impl<T> Board<'_, T> {
         landing: Option<&(usize, BoardPosition)>,
     ) {
         let tokens = theme.tokens;
-        let column = &self.columns[index];
+        let Some(column) = self.columns.get(index) else {
+            return;
+        };
         let over = column.limit.is_some_and(|limit| count > limit);
         let collapsed = memory.collapsed_columns.contains(&column.id);
         let radius = rusty_theme::radius(tokens.radius);
@@ -1132,7 +1164,7 @@ impl<T> Board<'_, T> {
         // Keys: the arrows move between the cell's cards; Alt moves the card (RC-BOARD-2.3, 4.1).
         if response.has_focus() {
             let position = place.position;
-            let cell_key = |at: usize| place.cell.get(at).map(|index| &place.keys[*index]);
+            let cell_key = |at: usize| place.cell.get(at).and_then(|index| place.keys.get(*index));
             let pressed = ui.input_mut(|input| {
                 // Alt first: a plain pattern also matches a chord with Alt held.
                 let moved = [
@@ -1178,9 +1210,10 @@ impl<T> Board<'_, T> {
                 (None, Some(step)) if self.reorder => {
                     let lane = self.lanes.get(place.lane).map(|lane| lane.id.clone());
                     let within = |target: Option<&String>, position| {
+                        let column = self.columns.get(place.column)?;
                         target.map(|target| BoardMove {
                             key: key.to_owned(),
-                            column: self.columns[place.column].id.clone(),
+                            column: column.id.clone(),
                             lane: lane.clone(),
                             target: Some(target.clone()),
                             position,
@@ -1189,13 +1222,13 @@ impl<T> Board<'_, T> {
                     let across = |column: usize, cards: &[usize]| {
                         let (target, position) =
                             moves::same_place(&keys_of(cards, place.keys), position);
-                        BoardMove {
+                        self.columns.get(column).map(|column| BoardMove {
                             key: key.to_owned(),
-                            column: self.columns[column].id.clone(),
+                            column: column.id.clone(),
                             lane: lane.clone(),
                             target,
                             position,
-                        }
+                        })
                     };
                     let chosen = match step {
                         Step::Previous => within(
@@ -1206,11 +1239,11 @@ impl<T> Board<'_, T> {
                         Step::Left => place
                             .neighbours
                             .0
-                            .map(|cards| across(place.column - 1, cards)),
+                            .and_then(|cards| across(place.column - 1, cards)),
                         Step::First | Step::Last | Step::Right => place
                             .neighbours
                             .1
-                            .map(|cards| across(place.column + 1, cards)),
+                            .and_then(|cards| across(place.column + 1, cards)),
                     };
                     if let Some(chosen) = chosen {
                         let column = self
@@ -1242,7 +1275,11 @@ impl<T> Board<'_, T> {
 
 /// The keys of the items at `indices`.
 fn keys_of(indices: &[usize], keys: &[String]) -> Vec<String> {
-    indices.iter().map(|index| keys[*index].clone()).collect()
+    indices
+        .iter()
+        .filter_map(|index| keys.get(*index))
+        .cloned()
+        .collect()
 }
 
 /// Where a card is drawn and what is around it.
@@ -1303,17 +1340,19 @@ fn column_keys(
     } else {
         Some(index + 1).filter(|next| *next < columns.len())
     };
-    if let Some(target) = target {
+    if let Some(target) = target.and_then(|target| columns.get(target))
+        && let Some(column) = columns.get(index)
+    {
         out.column_moved = Some(BoardColumnMove {
-            key: columns[index].id.clone(),
-            target: columns[target].id.clone(),
+            key: column.id.clone(),
+            target: target.id.clone(),
             position: if step < 0 {
                 BoardPosition::Before
             } else {
                 BoardPosition::After
             },
         });
-        memory.focus_column = Some(columns[index].id.clone());
+        memory.focus_column = Some(column.id.clone());
     }
 }
 

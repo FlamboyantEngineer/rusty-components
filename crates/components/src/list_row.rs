@@ -920,12 +920,14 @@ impl List {
                 };
                 let mut focus_to: Option<usize> = None;
                 if let Some((from, step)) = step {
-                    match step_target(step, from, drawn.len(), |index| drawn[index].enabled) {
+                    match step_target(step, from, drawn.len(), |index| {
+                        drawn.get(index).is_some_and(|row| row.enabled)
+                    }) {
                         Some(target) => focus_to = Some(target),
                         None => past_start |= matches!(step, Step::Previous),
                     }
                     if matches!(step, Step::Previous)
-                        && (0..from).all(|index| !drawn[index].enabled)
+                        && drawn.iter().take(from).all(|row| !row.enabled)
                     {
                         past_start = true;
                     }
@@ -948,11 +950,10 @@ impl List {
                     })
                 {
                     focus_to = nearest_remaining(&memory.keys, lost, &next.keys, |index| {
-                        drawn[index].enabled
+                        drawn.get(index).is_some_and(|row| row.enabled)
                     });
                 }
-                if let Some(target) = focus_to {
-                    let row = &drawn[target];
+                if let Some(row) = focus_to.and_then(|target| drawn.get(target)) {
                     ui.memory_mut(|memory| memory.request_focus(row.id));
                     next.stop = Some(row.key.clone());
                     next.focused = Some(row.key.clone());
@@ -972,11 +973,13 @@ impl List {
                         .as_ref()
                         .and_then(|stop| {
                             nearest_remaining(&memory.keys, stop, &next.keys, |index| {
-                                drawn[index].enabled
+                                drawn.get(index).is_some_and(|row| row.enabled)
                             })
                         })
                         .or_else(|| drawn.iter().position(|row| row.enabled));
-                    next.stop = fallback.map(|index| drawn[index].key.clone());
+                    next.stop = fallback
+                        .and_then(|index| drawn.get(index))
+                        .map(|row| row.key.clone());
                     // With no enabled row there is no stop to find, now or next frame.
                     if next.stop != memory.stop {
                         ui.ctx().request_repaint();

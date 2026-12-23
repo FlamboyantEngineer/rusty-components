@@ -192,8 +192,8 @@ mod tests {
     fn nested_commands_never_overflow_the_stack() {
         let chain = |names: &str| {
             let mut source = String::from("\\def\\a{\\sqrt}");
-            for pair in names.as_bytes().windows(2) {
-                let (from, to) = (char::from(pair[0]), char::from(pair[1]));
+            for &[first, second] in names.as_bytes().array_windows() {
+                let (from, to) = (char::from(first), char::from(second));
                 crate::common::append(
                     &mut source,
                     format_args!("\\def\\{to}{{\\{from}{}}}", "\\sqrt".repeat(30)),
