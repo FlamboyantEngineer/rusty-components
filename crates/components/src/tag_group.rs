@@ -722,13 +722,8 @@ impl TagsLayout<'_, '_> {
             .get(edit.index)
             .map(|tag| tag.text.clone())
             .unwrap_or_default();
-        let invalid = edit.invalid;
-        ui.ctx().accesskit_node_builder(editor_id, |node| {
-            node.set_label(strings::edit_value(&tag));
-            if invalid {
-                node.set_invalid(accesskit::Invalid::True);
-            }
-        });
+        let label = Some(strings::edit_value(&tag));
+        crate::text_field::describe_text(ui.ctx(), editor_id, label, edit.invalid, false);
         out.editor = Some(response);
     }
 }

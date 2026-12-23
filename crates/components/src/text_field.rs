@@ -43,6 +43,7 @@ pub enum TextFieldType {
 }
 
 /// What the text box inside an input or a text field is given.
+#[derive(Clone, Copy)]
 pub(crate) struct TextBox<'b> {
     pub control_id: Id,
     pub size: Size,
@@ -65,6 +66,89 @@ pub(crate) struct TextBox<'b> {
     pub mono: bool,
     /// Draws tokens of the text as pills (a comment composer's mentions).
     pub tokens: Option<TokenBox<'b>>,
+}
+
+impl TextBox<'_> {
+    /// An editable box for one line in `frame`, as a field draws it.
+    pub(crate) fn new(control_id: Id, frame: FrameState) -> Self {
+        Self {
+            control_id,
+            size: Size::Md,
+            placeholder: None,
+            masked: false,
+            multiline: false,
+            min_rows: 1,
+            max_rows: None,
+            autosize: false,
+            read_only: false,
+            ring_on_focus: true,
+            frame,
+            highlight: None,
+            mono: false,
+            tokens: None,
+        }
+    }
+}
+
+/// Names the text of `id` and says whether it is invalid and read-only.
+pub(crate) fn describe_text(
+    ctx: &egui::Context,
+    id: Id,
+    label: Option<String>,
+    invalid: bool,
+    read_only: bool,
+) {
+    ctx.accesskit_node_builder(id, |node| {
+        if let Some(label) = label {
+            node.set_label(label);
+        }
+        if invalid {
+            node.set_invalid(egui::accesskit::Invalid::True);
+        }
+        if read_only {
+            node.set_read_only();
+        }
+    });
+}
+
+/// Draws a plain input or textarea: `options` without a field around it, which draws the ring on
+/// keyboard focus only (`.ui-textarea[data-focus-visible]`).
+pub(crate) fn plain_text_box(
+    ui: &mut Ui,
+    value: &mut String,
+    width: Option<f32>,
+    options: TextBox<'_>,
+    label: Option<String>,
+    invalid: bool,
+) -> Response {
+    let enabled = !options.frame.disabled;
+    let width = width.unwrap_or_else(|| ui.available_width());
+    let options = TextBox {
+        ring_on_focus: false,
+        frame: FrameState {
+            status: if invalid {
+                ValidationStatus::Invalid
+            } else {
+                ValidationStatus::Valid
+            },
+            read_only: options.read_only,
+            ..options.frame
+        },
+        ..options
+    };
+    let response = ui
+        .add_enabled_ui(enabled, |ui| {
+            text_box(ui, value, width, &options, None, None)
+        })
+        .inner;
+    describe_text(
+        ui.ctx(),
+        options.control_id,
+        label,
+        invalid,
+        options.read_only,
+    );
+    response
 }
 
 /// The tokens a text box draws as pills, and how.
@@ -520,54 +604,25 @@ impl Widget for Input<'_> {
             (None, Some(label)) => ui.make_persistent_id(label),
             (None, None) => ui.next_auto_id(),
         };
-        let enabled = self.enabled && ui.is_enabled();
-        let width = self.width.unwrap_or_else(|| ui.available_width());
+        let frame = FrameState {
+            disabled: !(self.enabled && ui.is_enabled()),
+            ..FrameState::default()
+        };
         let options = TextBox {
-            control_id,
             size: self.size,
             placeholder: self.placeholder.as_deref(),
             masked: self.masked,
-            multiline: false,
-            min_rows: 1,
-            max_rows: None,
-            autosize: false,
             read_only: self.read_only,
-            ring_on_focus: false,
-            highlight: None,
-            mono: false,
-            tokens: None,
-            frame: FrameState {
-                focused: false,
-                dirty: false,
-                status: if self.invalid {
-                    ValidationStatus::Invalid
-                } else {
-                    ValidationStatus::Valid
-                },
-                read_only: self.read_only,
-                disabled: !enabled,
-            },
+            ..TextBox::new(control_id, frame)
         };
-        let response = ui
-            .add_enabled_ui(enabled, |ui| {
-                text_box(ui, self.value, width, &options, None, None)
-            })
-            .inner;
-        let label = self.label;
-        let invalid = self.invalid;
-        let read_only = self.read_only;
-        ui.ctx().accesskit_node_builder(control_id, |node| {
-            if let Some(label) = label {
-                node.set_label(label);
-            }
-            if invalid {
-                node.set_invalid(egui::accesskit::Invalid::True);
-            }
-            if read_only {
-                node.set_read_only();
-            }
-        });
-        response
+        plain_text_box(
+            ui,
+            self.value,
+            self.width,
+            options,
+            self.label,
+            self.invalid,
+        )
     }
 }
 
@@ -883,8 +938,14 @@ impl<'a> TextField<'a> {
         };
 
         let width = ui.available_width();
+        let frame = FrameState {
+            focused: false,
+            dirty: dirty_before,
+            status: memory.status,
+            read_only: self.options.read_only,
+            disabled: !enabled,
+        };
         let options = TextBox {
-            control_id,
             size: self.options.size,
             placeholder: self.placeholder.as_deref(),
             masked: masked_kind && !revealed_now,
@@ -893,17 +954,8 @@ impl<'a> TextField<'a> {
             max_rows: self.max_rows,
             autosize: self.autosize,
             read_only: locked,
-            ring_on_focus: true,
             highlight: self.highlight,
-            mono: false,
-            tokens: None,
-            frame: FrameState {
-                focused: false,
-                dirty: dirty_before,
-                status: memory.status,
-                read_only: self.options.read_only,
-                disabled: !enabled,
-            },
+            ..TextBox::new(control_id, frame)
         };
         let response = text_box(
             ui,

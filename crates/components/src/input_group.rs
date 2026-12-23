@@ -328,19 +328,7 @@ impl InputGroup<'_> {
         response.rect = Rect::from_min_size(rect.min, vec2(rect.width(), used.max(rect.height())));
         crate::common::reveal_focus(&response);
         let label = self.label.clone();
-        let invalid = self.invalid;
-        let read_only = self.read_only;
-        ui.ctx().accesskit_node_builder(control_id, |node| {
-            if let Some(label) = label {
-                node.set_label(label);
-            }
-            if invalid {
-                node.set_invalid(accesskit::Invalid::True);
-            }
-            if read_only {
-                node.set_read_only();
-            }
-        });
+        crate::text_field::describe_text(ui.ctx(), control_id, label, self.invalid, self.read_only);
         response
     }
 }

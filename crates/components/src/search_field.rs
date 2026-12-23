@@ -439,22 +439,18 @@ impl<'a> SearchField<'a> {
         if changed {
             response.mark_changed();
         }
-        let label = self.label.clone();
-        let control_only = self.layout == SearchLabelLayout::ControlOnly;
-        let invalid = validation.is_invalid();
-        let read_only = self.read_only;
         ui.ctx().accesskit_node_builder(control_id, |node| {
             node.set_role(accesskit::Role::SearchInput);
-            if control_only {
-                node.set_label(label);
-                if invalid {
-                    node.set_invalid(accesskit::Invalid::True);
-                }
-                if read_only {
-                    node.set_read_only();
-                }
-            }
         });
+        if self.layout == SearchLabelLayout::ControlOnly {
+            crate::text_field::describe_text(
+                ui.ctx(),
+                control_id,
+                Some(self.label.clone()),
+                validation.is_invalid(),
+                self.read_only,
+            );
+        }
         let report = FieldReport {
             validation: validation.clone(),
             note: None,
