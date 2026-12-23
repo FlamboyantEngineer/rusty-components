@@ -583,6 +583,16 @@ pub(crate) fn remembered_trail(ui: &Ui, id: egui::Id) -> f32 {
 }
 
 /// Runs `add` where it can lay its parts out from its top left corner, `ui.cursor().min`. That is
+/// Keeps the trailing width of a [`row_with_trail`] of `id` whose caller stacks the parts in a
+/// narrow room, so that it puts them side by side again once they fit.
+pub(crate) fn remember_trail(ui: &Ui, id: egui::Id, trail: f32) {
+    let memory: RowMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    if (memory.trail - trail).abs() > 0.5 {
+        ui.data_mut(|data| data.insert_temp(id, RowMemory { trail, ..memory }));
+        ui.ctx().request_repaint();
+    }
+}
+
 /// the next place only in a layout that runs to the right or down: in one that runs to the left or
 /// up the corner is infinitely far away. There `add` gets a `Ui` of its own, with the room the
 /// layout has left, placed by the size `add` took the pass before: next to the widget before it,

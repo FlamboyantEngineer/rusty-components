@@ -207,3 +207,30 @@ fn sections_of_one_title_keep_apart() {
     assert!(harness.query_by_label("First body").is_none());
     assert!(harness.query_by_label("Second body").is_some());
 }
+
+// RC-SECTION-HEADER-1.6: actions that dropped below the title come back beside it once they fit.
+#[test]
+fn a_section_headers_actions_come_back_beside_the_title() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(404.0, 200.0))
+        .build_ui_state(
+            |ui, count: &mut usize| {
+                SectionHeader::new("Files").show(ui, |ui| {
+                    for n in 1..=*count {
+                        ui.add(Button::new(format!("Action {n}")));
+                    }
+                });
+            },
+            1_usize,
+        );
+    harness.run();
+    let beside = harness.get_by_label("Action 1").rect();
+    let title = harness.get_by_label("Files").rect();
+    assert!(beside.left() > title.right() && beside.top() < title.bottom());
+    *harness.state_mut() = 4;
+    harness.run();
+    assert!(harness.get_by_label("Action 1").rect().top() >= title.bottom());
+    *harness.state_mut() = 1;
+    harness.run();
+    assert_eq!(harness.get_by_label("Action 1").rect(), beside);
+}
