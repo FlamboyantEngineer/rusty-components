@@ -265,8 +265,7 @@ impl Steps {
         let column = width / count as f32;
         let top = ui.cursor().min;
         let mut bottom = top.y;
-        for (index, step) in self.items.iter().enumerate() {
-            let status = statuses[index];
+        for (index, (step, &status)) in self.items.iter().zip(statuses).enumerate() {
             let left = top.x + column * index as f32;
             let center = left + column / 2.0;
             // The marker, 20 px, with 2 px of padding above it.
@@ -307,7 +306,11 @@ impl Steps {
         }
         if self.compact {
             let text = match current {
-                Some(at) => self.items[at].label.clone(),
+                Some(at) => self
+                    .items
+                    .get(at)
+                    .map(|step| step.label.clone())
+                    .unwrap_or_default(),
                 None if self.complete => "Completed".to_owned(),
                 None => String::new(),
             };
@@ -337,8 +340,7 @@ impl Steps {
         let width = ui.available_width();
         let left = ui.cursor().min.x;
         let mut y = ui.cursor().min.y;
-        for (index, step) in self.items.iter().enumerate() {
-            let status = statuses[index];
+        for (index, (step, &status)) in self.items.iter().zip(statuses).enumerate() {
             let marker = Rect::from_min_size(pos2(left + 2.0, y + 2.0), Vec2::splat(20.0));
             let text_rect = Rect::from_min_max(
                 pos2(marker.max.x + 8.0, marker.min.y),

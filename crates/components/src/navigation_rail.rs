@@ -563,12 +563,16 @@ impl<'a> NavigationRail<'a> {
 /// Down and Up move to the next and previous link or group button, Home and End to the first
 /// and last (RC-NAVIGATION-RAIL-1.5).
 fn arrow_keys(ui: &Ui, order: &[Id]) {
-    let Some(place) = order.iter().position(|id| ui.memory(|m| m.has_focus(*id))) else {
+    let Some((place, &focused)) = order
+        .iter()
+        .enumerate()
+        .find(|(_, id)| ui.memory(|m| m.has_focus(**id)))
+    else {
         return;
     };
     ui.memory_mut(|m| {
         m.set_focus_lock_filter(
-            order[place],
+            focused,
             EventFilter {
                 vertical_arrows: true,
                 ..EventFilter::default()
@@ -579,7 +583,7 @@ fn arrow_keys(ui: &Ui, order: &[Id]) {
     let target = if pressed(Key::ArrowDown) {
         order.get(place + 1)
     } else if pressed(Key::ArrowUp) {
-        place.checked_sub(1).map(|place| &order[place])
+        place.checked_sub(1).and_then(|place| order.get(place))
     } else if pressed(Key::Home) {
         order.first()
     } else if pressed(Key::End) {

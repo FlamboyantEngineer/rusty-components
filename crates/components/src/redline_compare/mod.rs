@@ -385,7 +385,7 @@ impl<'a> RedlineCompare<'a> {
         for (index, row) in comparison.rows.iter().enumerate() {
             let top = ui.cursor().min.y;
             let row_id = id.with(("row", &row.key));
-            let cached = state.heights[index];
+            let cached = state.heights.get(index).copied().unwrap_or_default();
             let target = state.focus.as_deref() == Some(row.key.as_str());
             let focused = ui.memory(|memory| memory.has_focus(row_id));
             let rect = Rect::from_min_size(pos2(left, top), vec2(width, cached));
@@ -407,7 +407,9 @@ impl<'a> RedlineCompare<'a> {
                 last,
             };
             let outcome = self.row(ui, &context, row, left, width);
-            state.heights[index] = outcome.height;
+            if let Some(height) = state.heights.get_mut(index) {
+                *height = outcome.height;
+            }
             if target {
                 if focused {
                     state.focus = None;
@@ -476,8 +478,7 @@ impl<'a> RedlineCompare<'a> {
             &[RedlineSide::Both]
         };
         let ranges = cell_ranges(left, width, split);
-        for (index, side) in sides.iter().enumerate() {
-            let (x0, x1) = ranges[index];
+        for (index, (side, &(x0, x1))) in sides.iter().zip(&ranges).enumerate() {
             match side_block(row, *side) {
                 Some(block) => {
                     let words = redline_words(row, *side);
@@ -912,8 +913,10 @@ fn paint_block(
     }
     let origin = pos2(text_left, top + pad_y);
     let safe = |link: &InlineLink| is_openable_url(&link.href, &DEFAULT_URL_SCHEMES);
-    if let Some(index) = interact_links(ui, theme, &galley, origin, &links, id, safe) {
-        ui.ctx().open_url(OpenUrl::new_tab(&links[index].href));
+    if let Some(index) = interact_links(ui, theme, &galley, origin, &links, id, safe)
+        && let Some(link) = links.get(index)
+    {
+        ui.ctx().open_url(OpenUrl::new_tab(&link.href));
     }
     painter.galley(origin, galley, theme.text());
     height

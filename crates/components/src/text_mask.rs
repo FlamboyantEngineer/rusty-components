@@ -233,7 +233,9 @@ impl TextMask {
                 Part::Slot(_) => {
                     text.push_str(&pending);
                     pending.clear();
-                    text.push(characters[filled]);
+                    if let Some(&character) = characters.get(filled) {
+                        text.push(character);
+                    }
                     filled += 1;
                 }
             }
@@ -283,11 +285,8 @@ impl TextMask {
                 index = index.checked_sub(1)?;
             }
         }
-        if index >= characters.len() {
-            return None;
-        }
+        let removed = characters.get(index)?.to_string();
         let before: String = characters.get(..index).unwrap_or_default().iter().collect();
-        let removed = characters[index].to_string();
         let after: String = characters
             .get(index + 1..)
             .unwrap_or_default()
@@ -321,11 +320,12 @@ impl TextMask {
         } else {
             caret.checked_sub(1)
         };
-        let Some(index) = index.filter(|index| *index < characters.len()) else {
+        let Some((index, removed)) =
+            index.and_then(|index| Some((index, characters.get(index)?.to_string())))
+        else {
             return (self.unmask(text), caret);
         };
         let before: String = characters.get(..index).unwrap_or_default().iter().collect();
-        let removed = characters[index].to_string();
         let after: String = characters
             .get(index + 1..)
             .unwrap_or_default()

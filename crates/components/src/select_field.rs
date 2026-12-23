@@ -562,12 +562,13 @@ impl SelectField<'_> {
                         input.consume_key(Modifiers::NONE, Key::ArrowLeft),
                     )
                 });
-                let children = &index.nodes[at].children;
+                let (children, parent) = index.at(at).map_or((&[][..], None), |node| {
+                    (node.children.as_slice(), node.parent)
+                });
                 let open = memory.expanded.contains(&at_id);
-                if right && !children.is_empty() {
+                if right && let Some(&first) = children.first() {
                     if open {
-                        memory.highlight =
-                            Some(RowKey::Option(index.nodes[children[0]].node.id.clone()));
+                        memory.highlight = index.id_at(first).map(RowKey::Option);
                     } else {
                         memory.expanded.push(at_id.clone());
                         ui.ctx().request_repaint();
@@ -578,9 +579,8 @@ impl SelectField<'_> {
                     if open {
                         memory.expanded.retain(|branch| *branch != at_id);
                         ui.ctx().request_repaint();
-                    } else if let Some(parent) = index.nodes[at].parent {
-                        memory.highlight =
-                            Some(RowKey::Option(index.nodes[parent].node.id.clone()));
+                    } else if let Some(parent) = parent {
+                        memory.highlight = index.id_at(parent).map(RowKey::Option);
                         memory.scroll = true;
                     }
                 }
@@ -795,7 +795,7 @@ impl SelectField<'_> {
                 (SelectValue::Multiple(_), Some(index)) => index
                     .chosen(&ids, self.propagation)
                     .into_iter()
-                    .map(|at| index.nodes[at].node.id.clone())
+                    .filter_map(|at| index.id_at(at))
                     .collect(),
                 _ => ids.clone(),
             };

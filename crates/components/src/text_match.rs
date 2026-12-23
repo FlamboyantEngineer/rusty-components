@@ -191,11 +191,11 @@ impl Folded {
 
     /// The original range of folded bytes `start..end`, when they cover whole clusters.
     fn original(&self, start: usize, end: usize) -> Option<Range<usize>> {
-        if end <= start || !self.starts[start] || !self.ends[end] {
+        if end <= start || !*self.starts.get(start)? || !*self.ends.get(end)? {
             return None;
         }
-        let first = &self.clusters[self.cluster_of[start]];
-        let last = &self.clusters[self.cluster_of[end - 1]];
+        let first = self.clusters.get(*self.cluster_of.get(start)?)?;
+        let last = self.clusters.get(*self.cluster_of.get(end - 1)?)?;
         Some(first.start..last.end)
     }
 }

@@ -523,7 +523,9 @@ fn option_row(
     active: bool,
 ) -> Rect {
     let tokens = &theme.tokens;
-    let row = &look.rows[index];
+    let Some(row) = look.rows.get(index) else {
+        return Rect::NOTHING;
+    };
     let width = ui.available_width();
     let label_room = (width - 12.0 - look.kind_width - look.description_width)
         .max(look.label_width.min(8.0 * tokens.font_size_md));

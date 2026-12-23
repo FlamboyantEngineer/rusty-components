@@ -65,8 +65,9 @@ fn is_safe_boundary(source: &str, offset: usize) -> bool {
     if offset == 0 || offset >= source.len() {
         return true;
     }
-    let bytes = source.as_bytes();
-    let (before, after) = (bytes[offset - 1], bytes[offset]);
+    let Some(&[before, after]) = source.as_bytes().get(offset - 1..=offset) else {
+        return true;
+    };
     before < 0x80 && after < 0x80 && !(before == b'\r' && after == b'\n')
 }
 

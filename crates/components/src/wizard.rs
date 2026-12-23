@@ -498,8 +498,8 @@ impl<'a> Wizard<'a> {
             );
         }
         if !pending {
-            if back && index > 0 {
-                moved = Some(steps[index - 1].id.clone());
+            if back && let Some(previous) = index.checked_sub(1).and_then(|at| steps.get(at)) {
+                moved = Some(previous.id.clone());
             }
             if skip && let (Some(step), Some(next)) = (steps.get(index), steps.get(index + 1)) {
                 if !memory.skipped.contains(&step.id) {

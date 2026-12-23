@@ -219,7 +219,10 @@ pub(super) fn duplicate_block(state: &mut EditorState) -> CommandResult {
         return Ok(None);
     };
     let doc = state.doc();
-    let trees: Vec<BlockTree> = doc.children(None)[range.clone()]
+    let trees: Vec<BlockTree> = doc
+        .children(None)
+        .get(range.clone())
+        .unwrap_or_default()
         .iter()
         .filter_map(|&id| doc.tree(id))
         .collect();
@@ -270,7 +273,10 @@ pub(super) fn delete_block(state: &mut EditorState) -> CommandResult {
         let children = doc.children(None);
         let selection = match children.get(range.start) {
             Some(&next) => start_in(doc, next),
-            None => end_in(doc, children[range.start - 1]),
+            None => match range.start.checked_sub(1).and_then(|at| children.get(at)) {
+                Some(&last) => end_in(doc, last),
+                None => return Ok(false),
+            },
         };
         tr.set_selection(selection);
         Ok(true)

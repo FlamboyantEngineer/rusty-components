@@ -1730,13 +1730,10 @@ pub fn chat_typing(names: &[&str]) -> String {
 /// `chatSeenBy`: says who has seen a message (`Seen by Ana, Ben and 3 others`).
 #[must_use]
 pub fn chat_seen_by(names: &[&str]) -> String {
-    if names.len() > 3 {
-        format!(
-            "Seen by {}, {} and {} others",
-            names[0],
-            names[1],
-            names.len() - 2
-        )
+    if let [first, second, rest @ ..] = names
+        && rest.len() > 1
+    {
+        format!("Seen by {first}, {second} and {} others", rest.len())
     } else {
         format!("Seen by {}", item_list_and(names))
     }

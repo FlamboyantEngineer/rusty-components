@@ -295,8 +295,12 @@ impl ProseTable {
                     .split_whitespace()
                     .map(|word| crate::common::galley(ui, word, font.clone()).size().x)
                     .fold(0.0_f32, f32::max);
-                natural[column] = natural[column].max(line + PAD_X * 2.0);
-                least[column] = least[column].max(word + PAD_X * 2.0);
+                if let Some(natural) = natural.get_mut(column) {
+                    *natural = natural.max(line + PAD_X * 2.0);
+                }
+                if let Some(least) = least.get_mut(column) {
+                    *least = least.max(word + PAD_X * 2.0);
+                }
             };
             for (column, heading) in self.columns.iter().enumerate() {
                 measure(&heading.label, &strong, column);
@@ -310,9 +314,11 @@ impl ProseTable {
             }
             let widths = column_widths(&natural, &least, (width - BORDER).max(0.0));
             let height = |part: Part, text: &dyn Fn(usize) -> String| {
-                (0..count)
-                    .map(|column| {
-                        let wrap = widths[column] - PAD_X * 2.0;
+                widths
+                    .iter()
+                    .enumerate()
+                    .map(|(column, width)| {
+                        let wrap = width - PAD_X * 2.0;
                         layout(&text(column), font_of(part, column), wrap).size().y
                     })
                     .fold(0.0_f32, f32::max)
@@ -485,7 +491,7 @@ impl ProseTable {
                         ColumnAlign::End => inner.right() - galley.size().x,
                     };
                     painter.galley(pos2(gx, inner.top()), galley, theme.text());
-                    x += widths[column];
+                    x += *width;
                 }
             }
             let bottom = y + BORDER / 2.0 + 8.0;

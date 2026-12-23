@@ -724,14 +724,14 @@ fn level_corners(from: End, to: End, boxes: [Rect; 2], shift: f32) -> Vec<Pos2> 
             (corners, crossings, size)
         })
         .collect();
-    if scored
-        .first()
-        .is_some_and(|(_, crossings, _)| *crossings == 0)
-    {
-        return scored[0].0.clone();
+    let Some((first, rest)) = scored.split_first() else {
+        return Vec::new();
+    };
+    if first.1 == 0 {
+        return first.0.clone();
     }
-    let mut chosen = &scored[0];
-    for option in scored.get(1..).unwrap_or_default() {
+    let mut chosen = first;
+    for option in rest {
         if option.1 < chosen.1 || (option.1 == chosen.1 && option.2 < chosen.2) {
             chosen = option;
         }

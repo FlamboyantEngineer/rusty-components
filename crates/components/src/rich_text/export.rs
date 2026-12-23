@@ -54,6 +54,14 @@ fn kind(node: &Value) -> &str {
     node["type"].as_str().unwrap_or_default()
 }
 
+/// The attribute `name` of a node or mark, null when it has none.
+fn attr<'v>(node: &'v Value, name: &str) -> &'v Value {
+    static NULL: Value = Value::Null;
+    node.get("attrs")
+        .and_then(|attrs| attrs.get(name))
+        .unwrap_or(&NULL)
+}
+
 /// An attribute as text, as JavaScript's `String()` writes it.
 fn attr_text(value: &Value) -> Option<String> {
     match value {
@@ -99,10 +107,10 @@ fn same_mark(a: &Value, b: &Value) -> bool {
 fn mark_tag(mark: &Value) -> (&'static str, Vec<(&'static str, Option<String>)>) {
     match kind(mark) {
         "link" => {
-            let href = attr_text(&mark["attrs"]["href"]).filter(|href| {
+            let href = attr_text(attr(mark, "href")).filter(|href| {
                 crate::safe_url::is_safe_url(href, &crate::safe_url::DEFAULT_URL_SCHEMES)
             });
-            let title = attr_text(&mark["attrs"]["title"]);
+            let title = attr_text(attr(mark, "title"));
             ("a", vec![("href", href), ("title", title)])
         }
         "bold" => ("strong", Vec::new()),
@@ -163,7 +171,7 @@ fn block(node: &Value, out: &mut String) {
             out.push_str("</p>");
         }
         "heading" => {
-            let level = node["attrs"]["level"].as_u64().unwrap_or(1).clamp(1, 3);
+            let level = attr(node, "level").as_u64().unwrap_or(1).clamp(1, 3);
             crate::common::append(out, format_args!("<h{level}>"));
             inline(node, out);
             crate::common::append(out, format_args!("</h{level}>"));
@@ -177,7 +185,7 @@ fn block(node: &Value, out: &mut String) {
         "blockquote" => wrap(node, out, "blockquote", &[]),
         "bulletList" => wrap(node, out, "ul", &[]),
         "orderedList" => {
-            let start = node["attrs"]["start"]
+            let start = attr(node, "start")
                 .as_i64()
                 .filter(|start| *start != 1)
                 .map(|start| start.to_string());
@@ -191,7 +199,7 @@ fn block(node: &Value, out: &mut String) {
             &[("data-type", Some("taskList".to_owned()))],
         ),
         "taskItem" => {
-            let checked = node["attrs"]["checked"].as_bool() == Some(true);
+            let checked = attr(node, "checked").as_bool() == Some(true);
             open(
                 out,
                 "li",

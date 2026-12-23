@@ -76,12 +76,12 @@ impl<'n> TreeIndex<'n> {
     }
 
     /// The indexed node `at`.
-    fn at(&self, at: usize) -> Option<&Indexed<'n>> {
+    pub(crate) fn at(&self, at: usize) -> Option<&Indexed<'n>> {
         self.nodes.get(at)
     }
 
     /// The id of node `at`.
-    fn id_at(&self, at: usize) -> Option<String> {
+    pub(crate) fn id_at(&self, at: usize) -> Option<String> {
         self.at(at).map(|indexed| indexed.node.id.clone())
     }
 

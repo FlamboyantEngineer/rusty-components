@@ -635,7 +635,9 @@ impl Level {
             }
         }
         if let Some(bar) = self.bar {
-            let on_submenu = at.is_some_and(|at| rows[at].submenu);
+            let on_submenu = at
+                .and_then(|at| rows.get(at))
+                .is_some_and(|row| row.submenu);
             let step = if pressed(Key::ArrowLeft) {
                 Some(BarStep::Back)
             } else if !on_submenu && pressed(Key::ArrowRight) {
@@ -1506,7 +1508,9 @@ impl MenubarUi<'_> {
                 BarStep::Back => (at + count - 1) % count,
                 BarStep::On => (at + 1) % count,
             };
-            let next = self.menus[next];
+            let Some(&next) = self.menus.get(next) else {
+                return;
+            };
             ui.data_mut(|data| data.insert_temp(self.bar_id.with("next"), next));
             ui.ctx().request_repaint();
         }

@@ -296,7 +296,9 @@ impl<T, R: Fn(&T, &str) -> CellValue> Pivoting<'_, T, R> {
                 groups.push((key, Vec::new()));
                 groups.len() - 1
             });
-            groups[at].1.push(record);
+            if let Some((_, members)) = groups.get_mut(at) {
+                members.push(record);
+            }
         }
         groups.sort_by(|a, b| compare_pivot_keys(&a.0, &b.0));
         groups
@@ -373,17 +375,19 @@ impl<T, R: Fn(&T, &str) -> CellValue> Pivoting<'_, T, R> {
             parent: None,
         }];
         loop {
-            let depth = levels.len() - 1;
-            let next = levels[depth].pending.next();
-            if let Some((key, members)) = next {
-                let mut path = levels[depth]
+            let depth = levels.len().saturating_sub(1);
+            let Some(level) = levels.last_mut() else {
+                return Vec::new();
+            };
+            if let Some((key, members)) = level.pending.next() {
+                let mut path = level
                     .parent
                     .as_ref()
                     .map_or_else(Vec::new, |parent| parent.path.clone());
                 path.push(key.clone());
                 let row = PivotRow {
                     key: pivot_path_key(&path),
-                    field: self.layout.rows[depth].clone(),
+                    field: self.layout.rows.get(depth).cloned().unwrap_or_default(),
                     value: key,
                     path,
                     cells: self.aggregate_columns(&members),
@@ -396,7 +400,7 @@ impl<T, R: Fn(&T, &str) -> CellValue> Pivoting<'_, T, R> {
                         built: Vec::new(),
                         parent: Some(row),
                     }),
-                    None => levels[depth].built.push(row),
+                    None => level.built.push(row),
                 }
                 continue;
             }
