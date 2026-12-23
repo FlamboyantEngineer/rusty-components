@@ -45,7 +45,6 @@ pulldown-cmark = { version = "0.13", default-features = false, optional = true }
 # links and the outline.
 hayro = { version = "0.10", optional = true }
 # A code editor keeps the indentation on Enter, Tab, Shift+Tab, Backspace and closing brackets.
-alumina-code = { version = "=0.1.1", optional = true }
 # The rich text editor runs on the canvist engine (Unlicense): its ProseMirror-shaped document
 # model, commands, keymaps, history and input rules, and its layout (line breaking, hit testing,
 # caret motion, display lists), which this crate measures and paints with egui. canvist is young:
@@ -93,7 +92,7 @@ rich-text = ["dep:canvist", "dep:serde_json"]
 # The math preview, typesetting LaTeX.
 math = ["dep:pulldown-latex"]
 # Code blocks, the code editor and its JSON editing, and the expression field.
-code = ["dep:regex-automata", "dep:alumina-code", "dep:serde_json"]
+code = ["dep:regex-automata", "dep:serde_json"]
 # Markdown and the conversation family: chat, comments, composers, reactions and message
 # scrollers. Chat draws fenced code and tool calls with the code widgets, and a change to a file
 # with the text diff.

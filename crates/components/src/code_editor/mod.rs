@@ -7,6 +7,7 @@ mod complete;
 mod diagnostics;
 mod edit;
 mod field;
+mod indent;
 mod keys;
 mod paint;
 mod search;
@@ -1153,7 +1154,7 @@ fn changed_range(old: &str, new: &str) -> (Range<usize>, usize) {
 
 /// Selects `selection` (bytes of `text`) in the text area `text_id`, recording the text before
 /// and after for its undo.
-pub(crate) fn apply_edit(ui: &Ui, text_id: Id, text: &mut String, edit: &alumina_code::Edit) {
+pub(crate) fn apply_edit(ui: &Ui, text_id: Id, text: &mut String, edit: &indent::Edit) {
     let mut state = TextEditState::load(ui.ctx(), text_id).unwrap_or_default();
     let mut undoer = state.undoer();
     if let Some(before) = state.cursor.char_range() {

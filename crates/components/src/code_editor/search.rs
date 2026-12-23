@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use alumina_code::Edit;
+use super::indent::Edit;
 
 use super::edit::edit;
 
