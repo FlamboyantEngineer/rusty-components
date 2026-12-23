@@ -968,6 +968,22 @@ fn a_blocked_submit_focuses_inside_date_and_signature_fields() {
     });
     let day = label.unwrap_or_default();
     assert!(day.contains("January 1, 2000"), "a day: {day}");
+    // RC-MULTI-DATE-FIELD-1.3: also on a day that may not be chosen, or a value out of bounds.
+    let label = focus_after_blocked(|ui| {
+        let _ = MultiDateField::new("Days", &mut Vec::new())
+            .required(true)
+            .unavailable(|_| true)
+            .show(ui);
+    });
+    let day = label.unwrap_or_default();
+    assert!(day.contains("January 1, 2000"), "an unavailable day: {day}");
+    let label = focus_after_blocked(|ui| {
+        let _ = MultiDateField::new("Days", &mut vec!["2026-03-20".to_owned()])
+            .max_value("2026-03-10")
+            .show(ui);
+    });
+    let day = label.unwrap_or_default();
+    assert!(day.contains("March 10, 2026"), "the last day: {day}");
     let label = focus_after_blocked(|ui| {
         let _ = PeriodField::month("Month", &mut None)
             .required(true)
