@@ -31,7 +31,7 @@ buttons, dots or thumbnails, arrow keys, swiping and rotation.
 - **2.3** `swiping` turns a drag across the viewport into a move once it travels 48 px or a fifth
   of the viewport (at least 10 px): leftward shows the next page. A drag that has gone mostly down
   or up after 10 px, or that starts on a control inside a slide, moves no slide; a finger's then
-  scrolls the page.
+  scrolls the page. Escape gives the drag up.
 
 ## RC-CAROUSEL-3 Rotation
 

@@ -219,7 +219,7 @@ view, the keyboard's value) and returns a `ChartResponse`.
   names and tables; `x_label` names the axis under the plot.
 - **14.2** The plot is a focusable pane named `<label> plot`. Dragging a zoomed plot pans it,
   Shift+drag zooms to an interval (shaded while it is chosen, and ending at the plot's edge when the
-  pointer leaves it), Ctrl+wheel or a pinch zooms around the pointer, over a cursor, a point or an
+  pointer leaves it, and given up by Escape), Ctrl+wheel or a pinch zooms around the pointer, over a cursor, a point or an
   event as well. Focused, Left and Right pan a fifth of the view, + and − zoom at its centre by 0.8
   and 1.25, Home resets. Every move works in the displayed scale and stays inside the extent; the
   plot's menu has Reset view. A finger that moves down the plot, an axis or a cursor scrolls the

@@ -2,7 +2,7 @@
 //! visible x range over the data's extent, panned, zoomed and reset by pointer and keyboard.
 
 use crate::common::layer::{in_layer, pointer_over};
-use crate::common::{access, drag};
+use crate::common::{access, drag, drag_dropped};
 use egui::{
     CornerRadius, CursorIcon, EventFilter, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo,
 };
@@ -507,6 +507,7 @@ pub(crate) fn viewport(
     if response.drag_stopped() {
         if let (Some(Drag::Select { from }), Some(pos)) = (state.drag, pointer)
             && (pos.x - from).abs() > 3.0
+            && drag_dropped(&response)
         {
             let axis = axis_now(state);
             let (from, to) = (axis.invert(on_axis(from)), axis.invert(on_axis(pos.x)));

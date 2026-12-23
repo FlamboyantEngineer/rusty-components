@@ -666,7 +666,8 @@ impl CarouselState {
         }
         let travel = self.swipe.take().unwrap_or(0.0);
         let threshold = (viewport.width() / 5.0).min(48.0);
-        (travel.abs() >= threshold.max(10.0)).then_some(travel < 0.0)
+        let far = travel.abs() >= threshold.max(10.0);
+        (far && crate::common::drag_dropped(response)).then_some(travel < 0.0)
     }
 }
 

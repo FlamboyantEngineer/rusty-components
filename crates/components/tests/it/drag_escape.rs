@@ -396,3 +396,55 @@ mod diagram {
         });
     }
 }
+
+// RC-CHART-14.2, RC-FOCUS-3.2
+#[cfg(feature = "charts")]
+#[test]
+fn escape_abandons_an_interval_dragged_on_a_chart() {
+    use rusty_components::{LinkedChannel, LinkedLineChart};
+    let mut before = None;
+    assert_escape_abandons(
+        move |ui| {
+            let values = (0..=100).map(|x| (f64::from(x), f64::from(x % 7)));
+            let range = LinkedLineChart::new("c", "Capture")
+                .channel(LinkedChannel::new("a", "Alpha", values))
+                .show(ui)
+                .view
+                .visible_range;
+            let last = before.replace(range);
+            last.is_some_and(|last| last != range)
+        },
+        |harness| {
+            harness.event(Event::ModifiersChanged(Modifiers::SHIFT));
+            let plot = harness.get_by_role(egui::Role::Pane).rect();
+            (
+                plot.lerp_inside(vec2(0.2, 0.5)),
+                plot.lerp_inside(vec2(0.8, 0.5)),
+            )
+        },
+    );
+}
+
+// RC-CAROUSEL-2.3, RC-FOCUS-3.2
+#[test]
+fn escape_abandons_a_swipe() {
+    use rusty_components::Carousel;
+    let mut index = 0;
+    assert_escape_abandons(
+        move |ui| {
+            let before = index;
+            let _ = Carousel::new("carousel", "Pictures", 3)
+                .index(&mut index)
+                .swiping(true)
+                .show(ui, |ui, index| {
+                    ui.label(format!("Slide {index}"));
+                    ui.allocate_space(vec2(100.0, 100.0));
+                });
+            index != before
+        },
+        |harness| {
+            let from = labelled(harness, "Slide 0").left_top() + vec2(300.0, 60.0);
+            (from, from - vec2(200.0, 0.0))
+        },
+    );
+}
