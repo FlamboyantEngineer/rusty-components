@@ -1744,7 +1744,10 @@ fn a_dialog_grows_with_its_content_wherever_it_stands() {
             });
         });
         let extent = |harness: &Harness<'_, usize>| {
-            let top = harness.get_by_label("Title").rect().top();
+            let top = harness
+                .get_by_role_and_label(Role::Heading, "Title")
+                .rect()
+                .top();
             let save = harness.get_by_role_and_label(Role::Button, "Save").rect();
             (top, save)
         };
