@@ -51,6 +51,9 @@ splitters of a [SplitView](SPLIT.md). The layout is plain data the caller keeps 
   empty, and reports them in `SplitTabsResponse::removed`. A view without tabs draws no tab list
   and shows `empty` text, centred, muted, small; its body still takes dragged tabs.
 - **2.5** Selecting a tab sets its view's `selected`. `.size` sets every view's tab size. The
+  When closing tabs empties a view and focus goes with it, focus moves to the selected tab of the
+  view before it (after it, for the first view), or to the body of the empty view that stays, which
+  is no Tab stop. Focus elsewhere stays there.
   response is `changed()` when the layout changed and reports the applied move in `moved`.
 - **2.6** Each tab's panel has widget state of its own: a scroll position, a caret or a draft in
   one tab's panel never shows in another's, and is there again when its tab is selected again, in
