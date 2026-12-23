@@ -34,7 +34,9 @@ use crate::{
     SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
     common::{
-        auto_scroll::auto_scroll, drag_abandoned, drag_dropped, drop_spot, focus_visible,
+        auto_scroll::{auto_scroll, auto_scroll_around},
+        drag_abandoned, drag_dropped, drop_spot, focus_visible, lay_out_again,
+        memory::{keep_drawn, recall_drawn},
         paint_focus_inset, touch,
     },
     fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold, hold_arrows, one_line},
@@ -2398,6 +2400,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     lane,
                     content_rect,
                     mark,
+                    id,
                     disabled,
                     hovered,
                     selected,
@@ -2536,6 +2539,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         lane: usize,
         rect: Rect,
         mark: RowMark,
+        id: Id,
         disabled: bool,
         hovered: bool,
         selected: bool,
@@ -2562,14 +2566,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             }
             Lane::Actions => {
                 // `.ui-table__column[data-kind='actions'] { padding: 0 4px }`.
-                let mut child = ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(rect.shrink2(vec2(4.0, 0.0)))
-                        .layout(
-                            Layout::left_to_right(Align::Center).with_main_align(Align::Center),
-                        ),
+                centred(
+                    ui,
+                    (id, self.header_id(kind)),
+                    rect.shrink2(vec2(4.0, 0.0)),
+                    |ui| {
+                        cell(ui, row, TableSlot::Actions);
+                    },
                 );
-                cell(&mut child, row, TableSlot::Actions);
             }
             Lane::Data(at) => {
                 let Some(column) = self.column(at) else {
@@ -2581,17 +2585,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     let layout = match column.align {
                         ColumnAlign::Start => Layout::left_to_right(Align::Center),
                         ColumnAlign::Center => {
-                            Layout::left_to_right(Align::Center).with_main_align(Align::Center)
+                            return centred(ui, (id, self.header_id(kind)), inner, add);
                         }
                         ColumnAlign::End => Layout::right_to_left(Align::Center),
                     };
-                    let mut child = ui.new_child(
-                        UiBuilder::new()
-                            .max_rect(rect.shrink2(vec2(PADDING, 0.0)))
-                            .layout(layout),
-                    );
-                    child.set_clip_rect(rect.intersect(ui.clip_rect()));
-                    cell(&mut child, row, TableSlot::Cell(&column.id));
+                    let builder = UiBuilder::new().max_rect(inner).layout(layout);
+                    add(&mut ui.new_child(builder));
                     return;
                 }
                 let Some(text) = column.text_of(row) else {
@@ -4143,4 +4142,25 @@ struct RowFills {
     tint: Option<crate::Tone>,
     hovered: bool,
     selected: bool,
+}
+
+/// Draws `content` left to right in the middle of `rect`, by the width it took last time under its
+/// cell's id, else by what another cell of its column took.
+fn centred(ui: &mut Ui, (cell, column): (Id, Id), rect: Rect, content: impl FnOnce(&mut Ui)) {
+    let [cell, column] = [cell, column].map(|id| id.with("content-width"));
+    let ctx = ui.ctx().clone();
+    let known: Option<f32> = recall_drawn(&ctx, cell).or_else(|| recall_drawn(&ctx, column));
+    let width = known.unwrap_or(rect.width()).min(rect.width());
+    let left = rect.center().x - width / 2.0;
+    let builder = UiBuilder::new()
+        .max_rect(rect.with_min_x(left))
+        .layout(Layout::left_to_right(Align::Center));
+    let mut child = ui.new_child(builder);
+    content(&mut child);
+    let used = child.min_rect().width();
+    keep_drawn(&ctx, cell, used);
+    keep_drawn(&ctx, column, used);
+    if known.is_none_or(|known| (known - used).abs() > 0.5) {
+        lay_out_again(&ctx, known.is_none(), "a centred table cell");
+    }
 }

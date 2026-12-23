@@ -2503,3 +2503,47 @@ fn size_sets_the_row_height() {
     assert!((height(|table| table) - 40.0).abs() < 0.5);
     assert!((height(|table| table.size(rusty_components::Size::Sm)) - 32.0).abs() < 0.5);
 }
+
+// RC-TABLE-1.2: a custom cell of a centred column and the row's actions stand in the middle of
+// their cell, as text does.
+#[test]
+fn centred_cells_of_controls_stand_in_the_middle() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 300.0))
+        .build_ui(|ui| {
+            let columns = [
+                TableColumn::new("name", "Name", |row: &Fruit| row.name.as_str().into())
+                    .width(ColumnWidth::Points(120.0)),
+                TableColumn::new("go", "Go", |_: &Fruit| CellValue::Empty)
+                    .custom(true)
+                    .align(ColumnAlign::Center)
+                    .width(ColumnWidth::Points(300.0)),
+            ];
+            let rows = fruit();
+            let _ = Table::new("Fruit", &rows, &columns, |row| row.id.clone())
+                .row_controls(100.0)
+                .show_with(ui, &mut TableState::default(), |ui, row, slot| {
+                    let verb = if matches!(slot, TableSlot::Actions) {
+                        "Do"
+                    } else {
+                        "Go"
+                    };
+                    let _button = ui.button(format!("{verb} {}", row.id));
+                });
+        });
+    harness.run();
+    for verb in ["Go", "Do"] {
+        for row in ["apple", "banana"] {
+            let button = harness
+                .get_by_role_and_label(Role::Button, &format!("{verb} {row}"))
+                .rect();
+            let cell = harness
+                .query_all_by_role(Role::Cell)
+                .map(|cell| cell.rect())
+                .find(|cell| cell.contains(button.center()))
+                .expect("the button's cell");
+            let off = button.center().x - cell.center().x;
+            assert!(off.abs() < 1.0, "{verb} {row} is {off} off the middle");
+        }
+    }
+}
