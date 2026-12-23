@@ -210,6 +210,19 @@ mod tests {
             format!("\\def\\a#1{{{}x}}\\a\\sqrt", "#1".repeat(3_000)),
             "\\def\\a#1.{\\a\\sqrt#1.}\\a x.".to_owned(),
             chain("abcdefghijklmnopqrstuvwxyz"),
+            // A parameter alone in a replacement text hands its command on.
+            {
+                let mut source = String::new();
+                for first in 'a'..='z' {
+                    for second in 'a'..='h' {
+                        crate::common::append(
+                            &mut source,
+                            format_args!("\\newcommand{{\\m{first}{second}}}[1]{{{{#1}}}}"),
+                        );
+                    }
+                }
+                source + &"\\maa\\sqrt".repeat(200) + "x"
+            },
             "\\relax".repeat(1_600),
             "\\def\\a{}".repeat(1_200),
             format!("\\def\\a{{{}}}{}", "\\relax".repeat(100), "\\a".repeat(60)),
