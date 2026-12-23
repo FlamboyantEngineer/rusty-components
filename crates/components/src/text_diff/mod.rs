@@ -29,7 +29,7 @@ use crate::{
     sideways_scroll::{keep_focus, scroll_sideways},
     strings,
 };
-use rows::{DiffBlock, DiffLine, Row, count_changes, diff_blocks, diff_rows};
+use rows::{DiffBlock, DiffLine, Fold, Row, count_changes, diff_blocks, diff_rows};
 
 /// How a text diff lays its lines out (`layout`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -82,6 +82,8 @@ struct State {
     /// Where the diff and its line widgets were drawn last frame, for its keys.
     rect: Option<Rect>,
     widgets: Vec<Rect>,
+    /// The fold whose button has focus, by its block.
+    fold_focus: Option<usize>,
     /// The navigation's width last frame, to lay it out from the right.
     navigation: f32,
 }
@@ -103,6 +105,16 @@ struct Pane {
     marker: f32,
     content: f32,
     offset: f32,
+}
+
+impl Pane {
+    /// The pane's part of a fold row at `row`: `padding: 0 8px`.
+    fn fold_area(&self, row: Rect) -> Rect {
+        Rect::from_x_y_ranges(
+            self.rect.left() + 8.0..=self.rect.right() - 8.0,
+            row.y_range(),
+        )
+    }
 }
 
 /// Fonts and sizes shared by the rows.
@@ -428,7 +440,21 @@ impl<'a> TextDiff<'a> {
         let skip_hidden = self.line_widget.is_none();
         let focused = ui.memory(egui::Memory::focused);
         let mut hidden = 0.0_f32;
+        // The folds' buttons in view, the one with focus and the next one on each side of the view
+        // are Tab stops, in the rows' order.
+        let focused_fold = state.fold_focus.take();
+        let mut above: Option<(Rect, &Fold)> = None;
+        let mut below = false;
         for row in &rows {
+            let row_height = match row {
+                Row::Fold(_) => FOLD_HEIGHT,
+                Row::Line { .. } => ROW_HEIGHT,
+            };
+            if ui.cursor().min.y + hidden + row_height > visible.top()
+                && let Some((rect, fold)) = above.take()
+            {
+                Self::fold_button(ui, id, &panes, rect, fold, split, state);
+            }
             if skip_hidden && let Row::Line { old, new, .. } = row {
                 let top = ui.cursor().min.y + hidden;
                 let rect = Rect::from_min_size(pos2(left, top), vec2(width, ROW_HEIGHT));
@@ -454,9 +480,16 @@ impl<'a> TextDiff<'a> {
                 Row::Fold(fold) => {
                     let (rect, _) =
                         ui.allocate_exact_size(vec2(width, FOLD_HEIGHT), Sense::hover());
-                    if Self::fold_row(ui, theme, &panes, rect, fold.count) {
-                        state.expanded.insert(fold.block);
-                        state.focus = Some((fold.first_id.clone(), split));
+                    Self::paint_fold(ui, theme, &panes, rect, fold.count);
+                    let shown = ui.is_rect_visible(rect) || focused_fold == Some(fold.block);
+                    if !shown && rect.top() < visible.top() {
+                        above = Some((rect, fold));
+                    } else if shown || !below {
+                        if let Some((rect, fold)) = above.take() {
+                            Self::fold_button(ui, id, &panes, rect, fold, split, state);
+                        }
+                        Self::fold_button(ui, id, &panes, rect, fold, split, state);
+                        below |= !shown;
                     }
                 }
                 Row::Line { old, new, change } => {
@@ -478,6 +511,9 @@ impl<'a> TextDiff<'a> {
                     self.widgets(ui, theme, &sides, state);
                 }
             }
+        }
+        if let Some((rect, fold)) = above {
+            Self::fold_button(ui, id, &panes, rect, fold, split, state);
         }
         if hidden > 0.0 {
             ui.allocate_exact_size(vec2(width, hidden), Sense::hover());
@@ -501,52 +537,61 @@ impl<'a> TextDiff<'a> {
         }
     }
 
-    /// `.ui-text-diff__fold`: the count of folded lines and, in the new (or only) pane, the
-    /// button that shows them (RC-TEXT-DIFF-1.6). Answers whether it was pressed.
-    fn fold_row(ui: &mut Ui, theme: &Theme, panes: &[Pane], rect: Rect, count: usize) -> bool {
+    /// `.ui-text-diff__fold`: its fill and, in the old of two panes, the count of folded lines.
+    fn paint_fold(ui: &Ui, theme: &Theme, panes: &[Pane], rect: Rect, count: usize) {
+        if !ui.is_rect_visible(rect) {
+            return;
+        }
         let tokens = theme.tokens;
         let fill = Theme::mix(theme.canvas(), tokens.info.color(), tokens.tint_subtle);
         ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
-        let text = strings::text_diff_show_lines(count);
-        let mut pressed = false;
-        for pane in panes {
-            // `padding: 0 8px`.
-            let area = Rect::from_x_y_ranges(
-                pane.rect.left() + 8.0..=pane.rect.right() - 8.0,
-                rect.y_range(),
+        if let [old, _] = panes {
+            let area = old.fold_area(rect);
+            let galley = ui.painter().layout_no_wrap(
+                strings::text_diff_show_lines(count),
+                theme.font(tokens.font_size_sm, Weight::Regular),
+                theme.muted(),
             );
-            if pane.index + 1 < panes.len() {
-                let galley = ui.painter().layout_no_wrap(
-                    text.clone(),
-                    theme.font(tokens.font_size_sm, Weight::Regular),
-                    theme.muted(),
-                );
-                let y = area.center().y - galley.size().y / 2.0;
-                ui.painter().with_clip_rect(area).galley(
-                    pos2(area.left(), y),
-                    galley,
-                    theme.muted(),
-                );
-                continue;
-            }
-            if !ui.is_rect_visible(rect) {
-                continue;
-            }
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(area)
-                    .layout(Layout::left_to_right(Align::Center)),
-            );
-            // `.ui-text-diff__expand { min-height: 24px }`.
-            pressed |= child
-                .add(
-                    Button::new(text.as_str())
-                        .variant(Variant::Ghost)
-                        .size(Size::Sm),
-                )
-                .clicked();
+            let y = area.center().y - galley.size().y / 2.0;
+            ui.painter()
+                .with_clip_rect(area)
+                .galley(pos2(area.left(), y), galley, theme.muted());
         }
-        pressed
+    }
+
+    /// The button of a fold drawn at `rect`, in the new (or only) pane: it shows the folded lines
+    /// and focuses the first (RC-TEXT-DIFF-1.6).
+    fn fold_button(
+        ui: &mut Ui,
+        id: Id,
+        panes: &[Pane],
+        rect: Rect,
+        fold: &Fold,
+        split: bool,
+        state: &mut State,
+    ) {
+        let Some(pane) = panes.last() else {
+            return;
+        };
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .scope_id(id.with(("fold", fold.block)))
+                .max_rect(pane.fold_area(rect))
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        // `.ui-text-diff__expand { min-height: 24px }`.
+        let button = child.add(
+            Button::new(strings::text_diff_show_lines(fold.count))
+                .variant(Variant::Ghost)
+                .size(Size::Sm),
+        );
+        if button.has_focus() {
+            state.fold_focus = Some(fold.block);
+        }
+        if button.clicked() {
+            state.expanded.insert(fold.block);
+            state.focus = Some((fold.first_id.clone(), split));
+        }
     }
 
     /// One pane's cell of a line row: its tint, numbers, marker, text and its node; a filler

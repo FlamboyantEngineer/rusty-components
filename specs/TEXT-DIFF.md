@@ -26,7 +26,8 @@ rounded corners.
   over it.
 - **1.6** An unchanged run keeps `context` (3) lines beside each change it touches and folds the
   rest into a row whose "Show N more lines" button (in the new pane when split) shows the whole
-  run and focuses its first line. The text's start and end keep no context; a run no longer than
+  run and focuses its first line; Tab also reaches the next one above and below the view, which
+  then scrolls to it. The text's start and end keep no context; a run no longer than
   its context, and texts without a change, stay whole. Opened folds close when either text
   changes.
 - **1.7** `.line_widget(&mut draw)` calls `draw(ui, line)` under each drawn line; what it draws
@@ -53,7 +54,8 @@ rounded corners.
   line 12"; "Unchanged, old line 3, new line 5"), its value the line's text. Rows take focus only
   from the navigation and the fold buttons; filler rows have no node.
 - **3.2** The diff is a group named by `.label`. Each pane is a focusable group named "Lines" in
-  the unified layout and "Before" and "After" in the split one; its focus ring is inset.
+  the unified layout and "Before" and "After" in the split one, which Up, Down, Page Up and Page
+  Down scroll; its focus ring is inset.
 
 ## RC-TEXT-DIFF-4 Inline diff values
 
