@@ -56,17 +56,25 @@ pub(crate) fn bracket_pair(
         .into_iter()
         .flatten()
         .find(|&at| bytes.get(at).copied().is_some_and(is_bracket) && !masked(tokens, at))?;
-    let c = bytes[at];
+    let c = *bytes.get(at)?;
     let partner = if let Some(close) = opens(c) {
         let mut stack = vec![close];
-        (at + 1..bytes.len()).find(|&i| step(bytes[i], tokens, i, &mut stack, opens, closes))
+        bytes
+            .iter()
+            .enumerate()
+            .skip(at + 1)
+            .find(|&(i, &byte)| step(byte, tokens, i, &mut stack, opens, closes))
     } else {
         let open = closes(c).unwrap_or(b'(');
         let mut stack = vec![open];
-        (0..at)
+        bytes
+            .iter()
+            .enumerate()
+            .take(at)
             .rev()
-            .find(|&i| step(bytes[i], tokens, i, &mut stack, closes, opens))
-    };
+            .find(|&(i, &byte)| step(byte, tokens, i, &mut stack, closes, opens))
+    }
+    .map(|(i, _)| i);
     Some(BracketPair {
         at: at..at + 1,
         partner: partner.map(|i| i..i + 1),

@@ -60,16 +60,30 @@ pub fn stack_annotation_cards(
         .iter()
         .position(|(card, _)| Some(card.id.as_str()) == current)
         .unwrap_or(0);
-    for index in (0..current_index).rev() {
-        let below = tops[index + 1] - gap - anchored[index].0.height;
-        tops[index] = tops[index].min(below);
+    let mut next = tops.get(current_index).copied();
+    for ((card, _), top) in anchored
+        .iter()
+        .zip(tops.iter_mut())
+        .take(current_index)
+        .rev()
+    {
+        if let Some(next) = next {
+            *top = top.min(next - gap - card.height);
+        }
+        next = Some(*top);
     }
     let overlaps = crowding == CardCrowding::Overlap && tops.first().is_some_and(|top| *top < 0.0);
     if overlaps {
         // Spread the cards before the current one between the top and the current card.
-        let step = (tops[current_index] - gap).max(0.0) / current_index as f32;
-        for (index, top) in tops.iter_mut().enumerate().take(current_index) {
-            *top = anchored[index].1.min(index as f32 * step);
+        let current_top = tops.get(current_index).copied().unwrap_or_default();
+        let step = (current_top - gap).max(0.0) / current_index as f32;
+        for (index, (top, (_, anchor))) in tops
+            .iter_mut()
+            .zip(&anchored)
+            .enumerate()
+            .take(current_index)
+        {
+            *top = anchor.min(index as f32 * step);
         }
     } else if crowding == CardCrowding::Push
         && let Some(first) = tops.first_mut()
@@ -78,9 +92,14 @@ pub fn stack_annotation_cards(
         *first = first.max(0.0);
     }
     let from = if overlaps { current_index + 1 } else { 1 };
-    for index in from..anchored.len() {
-        let above = tops[index - 1] + anchored[index - 1].0.height + gap;
-        tops[index] = tops[index].max(above);
+    let mut above = None;
+    for (index, ((card, _), top)) in anchored.iter().zip(tops.iter_mut()).enumerate() {
+        if index >= from
+            && let Some(above) = above
+        {
+            *top = top.max(above);
+        }
+        above = Some(*top + card.height + gap);
     }
     let mut placements: Vec<CardPlacement> = anchored
         .iter()

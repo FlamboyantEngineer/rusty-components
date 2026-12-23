@@ -73,6 +73,22 @@ impl TransferSide {
         }
     }
 
+    /// This side's half of `pair`.
+    const fn of<T>(self, pair: &[T; 2]) -> &T {
+        match self {
+            Self::Available => &pair[0],
+            Self::Chosen => &pair[1],
+        }
+    }
+
+    /// This side's half of `pair`, to change.
+    const fn of_mut<T>(self, pair: &mut [T; 2]) -> &mut T {
+        match self {
+            Self::Available => &mut pair[0],
+            Self::Chosen => &mut pair[1],
+        }
+    }
+
     const fn other(self) -> Self {
         match self {
             Self::Available => Self::Chosen,
@@ -145,7 +161,10 @@ pub fn step_chosen_keys(
         result.reverse();
     }
     for index in 1..result.len() {
-        if selected.contains(&result[index]) && !selected.contains(&result[index - 1]) {
+        if let (Some(before), Some(at)) = (result.get(index - 1), result.get(index))
+            && selected.contains(at)
+            && !selected.contains(before)
+        {
             result.swap(index, index - 1);
         }
     }
@@ -534,8 +553,8 @@ impl<'a> TransferList<'a> {
                         .collect(),
                 };
                 // The moved items become the selection of the side they land on.
-                memory.selections[from.index()].clear();
-                memory.selections[from.other().index()] = moved;
+                from.of_mut(&mut memory.selections).clear();
+                *from.other().of_mut(&mut memory.selections) = moved;
             }
         }
         if let Some(drop) = &out.drop {
@@ -590,7 +609,7 @@ impl<'a> TransferList<'a> {
         );
         child.set_width(rect.width());
         child.spacing_mut().item_spacing.y = PANE_GAP;
-        let selection = &mut memory.selections[index];
+        let selection = side.of_mut(&mut memory.selections);
         // Header: title and count, on one baseline.
         let title = galley(
             &child,
@@ -649,7 +668,7 @@ impl<'a> TransferList<'a> {
             });
         }
         let filter_label = format!("Filter {label}");
-        let _ = SearchField::new(filter_label.as_str(), &mut memory.filters[index])
+        let _ = SearchField::new(filter_label.as_str(), side.of_mut(&mut memory.filters))
             .placeholder(filter_label.as_str())
             .size(Size::Sm)
             .width(rect.width())
@@ -670,7 +689,7 @@ impl<'a> TransferList<'a> {
                 ListViewEntry::from(row)
             })
             .collect();
-        let filtering = !memory.filters[index].trim().is_empty();
+        let filtering = !side.of(&memory.filters).trim().is_empty();
         let blocked: Vec<String> = rows
             .shown
             .iter()
@@ -694,7 +713,7 @@ impl<'a> TransferList<'a> {
         if side == TransferSide::Chosen && self.reordering && self.enabled {
             view = view.reorder(Some(DragTrigger::Row));
         }
-        let selection = &mut memory.selections[index];
+        let selection = side.of_mut(&mut memory.selections);
         let frame = egui::Frame::new()
             .fill(theme.canvas())
             .stroke(egui::Stroke::new(1.0, theme.border()))
@@ -746,8 +765,8 @@ impl<'a> TransferList<'a> {
         for side in [TransferSide::Available, TransferSide::Chosen] {
             let forward = side == TransferSide::Available;
             let to = self.side_label(side.other());
-            let selected = &memory.selections[side.index()];
-            let movable = &rows[side.index()].movable;
+            let selected = side.of(&memory.selections);
+            let movable = &side.of(rows).movable;
             let (one, all) = if forward {
                 (Glyph::ChevronRight, Glyph::ChevronDoubleRight)
             } else {

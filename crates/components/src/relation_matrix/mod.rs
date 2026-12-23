@@ -630,20 +630,27 @@ impl Run<'_, '_> {
     /// The text a cell is read by: a body cell names its row and column, a header its item.
     fn cell_text(&self, part: Part) -> (String, Option<String>) {
         let m = self.matrix;
+        let unknown = || (String::new(), None);
         match part {
             Part::Corner => (m.rows_label.clone(), None),
             Part::Column(column) => {
-                let item = &m.columns[column];
+                let Some(item) = m.columns.get(column) else {
+                    return unknown();
+                };
                 let count = self.index.count_column(&item.id);
                 (item.label.clone(), Some(strings::relation_count(count)))
             }
             Part::Row(row) => {
-                let item = &m.rows[row];
+                let Some(item) = m.rows.get(row) else {
+                    return unknown();
+                };
                 let count = self.index.count_row(&item.id);
                 (item.label.clone(), Some(strings::relation_count(count)))
             }
             Part::Body(row, column) => {
-                let (row, column) = (&m.rows[row], &m.columns[column]);
+                let (Some(row), Some(column)) = (m.rows.get(row), m.columns.get(column)) else {
+                    return unknown();
+                };
                 let mark = self
                     .index
                     .get(&row.id, &column.id)
@@ -713,7 +720,7 @@ impl Run<'_, '_> {
                 && let Part::Body(row, column) = part
                 && self.matrix.cell_actions
             {
-                self.out.cell_action = Some(self.body_cell(row, column));
+                self.out.cell_action = self.body_cell(row, column);
             }
         }
         if is_current && response.has_focus() {
@@ -734,13 +741,14 @@ impl Run<'_, '_> {
         }
     }
 
-    fn body_cell(&self, row: usize, column: usize) -> RelationCell {
-        let (row, column) = (&self.matrix.rows[row], &self.matrix.columns[column]);
-        RelationCell {
+    fn body_cell(&self, row: usize, column: usize) -> Option<RelationCell> {
+        let row = self.matrix.rows.get(row)?;
+        let column = self.matrix.columns.get(column)?;
+        Some(RelationCell {
             row: row.id.clone(),
             column: column.id.clone(),
             relation: self.index.get(&row.id, &column.id).cloned(),
-        }
+        })
     }
 
     /// Movement keys on the focused cell (RC-RELATION-MATRIX-2.1).
@@ -810,7 +818,9 @@ impl Run<'_, '_> {
                 }
                 painter.vline(rect.left() + 0.5, rect.y_range(), line);
                 painter.hline(rect.x_range(), rect.bottom() - 0.5, line);
-                if let Some(relation) = self.index.get(&m.rows[row].id, &m.columns[column].id) {
+                if let (Some(row), Some(column)) = (m.rows.get(row), m.columns.get(column))
+                    && let Some(relation) = self.index.get(&row.id, &column.id)
+                {
                     let (_, tone, glyph) = self.mark(relation);
                     painter.circle_filled(rect.center(), MARK_SIZE / 2.0, tone.fill(theme));
                     let icon =
@@ -819,7 +829,9 @@ impl Run<'_, '_> {
                 }
             }
             Part::Column(column) => {
-                let item = &self.matrix.columns[column];
+                let Some(item) = self.matrix.columns.get(column) else {
+                    return;
+                };
                 let count = self.index.count_column(&item.id);
                 painter.rect_filled(rect, CornerRadius::ZERO, theme.surface());
                 if crosshair(spot) {
@@ -877,7 +889,9 @@ impl Run<'_, '_> {
                 }
             }
             Part::Row(row) => {
-                let item = &self.matrix.rows[row];
+                let Some(item) = self.matrix.rows.get(row) else {
+                    return;
+                };
                 let count = self.index.count_row(&item.id);
                 painter.rect_filled(rect, CornerRadius::ZERO, theme.surface());
                 if crosshair(spot) {
@@ -979,7 +993,7 @@ impl Run<'_, '_> {
     }
 
     fn cell_menu(&self, menu: &mut crate::Menu<'_>, row: usize, column: usize) -> Option<Choice> {
-        let cell = self.body_cell(row, column);
+        let cell = self.body_cell(row, column)?;
         let held = cell.relation.as_ref();
         let relation = |kind: Option<&str>| {
             let mut relation = MatrixRelation::new(cell.row.clone(), cell.column.clone());
@@ -1030,7 +1044,7 @@ impl Run<'_, '_> {
             RelationAxis::Row => self.matrix.rows,
             RelationAxis::Column => self.matrix.columns,
         };
-        let item = &items[at];
+        let item = items.get(at)?;
         let (before, after, above, below) = match axis {
             RelationAxis::Row => ("up", "down", "above", "below"),
             RelationAxis::Column => ("left", "right", "left", "right"),

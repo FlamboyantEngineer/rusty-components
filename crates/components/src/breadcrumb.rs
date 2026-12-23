@@ -204,14 +204,20 @@ impl Breadcrumb {
             })
             .collect();
         let after = |index: usize| if index < last { separator } else { 0.0 };
+        let label_of = |index: usize| labels.get(index).copied().unwrap_or_default();
+        let places = |index: usize| self.crumbs.get(index).map_or(0.0, places_width);
         let sizes: Vec<f32> = (0..count)
-            .map(|index| labels[index] + places_width(&self.crumbs[index]) + after(index))
+            .map(|index| label_of(index) + places(index) + after(index))
             .collect();
         let menu_mode = self.overflow == BreadcrumbOverflow::Menu && count >= 3;
         let visible: Vec<usize> = if menu_mode {
             let mut priorities = vec![0; count];
-            priorities[0] = 1;
-            priorities[last] = 1;
+            if let Some(first) = priorities.first_mut() {
+                *first = 1;
+            }
+            if let Some(last) = priorities.last_mut() {
+                *last = 1;
+            }
             kept_items(
                 &sizes,
                 &priorities,
@@ -239,15 +245,15 @@ impl Breadcrumb {
         let fixed: f32 = parts
             .iter()
             .map(|part| match part {
-                Part::Crumb(index) => places_width(&self.crumbs[*index]) + after(*index),
+                Part::Crumb(index) => places(*index) + after(*index),
                 Part::Overflow => menu_button + separator,
             })
             .sum();
-        let natural: f32 = visible.iter().map(|&index| labels[index]).sum();
+        let natural: f32 = visible.iter().map(|&index| label_of(index)).sum();
         let shrinkable: f32 = visible
             .iter()
             .filter(|&&index| shrinks(index))
-            .map(|&index| labels[index])
+            .map(|&index| label_of(index))
             .sum();
         let deficit = (fixed + natural - available).max(0.0);
         let scale = if deficit > TOLERANCE && shrinkable > 0.0 {
@@ -257,9 +263,9 @@ impl Breadcrumb {
         };
         let label_width = |index: usize| {
             if shrinks(index) {
-                labels[index] * scale
+                label_of(index) * scale
             } else {
-                labels[index]
+                label_of(index)
             }
         };
 
@@ -273,7 +279,9 @@ impl Breadcrumb {
             for part in &parts {
                 match *part {
                     Part::Crumb(index) => {
-                        let crumb = &self.crumbs[index];
+                        let Some(crumb) = self.crumbs.get(index) else {
+                            continue;
+                        };
                         let current = index == last;
                         let response = self.crumb(
                             ui,
@@ -331,8 +339,8 @@ impl Breadcrumb {
                                 .show(ui, |menu| {
                                     let entries: Vec<MenuEntry> = hidden
                                         .iter()
-                                        .map(|&index| {
-                                            let crumb = &self.crumbs[index];
+                                        .filter_map(|&index| Some((index, self.crumbs.get(index)?)))
+                                        .map(|(index, crumb)| {
                                             let mut item = MenuEntry::item(
                                                 crumb.key(index),
                                                 crumb.label.as_str(),

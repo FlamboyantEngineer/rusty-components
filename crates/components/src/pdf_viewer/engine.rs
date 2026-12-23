@@ -344,7 +344,12 @@ fn turn_image(image: &ColorImage, turns: Turns) -> ColorImage {
                 2 => (width - 1 - x, height - 1 - y),
                 _ => (width - 1 - y, x),
             };
-            pixels.push(source[from_y * width + from_x]);
+            pixels.push(
+                source
+                    .get(from_y * width + from_x)
+                    .copied()
+                    .unwrap_or_default(),
+            );
         }
     }
     ColorImage::new(size, pixels)

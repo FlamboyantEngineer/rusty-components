@@ -53,7 +53,7 @@ impl PageText {
                     line_box = Rect::NOTHING;
                 } else if rect.left() - previous.right() > height * 0.15
                     && !text.chars.last().is_some_and(|c| c.is_whitespace())
-                    && !characters[0].is_whitespace()
+                    && !characters.first().is_some_and(|c| c.is_whitespace())
                 {
                     text.push(
                         ' ',
@@ -144,7 +144,11 @@ impl PageText {
             return 0;
         };
         line.clone()
-            .find(|at| self.boxes[*at].center().x > point.x)
+            .find(|at| {
+                self.boxes
+                    .get(*at)
+                    .is_some_and(|rect| rect.center().x > point.x)
+            })
             .unwrap_or(line.end)
     }
 

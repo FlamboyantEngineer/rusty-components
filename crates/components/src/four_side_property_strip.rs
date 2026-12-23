@@ -302,11 +302,16 @@ struct Strip<'s> {
     unit: Option<&'s str>,
 }
 
+/// Whether the link toggle `pair` is on.
+fn is_set(linked: [bool; 2], pair: usize) -> bool {
+    linked.get(pair).copied().unwrap_or(false)
+}
+
 impl Strip<'_> {
     /// The linked group holding the cell at `index`, if any.
     fn linked_group(&self, index: usize, linked: [bool; 2]) -> Option<&LinkGroup> {
         self.groups.iter().find(|group| {
-            group.cells.contains(&index) && group.pairs.clone().all(|pair| linked[pair])
+            group.cells.contains(&index) && group.pairs.clone().all(|pair| is_set(linked, pair))
         })
     }
 
@@ -331,7 +336,7 @@ impl Strip<'_> {
         // The cells on one line: each a letter, then its box, the unit level with them.
         let origin = ui.cursor().min;
         let mut x = origin.x;
-        for (index, side) in self.sides.iter().enumerate() {
+        for (index, (side, error)) in self.sides.iter().zip(self.errors).enumerate() {
             if index > 0 {
                 x += gap
                     + if self.pairs && index == 2 {
@@ -350,26 +355,29 @@ impl Strip<'_> {
                 .on_hover_text(side.name());
             x += size.x + gap;
             let is_linked = self.linked_group(index, *linked).is_some();
-            let invalid = self.errors[index]
-                .as_ref()
-                .is_some_and(|error| !error.is_empty());
+            let invalid = error.as_ref().is_some_and(|error| !error.is_empty());
+            let Some(value) = values.get_mut(index) else {
+                continue;
+            };
             let response = self.side_box(
                 ui,
                 pos2(x, origin.y),
                 index,
-                &mut values[index],
+                value,
                 is_linked,
                 invalid,
                 narrow,
             );
-            boxes[index] = response.rect;
+            if let Some(cell) = boxes.get_mut(index) {
+                *cell = response.rect;
+            }
             x = response.rect.max.x;
             if response.changed() {
                 changed = true;
                 if let Some(group) = self.linked_group(index, *linked) {
-                    let value = values[index].clone();
-                    for cell in group.cells.clone() {
-                        values[cell].clone_from(&value);
+                    let value = values.get(index).cloned().unwrap_or_default();
+                    for cell in values.get_mut(group.cells.clone()).unwrap_or_default() {
+                        cell.clone_from(&value);
                     }
                 }
             }
@@ -394,14 +402,17 @@ impl Strip<'_> {
             ui.add_space(2.0);
             let top = ui.cursor().min.y;
             for group in &self.groups {
-                let start = boxes[group.cells.start].min.x;
-                let end = boxes[group.cells.end - 1].max.x;
-                let rect = Rect::from_min_max(pos2(start, top), pos2(end, top + height));
-                let is_linked = group.pairs.clone().all(|pair| linked[pair]);
+                let cells = boxes.get(group.cells.clone()).unwrap_or_default();
+                let (Some(first), Some(last)) = (cells.first(), cells.last()) else {
+                    continue;
+                };
+                let rect =
+                    Rect::from_min_max(pos2(first.min.x, top), pos2(last.max.x, top + height));
+                let is_linked = group.pairs.clone().all(|pair| is_set(*linked, pair));
                 if Self::bracket(ui, self.id.with(group.name), rect, group.name, is_linked) {
                     linked_changed = true;
-                    for pair in group.pairs.clone() {
-                        linked[pair] = !is_linked;
+                    for pair in linked.get_mut(group.pairs.clone()).unwrap_or_default() {
+                        *pair = !is_linked;
                     }
                 }
             }
@@ -463,7 +474,11 @@ impl Strip<'_> {
         let rect = Rect::from_min_size(at, vec2(width, height));
         let control_id = self.id.with(("side", index));
         let frame = ui.painter().add(Shape::Noop);
-        let name = format!("{} {}", self.label, self.sides[index].name().to_lowercase());
+        let side = self
+            .sides
+            .get(index)
+            .map_or_else(String::new, |side| side.name().to_lowercase());
+        let name = format!("{} {side}", self.label);
         let align = match self.align {
             Some(FourSideValueAlign::Center) => Align::Center,
             Some(FourSideValueAlign::End) => Align::Max,

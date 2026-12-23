@@ -1233,7 +1233,10 @@ impl<'a> PdfViewer<'a> {
             let origin = ui.min_rect().min;
             let near = column.near_pages(viewport);
             for index in near.clone() {
-                let page = column.pages[index].translate(origin.to_vec2());
+                let Some(page) = column.pages.get(index) else {
+                    continue;
+                };
+                let page = page.translate(origin.to_vec2());
                 Self::draw_page(ui, inner, index, page, pixels_per_point, &theme);
                 Self::paint_matches(ui, inner, index, page, column.scale);
                 Self::paint_selection(ui, inner, index, page, column.scale);
@@ -1247,8 +1250,8 @@ impl<'a> PdfViewer<'a> {
                 out.page_viewports.push(viewport);
             }
             let painter = ui.painter();
-            for index in near.clone() {
-                let page = column.pages[index].translate(origin.to_vec2());
+            for page in column.pages.get(near.clone()).unwrap_or_default() {
+                let page = page.translate(origin.to_vec2());
                 painter.rect_stroke(
                     page,
                     0.0,

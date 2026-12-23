@@ -368,7 +368,7 @@ impl<'a> TextDiff<'a> {
         };
         let mut panes = Vec::new();
         let mut pane_responses = Vec::new();
-        for (index, rect) in pane_rects.iter().enumerate() {
+        for (index, (rect, name)) in pane_rects.iter().zip(names).enumerate() {
             let numbers = if split {
                 vec![(index == 1, metrics.number_width)]
             } else {
@@ -381,9 +381,10 @@ impl<'a> TextDiff<'a> {
             // RC-TEXT-DIFF-3.2: each pane is a focusable group, scrolling with the keys.
             let pane_id = id.with(("pane", index));
             let response = ui.interact(*rect, pane_id, Sense::FOCUSABLE);
-            response.widget_info(|| WidgetInfo::labeled(Role::Group, true, names[index]));
+            response.widget_info(|| WidgetInfo::labeled(Role::Group, true, name));
             let view = rect.right() - content;
-            let max_offset = (state.widths[index] + 12.0 - view).max(0.0);
+            let drawn = state.widths.get(index).copied().unwrap_or_default();
+            let max_offset = (drawn + 12.0 - view).max(0.0);
             let offset = scroll_sideways(ui, &response, pane_id.with("x"), max_offset);
             if response.has_focus() {
                 let step = ui.input_mut(|input| {
@@ -461,15 +462,17 @@ impl<'a> TextDiff<'a> {
                     let (rect, _) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::hover());
                     let current = change.is_some() && *change == state.current;
                     let sides: Vec<(&Pane, Option<&DiffLine>)> = if split {
-                        vec![(&panes[0], *old), (&panes[1], *new)]
+                        panes.iter().zip([*old, *new]).collect()
                     } else {
-                        vec![(&panes[0], old.or(*new))]
+                        panes.iter().zip([old.or(*new)]).collect()
                     };
                     for (pane, line) in &sides {
                         let cell = Rect::from_x_y_ranges(pane.rect.x_range(), rect.y_range());
                         let drawn = self
                             .line_cell(ui, theme, &metrics, id, pane, cell, *line, current, state);
-                        widths[pane.index] = widths[pane.index].max(drawn);
+                        if let Some(width) = widths.get_mut(pane.index) {
+                            *width = width.max(drawn);
+                        }
                     }
                     self.widgets(ui, theme, &sides, state);
                 }
@@ -478,12 +481,12 @@ impl<'a> TextDiff<'a> {
         if hidden > 0.0 {
             ui.allocate_exact_size(vec2(width, hidden), Sense::hover());
         }
-        for (index, width) in widths.iter().enumerate() {
-            state.widths[index] = state.widths[index].max(*width);
+        for (known, width) in state.widths.iter_mut().zip(widths) {
+            *known = known.max(width);
         }
         let bottom = ui.cursor().min.y;
-        if split {
-            let x = panes[1].rect.left() - 0.5;
+        if split && let Some(after) = panes.get(1) {
+            let x = after.rect.left() - 0.5;
             ui.painter()
                 .vline(x, top..=bottom, Stroke::new(1.0, theme.border()));
         }
