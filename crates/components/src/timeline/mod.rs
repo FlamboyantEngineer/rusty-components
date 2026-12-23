@@ -16,12 +16,13 @@ use rusty_theme::{Theme, Weight};
 pub use geometry::TimelineScale;
 use geometry::{
     Placement, Tier, chart_range, connector, days_in_view, place, scale_cells, scale_label, step,
-    supported_days, supports,
+    supports,
 };
 
 use crate::{
     Date, ExpandToggle, SelectionMode, Tone,
     common::{dashed_line, drag_dropped, paint_focus_halo},
+    date::PLANNING_DAYS,
     fit::hold_arrows,
     focus_visible, strings,
 };
@@ -1064,7 +1065,7 @@ fn dragged_days(
 ) -> (Date, Date) {
     let (start, end) = source;
     // No end leaves the supported days (RC-TIMELINE-1.2).
-    let (earliest, latest) = supported_days();
+    let (earliest, latest) = PLANNING_DAYS;
     let (back, on) = (earliest.days() - start.days(), latest.days() - end.days());
     let mut delta = match edge {
         Edge::Body => delta.clamp(back, on),

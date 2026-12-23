@@ -293,7 +293,7 @@ impl Calendar<'_> {
         shown.has_focus |= has_focus;
         if step != 0 {
             shown.view = shown.view.month_start(step);
-            shown.focus = self.reachable(same_day_in(shown.focus, shown.view));
+            shown.focus = self.reachable(shown.focus.same_day_in(shown.view));
         }
     }
 
@@ -387,10 +387,10 @@ impl Calendar<'_> {
                         }
                     }
                     if input.consume_key(Modifiers::NONE, Key::PageUp) {
-                        step = Some(same_day_in(date, date.month_start(-1)));
+                        step = Some(date.add_months(-1));
                     }
                     if input.consume_key(Modifiers::NONE, Key::PageDown) {
-                        step = Some(same_day_in(date, date.month_start(1)));
+                        step = Some(date.add_months(1));
                     }
                     step
                 });
@@ -454,11 +454,4 @@ impl Calendar<'_> {
             shown.focus_next = true;
         }
     }
-}
-
-/// The day of `date` in the month starting `month`, or that month's last day.
-pub(crate) fn same_day_in(date: Date, month: Date) -> Date {
-    let (_, _, day) = date.ymd();
-    let last = month.month_start(1).add_days(-1);
-    month.add_days(i64::from(day.min(last.ymd().2)) - 1)
 }

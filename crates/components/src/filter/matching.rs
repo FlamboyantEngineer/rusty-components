@@ -98,7 +98,7 @@ fn record_day(text: &str, zone: &jiff::tz::TimeZone) -> Option<Date> {
         return Some(day);
     };
     let seconds = instant.as_second() + i64::from(zone.to_offset(instant).seconds());
-    Some(Date::from_days(seconds.div_euclid(86_400)))
+    Some(Date::of_seconds(seconds))
 }
 
 fn decimal(value: crate::Decimal) -> f64 {

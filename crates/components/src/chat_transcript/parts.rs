@@ -153,7 +153,7 @@ fn day_label(date: &str, now: f64, reader: &Clock) -> Option<String> {
         match stamp {
             Some(stamp) => {
                 let at = stamp.as_second();
-                Date::from_days((at + reader.offset_at(at)).div_euclid(86_400))
+                Date::of_seconds(at + reader.offset_at(at))
             }
             None => day,
         }

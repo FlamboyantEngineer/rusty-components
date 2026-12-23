@@ -118,15 +118,7 @@ pub struct RelativeDescription {
 
 /// The local wall-clock time `seconds` (since 1970) as `9:30 AM`.
 fn clock(seconds: i64) -> String {
-    let minutes = seconds.rem_euclid(86_400) / 60;
-    let (hour, minute) = (minutes / 60, minutes % 60);
-    let (twelve, half) = match hour {
-        0 => (12, "AM"),
-        1..=11 => (hour, "AM"),
-        12 => (12, "PM"),
-        _ => (hour - 12, "PM"),
-    };
-    format!("{twelve}:{minute:02} {half}")
+    crate::date::format_time((seconds.rem_euclid(86_400) / 60) as u32)
 }
 
 fn unit(count: i64, singular: &str) -> String {
@@ -239,7 +231,7 @@ pub(crate) fn describe_on(
             } else {
                 (seconds, reader.instant_of(seconds))
             };
-            let date = Date::from_days(local.div_euclid(86_400));
+            let date = Date::of_seconds(local);
             (
                 date.days(),
                 format!("{}, {}", date.medium(), clock(local)),

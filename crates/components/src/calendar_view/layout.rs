@@ -5,6 +5,8 @@
 
 use crate::Date;
 use crate::common::flag;
+pub(crate) use crate::date::format_time;
+use crate::date::twelve;
 
 use super::{CalendarEvent, CalendarTime, CalendarWhen};
 
@@ -92,8 +94,12 @@ pub(crate) fn place_all(events: &[CalendarEvent]) -> Vec<Placed> {
 /// weeks of its month hold its week, its day and its agenda month. Every later pass of a frame
 /// then runs over the events of the period, not over the owner's whole list.
 pub(crate) fn place_all_near(events: &[CalendarEvent], focus: Date, first_day: u32) -> Vec<Placed> {
-    let from = week_start(focus.month_start(0), first_day);
-    let to = week_start(focus.month_start(1).add_days(-1), first_day).add_days(6);
+    let from = focus.month_start(0).week_start(first_day);
+    let to = focus
+        .month_start(1)
+        .add_days(-1)
+        .week_start(first_day)
+        .add_days(6);
     events
         .iter()
         .enumerate()
@@ -102,15 +108,9 @@ pub(crate) fn place_all_near(events: &[CalendarEvent], focus: Date, first_day: u
         .collect()
 }
 
-/// The first day of the week holding `day`, weeks starting on `first_day` (0 for Sunday).
-pub(crate) fn week_start(day: Date, first_day: u32) -> Date {
-    let back = (i64::from(day.weekday()) - i64::from(first_day % 7)).rem_euclid(7);
-    day.add_days(-back)
-}
-
 /// The seven days of the week holding `day`.
 pub(crate) fn week_days(day: Date, first_day: u32) -> [Date; 7] {
-    let mut next = week_start(day, first_day);
+    let mut next = day.week_start(first_day);
     [(); 7].map(|()| {
         let this = next;
         next = next.add_days(1);
@@ -123,20 +123,12 @@ pub(crate) fn month_weeks(day: Date, first_day: u32) -> Vec<Vec<Date>> {
     let first = day.month_start(0);
     let next = day.month_start(1);
     let mut weeks = Vec::new();
-    let mut start = week_start(first, first_day);
+    let mut start = first.week_start(first_day);
     while start < next {
         weeks.push((0..7).map(|offset| start.add_days(offset)).collect());
         start = start.add_days(7);
     }
     weeks
-}
-
-/// The day of `day` in the month `months` away, or that month's last day.
-pub(crate) fn shift_months(day: Date, months: i64) -> Date {
-    let month = day.month_start(months);
-    let last = month.month_start(1).add_days(-1);
-    let (_, _, number) = day.ymd();
-    month.add_days(i64::from(number.min(last.ymd().2)) - 1)
 }
 
 /// Bars first, then by start day, longer bars first, then by start, then by title.
@@ -150,7 +142,6 @@ fn compare_events(first: &Placed, second: &Placed, events: &[CalendarEvent]) -> 
         .then_with(|| compare_titles(title_of(events, first), title_of(events, second)))
 }
 
-/// Titles in reading order, ignoring case, as a collator for English does.
 /// The title of a placed event, empty when it is not listed.
 fn title_of<'e>(events: &'e [CalendarEvent], placed: &Placed) -> &'e str {
     events
@@ -158,6 +149,7 @@ fn title_of<'e>(events: &'e [CalendarEvent], placed: &Placed) -> &'e str {
         .map_or("", |event| event.title.as_str())
 }
 
+/// Titles in reading order, ignoring case, as a collator for English does.
 fn compare_titles(first: &str, second: &str) -> std::cmp::Ordering {
     first
         .to_lowercase()
@@ -462,21 +454,6 @@ pub(crate) fn shifted(event: &CalendarEvent, part: Part, days: i64, minutes: i64
 pub(crate) fn format_hour(hour: u32) -> String {
     let (shown, period) = twelve(hour);
     format!("{shown} {period}")
-}
-
-fn twelve(hour: u32) -> (u32, &'static str) {
-    let period = if hour < 12 { "AM" } else { "PM" };
-    let shown = match hour % 12 {
-        0 => 12,
-        other => other,
-    };
-    (shown, period)
-}
-
-/// `10:00 AM`: a time of day.
-pub(crate) fn format_time(minute: u32) -> String {
-    let (shown, period) = twelve(minute / 60 % 24);
-    format!("{shown}:{:02} {period}", minute % 60)
 }
 
 /// `March 2`.

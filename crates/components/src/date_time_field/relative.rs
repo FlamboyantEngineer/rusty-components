@@ -10,7 +10,7 @@ use rusty_theme::{Theme, Weight};
 
 use super::{
     DateRange, DateTimeMode, PresetValue,
-    calendar::{Calendar, same_day_in, writable_days},
+    calendar::{Calendar, writable_days},
     clock_date,
     value::{date_bound, parse},
 };
@@ -54,8 +54,8 @@ impl DateUnit {
         match self {
             Self::Day => date.add_days(amount),
             Self::Week => date.add_days(amount.saturating_mul(7)),
-            Self::Month => same_day_in(date, date.month_start(amount)),
-            Self::Year => same_day_in(date, date.month_start(amount.saturating_mul(12))),
+            Self::Month => date.add_months(amount),
+            Self::Year => date.add_months(amount.saturating_mul(12)),
         }
     }
 }

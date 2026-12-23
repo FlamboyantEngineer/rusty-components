@@ -3,7 +3,7 @@
 
 use egui::{Pos2, pos2};
 
-use crate::Date;
+use crate::{Date, date::PLANNING_DAYS};
 
 /// The zoom level of a [`super::Timeline`] (`scale`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -54,27 +54,11 @@ impl TimelineScale {
     }
 }
 
-/// The last day of the month holding `date`.
-fn month_end(date: Date) -> Date {
-    date.month_start(1).add_days(-1)
-}
-
-/// `date` moved by `months` months, its day held to the end of a shorter month.
-pub(crate) fn add_months(date: Date, months: i64) -> Date {
-    let (_, _, day) = date.ymd();
-    let start = date.month_start(months);
-    let last = month_end(start).ymd().2;
-    start.add_days(i64::from(day.min(last)) - 1)
-}
-
 /// The first day of the unit of `scale` holding `date`; weeks start on `first_day` (0 Sunday).
 pub(crate) fn unit_start(date: Date, scale: TimelineScale, first_day: u32) -> Date {
     match scale {
         TimelineScale::Day => date,
-        TimelineScale::Week => {
-            let back = (i64::from(date.weekday()) - i64::from(first_day)).rem_euclid(7);
-            date.add_days(-back)
-        }
+        TimelineScale::Week => date.week_start(first_day),
         TimelineScale::Month => date.month_start(0),
         TimelineScale::Quarter => {
             let month = i64::from(date.ymd().1);
@@ -98,22 +82,14 @@ pub(crate) fn step(date: Date, scale: TimelineScale, count: i64) -> Date {
     match scale {
         TimelineScale::Day => date.add_days(count),
         TimelineScale::Week => date.add_days(7 * count),
-        TimelineScale::Month => add_months(date, count),
-        TimelineScale::Quarter => add_months(date, 3 * count),
+        TimelineScale::Month => date.add_months(count),
+        TimelineScale::Quarter => date.add_months(3 * count),
     }
-}
-
-/// The first and last day the chart supports (`planningDateRange`): a year inside each end of the
-/// four-digit years, so every unit around a supported day is a real date (RC-TIMELINE-1.2).
-#[expect(clippy::expect_used, reason = "both ends are constant, real dates")]
-pub(crate) fn supported_days() -> (Date, Date) {
-    let day = |year, month, day| Date::new(year, month, day).expect("a real day");
-    (day(2, 1, 1), day(9998, 12, 31))
 }
 
 /// Whether both days lie in the supported range.
 pub(crate) fn supports((start, end): (Date, Date)) -> bool {
-    let (first, last) = supported_days();
+    let (first, last) = PLANNING_DAYS;
     first <= start && start <= last && first <= end && end <= last
 }
 
@@ -398,7 +374,7 @@ mod tests {
     #[test]
     fn header_cells_cover_only_the_days_in_view() {
         // RC-TIMELINE-1.3
-        let axis = supported_days();
+        let axis = PLANNING_DAYS;
         let view = days_in_view(axis, TimelineScale::Day, 40.0 * 32.0, 95.0);
         assert_eq!(view, (day("0002-02-10"), day("0002-02-12")));
         let cells = |tier| scale_cells(axis, view, TimelineScale::Day, 0, tier);
@@ -444,9 +420,8 @@ mod tests {
     }
 
     #[test]
-    fn months_keep_their_day_or_the_last_one() {
+    fn a_quarter_steps_three_months() {
         // RC-TIMELINE-2.2
-        assert_eq!(add_months(day("2026-01-31"), 1), day("2026-02-28"));
         assert_eq!(
             step(day("2026-01-15"), TimelineScale::Quarter, 1),
             day("2026-04-15")

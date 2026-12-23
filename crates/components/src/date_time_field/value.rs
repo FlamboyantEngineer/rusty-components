@@ -206,14 +206,10 @@ pub(crate) fn display_date(date: Date) -> String {
 /// `9:05 AM`, `21:05` or `9:05:30 AM`, as the segments show a time.
 pub(crate) fn display_time(time: Time, granularity: Granularity, cycle: HourCycle) -> String {
     let (hour, period) = match cycle {
-        HourCycle::H12 => (
-            if time.hour.is_multiple_of(12) {
-                12
-            } else {
-                time.hour % 12
-            },
-            Some(if time.hour < 12 { "AM" } else { "PM" }),
-        ),
+        HourCycle::H12 => {
+            let (hour, period) = crate::date::twelve(time.hour);
+            (hour, Some(period))
+        }
         HourCycle::H24 => (time.hour, None),
     };
     let mut text = match cycle {

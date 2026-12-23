@@ -125,6 +125,31 @@ impl Date {
         }
     }
 
+    /// The day of `self` in the month holding `month`, or that month's last day.
+    pub(crate) fn same_day_in(self, month: Self) -> Self {
+        let first = month.month_start(0);
+        let (year, month, _) = first.ymd();
+        let day = self.ymd().2.min(days_in_month(year, month));
+        first.add_days(i64::from(day) - 1)
+    }
+
+    /// `self` moved by `months` months, its day held to the end of a shorter month.
+    pub(crate) fn add_months(self, months: i64) -> Self {
+        self.same_day_in(self.month_start(months))
+    }
+
+    /// The first day of the week holding `self`; weeks start on `first_day` (0 for Sunday).
+    #[cfg(feature = "data-views")]
+    pub(crate) fn week_start(self, first_day: u32) -> Self {
+        let back = (i64::from(self.weekday()) - i64::from(first_day)).rem_euclid(7);
+        self.add_days(-back)
+    }
+
+    /// The day of a clock reading in seconds since 1970.
+    pub(crate) fn of_seconds(seconds: i64) -> Self {
+        Self::from_days(seconds.div_euclid(86_400))
+    }
+
     /// `Mar 5, 2026`, a medium date.
     pub fn medium(self) -> String {
         let (year, month, day) = self.ymd();
@@ -196,11 +221,41 @@ pub(crate) fn densest_span(mut days: Vec<Date>, limit: i64) -> Option<(Date, Dat
     Some(best)
 }
 
+/// The first and last day a calendar and a timeline plan for: a year inside each end of the
+/// four-digit years, so every unit around such a day is a real date (RC-TIMELINE-1.2,
+/// RC-CALENDAR-VIEW-1.6).
+#[cfg(feature = "data-views")]
+pub(crate) const PLANNING_DAYS: (Date, Date) = (
+    Date {
+        days: days_from_civil(2, 1, 1),
+    },
+    Date {
+        days: days_from_civil(9998, 12, 31),
+    },
+);
+
+/// An hour of the day on a twelve-hour clock, with its half of the day: `(9, "AM")`.
+pub(crate) fn twelve(hour: u32) -> (u32, &'static str) {
+    let period = if hour < 12 { "AM" } else { "PM" };
+    let shown = match hour % 12 {
+        0 => 12,
+        other => other,
+    };
+    (shown, period)
+}
+
+/// `9:05 AM`: a time of day in minutes.
+pub(crate) fn format_time(minute: u32) -> String {
+    let (shown, period) = twelve(minute / 60 % 24);
+    format!("{shown}:{:02} {period}", minute % 60)
+}
+
 fn is_leap(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
-fn days_in_month(year: i32, month: u32) -> u32 {
+/// How many days `month` (1 to 12) of `year` has.
+pub(crate) fn days_in_month(year: i32, month: u32) -> u32 {
     match month {
         2 if is_leap(year) => 29,
         2 => 28,
@@ -256,6 +311,13 @@ mod tests {
             Date::parse("0099-12-31").map(|d| d.add_days(1).to_string()),
             Some("0100-01-01".to_owned())
         );
+    }
+
+    // RC-TIMELINE-2.2
+    #[test]
+    fn months_keep_their_day_or_the_last_one() {
+        let day = |text: &str| Date::parse(text).expect("a date");
+        assert_eq!(day("2026-01-31").add_months(1), day("2026-02-28"));
     }
 
     // RC-TIMELINE-1.2, RC-CHART-11.1

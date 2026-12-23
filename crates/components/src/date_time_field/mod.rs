@@ -276,17 +276,16 @@ struct Outcome {
 
 /// The day of a wall clock reading in seconds since 1970.
 fn clock_date(now: f64) -> Date {
-    Date::from_days((now.floor() as i64).div_euclid(86_400))
+    Date::of_seconds(now.floor() as i64)
 }
 
 /// The moment the clock reads, at the field's granularity.
 fn clock(now: f64, granularity: Granularity) -> Moment {
     let seconds = now.floor() as i64;
-    let date = Date::from_days(seconds.div_euclid(86_400));
     let of_day = seconds.rem_euclid(86_400) as u32;
     cut(
         Moment {
-            date: Some(date),
+            date: Some(Date::of_seconds(seconds)),
             time: Some(Time {
                 hour: of_day / 3600,
                 minute: of_day / 60 % 60,

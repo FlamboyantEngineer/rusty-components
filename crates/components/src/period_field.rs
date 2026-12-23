@@ -357,7 +357,7 @@ impl<'a> PeriodField<'a> {
             // The page of the chosen period, else of the current one moved into the bounds,
             // else of a bound (RC-PERIOD-FIELD-1.2, RC-PERIOD-FIELD-1.3).
             let now = self.now.map(|now| {
-                let day = Date::from_days((now.floor() as i64).div_euclid(86_400));
+                let day = Date::of_seconds(now.floor() as i64);
                 let (year, month, _) = day.ymd();
                 granularity.index(i64::from(year), i64::from(month))
             });
