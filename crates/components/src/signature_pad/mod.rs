@@ -755,7 +755,11 @@ fn type_mode(
     };
     crate::common::typing::settle_composition(ui.ctx(), id.with("name"));
     crate::common::typing::before_edit(ui, id.with("name"), &text);
-    let edit = egui::TextEdit::singleline(&mut text)
+    // Read-only, the name takes focus to be read and copied, and no edit (RC-SIGNATURE-PAD-1.4).
+    let locked_text = look.locked.then(|| text.clone());
+    let mut fixed = locked_text.as_deref().unwrap_or_default();
+    let buffer: &mut dyn egui::TextBuffer = if look.locked { &mut fixed } else { &mut text };
+    let edit = egui::TextEdit::singleline(buffer)
         .id(id.with("name"))
         .frame(egui::Frame::NONE)
         .hint_text(
@@ -766,7 +770,7 @@ fn type_mode(
         .desired_width(rect.width() - 20.0)
         .align(egui::Align2::LEFT_CENTER)
         .return_key(None)
-        .interactive(!look.locked)
+        .interactive(look.enabled)
         .layouter(&mut layouter);
     let inner = Rect::from_min_max(rect.min + vec2(10.0, 0.0), rect.max - vec2(10.0, 0.0));
     let response = ui.put(inner, edit);

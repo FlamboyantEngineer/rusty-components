@@ -626,3 +626,38 @@ fn a_list_of_disabled_options_is_not_empty() {
     assert!(harness.query_by_label("Quince").is_some());
     assert!(harness.query_by_label("No results").is_none());
 }
+
+// RC-COMBOBOX-1.3: a read-only combobox takes focus, so its text can be copied, and changes nothing.
+#[test]
+fn a_read_only_combobox_takes_focus_and_keeps_its_text() {
+    let mut harness = single(|combobox| combobox.read_only(true));
+    harness.state_mut().value = Some("pear".to_owned());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .focus();
+    harness.run();
+    let input = harness.get_by_role_and_label(Role::ComboBox, "Fruit");
+    assert!(input.is_focused());
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.run();
+    harness.event(Event::Copy);
+    harness.step();
+    let copied =
+        harness.output().platform_output.commands.iter().any(
+            |command| matches!(command, egui::OutputCommand::CopyText(text) if text == "Pear"),
+        );
+    assert!(copied, "the text cannot be copied");
+    for event in [Event::Text("x".to_owned()), Event::Paste("fig".to_owned())] {
+        harness.event(event);
+        harness.run();
+    }
+    harness.key_press(Key::Backspace);
+    harness.key_press(Key::ArrowDown);
+    harness.key_press(Key::Enter);
+    harness.run();
+    let picks = harness.state();
+    assert_eq!(picks.text, "Pear");
+    assert_eq!(picks.value.as_deref(), Some("pear"));
+    assert!(picks.changes.is_empty() && picks.opens.is_empty() && !picks.open);
+}

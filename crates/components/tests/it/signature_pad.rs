@@ -575,3 +575,24 @@ fn an_image_is_read_by_its_content_whatever_type_it_is_offered_as() {
         assert!(image.src.starts_with("data:image/png;base64,"));
     }
 }
+
+// RC-SIGNATURE-PAD-1.4: a read-only typed name takes focus and refuses typing.
+#[test]
+fn a_read_only_typed_name_takes_focus() {
+    let saved = SignatureValue::Typed("Ada Lane".to_owned());
+    let mut harness = pad(PadState {
+        value: Some(saved.clone()),
+        read_only: true,
+        ..PadState::default()
+    });
+    harness.run();
+    let name = harness.get_by_role_and_label(Role::TextInput, "Signature");
+    name.focus();
+    harness.run();
+    let name = harness.get_by_role_and_label(Role::TextInput, "Signature");
+    assert!(name.is_focused());
+    name.type_text("x");
+    harness.run();
+    assert_eq!(harness.state().value, Some(saved));
+    assert_eq!(harness.state().commits, 0);
+}

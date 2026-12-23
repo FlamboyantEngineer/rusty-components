@@ -460,7 +460,8 @@ impl Combobox<'_> {
         let input_id = self.control_id.unwrap_or_else(|| id.with("input"));
         let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let mut events = Events::default();
-        let editable = self.enabled && !self.read_only && ui.is_enabled();
+        let enabled = self.enabled && ui.is_enabled();
+        let editable = enabled && !self.read_only;
         let multiple = self.value.is_multiple();
         let source = std::mem::replace(&mut self.source, Source::Given(Vec::new()));
         let (all, filtered): (&[PickerEntry], bool) = match &source {
@@ -510,7 +511,11 @@ impl Combobox<'_> {
 
         let focused_before = memory.focused;
         crate::common::typing::settle_typing(ui.ctx(), input_id);
-        let (keyboard, escape) = keyboard_focus(ui, input_id, focused_before);
+        let (keyboard, escape) = if editable {
+            keyboard_focus(ui, input_id, focused_before)
+        } else {
+            (false, false)
+        };
 
         // The rows of the list as they stand before this pass's keys.
         let query = memory.query.clone().unwrap_or_default();
@@ -519,7 +524,7 @@ impl Combobox<'_> {
         let can_create = creatable(&create_text);
 
         // Keys while the input has focus (RC-COMBOBOX-2.4).
-        let (activate, close_and_commit) = if keyboard && editable {
+        let (activate, close_and_commit) = if keyboard {
             let rows = rows_of(&shown, can_create.then_some(create_text.as_str()));
             list_keys(ui, &mut memory, &mut events, &rows, escape)
         } else {
@@ -536,7 +541,7 @@ impl Combobox<'_> {
         // A press on the frame focuses the input; registered first, so the parts take presses
         // over it.
         let frame_hit = ui.interact(frame_rect, id.with("frame"), Sense::CLICK);
-        if frame_hit.clicked() && editable {
+        if frame_hit.clicked() && enabled {
             ui.memory_mut(|m| m.request_focus(input_id));
         }
         let button_side = height - 6.0;
@@ -635,7 +640,11 @@ impl Combobox<'_> {
         let text_color = self.text_color(&theme, editable);
         let before = text.clone();
         crate::common::typing::before_edit(&entry, input_id, &text);
-        let mut edit = TextEdit::singleline(&mut text)
+        // Read-only, the text takes focus to be read and copied, and no edit (RC-COMBOBOX-1.3).
+        let locked_text = (!editable).then(|| text.clone());
+        let mut fixed = locked_text.as_deref().unwrap_or_default();
+        let buffer: &mut dyn egui::TextBuffer = if editable { &mut text } else { &mut fixed };
+        let mut edit = TextEdit::singleline(buffer)
             .id(input_id)
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
@@ -645,7 +654,7 @@ impl Combobox<'_> {
             .min_size(vec2(input_width, line_height.min(height)))
             .align(egui::Align2::LEFT_CENTER)
             .return_key(None)
-            .interactive(editable);
+            .interactive(enabled);
         if let Some(placeholder) = &self.placeholder {
             edit = edit.hint_text(crate::common::placeholder(
                 &entry,
@@ -661,7 +670,7 @@ impl Combobox<'_> {
         let (inserts, commits) = insertion(ui);
         // A composition that ends as it stood changes no text, but completes now.
         let typed = response.changed() && text != before
-            || self.completes_inline && commits && response.has_focus();
+            || self.completes_inline && commits && editable && response.has_focus();
 
         // Typing (RC-COMBOBOX-2.2, RC-COMBOBOX-3.4).
         if typed {
@@ -776,7 +785,9 @@ impl Combobox<'_> {
 
         // Leaving or Escape: close and put back the chosen label, or keep custom text.
         let left = focused_before && !focused_now;
-        if close_and_commit || left {
+        // Typing the combobox locked over is given up as leaving it would.
+        let interrupted = !editable && memory.query.is_some() && !self.allows_custom_value;
+        if close_and_commit || left || interrupted {
             events.open(&mut memory, false, ComboboxOpenChangeReason::Dismiss);
             let label = chosen_label(&memory, &self.value.ids());
             self.leave(&mut memory, &mut events, &mut text, label);
@@ -785,18 +796,17 @@ impl Combobox<'_> {
 
         // Painting the frame and the trailing controls.
         let final_rect = frame_rect;
-        let focus_ring = focused_now && editable;
         ui.painter().set(
             frame_shape,
             Shape::Vec(control_frame_shapes(
                 final_rect,
                 &theme,
                 FrameState {
-                    focused: focus_ring,
+                    focused: focused_now && enabled,
                     dirty: self.dirty,
                     status: self.status(),
                     read_only: self.read_only,
-                    disabled: !self.enabled || !ui.is_enabled(),
+                    disabled: !enabled,
                 },
             )),
         );
