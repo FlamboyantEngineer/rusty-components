@@ -805,11 +805,11 @@ impl<'a> PdfViewer<'a> {
                                 image,
                                 TextureOptions::LINEAR,
                             );
+                            inner.sidebar.failed.remove(&key.page);
                             inner
                                 .sidebar
                                 .thumbs
                                 .insert(key.page, PageTexture { key, texture });
-                            inner.sidebar.failed.remove(&key.page);
                         } else {
                             inner.sidebar.failed.insert(key.page, key);
                         }

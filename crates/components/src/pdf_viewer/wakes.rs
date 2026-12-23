@@ -31,6 +31,8 @@ impl Wakes {
     #[track_caller]
     pub(super) fn next(&self, start: Instant, what: &str) {
         let left = || Duration::from_secs(30).saturating_sub(start.elapsed());
+        // A request that is already waiting is received however late it is.
+        assert!(!left().is_zero(), "{what}");
         let delay = self.0.recv_timeout(left());
         assert!(delay.is_ok(), "{what}");
         if let Ok(delay) = delay
@@ -38,6 +40,26 @@ impl Wakes {
         {
             let woken = self.0.recv_timeout(delay.min(left()));
             assert!(woken != Err(RecvTimeoutError::Disconnected), "{what}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A viewer that never comes to rest fails its test at the limit.
+    #[test]
+    #[should_panic(expected = "it comes to rest")]
+    fn a_context_that_keeps_repainting_runs_out_of_time() {
+        let ctx = Context::default();
+        let wakes = Wakes::of(&ctx);
+        let start = Instant::now()
+            .checked_sub(Duration::from_secs(60))
+            .expect("a minute ago");
+        for _ in 0..10 {
+            ctx.request_repaint();
+            wakes.next(start, "it comes to rest");
         }
     }
 }
