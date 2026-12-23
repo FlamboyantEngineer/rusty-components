@@ -382,14 +382,7 @@ fn block_addons(
     for (_, add) in addons.iter_mut().filter(|(edge, _)| *edge == align) {
         // A row as tall as a control, growing with what it holds.
         let rect = Rect::from_min_size(pos2(x + 1.0, y), vec2(width - 2.0, height));
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .max_rect(rect.shrink(ADDON_PAD))
-                .layout(Layout::left_to_right(Align::Center)),
-        );
-        child.spacing_mut().item_spacing = vec2(ADDON_PAD, 0.0);
-        add(&mut child);
-        y = child.min_rect().max.y.max(rect.max.y - ADDON_PAD) + ADDON_PAD;
+        y = addon_child(ui, rect, add).max.y;
     }
     y
 }

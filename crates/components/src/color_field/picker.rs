@@ -468,11 +468,13 @@ impl Panel {
                 }
             }
         };
+        let mut enter = false;
         if response.has_focus() {
             if channel.is_some() {
                 crate::fit::hold_arrows_of(ui, response.id);
             }
-            let (enter, step) = ui.input_mut(|input| {
+            let step;
+            (enter, step) = ui.input_mut(|input| {
                 let mut step = 0.0;
                 if channel.is_some() {
                     if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
@@ -490,18 +492,10 @@ impl Panel {
                 let value = color.channel(self.format, channel) + step;
                 *color = color.with_channel(self.format, channel, value);
                 self.draft = None;
-            } else if enter {
-                let mut issue = self.hex_issue;
-                if commit(&text, color, &mut issue) {
-                    self.draft = None;
-                } else {
-                    self.draft = Some((key, text));
-                }
-                self.hex_issue = issue;
-            } else {
-                self.draft = Some((key, text));
+                return;
             }
-        } else if response.lost_focus() {
+        }
+        if enter || response.lost_focus() {
             let mut issue = self.hex_issue;
             if commit(&text, color, &mut issue) {
                 self.draft = None;
@@ -509,7 +503,9 @@ impl Panel {
                 self.draft = Some((key, text));
             }
             self.hex_issue = issue;
-        } else if self.draft.as_ref().is_some_and(|(draft, _)| *draft == key) {
+        } else if response.has_focus()
+            || self.draft.as_ref().is_some_and(|(draft, _)| *draft == key)
+        {
             // Text that is no color stays in the hex input until it is corrected.
             self.draft = Some((key, text));
         }

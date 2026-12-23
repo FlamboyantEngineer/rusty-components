@@ -697,6 +697,14 @@ fn segmented_core(
         StrokeKind::Inside,
     );
     let count = labels.len();
+    // The first and the last segment follow the frame's corners inside its border.
+    let inner = corner.at_least(1) - 1;
+    let corner_at = |index: usize| CornerRadius {
+        nw: if index == 0 { inner.nw } else { 0 },
+        sw: if index == 0 { inner.sw } else { 0 },
+        ne: if index + 1 == count { inner.ne } else { 0 },
+        se: if index + 1 == count { inner.se } else { 0 },
+    };
     // One thumb slides between the segments over `--ref-duration`
     // (`.ui-segmented-choice__indicator { transition: translate, width, height }`,
     // RC-SEGMENTED-1.6).
@@ -714,15 +722,8 @@ fn segmented_core(
             tokens.duration,
             crate::motion::Ease::Smooth,
         );
-        let inner = corner.at_least(1) - 1;
-        let thumb_corner = CornerRadius {
-            nw: if index == 0 { inner.nw } else { 0 },
-            sw: if index == 0 { inner.sw } else { 0 },
-            ne: if index + 1 == count { inner.ne } else { 0 },
-            se: if index + 1 == count { inner.se } else { 0 },
-        };
         ui.painter()
-            .rect_filled(thumb, thumb_corner, fade(theme.selected()));
+            .rect_filled(thumb, corner_at(index), fade(theme.selected()));
     }
     // Tab reaches the focused segment, else the selected one, else the first (RC-SEGMENTED-1.7).
     let tab_stop = ui
@@ -774,28 +775,7 @@ fn segmented_core(
                 moved = Some(next);
             }
         }
-        let segment_corner = CornerRadius {
-            nw: if index == 0 {
-                corner.nw.saturating_sub(1)
-            } else {
-                0
-            },
-            sw: if index == 0 {
-                corner.sw.saturating_sub(1)
-            } else {
-                0
-            },
-            ne: if index + 1 == count {
-                corner.ne.saturating_sub(1)
-            } else {
-                0
-            },
-            se: if index + 1 == count {
-                corner.se.saturating_sub(1)
-            } else {
-                0
-            },
-        };
+        let segment_corner = corner_at(index);
         let painter = ui.painter();
         if !selected && response.hovered() && enabled {
             painter.rect_filled(rect, segment_corner, theme.hover());
