@@ -268,12 +268,14 @@ impl ZoomView<'_> {
         add(&mut child, canvas);
         paint_bars(ui, stage, canvas, &theme);
         let painter = ui.painter();
-        painter.rect_stroke(
-            rect,
-            corner,
-            Stroke::new(1.0, theme.border()),
-            StrokeKind::Inside,
-        );
+        if self.border {
+            painter.rect_stroke(
+                rect,
+                corner,
+                Stroke::new(1.0, theme.border()),
+                StrokeKind::Inside,
+            );
+        }
         if focus_visible(&response) {
             paint_focus_halo(painter, rect, corner, &theme);
         }
