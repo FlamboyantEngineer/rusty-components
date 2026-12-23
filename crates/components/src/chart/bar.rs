@@ -186,6 +186,7 @@ impl BarChart {
                 .copied()
                 .filter(|value| value.is_finite()),
         );
+        let span = self.span();
         let legend = self.options.legend(
             &theme,
             self.series.len() > 1 || !memory.hidden.is_empty(),
@@ -210,14 +211,14 @@ impl BarChart {
                                 .values
                                 .get(index)
                                 .filter(|value| value.is_finite())
-                                .map_or_else(String::new, |value| format::number(*value))
+                                .map_or_else(String::new, |value| format::number_in(*value, span))
                         }))
                         .collect()
                 })
                 .collect(),
         };
         let parts = Parts {
-            summary: values_summary(shown.len(), values, &self.references, false),
+            summary: values_summary(shown.len(), values, &self.references, span),
             empty: values.count == 0,
             legend,
             table: &table,
@@ -231,6 +232,12 @@ impl BarChart {
             &parts,
             |ui, memory| self.draw(ui, id, memory, &shown),
         )
+    }
+
+    /// How far apart the values of every series are, hidden ones too.
+    fn span(&self) -> f64 {
+        let values = self.series.iter().flat_map(|series| &series.values);
+        Spread::of(values.copied().filter(|value| value.is_finite())).span()
     }
 
     fn extent(&self, shown: &[(usize, &BarSeries)]) -> (f64, f64) {
@@ -372,6 +379,7 @@ impl BarChart {
                 });
             }
         }
+        let span = self.span();
         let describe = |_: usize, mark: &Mark| {
             let (series, index) = (shown.get(mark.row)?.1, mark.index);
             let category = self.categories.get(index)?;
@@ -379,7 +387,7 @@ impl BarChart {
                 .values
                 .get(index)
                 .copied()
-                .map_or_else(String::new, format::number);
+                .map_or_else(String::new, |value| format::number_in(value, span));
             let name = format!("{}, {category}: {text}", series.label);
             let tip = Tip {
                 title: Some(category.clone()),

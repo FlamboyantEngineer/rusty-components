@@ -8,7 +8,7 @@ use rusty_theme::{Theme, Weight};
 
 use super::frame::{self, Parts, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
-use super::{Options, finite_length, format, frame_options, series_color};
+use super::{Options, Spread, finite_length, format, frame_options, series_color};
 use crate::Tone;
 use crate::common::galley;
 use crate::segmented_bar::segment_shares;
@@ -107,6 +107,8 @@ impl DonutChart {
             .filter(|(_, segment)| !memory.is_hidden(&segment.id) && segment.amount() > 0.0)
             .collect();
         let (total, shares) = shares(shown.iter().map(|(_, segment)| *segment));
+        let amounts = self.segments.iter().map(DonutSegment::amount);
+        let span = Spread::of(amounts).span();
         let summary = shown
             .iter()
             .zip(&shares)
@@ -114,7 +116,7 @@ impl DonutChart {
             .map_or_else(String::new, |((_, largest), share)| {
                 format!(
                     "Total {}, largest {} at {}",
-                    format::number(total),
+                    format::number_in(total, span),
                     largest.label,
                     format::percent(*share)
                 )
@@ -142,7 +144,7 @@ impl DonutChart {
                 .map(|(segment, share)| {
                     vec![
                         segment.label.clone(),
-                        format::number(segment.amount()),
+                        format::number_in(segment.amount(), span),
                         format::percent(*share),
                     ]
                 })
@@ -191,7 +193,7 @@ impl DonutChart {
                 let describe = |at: usize, _: &Mark| {
                     let (_, segment) = shown.get(at)?;
                     let share = shares.get(at)?;
-                    let value = format::number(segment.amount());
+                    let value = format::number_in(segment.amount(), span);
                     let percent = format::percent(*share);
                     let name = format!("{}: {value}, {percent}", segment.label);
                     let tip = Tip {
@@ -231,7 +233,7 @@ impl DonutChart {
                 }
                 let text = galley(
                     ui,
-                    format!("{} total", format::number(total)),
+                    format!("{} total", format::number_in(total, span)),
                     theme.font(theme.tokens.font_size_md, Weight::Strong),
                 );
                 let at = Align2::CENTER_CENTER.anchor_size(centre, text.size());

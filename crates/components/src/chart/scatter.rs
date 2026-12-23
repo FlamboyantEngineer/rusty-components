@@ -160,13 +160,22 @@ impl ScatterChart {
 
     frame_options!();
 
-    fn coordinates(&self, point: &ScatterPoint) -> String {
+    /// How far apart the x and the y values of every series are, hidden ones too.
+    fn spans(&self) -> (f64, f64) {
+        let span = |read: fn(&ScatterPoint) -> f64| {
+            let points = self.series.iter().flat_map(|series| &series.points);
+            Spread::of(points.map(read).filter(|value| value.is_finite())).span()
+        };
+        (span(|point| point.x), span(|point| point.y))
+    }
+
+    fn coordinates(&self, point: &ScatterPoint, (across, up): (f64, f64)) -> String {
         format!(
             "{} {}, {} {}",
             self.x_label,
-            format::number(point.x),
+            format::number_in(point.x, across),
             self.y_label,
-            format::number(point.y)
+            format::number_in(point.y, up)
         )
     }
 
@@ -197,9 +206,10 @@ impl ScatterChart {
                 .iter()
                 .map(|series| (series.id.as_str(), series.label.as_str(), series.tone)),
         );
-        let blank = |value: f64| {
+        let (across, up) = self.spans();
+        let blank = |value: f64, span: f64| {
             if value.is_finite() {
-                format::number(value)
+                format::number_in(value, span)
             } else {
                 String::new()
             }
@@ -222,15 +232,15 @@ impl ScatterChart {
                                 .clone()
                                 .unwrap_or_else(|| (index + 1).to_string()),
                             series.label.clone(),
-                            blank(point.x),
-                            blank(point.y),
+                            blank(point.x, across),
+                            blank(point.y, up),
                         ]
                     })
                 })
                 .collect(),
         };
         let parts = Parts {
-            summary: values_summary(shown.len(), ys, &[], false),
+            summary: values_summary(shown.len(), ys, &[], up),
             empty: ys.count == 0,
             legend,
             table: &table,
@@ -309,10 +319,11 @@ impl ScatterChart {
                 });
             }
         }
+        let spans = self.spans();
         let describe = |_: usize, mark: &Mark| {
             let series = shown.get(mark.row)?.1;
             let point = series.points.get(mark.index)?;
-            let coordinates = self.coordinates(point);
+            let coordinates = self.coordinates(point, spans);
             let name = match &point.label {
                 Some(label) => format!("{}, {label}: {coordinates}", series.label),
                 None => format!("{}: {coordinates}", series.label),

@@ -828,3 +828,66 @@ fn an_axis_over_one_value_names_it_whole() {
     );
     assert!(named, "the x axis reads 2.5");
 }
+
+/// The names of a chart's values, and of its picture.
+fn value_names(chart: impl FnMut(&mut egui::Ui)) -> Vec<String> {
+    let harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui(chart);
+    harness
+        .query_all_by_role(Role::Image)
+        .filter_map(|node| node.accesskit_node().label())
+        .collect()
+}
+
+// RC-CHART-4.2: values that differ read differently, in names, the summary and the table.
+#[test]
+fn values_keep_the_digits_that_tell_them_apart() {
+    let line = |values: &'static [f64]| {
+        value_names(move |ui| {
+            let points = values.iter().enumerate().map(|(x, y)| (x as f64, *y));
+            let _ = LineChart::new("line", "Line")
+                .series(LineSeries::new("a", "Alpha", points))
+                .show(ui);
+        })
+    };
+    assert_eq!(
+        line(&[0.0012, 0.0014]),
+        ["Alpha, 0: 0.0012", "Alpha, 1: 0.0014"]
+    );
+    assert_eq!(line(&[0.0015]), ["Alpha, 0: 0.0015"]);
+    assert_eq!(
+        line(&[1.0001, 1.0002]),
+        ["Alpha, 0: 1.0001", "Alpha, 1: 1.0002"]
+    );
+    assert_eq!(
+        line(&[1.5, 1000.25]),
+        ["Alpha, 0: 1.5", "Alpha, 1: 1,000.25"]
+    );
+
+    let bars = value_names(|ui| {
+        let _ = BarChart::new("bars", "Bars")
+            .categories(["Q1", "Q2"])
+            .series(BarSeries::new("a", "Alpha", [1000.0001, 1000.0002]))
+            .show(ui);
+    });
+    assert_eq!(bars, ["Alpha, Q1: 1,000.0001", "Alpha, Q2: 1,000.0002"]);
+
+    let dots = value_names(|ui| {
+        let points = [
+            ScatterPoint::new(0.0012, 5.0),
+            ScatterPoint::new(0.0014, 6.0),
+        ];
+        let _ = ScatterChart::new("dots", "Dots")
+            .series(ScatterSeries::new("a", "Alpha", points))
+            .show(ui);
+    });
+    assert_eq!(dots, ["Alpha: x 0.0012, y 5", "Alpha: x 0.0014, y 6"]);
+}
+
+// RC-CHART-13.2: a sparkline's summary keeps the digits its values differ in.
+#[test]
+fn a_sparkline_summary_keeps_the_digits_that_differ() {
+    let summary = Sparkline::new([1.0001, 1.0003, 1.0002]).summary();
+    assert_eq!(summary, "Low 1.0001, high 1.0003, last 1.0002");
+}

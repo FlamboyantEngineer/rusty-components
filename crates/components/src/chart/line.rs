@@ -222,7 +222,23 @@ impl LineChart {
             .collect()
     }
 
-    fn table(&self, dates: bool) -> Table {
+    /// How far apart the x and the y values of every series are: those of the shown ones `read`,
+    /// and the hidden ones' own.
+    fn spans(&self, memory: &frame::Memory, read: &[Read<'_>], dates: bool) -> (f64, f64) {
+        let hidden = || {
+            let hidden = self.series.iter().filter(|s| memory.is_hidden(&s.id));
+            hidden.flat_map(|series| &series.points)
+        };
+        let xs = read.iter().flat_map(|series| [series.xs.0, series.xs.1]);
+        let xs = xs.chain(hidden().filter_map(|(x, _)| x.read(dates)));
+        let ys = Spread::of(hidden().map(|(_, y)| *y).filter(|y| y.is_finite()));
+        let ys = read
+            .iter()
+            .fold(ys, |spread, series| spread.merge(series.values));
+        (Spread::of(xs).span(), ys.span())
+    }
+
+    fn table(&self, dates: bool, (across, up): (f64, f64)) -> Table {
         // Each series' points by x, earlier points first among equal x, so a row takes the first
         // point at its x as a search from the start would.
         let sorted: Vec<Vec<(f64, f64)>> = self
@@ -262,9 +278,9 @@ impl LineChart {
                             other.partial_cmp(read) == Some(std::cmp::Ordering::Equal)
                                 && y.is_finite()
                         })
-                        .map_or_else(String::new, |(_, y)| format::number(*y))
+                        .map_or_else(String::new, |(_, y)| format::number_in(*y, up))
                 });
-                std::iter::once(x.text()).chain(cells).collect()
+                std::iter::once(x.text(across)).chain(cells).collect()
             })
             .collect();
         Table {
@@ -294,11 +310,12 @@ impl LineChart {
                 .iter()
                 .map(|series| (series.id.as_str(), series.label.as_str(), series.tone)),
         );
-        let mut summary = values_summary(read.len(), values, &self.references, false);
+        let spans = self.spans(&memory, &read, dates);
+        let mut summary = values_summary(read.len(), values, &self.references, spans.1);
         let marked: Vec<String> = self
             .x_references
             .iter()
-            .filter_map(|reference| reference.summary(dates))
+            .filter_map(|reference| reference.summary(dates, spans.0))
             .collect();
         if !marked.is_empty() {
             let joiner = if summary.contains(". Marked: ") {
@@ -308,7 +325,7 @@ impl LineChart {
             };
             summary = format!("{summary}{joiner}{}", super::join_list(&marked));
         }
-        let table = |_: &frame::Memory| self.table(dates);
+        let table = |_: &frame::Memory| self.table(dates, spans);
         let parts = Parts {
             summary,
             empty: values.count == 0,
@@ -322,7 +339,7 @@ impl LineChart {
             &self.options,
             memory,
             &parts,
-            |ui, memory| self.draw(ui, id, memory, &read, dates),
+            |ui, memory| self.draw(ui, id, memory, &read, (dates, spans)),
         )
     }
 
@@ -332,7 +349,7 @@ impl LineChart {
         id: egui::Id,
         memory: &mut frame::Memory,
         read: &[Read<'_>],
-        dates: bool,
+        (dates, spans): (bool, (f64, f64)),
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
         // The plot leaves 8 above, 24 below and 24 to the right (RC-CHART-4.6).
@@ -440,7 +457,7 @@ impl LineChart {
         let describe = |_: usize, mark: &Mark| {
             let series = read.get(mark.row)?;
             let point = series.points.get(mark.index)?;
-            let (place, text) = (point.2.text(), format::number(point.1));
+            let (place, text) = (point.2.text(spans.0), format::number_in(point.1, spans.1));
             let name = format!("{}, {place}: {text}", series.series.label);
             let tip = Tip {
                 title: Some(place),

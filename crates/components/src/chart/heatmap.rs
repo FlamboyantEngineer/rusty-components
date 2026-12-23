@@ -12,7 +12,7 @@ use rusty_theme::{Theme, Weight};
 use super::frame::{self, Parts, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{finite_end, fraction};
-use super::{Options, finite_length, format, frame_options};
+use super::{Options, Spread, finite_length, format, frame_options};
 use crate::Date;
 use crate::common::galley;
 
@@ -219,12 +219,23 @@ impl CalendarHeatmap {
         }
     }
 
-    fn day_text(state: DayState) -> String {
+    fn day_text(state: DayState, span: f64) -> String {
         match state {
-            DayState::Value(value) => format::number(value),
+            DayState::Value(value) => format::number_in(value, span),
             DayState::Missing => "Not recorded".to_owned(),
             DayState::Absent => "No data".to_owned(),
         }
+    }
+
+    /// How far apart the recorded values are.
+    fn span(&self) -> f64 {
+        Spread::of(
+            self.days
+                .values()
+                .copied()
+                .filter(|value| value.is_finite()),
+        )
+        .span()
     }
 
     /// Draws the heatmap.
@@ -241,6 +252,7 @@ impl CalendarHeatmap {
                     .collect()
             })
             .unwrap_or_default();
+        let span = self.span();
         let summary = match range {
             Some((first, last)) if !values.is_empty() => {
                 let days = last.days() - first.days() + 1;
@@ -251,8 +263,8 @@ impl CalendarHeatmap {
                     if days == 1 { "day" } else { "days" },
                     values.len(),
                     if values.len() == 1 { "value" } else { "values" },
-                    format::number(low),
-                    format::number(high)
+                    format::number_in(low, span),
+                    format::number_in(high, span)
                 )
             }
             _ => "No data".to_owned(),
@@ -264,7 +276,9 @@ impl CalendarHeatmap {
                 .map(|(first, last)| {
                     self.days
                         .range(first..=last)
-                        .map(|(date, _)| vec![date.medium(), Self::day_text(self.state(*date))])
+                        .map(|(date, _)| {
+                            vec![date.medium(), Self::day_text(self.state(*date), span)]
+                        })
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -315,7 +329,7 @@ impl CalendarHeatmap {
             let days = last.days() - first.days() + 1;
             let missing = given.clone().any(|(_, value)| !value.is_finite());
             let absent = i64::try_from(given.count()).is_ok_and(|given| given < days);
-            Self::scale(ui, &levels, (missing, absent), &theme);
+            self.scale(ui, &levels, (missing, absent), &theme);
         }
         let first_week = first.add_days(-i64::from(
             (first.weekday() + 7 - self.first_day_of_week) % 7,
@@ -425,9 +439,10 @@ impl CalendarHeatmap {
                 );
             }
         }
+        let span = self.span();
         let describe = |at: usize, mark: &Mark| {
             let date = first.add_days(i64::try_from(mark.index).unwrap_or_default());
-            let text = Self::day_text(*states.get(at)?);
+            let text = Self::day_text(*states.get(at)?, span);
             let name = format!("{}: {text}", date.medium());
             let tip = Tip {
                 title: Some(date.medium()),
@@ -458,12 +473,13 @@ impl CalendarHeatmap {
     }
 
     /// The scale naming each level, then missing and absent days when any draw (RC-CHART-11.2).
-    fn scale(ui: &mut Ui, levels: &Levels, (missing, absent): (bool, bool), theme: &Theme) {
+    fn scale(&self, ui: &mut Ui, levels: &Levels, (missing, absent): (bool, bool), theme: &Theme) {
         let heat = theme.tokens.category_0.color();
+        let span = self.span();
         let mut items: Vec<(Color32, DayState, String)> = vec![(
             theme.canvas(),
             DayState::Value(0.0),
-            format!("{} or less", format::number(levels.low)),
+            format!("{} or less", format::number_in(levels.low, span)),
         )];
         let named = if levels.high > levels.low {
             levels.count
@@ -472,11 +488,11 @@ impl CalendarHeatmap {
         };
         for level in 1..=named {
             let fill = Theme::mix(theme.canvas(), heat, level as f32 / levels.count as f32);
-            let from = format::number(levels.bound(level - 1));
+            let from = format::number_in(levels.bound(level - 1), span);
             let label = if level == levels.count {
                 format!("{from} or more")
             } else {
-                format!("{from} to {}", format::number(levels.bound(level)))
+                format!("{from} to {}", format::number_in(levels.bound(level), span))
             };
             items.push((fill, DayState::Value(0.0), label));
         }

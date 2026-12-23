@@ -116,9 +116,9 @@ impl Sparkline {
         };
         format!(
             "Low {}, high {}, last {}",
-            format::number(spread.low),
-            format::number(spread.high),
-            format::number(last)
+            format::number_in(spread.low, spread.span()),
+            format::number_in(spread.high, spread.span()),
+            format::number_in(last, spread.span())
         )
     }
 

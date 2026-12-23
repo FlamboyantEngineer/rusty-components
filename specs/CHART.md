@@ -66,7 +66,10 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **4.2** Each drawn value is an image named `<series>, <place>: <value>` (`Apples, Q1: 42`);
   values are written with thousands separators and at most three decimals, a half rounding away
   from zero by the digits a reader sees (`1.0005` is `1.001`), as in every widget that writes
-  numbers or percentages.
+  numbers or percentages. A value below one keeps three figures (`0.0015`), and every value as many
+  decimals as three figures of the distance from the chart's lowest value to its highest, hidden
+  series included, need (`1.0001` beside `1.0002`), up to 15 digits in all; so do the summary, the
+  tooltips and the table. The x values follow the same rule along their own axis.
 - **4.3** The values are one tab stop, on the first value or the last one focused. Left and right
   move along a series (up and down for horizontal bars), up and down move to the previous and next
   shown series' value nearest along the shared axis (the first of equals), Home and End to the
@@ -205,7 +208,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
 ## RC-CHART-13 Sparkline accessibility
 
 - **13.1** The sparkline is an image named by its `label`, taking no tab stop.
-- **13.2** It is described by `Low <low>, high <high>, last <last>`, or `No data`.
+- **13.2** It is described by `Low <low>, high <high>, last <last>`, or `No data`, its values
+  written as 4.2 says.
 
 ## RC-CHART-14 Numeric viewport
 

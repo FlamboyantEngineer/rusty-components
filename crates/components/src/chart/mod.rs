@@ -79,10 +79,10 @@ impl XValue {
         }
     }
 
-    /// The value as names, tooltips and tables write it.
-    fn text(self) -> String {
+    /// The value as names, tooltips and tables write it, on an axis whose values are `span` apart.
+    fn text(self, span: f64) -> String {
         match self {
-            Self::Number(value) => format::number(value),
+            Self::Number(value) => format::number_in(value, span),
             Self::Date(date) => date.medium(),
         }
     }
@@ -139,18 +139,18 @@ impl Reference {
     }
 
     /// How the summary reads it (`Target: 40`, `Normal: 10 to 20`), or `None` when its values
-    /// cannot be read on an axis of numbers (`dates` false) or dates.
-    fn summary(&self, dates: bool) -> Option<String> {
+    /// cannot be read on an axis of numbers (`dates` false) or dates whose values are `span` apart.
+    fn summary(&self, dates: bool, span: f64) -> Option<String> {
         self.from.read(dates)?;
         match self.to {
-            None => Some(format!("{}: {}", self.label, self.from.text())),
+            None => Some(format!("{}: {}", self.label, self.from.text(span))),
             Some(to) => {
                 to.read(dates)?;
                 Some(format!(
                     "{}: {} to {}",
                     self.label,
-                    self.from.text(),
-                    to.text()
+                    self.from.text(span),
+                    to.text(span)
                 ))
             }
         }
@@ -204,17 +204,18 @@ fn join_list(items: &[String]) -> String {
 
 /// The summary of a bar, line or scatter chart (RC-CHART-4.5): `2 series, 12 values, from 3 to
 /// 48`, then the references that can be read.
-fn values_summary(series: usize, values: Spread, references: &[Reference], dates: bool) -> String {
+/// The values of every series, the hidden ones too, are `span` apart.
+fn values_summary(series: usize, values: Spread, references: &[Reference], span: f64) -> String {
     let summary = format!(
         "{series} series, {} {}, from {} to {}",
         values.count,
         if values.count == 1 { "value" } else { "values" },
-        format::number(values.low),
-        format::number(values.high)
+        format::number_in(values.low, span),
+        format::number_in(values.high, span)
     );
     let marked: Vec<String> = references
         .iter()
-        .filter_map(|reference| reference.summary(dates))
+        .filter_map(|reference| reference.summary(false, span))
         .collect();
     if marked.is_empty() {
         summary
@@ -244,6 +245,12 @@ impl Spread {
             low: spread.low.min(value),
             high: spread.high.max(value),
         })
+    }
+
+    /// How far apart the lowest and the highest are, 0 without two or past every number.
+    fn span(self) -> f64 {
+        let span = self.high - self.low;
+        if span.is_finite() { span } else { 0.0 }
     }
 
     fn merge(self, other: Self) -> Self {
