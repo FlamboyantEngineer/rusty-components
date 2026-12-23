@@ -302,6 +302,9 @@ pub struct ListView {
 }
 
 /// One frame's work, shared by the rows as they draw.
+/// The meta line of a row and what assistive technology reads for it, asked for as the row is drawn.
+type DrawnMeta<'m> = &'m mut dyn FnMut(&ListViewItem<'_>) -> (String, String);
+
 struct Pass<'s> {
     id: Id,
     memory: ViewMemory,
@@ -309,6 +312,7 @@ struct Pass<'s> {
     selection_changed: bool,
     action: Option<String>,
     moved: Option<ListMove>,
+    meta: Option<DrawnMeta<'s>>,
     step: Option<(usize, Step)>,
     /// Page Down (true) or Page Up, and how many rows it moves by.
     page: Option<(bool, usize)>,
@@ -468,7 +472,20 @@ impl ListView {
         selection: &mut BTreeSet<String>,
         mut trailing: impl FnMut(&mut Ui, &ListViewItem<'_>),
     ) -> ListViewResponse {
-        self.show_dyn(ui, entries, selection, &mut trailing)
+        self.show_dyn(ui, entries, selection, &mut trailing, None)
+    }
+
+    /// [`ListView::show`] without trailing controls, asking `meta` for the meta line of the rows it
+    /// draws, and of no others.
+    #[cfg(feature = "data-views")]
+    pub(crate) fn show_with_meta(
+        self,
+        ui: &mut Ui,
+        entries: &[ListViewEntry<'_>],
+        selection: &mut BTreeSet<String>,
+        meta: DrawnMeta<'_>,
+    ) -> ListViewResponse {
+        self.show_dyn(ui, entries, selection, &mut |_, _| (), Some(meta))
     }
 
     /// [`ListView::show`]'s body, compiled once for every caller's `trailing`.
@@ -478,9 +495,10 @@ impl ListView {
         entries: &[ListViewEntry<'_>],
         selection: &mut BTreeSet<String>,
         trailing: &mut dyn FnMut(&mut Ui, &ListViewItem<'_>),
+        meta: Option<DrawnMeta<'_>>,
     ) -> ListViewResponse {
         crate::common::upright(ui, |ui| {
-            self.show_dyn_upright(ui, entries, selection, trailing)
+            self.show_dyn_upright(ui, entries, selection, trailing, meta)
         })
     }
 
@@ -491,6 +509,7 @@ impl ListView {
         entries: &[ListViewEntry<'_>],
         selection: &mut BTreeSet<String>,
         trailing: &mut dyn FnMut(&mut Ui, &ListViewItem<'_>),
+        meta: Option<DrawnMeta<'_>>,
     ) -> ListViewResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let lines = flatten(entries);
@@ -527,6 +546,10 @@ impl ListView {
             selection_changed: false,
             action: None,
             moved: None,
+            meta: match meta {
+                Some(meta) => Some(&mut *meta),
+                None => None,
+            },
             step: None,
             page: None,
             typed: false,
@@ -780,6 +803,37 @@ impl ListView {
         }
     }
 
+    /// A row's selection checkbox, painted as `state` in the place and under the id given.
+    fn row_checkbox(
+        &self,
+        ui: &Ui,
+        pass: &mut Pass<'_>,
+        item: &ListViewItem<'_>,
+        (mark, id): (Rect, Id),
+        mut state: CheckMark,
+        theme: &Theme,
+    ) {
+        let sense = if state.enabled {
+            Sense::CLICK
+        } else {
+            Sense::hover()
+        };
+        let check = ui.interact(mark.expand(2.0), id, sense);
+        crate::common::access::widget_info(&check, &|| {
+            WidgetInfo::selected(
+                Role::CheckBox,
+                state.enabled,
+                state.checked,
+                format!("Select {}", item.content.title()),
+            )
+        });
+        if check.clicked() {
+            self.toggle(pass, &item.key);
+        }
+        state.hovered = check.hovered();
+        paint_checkbox_mark(ui, mark, state, theme);
+    }
+
     #[expect(clippy::too_many_arguments, reason = "A row's parts in order")]
     fn draw_item<'s>(
         &self,
@@ -831,7 +885,8 @@ impl ListView {
         let trail_width: f32 = ui.data(|data| data.get_temp(trail_key)).unwrap_or(0.0);
         let text_right = left + width - 8.0 - gapped(trail_width);
         let color = text_color(theme, disabled);
-        let layout = item.content.layout(ui, (text_right - x).max(0.0), color);
+        let content = pass.content(item);
+        let layout = content.layout(ui, (text_right - x).max(0.0), color);
         let height = fixed.unwrap_or((layout.size.y + 8.0).max(40.0));
         let rect = Rect::from_min_size(pos2(left, top), vec2(width, height));
         let drag_by_row = self.reorder == Some(DragTrigger::Row) && !disabled;
@@ -840,7 +895,7 @@ impl ListView {
         let response = crate::common::drag::primary(response);
         let selectable = self.selection_mode != SelectionMode::None;
         crate::common::access::widget_info(&response, &|| {
-            WidgetInfo::labeled(Role::Row, !disabled, item.content.name())
+            WidgetInfo::labeled(Role::Row, !disabled, content.name())
         });
         if selectable {
             crate::common::access::accesskit_node(ui.ctx(), row_id, &mut |node| {
@@ -848,18 +903,8 @@ impl ListView {
             });
         }
         pass.row_rects.push((&*item.key, rect));
-        let asked = ui.input(|input| {
-            input.has_accesskit_action_request(row_id, egui::accesskit::Action::Focus)
-        });
-        if asked && !disabled && !is_stop {
-            pass.memory.stop = Some(item.key.to_string());
-            pass.memory.pending_focus = Some(item.key.to_string());
-            ui.ctx().request_repaint();
-        }
-        if pass.memory.pending_focus.as_deref() == Some(&*item.key) && !disabled {
-            ui.memory_mut(|memory| memory.request_focus(row_id));
-            response.scroll_to_me(None);
-            pass.memory.pending_focus = None;
+        if !disabled {
+            pass.focus_row(ui, &item.key, is_stop, &response);
         }
         // Leading controls: the drag handle, then the selection checkbox (RC-LIST-ROW-4.1).
         let mut handle_response = None;
@@ -879,37 +924,12 @@ impl ListView {
             let side = Size::Sm.mark_size(tokens);
             let mark =
                 Rect::from_center_size(pos2(cx + side / 2.0, rect.center().y), Vec2::splat(side));
-            let check = ui.interact(
-                mark.expand(2.0),
-                row_id.with("check"),
-                if disabled {
-                    Sense::hover()
-                } else {
-                    Sense::CLICK
-                },
-            );
-            crate::common::access::widget_info(&check, &|| {
-                WidgetInfo::selected(
-                    Role::CheckBox,
-                    !disabled,
-                    selected,
-                    format!("Select {}", item.content.title()),
-                )
-            });
-            if check.clicked() {
-                self.toggle(pass, &item.key);
-            }
-            paint_checkbox_mark(
-                ui,
-                mark,
-                CheckMark {
-                    checked: selected,
-                    hovered: check.hovered(),
-                    enabled: !disabled,
-                    ..CheckMark::default()
-                },
-                theme,
-            );
+            let state = CheckMark {
+                checked: selected,
+                enabled: !disabled,
+                ..CheckMark::default()
+            };
+            self.row_checkbox(ui, pass, item, (mark, row_id.with("check")), state, theme);
         }
         // Trailing controls.
         let trail_rect = Rect::from_min_max(
@@ -1375,6 +1395,32 @@ impl ListView {
 }
 
 impl<'s> Pass<'s> {
+    /// What a row shows, with its meta line asked for here if the view gives it by row.
+    fn content<'i>(&mut self, item: &'i ListViewItem<'i>) -> Cow<'i, ListRowContent<'i>> {
+        let Some(of) = self.meta.as_mut() else {
+            return Cow::Borrowed(&item.content);
+        };
+        let (meta, spoken) = of(item);
+        Cow::Owned(item.content.clone().meta(meta).spoken_meta(spoken))
+    }
+
+    /// Moves the focus to the row of `key` if the keys or assistive technology asked for it.
+    fn focus_row(&mut self, ui: &Ui, key: &str, is_stop: bool, row: &Response) {
+        let asked = ui.input(|input| {
+            input.has_accesskit_action_request(row.id, egui::accesskit::Action::Focus)
+        });
+        if asked && !is_stop {
+            self.memory.stop = Some(key.to_owned());
+            self.memory.pending_focus = Some(key.to_owned());
+            ui.ctx().request_repaint();
+        }
+        if self.memory.pending_focus.as_deref() == Some(key) {
+            row.request_focus();
+            row.scroll_to_me(None);
+            self.memory.pending_focus = None;
+        }
+    }
+
     /// Scrolls the rows under a dragged one held at the edge of the list, with `above` points of
     /// rows before the drawn ones.
     fn scroll_at_edges(&self, ui: &Ui, above: f32) {
