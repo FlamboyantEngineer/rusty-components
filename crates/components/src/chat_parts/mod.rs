@@ -110,6 +110,9 @@ pub struct ChatPartsResponse {
     pub retried_attachment: Option<String>,
     /// Code whose Apply was pressed.
     pub applied_code: Option<AppliedCode>,
+    /// The address of a link in the text, reasoning or a question the reader followed this frame, for the host to follow one of its
+    /// own, such as `#record`: outside a web page a relative address is only reported.
+    pub clicked_link: Option<String>,
     /// The reader's choices changed this frame (`onExpandedPartsChange`).
     pub expansion_changed: bool,
     /// A question part the reader answered, with the answers (`onAnswerQuestion`).
@@ -472,6 +475,7 @@ impl<'a> ChatParts<'a> {
             always_allowed: out.always_allowed,
             retried_attachment: out.retried_attachment,
             applied_code: out.applied_code,
+            clicked_link: out.clicked_link,
             expansion_changed: out.expansion_changed,
             answered: out.answered,
             dismissed_question: out.dismissed_question,
@@ -487,6 +491,7 @@ struct Outcome {
     always_allowed: Option<ChatRequestTarget>,
     retried_attachment: Option<String>,
     applied_code: Option<AppliedCode>,
+    clicked_link: Option<String>,
     expansion_changed: bool,
     answered: Option<(ChatRequestTarget, Vec<ChatQuestionAnswer>)>,
     dismissed_question: Option<ChatRequestTarget>,
@@ -526,6 +531,13 @@ impl Drawer<'_, '_> {
         }
     }
 
+    /// Reports a link the reader followed in a part.
+    fn follow(&mut self, link: Option<String>) {
+        if link.is_some() {
+            self.out.clicked_link = link;
+        }
+    }
+
     /// Records a reader's choice by part id.
     fn choose(&mut self, part_id: &str, toggled: Option<bool>) {
         if let Some(open) = toggled {
@@ -555,6 +567,7 @@ impl Drawer<'_, '_> {
                     .images(self.images)
                     .request(request)
                     .show(ui);
+                self.follow(response.clicked_link);
                 let target = self.target(&question.id);
                 if let Some(answers) = response.submitted {
                     self.out.answered = Some((target.clone(), answers));
@@ -691,11 +704,12 @@ impl Drawer<'_, '_> {
                 if let Some(resolve) = self.references {
                     markdown = markdown.references(resolve);
                 }
-                let response = markdown.render_block(&mut render).show(ui).response;
+                let shown = markdown.render_block(&mut render).show(ui);
+                self.follow(shown.clicked_link);
                 if applied.is_some() {
                     self.out.applied_code = applied;
                 }
-                response
+                shown.response
             }
         };
         if part.status == TextStatus::Streaming {
@@ -717,6 +731,7 @@ impl Drawer<'_, '_> {
             .expands_automatically(self.expands_activity)
             .show(ui);
         self.choose(&part.id, response.toggled);
+        self.follow(response.clicked_link);
     }
 
     /// A tool call as a row, or the host's drawing of it (RC-CHAT-PARTS-3).

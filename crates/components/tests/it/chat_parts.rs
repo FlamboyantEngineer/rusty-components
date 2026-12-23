@@ -9,12 +9,12 @@ use egui_kittest::{
 
 use rusty_components::{
     AppliedCode, AttachmentData, ChatCodePart, ChatCustomPart, ChatDiffPart, ChatFilesPart,
-    ChatPart, ChatParts, ChatPartsExpansion, ChatPlanPart, ChatPlanStep, ChatQuestionData,
-    ChatQuestionItem, ChatQuestionOption, ChatQuestionStatus, ChatReasoningPart, ChatRequestTarget,
-    ChatSource, ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, ChatToolGroup,
-    ChatToolGroupLabels, ChatToolKind, MarkupImagePolicy, MessageToken, PlanStepStatus,
-    QuestionSelection, ReasoningFormat, ReasoningStatus, TokenKind, ToolApproval, ToolCallData,
-    ToolCallStatus, ToolGrouping, ToolReplaces,
+    ChatPart, ChatParts, ChatPartsExpansion, ChatPlanPart, ChatPlanStep, ChatQuestionAnswer,
+    ChatQuestionData, ChatQuestionItem, ChatQuestionOption, ChatQuestionStatus, ChatReasoningPart,
+    ChatRequestTarget, ChatSource, ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart,
+    ChatToolGroup, ChatToolGroupLabels, ChatToolKind, MarkupImagePolicy, MessageToken,
+    PlanStepStatus, QuestionSelection, ReasoningFormat, ReasoningStatus, TokenKind, ToolApproval,
+    ToolCallData, ToolCallStatus, ToolGrouping, ToolReplaces,
 };
 
 struct Host {
@@ -633,6 +633,96 @@ fn images_from_strangers_are_links() {
     found.sort();
     found.dedup();
     assert_eq!(found.len(), 4, "{found:?}");
+}
+
+// RC-CHAT-PARTS-2.7: a link of the host's own, which nothing outside a web page can open, is
+// reported from a message's text, its reasoning and its questions, and opens nothing by itself.
+#[test]
+fn links_of_the_hosts_own_are_reported() {
+    let link = |name: &str| format!("[{name}](#record={name})");
+    let parts = vec![
+        ChatPart::text(link("text")),
+        ChatPart::Question(ChatQuestionData {
+            id: "ask".to_owned(),
+            questions: vec![ChatQuestionItem {
+                options: vec![
+                    ChatQuestionOption::new("yes", "Yes")
+                        .description(link("option"))
+                        .preview(link("preview")),
+                ],
+                ..ChatQuestionItem::new(
+                    "go",
+                    format!("Go ahead?\n\n{}", link("question")),
+                    QuestionSelection::Single,
+                )
+            }],
+            status: ChatQuestionStatus::Pending,
+            answers: Vec::new(),
+        }),
+        ChatPart::Question(ChatQuestionData {
+            id: "asked".to_owned(),
+            questions: vec![ChatQuestionItem {
+                options: vec![ChatQuestionOption::new("no", "No").description(link("summary"))],
+                ..ChatQuestionItem::new("stop", "Stop there?", QuestionSelection::Single)
+            }],
+            status: ChatQuestionStatus::Answered,
+            answers: vec![ChatQuestionAnswer {
+                question_id: "stop".to_owned(),
+                option_ids: vec!["no".to_owned()],
+                other_text: None,
+            }],
+        }),
+        ChatPart::Reasoning(ChatReasoningPart {
+            id: "why".to_owned(),
+            text: link("reasoning"),
+            title: None,
+            status: ReasoningStatus::Streaming,
+            duration_ms: None,
+            format: ReasoningFormat::Markdown,
+        }),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 900.0))
+        .build_ui_state(
+            move |ui, followed: &mut Vec<String>| {
+                let response = ChatParts::new("m", &parts)
+                    .streaming(true)
+                    .expands_activity(true)
+                    .answers_questions(true)
+                    .show(ui);
+                followed.extend(response.clicked_link);
+            },
+            Vec::new(),
+        );
+    harness.run_steps(4);
+    // An option's preview shows while the option is chosen.
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Yes")
+        .click();
+    harness.run_steps(3);
+    for name in [
+        "text",
+        "question",
+        "option",
+        "preview",
+        "summary",
+        "reasoning",
+    ] {
+        harness.get_by_role_and_label(Role::Link, name).click();
+        harness.run_steps(2);
+        assert_eq!(
+            std::mem::take(harness.state_mut()),
+            [format!("#record={name}")]
+        );
+        let opened = harness.output().platform_output.commands.iter();
+        assert_eq!(
+            opened
+                .filter(|command| matches!(command, egui::OutputCommand::OpenUrl(_)))
+                .count(),
+            0,
+            "{name}"
+        );
+    }
 }
 
 // RC-MATH-PREVIEW-1.4, RC-CHAT-PARTS-2.5: math that grows by its macros is typeset over several

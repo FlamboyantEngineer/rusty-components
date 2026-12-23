@@ -237,6 +237,7 @@ pub(super) fn draw(
         if parts.applied_code.is_some() {
             out.applied_code = parts.applied_code;
         }
+        out.clicked_link = parts.clicked_link.or(out.clicked_link.take());
         if let Some(attachment) = parts.retried_attachment {
             out.retried_attachment = Some((id, attachment));
         }

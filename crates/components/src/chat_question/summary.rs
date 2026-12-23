@@ -10,8 +10,13 @@ use super::{
 use crate::{Glyph, Markdown, strings};
 
 /// One group per question: its title, then the chosen options and words as raised rows with a
-/// check, or "No answer".
-pub(super) fn answered(ui: &mut Ui, data: &ChatQuestionData, images: crate::MarkupImagePolicy) {
+/// check, or "No answer". Answers the link followed in an option's description.
+pub(super) fn answered(
+    ui: &mut Ui,
+    data: &ChatQuestionData,
+    images: crate::MarkupImagePolicy,
+) -> Option<String> {
+    let mut followed = None;
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     // .ui-chat-question__summary { gap: 14px }
@@ -67,9 +72,11 @@ pub(super) fn answered(ui: &mut Ui, data: &ChatQuestionData, images: crate::Mark
                             if let Some(description) = choice.description {
                                 ui.scope(|ui| {
                                     ui.visuals_mut().override_text_color = Some(theme.muted());
-                                    Markdown::new(("summary", &item.id, index), description)
-                                        .images(images)
-                                        .show(ui);
+                                    let shown =
+                                        Markdown::new(("summary", &item.id, index), description)
+                                            .images(images)
+                                            .show(ui);
+                                    followed = shown.clicked_link.or(followed.take());
                                 });
                             }
                         });
@@ -111,6 +118,7 @@ pub(super) fn answered(ui: &mut Ui, data: &ChatQuestionData, images: crate::Mark
         });
         crate::common::access::info_labeled(&group.response, Role::Group, true, title);
     }
+    followed
 }
 
 /// The first question's title and "Dismissed", muted on one row.
