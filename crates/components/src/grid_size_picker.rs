@@ -35,12 +35,12 @@ const MAX_GRID_SIDE: usize = 100;
 /// The size a navigation key moves `size` to inside `max`: the arrows step, Home and End reach the
 /// row's ends, and with Ctrl or Cmd the grid's corners (`moveGridSize`).
 pub fn move_grid_size(size: GridSize, key: Key, corner: bool, max: GridSize) -> Option<GridSize> {
-    let limit = |value: usize, max: usize| value.clamp(1, max);
+    let limit = |value: usize, max: usize| value.clamp(1, max.max(1));
     let next = match key {
         Key::ArrowUp => GridSize::new(size.rows.saturating_sub(1), size.columns),
-        Key::ArrowDown => GridSize::new(size.rows + 1, size.columns),
+        Key::ArrowDown => GridSize::new(size.rows.saturating_add(1), size.columns),
         Key::ArrowLeft => GridSize::new(size.rows, size.columns.saturating_sub(1)),
-        Key::ArrowRight => GridSize::new(size.rows, size.columns + 1),
+        Key::ArrowRight => GridSize::new(size.rows, size.columns.saturating_add(1)),
         Key::Home => GridSize::new(if corner { 1 } else { size.rows }, 1),
         Key::End => GridSize::new(if corner { max.rows } else { size.rows }, max.columns),
         _ => return None,
@@ -55,8 +55,11 @@ pub fn move_grid_size(size: GridSize, key: Key, corner: bool, max: GridSize) -> 
 /// (`getShownGridSize`).
 pub fn shown_grid_size(size: GridSize, min: GridSize, max: GridSize) -> GridSize {
     GridSize::new(
-        (size.rows + 1).max(min.rows).min(max.rows),
-        (size.columns + 1).max(min.columns).min(max.columns),
+        size.rows.saturating_add(1).max(min.rows).min(max.rows),
+        size.columns
+            .saturating_add(1)
+            .max(min.columns)
+            .min(max.columns),
     )
 }
 
@@ -67,6 +70,8 @@ struct Memory {
     focused: GridSize,
     /// Focus is to go to the focused cell (`autoFocus`, or a key moved it).
     focus: bool,
+    /// The pass it last drew in.
+    pass: u64,
 }
 
 /// Chooses a number of rows and columns, as for a new table, as ui-components' `GridSizePicker`
@@ -143,7 +148,7 @@ impl GridSizePicker {
         self
     }
 
-    /// Focuses the first cell the first time the picker shows.
+    /// Focuses the first cell each time the picker comes to show.
     pub fn auto_focus(mut self, auto_focus: bool) -> Self {
         self.auto_focus = auto_focus;
         self
@@ -166,11 +171,18 @@ impl GridSizePicker {
         );
         let cell_id = |size: GridSize| id.with(("cell", size.rows, size.columns));
         let first = GridSize::new(1, 1);
-        let mut memory = ui.data(|data| data.get_temp(id)).unwrap_or(Memory {
-            preview: first,
-            focused: first,
-            focus: self.auto_focus,
-        });
+        // One that was away starts afresh (RC-GRID-SIZE-PICKER-1.3).
+        let pass = ui.ctx().cumulative_pass_nr();
+        let mut memory = ui
+            .data(|data| data.get_temp::<Memory>(id))
+            .filter(|memory| memory.pass + 1 >= pass)
+            .unwrap_or(Memory {
+                preview: first,
+                focused: first,
+                focus: self.auto_focus,
+                pass,
+            });
+        memory.pass = pass;
         // Bounds that shrink clamp the preview and the focused cell for good.
         memory.preview = memory.preview.clamp_to(self.max);
         memory.focused = memory.focused.clamp_to(self.max);

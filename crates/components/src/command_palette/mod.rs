@@ -7,8 +7,8 @@ mod entries;
 use std::borrow::Cow;
 
 use egui::{
-    Color32, Context, Frame, Id, Key, KeyboardShortcut, LayerId, Margin, Modifiers, Order, Rect,
-    Response, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo,
+    Color32, Context, Frame, Id, Key, KeyboardShortcut, Margin, Modifiers, Order, Rect, Response,
+    Sense, Stroke, TextEdit, Ui, UiBuilder,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -19,7 +19,7 @@ use rusty_theme::{Size, Theme, Weight};
 pub use entries::{Command, CommandEntry, CommandFilter, rank_commands};
 use entries::{commands_in, find_command, resolve_page};
 
-use crate::common::access::{accesskit_node, widget_info};
+use crate::common::access::accesskit_node;
 use crate::{
     Button, CloseReason, Glyph, Menu, MenuItem, Spinner, TextMatchQuery, Variant,
     overlay::{Focus, blocking_layer, fade, stack_touch, take_escape},
@@ -160,10 +160,6 @@ impl<'a> CommandPalette<'a> {
         self
     }
 
-    fn layer(&self) -> LayerId {
-        LayerId::new(Order::Foreground, self.id.with("layer"))
-    }
-
     /// Shows the palette while `open` is true, and opens it on its chord; running a command,
     /// Escape on an empty field, a press outside or the chord close it (RC-COMMAND-PALETTE-1.1).
     pub fn show(self, ctx: &Context, open: &mut bool) -> CommandPaletteResponse {
@@ -172,7 +168,7 @@ impl<'a> CommandPalette<'a> {
         let focus = Focus::new(id);
         let mut response = CommandPaletteResponse::default();
         if !*open {
-            focus.close(ctx, Some(self.layer()));
+            focus.close(ctx);
             ctx.data_mut(|data| data.remove::<PaletteState>(state_id));
             // RC-COMMAND-PALETTE-1.3: the chord opens it, unless another modal overlay is up.
             let other_modal = ctx.memory(egui::Memory::top_modal_layer).is_some();
@@ -210,12 +206,7 @@ impl<'a> CommandPalette<'a> {
 
         // Keys read against last pass's focus: egui drops focus on Escape before the pass runs.
         let in_search = state.search_focused;
-        let composing = ctx.input(|input| {
-            input
-                .events
-                .iter()
-                .any(|event| matches!(event, egui::Event::Ime(_)))
-        });
+        crate::common::typing::settle_typing(ctx, search_id);
         if let Some(shortcut) = self.shortcut
             && ctx.input_mut(|input| input.consume_shortcut(&shortcut))
         {
@@ -244,8 +235,10 @@ impl<'a> CommandPalette<'a> {
         {
             state.highlight = enabled.first().map(|id| (*id).to_owned());
             state.highlight_for = Some(state.query.clone());
+            // The list may stand scrolled past it.
+            state.keyed = true;
         }
-        if in_search && !composing {
+        if in_search {
             let step = ctx.input_mut(|input| {
                 if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
                     Some(true)
@@ -283,7 +276,7 @@ impl<'a> CommandPalette<'a> {
                 back = true;
             }
         }
-        if close.is_none() && !composing && take_escape(ctx, id) {
+        if close.is_none() && take_escape(ctx, id) {
             // RC-COMMAND-PALETTE-2.3, 2.8: Escape clears the text, then leaves an inner page,
             // then closes.
             if !state.query.is_empty() {
@@ -325,12 +318,13 @@ impl<'a> CommandPalette<'a> {
                     vec2(width, max_height),
                 );
                 let last: Option<Rect> = ui.data(|data| data.get_temp(id.with("panel")));
-                let dialog = ui.interact(
+                ui.interact(
                     last.unwrap_or(panel),
                     id.with("dialog"),
                     Sense::CLICK | Sense::DRAG,
                 );
-                widget_info(&dialog, &|| WidgetInfo::labeled(Role::Dialog, true, &label));
+                focus.draws_in(ui);
+                crate::overlay::describe(ui, Role::Dialog, &label);
                 let mut child = ui.new_child(
                     UiBuilder::new()
                         .id_salt(id.with("panel-ui"))
@@ -340,7 +334,7 @@ impl<'a> CommandPalette<'a> {
                 let frame = crate::overlay::panel_frame(&theme, Margin::ZERO);
                 let drawn = frame
                     .show(&mut child, |ui| {
-                        ui.set_width(width - 2.0);
+                        ui.set_width((width - 2.0).max(0.0));
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                         if let Some(title) = titles.last() {
                             back |= page_row(ui, &theme, title);
@@ -433,7 +427,7 @@ impl<'a> CommandPalette<'a> {
         if let Some(reason) = close {
             *open = false;
             response.closed = Some(reason);
-            focus.close(ctx, Some(LayerId::new(Order::Foreground, layer_id)));
+            focus.close(ctx);
             ctx.data_mut(|data| data.remove::<PaletteState>(state_id));
             ctx.request_repaint();
         } else {
@@ -505,6 +499,7 @@ fn search_row(
         let line = crate::common::edit_line(ui, &font);
         let margin = ((height - line) / 2.0).max(0.0);
         let hint = crate::common::placeholder(ui, placeholder, &font, theme.muted());
+        crate::common::typing::before_edit(ui, search_id, &state.query);
         let edit = TextEdit::singleline(&mut state.query)
             .id(search_id)
             .frame(Frame::NONE)

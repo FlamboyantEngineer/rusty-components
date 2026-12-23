@@ -95,8 +95,8 @@ type SignatureCheck<'a> = Box<dyn Fn(Option<&SignatureValue>) -> Vec<Issue> + 'a
 struct Memory {
     /// The mode last chosen or last held.
     mode: Option<SignatureMode>,
-    /// The stroke under way, in drawing space.
-    stroke: Option<SignatureStroke>,
+    /// The stroke under way.
+    stroke: Option<LiveStroke>,
     /// Why the last image was refused.
     message: Option<String>,
     /// The typed name before it is committed.
@@ -104,6 +104,14 @@ struct Memory {
     /// The held image's source as last registered with egui's loaders, so a steady frame
     /// neither decodes nor hashes the data URL again.
     image: Option<ShownImage>,
+}
+
+/// A stroke under way, in drawing space.
+#[derive(Clone, Debug)]
+struct LiveStroke {
+    stroke: SignatureStroke,
+    /// The drawing it is drawn against, as the last frame left it; it never lands on another one.
+    against: Option<DrawnSignature>,
 }
 
 /// A held image source registered with egui's loaders under `uri`.
@@ -257,7 +265,7 @@ impl<'a> SignaturePad<'a> {
             field
                 .show(ui, salt, |ui, context| {
                     let id = context.id;
-                    let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+                    let mut memory: Memory = crate::form::kept(ui, id).unwrap_or_default();
                     let was_shown = validation_was_shown(ui, id, options.validation_mode);
                     let status = decide(value, was_shown).status;
                     let differs = |value: &Option<SignatureValue>| {
@@ -294,6 +302,8 @@ impl<'a> SignaturePad<'a> {
                                             (0..modes.len())
                                                 .any(|index| focused == choice.id.with(index))
                                         });
+                                    let at = modes.iter().position(|mode| *mode == chosen);
+                                    outcome.stop = Some(choice.id.with(at.unwrap_or(0)));
                                 }
                                 if chosen != mode {
                                     memory.mode = Some(chosen);
@@ -316,6 +326,10 @@ impl<'a> SignaturePad<'a> {
                                     locked,
                                     enabled,
                                 };
+                                if chosen != SignatureMode::Draw {
+                                    // The drawing was replaced by a value of another mode.
+                                    memory.stroke = None;
+                                }
                                 let control = match chosen {
                                     SignatureMode::Draw => {
                                         forget_image(ui, &mut memory);
@@ -369,6 +383,7 @@ impl<'a> SignaturePad<'a> {
                     };
                     let restore = (options.show_restore_button && dirty_now && !locked)
                         .then(|| restore_button(ui, id, &options.label, options.size));
+                    crate::focus::recover(ui, id, ui.min_rect(), None);
                     if let Some(restore) = &restore {
                         outcome.focus_within |= restore.has_focus();
                         if restore.clicked()
@@ -404,7 +419,7 @@ impl<'a> SignaturePad<'a> {
                         control_id: Some(response.id),
                         read_only: options.read_only,
                         actual,
-                        focus_id: None,
+                        focus_id: outcome.stop,
                     };
                     (
                         SignaturePadResponse {
@@ -447,6 +462,8 @@ struct Outcome {
     changed: bool,
     committed: bool,
     focus_within: bool,
+    /// What a blocked form moves focus to: the name being typed, else the chosen method.
+    stop: Option<Id>,
     upload: bool,
     paste: bool,
 }
@@ -489,10 +506,7 @@ fn draw_mode(
     outcome: &mut Outcome,
 ) -> Response {
     let theme = Theme::of(ui);
-    let drawing = match value {
-        Some(SignatureValue::Drawn(drawing)) => Some(drawing.clone()),
-        _ => None,
-    };
+    let mut drawing = usable_drawing(value.as_ref());
     let (space_width, space_height) = drawing
         .as_ref()
         .map_or(SIGNATURE_SPACE, |drawing| (drawing.width, drawing.height));
@@ -503,46 +517,31 @@ fn draw_mode(
         let y = ((at.y - rect.min.y) / rect.height() * space_height).clamp(0.0, space_height);
         pos2(x, y)
     };
-    if look.locked {
-        // Becoming locked during a stroke abandons it (RC-SIGNATURE-PAD-1.4).
+    // Becoming locked during a stroke abandons it (RC-SIGNATURE-PAD-1.4), and so does a drawing
+    // replaced under it (RC-SIGNATURE-PAD-1.6).
+    if look.locked
+        || memory
+            .stroke
+            .as_ref()
+            .is_some_and(|live| live.against != drawing)
+    {
         memory.stroke = None;
-    } else {
-        let (pressed, down, released, pointer) = ui.input(|input| {
-            (
-                input.pointer.primary_pressed(),
-                input.pointer.primary_down(),
-                input.pointer.primary_released(),
-                input.pointer.interact_pos(),
-            )
-        });
-        if pressed
-            && surface.hovered()
-            && let Some(at) = pointer
-        {
-            memory.stroke = Some(SignatureStroke::new(to_space(at)));
-        } else if let Some(stroke) = &mut memory.stroke {
-            if let Some(at) = pointer
-                && (down || released)
-            {
-                stroke.add(to_space(at));
-            }
-            if released || !down {
-                let path = stroke.path().to_owned();
-                memory.stroke = None;
-                let mut next = drawing.clone().unwrap_or(DrawnSignature {
-                    width: space_width,
-                    height: space_height,
-                    paths: Vec::new(),
-                });
-                next.paths.push(path);
-                outcome.set(value, Some(SignatureValue::Drawn(next)), true);
-            }
+    }
+    if !look.locked {
+        for path in finished_strokes(ui, &surface, &to_space, memory) {
+            let next = drawing.get_or_insert_with(|| DrawnSignature {
+                width: space_width,
+                height: space_height,
+                paths: Vec::new(),
+            });
+            next.paths.push(path);
+            outcome.set(value, Some(SignatureValue::Drawn(next.clone())), true);
         }
     }
-    let drawing_now = match value {
-        Some(SignatureValue::Drawn(drawing)) => Some(drawing.clone()),
-        _ => None,
-    };
+    if let Some(live) = &mut memory.stroke {
+        live.against.clone_from(&drawing);
+    }
+    let drawing_now = drawing;
     let state = FrameState {
         focused: memory.stroke.is_some() || surface.has_focus(),
         ..look.state
@@ -553,14 +552,15 @@ fn draw_mode(
     } else {
         theme.muted()
     };
-    let scale = rect.width() / space_width;
+    // The drawing is stretched over the area (`preserveAspectRatio="none"`), as `to_space` reads it.
+    let scale = vec2(rect.width() / space_width, rect.height() / space_height);
     let painter = ui.painter_at(rect);
     let mut paths: Vec<&str> = drawing_now
         .as_ref()
         .map(|drawing| drawing.paths.iter().map(String::as_str).collect())
         .unwrap_or_default();
-    if let Some(stroke) = &memory.stroke {
-        paths.push(stroke.path());
+    if let Some(live) = &memory.stroke {
+        paths.push(live.stroke.path());
     }
     for path in paths {
         for subpath in crate::glyph::path::flatten(path, 0.25) {
@@ -609,6 +609,87 @@ fn draw_mode(
         }
     });
     surface
+}
+
+/// The value's drawing, in the default space when the stored one has no usable width or height.
+fn usable_drawing(value: Option<&SignatureValue>) -> Option<DrawnSignature> {
+    let Some(SignatureValue::Drawn(drawing)) = value else {
+        return None;
+    };
+    let mut drawing = drawing.clone();
+    let usable = |length: f32| length.is_finite() && length > 0.0;
+    if !usable(drawing.width) || !usable(drawing.height) {
+        (drawing.width, drawing.height) = SIGNATURE_SPACE;
+    }
+    Some(drawing)
+}
+
+/// Follows the pointer through every event of the frame, in order, and gives the paths of the
+/// strokes that ended in it: several positions, or a whole stroke, may arrive between two frames
+/// (RC-SIGNATURE-PAD-1.2).
+fn finished_strokes(
+    ui: &Ui,
+    surface: &Response,
+    to_space: &dyn Fn(Pos2) -> Pos2,
+    memory: &mut Memory,
+) -> Vec<String> {
+    let area = surface.interact_rect;
+    let on_surface = |at: Pos2| {
+        surface.enabled() && area.contains(at) && ui.ctx().layer_id_at(at) == Some(surface.layer_id)
+    };
+    let (events, down) = ui.input(|input| {
+        let events: Vec<egui::Event> = input
+            .events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    egui::Event::PointerMoved(_)
+                        | egui::Event::PointerButton {
+                            button: egui::PointerButton::Primary,
+                            ..
+                        }
+                )
+            })
+            .cloned()
+            .collect();
+        (events, input.pointer.primary_down())
+    });
+    let mut finished: Vec<String> = Vec::new();
+    let mut finish = |live: LiveStroke| finished.push(live.stroke.path().to_owned());
+    for event in events {
+        match event {
+            egui::Event::PointerMoved(at) => {
+                if let Some(live) = &mut memory.stroke {
+                    live.stroke.add(to_space(at));
+                }
+            }
+            egui::Event::PointerButton {
+                pos, pressed: true, ..
+            } if on_surface(pos) => {
+                memory.stroke = Some(LiveStroke {
+                    stroke: SignatureStroke::new(to_space(pos)),
+                    against: None,
+                });
+            }
+            egui::Event::PointerButton {
+                pos,
+                pressed: false,
+                ..
+            } => {
+                if let Some(mut live) = memory.stroke.take() {
+                    live.stroke.add(to_space(pos));
+                    finish(live);
+                }
+            }
+            _ => {}
+        }
+    }
+    // A release the events do not show still ends the stroke.
+    if !down && let Some(live) = memory.stroke.take() {
+        finish(live);
+    }
+    finished
 }
 
 /// A row of the pad's small icon buttons (`.ui-signature-pad__actions { gap: 6px }`).
@@ -667,6 +748,8 @@ fn type_mode(
         job.wrap.max_width = wrap;
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
+    crate::common::typing::settle_composition(ui.ctx(), id.with("name"));
+    crate::common::typing::before_edit(ui, id.with("name"), &text);
     let edit = egui::TextEdit::singleline(&mut text)
         .id(id.with("name"))
         .frame(egui::Frame::NONE)
@@ -682,6 +765,7 @@ fn type_mode(
         .layouter(&mut layouter);
     let inner = Rect::from_min_max(rect.min + vec2(10.0, 0.0), rect.max - vec2(10.0, 0.0));
     let response = ui.put(inner, edit);
+    crate::common::reveal_focus_at(&response, rect);
     if response.changed() && !look.locked {
         memory.typing = true;
         let next = (!text.trim().is_empty()).then(|| SignatureValue::Typed(text.clone()));
@@ -693,6 +777,7 @@ fn type_mode(
         outcome.committed = true;
     }
     outcome.focus_within |= response.has_focus();
+    outcome.stop = Some(response.id);
     let state = FrameState {
         focused: response.has_focus(),
         ..look.state
@@ -768,6 +853,7 @@ fn image_mode(
             false,
         );
         let clear = action(ui, Glyph::Trash, strings::CLEAR, look, !has_image);
+        outcome.stop = outcome.stop.or(Some(upload.id));
         outcome.focus_within |= upload.has_focus() || paste.has_focus() || clear.has_focus();
         outcome.upload = upload.clicked();
         outcome.paste = paste.clicked();

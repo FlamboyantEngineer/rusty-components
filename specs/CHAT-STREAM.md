@@ -37,7 +37,7 @@ reply unchanged: the controller, or the host, applies them with `set_message_rea
   target, kind, arguments) into the call with its id, keeping its status, approval and result.
   Once its approval was requested, a change of name, target or arguments is refused with
   `ChangedApprovedCall` and the reply is unchanged; labels may still change. `ToolResult` makes the
-  call `Failed` with its error, else `Succeeded` with its result, with the event's duration, else
+  call `Failed` with its error (an empty one is none), else `Succeeded` with its result, with the event's duration, else
   the context's; a denied call keeps its status and takes the result or error.
 - **2.4** Approvals: `ApprovalRequest` asks the reader to approve the call
   (`ApprovalRequested`, with the scope "Always allow" covers), or, when the reader always allows

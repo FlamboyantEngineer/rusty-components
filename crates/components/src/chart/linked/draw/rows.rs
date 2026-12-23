@@ -6,23 +6,27 @@ use rusty_theme::{Theme, Weight};
 use super::{BOTTOM, Lane, RIGHT, lane_view, lines, paint_lane, x_label, y_axis};
 use crate::chart::frame::{self, Side, Tick};
 use crate::chart::linked::{LinkedLineChart, LinkedMemory};
-use crate::chart::viewport::{Axis, ViewState};
+use crate::chart::scale::tick_step;
+use crate::chart::viewport::{Axis, AxisScale, ViewState};
 use crate::common::galley;
+use crate::format;
 
-/// An amplitude row's range: what is visible, a tenth wider each way so the trace keeps off
-/// the row's edges.
+/// An amplitude row's range: what is visible and its axis can show, a tenth of the displayed span
+/// wider each way so the trace keeps off the row's edges.
 fn fit(chart: &LinkedLineChart, visible: (f64, f64)) -> Vec<(String, (f64, f64))> {
     chart
         .channels
         .iter()
-        .filter(|channel| channel.states.is_none())
+        // A channel that fixes its range keeps it (RC-CHART-17.6).
+        .filter(|channel| channel.states.is_none() && channel.y_range.is_none())
         .filter_map(|channel| {
+            let scale = channel.y_scale;
             let (low, high) = channel
                 .window(visible)
                 .iter()
-                .filter(|s| s.y.is_finite())
-                .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), s| {
-                    (low.min(s.y), high.max(s.y))
+                .filter_map(|s| scale.forward(s.y))
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), y| {
+                    (low.min(y), high.max(y))
                 });
             if low > high {
                 return None;
@@ -32,7 +36,8 @@ fn fit(chart: &LinkedLineChart, visible: (f64, f64)) -> Vec<(String, (f64, f64))
             } else {
                 (high - low) / 10.0
             };
-            Some((channel.id.clone(), (low - pad, high + pad)))
+            let range = (scale.back(low - pad), scale.back(high + pad));
+            (range.0.is_finite() && range.1.is_finite()).then(|| (channel.id.clone(), range))
         })
         .collect()
 }
@@ -50,14 +55,22 @@ fn row_ticks(
         return Vec::new();
     }
     let axis = y_axis(channel, linked, plot);
-    let format_y = |value: f64| channel.write(value);
-    let ticks = axis.ticks_every(8.0, Some(&format_y));
+    let ticks = axis.ticks_every(8.0, channel.axis_format());
     let ends: Vec<(f64, String)> = match (ticks.first(), ticks.last()) {
         (Some(low), Some(high)) if ticks.len() > 1 => vec![low.clone(), high.clone()],
-        _ => vec![
-            (axis.domain.0, channel.write(axis.domain.0)),
-            (axis.domain.1, channel.write(axis.domain.1)),
-        ],
+        _ => {
+            // The ends are not round: a decimal more than a step of the range takes tells them apart.
+            let step = tick_step(axis.domain.1 - axis.domain.0, 2);
+            let end = |value: f64| match (channel.axis_format(), step) {
+                (None, Some(step)) if axis.scale == AxisScale::Linear => {
+                    format::number_with(value, format::step_decimals(step) + 1)
+                }
+                _ => channel.write(value),
+            };
+            [axis.domain.0, axis.domain.1]
+                .map(|value| (value, end(value)))
+                .to_vec()
+        }
     };
     ends.into_iter()
         .filter_map(|(value, label)| axis.map(value).map(|position| Tick { position, label }))
@@ -160,9 +173,10 @@ pub(in super::super) fn draw(
             for tick in ticks {
                 painter.hline(x - 4.0..=x, tick.position, stroke);
                 let text = galley(ui, &tick.label, range_font.clone());
-                // Labels stay inside their row.
+                // Labels stay inside their row; one taller than it starts at its top.
                 let y = (tick.position - text.size().y / 2.0)
-                    .clamp(lane.plot.min.y, lane.plot.max.y - text.size().y);
+                    .min(lane.plot.max.y - text.size().y)
+                    .max(lane.plot.min.y);
                 painter.galley(pos2(x - 6.0 - text.size().x, y), text, theme.muted());
             }
         }

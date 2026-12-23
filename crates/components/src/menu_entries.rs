@@ -154,7 +154,7 @@ pub(crate) fn show_entries_with_focus(
                 }
                 if response.clicked() {
                     if let Some(url) = &item.url {
-                        menu.ui().ctx().open_url(egui::OpenUrl::same_tab(url));
+                        crate::common::press::follow(menu.ui(), url);
                     }
                     chosen = Some(item.id.clone());
                 }

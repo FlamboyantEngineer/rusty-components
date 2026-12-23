@@ -82,6 +82,23 @@ fn catalog_pdf(entries: &str, extra: impl IntoIterator<Item = String>) -> Arc<[u
     write_pdf(&objects)
 }
 
+/// A one-page PDF whose page holds `entries` (its box, resources and annotations) and draws
+/// `content`, with `extra` objects from number 5.
+fn page_pdf(entries: &str, content: &str, extra: impl IntoIterator<Item = String>) -> Arc<[u8]> {
+    let mut objects = vec![
+        String::new(),
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        format!("<< /Type /Page /Parent 2 0 R /Contents 4 0 R {entries} >>"),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ),
+    ];
+    objects.extend(extra);
+    write_pdf(&objects)
+}
+
 /// The host: the bytes, the caller's zoom and page, and what the viewer reported.
 struct Host {
     source: Option<Arc<[u8]>>,
@@ -841,6 +858,15 @@ fn rc_pdf_viewer_2_4_follows_links() {
     wait(&mut harness, |host| host.page == 0);
     harness
         .get_by_role_and_label(Role::Link, "https://example.com/")
+        .hover();
+    harness.run_steps(60);
+    // Its address shows, as a label of its own.
+    assert_eq!(
+        harness.query_all_by_label("https://example.com/").count(),
+        2
+    );
+    harness
+        .get_by_role_and_label(Role::Link, "https://example.com/")
         .click();
     harness.run_steps(2);
     assert_eq!(
@@ -1134,4 +1160,150 @@ fn rc_pdf_viewer_1_8_returns_where_the_reader_left() {
         matches!(document.page_text(0), PdfPageTextRead::Ready(_))
     });
     assert_eq!(harness.state().errors, Vec::<String>::new());
+}
+
+// RC-PDF-VIEWER-1.9: an image that says it is far larger than its data fails its page, named in
+// the resources, within a form or written in the content.
+#[test]
+fn rc_pdf_viewer_1_9_refuses_images_of_impossible_size() {
+    const HUGE: &str = "/Width 2147483647 /Height 2147483647 /BitsPerComponent 8";
+    let image = |entries: &str| {
+        format!("<< /Type /XObject /Subtype /Image {entries} /Length 3 >>\nstream\nabc\nendstream")
+    };
+    let with = |object: &str| {
+        format!("/MediaBox [0 0 300 400] /Resources << /XObject << /I {object} >> >>")
+    };
+    let form = "<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Length 5 \
+                /Resources << /XObject << /I 6 0 R >> >> >>\nstream\n/I Do\nendstream";
+    let inks = "/A ".repeat(32);
+    let draw = "300 0 0 400 0 0 cm /I Do";
+    let files = [
+        page_pdf(
+            &with("5 0 R"),
+            draw,
+            [image(&format!("{HUGE} /ColorSpace /DeviceRGB"))],
+        ),
+        page_pdf(
+            &with("5 0 R"),
+            draw,
+            [image(&format!("{HUGE} /ImageMask true"))],
+        ),
+        page_pdf(
+            &with("5 0 R"),
+            draw,
+            [image(&format!(
+                "/Width 16000 /Height 16000 /BitsPerComponent 8 \
+                 /ColorSpace [/DeviceN [{inks}] /DeviceCMYK 7 0 R]"
+            ))],
+        ),
+        page_pdf(
+            &with("5 0 R"),
+            draw,
+            [
+                form.to_owned(),
+                image(&format!("{HUGE} /ColorSpace /DeviceGray")),
+            ],
+        ),
+        page_pdf(
+            "/MediaBox [0 0 300 400]",
+            "300 0 0 400 0 0 cm BI /W 2147483647 /H 2147483647 /BPC 8 /CS /G ID abc EI",
+            [],
+        ),
+    ];
+    for (index, file) in files.into_iter().enumerate() {
+        let mut harness = open(Host::new(Some(file)));
+        wait(&mut harness, |host| !host.drawing);
+        assert!(
+            harness
+                .query_by_label_contains("Page 1 could not be drawn.")
+                .is_some(),
+            "file {index}"
+        );
+    }
+}
+
+// RC-PDF-VIEWER-2.1: a page longer than the graphics card's largest texture draws at fewer
+// pixels.
+#[test]
+fn rc_pdf_viewer_2_1_a_long_page_fits_the_largest_texture() {
+    let mut host = Host::new(Some(page_pdf(
+        "/MediaBox [0 0 200 14400]",
+        "0 0 9 9 re f",
+        [],
+    )));
+    host.zoom = PdfZoom::Percent(100.0);
+    let mut harness = open(host);
+    harness.set_pixels_per_point(2.0);
+    harness.step();
+    wait(&mut harness, |host| !host.drawing);
+    let most = harness.ctx.input(|input| input.max_texture_side);
+    let manager = harness.ctx.tex_manager();
+    let manager = manager.read();
+    let page = (manager.allocated())
+        .find(|(_, meta)| meta.name.ends_with("-page-0"))
+        .map(|(_, meta)| meta.resolution);
+    assert_eq!(page.map(|size| size[1]), Some(most));
+}
+
+// RC-PDF-VIEWER-2.1, 3.7: a page box or a zoom that is no number never ends the application.
+#[test]
+fn rc_pdf_viewer_2_1_3_7_sizes_that_are_no_numbers() {
+    let far = "9".repeat(39);
+    let file = page_pdf(&format!("/MediaBox [-{far} -{far} {far} {far}]"), "", []);
+    let harness = open(Host::new(Some(file)));
+    assert_eq!(harness.state().status, PdfStatus::Open);
+    let mut host = Host::new(Some(report()));
+    host.zoom = PdfZoom::Percent(f64::NAN);
+    let harness = open(host);
+    assert!((harness.state().percent - 100.0).abs() < f64::EPSILON);
+    let percent =
+        |zoom, levels: &[f64]| resolve_zoom_percent(PdfZoom::Percent(zoom), levels, None, None);
+    assert!((percent(75.0, &[200.0, 50.0]) - 75.0).abs() < f64::EPSILON);
+    assert!((percent(300.0, &[f64::NAN, 200.0, 50.0]) - 200.0).abs() < f64::EPSILON);
+    assert!((percent(f64::NAN, &[50.0, 200.0]) - 100.0).abs() < f64::EPSILON);
+}
+
+/// A link annotation to `https://example.com/{name}` over `rect`.
+fn link(rect: &str, name: &str) -> String {
+    format!(
+        "<< /Type /Annot /Subtype /Link /Rect [{rect}] \
+         /A << /S /URI /URI (https://example.com/{name}) >> >>"
+    )
+}
+
+// RC-PDF-VIEWER-2.4: a page naming thousands of links reads a bounded number and draws those in
+// view; one whose place is no place is left out.
+#[test]
+fn rc_pdf_viewer_2_4_bounds_links() {
+    let entries = format!(
+        "/MediaBox [0 0 300 9000] /Annots [{}]",
+        "5 0 R ".repeat(20_000)
+    );
+    let mut host = Host::new(Some(page_pdf(&entries, "", [link("0 0 50 50", "same")])));
+    host.zoom = PdfZoom::Percent(100.0);
+    let harness = open(host);
+    assert_eq!(harness.query_all_by_role(Role::Link).count(), 2);
+
+    let far = "9".repeat(39);
+    let entries = "/MediaBox [0 0 300 300] /Annots [5 0 R 6 0 R]";
+    let extra = [
+        link(&format!("-{far} 0 {far} 50"), "far"),
+        link("0 0 50 50", "near"),
+    ];
+    let harness = open(Host::new(Some(page_pdf(entries, "", extra))));
+    assert!(harness.query_by_label("https://example.com/near").is_some());
+    assert_eq!(harness.query_all_by_role(Role::Link).count(), 1);
+}
+
+// RC-PDF-VIEWER-1.9: a file without its pages, such as one cut short, fails to open.
+#[test]
+fn rc_pdf_viewer_1_9_a_file_without_pages_fails() {
+    let file = write_pdf(&[
+        String::new(),
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [] /Count 0 >>".to_owned(),
+    ]);
+    let mut harness = harness(Host::new(Some(file)), vec2(640.0, 480.0));
+    wait(&mut harness, |host| host.status != PdfStatus::Loading);
+    assert!(matches!(harness.state().status, PdfStatus::Failed(_)));
 }

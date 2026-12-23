@@ -8,7 +8,10 @@ mod text;
 
 use egui::{
     CursorIcon, EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Stroke, TextEdit, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
+    WidgetInfo, pos2,
+    text::{CCursor, CCursorRange},
+    text_edit::TextEditState,
+    vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -32,6 +35,8 @@ use text::Format;
 struct Draft {
     text: String,
     edited: bool,
+    /// The input had focus as the last frame ended.
+    focused: bool,
     /// The value and text the draft last showed; another value replaces the draft.
     shown: Option<(Option<Decimal>, String)>,
     /// The committed value while the caller passes none (RC-NUMBER-FIELD-4.3).
@@ -72,6 +77,10 @@ pub struct NumberFieldResponse {
 /// partial text such as `-` or `1.` stays in the input and reports `decimalUnreadable` meanwhile
 /// (RC-NUMBER-FIELD-2). A value outside the bounds, step or scale snaps onto them when read, or
 /// with [`CommitBehavior::Validate`] stays and reports (RC-NUMBER-FIELD-3).
+///
+/// A press elsewhere reads the draft as well, so a button drawn before the field acts on the
+/// number typed. A release that reaches the same frame as its press comes too early for that:
+/// read the values after drawing the fields where it matters.
 ///
 /// ```no_run
 /// # egui::__run_test_ui(|ui| {
@@ -357,9 +366,7 @@ impl<'a> NumberField<'a> {
         let tokens = theme.tokens;
         let editable = ui.is_enabled() && !self.read_only;
         let draft_id = id.with("draft");
-        let mut draft: Draft = ui
-            .data_mut(|data| data.get_temp(draft_id))
-            .unwrap_or_default();
+        let mut draft: Draft = crate::form::kept(ui, draft_id).unwrap_or_default();
         let given = self.committed;
         if draft.own_committed == Committed::Own {
             draft.own_committed = Committed::Is(*self.value);
@@ -372,6 +379,9 @@ impl<'a> NumberField<'a> {
         // A value set from outside the input replaces the text (RC-NUMBER-FIELD-2.4).
         let formatted = self.write(*self.value);
         if draft.shown.as_ref() != Some(&(*self.value, formatted.clone())) {
+            if draft.text != formatted {
+                caret_to_end(ui, control_id, &formatted);
+            }
             draft.text.clone_from(&formatted);
             draft.edited = false;
             draft.shown = Some((*self.value, formatted));
@@ -394,6 +404,7 @@ impl<'a> NumberField<'a> {
         }
 
         // A press on a step button keeps focus in the input (RC-NUMBER-FIELD-2.5).
+        crate::common::typing::settle_typing(ui.ctx(), control_id);
         let focused_before = ui.memory(|memory| memory.has_focus(control_id));
         let press_on_stepper = self.show_stepper
             && ui.input(|input| {
@@ -414,7 +425,8 @@ impl<'a> NumberField<'a> {
                 // Control+Enter submits what holds the field: read the draft first, and leave
                 // the key to the submit (RC-NUMBER-FIELD-2.1).
                 submit = input.modifiers.command && input.key_pressed(Key::Enter);
-                escape = input.consume_key(Modifiers::NONE, Key::Escape);
+                // With no draft to put back, the key goes on to what holds the field.
+                escape = draft.edited && input.consume_key(Modifiers::NONE, Key::Escape);
                 if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
                     step_key = Some(true);
                 } else if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
@@ -465,6 +477,7 @@ impl<'a> NumberField<'a> {
             vec2((input_rect.width() - 16.0).max(0.0), row_height),
         );
         let before = draft.text.clone();
+        crate::common::typing::before_edit(ui, control_id, &draft.text);
         let mut edit = TextEdit::singleline(&mut draft.text)
             .id(control_id)
             .font(font.clone())
@@ -489,6 +502,7 @@ impl<'a> NumberField<'a> {
             ));
         }
         let mut response = ui.put(text_rect, edit);
+        crate::common::reveal_focus_at(&response, group);
         if self.read_only && draft.text != before {
             draft.text.clone_from(&before);
         }
@@ -500,9 +514,11 @@ impl<'a> NumberField<'a> {
         if draft.text != before {
             draft.edited = true;
         }
+        let typed_text = draft.text.clone();
         if press_on_stepper && focused_before {
             ui.memory_mut(|memory| memory.request_focus(control_id));
         }
+        crate::common::leave_on_press(&response, group);
 
         let mut out_committed = false;
         let mut changed = false;
@@ -516,13 +532,16 @@ impl<'a> NumberField<'a> {
         };
 
         // Escape puts the value's text back and keeps focus (RC-NUMBER-FIELD-2.3).
-        if escape && draft.edited {
+        if escape {
             draft.text = self.write(*self.value);
             draft.edited = false;
         }
 
         // Reads the draft: Enter commits, focus leaving commits (RC-NUMBER-FIELD-2.1).
-        let left = response.lost_focus() && editable;
+        // egui reports a lost focus for two frames; the second may show another value. A text
+        // assistive technology sets has no focus to leave later: it is read at once.
+        let set = draft.text != before && !response.has_focus();
+        let left = (set || draft.focused && response.lost_focus()) && editable;
         if (enter || submit || left)
             && let Ok(typed) = parsed
         {
@@ -537,12 +556,16 @@ impl<'a> NumberField<'a> {
             }
             commit(*self.value, &mut draft, &mut out_committed);
         }
+        if enter {
+            crate::form::request_submit(ui);
+        }
 
         // Steps the decimal the input shows, or the value while its text spells none.
         let shown = parsed.unwrap_or(*self.value);
         let (rules, format) = (self.rules, self.format);
+        // Where no step is left the draft and its issue stay (RC-NUMBER-FIELD-3.5).
         let mut step = |up: bool, draft: &mut Draft, value: &mut Option<Decimal>| {
-            let next = Some(rules.step_from(shown, up));
+            let next = Some(rules.step_from(shown, up)?);
             if next != *value {
                 *value = next;
                 changed = true;
@@ -553,32 +576,36 @@ impl<'a> NumberField<'a> {
             draft.edited = false;
             next
         };
-        if let Some(up) = step_key {
-            let next = step(up, &mut draft, self.value);
-            commit(next, &mut draft, &mut out_committed);
+        if let Some(up) = step_key
+            && let Some(next) = step(up, &mut draft, self.value)
+        {
+            commit(Some(next), &mut draft, &mut out_committed);
         }
         if self.show_stepper {
             for (rect, up) in [(decrement_rect, false), (increment_rect, true)] {
-                let at_end = self.rules.at_end(shown, up);
                 let name = if up {
                     strings::number_increase(&self.label)
                 } else {
                     strings::number_decrease(&self.label)
                 };
-                let active = editable && !at_end;
+                let active = editable && rules.step_from(shown, up).is_some();
                 // Out of the tab order, as a spinbutton's buttons are.
                 let sense = if active { Sense::CLICK } else { Sense::hover() };
                 let button = ui.interact(rect, id.with(("step", up)), sense);
                 button.widget_info(|| WidgetInfo::labeled(egui::Role::Button, active, &name));
                 paint_stepper(ui, &theme, &button, rect, up, active, self.size);
                 if button.clicked() {
-                    let next = step(up, &mut draft, self.value);
-                    commit(next, &mut draft, &mut out_committed);
+                    if let Some(next) = step(up, &mut draft, self.value) {
+                        commit(Some(next), &mut draft, &mut out_committed);
+                    }
                     ui.memory_mut(|memory| memory.request_focus(control_id));
                 }
             }
         }
 
+        if draft.text != typed_text {
+            caret_to_end(ui, control_id, &draft.text);
+        }
         let committed = committed_of(&draft);
         let dirty = editable && *self.value != committed;
 
@@ -597,6 +624,7 @@ impl<'a> NumberField<'a> {
         );
         ui.painter().set(frame_slot, egui::Shape::Vec(frame));
         draft.shown = Some((*self.value, self.write(*self.value)));
+        draft.focused = focused;
         ui.data_mut(|data| data.insert_temp(draft_id, draft));
         if changed {
             response.mark_changed();
@@ -614,12 +642,16 @@ impl<'a> NumberField<'a> {
     /// (RC-NUMBER-FIELD-3.4).
     fn validate(&self, draft: &Draft, parsed: Result<Option<Decimal>, DecimalError>) -> Validation {
         let mut issues = Vec::new();
-        if parsed.is_err() {
+        let breach = self.rules.check(*self.value);
+        if parsed.is_err() && breach != Some(Breach::NoValues) {
             issues
                 .push(Issue::error(strings::DECIMAL_UNREADABLE).with_validity(Validity::BadInput));
-        } else if let Some(breach) = self.value.and_then(|value| self.rules.check(value)) {
+        } else if let Some(breach) = breach {
             let bound = |value: Decimal| text::write(value, self.format);
             issues.push(match breach {
+                Breach::NoValues => {
+                    Issue::error(strings::DECIMAL_NO_VALUES).with_validity(Validity::CustomError)
+                }
                 Breach::Below(min) => Issue::error(strings::range_underflow(&bound(min)))
                     .with_validity(Validity::RangeUnderflow),
                 Breach::Above(max) => Issue::error(strings::range_overflow(&bound(max)))
@@ -632,6 +664,15 @@ impl<'a> NumberField<'a> {
         let empty = self.value.is_none() && draft.text.trim().is_empty();
         Validation::decide(self.required, empty, issues, false)
     }
+}
+
+/// Puts the caret after `text`, which the field wrote in place of what was typed, as a browser
+/// does when an input's value is set (RC-NUMBER-FIELD-2.6).
+fn caret_to_end(ui: &Ui, control_id: Id, text: &str) {
+    let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
+    let end = CCursor::new(text.chars().count());
+    state.cursor.set_char_range(Some(CCursorRange::one(end)));
+    state.store(ui.ctx(), control_id);
 }
 
 /// A step button: the surface fill, a border toward the input, hover and press fills, and the

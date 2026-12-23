@@ -61,7 +61,8 @@ pub(super) fn draw(
 
     // The commands (RC-CHAT-2.1).
     let text = read_message_text(message);
-    let actions = actions_of(chat, message, &text, assistant, sent, system);
+    let salt = egui::Id::unique((row.id, state.conversation));
+    let actions = actions_of(chat, message, salt, &text, assistant, sent, system);
     let mut bar = None;
     // The reactions, whoever reacted (RC-CHAT-2.2).
     let entries = chat_reaction_entries(
@@ -85,6 +86,11 @@ pub(super) fn draw(
         .time(message.created_at.as_str())
         .delivery_presentation(chat.display.delivery)
         .now(chat.now.unwrap_or_default())
+        // Its own instant's offset: daylight saving may differ between then and now.
+        .utc_offset_minutes(
+            crate::chat_transcript::chat_timestamp(&message.created_at, &chat.time_zone)
+                .map_or(0, |at| chat.offset_at(at)),
+        )
         .status(message.status)
         .awaiting_response(waiting)
         .edited(message.edited)
@@ -168,6 +174,7 @@ pub(super) fn draw(
             .streaming(streaming)
             .text_format(chat.text_format)
             .math(chat.math)
+            .images(chat.images)
             .approvable(chat.commands.approve && drives_assistant(chat))
             .deniable(chat.commands.deny && drives_assistant(chat))
             .always_allowable(chat.commands.always && drives_assistant(chat))
@@ -222,12 +229,14 @@ pub(super) fn draw(
         out.feedback = Some((id.clone(), feedback));
     }
     if acted.replied {
-        state.reply_to = Some(id.clone());
-        state.editing = None;
+        state.start_reply(id.clone(), ui.ctx());
     }
     if acted.edited {
-        state.editing = Some(id.clone());
-        state.reply_to = None;
+        state.start_edit(id.clone(), ui.ctx());
+    }
+    if let Some(quoted) = shown.quote_pressed {
+        state.jump = Some((quoted, ui.input(|i| i.time)));
+        ui.ctx().request_repaint();
     }
     if acted.deleted {
         out.deleted = Some(id.clone());
@@ -352,6 +361,7 @@ fn shown_parts<'m>(chat: &Chat<'_>, message: &'m ChatMessageData) -> Cow<'m, [Ch
 fn actions_of<'m>(
     chat: &'m Chat<'_>,
     message: &'m ChatMessageData,
+    salt: egui::Id,
     text: &'m str,
     assistant: bool,
     sent: bool,
@@ -367,7 +377,8 @@ fn actions_of<'m>(
         .and_then(|id| chat.participant(id))
         .is_some_and(|p| p.kind == super::ParticipantKind::Assistant);
     let composer = chat.composer;
-    let mut actions = ChatMessageActions::new(("chat-message", &message.id))
+    // Known by the chat, its conversation and the message: ids repeat between conversations.
+    let mut actions = ChatMessageActions::new(("chat-message", salt))
         .size(rusty_theme::Size::Xs)
         .menu_icons(chat.menu_icons)
         .reply(offered && commands.reply && composer && (!assistant || (complete && has_text)));
@@ -382,7 +393,7 @@ fn actions_of<'m>(
     if !assistant && offered {
         actions = actions
             .react(commands.react)
-            .edit(commands.edit && composer && sent && has_text)
+            .edit(commands.edit && composer && sent && has_written_text(message))
             .delete(commands.delete && sent);
     }
     actions

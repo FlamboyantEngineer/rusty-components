@@ -88,6 +88,16 @@ impl DiagramEdgeEnd {
         Self { rect, port: None }
     }
 
+    /// The end, with a box that has no finite place counted as an empty one at the origin.
+    fn placed(self) -> Self {
+        let rect = if self.rect.is_finite() {
+            self.rect
+        } else {
+            Rect::from_min_max(Pos2::ZERO, Pos2::ZERO)
+        };
+        Self { rect, ..self }
+    }
+
     /// An end on a port of the box.
     pub fn port(rect: Rect, side: DiagramPortSide, position: f32) -> Self {
         Self {
@@ -255,7 +265,13 @@ fn fit_offset(offset: f32, reach: f32) -> f32 {
 
 /// The point of a port on its box (`resolvePortPoint`).
 pub fn port_point(rect: Rect, port: PortPlace) -> Pos2 {
-    let along = rect.min + rect.size() * port.position;
+    // A place that is not a number is the middle.
+    let position = if port.position.is_finite() {
+        port.position
+    } else {
+        0.5
+    };
+    let along = rect.min + rect.size() * position;
     match port.side {
         DiagramPortSide::Top => pos2(along.x, rect.top()),
         DiagramPortSide::Bottom => pos2(along.x, rect.bottom()),
@@ -533,6 +549,8 @@ pub fn route_diagram_edge(
     routing: DiagramEdgeRouting,
     offset: f32,
 ) -> DiagramRoute {
+    let [source, target] = &[source.placed(), target.placed()];
+    let offset = if offset.is_finite() { offset } else { 0.0 };
     if source.port.is_none() && target.port.is_none() && source.rect == target.rect {
         return route_loop(source.rect, offset);
     }

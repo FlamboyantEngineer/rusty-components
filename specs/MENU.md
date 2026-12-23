@@ -7,8 +7,10 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 
 - **1.1** Menus draw in a raised frame with the border, `--ref-radius`, the token shadow and 4 px
   padding; rows sit 1 px apart and stretch to the menu's width.
-- **1.2** A menu taller than the room left below it in the window scrolls (`.ui-menu-popover
-  { overflow: auto }`), keeping 8 px clear of the window's edge, so every row can be reached.
+- **1.2** A menu opens below its trigger, or above it when only that side has the room. One taller
+  than the room on either side takes the side with more and scrolls (`.ui-menu-popover
+  { overflow: auto }`), keeping 8 px clear of the window's edge, so every row can be reached. Its
+  place and height do not change while it is open.
 
 ## RC-MENU-2 Rows
 
@@ -35,28 +37,54 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 - **2.9** `Menu::description` draws info text at the head of a section, after its header or alone
   (`MenuSection` `description`, UIC-MENU-3.1): muted, extra-small, wrapping at a reading width
   (at most 240 px) instead of widening the menu, and read as a label.
+- **2.10** One row is highlighted at a time: the one under the pointer or, once focus is in the
+  menu, the focused one, which the moving pointer takes along. The arrows go on from it.
 
 ## RC-MENU-3 Dropdown menu
 
 - **3.1** A trigger button (with a chevron when labelled) toggles the menu under it; the trigger
   draws selected while the menu is open.
-- **3.2** Choosing a row reports its click and closes the menu, as do a click outside and Escape.
+- **3.2** Choosing a row, by a click, Enter or Space, reports it once and closes the menu with every
+  menu it opened from. A click outside, Escape, Tab past its rows and the trigger scrolling out of
+  sight (RC-OVERLAY-1.7) close it too. A press on a disabled row, a heading or a separator chooses
+  nothing and leaves the menu open.
 - **3.3** A submenu row ends in a chevron and opens its menu beside it while hovered.
   Long submenus scroll within the larger span above or below the row, so they can open on
-  either side without hiding the parent when there is room beside it.
+  either side without hiding the parent when there is room beside it. A disabled submenu row opens
+  nothing.
 - **3.4** `close_on_select(false)` keeps the menu open as rows are chosen (`shouldCloseOnSelect`),
-  for options turned on and off one after another; a click outside and Escape still close it.
+  for options turned on and off one after another, in its submenus too; a click outside and
+  Escape still close it.
 - **3.5** The trigger's chevron turns half a turn while the menu is open, over
   `--ref-duration-fast` (`.ui-dropdown-menu__caret`, [MOTION](MOTION.md)).
+- **3.6** In an open menu or submenu Arrow Down and Arrow Up move focus over the enabled rows,
+  wrapping, Home and End to the first and last, and typed text to the next row whose label starts
+  with it. The row a key moves to scrolls into view.
+- **3.7** Enter, Space and Arrow Down on the trigger open the menu with focus on its first row,
+  Arrow Up on its last. Opened by the pointer, a menu takes no focus until a key or typing moves it.
+- **3.8** A menu that closes gives focus back to its trigger, however it was opened, unless the
+  choice moved focus elsewhere.
+- **3.9** A menu closes when its trigger is disabled, by itself or by the region around it, and stays
+  closed after.
+- **3.10** For assistive technology the trigger is a button that opens a menu, expanded while that is
+  open, not a pressed toggle.
 
 ## RC-MENU-4 Context menu
 
-- **4.1** A secondary click on the widget opens the menu at the pointer.
+- **4.1** A secondary click on the widget opens the menu at the pointer. One longer than the window is
+  tall scrolls.
+- **4.2** While the widget has focus, Shift+F10 and the Context Menu key open the menu below it, with
+  focus on the first row.
+- **4.3** Its rows, keys, focus and closing are those of a dropdown menu (RC-MENU-3.6, 3.8, 3.9). A
+  widget that cannot take focus gives it back to what had it.
 
 ## RC-MENU-5 Menubar
 
 - **5.1** Menu titles are small ghost buttons in a row; while one menu is open, hovering another
   title opens that menu instead.
+- **5.2** Arrow Right and Arrow Left in an open menu open the next and previous title's menu, wrapping,
+  with focus on its first row; on a submenu row Arrow Right opens the submenu.
+- **5.3** Titles are menu triggers as RC-MENU-3.7 to 3.10 say.
 
 ## RC-SELECT-1 Select
 
@@ -65,3 +93,9 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
   combo box, valued with the current label.
 - **1.2** Its list opens under it, at least as wide as the button, with a check on the current
   option; choosing one sets the bound value and reports a change.
+- **1.3** The list opens with focus on the current option, scrolled into view; without one, a key
+  opens it on the first. Its keys are a menu's (RC-MENU-3.6).
+- **1.4** Closing gives focus back to the button (RC-MENU-3.8); a disabled one closes its list
+  (RC-MENU-3.9).
+- **1.5** `label` names it for assistive technology, which reads the current option as its value; by
+  default the option is the name too. It says whether its list is open.

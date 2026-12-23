@@ -19,6 +19,7 @@ pub use model::{
 use row::{MIN_HEIGHT, PAD_X, RowPaint, paint_row, row_height, row_label, time_text, veil};
 
 use crate::common::{focus_visible, paint_focus_inset};
+use crate::relative_time::Clock;
 use crate::text_match::{MatchOptions, TextMatchQuery, normalize_match_text};
 use crate::{
     EmptyState, Glyph, ListLoading, Menu, SearchField, Skeleton, SkeletonShape, Spinner, strings,
@@ -104,7 +105,7 @@ pub struct ChatList<'a> {
     context_menu: Option<ContextMenuFn<'a>>,
     has_context_menu: Option<HasMenuFn<'a>>,
     now: f64,
-    utc_offset_minutes: i32,
+    clock: Clock,
     fallback_after_days: u32,
     height: Option<f32>,
 }
@@ -133,7 +134,7 @@ impl<'a> ChatList<'a> {
             context_menu: None,
             has_context_menu: None,
             now: 0.0,
-            utc_offset_minutes: 0,
+            clock: Clock::Fixed(0),
             fallback_after_days: 7,
             height: None,
         }
@@ -231,7 +232,14 @@ impl<'a> ChatList<'a> {
 
     /// The reader's clock, this many minutes east of UTC.
     pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
-        self.utc_offset_minutes = minutes;
+        self.clock = Clock::Fixed(i64::from(minutes) * 60);
+        self
+    }
+
+    /// The reader's time zone, in place of a fixed offset, so a time from the other half of the
+    /// year keeps its own hour and day.
+    pub fn time_zone(mut self, time_zone: jiff::tz::TimeZone) -> Self {
+        self.clock = Clock::Zone(time_zone);
         self
     }
 
@@ -301,7 +309,12 @@ impl ChatList<'_> {
         clippy::too_many_lines,
         reason = "one pass over the list's parts, in order"
     )]
-    pub fn show(mut self, ui: &mut Ui) -> ChatListResponse {
+    pub fn show(self, ui: &mut Ui) -> ChatListResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> ChatListResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
@@ -317,7 +330,8 @@ impl ChatList<'_> {
         let height = self.height.unwrap_or_else(|| ui.available_height());
         let (outer, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         out.response = response;
-        let rect = outer.shrink(PADDING);
+        // Narrower than its padding, a panel dragged closed leaves no room, not a negative one.
+        let rect = outer.shrink(PADDING.min(outer.size().min_elem() / 2.0));
         let mut list = ui.new_child(
             UiBuilder::new()
                 .id_salt(id.with("list"))
@@ -425,10 +439,10 @@ impl ChatList<'_> {
             });
             let now = list.input(|input| input.time);
             let mut found = None;
+            if now - state.typed_at > TYPEAHEAD_PAUSE {
+                state.typed.clear();
+            }
             for text in typed {
-                if now - state.typed_at > TYPEAHEAD_PAUSE {
-                    state.typed.clear();
-                }
                 // A space starts no search: it selects.
                 if state.typed.is_empty() && text.trim().is_empty() {
                     continue;
@@ -451,6 +465,10 @@ impl ChatList<'_> {
                     input.consume_key(Modifiers::NONE, Key::Enter)
                         || input.consume_key(Modifiers::NONE, Key::Space)
                 });
+            if !state.typed.is_empty() {
+                // The space belongs to the title being typed: the focused row takes no press.
+                list.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Space));
+            }
             if choose {
                 out.selected = Some(keys[index].to_owned());
             }
@@ -591,7 +609,7 @@ impl ChatList<'_> {
                             let time = time_text(
                                 conversation,
                                 self.now,
-                                self.utc_offset_minutes,
+                                &self.clock,
                                 self.fallback_after_days,
                             );
                             let label = row_label(conversation, time.as_deref());
@@ -619,10 +637,11 @@ impl ChatList<'_> {
                                 && let Some(menu) = self.context_menu.as_mut()
                             {
                                 let title = conversation.title.as_str();
-                                let by_pointer = crate::context_menu(&response, |m| {
-                                    name_menu(m, title);
-                                    menu(m, conversation);
-                                });
+                                let by_pointer =
+                                    crate::menu::pointer_context_menu(&response, |m| {
+                                        name_menu(m, title);
+                                        menu(m, conversation);
+                                    });
                                 let by_keys = crate::menu::keyed_context_menu(
                                     &response,
                                     keyed_menu == Some(index),

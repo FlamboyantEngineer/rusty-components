@@ -6,7 +6,7 @@ use std::{path::PathBuf, sync::Arc};
 use crate::{Glyph, content::format_meta_line, strings};
 
 /// A file offered to an upload: chosen in the owner's file chooser, or dropped on the drop zone.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 #[must_use]
 pub struct OfferedFile {
     /// The file's name, with its extension.
@@ -19,7 +19,31 @@ pub struct OfferedFile {
     pub path: Option<PathBuf>,
     /// The file's bytes, where the system hands them over (on the web).
     pub bytes: Option<Arc<[u8]>>,
+    /// The system does not tell the size: `size` is 0 and the size limits are not checked.
+    pub size_unknown: bool,
+    /// egui's handle of a dropped file, which reads its contents (`bytes`, or `bytes_async` on the
+    /// web, where a file has no path to read).
+    pub handle: Option<egui::DroppedFileHandle>,
 }
+
+impl PartialEq for OfferedFile {
+    fn eq(&self, other: &Self) -> bool {
+        let same_handle = match (&self.handle, &other.handle) {
+            (Some(one), Some(two)) => Arc::ptr_eq(one, two),
+            (None, None) => true,
+            _ => false,
+        };
+        self.name == other.name
+            && self.mime == other.mime
+            && self.size == other.size
+            && self.path == other.path
+            && self.bytes == other.bytes
+            && self.size_unknown == other.size_unknown
+            && same_handle
+    }
+}
+
+impl Eq for OfferedFile {}
 
 impl OfferedFile {
     /// A file named `name` of MIME type `mime` (empty when unknown), `size` bytes long.
@@ -30,6 +54,8 @@ impl OfferedFile {
             size,
             path: None,
             bytes: None,
+            size_unknown: false,
+            handle: None,
         }
     }
 
@@ -42,13 +68,14 @@ impl OfferedFile {
     /// The file's bytes, which also give its size.
     pub fn bytes(mut self, bytes: Arc<[u8]>) -> Self {
         self.size = bytes.len() as u64;
+        self.size_unknown = false;
         self.bytes = Some(bytes);
         self
     }
 
     /// A file egui reports dropped: its name, its MIME type as its extension gives it, and its
-    /// size, read from the system where it gives paths (on the web it stays 0 until the owner
-    /// reads the file).
+    /// size: from the system where it gives paths, from the browser on the web. A size neither
+    /// tells is reported as [`OfferedFile::size_unknown`].
     pub fn from_dropped(dropped: &dyn egui::DroppedFile) -> Self {
         let path = dropped.path();
         let name = path
@@ -56,7 +83,10 @@ impl OfferedFile {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
         let mime = mime_of(&name);
-        Self::new(name, mime, file_size(path)).path(path.to_path_buf())
+        let size = dropped_size(dropped);
+        let mut file = Self::new(name, mime, size.unwrap_or(0)).path(path.to_path_buf());
+        file.size_unknown = size.is_none();
+        file
     }
 }
 
@@ -72,30 +102,65 @@ pub fn mime_of(name: &str) -> &'static str {
         "gif" => "image/gif",
         "webp" => "image/webp",
         "svg" => "image/svg+xml",
+        "bmp" => "image/bmp",
+        "heic" => "image/heic",
+        "heif" => "image/heif",
+        "avif" => "image/avif",
+        "tif" | "tiff" => "image/tiff",
+        "ico" => "image/x-icon",
         "pdf" => "application/pdf",
-        "txt" => "text/plain",
+        "doc" => "application/msword",
+        "xls" => "application/vnd.ms-excel",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "odt" => "application/vnd.oasis.opendocument.text",
+        "ods" => "application/vnd.oasis.opendocument.spreadsheet",
+        "odp" => "application/vnd.oasis.opendocument.presentation",
+        "rtf" => "application/rtf",
+        "epub" => "application/epub+zip",
+        "txt" | "log" => "text/plain",
         "csv" => "text/csv",
+        "tsv" => "text/tab-separated-values",
         "md" => "text/markdown",
+        "html" | "htm" => "text/html",
+        "css" => "text/css",
+        "xml" => "text/xml",
+        "yaml" | "yml" => "text/yaml",
         "json" => "application/json",
         "zip" => "application/zip",
-        "mp4" => "video/mp4",
+        "gz" | "tgz" => "application/gzip",
+        "tar" => "application/x-tar",
+        "7z" => "application/x-7z-compressed",
+        "rar" => "application/vnd.rar",
+        "mp4" | "m4v" => "video/mp4",
+        "mpeg" | "mpg" => "video/mpeg",
         "webm" => "video/webm",
         "mov" => "video/quicktime",
+        "avi" => "video/x-msvideo",
+        "mkv" => "video/x-matroska",
+        "ogv" => "video/ogg",
         "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "flac" => "audio/flac",
+        "opus" | "ogg" | "oga" => "audio/ogg",
         "wav" => "audio/wav",
-        "ogg" => "audio/ogg",
         _ => "",
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn file_size(path: &std::path::Path) -> u64 {
-    std::fs::metadata(path).map_or(0, |metadata| metadata.len())
+fn dropped_size(dropped: &dyn egui::DroppedFile) -> Option<u64> {
+    std::fs::metadata(dropped.path())
+        .ok()
+        .map(|metadata| metadata.len())
 }
 
 #[cfg(target_arch = "wasm32")]
-fn file_size(_path: &std::path::Path) -> u64 {
-    0
+fn dropped_size(dropped: &dyn egui::DroppedFile) -> Option<u64> {
+    dropped.web_file().map(|file| file.size() as u64)
 }
 
 /// Why an offered file was refused (RC-FILE-UPLOAD-2.3).
@@ -162,6 +227,31 @@ pub(crate) struct FileRules<'a> {
     pub behavior: MultipleFileBehavior,
 }
 
+/// Other names systems and lists of accepted types use for the types [`mime_of`] gives.
+const TYPE_ALIASES: [(&str, &str); 13] = [
+    ("application/x-zip-compressed", "application/zip"),
+    ("application/x-gzip", "application/gzip"),
+    ("application/x-rar-compressed", "application/vnd.rar"),
+    ("application/xml", "text/xml"),
+    ("application/yaml", "text/yaml"),
+    ("application/x-yaml", "text/yaml"),
+    ("text/rtf", "application/rtf"),
+    ("image/vnd.microsoft.icon", "image/x-icon"),
+    ("audio/x-m4a", "audio/mp4"),
+    ("audio/mp3", "audio/mpeg"),
+    ("audio/x-wav", "audio/wav"),
+    ("audio/x-flac", "audio/flac"),
+    ("audio/opus", "audio/ogg"),
+];
+
+/// The one name of a lowercase MIME type that has several.
+fn canonical_type(mime: &str) -> &str {
+    TYPE_ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == mime)
+        .map_or(mime, |(_, name)| name)
+}
+
 fn matches_type(name: &str, mime: &str, entry: &str) -> bool {
     let entry = entry.trim().to_lowercase();
     if entry.is_empty() {
@@ -171,7 +261,7 @@ fn matches_type(name: &str, mime: &str, entry: &str) -> bool {
     } else if let Some(family) = entry.strip_suffix('*') {
         entry.ends_with("/*") && mime.to_lowercase().starts_with(family)
     } else {
-        mime.to_lowercase() == entry
+        canonical_type(&mime.to_lowercase()) == canonical_type(&entry)
     }
 }
 
@@ -185,6 +275,8 @@ impl FileRules<'_> {
     fn check(&self, file: &OfferedFile) -> Option<RejectionReason> {
         if !is_file_type_accepted(&file.name, &file.mime, &self.accepted) {
             Some(RejectionReason::Type)
+        } else if file.size_unknown {
+            None
         } else if self.max_size.is_some_and(|max| max > 0 && file.size > max) {
             Some(RejectionReason::Size)
         } else if self.min_size.is_some_and(|min| file.size < min) {
@@ -437,9 +529,16 @@ pub fn format_bytes(bytes: u64) -> String {
         exponent += 1;
     }
     if exponent == 0 {
-        format!("{} B", rounded(0))
+        // Fewer than 1024 bytes, so the number is exact.
+        format!("{} B", crate::strings::grouped(rounded(0)))
     } else {
-        format!("{:.1} {}", rounded(exponent), UNITS[exponent])
+        let number = format!("{:.1}", rounded(exponent));
+        let (whole, fraction) = number.split_once('.').unwrap_or((&number, "0"));
+        format!(
+            "{}.{fraction} {}",
+            crate::strings::grouped(whole),
+            UNITS[exponent]
+        )
     }
 }
 
@@ -467,6 +566,33 @@ mod tests {
             accepted: accepted.iter().map(|entry| (*entry).to_owned()).collect(),
             multiple: true,
             ..FileRules::default()
+        }
+    }
+
+    /// RC-FILE-UPLOAD-2.1: a dropped file has only its name, so every type the description names
+    /// has to come back from some extension.
+    #[test]
+    fn dropped_files_match_every_type_with_a_known_name() {
+        for (mime, kind) in KNOWN_TYPES {
+            let name = format!("report.{}", kind.to_lowercase());
+            assert!(
+                is_file_type_accepted(&name, mime_of(&name), &[mime.to_owned()]),
+                "{name} is not {mime}"
+            );
+        }
+        for (names, family) in [
+            ("bmp heic heif avif tif tiff ico", "image/*"),
+            ("m4a aac flac opus oga", "audio/*"),
+            ("avi mkv m4v mpeg ogv", "video/*"),
+            ("html htm xml log yaml yml css", "text/*"),
+        ] {
+            for extension in names.split(' ') {
+                let name = format!("a.{extension}");
+                assert!(
+                    is_file_type_accepted(&name, mime_of(&name), &[family.to_owned()]),
+                    "{name} is not {family}"
+                );
+            }
         }
     }
 

@@ -11,6 +11,9 @@
   a target the whole screen dims.
 - **1.4** Moving to a step with another target glides the spotlight there over `--ref-duration`
   ([MOTION](MOTION.md)).
+- **1.5** A step whose target is out of sight (scrolled out of its area, or beyond the window)
+  shows like one without a target: centred, without an arrow, so its buttons can be reached. It
+  moves to the target once that shows.
 
 ## RC-TOUR-2 Navigation
 

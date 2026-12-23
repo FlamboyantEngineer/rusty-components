@@ -29,7 +29,8 @@ undo applies).
 - **1.3** Enter, when no completion list is open, commits the source and asks the form around the
   field to submit; focus leaving the field commits too. Escape on a changed source restores the
   committed source, keeps focus and goes no further; with nothing to restore it goes on.
-  `committed(&text)` lets the caller hold the committed source. A read-only field keeps the
+  `committed(&text)` lets the caller hold the committed source; without it a source the caller
+  changes while the field has no focus is the committed one from then on. A read-only field keeps the
   source selectable but refuses edits and commits; a disabled field refuses focus too.
 - **1.4** `tokenize`, `completions` (or `completion_source`) and `diagnostics` pass to the editor,
   which highlights, completes and marks problems as a code editor does; the editor reads as

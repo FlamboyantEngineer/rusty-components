@@ -533,3 +533,84 @@ fn reaction_summary_names_everything() {
          You reacted with 👍",
     );
 }
+
+// RC-TRACE-2.2: steps keep their own state by their place, whatever their titles, or by their key
+// when steps come and go before them.
+#[test]
+fn trace_steps_keep_their_own_state() {
+    #[derive(Default)]
+    struct State {
+        renamed: bool,
+        first: bool,
+    }
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut State| {
+            Trace::new().show(ui, |trace| {
+                trace.collapsible(TraceLine::new("Read a file"), |ui| ui.label("one.txt"));
+                trace.collapsible(TraceLine::new("Read a file"), |ui| ui.label("two.txt"));
+                let title = if state.renamed {
+                    "Ran for 3 s"
+                } else {
+                    "Running"
+                };
+                trace.collapsible(TraceLine::new(title), |ui| ui.label("output"));
+            });
+            Trace::new().show(ui, |trace| {
+                if state.first {
+                    trace.collapsible(TraceLine::new("Started").key("start"), |ui| {
+                        ui.label("at noon")
+                    });
+                }
+                trace.collapsible(TraceLine::new("Searched").key("search"), |ui| {
+                    ui.label("3 results")
+                });
+            });
+        },
+        State::default(),
+    );
+    let press = |harness: &mut Harness<'_, State>, label: &str, nth: usize| {
+        harness
+            .get_all_by_role_and_label(Role::Button, label)
+            .nth(nth)
+            .expect("the step is there")
+            .click();
+        harness.run();
+    };
+    press(&mut harness, "Read a file", 0);
+    harness.get_by_label("one.txt");
+    assert!(harness.query_by_label("two.txt").is_none());
+    press(&mut harness, "Running", 0);
+    press(&mut harness, "Searched", 0);
+    harness.state_mut().renamed = true;
+    harness.state_mut().first = true;
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Ran for 3 s");
+    harness.get_by_label("output");
+    harness.get_by_label("3 results");
+    assert!(harness.query_by_label("at noon").is_none());
+}
+
+// RC-REACTION-BAR-1.9: a chip is known by its emoji: when the focused one leaves, focus goes to
+// the add button, not to the chip that takes its place.
+#[test]
+fn a_leaving_reaction_hands_focus_to_the_add_button() {
+    let list = vec![
+        Reaction::new("👍").people(["Ana Lima"]).reacted(true),
+        Reaction::new("🎉").people(["Ben Ode", "Cleo Diaz"]),
+    ];
+    let mut harness = Harness::new_ui_state(
+        |ui, list: &mut Vec<Reaction>| {
+            if let Some((emoji, false)) = ReactionBar::new(list).show(ui).toggled {
+                list.retain(|reaction| reaction.emoji() != emoji);
+            }
+        },
+        list,
+    );
+    harness.run_steps(2);
+    harness.get_by_label_contains("👍 1").focus();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(harness.state().len(), 1);
+    assert_eq!(focused_label(&harness).as_deref(), Some("Add reaction"));
+}

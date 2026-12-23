@@ -147,9 +147,9 @@ impl<'a> ChatStatusLine<'a> {
         }
         if !writing {
             let (mut galley, _) = one_line(ui, text, font, theme.muted(), rect.max.x - x);
-            shimmer(ui, &mut galley, theme.muted(), theme.text());
-            let y = rect.center().y - galley.size().y / 2.0;
-            ui.painter().galley(egui::pos2(x, y), galley, theme.muted());
+            let at = egui::pos2(x, rect.center().y - galley.size().y / 2.0);
+            shimmer(ui, &mut galley, at, theme.muted(), theme.text());
+            ui.painter().galley(at, galley, theme.muted());
         }
         let announced = (!writing).then(|| text.to_owned());
         throttled_announce(ui, announce, announced, |before, now| {

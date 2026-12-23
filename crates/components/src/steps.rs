@@ -221,6 +221,11 @@ impl Steps {
 
     /// Shows the list.
     pub fn show(self, ui: &mut Ui) -> StepsResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> StepsResponse {
         let statuses = self.statuses();
         let current = if self.complete {
             None
@@ -229,7 +234,9 @@ impl Steps {
                 .as_ref()
                 .and_then(|id| self.items.iter().position(|step| &step.id == id))
         };
+        // Two lists in one place are two lists: the steps' ids go by the list's own place.
         let builder = UiBuilder::new()
+            .id_salt(("steps", ui.next_auto_id()))
             .accessibility_role(Role::List)
             .accessibility_label(self.name.clone());
         let mut action = None;
@@ -429,7 +436,7 @@ impl Steps {
         } else {
             Sense::hover()
         };
-        let response = ui.interact(step_rect, id, sense);
+        let response = crate::common::press::once(ui.interact(step_rect, id, sense));
         let mut name = step.label.clone();
         if let Some(words) = status.words() {
             name = format!("{name} {words}");

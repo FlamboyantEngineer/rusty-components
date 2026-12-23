@@ -17,7 +17,7 @@ chords, and right-to-left mirroring.
 ## RC-BOARD-1 Layout
 
 - **1.1** The board is a group named by its label: a row of column headers, then a row of cells,
-  one per column, `column_width` (264 px by default) wide and 8 px apart, in a horizontal scroll area when they need more room
+  one per column, `column_width` (264 px by default, also for a width that is not finite and above 0) wide and 8 px apart, in a horizontal scroll area when they need more room
   than the container has. Each cell is a grid named by its column's title, holding a row per card
   of the cell in the items' order, named by the card's `text` (its key by default), its content
   drawn by the card closure (given the item and whether its column is collapsed). Cards are raised
@@ -78,4 +78,7 @@ chords, and right-to-left mirroring.
 - **4.1** The board is a group, each lane a group named by its title, and each cell a grid named by
   its column's title (and its lane's). Counts are read as text. Each cell is one tab stop, the card
   last focused there (its first card at first): Up and Down move between its cards, Home and End to
-  its first and last; a card focused by assistive technology becomes the tab stop.
+  its first and last; a card pressed, or focused by assistive
+  technology, takes focus and becomes the tab stop, and a card dropped by pointer takes focus where
+  it lands. When the focused card leaves the board, the card that took its place in the cell takes
+  focus, else the cell's last.

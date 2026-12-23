@@ -5,11 +5,12 @@
 use std::{collections::HashMap, sync::Arc};
 
 use egui::{
-    Context, EventFilter, FontId, Galley, Id, Key, Response, Ui,
+    Context, Event, EventFilter, FontId, Galley, IMEPurpose, Id, ImeEvent, Key, Rect, Response, Ui,
     text::{LayoutJob, TextFormat, TextWrapping},
 };
 
 use crate::overflow_list::CollapseFrom;
+use crate::text_match::{MatchOptions, normalize_match_text};
 
 /// A width is the same as another within this much, as ui-components' half-pixel tolerance.
 pub(crate) const TOLERANCE: f32 = 0.5;
@@ -158,6 +159,55 @@ pub(crate) fn hold_arrows_of(ui: &Ui, id: Id) {
     });
 }
 
+/// Asks for the on-screen keyboard and the input method at `rect`, for a focused control that reads
+/// typing itself: a phone opens its keyboard only while a control asks.
+pub(crate) fn ask_for_keyboard(ui: &Ui, rect: Rect, purpose: IMEPurpose) {
+    let rect = ui
+        .ctx()
+        .layer_transform_to_global(ui.layer_id())
+        .map_or(rect, |to_global| to_global * rect);
+    ui.output_mut(|output| {
+        output.ime = Some(egui::output::IMEOutput {
+            purpose,
+            rect,
+            cursor_rect: rect,
+            should_interrupt_composition: false,
+        });
+    });
+}
+
+/// The most characters one input method event deletes in a control of a few characters.
+const MAX_DELETED: usize = 64;
+
+/// This frame's events for such a control, as [`as_typed`] reads them.
+pub(crate) fn typed_events(ui: &Ui) -> Vec<Event> {
+    ui.input(|input| as_typed(&input.events))
+}
+
+/// `events` with text the input method commits as typed text, and its deletions before the caret as
+/// Backspace presses, which is how a phone's keyboard may send them.
+pub(crate) fn as_typed(events: &[Event]) -> Vec<Event> {
+    let backspace = Event::Key {
+        key: Key::Backspace,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let mut typed = Vec::new();
+    for event in events {
+        match event {
+            Event::Ime(ImeEvent::Commit(text)) => typed.push(Event::Text(text.clone())),
+            Event::Ime(ImeEvent::DeleteSurrounding { before_chars, .. }) => {
+                let count = (*before_chars).min(MAX_DELETED);
+                typed.extend(std::iter::repeat_n(backspace.clone(), count));
+            }
+            _ => typed.push(event.clone()),
+        }
+    }
+    typed
+}
+
 /// Where focus goes when the item `lost` left the group: the nearest usable item of `keys` to its
 /// place in `before`, looking after it first, then before it, else the first usable item.
 pub(crate) fn nearest_remaining<K: PartialEq>(
@@ -166,15 +216,23 @@ pub(crate) fn nearest_remaining<K: PartialEq>(
     keys: &[K],
     usable: impl Fn(usize) -> bool,
 ) -> Option<usize> {
-    let first = || (0..keys.len()).find(|&index| usable(index));
+    let place = |key: &K| keys.iter().position(|candidate| candidate == key);
+    nearest_remaining_by(before, lost, keys.len(), place, usable)
+}
+
+/// [`nearest_remaining`] among `count` items found by `place`, for a long group that indexes them.
+pub(crate) fn nearest_remaining_by<K: PartialEq>(
+    before: &[K],
+    lost: &K,
+    count: usize,
+    place: impl Fn(&K) -> Option<usize>,
+    usable: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let first = || (0..count).find(|&index| usable(index));
     let Some(position) = before.iter().position(|key| key == lost) else {
         return first();
     };
-    let usable_key = |key: &K| {
-        keys.iter()
-            .position(|candidate| candidate == key)
-            .filter(|&index| usable(index))
-    };
+    let usable_key = |key: &K| place(key).filter(|&index| usable(index));
     for distance in 1..=before.len() {
         if let Some(index) = before.get(position + distance).and_then(usable_key) {
             return Some(index);
@@ -202,8 +260,17 @@ pub(crate) enum Step {
 /// Reads the move pressed this frame, with no modifier held: `vertical` groups move with Up and
 /// Down, horizontal ones with Left and Right, mirrored right to left (`rtl`).
 pub(crate) fn step_pressed(ui: &Ui, vertical: bool, rtl: bool) -> Option<Step> {
+    if ui.input(|input| input.modifiers.any()) {
+        return None;
+    }
+    step_pressed_with_modifiers(ui, vertical, rtl)
+}
+
+/// [`step_pressed`] for a list whose selection reads Shift and Ctrl or Cmd with the move; Alt
+/// still belongs to others.
+pub(crate) fn step_pressed_with_modifiers(ui: &Ui, vertical: bool, rtl: bool) -> Option<Step> {
     ui.input(|input| {
-        if input.modifiers.any() {
+        if input.modifiers.alt {
             return None;
         }
         let (forward, back) = if vertical {
@@ -259,14 +326,59 @@ pub(crate) struct Typeahead {
 /// How typed text and labels are compared.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum TypeaheadFold {
-    /// Lowercase only.
+    /// Case and accents ignored, as React Aria's collator compares.
     #[default]
     Lowercase,
     /// The crate's filter folding (case, accents, separators), as text matches fold.
     MatchText,
 }
 
+impl TypeaheadFold {
+    fn fold(self, text: &str) -> String {
+        if self == Self::MatchText {
+            return normalize_match_text(text, MatchOptions::default());
+        }
+        if text.is_ascii() {
+            return text.to_ascii_lowercase();
+        }
+        // The filter folding without its separators: `/`, `_` and `-` stay themselves.
+        let options = MatchOptions {
+            ignore_accents: true,
+            ..MatchOptions::default()
+        };
+        let mut folded = String::with_capacity(text.len());
+        for part in text.split_inclusive(['/', '_', '-']) {
+            let word = part.trim_end_matches(['/', '_', '-']);
+            folded.push_str(&normalize_match_text(word, options));
+            folded.push_str(&part[word.len()..]);
+        }
+        folded
+    }
+}
+
 impl Typeahead {
+    /// Takes the Space key away from the collection's items while a search runs: it is a letter
+    /// of the search then, and [`Typeahead::step`] reads its text. Call it before the items read
+    /// their keys, on a pass where one of them has focus.
+    pub(crate) fn hold_space(&self, ui: &Ui, pause: f64) {
+        ui.input_mut(|input| {
+            let mut running = !self.typed.is_empty() && input.time - self.typed_at <= pause;
+            input.events.retain(|event| match event {
+                egui::Event::Text(text) => {
+                    running |= !text.trim().is_empty();
+                    true
+                }
+                egui::Event::Key {
+                    key: Key::Space,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } => !running || modifiers.command || modifiers.alt,
+                _ => true,
+            });
+        });
+    }
+
     /// Reads this pass's typed text (none while Command or Alt is held) and returns the item to
     /// focus, if one matches: searching from the item after `from` for a new single letter, from
     /// `from` itself while the search grows, wrapping round the `count` items. `label` gives an
@@ -309,30 +421,35 @@ impl Typeahead {
         count: usize,
         label: &dyn Fn(usize) -> Option<&'a str>,
     ) -> Option<usize> {
-        if typed.trim().is_empty() || count == 0 {
+        if typed.is_empty() || count == 0 {
             return None;
         }
         if now - self.typed_at > pause {
             self.typed.clear();
         }
-        self.typed.push_str(typed);
         self.typed_at = now;
-        let folded = |text: &str| match fold {
-            TypeaheadFold::Lowercase => text.to_lowercase(),
-            TypeaheadFold::MatchText => crate::text_match::normalize_match_text(
-                text,
-                crate::text_match::MatchOptions::default(),
-            ),
-        };
-        let needle = folded(&self.typed);
-        let start = if self.typed.chars().count() > 1 {
-            from
-        } else {
-            from + 1
-        };
-        (0..count)
-            .map(|offset| (start + offset) % count)
-            .find(|&index| label(index).is_some_and(|label| folded(label).starts_with(&needle)))
+        let mut found = None;
+        for letter in typed.chars() {
+            // A space starts no search: it is the item's own key then.
+            if self.typed.is_empty() && letter.is_whitespace() {
+                continue;
+            }
+            self.typed.push(letter);
+            let needle = fold.fold(&self.typed);
+            let from = found.unwrap_or(from);
+            let start = from + usize::from(self.typed.chars().count() == 1);
+            let next = (0..count)
+                .map(|offset| (start + offset) % count)
+                .find(|&index| {
+                    label(index).is_some_and(|label| fold.fold(label).starts_with(&needle))
+                });
+            // A miss ends the search, so the next letter starts a new one.
+            if next.is_none() {
+                self.typed.clear();
+            }
+            found = next.or(found);
+        }
+        found
     }
 }
 
@@ -434,10 +551,12 @@ mod tests {
             typeahead.search("User n", 0.0, 0.5, TypeaheadFold::MatchText, 0, 2, &label),
             Some(1)
         );
+        // Without that folding the space matches no underscore, and the miss ends the search.
         let mut lower = Typeahead::default();
         assert_eq!(
-            lower.search("User n", 0.0, 0.5, TypeaheadFold::Lowercase, 0, 2, &label),
-            None
+            lower.search("User ", 0.0, 0.5, TypeaheadFold::Lowercase, 0, 2, &label),
+            Some(1)
         );
+        assert_eq!(lower.typed, "");
     }
 }

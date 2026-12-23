@@ -251,6 +251,8 @@ impl<'a> PropertyRow<'a> {
         if let Some(grid) = &grid {
             raise_grid(ui, grid, label, trail_width);
         }
+        // The reset button goes with the override; the control takes its focus.
+        crate::focus::recover(ui, id, rect, None);
         (ui.interact(rect, id, Sense::hover()), reset, matched)
     }
 
@@ -292,7 +294,8 @@ impl<'a> PropertyRow<'a> {
     ) -> (Rect, bool, f32) {
         let theme = Theme::of(ui);
         let memory_id = id.with("layout");
-        let memory: RowMemory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let known: Option<RowMemory> = ui.data(|data| data.get_temp(memory_id));
+        let memory = known.unwrap_or_default();
         let width = ui.available_width();
         let above = self.wide || stacked;
         let natural = self.natural_label_width(ui, stacked);
@@ -395,13 +398,13 @@ impl<'a> PropertyRow<'a> {
             // `.ui-property-row__actions { gap: 2px }`.
             child.spacing_mut().item_spacing.x = 2.0;
             if shows_reset {
-                reset = child
-                    .add(
-                        Button::icon(Glyph::ArrowUturnLeft, strings::RESET_TO_INHERITED)
-                            .variant(Variant::Ghost)
-                            .size(Size::Sm),
-                    )
-                    .clicked();
+                let button = child.add(
+                    Button::icon(Glyph::ArrowUturnLeft, strings::RESET_TO_INHERITED)
+                        .variant(Variant::Ghost)
+                        .size(Size::Sm),
+                );
+                crate::focus::watch(&button, id);
+                reset = button.clicked();
             }
             if let Some(actions) = self.actions {
                 actions(&mut child);
@@ -458,7 +461,7 @@ impl<'a> PropertyRow<'a> {
             || (next.trail_width - memory.trail_width).abs() > 0.5;
         if changed {
             ui.data_mut(|data| data.insert_temp(memory_id, next));
-            ui.ctx().request_repaint();
+            crate::common::lay_out_again(ui.ctx(), known.is_none(), "a property row measured");
         }
         (rect, reset, trail_used)
     }

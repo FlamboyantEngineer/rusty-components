@@ -153,6 +153,7 @@ pub(super) fn filter_fields(
     header: &str,
     filter: &ColumnFilter,
     options: &[String],
+    now: Option<f64>,
     value: &mut Option<ColumnFilterValue>,
 ) -> bool {
     let before = value.clone();
@@ -195,10 +196,13 @@ pub(super) fn filter_fields(
                 _ => None,
             };
             let shown = range.clone();
-            let _ = DateTimeField::date_range(header, &mut range)
+            let mut days = DateTimeField::date_range(header, &mut range)
                 .id_salt("days")
-                .width(FIELD_WIDTH)
-                .show(ui);
+                .width(FIELD_WIDTH);
+            if let Some(now) = now {
+                days = days.now(now);
+            }
+            let _ = days.show(ui);
             if range != shown {
                 *value = range.map(ColumnFilterValue::Date);
             }

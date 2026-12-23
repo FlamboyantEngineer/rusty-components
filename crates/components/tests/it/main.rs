@@ -5,8 +5,10 @@
 #[cfg(feature = "canvas")]
 mod annotation_layer;
 mod asset_picker;
+mod assistive;
 mod attachment;
 mod attribution;
+mod bad_sizes;
 #[cfg(feature = "data-views")]
 mod board;
 #[cfg(feature = "data-views")]
@@ -14,6 +16,10 @@ mod calendar_view;
 mod cards;
 mod cascader_field;
 mod character_grid;
+#[cfg(feature = "charts")]
+mod chart_hostile;
+#[cfg(feature = "charts")]
+mod chart_view;
 #[cfg(feature = "charts")]
 mod charts;
 #[cfg(feature = "conversation")]
@@ -77,16 +83,24 @@ mod date_time_field;
 mod diagram_canvas;
 mod display;
 mod dock_user_menu;
+#[cfg(feature = "data-views")]
+mod drag_escape;
+mod drags;
 mod editing;
 mod emoji_picker;
 #[cfg(feature = "code")]
 mod expression_field;
 #[cfg(feature = "data-views")]
 mod facet_list;
+#[cfg(feature = "conversation")]
+mod file_drops;
 mod file_upload;
 #[cfg(feature = "data-views")]
 mod filter_bar;
+mod fingers;
+mod first_frame;
 mod floating_toolbar;
+mod focus;
 mod form;
 mod form_layout;
 mod forms;
@@ -94,6 +108,7 @@ mod glyphs;
 #[cfg(feature = "canvas")]
 mod image_hotspots;
 mod layouts;
+mod leaving;
 mod lists;
 #[cfg(feature = "conversation")]
 mod markdown;
@@ -102,6 +117,7 @@ mod math_preview;
 #[cfg(feature = "charts")]
 mod measurement_charts;
 mod media_viewer;
+mod menus;
 #[cfg(feature = "compare")]
 mod merge_view;
 #[cfg(feature = "conversation")]
@@ -116,6 +132,7 @@ mod motion;
 mod multi_date_field;
 mod navigation;
 mod number_field;
+mod overlay_rules;
 mod overlays;
 #[cfg(feature = "pdf")]
 mod pdf_viewer;
@@ -124,6 +141,7 @@ mod people_picker;
 mod period_field;
 #[cfg(feature = "data-views")]
 mod pivot_table;
+mod presses;
 mod property_panel;
 #[cfg(feature = "compare")]
 mod redline_compare;
@@ -138,9 +156,11 @@ mod rich_text_blocks;
 mod rich_text_editor;
 #[cfg(feature = "rich-text")]
 mod rich_text_export;
+mod right_to_left;
 mod scroll_collections;
 mod select_field;
 mod settings_dialog;
+mod shell;
 #[cfg(feature = "charts")]
 mod signal_charts;
 #[cfg(feature = "canvas")]
@@ -154,10 +174,13 @@ mod state_machine_view;
 mod step_list_editor;
 #[cfg(feature = "data-views")]
 mod table;
+#[cfg(feature = "data-views")]
+mod table_interaction;
 mod tabs;
 #[cfg(feature = "compare")]
 mod text_diff;
 mod text_fields;
+mod theme;
 #[cfg(feature = "data-views")]
 mod time_zone_field;
 #[cfg(feature = "data-views")]
@@ -167,5 +190,7 @@ mod transfer_list;
 mod tree;
 #[cfg(feature = "compare")]
 mod tree_compare;
+#[cfg(feature = "code")]
+mod typing;
 mod widgets;
 mod wizard;

@@ -36,16 +36,26 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   document's bytes and the reader's place, zoom, rotation, sidebar and find. Shown again, it opens
   the same document again (a protected one with the password that opened it) and its pages draw
   again where the reader left them, without a loading state.
+- **1.9** No document ends the application or keeps the viewer. A page that reaches an image which
+  says it has more than 2²⁸ pixels or 2³⁰ colour values is not drawn (RC-PDF-VIEWER-2.6). Natively,
+  a document opened, or a viewer given back, while the worker is still on a page leaves that worker
+  behind and takes another, so the new document opens at once; a page or a page's text that takes
+  over 20 s, or a document that takes over 60 s to open, fails, and the rest goes on with another
+  worker. While 8 workers left behind are still busy no other starts: the document fails to open,
+  with that reason. A file without pages, such as one cut short, fails to open. On the web, where
+  the engine runs in the frame, there is no time limit.
 
 ## RC-PDF-VIEWER-2 Pages
 
 - **2.1** Each page is white paper with a 1 px border, sized to the page at the applied zoom,
   where 100% shows it at its printed size (96 points an inch), in a column padded 12 px with
   12 px between pages and centred in the view. Its bitmap is drawn at the screen's pixels per
-  point, capped at 2²⁵ pixels a page. Only pages within one view height above or below the view
-  draw; a page further away gives back its bitmap and its drawing in flight. A page draws again
-  when the zoom or the pixels per point change, keeping its previous bitmap, stretched, until the
-  new one arrives. `drawing` reports pages near the view still being drawn.
+  point, capped at 2²⁵ pixels a page and at the longest side the graphics card takes. A page whose
+  box is no size (not a number, or over 1,000,000 points a side) shows as A4. Only pages within one
+  view height above or below the view draw; a page further away gives back its bitmap and its
+  drawing in flight. A page draws again when the zoom or the pixels per point change, keeping its
+  previous bitmap, stretched, until the new one arrives. `drawing` reports pages near the view still
+  being drawn.
 - **2.3** The pages scroll in a focusable document named by `.label(…)` ("Document" by default).
   A new document starts at its first page unless it opens elsewhere (RC-PDF-VIEWER-4.4).
 - **2.2** Each page's text is read once from its glyphs, in the order the page draws them, on
@@ -60,12 +70,15 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   a place in the document goes there (RC-PDF-VIEWER-4.5), a page action (next, previous, first,
   last page) goes to that page, and a web address opens in a new tab through egui's
   `open_url`, only for `http`, `https` and `mailto`; other addresses make no link.
-  `link_followed` reports the target, once. Destinations, link actions and outline entries are
-  read when the document opens: explicit destinations (`XYZ`, `Fit`, `FitH`, `FitV`, `FitR` and
-  their bounding-box forms), names from the catalog's `/Dests` and the `/Names` tree, and `GoTo`,
-  `URI` and `Named` actions, with at most 200,000 nodes and names of the tree and destination
-  dictionaries at most 4 deep, so a tree or a dictionary that holds itself ends; text strings are read as UTF-16 with a byte order mark, UTF-8 with
-  one, or PDFDocEncoding.
+  Hover and keyboard focus show a web address in a tooltip as RC-MARKDOWN-2.18 says.
+  `link_followed` reports the target, once. Up to 1,000 links a page and 20,000 a document are
+  read, cut to their page; links out of view are left out of the frame but for the ones next to
+  those in view and next to the focused one, so Tab still goes through all of them. Destinations,
+  link actions and outline entries are read when the document opens: explicit destinations (`XYZ`,
+  `Fit`, `FitH`, `FitV`, `FitR` and their bounding-box forms), names from the catalog's `/Dests` and
+  the `/Names` tree, and `GoTo`, `URI` and `Named` actions, with at most 200,000 nodes and names of
+  the tree and destination dictionaries at most 4 deep, so a tree or a dictionary that holds itself
+  ends; text strings are read as UTF-16 with a byte order mark, UTF-8 with one, or PDFDocEncoding.
 - **2.6** A page whose bitmap fails to draw shows an inline error "Page {n} could not be drawn."
   with Retry over the page, and reports `page_error` once; other pages keep working. Retry, a new
   zoom or the page coming back into view draws it again.
@@ -92,6 +105,7 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   interface zoom does not see these keys.
 - **3.7** `.zoom_levels(…)` takes at least two finite, positive, strictly increasing
   percentages, else the default ladder; every way of zooming uses its ends and steps.
+  `resolve_zoom_percent` takes levels in any order, and a zoom that is not a number applies 100%.
 
 ## RC-PDF-VIEWER-4 Page navigation
 

@@ -2,9 +2,11 @@
 //! (`specs/LIST-ROW.md`, RC-LIST-ROW-3).
 
 use crate::fit::{Typeahead, TypeaheadFold};
-use std::borrow::Cow;
-
-use std::collections::BTreeSet;
+use std::{
+    borrow::Cow,
+    collections::{BTreeSet, HashMap},
+    sync::Arc,
+};
 
 use egui::{
     CursorIcon, Id, IdSalt, Key, Rect, Response, Role, ScrollArea, Sense, Stroke, TextureId, Ui,
@@ -15,8 +17,13 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     DragHandle, EmptyState, EmptyVariant, Glyph, Tone,
     choice::{CheckMark, paint_checkbox_mark},
-    common::{focus_visible, paint_focus_inset},
-    fit::{Step, hold_arrows, one_line, step_pressed},
+    common::{
+        auto_scroll::auto_scroll,
+        drag_abandoned,
+        drop_spot::{drop_target, next_spot, spot_allowed},
+        focus_is_free, focus_visible, paint_focus_inset, touch,
+    },
+    fit::{Step, hold_arrows, nearest_remaining_by, one_line, step_pressed_with_modifiers},
     list_row::{Leading, LeadingVariant, ListLoading, ListRowContent},
 };
 
@@ -235,8 +242,10 @@ pub struct ListViewResponse {
 
 /// A keyboard drag in progress: the rows moved and the drop spot, `0..=rows` (before row `n`,
 /// or after the last row).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 struct KeyDrag {
+    /// The handle that started it, which ends it by losing focus.
+    handle: Id,
     keys: Vec<String>,
     spot: usize,
 }
@@ -246,6 +255,12 @@ struct KeyDrag {
 struct ViewMemory {
     stop: Option<String>,
     focused: Option<String>,
+    /// The focused row or its handle.
+    focused_id: Option<Id>,
+    /// The rows of the last pass, in order.
+    order: Arc<Vec<String>>,
+    /// The number of rows the list last asked for more at.
+    load_asked: Option<usize>,
     pending_focus: Option<String>,
     anchor: Option<String>,
     typeahead: Typeahead,
@@ -296,6 +311,7 @@ struct Pass<'s> {
     /// Whether the focused row was drawn this pass, so typed text searches from it.
     typed: bool,
     focused: Option<String>,
+    focused_id: Option<Id>,
     order: Vec<&'s str>,
     row_rects: Vec<(&'s str, Rect)>,
     drop_line: Option<(f32, f32, f32)>,
@@ -384,9 +400,14 @@ impl ListView {
         self
     }
 
-    /// The height of each row while virtualized; 48 by default, and not above 0 means 48.
+    /// The height of each row while virtualized; 48 by default. A height not above 0 or not
+    /// finite means 48, and one below 4 means 4.
     pub fn row_height(mut self, height: f32) -> Self {
-        self.row_height = if height > 0.0 { height } else { 48.0 };
+        self.row_height = if height > 0.0 && height.is_finite() {
+            height.max(4.0)
+        } else {
+            48.0
+        };
         self
     }
 
@@ -454,6 +475,19 @@ impl ListView {
         selection: &mut BTreeSet<String>,
         trailing: &mut dyn FnMut(&mut Ui, &ListViewItem<'_>),
     ) -> ListViewResponse {
+        crate::common::upright(ui, |ui| {
+            self.show_dyn_upright(ui, entries, selection, trailing)
+        })
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(
+        self,
+        ui: &mut Ui,
+        entries: &[ListViewEntry<'_>],
+        selection: &mut BTreeSet<String>,
+        trailing: &mut dyn FnMut(&mut Ui, &ListViewItem<'_>),
+    ) -> ListViewResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let lines = flatten(entries);
         let items: Vec<&ListViewItem<'_>> = lines
@@ -464,6 +498,9 @@ impl ListView {
             })
             .collect();
         let mut memory: ViewMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        if memory.focused.is_some() {
+            memory.typeahead.hold_space(ui, TYPEAHEAD_SECONDS);
+        }
         if memory.stop.is_none() {
             memory.stop = items
                 .iter()
@@ -489,6 +526,7 @@ impl ListView {
             step: None,
             typed: false,
             focused: None,
+            focused_id: None,
             order: items.iter().map(|&item| &*item.key).collect(),
             row_rects: Vec::new(),
             drop_line: None,
@@ -496,8 +534,17 @@ impl ListView {
         let mut area = ScrollArea::vertical()
             .id_salt(id.with("scroll"))
             .auto_shrink([false, true]);
-        if let Some(height) = self.max_height {
+        if let Some(height) = self.max_height.filter(|height| height.is_finite()) {
             area = area.max_height(height);
+        } else if virtualized && !ui.available_height().is_finite() {
+            // A container without a bounded height (a grid cell, an open disclosure) would have
+            // the scroll area draw endless rows: the list takes at most what shows at once.
+            let visible = ui.clip_rect().height();
+            area = area.max_height(if visible.is_finite() {
+                visible
+            } else {
+                ui.ctx().content_rect().height()
+            });
         }
         // A focus move to a row outside a virtualized window scrolls it in first.
         if virtualized
@@ -513,6 +560,7 @@ impl ListView {
             #[allow(clippy::cast_precision_loss)] // Row counts stay far below 2^24.
             let row_top = index as f32 * self.row_height;
             if row_top < top || row_top + self.row_height > top + height {
+                crate::scroll_region::land_jump(ui);
                 area = area.vertical_scroll_offset((row_top - height / 2.0).max(0.0));
             }
         }
@@ -522,6 +570,9 @@ impl ListView {
         ui.spacing_mut().item_spacing.y = 0.0;
         let output = if lines.is_empty() {
             area.show(ui, |ui| {
+                // The end of no rows is where they would start.
+                load_more =
+                    ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, vec2(1.0, 1.0)));
                 self.empty_or_loading(ui, &theme);
             })
         } else if virtualized {
@@ -531,6 +582,11 @@ impl ListView {
                 lines.len() + usize::from(self.loading.is_some()),
                 |ui, range| {
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    let above = if range.start > 0 {
+                        self.row_height
+                    } else {
+                        0.0
+                    };
                     for index in range {
                         if let Some(line) = lines.get(index) {
                             self.draw_line(
@@ -550,6 +606,7 @@ impl ListView {
                             load_more = true;
                         }
                     }
+                    pass.scroll_at_edges(ui, above);
                 },
             )
         } else {
@@ -575,6 +632,7 @@ impl ListView {
                 if self.sticky_headers {
                     paint_sticky_header(ui, &headers, &theme);
                 }
+                pass.scroll_at_edges(ui, 0.0);
             })
         };
         ui.spacing_mut().item_spacing.y = spacing;
@@ -586,7 +644,7 @@ impl ListView {
             )
         });
         let response = ui.interact(viewport, id.with("list"), Sense::hover());
-        let load_more = load_more && self.loads_more && self.loading.is_none();
+        let load_more = self.asks_for_more(&mut pass.memory, load_more, items.len());
         self.finish(ui, &mut pass, &items);
         if let Some((y, left, right)) = pass.drop_line {
             // .ui-list-view__drop-indicator::before { inset-inline: 8px; height: 2px }
@@ -630,6 +688,20 @@ impl ListView {
             load_more,
             focused,
         }
+    }
+
+    /// Whether to report that more rows are wanted: once for each number of rows, while their end
+    /// shows and nothing loads (RC-LIST-ROW-3.6).
+    fn asks_for_more(&self, memory: &mut ViewMemory, end_shows: bool, rows: usize) -> bool {
+        if !self.loads_more || !end_shows {
+            memory.load_asked = None;
+            return false;
+        }
+        if self.loading.is_some() || memory.load_asked == Some(rows) {
+            return false;
+        }
+        memory.load_asked = Some(rows);
+        true
     }
 
     fn is_disabled(&self, key: &str) -> bool {
@@ -761,12 +833,13 @@ impl ListView {
         let drag_by_row = self.reorder == Some(DragTrigger::Row) && !disabled;
         let sense = match (disabled, is_stop, drag_by_row) {
             (true, _, _) => Sense::hover(),
-            (false, true, true) => Sense::click_and_drag(),
+            (false, true, true) => Sense::click() | touch::drag_sense(ui),
             (false, true, false) => Sense::click(),
-            (false, false, true) => Sense::CLICK | Sense::DRAG,
+            (false, false, true) => Sense::CLICK | touch::drag_sense(ui),
             (false, false, false) => Sense::CLICK,
         };
-        let response = ui.interact(rect, row_id, sense);
+        let response = crate::common::press::once(ui.interact(rect, row_id, sense));
+        let response = crate::common::drag::primary(response);
         let selectable = self.selection_mode != SelectionMode::None;
         crate::common::access::widget_info(&response, &|| {
             let name = item.content.name();
@@ -860,10 +933,8 @@ impl ListView {
         } else {
             0.0
         };
-        if (measured - trail_width).abs() > 0.5 {
-            ui.data_mut(|data| data.insert_temp(trail_key, measured));
-            ui.ctx().request_repaint();
-        }
+        let reason = "a list view row's trailing width";
+        crate::common::keep_size(ui, trail_key, trail_width, measured, reason);
         ui.allocate_rect(rect, Sense::hover());
         // Paint.
         if ui.is_rect_visible(rect) {
@@ -913,8 +984,9 @@ impl ListView {
         // Keys on the focused row.
         if response.has_focus() {
             pass.focused = Some(item.key.to_string());
+            pass.focused_id = Some(row_id);
             hold_arrows(ui, &response);
-            if let Some(step) = step_pressed(ui, true, false) {
+            if let Some(step) = step_pressed_with_modifiers(ui, true, false) {
                 pass.step = Some((index, step));
             }
             let (enter, space, right) = ui.input(|input| {
@@ -945,18 +1017,12 @@ impl ListView {
         }
         if let Some(handle) = &handle_response {
             self.handle_keys(ui, pass, handle, item, row_id);
-            if self.reorder == Some(DragTrigger::Handle) && handle.drag_started() {
+            if handle.drag_started() {
                 pass.memory.pointer_drag = Some(self.drag_keys(pass, &item.key));
             }
-            if handle.drag_stopped() {
-                self.drop_pointer(ui, pass);
-            }
         }
-        if drag_by_row && response.drag_started() {
+        if drag_by_row && touch::drag_started(ui, &response) {
             pass.memory.pointer_drag = Some(self.drag_keys(pass, &item.key));
-        }
-        if drag_by_row && response.drag_stopped() {
-            self.drop_pointer(ui, pass);
         }
         rect
     }
@@ -983,20 +1049,17 @@ impl ListView {
             return;
         }
         pass.focused = Some(item.key.to_string());
+        pass.focused_id = Some(handle.id);
         hold_arrows(ui, handle);
-        let (left, escape, up, down) = ui.input(|input| {
+        let (left, up, down) = ui.input(|input| {
             (
                 input.key_pressed(Key::ArrowLeft),
-                input.key_pressed(Key::Escape),
                 input.key_pressed(Key::ArrowUp),
                 input.key_pressed(Key::ArrowDown),
             )
         });
         if pass.memory.key_drag.is_some() {
-            if escape {
-                pass.memory.key_drag = None;
-                ui.memory_mut(|memory| memory.request_focus(handle.id));
-            } else if DragHandle::keyboard_drag_requested(handle) {
+            if DragHandle::keyboard_drag_requested(handle) {
                 if let Some(drag) = pass.memory.key_drag.take() {
                     pass.moved = self.finish_drop(pass, &drag.keys, drag.spot);
                 }
@@ -1008,7 +1071,7 @@ impl ListView {
                     .map(|drag| drag.keys.clone())
                     .unwrap_or_default();
                 let from = pass.memory.key_drag.as_ref().map_or(0, |drag| drag.spot);
-                let spot = Self::next_spot(pass.memory_items(), &keys, from, down);
+                let spot = next_spot(pass.memory_items(), &keys, from, down);
                 if let Some(drag) = &mut pass.memory.key_drag {
                     drag.spot = spot;
                 }
@@ -1022,8 +1085,12 @@ impl ListView {
             let keys = self.drag_keys(pass, &item.key);
             let order = pass.memory_items();
             let start = order.iter().position(|key| key == &item.key).unwrap_or(0);
-            let spot = Self::next_spot(order, &keys, start, true);
-            pass.memory.key_drag = Some(KeyDrag { keys, spot });
+            let spot = next_spot(order, &keys, start, true);
+            pass.memory.key_drag = Some(KeyDrag {
+                handle: handle.id,
+                keys,
+                spot,
+            });
         }
     }
 
@@ -1040,51 +1107,66 @@ impl ListView {
         }
     }
 
-    /// The next drop spot from `from` that is not on or beside a dragged row.
-    fn next_spot(order: &[&str], keys: &[String], from: usize, forward: bool) -> usize {
-        let allowed = |spot: usize| spot_allowed(order, keys, spot);
-        let candidates: Vec<usize> = if forward {
-            (from + 1..=order.len()).collect()
-        } else {
-            (0..from).rev().collect()
-        };
-        candidates
-            .into_iter()
-            .find(|&spot| allowed(spot))
-            .unwrap_or(from)
-    }
-
-    /// Ends a pointer drag over the spot under the pointer.
-    fn drop_pointer(&self, ui: &Ui, pass: &mut Pass<'_>) {
-        let Some(keys) = pass.memory.pointer_drag.take() else {
+    /// Ends a keyboard drag, dropping nothing, once its handle lost focus or the list no longer
+    /// reorders. On Escape egui has taken the focus already: the handle takes it back.
+    fn settle_key_drag(&self, ui: &Ui, pass: &mut Pass<'_>) {
+        let Some(handle) = pass.memory.key_drag.as_ref().map(|drag| drag.handle) else {
             return;
         };
-        let pointer = ui.ctx().pointer_latest_pos();
-        if let Some(spot) = pointer.and_then(|pointer| pointer_spot(pass, pointer.y)) {
+        if pass.focused_id == Some(handle) && self.reorder.is_some() {
+            return;
+        }
+        pass.memory.key_drag = None;
+        if ui.input(|input| input.key_pressed(Key::Escape)) && focus_is_free(ui, handle) {
+            ui.memory_mut(|memory| memory.request_focus(handle));
+        }
+    }
+
+    /// Ends a pointer drag on Escape, dropping nothing, or once the primary button is up, over the
+    /// spot under the pointer when the button was let go in this pass. It reads the pointer, not the
+    /// dragged row, which may have scrolled out of view or left the list, and runs once every row
+    /// has its place.
+    fn settle_pointer_drag(&self, ui: &Ui, pass: &mut Pass<'_>) {
+        let Some(keys) = &mut pass.memory.pointer_drag else {
+            return;
+        };
+        keys.retain(|key| pass.order.contains(&key.as_str()));
+        let (down, released, pointer) = ui.input(|input| {
+            (
+                input.pointer.primary_down(),
+                input.pointer.primary_released(),
+                input.pointer.interact_pos(),
+            )
+        });
+        let abandoned = drag_abandoned(ui.ctx());
+        if down && !abandoned && !keys.is_empty() && self.reorder.is_some() {
+            return;
+        }
+        let keys = std::mem::take(keys);
+        pass.memory.pointer_drag = None;
+        if !down
+            && !abandoned
+            && released
+            && self.reorder.is_some()
+            && let Some(spot) = pointer.and_then(|pointer| pointer_spot(pass, pointer.y))
+        {
             pass.moved = self.finish_drop(pass, &keys, spot);
         }
     }
 
-    /// The move a drop of `keys` at `spot` reports: refused on or beside a dragged row, and
+    /// The move a drop of `keys` at `spot` reports: refused where nothing would move, and
     /// without the rows disabled by now.
     fn finish_drop(&self, pass: &Pass<'_>, keys: &[String], spot: usize) -> Option<ListMove> {
         let order = pass.memory_items();
-        if !spot_allowed(order, keys, spot) {
-            return None;
-        }
         let moved: Vec<String> = order
             .iter()
             .filter(|key| keys.iter().any(|dragged| dragged == **key) && !self.is_disabled(key))
             .map(|key| (*key).to_owned())
             .collect();
-        if moved.is_empty() {
+        if !spot_allowed(order, &moved, spot) {
             return None;
         }
-        let (target, position) = if spot < order.len() {
-            (order[spot].to_owned(), DropPosition::Before)
-        } else {
-            ((*order.last()?).to_owned(), DropPosition::After)
-        };
+        let (target, position) = drop_target(order, &moved, spot)?;
         Some(ListMove {
             keys: moved,
             target,
@@ -1118,7 +1200,7 @@ impl ListView {
     /// Runs a row's action: follows its URL or reports it.
     fn act(&self, ui: &Ui, pass: &mut Pass<'_>, item: &ListViewItem<'_>) {
         if let Some(url) = &item.url {
-            ui.ctx().open_url(egui::OpenUrl::same_tab(url));
+            crate::common::press::follow(ui, url);
             pass.action = Some(item.key.to_string());
         } else if self.actions {
             pass.action = Some(item.key.to_string());
@@ -1237,22 +1319,50 @@ impl ListView {
         } else if let Some(focused) = &pass.focused {
             pass.memory.stop = Some(focused.clone());
         }
-        // The stop moves off a disabled or removed row (RC-LIST-ROW-1.2 for lists).
+        // The stop moves off a disabled or removed row to the nearest one left, with focus when
+        // the row had it (RC-LIST-ROW-3.1).
         let stop_usable = pass.memory.stop.as_ref().is_some_and(|stop| {
             keys.iter()
                 .enumerate()
                 .any(|(index, key)| key == stop && usable(index))
         });
         if !stop_usable {
-            pass.memory.stop = (0..keys.len())
-                .find(|&index| usable(index))
-                .map(|index| keys[index].to_owned());
+            let places: HashMap<&str, usize> = keys
+                .iter()
+                .enumerate()
+                .map(|(index, key)| (*key, index))
+                .collect();
+            let lost = pass.memory.stop.take().unwrap_or_default();
+            let nearest = nearest_remaining_by(
+                &pass.memory.order,
+                &lost,
+                keys.len(),
+                |key| places.get(key.as_str()).copied(),
+                usable,
+            )
+            .map(|index| keys[index].to_owned());
+            let had_focus = pass.focused.is_none()
+                && pass.memory.focused.as_ref() == Some(&lost)
+                && pass
+                    .memory
+                    .focused_id
+                    .is_some_and(|id| focus_is_free(ui, id));
+            if had_focus {
+                pass.memory.pending_focus.clone_from(&nearest);
+                ui.ctx().request_repaint();
+            }
+            pass.memory.stop = nearest;
         }
         pass.memory.focused.clone_from(&pass.focused);
+        pass.memory.focused_id = pass.focused_id;
+        if !pass.memory.order.iter().eq(keys.iter()) {
+            pass.memory.order = Arc::new(keys.iter().map(|key| (*key).to_owned()).collect());
+        }
+        self.settle_key_drag(ui, pass);
+        self.settle_pointer_drag(ui, pass);
         // Where a pointer drag would land, or the keyboard drag's spot.
         let spot = if pass.memory.pointer_drag.is_some() {
-            ui.ctx()
-                .pointer_latest_pos()
+            ui.input(|input| input.pointer.interact_pos())
                 .and_then(|pointer| pointer_spot(pass, pointer.y))
         } else {
             pass.memory.key_drag.as_ref().map(|drag| drag.spot)
@@ -1271,6 +1381,16 @@ impl ListView {
 }
 
 impl<'s> Pass<'s> {
+    /// Scrolls the rows under a dragged one held at the edge of the list, with `above` points of
+    /// rows before the drawn ones.
+    fn scroll_at_edges(&self, ui: &Ui, above: f32) {
+        if self.memory.pointer_drag.is_some() {
+            let mut content = ui.min_rect();
+            content.min.y -= above;
+            auto_scroll(ui, ui.clip_rect(), content, egui::Vec2b::new(false, true));
+        }
+    }
+
     /// The keys of this frame's rows, in order.
     fn memory_items(&self) -> &[&'s str] {
         self.order.as_slice()
@@ -1290,14 +1410,6 @@ fn flatten<'a>(entries: &'a [ListViewEntry<'a>]) -> Vec<Line<'a>> {
         }
     }
     lines
-}
-
-/// Whether dropping `keys` at `spot` is allowed: not on or beside a dragged row.
-fn spot_allowed(order: &[&str], keys: &[String], spot: usize) -> bool {
-    let dragged = |key: &&str| keys.iter().any(|dragged| dragged == key);
-    let on = order.get(spot).is_some_and(dragged);
-    let after = spot > 0 && order.get(spot - 1).is_some_and(dragged);
-    !on && !after
 }
 
 /// The drop spot under the pointer at `y`: before the first drawn row whose middle is below it.

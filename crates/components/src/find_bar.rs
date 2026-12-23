@@ -6,15 +6,19 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use egui::{
-    Align, Event, Id, IdSalt, ImeEvent, Key, Layout, Modifiers, Popup, Rect, Response, RichText,
-    Sense, Shape, TextEdit, Ui, UiBuilder, Widget as _, WidgetInfo, accesskit, pos2, vec2,
+    Align, Id, IdSalt, Key, Layout, Modifiers, Popup, Rect, Response, RichText, Sense, Shape,
+    TextEdit, Ui, UiBuilder, Widget as _, WidgetInfo, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     Button, DropdownMenu, Glyph, SearchField, Variant,
-    common::{galley, live_region},
+    common::{
+        galley,
+        keys::{CommitRule, commit_keys},
+        live_region,
+    },
     field::{FrameState, frame_shapes},
     input_group::{BareText, bare_edit},
     strings,
@@ -447,6 +451,11 @@ impl<'a> FindBar<'a> {
 
     /// Draws the bar.
     pub fn show(self, ui: &mut Ui) -> FindBarResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> FindBarResponse {
         let label = self
             .label
             .clone()
@@ -720,26 +729,17 @@ impl<'a> FindBar<'a> {
             let box_rect = Rect::from_min_size(rect.min, vec2(box_width, height));
             let edit_id = id.with("replacement");
             replacement_id = Some(edit_id);
-            let enter = memory.replacement_focused
-                && ui.input(|input| {
-                    input.events.iter().any(|event| match event {
-                        Event::Ime(ImeEvent::Preedit { text, .. }) => {
-                            memory.composing = !text.is_empty();
-                            false
-                        }
-                        Event::Ime(ImeEvent::Commit(_)) => {
-                            memory.composing = false;
-                            false
-                        }
-                        Event::Key {
-                            key: Key::Enter,
-                            pressed: true,
-                            repeat: false,
-                            ..
-                        } => !memory.composing,
-                        _ => false,
-                    })
-                });
+            let first_enter = CommitRule {
+                first_enter: true,
+                ..CommitRule::default()
+            };
+            let enter = commit_keys(
+                ui,
+                memory.replacement_focused,
+                &mut memory.composing,
+                first_enter,
+            )
+            .enter;
             let frame = ui.painter().add(Shape::Noop);
             // `.ui-find-bar__replacement { padding: 0 8px }`.
             let line = crate::common::edit_line(ui, &font);
@@ -756,6 +756,7 @@ impl<'a> FindBar<'a> {
                 hint: None,
                 enabled: true,
             };
+            crate::common::typing::before_edit(ui, edit_id, replacement);
             let edit = bare_edit(TextEdit::singleline(replacement), &look)
                 .return_key(None)
                 .ui(&mut edit_ui);
@@ -766,6 +767,7 @@ impl<'a> FindBar<'a> {
             accesskit_node(ui.ctx(), edit_id, &mut |node| {
                 node.set_label(strings::REPLACE_WITH);
             });
+            crate::common::reveal_focus_at(&edit, box_rect);
             let focused = edit.has_focus();
             ui.painter().set(
                 frame,

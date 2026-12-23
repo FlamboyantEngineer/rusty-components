@@ -167,7 +167,7 @@ impl<'a> Drawer<'a> {
         );
         let layer_id = id.with("layer");
         if !*open && shown <= 0.0 {
-            focus.close(ctx, Some(egui::LayerId::new(Order::Foreground, layer_id)));
+            focus.close(ctx);
             return DrawerResponse {
                 closed: None,
                 inner: None,
@@ -181,9 +181,16 @@ impl<'a> Drawer<'a> {
         let side = self.side.physical();
         let rest = rest_rect(screen, side, self.size);
         let drag_id = id.with("drag");
-        let drag = ctx
+        let mut drag = ctx
             .data(|data| data.get_temp::<f32>(drag_id))
             .unwrap_or(0.0);
+        // A swipe the host closed the drawer under never reports that it stopped.
+        if drag > 0.0
+            && !ctx.input(|input| input.pointer.any_down() || input.pointer.any_released())
+        {
+            drag = 0.0;
+            ctx.data_mut(|data| data.insert_temp(drag_id, drag));
+        }
         let travel = if side.is_horizontal() {
             rest.width()
         } else {
@@ -207,7 +214,7 @@ impl<'a> Drawer<'a> {
         let dismiss = self.dismiss;
         let escape_dismiss = self.escape_dismiss;
         let outside_dismiss = self.outside_dismiss;
-        let (response, outside) = blocking_layer(
+        let (_, outside) = blocking_layer(
             ctx,
             layer_id,
             Order::Foreground,
@@ -284,7 +291,7 @@ impl<'a> Drawer<'a> {
             }
             if closed.is_some() {
                 *open = false;
-                focus.close(ctx, Some(response.response.layer_id));
+                focus.close(ctx);
                 ctx.request_repaint();
             }
         }

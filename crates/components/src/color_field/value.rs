@@ -78,20 +78,26 @@ impl Channel {
         }
     }
 
-    /// The text an input shows for the channel's value: a percent for saturation, lightness,
-    /// brightness and alpha, a whole number for the others.
+    /// The text an input shows for the channel's value: degrees for the hue, a percent for
+    /// saturation, lightness, brightness and alpha, a whole number for the others.
     pub fn text(self, value: f64) -> String {
         let value = number_text(value, 0);
         match self {
-            Self::Red | Self::Green | Self::Blue | Self::Hue => value,
+            Self::Red | Self::Green | Self::Blue => value,
+            Self::Hue => format!("{value}°"),
             _ => format!("{value}%"),
         }
     }
 
-    /// Reads an input's text: a number, with or without a trailing `%`.
+    /// Reads an input's text: a number, with or without its sign, `°` or `deg` for the hue and
+    /// `%` for the others.
     pub fn read(self, text: &str) -> Option<f64> {
         let text = text.trim();
-        let text = text.strip_suffix('%').unwrap_or(text).trim();
+        let number_part = match self {
+            Self::Hue => text.strip_suffix('°').or_else(|| text.strip_suffix("deg")),
+            _ => text.strip_suffix('%'),
+        };
+        let text = number_part.unwrap_or(text);
         number(text).map(|value| value.clamp(0.0, self.max()))
     }
 }

@@ -2,7 +2,10 @@
 //! would.
 
 use egui::{Key, Modifiers, Role};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 
 use rusty_components::{
     ActivityKind, CommentAuthor, CommentThread, ReplyOptions, ThreadActivity, ThreadComment,
@@ -359,4 +362,123 @@ fn host_composer_replaces_the_reply_box() {
     *harness.state_mut() = true;
     harness.run();
     assert!(harness.query_by_label("Host composer").is_none());
+}
+
+fn focused_label(harness: &Harness<'_, impl Sized>) -> Option<String> {
+    harness
+        .query_by(|node| node.is_focused() && node.label().is_some())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+// RC-COMMENT-THREAD-1.19: Tab goes past a collapsible thread's quote, which only the pointer
+// presses, on to its comments and what follows the thread.
+#[test]
+fn tab_walks_through_a_collapsible_thread() {
+    let comments = [comment("1", "Ben Okafor", "Move the bake time?")];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui_state(
+            move |ui, open: &mut bool| {
+                let _ = ui.button("before");
+                CommentThread::new("thread", &comments)
+                    .label("Section names")
+                    .quote("the second step")
+                    .collapsible(true)
+                    .expanded(open)
+                    .show(ui);
+                let _ = ui.button("after");
+            },
+            true,
+        );
+    harness.run();
+    let mut stops = Vec::new();
+    for _ in 0..3 {
+        harness.key_press(Key::Tab);
+        harness.run();
+        stops.push(focused_label(&harness).unwrap_or_default());
+    }
+    assert_eq!(stops, ["before", "Collapse", "after"]);
+    harness.get_by_label("the second step").click();
+    harness.run();
+    assert!(!harness.state(), "a press on the quote folds the thread");
+}
+
+fn editor_text(harness: &Harness<'_, Host>) -> Option<String> {
+    harness
+        .query_by_role_and_label(Role::MultilineTextInput, "Edit comment")
+        .and_then(|node| node.accesskit_node().value())
+}
+
+// RC-COMMENT-THREAD-2.3: Edit chosen with the keyboard opens the editor on the comment's own
+// text, without the Enter that chose it.
+#[test]
+fn edit_by_keyboard_keeps_the_text() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Comment actions")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    if focused_label(&harness).as_deref() != Some("Edit") {
+        harness.key_press(Key::ArrowUp);
+        harness.run();
+    }
+    assert_eq!(focused_label(&harness).as_deref(), Some("Edit"));
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(editor_text(&harness).as_deref(), Some("Yes, moving it."));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Edit comment"));
+}
+
+// RC-COMMENT-THREAD-2.3: Edit chosen with the pointer focuses the editor, the second time too.
+#[test]
+fn edit_by_pointer_focuses_the_editor() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    for _ in 0..2 {
+        harness
+            .get_by_role_and_label(Role::Button, "Comment actions")
+            .click();
+        harness.run();
+        harness.get_by_label("Edit").click();
+        harness.run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Edit comment"));
+        harness.key_press(Key::Escape);
+        harness.run();
+        assert_eq!(editor_text(&harness), None);
+    }
+}
+
+// RC-COMMENT-THREAD-1.23: a thread in a panel dragged closed draws at every narrow width.
+#[test]
+fn narrow_widths_draw() {
+    for width in [0.0, 1.0, 4.0, 10.0, 16.0, 22.0, 24.0, 32.0, 40.0] {
+        let mut harness = Harness::new_ui(|ui| {
+            let comments = [comment("1", "Ben Okafor", "Move the bake time?").editable(true, true)];
+            let _ = CommentThread::new("thread", &comments)
+                .label("Bake time")
+                .quote("Bake at six")
+                .width(width)
+                .show(ui);
+        });
+        harness.run_steps(3);
+    }
+}
+
+// RC-COMMENT-THREAD-1.22: an old comment's day and time read on the reader's clock.
+#[test]
+fn times_read_on_the_readers_clock() {
+    let mut harness = Harness::new_ui(|ui| {
+        let comments = [comment("1", "Ben Okafor", "Late note").time("2026-03-03T02:30:00Z")];
+        let _ = CommentThread::new("thread", &comments)
+            .now(1_775_000_000.0)
+            .utc_offset_minutes(-300)
+            .show(ui);
+    });
+    harness.run_steps(3);
+    harness.get_by_label_contains("Mar 2, 2026");
 }

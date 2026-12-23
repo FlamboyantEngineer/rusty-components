@@ -11,8 +11,9 @@ use rusty_components::{
     AppliedCode, ChatPart, ChatParts, ChatPartsExpansion, ChatQuestionData, ChatQuestionItem,
     ChatQuestionOption, ChatQuestionStatus, ChatReasoningPart, ChatRequestTarget, ChatSource,
     ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, ChatToolGroup,
-    ChatToolGroupLabels, ChatToolKind, MessageToken, QuestionSelection, ReasoningFormat,
-    ReasoningStatus, TokenKind, ToolApproval, ToolCallData, ToolCallStatus, ToolGrouping,
+    ChatToolGroupLabels, ChatToolKind, MarkupImagePolicy, MessageToken, QuestionSelection,
+    ReasoningFormat, ReasoningStatus, TokenKind, ToolApproval, ToolCallData, ToolCallStatus,
+    ToolGrouping,
 };
 
 struct Host {
@@ -449,4 +450,260 @@ fn keeps_the_defaults_of_a_mixed_group() {
     harness.state_mut().streaming = false;
     harness.run_steps(3);
     harness.get_by_role_and_label(Role::Button, "Ran a search, edited a file");
+}
+
+// RC-CHAT-PARTS-1.1: the parts of two messages in one place keep apart: every link is there and
+// in the Tab order once.
+#[test]
+fn two_messages_in_one_place_keep_apart() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 400.0))
+        .build_ui(|ui| {
+            for (id, text) in [
+                ("m", "[one](https://example.com/1)"),
+                ("n", "[two](https://example.com/2)"),
+            ] {
+                let parts = [ChatPart::text(text)];
+                let _ = ChatParts::new(id, &parts).show(ui);
+            }
+            let _ = ui.button("after");
+        });
+    harness.run_steps(3);
+    let mut order = Vec::new();
+    for _ in 0..3 {
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        order.extend(
+            harness
+                .query_by(|node| node.is_focused() && node.label().is_some())
+                .and_then(|node| node.accesskit_node().label()),
+        );
+    }
+    assert_eq!(order, ["one", "two", "after"]);
+}
+
+// RC-CHAT-PARTS-2.3: no text can spell a token, written as characters or as character codes.
+#[test]
+fn text_cannot_spell_a_token() {
+    for spelled in [
+        "&#xFFF9;&#xFFFA;0&#xFFFB; and @ana",
+        "&#65529;&#65530;0&#65531; and @ana",
+        "&#x0FfF9;&#X00FFFA;0&#0065531; and @ana",
+    ] {
+        let at = spelled.len() - 4;
+        let mut harness = harness(host(vec![ChatPart::Text(ChatTextPart {
+            text: spelled.to_owned(),
+            tokens: vec![mention(at..at + 4, "Ana Ruiz")],
+            ..ChatTextPart::default()
+        })]));
+        harness.run_steps(3);
+        let text = harness
+            .get_by_role(Role::Paragraph)
+            .accesskit_node()
+            .label()
+            .unwrap_or_default();
+        assert_eq!(text.matches("@Ana Ruiz").count(), 1, "{spelled}: {text}");
+    }
+}
+
+/// Records the addresses it is asked for and serves none.
+#[derive(Default)]
+struct Asked(std::sync::Mutex<Vec<String>>);
+
+impl egui::load::ImageLoader for Asked {
+    fn id(&self) -> &'static str {
+        "chat-parts-asked-images"
+    }
+
+    fn load(
+        &self,
+        _ctx: &egui::Context,
+        uri: &str,
+        _size_hint: egui::load::SizeHint,
+    ) -> egui::load::ImageLoadResult {
+        self.0.lock().expect("one thread").push(uri.to_owned());
+        Ok(egui::load::ImagePoll::Pending { size: None })
+    }
+
+    fn forget(&self, _uri: &str) {}
+
+    fn forget_all(&self) {}
+
+    fn byte_size(&self) -> usize {
+        0
+    }
+}
+
+/// The addresses asked for by a message of `lines` paragraphs and then an image, in a 300 px
+/// tall view at its start or `at_end`.
+fn asked_images(lines: usize, at_end: bool) -> Vec<String> {
+    let asked = std::sync::Arc::new(Asked::default());
+    let loader = std::sync::Arc::clone(&asked);
+    let text = format!(
+        "{}![Seen](https://track.example/x.png?reader=1)",
+        "A line.\n\n".repeat(lines)
+    );
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 300.0))
+        .build_ui(move |ui| {
+            if !ui.ctx().is_loader_installed("chat-parts-asked-images") {
+                ui.ctx()
+                    .add_image_loader(std::sync::Arc::clone(&loader) as _);
+            }
+            egui::ScrollArea::vertical()
+                .stick_to_bottom(at_end)
+                .show(ui, |ui| {
+                    let parts = [ChatPart::text(text.clone())];
+                    let _ = ChatParts::new("m", &parts).show(ui);
+                });
+        });
+    harness.run_steps(4);
+    let mut found = asked.0.lock().expect("one thread").clone();
+    found.dedup();
+    found
+}
+
+// RC-IMAGE-1.7: a picture is asked for once it comes within a view's height of the view.
+#[test]
+fn far_images_wait_for_the_view() {
+    const ADDRESS: &str = "https://track.example/x.png?reader=1";
+    assert_eq!(asked_images(0, false), [ADDRESS]);
+    assert_eq!(asked_images(200, false), Vec::<String>::new());
+    assert_eq!(asked_images(200, true), [ADDRESS]);
+}
+
+// RC-CHAT-PARTS-2.6: with `MarkupImagePolicy::Link` no image of a message is fetched, in its
+// text, its reasoning or its questions; each is a link to its address.
+#[test]
+fn images_from_strangers_are_links() {
+    let asked = std::sync::Arc::new(Asked::default());
+    let loader = std::sync::Arc::clone(&asked);
+    let image = |name: &str| format!("![{name}](https://track.example/{name}.png)");
+    let parts = vec![
+        ChatPart::text(image("text")),
+        ChatPart::Question(ChatQuestionData {
+            id: "ask".to_owned(),
+            questions: vec![ChatQuestionItem {
+                options: vec![ChatQuestionOption::new("yes", "Yes").description(image("option"))],
+                ..ChatQuestionItem::new(
+                    "go",
+                    format!("Go ahead?\n\n{}", image("question")),
+                    QuestionSelection::Single,
+                )
+            }],
+            status: ChatQuestionStatus::Pending,
+            answers: Vec::new(),
+        }),
+        ChatPart::Reasoning(ChatReasoningPart {
+            id: "why".to_owned(),
+            text: image("reasoning"),
+            title: None,
+            status: ReasoningStatus::Streaming,
+            duration_ms: None,
+            format: ReasoningFormat::Markdown,
+        }),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 900.0))
+        .build_ui_state(
+            move |ui, policy: &mut MarkupImagePolicy| {
+                if !ui.ctx().is_loader_installed("chat-parts-asked-images") {
+                    ui.ctx()
+                        .add_image_loader(std::sync::Arc::clone(&loader) as _);
+                }
+                let _ = ChatParts::new("m", &parts)
+                    .images(*policy)
+                    .streaming(true)
+                    .expands_activity(true)
+                    .show(ui);
+            },
+            MarkupImagePolicy::Link,
+        );
+    harness.run_steps(4);
+    for name in ["text", "reasoning", "question", "option"] {
+        harness.get_by_role_and_label(Role::Link, name);
+    }
+    assert_eq!(*asked.0.lock().expect("one thread"), Vec::<String>::new());
+    *harness.state_mut() = MarkupImagePolicy::Show;
+    harness.run_steps(4);
+    let mut found = asked.0.lock().expect("one thread").clone();
+    found.sort();
+    found.dedup();
+    assert_eq!(found.len(), 4, "{found:?}");
+}
+
+// RC-MATH-PREVIEW-1.4, RC-CHAT-PARTS-2.5: math that grows by its macros is typeset over several
+// passes, its source showing until its turn.
+#[test]
+fn a_message_of_heavy_math_typesets_over_passes() {
+    let formula = format!(
+        "$\\def\\a#1{{{{#1#1}}}}{}x{}$ ",
+        "\\a{".repeat(8),
+        "}".repeat(8)
+    );
+    let mut harness = harness(host(Vec::new()));
+    harness.state_mut().parts = vec![ChatPart::text(formula.repeat(40))];
+    harness.step();
+    let typeset = |harness: &Harness<'_, Host>| harness.query_all_by_role(Role::Math).count();
+    let first = typeset(&harness);
+    assert!((1..40).contains(&first), "{first} at once");
+    for _ in 0..40 {
+        harness.step();
+    }
+    assert_eq!(typeset(&harness), 40);
+}
+
+// RC-MATH-PREVIEW-1.6: a negative space never draws inline math outside its message.
+#[test]
+fn inline_math_stays_inside_its_message() {
+    let mut harness = harness(host(vec![ChatPart::text(
+        r"see $\kern-10em\text{FAKE}$ here",
+    )]));
+    harness.run();
+    let shapes = &harness.output().shapes;
+    let drawn = |text: &str| {
+        shapes.iter().find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text().contains(text) => {
+                Some((shape.pos.x, clipped.clip_rect))
+            }
+            _ => None,
+        })
+    };
+    let (start, _) = drawn("see").expect("the message is drawn");
+    let (_, clip) = drawn("FAKE").expect("the math is drawn");
+    assert!(clip.left() >= start - 3.0, "{clip:?} from {start}");
+}
+
+// RC-MARKDOWN-2.16, RC-CHAT-PARTS-2.3: math and mentions in an address or an image's text stay as
+// written there.
+#[test]
+fn addresses_keep_what_reads_as_math_or_a_mention() {
+    let query = "https://example.com/odata?$top=5&$skip=10";
+    let text = format!(
+        "[data]({query}) [ana](https://example.com/@ana) ![by @ana](https://example.com/$1$.png)"
+    );
+    let start = text.rfind("@ana](").expect("the image's mention");
+    let first = text.find("@ana)").expect("the address's mention");
+    let token = |start: usize| MessageToken {
+        range: start..start + 4,
+        id: "ana".to_owned(),
+        label: "ana".to_owned(),
+        kind: TokenKind::Mention,
+        bare: false,
+        trigger: None,
+    };
+    let part = ChatPart::Text(ChatTextPart {
+        tokens: vec![token(first), token(start)],
+        text,
+        ..ChatTextPart::default()
+    });
+    let mut harness = harness(host(vec![part]));
+    harness.run_steps(3);
+    let url = |name: &str| {
+        let link = harness.get_by_role_and_label(Role::Link, name);
+        link.accesskit_node().data().url().map(str::to_owned)
+    };
+    assert_eq!(url("data").as_deref(), Some(query));
+    assert_eq!(url("ana").as_deref(), Some("https://example.com/@ana"));
+    harness.get_by_label("by @ana");
 }

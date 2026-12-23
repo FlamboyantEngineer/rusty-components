@@ -33,7 +33,9 @@ each pane's state in its own data.
 ## RC-DOCK-PANEL-2 Panes
 
 - **2.1** One pane is selected at a time and stays selected while the panel is collapsed. Without
-  a kept selection, or when it names no enabled pane, the first enabled pane is selected.
+  a kept selection, or when it names no enabled pane, the first enabled pane shows. That does not
+  change the choice: a chosen pane that comes back, or is enabled again, shows again. Only a tab,
+  a launcher or a command chooses, and `selection_changed` reports that alone.
 - **2.2** The toggle (a small ghost icon button named "Collapse <label>" or "Expand <label>")
   flips the panel; its chevron points toward the edge to collapse and away from it to expand
   (double chevrons beside a side edge, single at the bottom). It is refused without an enabled
@@ -42,6 +44,10 @@ each pane's state in its own data.
   and select the tab they reach. Along the launcher toolbar the arrow keys of its axis, Home and
   End move focus between the enabled launchers without activating them; Enter or Space
   activates one.
+- **2.5** Focus stays with the reader's work: the toggle keeps it as the panel collapses and
+  expands; from a launcher that expands the panel, or a control of the pane that goes, it moves to
+  the selected pane's tab; from the tabs or the pane it moves to the selected pane's launcher when
+  the host collapses the panel.
 - **2.6** A host commands the panel by its id (`DockPanel::id_of`): `open_pane` selects and
   reveals a pane, `select_pane` changes only the selection, `open`, `close` and `toggle` address
   the current selection. Commands apply in order the next time the panel shows; unknown or
@@ -53,12 +59,14 @@ each pane's state in its own data.
 - **3.1** Expanded and docked, the panel takes its size along its axis (width beside a side edge,
   height at the bottom): 320 px by default, between 200 and 640; `min_main_size` lowers the
   largest size so the panel leaves that much of the frame to the main content, never below the
-  smallest size.
+  smallest size. A frame too small for the kept size shows the largest that fits, and drags and
+  keys go from there.
 - **3.2** While docked, a 6 px separator straddles the panel's inner edge: a fill of the surface
   mixed with 6 % text between two border lines, a 2 by 40 px grip that turns accent while
   hovered, focused or dragged, named "Resize <label>" and reporting the size. Moving it toward
   the main content grows the panel. Expanded, it takes keyboard focus: the arrow keys step 10 px,
-  Shift+arrows 2, Home and End jump to the bounds. Without the separator (drawer or forced
+  Shift+arrows 2, Home and End jump to the bounds. Collapsed, it is no Tab stop: Tab passes from
+  the rail to the main content. Without the separator (drawer or forced
   collapse) the panel draws one border line along its inner edge.
 - **3.3** Unless `resizable_while_collapsed(false)`, a drag on the collapsed separator expands the
   panel at its first move and keeps resizing it in the same gesture, from its remembered size.
@@ -70,6 +78,8 @@ each pane's state in its own data.
 - **3.6** While the frame is smaller than `collapse_below` along the panel's axis (and not
   narrow enough for the drawer), the panel stays collapsed with its toggle and launchers
   disabled and no separator; its expanded state is kept as it was.
+- **3.7** A kept size that is not finite or below 0, as a damaged file may hold, takes the size at
+  first.
 
 ## RC-DOCK-PANEL-4 Overlay
 

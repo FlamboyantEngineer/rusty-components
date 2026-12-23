@@ -311,9 +311,14 @@ impl<'a> FileField<'a> {
                 .map(|validate| validate(value))
                 .unwrap_or_default()
         };
+        // A form waits for the files on their way (RC-FILE-FIELD-2.4).
+        let pending = uploads
+            .iter()
+            .any(|upload| upload.status() == FileStatus::Uploading);
         let rules = PickRules {
             empty: &empty,
             issues: &issues,
+            pending,
         };
         // Each removed file has its own restore button; the field has none of its own.
         let mut field_options = options.clone();
@@ -326,7 +331,7 @@ impl<'a> FileField<'a> {
             value,
             committed.as_ref(),
             &rules,
-            |ui, _context, value, state| {
+            |ui, context, value, state| {
                 ui.vertical(|ui| {
                     let changes = committed
                         .as_ref()
@@ -430,6 +435,7 @@ impl<'a> FileField<'a> {
                                 restore: options.show_restore_button,
                                 enabled: !(shown.full || locked),
                                 size: options.size,
+                                field: context.id,
                             },
                         );
                         focus_within |= restored.focus_within;
@@ -448,15 +454,13 @@ impl<'a> FileField<'a> {
                         response: shown.response,
                         pick,
                         focus_within,
+                        stop: None,
                         name,
                     }
                 })
                 .inner
             },
         );
-        let pending = uploads
-            .iter()
-            .any(|upload| upload.status() == FileStatus::Uploading);
         FileFieldResponse {
             field,
             browse_requested: report.browse_requested,
@@ -520,6 +524,8 @@ struct RemovedOptions {
     restore: bool,
     enabled: bool,
     size: Size,
+    /// The field, which hands on the focus of a restore button that goes.
+    field: egui::Id,
 }
 
 struct Restored<'r> {
@@ -591,6 +597,7 @@ fn removed_files<'r>(
                                     )
                                 })
                                 .inner;
+                            crate::focus::watch(&button, options.field);
                             focus_within |= button.has_focus();
                             if button.clicked() {
                                 restored = Some(item);

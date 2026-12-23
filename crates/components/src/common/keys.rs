@@ -1,7 +1,23 @@
 //! Enter and Escape as a field reads them: never while an input method composes, so the Enter
 //! that confirms a composition is the input method's (RC-TEXT-FIELD-2.1).
 
-use egui::{Event, ImeEvent, Key, Ui};
+use egui::{Context, Event, Id, ImeEvent, Key, Ui};
+
+/// Takes Control+Enter or Command+Enter from the input.
+#[cfg(feature = "conversation")]
+pub(crate) fn consume_submit(input: &mut egui::InputState) -> bool {
+    input.consume_key(egui::Modifiers::COMMAND, Key::Enter)
+        || input.consume_key(egui::Modifiers::CTRL, Key::Enter)
+}
+
+/// The keys that submit, as the platform writes them: `Ctrl+Enter`, with `⌘` on a Mac.
+#[cfg(feature = "conversation")]
+pub(crate) fn submit_label(ctx: &egui::Context) -> String {
+    ctx.format_shortcut(&egui::KeyboardShortcut::new(
+        egui::Modifiers::COMMAND,
+        Key::Enter,
+    ))
+}
 
 /// Which presses of Enter and Escape a field takes. Fields differ, so each says its own rule.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -21,9 +37,28 @@ pub(crate) struct CommitKeys {
     pub(crate) escape: bool,
 }
 
+/// Whether `id` has focus, or had it when this pass began: egui takes focus away on Escape before
+/// a field reads the key.
+pub(crate) fn has_or_had_focus(ctx: &Context, id: Id) -> bool {
+    ctx.memory(|memory| memory.has_focus(id) || memory.had_focus_last_frame(id))
+}
+
 /// Reads this pass's Enter and Escape by `rule`, outside an input method composition, and keeps
 /// `composing` (the field's own memory of it) up to date with the composition events, in order.
-pub(crate) fn commit_keys(ui: &Ui, composing: &mut bool, rule: CommitRule) -> CommitKeys {
+///
+/// `focused` is whether the field's text has focus, or had it last pass (egui drops it on Escape).
+/// Without focus the field takes no key and composes nothing: an input method reports no end of a
+/// composition that a press elsewhere cut off (RC-FIELD-6.2).
+pub(crate) fn commit_keys(
+    ui: &Ui,
+    focused: bool,
+    composing: &mut bool,
+    rule: CommitRule,
+) -> CommitKeys {
+    if !focused {
+        *composing = false;
+        return CommitKeys::default();
+    }
     ui.input(|input| read_commit_keys(&input.events, composing, rule))
 }
 

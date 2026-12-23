@@ -63,7 +63,8 @@ struct Completion {
 /// What a comment composer keeps between frames.
 #[derive(Clone, Debug, Default)]
 struct Memory {
-    started: bool,
+    /// The pass the composer was last drawn in: `auto_focus` works each time it comes back.
+    drawn: Option<u64>,
     /// The draft, uncontrolled.
     draft: Option<String>,
     /// A submitted draft whose outcome is not seen yet.
@@ -78,6 +79,8 @@ struct Memory {
     /// The selection last frame, to snap the caret past tokens in the direction it moved.
     selection: Option<CCursorRange>,
     completion: Completion,
+    /// The list showed last frame, with options or only a message (loading, failed, no results).
+    list_shown: bool,
     /// Escape closed the list at this text and caret, until the next edit or caret move.
     dismissed: Option<(String, usize)>,
     /// A query with a space that found nobody, by the byte offset of its `@`: typing on there
@@ -355,11 +358,11 @@ impl<'a> CommentComposer<'a> {
             }
         }
         let pending = self.submission == Submission::Pending;
-        if !memory.started {
-            memory.started = true;
-            if self.auto_focus && enabled {
-                ui.memory_mut(|m| m.request_focus(control_id));
-            }
+        let pass = ui.ctx().cumulative_pass_nr();
+        let returns = memory.drawn.is_none_or(|last| pass > last + 1);
+        memory.drawn = Some(pass);
+        if returns && self.auto_focus && enabled {
+            ui.memory_mut(|m| m.request_focus(control_id));
         }
 
         let has_text = !draft.trim().is_empty();
@@ -374,6 +377,10 @@ impl<'a> CommentComposer<'a> {
         let mut escape = false;
         let mut list_keys = crate::completion::ListKeys::default();
         crate::common::replay_typing(ui, &mut memory.deferred);
+        if !memory.text_focused {
+            // Focus left in the middle of a composition, whose end then goes unseen.
+            memory.composing = false;
+        }
         if memory.text_focused && enabled {
             let mut choice_at = None;
             ui.input(|input| {
@@ -393,7 +400,7 @@ impl<'a> CommentComposer<'a> {
                             modifiers,
                             ..
                         } if !memory.composing => match key {
-                            Key::Enter if modifiers.command => chord = true,
+                            Key::Enter if modifiers.command || modifiers.ctrl => chord = true,
                             Key::Escape => escape = true,
                             Key::Enter | Key::Tab if modifiers.is_none() && list_open => {
                                 list_keys.choose = true;
@@ -419,7 +426,7 @@ impl<'a> CommentComposer<'a> {
             }
             ui.input_mut(|input| {
                 if chord {
-                    input.consume_key(Modifiers::COMMAND, Key::Enter);
+                    crate::common::keys::consume_submit(input);
                 }
                 if list_keys.choose {
                     input.consume_key(Modifiers::NONE, Key::Enter);
@@ -433,7 +440,8 @@ impl<'a> CommentComposer<'a> {
         }
         let mut dismiss_list = false;
         if escape {
-            if list_open {
+            // The list's Escape comes first, whatever it shows (RC-COMMENT-COMPOSER-2.2).
+            if memory.list_shown {
                 dismiss_list = true;
             } else if can_cancel {
                 ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
@@ -627,6 +635,7 @@ impl<'a> CommentComposer<'a> {
                         active_row = shown.active_row;
                     }
                 }
+                memory.list_shown = list_shown;
                 if !list_shown {
                     memory.completion.active = None;
                 }
@@ -746,6 +755,7 @@ impl<'a> CommentComposer<'a> {
                         cancel_pressed = cancel.clicked();
                         button_ids.push(cancel.id);
                     }
+                    let submit_keys = crate::common::keys::submit_label(ui.ctx());
                     let submit = child
                         .push_id(submit_id, |ui| {
                             ui.add(
@@ -754,7 +764,7 @@ impl<'a> CommentComposer<'a> {
                                     .size(Size::Sm)
                                     .pending(pending)
                                     .enabled(enabled && ((has_text && !blocked) || pending))
-                                    .tooltip("Ctrl+Enter"),
+                                    .tooltip(submit_keys.clone()),
                             )
                         })
                         .inner;
@@ -762,7 +772,7 @@ impl<'a> CommentComposer<'a> {
                     submit_pressed =
                         submit.clicked() && can_submit_now(enabled, pending, has_text && !blocked);
                     ui.ctx().accesskit_node_builder(submit.id, |node| {
-                        node.set_keyboard_shortcut("Ctrl+Enter");
+                        node.set_keyboard_shortcut(submit_keys.clone());
                     });
                     memory.actions_width = Some(child.min_rect().width());
                 }
@@ -865,18 +875,15 @@ impl<'a> CommentComposer<'a> {
                 })
         });
         let mut adding = std::mem::take(&mut self.insert);
-        let files = ui.input(|i| {
-            let over = i
-                .pointer
-                .latest_pos()
-                .zip(memory.rect)
-                .is_some_and(|(pos, rect)| rect.contains(pos));
-            if over && enabled {
-                i.raw.dropped_files.clone()
-            } else {
-                Vec::new()
-            }
-        });
+        let takes_files = enabled
+            && memory.rect.is_some_and(|rect| {
+                crate::common::file_drop::is_file_target(ui, id.with("files"), rect)
+            });
+        let files = if takes_files {
+            ui.input(|i| i.raw.dropped_files.clone())
+        } else {
+            Vec::new()
+        };
         for file in files {
             if !takes_file(&file) {
                 events.refused += 1;

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use egui::{Ui, text::LayoutJob};
 use rusty_components::{
     Answers, Arrangement, BooleanField, Button, Checkbox, ConditionBuilder, ConditionCombinator,
-    ConditionGroup, ConditionMatcher, ConditionNode, ConditionRule, DateRange, Decimal,
+    ConditionGroup, ConditionMatcher, ConditionNode, ConditionRule, DateRange, Decimal, Disclosure,
     EmptyNavigation, FilterBar, FilterCondition, FilterField, FilterFieldType, FilterMatcher,
     FilterOperator, FilterOption, FilterRecordValue, FilterValue, FindBar, FindBarResponse,
     FindOption, Form, FormLayout, FormLayoutDesigner, FormLayoutMode, FormLayoutNode,
@@ -22,6 +22,7 @@ use rusty_components::{
     Theme, ValidationMode, Variant, Wizard, WizardCheck, WizardStep, theme::Weight,
 };
 
+use crate::picker_labs::lab_now;
 use crate::section::{caption, section};
 
 /// The sample document: titled sections of plain paragraphs.
@@ -108,6 +109,8 @@ pub struct FormState {
     terms: Option<bool>,
     account: String,
     live: [String; 2],
+    contact: [String; 3],
+    saving_until: Option<f64>,
     layout: Vec<FormLayoutNode<bool>>,
     layout_selected: Option<String>,
     layout_values: BTreeMap<String, String>,
@@ -161,6 +164,8 @@ impl Default for FormState {
             terms: Some(false),
             account: "ACC-0042".to_owned(),
             live: [String::new(), "ab".to_owned()],
+            contact: <[String; 3]>::default(),
+            saving_until: None,
             layout: sample_layout(),
             layout_selected: None,
             layout_values: BTreeMap::new(),
@@ -585,6 +590,55 @@ pub fn form(ui: &mut Ui, state: &mut FormState) {
                 });
         },
     );
+    section(
+        ui,
+        "One record after another",
+        "While the save runs, neither Add nor Enter submits again; then the form starts over \
+         without errors. A submit opens the collapsed section for its empty required field.",
+        |ui| contact_form(ui, state),
+    );
+}
+
+/// A form that saves for a second and then starts over for the next record.
+fn contact_form(ui: &mut Ui, state: &mut FormState) {
+    ui.spacing_mut().item_spacing.y = 12.0;
+    let now = ui.input(|input| input.time);
+    let saving = state.saving_until.is_some();
+    let [first, last, city] = &mut state.contact;
+    let form = Form::new("contact").pending(saving).show(ui, |ui, form| {
+        ui.horizontal(|ui| {
+            for (label, value) in [("First name", first), ("Last name", last)] {
+                TextField::new(label, value)
+                    .required(true)
+                    .width(180.0)
+                    .show(ui);
+            }
+        });
+        Disclosure::new("address", "Address").show(ui, |ui| {
+            TextField::new("City", city).required(true).show(ui);
+        });
+        ui.horizontal(|ui| {
+            if ui.add(Button::new("Add").pending(saving)).clicked() {
+                form.submit();
+            }
+            if ui.add(Button::new("Start over")).clicked() {
+                form.reset();
+            }
+        });
+    });
+    if form.submitted {
+        state.saving_until = Some(now + 1.0);
+    }
+    if let Some(until) = state.saving_until {
+        if now < until {
+            ui.ctx().request_repaint();
+        } else {
+            state.saving_until = None;
+            state.log(format!("Contact: added {}", state.contact[0]));
+            state.contact = <[String; 3]>::default();
+            Form::reset(ui.ctx(), form.id);
+        }
+    }
 }
 
 /// The problem list lab.
@@ -1637,8 +1691,9 @@ pub fn filter_bar(ui: &mut Ui, state: &mut FormState) {
         "A search leads the row; each chip opens its editor, Add filter lists the fields and the \
          list below keeps the tasks that pass every filter.",
         |ui| {
-            let bar =
-                FilterBar::new("tasks", &fields, &mut lab.conditions).show_with_search(ui, |ui| {
+            let bar = FilterBar::new("tasks", &fields, &mut lab.conditions)
+                .now(lab_now())
+                .show_with_search(ui, |ui| {
                     SearchField::new("Search tasks", &mut lab.query).show(ui);
                 });
             if bar.changed {
@@ -1679,6 +1734,7 @@ pub fn filter_bar(ui: &mut Ui, state: &mut FormState) {
         |ui| {
             let bar = FilterBar::new("every", &fields, &mut lab.every)
                 .label("Every filter")
+                .now(lab_now())
                 .show(ui);
             if bar.changed {
                 log.push(format!("Every filter: {} conditions", lab.every.len()));
@@ -1759,6 +1815,7 @@ pub fn condition_builder(ui: &mut Ui, state: &mut FormState) {
          a value and filters nothing.",
         |ui| {
             let response = ConditionBuilder::new("tasks-tree", &fields, &mut lab.tree)
+                .now(lab_now())
                 .label("Task conditions")
                 .show(ui);
             if response.changed {
@@ -1794,7 +1851,9 @@ pub fn condition_builder(ui: &mut Ui, state: &mut FormState) {
         "An empty tree",
         "A group with no rules; groups nest at most three levels deep.",
         |ui| {
-            let _ = ConditionBuilder::new("empty-tree", &fields, &mut lab.empty_tree).show(ui);
+            let _ = ConditionBuilder::new("empty-tree", &fields, &mut lab.empty_tree)
+                .now(lab_now())
+                .show(ui);
         },
     );
     for event in log {

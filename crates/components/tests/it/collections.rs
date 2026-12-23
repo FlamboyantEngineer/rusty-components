@@ -411,3 +411,140 @@ fn image_loads_from_a_texture() {
     harness.get_by_role_and_label(Role::Image, "A gray square");
     assert_eq!(harness.query_all_by_role(Role::Image).count(), 1);
 }
+
+// RC-PAGINATION-1.6: in a column narrower than its buttons, the pagination wraps.
+#[test]
+fn pagination_wraps_in_a_narrow_column() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(240.0, 200.0))
+        .build_ui_state(
+            |ui, (page, room): &mut (usize, f32)| {
+                Pagination::new(page, 20).show(ui);
+                *room = ui.available_width();
+            },
+            (10, 0.0),
+        );
+    harness.run();
+    assert!(harness.state().1 < 240.0, "{}", harness.state().1);
+    let next = harness.get_by_role_and_label(Role::Button, "Next page");
+    let previous = harness.get_by_role_and_label(Role::Button, "Previous page");
+    assert!(next.rect().max.x <= 240.0, "{:?}", next.rect());
+    let gap = next.rect().min.y - previous.rect().max.y;
+    assert!((gap - 2.0).abs() < 0.6, "the lines are 2 apart: {gap}");
+}
+
+// RC-PROSE-TABLE-1.6: a long table draws the rows and columns in view, and scrolling brings the
+// others at their own place.
+#[test]
+fn a_long_prose_table_draws_what_is_in_view() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 300.0))
+        .build_ui_state(
+            |ui, offset: &mut f32| {
+                egui::ScrollArea::vertical()
+                    .vertical_scroll_offset(*offset)
+                    .show(ui, |ui| {
+                        let columns = ["First", "Second", "Third"].map(ProseColumn::new);
+                        let rows = (0..2_000).map(|row| {
+                            ProseRow::new([format!("row {row}"), "b".to_owned(), "c".to_owned()])
+                        });
+                        ui.add(ProseTable::new(columns).rows(rows));
+                        ui.label("after");
+                    });
+            },
+            0.0,
+        );
+    harness.run();
+    let cells = harness.query_all_by_role(Role::Cell).count();
+    assert!((3..100).contains(&cells), "{cells} cells");
+    let first = harness.get_by_label("row 0").rect();
+    let step = harness.get_by_label("row 1").rect().top() - first.top();
+    *harness.state_mut() = step * 1_000.0;
+    harness.run();
+    let shown = harness.get_by_label("row 1000").rect();
+    assert!(
+        (shown.top() - first.top()).abs() < 1.0,
+        "{shown:?} {first:?}"
+    );
+    assert!(harness.query_by_label("row 0").is_none());
+}
+
+// RC-IMAGE-1.6: a loaded picture fades in once, not again when it is scrolled back into view.
+#[test]
+fn a_picture_scrolled_back_into_view_is_there_at_once() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(300.0, 200.0))
+        .build_ui_state(
+            |ui, (offset, texture): &mut (f32, Option<egui::TextureHandle>)| {
+                let texture = texture.get_or_insert_with(|| {
+                    ui.ctx().load_texture(
+                        "square",
+                        egui::ColorImage::filled([4, 4], egui::Color32::GRAY),
+                        egui::TextureOptions::default(),
+                    )
+                });
+                let source =
+                    egui::ImageSource::Texture((texture.id(), texture.resolution_vec2()).into());
+                egui::ScrollArea::vertical()
+                    .vertical_scroll_offset(*offset)
+                    .show(ui, |ui| {
+                        Image::new("a", source, "A gray square")
+                            .size(egui::vec2(100.0, 100.0))
+                            .show(ui);
+                        ui.add_space(2000.0);
+                    });
+            },
+            (0.0, None),
+        );
+    // `egui_kittest` turns motion off; this turns it back on.
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.1);
+    // How opaque the picture is, if it is drawn.
+    let alpha = |harness: &Harness<'_, (f32, Option<egui::TextureHandle>)>| {
+        let texture = harness.state().1.as_ref()?.id();
+        let mut shapes: Vec<&egui::Shape> = harness
+            .output()
+            .shapes
+            .iter()
+            .map(|clipped| &clipped.shape)
+            .collect();
+        while let Some(shape) = shapes.pop() {
+            match shape {
+                egui::Shape::Vec(inner) => shapes.extend(inner),
+                egui::Shape::Rect(rect) if shape.texture_id() == texture => {
+                    return Some(rect.fill.a());
+                }
+                _ => {}
+            }
+        }
+        None
+    };
+    harness.run_steps(60);
+    assert_eq!(alpha(&harness), Some(255));
+    harness.state_mut().0 = 1000.0;
+    harness.run_steps(10);
+    assert_eq!(alpha(&harness), None);
+    harness.state_mut().0 = 0.0;
+    harness.step();
+    assert_eq!(alpha(&harness), Some(255));
+}
+
+// RC-PAGINATION-1.4: the largest page count lists its last pages.
+#[test]
+fn pagination_reaches_the_largest_page_count() {
+    use PageItem::{Gap, Page};
+    let last = usize::MAX;
+    assert_eq!(
+        pagination_items(last, last),
+        [
+            Page(1),
+            Gap,
+            Page(last - 4),
+            Page(last - 3),
+            Page(last - 2),
+            Page(last - 1),
+            Page(last)
+        ]
+    );
+}

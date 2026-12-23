@@ -29,7 +29,9 @@ serves every use.
 ## RC-NUMBER-FIELD-2 Draft and commit
 
 - **2.1** Typing changes the input's text only. Enter reads the draft into the value and
-  commits; focus leaving the input (Tab, a click elsewhere) does the same. Enter keeps focus and
+  commits; focus leaving the input (Tab, a click elsewhere) does the same, a click already as the
+  pointer is pressed, so a button drawn before the field acts on the typed value. Text
+  that assistive technology sets without focus is read at once. Enter keeps focus and
   reports `entered`, a form's implicit submission. Control+Enter (Command+Enter on macOS) reads
   the draft the same way and leaves the key to what submits, such as a dialog's primary action,
   so the submit sees the typed value. A commit reports `committed` only when the
@@ -37,19 +39,23 @@ serves every use.
   change.
 - **2.2** The value shows with its whole part grouped by `,` (`grouping(false)` turns it off)
   and every fraction digit, padded with zeros to `min_fraction_digits`; nothing is rounded for
-  display. Reading skips spaces and `,` grouping by threes, reads `−` as a minus, and refuses
+  display. Reading skips spaces, direction marks and `,` grouping by threes, reads `−` and the
+  dashes written for it (`‒`, `–`, `﹣`, `－`) as a minus, and refuses
   digits grouped as no one writes them (`1,5`, `12,50`, a `,` after the point). Text that spells
   no decimal, partial text such as `-` included, stays in the input and reports
   `decimalUnreadable` (validity `BadInput`); Enter and leaving leave the value as it was. Empty
   text is an empty value.
 - **2.3** Escape puts the value's text back in place of an edited draft and keeps focus (egui
-  would otherwise drop focus, which reads the draft).
+  would otherwise drop focus, which reads the draft). With no edited draft the key goes on, so the
+  next Escape closes a dialog around the field.
 - **2.4** A value set from outside the input replaces the text; a frame with the same value
   keeps what is being typed. Pasted text is read like typed text.
 - **2.5** Arrow Up and Arrow Down, and the step buttons, step the decimal the input shows (the
   draft's, or the value while the draft spells none), write it and commit. The buttons are named
   `Increase <label>` and `Decrease <label>`, stay out of the tab order, keep focus in the input
-  when pressed, and are disabled at the end they point to.
+  when pressed, and are disabled when no step is left their way.
+- **2.6** Text the field writes itself while it has focus (a read draft, a step, Escape, a value
+  from outside) leaves the caret at its end, so typing goes on after the last digit.
 
 ## RC-NUMBER-FIELD-3 Rules
 
@@ -57,7 +63,9 @@ serves every use.
   grid counted from `min`, or 0; without it there is no grid and the arrows add or subtract 1.
 - **3.2** `CommitBehavior::Snap` (the default) clamps a read value into the range and, with a
   step, moves it to the nearest grid value (half a step away from the origin); a range end off
-  the grid stops at the last grid value inside it.
+  the grid stops at the last grid value inside it. With a `scale` it settles only on values that
+  fit it: grid values with more fraction digits are passed over (`0`, `0.5`, `1` for a step of
+  0.25 at scale 1), and without a step the bounds move inside the range onto the scale.
 - **3.3** `scale` is the fraction digits the value keeps at most; a typed or stepped value with
   more is rounded by `Rounding`: `HalfExpand` (default), `HalfEven` or `Trunc`.
   `CommitBehavior::Validate` keeps a read value as typed, rounded to the scale, and reports it.
@@ -65,9 +73,14 @@ serves every use.
   `rangeOverflow`, off the grid or with more fraction digits than the scale `stepMismatch` with
   the step (or `0.01` for scale 2), the bound written as the value is. These come after the
   draft's issue and before the caller's.
-- **3.5** Steps are exact. A value off the grid steps to the next grid value that way; one at
-  the last grid value inside an end stays; an empty field starts at `min`, or 0 within the
+- **3.5** Steps are exact and land on the values 3.2 settles on. A value off the grid steps to the next grid value that way; one at
+  the last grid value inside an end stays. Arrow Up does not move a
+  value at or above the maximum, nor Arrow Down one at or below the minimum: where no step is
+  left nothing happens, and text that spells no decimal stays with its error. An empty field starts at `min`, or 0 within the
   bounds.
+- **3.6** When no value meets the bounds, step and scale together (a minimum above the maximum, a
+  grid that never meets the scale), the field says `strings::DECIMAL_NO_VALUES` whatever it
+  holds, keeps what is typed, rounded to the scale, and steps nowhere.
 
 ## RC-NUMBER-FIELD-4 Field
 

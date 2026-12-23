@@ -58,9 +58,10 @@ struct Memory {
 /// one-line text editor; Enter or focus leaving it saves, and Escape cancels.
 ///
 /// The caller owns the value and saves it: [`InlineEditResponse::save`] carries the value to
-/// save. A caller that saves at once passes the new value next frame and the editor closes; one
-/// that saves later passes [`InlineEdit::pending`] until it is done, and
-/// [`InlineEdit::error`] when the save failed, which keeps the editor open.
+/// save. The save settles on the next frame, and the editor closes on the value the caller then
+/// passes (it may have trimmed or refused the text). A caller that saves later passes
+/// [`InlineEdit::pending`] from that frame until it is done, and [`InlineEdit::error`] when the
+/// save failed, which keeps the editor open.
 ///
 /// ```no_run
 /// # egui::__run_test_ui(|ui| {
@@ -99,8 +100,8 @@ pub struct InlineEditResponse {
     pub closed: bool,
     /// Escape or the cancel button closed the editor without saving this frame.
     pub cancelled: bool,
-    /// A changed value to save (`onSave`). The editor stays open until the caller passes it as
-    /// the value, and while [`InlineEdit::pending`] holds.
+    /// A changed value to save (`onSave`). The editor closes on the next frame, whatever value the
+    /// caller then passes, unless [`InlineEdit::pending`] or [`InlineEdit::error`] says otherwise.
     pub save: Option<String>,
 }
 
@@ -195,6 +196,11 @@ impl<'a> InlineEdit<'a> {
 
     /// Draws the read view or the editor.
     pub fn show(self, ui: &mut Ui) -> InlineEditResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> InlineEditResponse {
         // One scope, whichever view shows, so the widgets after it keep their ids as the editor
         // opens and closes.
         ui.scope(|ui| self.show_inside(ui)).inner
@@ -409,18 +415,15 @@ impl<'a> InlineEdit<'a> {
         // Enter and Escape, read before the text box sees them, against last frame's focus:
         // egui drops focus on Escape before the frame starts.
         let text_focused_before = ui.memory(|m| m.has_focus(control_id)) || had_focus;
-        let CommitKeys { mut enter, escape } = if text_focused_before {
-            commit_keys(
-                ui,
-                &mut memory.composing,
-                CommitRule {
-                    plain_enter: true,
-                    ..CommitRule::default()
-                },
-            )
-        } else {
-            CommitKeys::default()
-        };
+        let CommitKeys { mut enter, escape } = commit_keys(
+            ui,
+            text_focused_before,
+            &mut memory.composing,
+            CommitRule {
+                plain_enter: true,
+                ..CommitRule::default()
+            },
+        );
         // An Enter on the save or cancel button is the button's own press.
         let on_button = ui.memory(|m| m.has_focus(save_id) || m.has_focus(cancel_id));
         if on_button {
@@ -605,15 +608,14 @@ impl<'a> InlineEdit<'a> {
         }
         memory.focus_within = focus_within || (memory.pressing && down);
 
-        // A save the caller has seen through closes the editor, or runs the save queued behind
-        // it (RC-INLINE-EDIT-1.4).
+        // A save reported in an earlier frame that is neither pending nor failed has settled,
+        // whatever value the caller now shows: it closes the editor, or runs the save queued
+        // behind it (RC-INLINE-EDIT-1.4).
         if outcome.close.is_none()
             && outcome.save.is_none()
             && !pending
-            && let Some((awaited, focus_return)) = memory.awaiting.clone()
-            && awaited == self.value
+            && let Some((awaited, focus_return)) = memory.awaiting.take()
         {
-            memory.awaiting = None;
             if let Some(queued) = memory.queued.take() {
                 if memory.draft != awaited && enabled {
                     self.commit(memory, enabled, queued, &mut outcome);

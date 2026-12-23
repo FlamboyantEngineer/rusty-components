@@ -226,14 +226,31 @@ impl<'a> ReactionBar<'a> {
             }
             match self.presentation {
                 ReactionPresentation::Chips => {
-                    for reaction in &shown {
-                        let response = self.chip(ui, reaction);
+                    let focused_id = ui.scope_id().with("focused-chip");
+                    let left: Option<egui::Id> = ui.data(|d| d.get_temp(focused_id));
+                    let mut chips = Vec::with_capacity(shown.len());
+                    for (at, reaction) in shown.iter().enumerate() {
+                        let before = &shown[..at];
+                        let repeat = before.iter().filter(|r| r.emoji == reaction.emoji).count();
+                        let id = ui.scope_id().with(("chip", &reaction.emoji, repeat));
+                        chips.push(id);
+                        let response = self.chip(ui, id, reaction);
                         if self.toggles && response.clicked() {
                             toggled = Some((reaction.emoji.clone(), !reaction.reacted));
                         }
                     }
+                    // A chip that had focus and left hands it to the add button.
+                    let focused = ui.memory(egui::Memory::focused);
+                    let left = left.filter(|id| focused == Some(*id) && !chips.contains(id));
+                    let chip = focused.filter(|id| chips.contains(id));
+                    ui.data_mut(|d| match chip {
+                        Some(id) => {
+                            d.insert_temp(focused_id, id);
+                        }
+                        None => d.remove::<egui::Id>(focused_id),
+                    });
                     if self.toggles
-                        && let Some(emoji) = self.picker(ui)
+                        && let Some(emoji) = self.picker(ui, left.is_some())
                         && !self.reactions.iter().any(|r| r.emoji == emoji && r.reacted)
                     {
                         toggled = Some((emoji, true));
@@ -253,7 +270,7 @@ impl<'a> ReactionBar<'a> {
         ReactionResponse { response, toggled }
     }
 
-    fn chip(&self, ui: &mut Ui, reaction: &Reaction) -> Response {
+    fn chip(&self, ui: &mut Ui, id: egui::Id, reaction: &Reaction) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let emoji = galley(
@@ -276,7 +293,9 @@ impl<'a> ReactionBar<'a> {
         } else {
             Sense::focusable_noninteractive()
         };
-        let (rect, response) = ui.allocate_exact_size(size, sense);
+        // Known by its emoji, not its place, which another chip may take.
+        let (_, rect) = ui.allocate_space(size);
+        let response = ui.interact(rect, id, sense);
         let name = reaction_label(reaction, self.max_names);
         let toggles = self.toggles;
         let reacted = reaction.reacted;
@@ -334,11 +353,14 @@ impl<'a> ReactionBar<'a> {
 
     /// The add button and the emoji picker it opens (RC-REACTION-BAR-1.4); returns the emoji
     /// chosen this frame.
-    fn picker(&mut self, ui: &mut Ui) -> Option<String> {
+    fn picker(&mut self, ui: &mut Ui, takes_focus: bool) -> Option<String> {
         let button = Button::icon(Glyph::FaceSmile, "Add reaction")
             .variant(Variant::Ghost)
             .size(Size::Sm);
         let trigger = ui.add(button);
+        if takes_focus {
+            trigger.request_focus();
+        }
         self.emoji_popover(&trigger)
     }
 

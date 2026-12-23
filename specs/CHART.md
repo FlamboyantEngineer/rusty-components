@@ -51,7 +51,11 @@ view, the keyboard's value) and returns a `ChartResponse`.
   tick, dashed 2 3 (both axes of a scatter chart), under the axis line.
 - **3.3** Value axes run over a nice domain (steps of 1, 2 or 5 times a power of ten) that holds
   zero and every drawn value, about one tick per 40 px up or 80 px across, labelled with the
-  step's decimals. `min_value` and `max_value` fix an end; the other stays nice.
+  step's decimals. `min_value` and `max_value` fix an end; the other stays nice. A bound
+  that is not a finite number fixes nothing, here and in every chart that takes bounds.
+- **3.4** An axis draws at most about 500 ticks. One whose ends lie so close together, for the size
+  of its values, that a step would not change them draws a single tick at its low end, written as
+  any number is (4.2).
 
 ## RC-CHART-4 Drawn values
 
@@ -59,25 +63,32 @@ view, the keyboard's value) and returns a `ChartResponse`.
   not change when others hide), their tone's color when they have one, `--ref-border-strong` for
   the neutral tone.
 - **4.2** Each drawn value is an image named `<series>, <place>: <value>` (`Apples, Q1: 42`);
-  values are written with thousands separators and at most three decimals.
+  values are written with thousands separators and at most three decimals, a half rounding away
+  from zero by the digits a reader sees (`1.0005` is `1.001`), as in every widget that writes
+  numbers or percentages.
 - **4.3** The values are one tab stop, on the first value or the last one focused. Left and right
-  move along a series (up and down for horizontal bars), up and down move to the previous and
-  next shown series' value nearest along the shared axis (the first of equals), Home and End to
-  the series' ends. Keys with modifiers do nothing. Clicking a value focuses it without a ring;
-  keyboard focus draws a 3 px `--ref-focus` stroke.
+  move along a series (up and down for horizontal bars), up and down move to the previous and next
+  shown series' value nearest along the shared axis (the first of equals), Home and End to the
+  series' ends. A value that takes focus scrolls into view. Focus stays with a value while it is
+  drawn, whatever comes or goes before it: a line's by its x, a bar's by its category, an
+  observation's by its label or coordinates, an event's by its id. Keys with modifiers do nothing.
+  Clicking a value focuses it without a ring; keyboard focus draws a 3 px `--ref-focus` stroke.
 - **4.4** Hovering or focusing a value makes it active (`ChartResponse::active`) and opens a
   tooltip 8 px above it (below without room), drawn as the label tooltip (RC-TOOLTIP) with an
   8×4 px arrow from its edge pointing at the value's centre: its place
   (not for a donut) in regular 85 % text, then an 8 px swatch, the series in medium and, 6 px
   after it, the value in strong, on lines 1.4 tall. Escape closes it until another value is
-  active.
+  active, and goes no further: a dialog around the chart stays open.
 - **4.5** Without a `summary`, a bar, line or scatter chart reads `<n> series, <m> values, from
   <low> to <high>`, then `. Marked: ` and its references; a chart with no drawn value shows `No
-  data` (muted, centred, 24 px padding), which is also its summary.
+  data` (muted, centred, 24 px padding) under its legend, so a hidden series can be shown again,
+  which is also its summary. The table view stays the table.
 - **4.6** Bar and line charts are 240 px tall (`height`) and as wide as the space, in whole pixels;
   the plot leaves the widest left label plus 12 px, 24 below, 8 above and 16 (bar) or 24 (line,
   scatter) to the right. Left labels are measured in the chart's body font and rounded up, as
-  ui-components measures them in the frame's font, so the room is wider than the small labels.
+  ui-components measures them in the frame's font, so the room is wider than the small labels. A
+  height, diameter or size that is not a finite number of at least zero, as an endless container's
+  available height, leaves the chart's own.
 
 ## RC-CHART-5 Bar chart
 
@@ -153,26 +164,28 @@ view, the keyboard's value) and returns a `ChartResponse`.
 ## RC-CHART-11 Calendar heatmap
 
 - **11.1** `CalendarHeatmap` draws every day from `start` to `end` (by default the first and last
-  given) as a square, a week per column from `first_day_of_week` (Sunday by default) and a
-  weekday per row, 2 px apart. Squares are 14 px (`cell_size`) and shrink to fit the width, down
-  to 8. Month names label each month's first column (when the next is at least 3 columns away)
-  and weekday names every other row, 4 px from the edge, in muted `--ref-font-size-sm`; the
-  days start after the widest weekday name (measured as the axes measure, RC-CHART-4.6) plus
-  12 px and 18 px below the top.
+  given) as a square, a week per column from `first_day_of_week` (Sunday by default) and a weekday
+  per row, 2 px apart. Squares are 14 px (`cell_size`) and shrink to fit the width, down to 8; days
+  that still do not fit scroll sideways under the scale. Month names label each month's first column
+  (when the next is at least 3 columns away) and weekday names every other row, 4 px from the edge,
+  in muted `--ref-font-size-sm`; the days start after the widest weekday name (measured as the axes
+  measure, RC-CHART-4.6) plus 12 px and 18 px below the top. At most ten years (3,660 days) draw:
+  where the days lie further apart, the ten years at the `end` or the `start` the host fixed, else
+  the ten years that hold the most given days, so a stray placeholder day does not push the others
+  out.
 - **11.2** A value's level runs from 0 (at or below `min_value`, zero or the lowest value) to
-  `levels` (4) (at or above `max_value`, the highest value), each level an equal step; its square
-  is `--ref-category-0` mixed into the canvas at level / levels. A day given without a finite
-  value is missing (dashed 2 2); a day not given is absent (faded to the disabled opacity).
-  Squares have square corners and a 1 px `--ref-border` stroke on their edge, the text color
-  while active and a 2 px focus stroke. A list named `Scale`, above the days as a legend, names
-  each level (`0 or less`, `0 to 5`, `15 or more`), then `Not recorded` and `No data` when such
-  days draw, each item a 14 px swatch (a 1 px border inside, `--ref-radius-xs`) and its label in
-  `--ref-font-size-sm`, on lines 18 px tall, 4×12 apart and wrapping; `show_scale(false)` hides
-  it.
+  `levels` (4, at most 100) (at or above `max_value`, the highest value), each level an equal step;
+  its square is `--ref-category-0` mixed into the canvas at level / levels. A day given without a
+  finite value is missing (dashed 2 2); a day not given is absent (faded to the disabled opacity).
+  Squares have square corners and a 1 px `--ref-border` stroke on their edge, the text color while
+  active and a 2 px focus stroke. A list named `Scale`, above the days as a legend, names each level
+  (`0 or less`, `0 to 5`, `15 or more`), then `Not recorded` and `No data` when such days draw, each
+  item a 14 px swatch (a 1 px border inside, `--ref-radius-xs`) and its label in
+  `--ref-font-size-sm`, on lines 18 px tall, 4×12 apart and wrapping; `show_scale(false)` hides it.
 - **11.3** Days are named `<date>: <value>` (`Not recorded`, `No data`). One tab stop; up and down
   move a day, left and right a week, Home and End to the first and last of that weekday. The
   summary reads `<n> days, <m> values, from <low> to <high>`; the table lists every given day
-  under `Date` and `Value`.
+  from `start` to `end`, drawn or not, under `Date` and `Value`.
 
 ## RC-CHART-12 Sparkline
 
@@ -194,22 +207,29 @@ view, the keyboard's value) and returns a `ChartResponse`.
 
 ## RC-CHART-14 Numeric viewport
 
-- **14.1** `EventChart` and `LinkedLineChart` show a visible x range over the data's extent,
+- **14.1** `EventChart` and `LinkedLineChart` show a visible x range over the data's extent (a
+  single place widened by a twentieth of itself either side, 1 for zero; halved and doubled on a
+  logarithmic axis),
   spaced linearly or, with `x_scale(AxisScale::Log)`, logarithmically (only positive values
   draw). `default_visible_range` sets the first view; `visible_range` lets the host hold it, and
-  `ViewResponse` reports the range and whether the reader changed it. `format_x` writes ticks,
+  `ViewResponse` reports the range and whether the reader changed it (a live view that follows its
+  stream, 18.2, does not count). `format_x` writes ticks,
   names and tables; `x_label` names the axis under the plot.
 - **14.2** The plot is a focusable pane named `<label> plot`. Dragging a zoomed plot pans it,
-  Shift+drag zooms to an interval (shaded while it is chosen), Ctrl+wheel or a pinch zooms around
-  the pointer. Focused, Left and Right pan a fifth of the view, + and − zoom at its centre by 0.8
+  Shift+drag zooms to an interval (shaded while it is chosen, and ending at the plot's edge when the
+  pointer leaves it), Ctrl+wheel or a pinch zooms around the pointer, over a cursor, a point or an
+  event as well. Focused, Left and Right pan a fifth of the view, + and − zoom at its centre by 0.8
   and 1.25, Home resets. Every move works in the displayed scale and stays inside the extent; the
-  plot's menu has Reset view.
+  plot's menu has Reset view. Zooming in stops at a millionth of the extent, or sooner where the
+  values are too large for its ticks to differ; zoomed out to the whole extent, the view shows the
+  whole extent as data is added.
 
 ## RC-CHART-15 Linked line chart
 
 - **15.1** Channels (`LinkedChannel`) of `(x, y)` samples, with optional `(lower, upper)` limits,
   share the x axis, its margin, ticks and viewport. Each has its own linear or logarithmic y axis
-  (`y_range`, `y_scale`, `unit`, `format_y`), and may draw a dashed reference trace, an
+  (`y_range`, `y_scale`, `unit`, `format_y`; without a `format_y` its ticks take their step's
+  decimals, as 3.3), and may draw a dashed reference trace, an
   acceptance band on its own x grid, a dotted baseline, a threshold and fixed labelled points. A
   missing y breaks the line, a missing or reversed limit the envelope. Each pixel column keeps
   its first, lowest, highest and last sample. Stacked plots are 160 tall, each under its name
@@ -218,9 +238,11 @@ view, the keyboard's value) and returns a `ChartResponse`.
 - **15.2** Cursors (`ChartCursor`) are sliders named `Cursor <name>` whose value reads the
   coordinate and every channel's reading, `≈` marking one interpolated along the plotted
   segment; a reading across a gap or outside the samples is `No data`. Without cursors the chart
-  starts with A and B at the ends of the capture. Drag a cursor, or focus it and press the
+  has A and B at the ends of the capture, which they follow as it grows until the reader moves, adds
+  or deletes one. Drag a cursor, or focus it and press the
   arrows (a hundredth of the view, Shift a tenth) or Home and End (the view's edges); it snaps
-  to a sample within 8 px. A cursor's name stands at the top of its line, lower where a point's label is
+  to a sample in view within 8 px. Dragged past the plot's edge, it waits at the edge and follows
+  the pointer back. A cursor's name stands at the top of its line, lower where a point's label is
   in the way. Delete removes it unless it is permanent; so does its menu. Markers
   are dotted lines that move the same way. `cursors` and `markers` let the host hold them;
   `LinkedResponse` reports them.
@@ -232,26 +254,29 @@ view, the keyboard's value) and returns a `ChartResponse`.
   peak-to-peak rings each channel's lowest and highest sample in view. Clicking a point selects
   its row too.
 - **15.4** The plot's menu inserts a cursor with the first free alphabetic id (A to Z, then AA),
-  places A, B, a marker or a new marker here, at the nearest sample or at a channel's first
-  minimum, maximum, rising or falling threshold crossing (interpolated) or sample outside its
-  band, places A and B at a channel's minimum and maximum, zooms between the cursors and resets
-  the view. Placements read the full-resolution samples in view; unavailable ones are disabled.
+  places A, B, a marker or a new marker here (a cursor on a sample within 8 px), at the nearest
+  sample or at a channel's first minimum, maximum, rising or falling threshold crossing
+  (interpolated) or sample outside its band, places A and B at a channel's minimum and maximum,
+  zooms between the cursors and resets the view. Placements read the full-resolution samples in
+  view; unavailable ones are disabled.
 - **15.5** `LinkedLayout::Overlay` draws every channel in one plot, 320 tall, each in its series
   color with its own y axis titled by its unit, the first innermost with the grid, and a legend
   of layer toggles beside the plot; hovering a channel's toggles draws it above the others.
 - **15.6** With `allows_y_zoom`, Ctrl+wheel over an axis's strip left of the plot zooms that axis
-  around the pointer, out no further than its full range. With `allows_y_pan`, Ctrl+drag there
+  around the pointer, out no further than its full range and in no further than a millionth of it.
+  With `allows_y_pan`, Ctrl+drag there
   moves it; a linear axis's zero snaps within 8 px to the plot's middle or another axis's zero,
   with a dashed guide (Alt drags freely). The strip's menu centres zero, aligns it with another
   axis and resets the axis; the plot's menu resets every axis. `y_ranges` lets the host hold them.
 - **15.7** The host decides whether the readings table shows: `show_readings(false)` leaves it
-  out, cursors and the hover readout still read every channel. The reader has no toggle for it.
+  out, cursors still read every channel. The reader has no toggle for it.
 - **15.8** Chart memory that follows a channel (its y range, its y drag, the overlay channel
   drawn in front, a bus's radix, a fitted row range) is keyed by channel id, so channels added
   or removed between frames leave every other channel's state where it was.
 - **15.9** Every amplitude y axis's menu, in every layout, has Set range…: a small dialog with
-  Minimum and Maximum side by side, prefilled with the visible range to four significant digits,
-  focus on Minimum with its text selected. Enter commits a field and keeps the dialog;
+  Minimum and Maximum side by side, prefilled with the visible range to at least four significant
+  digits and enough decimals to tell the bounds of a narrow range apart (one left alone applies
+  unrounded), focus on Minimum with its text selected. Enter commits a field and keeps the dialog;
   Control+Enter (Command+Enter) commits the field and applies, as Apply does. Apply is disabled,
   with the reason, while a bound is missing, the minimum is not below the maximum or a
   logarithmic minimum is not above zero. The range is kept as the axis's y range (15.6).
@@ -264,31 +289,34 @@ view, the keyboard's value) and returns a `ChartResponse`.
   mode's names.
 - **17.2** `StateStyle::Steps` (the default) draws a level per solid state, bottom to top in list
   order, floating states dashed halfway up, edges within one pixel column merged. As its own plot
-  the axis ticks name the levels. `StateStyle::Segments` draws one band of bus-style segments,
-  pointed at each change, floating runs as a dashed middle line. Each state draws in its tone's
-  color, else the channel's.
+  the axis ticks name the levels in view. `StateStyle::Segments` draws one band of bus-style
+  segments, pointed at each change, floating runs as a dashed middle line. Each state draws in its
+  tone's color, else the channel's.
 - **17.3** State names are written in their runs where they fit (steps above the level,
   segments centred in the visible part, shortened to the first letter where the whole name does
   not fit); `state_names(false)` leaves them to the readings, where a trace's levels say enough.
-  Readings, cursor values and the hover readout write the state's name; B − A and
+  Readings and cursor values write the state's name; B − A and
   peak-to-peak are empty for state channels.
 - **17.4** A state channel's last state holds to the newest sample of all channels.
 - **17.5** `LinkedLayout::Rows` draws every channel as a compact row (`row_height`, 32 by
   default, 16 at least) of one plot: names in a left column that only grows, a separator
   between rows, one x axis below and the cursor names once above the first row. Rows take
   amplitude and state channels alike; the host adds and removes them between frames.
-- **17.6** An amplitude row fits its visible samples, a tenth padded, and draws a small y axis
-  with its first and last nice tick; with `allows_y_zoom` and `allows_y_pan` that axis zooms and
-  moves as 15.6 describes.
-- **17.7** `LinkedChannel::bus(bits)` decodes a bus: each `(x, BusValue)` sample is a value, one
-  of the named marks (a start, an acknowledgement, a stop) or idle. Values draw as segments
-  written in hexadecimal (default, `0x` padded to the width), decimal or binary (`0b`, grouped by
-  four), masked to the width; a segment under 2 px wide is a vertical line, one for each pixel
-  column however many fall in it; `radix` sets the host's choice and the row's axis menu lets the
-  reader change it.
+- **17.6** An amplitude row shows its channel's `y_range` when it fixes one. Otherwise it fits its
+  visible samples, padded by a tenth of the span they take on its axis (of their decades on a
+  logarithmic one, which only its positive values count for). It draws a small y axis with its first
+  and last nice tick, whose labels stay in the row (one taller than the row starts at its top); with
+  `allows_y_zoom` and `allows_y_pan` that axis zooms and moves as 15.6 describes.
+- **17.7** `LinkedChannel::bus(bits)` decodes a bus: each `(x, BusValue)` sample is a value, one of
+  the named marks (a start, an acknowledgement, a stop) or idle. Values draw as segments written in
+  hexadecimal (default, `0x` padded to the width), decimal or binary (`0b`, grouped by four), masked
+  to the width, and only where the whole value fits; a segment under 2 px wide is a vertical line,
+  one for each pixel column however many fall in it; `radix` sets the host's choice and the row's
+  axis menu lets the reader change it.
 - **17.8** `sampled_on(clock, edge, delay)` marks where a channel is read: a point at each rising,
   falling or both edges of the channel keyed `clock` (where it crosses the middle of its fitted
-  range, at the sample for a state channel, interpolated for an amplitude), `delay` later on the
+  range, at the sample for a state channel, whose levels count however it draws, interpolated for an
+  amplitude, or at the first sample exactly on the middle), `delay` later on the
   x axis. The chart knows no protocol: a bus mode is an edge and a delay, chosen per channel.
   Points draw on the level the channel holds, none on a floating state or a gap, none while
   they would be closer than 4 px. `sample_mark` sets their shape (`SampleShape`: circle by
@@ -303,8 +331,11 @@ view, the keyboard's value) and returns a `ChartResponse`.
   wakes the chart, `channel()` hands a snapshot to the chart. Each channel streams at its own
   rate.
 - **18.2** With `live(span)`, the view follows the newest sample of all channels with the last
-  `span` and a pressed Live toggle. Panning or zooming away pauses following; moving the view
-  back to the newest sample or pressing Live follows again, at the zoom the reader chose.
+  `span` and a pressed Live toggle. A stream younger than `span` fills the window from the left
+  before the window scrolls. Panning or zooming away pauses following: the view stays, and slides
+  with the oldest sample kept once the stream drops those under it; moving the view
+  back to the newest sample or pressing Live follows again, at the zoom the reader chose. While a
+  drag holds the view, the view waits for its end.
 
 ## RC-CHART-16 Event chart
 

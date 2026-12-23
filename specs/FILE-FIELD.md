@@ -33,7 +33,8 @@ Not ported: form values, undo and the field menu, focus on restore.
 - **2.3** A held file's remove button commits the value without it; an upload's reports
   `upload_removed`.
 - **2.4** Uploads list their progress or error after the held files; while one runs the field
-  reports `pending`.
+  reports `pending` and its validation is pending (`Validating`), so a form around it blocks a
+  submit until the upload ends.
 - **2.5** With `allows_reordering`, the held files move by their handles or Alt+Arrow keys and
   each move commits the value.
 

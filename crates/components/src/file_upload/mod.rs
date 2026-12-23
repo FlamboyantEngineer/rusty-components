@@ -14,7 +14,9 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Button, DropPosition, Glyph, InlineError, common::galley, overlay::announcer::Announcer,
+    Button, DropPosition, Glyph, InlineError,
+    common::{file_drop::is_file_target, galley},
+    overlay::announcer::Announcer,
     strings,
 };
 
@@ -421,7 +423,7 @@ impl<'a> FileUpload<'a> {
                     Some(match self.variant {
                         FileUploadVariant::Button => self.button_command(ui, enabled),
                         FileUploadVariant::Dropzone => {
-                            self.dropzone(ui, enabled, drag_places, &mut outcome)
+                            self.dropzone(ui, id, enabled, drag_places, &mut outcome)
                         }
                     })
                 };
@@ -452,6 +454,10 @@ impl<'a> FileUpload<'a> {
                     && let Some(message) = &memory.message
                 {
                     InlineError::new(message.clone()).show(ui);
+                }
+                // The last file went: nothing is left to take the focus but the command.
+                if self.files.is_empty() && memory.removing.take().is_some() {
+                    memory.focus_command();
                 }
                 let list = (!self.files.is_empty()).then(|| {
                     list::show(
@@ -555,6 +561,7 @@ impl<'a> FileUpload<'a> {
     fn dropzone(
         &self,
         ui: &mut Ui,
+        id: Id,
         enabled: bool,
         places: Option<usize>,
         outcome: &mut Outcome,
@@ -562,7 +569,7 @@ impl<'a> FileUpload<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let description = self.description_text();
-        let (hovered, dropped, pointer) = ui.input(|input| {
+        let (hovered, dropped) = ui.input(|input| {
             (
                 input
                     .raw
@@ -583,16 +590,20 @@ impl<'a> FileUpload<'a> {
                     })
                     .collect::<Vec<_>>(),
                 input.raw.dropped_files.clone(),
-                input.pointer.latest_pos(),
             )
         });
-        let last_rect: Option<Rect> =
-            ui.data(|data| data.get_temp(ui.scope_id().with("zone-rect")));
-        let over = |rect: Option<Rect>| match (pointer, rect) {
-            (Some(pointer), Some(rect)) => rect.contains(pointer),
-            _ => true,
-        };
-        let drop_target = enabled && !hovered.is_empty() && over(last_rect);
+        // What the drag tells of its files, kept for the drop: a file of an extension
+        // `mime_of` does not know has no other type.
+        let drag_id = id.with("drag-types");
+        if !hovered.is_empty() {
+            ui.data_mut(|data| data.insert_temp(drag_id, hovered.clone()));
+        }
+        let zone_id = id.with("zone-rect");
+        let last_rect: Option<Rect> = ui.data(|data| data.get_temp(zone_id));
+        // Of the places on the page that take files, only one takes these (RC-FILE-UPLOAD-2.9).
+        let drop_target = enabled
+            && last_rect.is_some_and(|rect| is_file_target(ui, zone_id, rect))
+            && !hovered.is_empty();
         let acceptable = drop_target && self.rules.drag_acceptable(&hovered, places);
         let (border, fill, dashed) = if drop_target && acceptable {
             let success = tokens.success.color();
@@ -681,7 +692,7 @@ impl<'a> FileUpload<'a> {
             },
         );
         let rect = shown.response.rect;
-        ui.data_mut(|data| data.insert_temp(ui.scope_id().with("zone-rect"), rect));
+        ui.data_mut(|data| data.insert_temp(zone_id, rect));
         let hovered_zone = enabled && ui.rect_contains_pointer(rect);
         let border = if !drop_target && hovered_zone && self.error.is_none() && !self.invalid {
             theme.accent()
@@ -697,8 +708,12 @@ impl<'a> FileUpload<'a> {
         if drop_target && !acceptable {
             ui.ctx().set_cursor_icon(egui::CursorIcon::NoDrop);
         }
-        if enabled && !dropped.is_empty() && over(Some(rect)) {
-            match read_dropped(&dropped, self.accept_directory) {
+        if enabled && !dropped.is_empty() && is_file_target(ui, zone_id, rect) {
+            let types: Vec<String> = ui
+                .data_mut(|data| data.remove_temp(drag_id))
+                .filter(|types: &Vec<String>| types.len() == dropped.len())
+                .unwrap_or_default();
+            match read_dropped(&dropped, &types, self.accept_directory) {
                 Ok(files) => outcome.dropped = files,
                 Err(failure) => outcome.read_failure = Some(failure),
             }
@@ -766,19 +781,28 @@ pub(crate) fn paint_border(
 
 /// The files of a drop, folders read for their files when `directories` (else ignored), in
 /// entry order with each subfolder's files before the next entry (RC-FILE-UPLOAD-1.5).
+/// `types` are the MIME types the drag told, for files whose extension tells none.
 fn read_dropped(
     dropped: &[egui::DroppedFileHandle],
+    types: &[String],
     directories: bool,
 ) -> Result<Vec<OfferedFile>, String> {
     let mut files = Vec::new();
-    for entry in dropped {
+    for (index, entry) in dropped.iter().enumerate() {
         let path = entry.path();
         if path.is_dir() {
             if directories {
                 read_folder(path, &mut files)?;
             }
         } else {
-            files.push(OfferedFile::from_dropped(entry.as_ref()));
+            let mut file = OfferedFile::from_dropped(entry.as_ref());
+            file.handle = Some(entry.clone());
+            if file.mime.is_empty()
+                && let Some(mime) = types.get(index)
+            {
+                file.mime.clone_from(mime);
+            }
+            files.push(file);
         }
     }
     Ok(files)
@@ -800,16 +824,22 @@ fn read_folder(path: &std::path::Path, files: &mut Vec<OfferedFile>) -> Result<(
         .map_err(failed)?;
     entries.sort();
     for entry in entries {
-        if entry.is_dir() {
+        // The entry itself, not what a link leads to: a link to a folder may lead out of the
+        // dropped one or back up into it.
+        let Ok(own) = std::fs::symlink_metadata(&entry) else {
+            continue;
+        };
+        if own.is_dir() {
             read_folder(&entry, files)?;
-        } else {
+        } else if let Ok(metadata) = std::fs::metadata(&entry)
+            && !metadata.is_dir()
+        {
             let name = entry
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let size = std::fs::metadata(&entry).map_err(failed)?.len();
             let mime = rules::mime_of(&name);
-            files.push(OfferedFile::new(name, mime, size).path(entry));
+            files.push(OfferedFile::new(name, mime, metadata.len()).path(entry));
         }
     }
     Ok(())

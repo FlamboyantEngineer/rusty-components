@@ -29,7 +29,7 @@ ported from ui-components' own (no crate), which a host can also call to draw sy
 ## RC-QR-CODE-2 Drawing
 
 - **2.1** `QrCode` draws the dark modules, one rectangle per horizontal run, `module_size` points
-  each (4 by default), inside `quiet_zone` light modules on every side (4 by default), on a white
+  each (4 by default), inside `quiet_zone` light modules on every side (4 by default, 1000 at most), on a white
   ground with black modules in both themes, as scanners need, inside a 1 px border in the border
   token with the `--ref-radius` corners, at least 84 × 84. The text is encoded again only when it
   or the level changes.

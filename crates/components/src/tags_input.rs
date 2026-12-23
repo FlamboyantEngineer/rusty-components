@@ -5,18 +5,20 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use egui::{
-    Event, Id, ImeEvent, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, UiBuilder,
-    accesskit, pos2, text_edit::TextEditState, vec2,
+    Event, Id, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, UiBuilder, accesskit,
+    pos2, text_edit::TextEditState, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    FieldContext, FieldReport, Issue, MatchOptions, SelectionMode, Tone, Validation,
+    FieldContext, FieldReport, Issue, SelectionMode, Tone, Validation,
+    common::keys::{CommitRule, commit_keys},
     field::{FrameState, frame_shapes},
     field_value::{FieldOptions, field_option_setters, restore_button, validation_shown},
     input_group::{BareText, bare_edit},
-    normalize_match_text, strings,
+    strings,
     tag_group::{GAP, Tag, TagEditing, TagLook, TagsLayout, flow},
+    text_match::fold_base,
 };
 
 /// When two tags are equal, so the second is a duplicate (`duplicateMatch`).
@@ -45,7 +47,7 @@ impl TagRules<'_> {
     fn same(&self, a: &str, b: &str) -> bool {
         match self.duplicate_match {
             DuplicateMatch::Exact => a == b,
-            DuplicateMatch::Similar => fold(a) == fold(b),
+            DuplicateMatch::Similar => fold_base(a) == fold_base(b),
         }
     }
 
@@ -175,17 +177,6 @@ impl TagRules<'_> {
     }
 }
 
-/// Case and accents folded away, as a base-strength collator compares.
-fn fold(text: &str) -> String {
-    normalize_match_text(
-        text,
-        MatchOptions {
-            match_words: false,
-            ignore_accents: true,
-        },
-    )
-}
-
 /// The outcome of entering text: the tags it adds and what stays in the input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TagEntry {
@@ -216,6 +207,8 @@ struct Memory {
     focus_within: bool,
     input_focused: bool,
     editor_focused: bool,
+    /// The text edit of the tag being edited.
+    editor_id: Option<Id>,
     composing: bool,
     /// The tag to focus once an edit has ended by a key.
     focus_tag: Option<usize>,
@@ -385,12 +378,10 @@ impl<'a> TagsInput<'a> {
         let memory_id = context.id.with("tags");
         let input_id = context.control_id;
         let tags_id = context.id.with("tag-list");
-        let mut memory: Memory =
-            ui.data(|data| data.get_temp(memory_id))
-                .unwrap_or_else(|| Memory {
-                    committed: Some(self.value.clone()),
-                    ..Memory::default()
-                });
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
+            committed: Some(self.value.clone()),
+            ..Memory::default()
+        });
         let committed = self.committed.map_or_else(
             || memory.committed.clone().unwrap_or_default(),
             <[String]>::to_vec,
@@ -416,7 +407,20 @@ impl<'a> TagsInput<'a> {
         // The input's keys and paste, read before the text edit sees them (RC-TAGS-INPUT-1.4).
         let mut to_last_tag = false;
         let mut enter_text: Option<String> = None;
-        if memory.input_focused && !locked {
+        let entry = CommitRule {
+            plain_enter: true,
+            ..CommitRule::default()
+        };
+        let reads_keys = memory.input_focused && !locked;
+        if commit_keys(ui, reads_keys, &mut memory.composing, entry).enter {
+            // With nothing typed Enter goes on to the form around the field.
+            if text.trim().is_empty() {
+                crate::form::request_submit(ui);
+            } else {
+                enter_text = Some(text.clone());
+            }
+        }
+        if reads_keys {
             let caret_at_start = TextEditState::load(ui.ctx(), input_id)
                 .and_then(|state| state.cursor.char_range())
                 .is_none_or(|range| range.primary.index.0 == 0 && range.secondary.index.0 == 0);
@@ -424,18 +428,6 @@ impl<'a> TagsInput<'a> {
             let mut drop_paste = false;
             for event in &events {
                 match event {
-                    Event::Ime(ImeEvent::Preedit { text, .. }) => {
-                        memory.composing = !text.is_empty();
-                    }
-                    Event::Ime(ImeEvent::Commit(_)) => memory.composing = false,
-                    Event::Key {
-                        key: Key::Enter,
-                        pressed: true,
-                        modifiers,
-                        ..
-                    } if !memory.composing && modifiers.is_none() && !text.trim().is_empty() => {
-                        enter_text = Some(text.clone());
-                    }
                     Event::Key {
                         key: Key::Backspace,
                         pressed: true,
@@ -474,6 +466,9 @@ impl<'a> TagsInput<'a> {
 
         // The tag editor's keys: Enter accepts, Escape restores the tag (RC-TAGS-INPUT-2.2).
         let mut finish: Option<(bool, bool)> = None;
+        if let Some(editor) = memory.editor_id {
+            crate::common::typing::settle_composition(ui.ctx(), editor);
+        }
         if memory.editor_focused && memory.edit.is_some() {
             ui.input_mut(|input| {
                 if input.consume_key(Modifiers::NONE, Key::Enter) {
@@ -572,11 +567,13 @@ impl<'a> TagsInput<'a> {
         let mut none = BTreeSet::new();
         let outcome = layout.show(ui, &places, &mut none);
         if let Some(index) = focus_tag {
-            // Reached by a key: the tag shows its focus ring.
-            ui.data_mut(|data| data.insert_temp(tags_id.with("keyed"), true));
-            ui.memory_mut(|m| {
-                m.request_focus(layout.tag_id(index.min(tags.len().saturating_sub(1))));
-            });
+            if let Some(last) = tags.len().checked_sub(1) {
+                // Reached by a key: the tag shows its focus ring.
+                ui.data_mut(|data| data.insert_temp(tags_id.with("keyed"), true));
+                ui.memory_mut(|m| m.request_focus(layout.tag_id(index.min(last))));
+            } else {
+                focus_input = true;
+            }
         }
 
         // The input after the tags, on their last line when 80 pixels fit, else on a new one.
@@ -600,6 +597,7 @@ impl<'a> TagsInput<'a> {
             .placeholder
             .as_ref()
             .map(|placeholder| crate::common::placeholder(ui, placeholder, &font, theme.muted()));
+        crate::common::typing::before_edit(ui, input_id, &text);
         let before = text.clone();
         let mut child = ui.new_child(UiBuilder::new().max_rect(Rect::from_center_size(
             input_rect.center(),
@@ -636,13 +634,17 @@ impl<'a> TagsInput<'a> {
             pos2(top_left.x + width, bottom.max(top_left.y + control_height)),
         );
         ui.data_mut(|data| data.insert_temp(memory_id.with("height"), frame_rect.height()));
+        crate::common::reveal_focus_at(&input, frame_rect);
 
         // Typing a delimiter adds what comes before it as tags.
-        if text != before && !memory.composing && self.rules.splits(&text) {
+        // A text assistive technology sets has no focus, so no Enter to come: it is entered whole.
+        let set = text != before && !input.has_focus() && !text.trim().is_empty();
+        if set || text != before && !memory.composing && self.rules.splits(&text) {
             enter_text = Some(text.clone());
         }
         if let Some(entered) = enter_text.take() {
-            let keep_last = entered == text && self.rules.splits(&entered) && entered != before;
+            let keep_last =
+                !set && entered == text && self.rules.splits(&entered) && entered != before;
             let entry = self.rules.resolve(&entered, keep_last, self.value);
             if !entry.added.is_empty() {
                 self.value.extend(entry.added.iter().cloned());
@@ -849,6 +851,7 @@ impl<'a> TagsInput<'a> {
 
         memory.input_focused = input_focused;
         memory.editor_focused = editor_focused;
+        memory.editor_id = outcome.editor.as_ref().map(|editor| editor.id);
         memory.focus_within = focus_within;
         if let Some(controlled) = self.text.as_deref_mut() {
             controlled.clone_from(&text);

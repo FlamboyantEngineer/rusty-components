@@ -412,3 +412,48 @@ fn a_revision_keeps_the_pivot_until_the_records_or_layout_change() {
     harness.run();
     assert!(reads.get() > 0);
 }
+
+// RC-LAYOUT-4.1
+#[test]
+fn stands_in_its_place_from_the_first_frame() {
+    let mut harness = pivot_table(desk(layout(&["region"], &["year"], vec![boxes()])));
+    super::first_frame::stands_from_its_first_frame("PivotTable", &mut harness);
+}
+
+#[test]
+fn two_values_over_one_field_sort_apart() {
+    // RC-PIVOT-TABLE-2.6: boxes sum to 63, 97 and 7; the counts are 3, 2 and 1.
+    let mut harness = pivot_table(desk(layout(
+        &["region"],
+        &[],
+        vec![boxes(), PivotValue::new("boxes", PivotAggregate::Count)],
+    )));
+    harness.run();
+    let press = |harness: &mut Harness<'_, Desk>, header: &str| {
+        harness
+            .get_by_role_and_label(Role::ColumnHeader, header)
+            .click();
+        harness.run();
+    };
+    let names = ["North", "South", "(empty)"];
+    press(&mut harness, "Count of Boxes");
+    assert_eq!(row_order(&harness, &names), ["(empty)", "South", "North"]);
+    press(&mut harness, "Count of Boxes");
+    assert_eq!(row_order(&harness, &names), ["North", "South", "(empty)"]);
+    press(&mut harness, "Count of Boxes");
+    assert_eq!(harness.state().state.sort, None);
+    // The first value over a field keeps the field as its name.
+    press(&mut harness, "Sum of Boxes");
+    press(&mut harness, "Sum of Boxes");
+    assert_eq!(row_order(&harness, &names), ["South", "North", "(empty)"]);
+    assert_eq!(
+        harness.state().state.sort,
+        Some(PivotSort {
+            target: PivotSortTarget::Value {
+                value: "boxes".to_owned(),
+                column: None,
+            },
+            direction: SortDirection::Descending,
+        })
+    );
+}

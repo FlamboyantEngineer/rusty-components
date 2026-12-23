@@ -33,7 +33,7 @@ can also call.
 
 - **2.1** `Barcode` draws one rectangle per bar, `module_width` whole points per module (2 by
   default) and `height` points tall (64 by default), between quiet zones of `quiet_zone` modules,
-  never fewer than the format requires, centred in a white ground with black bars in both themes,
+  never fewer than the format requires and 1000 at most, centred in a white ground with black bars in both themes,
   inside a 1 px border in the border token with the `--ref-radius` corners, at least 120 × 48.
   The value is encoded again only when it or the format changes.
 - **2.2** `format` chooses the symbology; `Code128` by default.

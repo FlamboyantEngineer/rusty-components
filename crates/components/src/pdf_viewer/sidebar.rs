@@ -11,7 +11,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use super::engine::RenderKey;
 use super::navigation::{PdfLinkTarget, PdfOutlineItem};
-use super::{Inner, MAX_PAGE_PIXELS, PageTexture, PdfViewer, Report, Target, strings};
+use super::{Inner, PageTexture, PdfViewer, Report, Target, bitmap_size, strings};
 use crate::common::{focus_visible, paint_focus_inset};
 use crate::split::{Orientation, ResizeHandle};
 use crate::theme::radius;
@@ -231,6 +231,7 @@ impl PdfViewer<'_> {
             .id_salt(id.with("thumbnails-scroll"))
             .auto_shrink([false, false]);
         if let Some(offset) = inner.sidebar.scroll_to.take() {
+            crate::scroll_region::land_jump(ui);
             scroll = scroll.vertical_scroll_offset(offset.max(0.0));
         }
         let output = scroll.show_viewport(ui, |ui, viewport| {
@@ -335,15 +336,11 @@ impl PdfViewer<'_> {
         }
         // `.ui-pdf-viewer__thumbnail-canvas { background: #ffffff }`: white paper in both themes.
         ui.painter().rect_filled(canvas, 0.0, Color32::WHITE);
-        let mut pixels = canvas.size() * pixels_per_point;
-        let area = pixels.x * pixels.y;
-        if area > MAX_PAGE_PIXELS {
-            pixels *= (MAX_PAGE_PIXELS / area).sqrt();
-        }
+        let [width, height] = bitmap_size(ui, canvas.size(), pixels_per_point);
         let key = RenderKey {
             page: index,
-            width: pixels.x.round().max(1.0) as u32,
-            height: pixels.y.round().max(1.0) as u32,
+            width,
+            height,
             thumbnail: true,
             turns: inner.turns,
         };

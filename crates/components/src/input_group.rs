@@ -157,7 +157,14 @@ impl<'a> InputGroup<'a> {
 const ADDON_PAD: f32 = 4.0;
 
 impl Widget for InputGroup<'_> {
-    fn ui(mut self, ui: &mut Ui) -> Response {
+    fn ui(self, ui: &mut Ui) -> Response {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+}
+
+impl InputGroup<'_> {
+    /// Draws it from its top left corner down.
+    fn show_upright(mut self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let id = match (&self.id_salt, &self.label) {
             (Some(salt), _) => ui.make_persistent_id(salt),
@@ -299,6 +306,7 @@ impl InputGroup<'_> {
             enabled,
         };
         let rows = self.rows;
+        crate::common::typing::before_edit(ui, control_id, self.value);
         let mut response = match (self.multiline, self.read_only) {
             (true, true) => bare_edit(TextEdit::multiline(&mut self.value.as_str()), &look)
                 .desired_rows(rows)
@@ -315,6 +323,7 @@ impl InputGroup<'_> {
         .response;
         let used = child.min_rect().height() + if self.multiline { 12.0 } else { 0.0 };
         response.rect = Rect::from_min_size(rect.min, vec2(rect.width(), used.max(rect.height())));
+        crate::common::reveal_focus(&response);
         let label = self.label.clone();
         let invalid = self.invalid;
         let read_only = self.read_only;

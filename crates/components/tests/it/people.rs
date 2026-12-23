@@ -4,8 +4,9 @@
 use egui::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Avatar, AvatarGroup, DescriptionList, DescriptionRow, PresenceStatus, Relation, RelativeTime,
-    Step, StepStatus, Steps, UserIdentity, color_index, describe_relative_time, initials,
+    Avatar, AvatarGroup, Date, DescriptionList, DescriptionRow, PresenceStatus, Relation,
+    RelativeTime, Step, StepStatus, Steps, UserIdentity, color_index, describe_relative_time,
+    initials,
 };
 
 // RC-AVATAR-1.2: initials come from the first and last words, else the first two characters.
@@ -244,4 +245,199 @@ fn relative_time_mid_sentence_form() {
     harness.get_by_role_and_label(Role::Label, "yesterday");
     harness.get_by_role_and_label(Role::Label, "Oct 2, 2026");
     harness.get_by_role_and_label(Role::Label, "Not set");
+}
+
+/// Where `text` is painted.
+fn painted(harness: &Harness<'_>, text: &str) -> egui::Rect {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == text => {
+                Some(shape.galley.rect.translate(shape.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{text} is not painted"))
+}
+
+// RC-DESCRIPTION-LIST-1.2: a label too long for its column wraps in it and never reaches its
+// value.
+#[test]
+fn a_long_description_label_wraps_beside_its_value() {
+    let label = "Approved by the finance department on";
+    for (width, columns) in [(240.0, 1), (320.0, 1), (720.0, 4), (1000.0, 4)] {
+        let harness = Harness::builder()
+            .with_size(egui::vec2(width, 300.0))
+            .build_ui(|ui| {
+                ui.add(
+                    DescriptionList::new([
+                        DescriptionRow::new(label, "4 May"),
+                        DescriptionRow::new("Owner", "Ana Lima"),
+                    ])
+                    .columns(columns),
+                );
+            });
+        let (label, value) = (painted(&harness, label), painted(&harness, "4 May"));
+        assert!(
+            label.max.x <= value.min.x,
+            "at {width}: the label ends at {} and the value starts at {}",
+            label.max.x,
+            value.min.x
+        );
+    }
+}
+
+// RC-AVATAR-1.2: a character is what a reader sees as one: a flag, a family, a letter with its
+// accent or vowel sign.
+#[test]
+fn initials_keep_characters_whole() {
+    assert_eq!(initials("\u{1f1f5}\u{1f1f9} Team"), "\u{1f1f5}\u{1f1f9}T");
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    assert_eq!(initials(&format!("{family} Costa")), format!("{family}C"));
+    assert_eq!(initials("e\u{301}va"), "E\u{301}V");
+    assert_eq!(
+        initials("\u{915}\u{93f}\u{930}\u{923}"),
+        "\u{915}\u{93f}\u{930}"
+    );
+}
+
+/// The moment `ahead` seconds after [`NOON`], as a date and time in UTC.
+fn stamp(ahead: i64) -> String {
+    let seconds = NOON as i64 + ahead;
+    let (day, time) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    format!(
+        "{}T{:02}:{:02}:{:02}Z",
+        Date::from_days(day),
+        time / 3600,
+        time / 60 % 60,
+        time % 60
+    )
+}
+
+// RC-RELATIVE-TIME-1.3: the words stay until `next_change` and no longer, for a coming moment
+// too: it reads in days until 23.5 hours are left, and an absolute date turns into words.
+#[test]
+fn next_change_tells_when_the_words_change() {
+    let described = |value: &str, passed: i64| {
+        describe_relative_time(value, NOON + passed as f64, 0, 2)
+            .map(|description| (description.text, description.next_change))
+            .unwrap_or_default()
+    };
+    let (words, next) = described(&stamp(61), 0);
+    assert_eq!(words, "In 1 minute");
+    assert!(next <= 2.0, "{next}");
+    let (words, next) = described(&stamp(24 * 3600), 0);
+    assert_eq!(words, "Tomorrow");
+    assert!((next - 1800.0).abs() < 2.0, "{next}");
+    for ahead in (-90_000..400_000_i64).step_by(617) {
+        let value = stamp(ahead);
+        let (words, next) = described(&value, 0);
+        let wait = next.ceil() as i64;
+        for passed in [1, wait / 3, wait / 2, wait - 1] {
+            if (1..wait).contains(&passed) {
+                assert_eq!(described(&value, passed).0, words, "{ahead} after {passed}");
+            }
+        }
+    }
+}
+
+// RC-RELATIVE-TIME-1.3: an absolute date still ahead asks for the frame that turns it into words.
+#[test]
+fn a_coming_absolute_date_asks_for_a_frame() {
+    let ctx = egui::Context::default();
+    let mut delay = std::time::Duration::MAX;
+    for _ in 0..4 {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.add(RelativeTime::new("2026-12-24", NOON));
+        });
+        out.textures_delta.clear();
+        delay = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+    }
+    assert!(delay <= std::time::Duration::from_hours(12), "{delay:?}");
+    assert!(delay > std::time::Duration::from_hours(1), "{delay:?}");
+}
+
+// RC-RELATIVE-TIME-1.1: an offset is `Z`, `±HH`, `±HHMM` or `±HH:MM`, a clock part has two
+// digits, and a named zone needs its offset beside it.
+#[test]
+fn offsets_and_clocks_are_read_strictly() {
+    let words =
+        |value: &str| describe_relative_time(value, NOON, 0, 7).map(|description| description.text);
+    let hour_ago = Some("1 hour ago".to_owned());
+    for value in [
+        "2026-12-14T16:00:00+05",
+        "2026-12-14T16:00:00+0500",
+        "2026-12-14T16:00:00+05:00",
+        "2026-12-14T06:00-05",
+        "2026-12-14T11:00:00.250Z",
+        "2026-12-14T16:30:00+05:30[Asia/Kolkata]",
+        "2026-12-14 11:00",
+    ] {
+        assert_eq!(words(value), hour_ago, "{value}");
+    }
+    for value in [
+        "2026-12-14T11:00:00+99:00",
+        "2026-12-14T11:00:00+05:60",
+        "2026-12-14T11:00:00+a05:30",
+        "2026-12-14T11:00:00+5",
+        "2026-12-14T11:00:00+05:3",
+        "2026-12-14T11:00:60Z",
+        "2026-12-14T9:5",
+        "2026-12-14T11:00:5Z",
+        "2026-12-14T+1:00",
+        "2026-12-14T11:00:00[Asia/Tokyo]",
+        "2026-12-14T11:00:00:00Z",
+    ] {
+        assert_eq!(words(value), None, "{value}");
+    }
+}
+
+// RC-RELATIVE-TIME-1.1: a time zone gives each instant its own offset: a summer time read in
+// winter keeps its summer hour and day.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_time_zone_reads_each_half_of_the_year() {
+    use rusty_components::{
+        ChatConversation, ChatDateSeparator, ChatList, describe_relative_time_in,
+    };
+
+    let paris = jiff::tz::TimeZone::get("Europe/Paris").expect("a bundled zone");
+    let absolute = |value: &str| {
+        describe_relative_time_in(value, NOON, &paris, 7).map(|description| description.absolute)
+    };
+    assert_eq!(
+        absolute("2026-07-01T12:00:00Z").as_deref(),
+        Some("Jul 1, 2026, 2:00 PM")
+    );
+    assert_eq!(
+        absolute("2026-07-01T22:30:00Z").as_deref(),
+        Some("Jul 2, 2026, 12:30 AM")
+    );
+    assert_eq!(
+        absolute("2026-12-01T22:30:00Z").as_deref(),
+        Some("Dec 1, 2026, 11:30 PM")
+    );
+    // Without an offset a value is on the reader's own clock: 12:30 in Paris is 11:30 UTC.
+    assert_eq!(
+        describe_relative_time_in("2026-12-14T12:30:00", NOON, &paris, 7).map(|d| d.text),
+        Some("30 minutes ago".to_owned())
+    );
+    let mut harness = Harness::new_ui(move |ui| {
+        ui.add(RelativeTime::new("2026-07-01T22:30:00Z", NOON).time_zone(paris.clone()));
+        ui.add(ChatDateSeparator::new("2026-07-01T22:30:00Z", NOON).time_zone(paris.clone()));
+        let row = ChatConversation::new("a", "Harbour").time("2026-07-01T22:30:00Z");
+        ChatList::new("chats", &[row])
+            .now(NOON)
+            .time_zone(paris.clone())
+            .show(ui);
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::Label, "Jul 2, 2026, 12:30 AM");
+    harness.get_by_label("Thursday, July 2, 2026");
+    harness
+        .query_all_by_label_contains("Jul 2, 2026, 12:30 AM")
+        .find(|node| egui_kittest::kittest::NodeT::accesskit_node(node).role() == Role::Row)
+        .expect("the row reads its time");
 }

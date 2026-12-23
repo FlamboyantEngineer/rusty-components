@@ -8,22 +8,57 @@ pub const DEFAULT_URL_SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
 /// `//host`) or using one of `schemes`. Control characters and whitespace are ignored first, as a
 /// browser ignores them, so `java\tscript:` reads as `javascript:`.
 pub fn is_safe_url(url: &str, schemes: &[&str]) -> bool {
-    let compact: String = url.chars().filter(|c| *c > ' ' && *c != '\u{7f}').collect();
+    let compact = compact(url);
+    scheme(&compact).is_none_or(|scheme| lists(schemes, scheme))
+}
+
+/// The address as a browser reads it: without control characters and white space.
+fn compact(url: &str) -> String {
+    url.chars().filter(|c| *c > ' ' && *c != '\u{7f}').collect()
+}
+
+/// The scheme of a [`compact`] address, none for a relative one.
+fn scheme(compact: &str) -> Option<&str> {
     let mut chars = compact.char_indices();
-    let starts_scheme = chars.next().is_some_and(|(_, c)| c.is_ascii_alphabetic());
-    let scheme = starts_scheme
-        .then(|| {
-            chars
-                .find(|(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')))
-                .filter(|(_, c)| *c == ':')
-                .map(|(at, _)| &compact[..at])
-        })
-        .flatten();
-    scheme.is_none_or(|scheme| {
-        schemes
-            .iter()
-            .any(|allowed| allowed.eq_ignore_ascii_case(scheme))
-    })
+    chars.next().filter(|(_, c)| c.is_ascii_alphabetic())?;
+    chars
+        .find(|(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')))
+        .filter(|(_, c)| *c == ':')
+        .map(|(at, _)| &compact[..at])
+}
+
+fn lists(schemes: &[&str], scheme: &str) -> bool {
+    schemes
+        .iter()
+        .any(|allowed| allowed.eq_ignore_ascii_case(scheme))
+}
+
+/// Whether a URL from authored content may be handed to the platform to open: one of `schemes`,
+/// or in a web page an address relative to it. Elsewhere nothing resolves a relative address: the
+/// platform would take it for a file, or for a network share that is told who asks.
+pub(crate) fn is_openable_url(url: &str, schemes: &[&str]) -> bool {
+    opens(url, schemes, cfg!(target_arch = "wasm32"))
+}
+
+fn opens(url: &str, schemes: &[&str], in_page: bool) -> bool {
+    if url.chars().any(char::is_control) || url.trim_start().starts_with('\\') {
+        return false;
+    }
+    match scheme(&compact(url)) {
+        Some(scheme) => lists(schemes, scheme),
+        None => in_page,
+    }
+}
+
+/// Whether following a URL leads to another site, so it opens in a new tab: `http` or `https` in
+/// any case, or `//host`.
+#[cfg(any(test, feature = "conversation"))]
+pub(crate) fn leaves_page(url: &str) -> bool {
+    let compact = compact(url);
+    match scheme(&compact) {
+        Some(scheme) => lists(&["http", "https"], scheme),
+        None => compact.starts_with("//"),
+    }
 }
 
 #[cfg(test)]
@@ -38,5 +73,55 @@ mod tests {
         assert!(!is_safe_url("javascript:alert(1)", &DEFAULT_URL_SCHEMES));
         assert!(!is_safe_url("java\tscript:alert(1)", &DEFAULT_URL_SCHEMES));
         assert!(!is_safe_url("data:text/html,x", &DEFAULT_URL_SCHEMES));
+    }
+
+    // RC-MARKDOWN-2.3: the platform gets addresses with a scheme only; a page resolves relative
+    // ones too.
+    #[test]
+    fn opens_relative_addresses_in_a_page_only() {
+        let opens = |url, in_page| opens(url, &DEFAULT_URL_SCHEMES, in_page);
+        for url in [
+            "https://example.com",
+            "HTTPS://example.com",
+            "mailto:team@example.com",
+        ] {
+            assert!(opens(url, false) && opens(url, true), "{url}");
+        }
+        for url in [
+            "/etc/hosts",
+            "../a.txt",
+            "setup.html",
+            "//host/x",
+            "?a",
+            "#b",
+        ] {
+            assert!(!opens(url, false) && opens(url, true), "{url}");
+        }
+        for url in [
+            r"\\host\share\x.html",
+            r" \\host\x",
+            "https://a.example/\u{0}",
+            "javascript:alert(1)",
+            r"C:\x.html",
+        ] {
+            assert!(!opens(url, false) && !opens(url, true), "{url}");
+        }
+    }
+
+    // RC-MARKDOWN-2.3: every spelling of another site leaves the page.
+    #[test]
+    fn other_sites_leave_the_page() {
+        for url in [
+            "https://a.example",
+            "HTTPS://a.example",
+            "https:a.example",
+            " http://a.example",
+            "//a.example",
+        ] {
+            assert!(leaves_page(url), "{url}");
+        }
+        for url in ["/guide", "guide.html", "#start", "mailto:a@b.example"] {
+            assert!(!leaves_page(url), "{url}");
+        }
     }
 }

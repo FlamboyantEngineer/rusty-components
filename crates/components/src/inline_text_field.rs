@@ -138,11 +138,12 @@ impl<'a> InlineTextField<'a> {
         }
 
         // Enter and Escape, read before the text edit; an input method's own Enter is left alone.
-        let CommitKeys { enter, escape } = if draft.focused && !self.read_only {
-            commit_keys(ui, &mut draft.composing, CommitRule::default())
-        } else {
-            CommitKeys::default()
-        };
+        let CommitKeys { enter, escape } = commit_keys(
+            ui,
+            draft.focused && !self.read_only,
+            &mut draft.composing,
+            CommitRule::default(),
+        );
         // The keys are the field's: a host reading them after it sees nothing
         // (RC-INLINE-TEXT-FIELD-1.5).
         if enter || escape {
@@ -156,6 +157,7 @@ impl<'a> InlineTextField<'a> {
         let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
         let width = self.width.unwrap_or_else(|| ui.available_width());
         let line = crate::common::edit_line(ui, &font);
+        crate::common::typing::before_edit(ui, id, &draft.text);
         let before = draft.text.clone();
         let mut edit_text = draft.text.clone();
         let hint = self
@@ -184,6 +186,7 @@ impl<'a> InlineTextField<'a> {
             edit(&mut edit_text)
         };
 
+        crate::common::leave_on_press(&response, response.rect);
         let mut committed = None;
         let mut cancelled = false;
         if edit_text != before {
@@ -204,9 +207,11 @@ impl<'a> InlineTextField<'a> {
             // egui drops focus on Escape; the field keeps it, as an input does.
             ui.memory_mut(|memory| memory.request_focus(id));
         }
-        // Leaving commits a changed draft that no key has settled.
+        // Leaving commits a changed draft that no key has settled. A text assistive technology
+        // sets has no focus to leave later: it commits at once.
         let focused = response.has_focus() || enter || escape;
-        if draft.focused && !focused && !self.read_only {
+        let set = draft.text != before && !focused && !draft.focused;
+        if (draft.focused && !focused || set) && !self.read_only {
             let settled = match &draft.settled {
                 Settled::Discarded => true,
                 Settled::Committed(text) => *text == draft.text,
@@ -221,6 +226,7 @@ impl<'a> InlineTextField<'a> {
             draft.settled = Settled::Open;
         }
         draft.focused = focused;
+        crate::common::typing::leave_text(ui.ctx(), id, &draft.text);
         let dirty = draft.text != self.value;
 
         let rect = response.rect;

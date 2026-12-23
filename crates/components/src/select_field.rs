@@ -14,8 +14,9 @@ use crate::{
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
+    overlay::abandoned,
     picker::{
-        Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key,
+        Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key, toggle_id,
         tree::{TreeIndex, ValueDisplay},
     },
     strings,
@@ -92,6 +93,7 @@ pub struct SelectField<'a> {
     propagation: bool,
     selectable_branches: bool,
     value_display: ValueDisplay,
+    also_named: &'a [(&'a str, &'a str)],
 }
 
 impl<'a> SelectField<'a> {
@@ -121,6 +123,7 @@ impl<'a> SelectField<'a> {
             propagation: true,
             selectable_branches: false,
             value_display: ValueDisplay::Label,
+            also_named: &[],
         }
     }
 
@@ -216,6 +219,13 @@ impl<'a> SelectField<'a> {
         self
     }
 
+    /// Other names the filter finds options by: pairs of a name and an option's id.
+    #[cfg(feature = "data-views")]
+    pub(crate) fn also_named(mut self, names: &'a [(&'a str, &'a str)]) -> Self {
+        self.also_named = names;
+        self
+    }
+
     /// How a tree choice reads its nodes: their label or their path (RC-SELECT-FIELD-9.4).
     pub fn value_display(mut self, display: ValueDisplay) -> Self {
         self.value_display = display;
@@ -243,13 +253,22 @@ fn matches_filter(option: &PickerOption, needle: &str) -> bool {
 
 /// The entries left by `filter`; groups none of whose options match are hidden. Without a
 /// filter the entries are borrowed as they are.
-fn filter_entries<'e>(entries: &'e [PickerEntry], filter: &str) -> Cow<'e, [PickerEntry]> {
+fn filter_entries<'e>(
+    entries: &'e [PickerEntry],
+    filter: &str,
+    also_named: &[(&str, &str)],
+) -> Cow<'e, [PickerEntry]> {
     let needle = normalize_match_text(filter.trim(), FILTER_MATCH);
     if needle.is_empty() {
         return Cow::Borrowed(entries);
     }
+    let named: Vec<&str> = also_named
+        .iter()
+        .filter(|(name, _)| normalize_match_text(name, FILTER_MATCH).contains(&needle))
+        .map(|(_, id)| *id)
+        .collect();
     Cow::Owned(keep_entries(entries, |option| {
-        matches_filter(option, &needle)
+        matches_filter(option, &needle) || named.contains(&option.id.as_str())
     }))
 }
 
@@ -301,7 +320,7 @@ impl SelectField<'_> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("select");
-        let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let editable = self.options.enabled && !self.options.read_only && ui.is_enabled();
         let multiple = matches!(self.value, SelectValue::Multiple(_));
         let options = std::mem::take(&mut self.entries);
@@ -449,6 +468,7 @@ impl SelectField<'_> {
         // Keys on the trigger and in the list (RC-SELECT-FIELD-3.1, RC-SELECT-FIELD-3.6).
         let search_id = id.with("search");
         let trigger_focused = ui.memory(|m| m.has_focus(trigger_id));
+        crate::common::typing::settle_typing(ui.ctx(), search_id);
         let search_focused = ui.memory(|m| m.has_focus(search_id));
         let filtered = filter_entries(
             &entries,
@@ -457,6 +477,7 @@ impl SelectField<'_> {
             } else {
                 ""
             },
+            self.also_named,
         );
         let mut rows = entry_rows(&filtered);
         let mut activate = None;
@@ -495,8 +516,34 @@ impl SelectField<'_> {
                 }
                 memory.scroll = true;
             }
+            // Home, End, Page Up and Page Down are the list's, with the search box focused too.
+            if memory.open && ui.input(|input| input.modifiers.is_none()) {
+                let height = self.options.size.control_height(tokens) + 1.0;
+                let page = (list::MAX_HEIGHT / height).floor().max(1.0) as isize;
+                let from = memory.highlight.clone();
+                let target = ui.input_mut(|input| {
+                    [
+                        (Key::Home, None, 1),
+                        (Key::End, None, -1),
+                        (Key::PageDown, from.as_ref(), page),
+                        (Key::PageUp, from.as_ref(), -page),
+                    ]
+                    .into_iter()
+                    .find(|(key, ..)| input.consume_key(Modifiers::NONE, *key))
+                    .and_then(|(_, from, step)| step_key(&navigable, from, step))
+                });
+                if target.is_some() {
+                    memory.highlight = target;
+                    memory.scroll = true;
+                }
+            }
             if enter || space {
-                activate.clone_from(&memory.highlight);
+                // The filter changed last pass: its first option takes the highlight below.
+                activate = memory.highlight.clone().or_else(|| {
+                    (!memory.filter.is_empty())
+                        .then(|| step_key(&navigable, None, 1))
+                        .flatten()
+                });
             }
             // Right expands a branch or steps into it, Left collapses it or steps to its parent,
             // while the search box is empty (RC-SELECT-FIELD-9.6).
@@ -878,11 +925,8 @@ impl SelectField<'_> {
                     focus_trigger = true;
                 }
                 SelectValue::Multiple(values) => {
-                    if let Some(at) = values.iter().position(|id| *id == picked) {
-                        values.remove(at);
-                        changed = true;
-                    } else if !blocked.contains(&picked) {
-                        values.push(picked);
+                    if !blocked.contains(&picked) {
+                        toggle_id(values, &picked);
                         changed = true;
                     }
                 }
@@ -899,6 +943,15 @@ impl SelectField<'_> {
         });
         if memory.open && pressed_outside && !pressed_inside && open_changed.is_none() {
             set_open(&mut memory, false, &mut open_changed);
+        }
+        // So do the keyboard moving on and the trigger scrolling away (RC-OVERLAY-1.7).
+        if memory.open
+            && open_changed.is_none()
+            && let Some(refocus) =
+                abandoned(&trigger, &[id.with("list").with("popup")], &[trigger_id])
+        {
+            set_open(&mut memory, false, &mut open_changed);
+            focus_trigger |= refocus;
         }
         if focus_trigger {
             ui.memory_mut(|m| m.request_focus(trigger_id));
@@ -1057,6 +1110,17 @@ impl SelectField<'_> {
         ui.ctx().accesskit_node_builder(trigger_id, |node| {
             node.set_expanded(expanded);
         });
+        // Focus stays on the trigger or the search box, which names the highlighted option
+        // (RC-SELECT-FIELD-3.1).
+        if memory.open
+            && let Some(active) =
+                list::active_row(id.with("list"), &rows, memory.highlight.as_ref())
+        {
+            let input = if filterable { search_id } else { trigger_id };
+            ui.ctx().accesskit_node_builder(input, |node| {
+                node.set_active_descendant(active.accesskit_id());
+            });
+        }
         let open = memory.open;
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
         (
@@ -1096,6 +1160,7 @@ fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     let hint = crate::common::placeholder(&child, strings::SEARCH, &font, theme.muted());
+    crate::common::typing::before_edit(ui, id, text);
     let response = child.add(
         TextEdit::singleline(text)
             .id(id)
@@ -1108,6 +1173,7 @@ fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
             .return_key(None)
             .hint_text(hint),
     );
+    crate::common::reveal_focus_at(&response, rect);
     let label = label.to_owned();
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_label(label.clone());

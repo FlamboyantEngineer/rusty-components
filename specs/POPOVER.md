@@ -15,6 +15,9 @@
 - **1.6** `match_trigger_width` makes the panel as wide as its trigger.
 - **1.7** `flush` lays the content against the panel's border without the body's padding, for
   content that lays out its own margins, such as the emoji picker.
+- **1.8** The state the popover keeps goes with its trigger: one whose trigger is not drawn any more
+  (its page changed) is closed when the trigger comes back.
+- **1.9** For assistive technology the trigger opens a dialog, and is expanded while it is open.
 
 ## RC-POPOVER-2 Dismissal
 
@@ -23,9 +26,13 @@
 - **2.2** A modal popover (the default) traps focus and blocks presses beneath it; the press that
   closes it outside goes no further.
 - **2.3** A non-modal popover leaves the page usable: no trap, presses outside go through, and it
-  closes when focus leaves both it and its trigger.
+  closes when focus, once it has moved in, leaves both it and its trigger, or the trigger scrolls
+  out of sight. In the browser a press on the page takes focus; here a press outside closes it
+  whatever it lands on. A list or menu opened inside it is no outside.
 - **2.4** Opening moves focus to the panel itself, or with `initial_focus(InitialFocus::First)` to
   its first focusable element, such as a picker's search field.
+- **2.5** It closes when its trigger is disabled, by itself or by the region around it (a
+  `LoadingRegion` that starts to block).
 
 ## RC-POPOVER-3 Naming
 

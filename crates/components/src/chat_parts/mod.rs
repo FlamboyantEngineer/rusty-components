@@ -144,6 +144,7 @@ pub struct ChatParts<'a> {
     references: Option<MessageReferenceResolver<'a>>,
     group_labels: Option<ToolGroupLabelsFn<'a>>,
     math: bool,
+    images: crate::MarkupImagePolicy,
     #[cfg(feature = "math")]
     math_renderer: Option<crate::MathRenderer<'a>>,
 }
@@ -180,6 +181,7 @@ impl<'a> ChatParts<'a> {
             references: None,
             group_labels: None,
             math: true,
+            images: crate::MarkupImagePolicy::Show,
             #[cfg(feature = "math")]
             math_renderer: None,
         }
@@ -233,6 +235,15 @@ impl<'a> ChatParts<'a> {
     /// The message still streams: a group of steps at its end runs.
     pub fn streaming(mut self, streaming: bool) -> Self {
         self.streaming = streaming;
+        self
+    }
+
+    /// What Markdown images in text, reasoning and questions draw
+    /// (RC-CHAT-PARTS-2.6): the picture, fetched from its address once it comes near the view (the
+    /// default), or, for writers the reader does not trust, a link, which fetches nothing until
+    /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
+    pub fn images(mut self, images: crate::MarkupImagePolicy) -> Self {
+        self.images = images;
         self
     }
 
@@ -381,6 +392,7 @@ impl<'a> ChatParts<'a> {
             references: self.references,
             group_labels: self.group_labels,
             math: self.math,
+            images: self.images,
             #[cfg(feature = "math")]
             math_renderer: self.math_renderer,
             citations,
@@ -393,8 +405,11 @@ impl<'a> ChatParts<'a> {
             .unwrap_or_default();
         let mut awaiting = BTreeSet::new();
         let count = items.len();
+        // Under the message's own id: the parts of another message beside it have the same keys.
         let inner = ui.scope_builder(
-            UiBuilder::new().layout(Layout::top_down(Align::Min)),
+            UiBuilder::new()
+                .scope_id(id.with("parts"))
+                .layout(Layout::top_down(Align::Min)),
             |ui| {
                 // .ui-chat-parts { gap: 8px }
                 ui.spacing_mut().item_spacing.y = 8.0;
@@ -487,6 +502,7 @@ struct Drawer<'d, 'a> {
     references: Option<MessageReferenceResolver<'a>>,
     group_labels: Option<ToolGroupLabelsFn<'a>>,
     math: bool,
+    images: crate::MarkupImagePolicy,
     #[cfg(feature = "math")]
     math_renderer: Option<crate::MathRenderer<'a>>,
     citations: Cow<'d, [ChatSource]>,
@@ -528,6 +544,7 @@ impl Drawer<'_, '_> {
                     .answerable(self.questions.answerable)
                     .dismissible(self.questions.dismissible)
                     .answered_mark(self.questions.mark)
+                    .images(self.images)
                     .request(request)
                     .show(ui);
                 let target = self.target(&question.id);
@@ -654,6 +671,7 @@ impl Drawer<'_, '_> {
                 };
                 let mut markdown = Markdown::new("text", part.text.as_str())
                     .citations(&self.citations)
+                    .images(self.images)
                     .tokens(tokens);
                 #[cfg(feature = "math")]
                 if let Some(found) = &found {
@@ -686,6 +704,7 @@ impl Drawer<'_, '_> {
             .title(part.title.as_deref())
             .duration_ms(part.duration_ms)
             .format(part.format)
+            .images(self.images)
             .expanded(&mut choice)
             .expands_automatically(self.expands_activity)
             .show(ui);

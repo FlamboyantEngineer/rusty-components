@@ -1011,3 +1011,37 @@ fn escape_skips_the_tour() {
     assert!(harness.state().skipped);
     assert!(!harness.state().open);
 }
+
+// RC-DRAWER-2.3: a drawer the host closes during a swipe opens in its place next time.
+#[test]
+fn a_drawer_closed_during_a_swipe_opens_in_place() {
+    let mut harness = harness(true, |ui, open| {
+        Drawer::new("details")
+            .title("Order details")
+            .show(ui.ctx(), open, |ui, _| {
+                ui.label("Order body");
+            });
+    });
+    let body = harness.get_by_label("Order body").rect();
+    let start = body.center() + vec2(0.0, 200.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    harness.event(egui::Event::PointerMoved(start));
+    harness.event(button(start, true));
+    harness.run();
+    let end = start + vec2(80.0, 0.0);
+    harness.event(egui::Event::PointerMoved(end));
+    harness.run();
+    assert!(harness.get_by_label("Order body").rect().min.x > body.min.x + 40.0);
+    *harness.state_mut() = false;
+    harness.run();
+    harness.event(button(end, false));
+    harness.run();
+    *harness.state_mut() = true;
+    harness.run();
+    assert_eq!(harness.get_by_label("Order body").rect(), body);
+}

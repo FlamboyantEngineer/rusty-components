@@ -10,19 +10,27 @@ scroll bars (the viewport draws thin overlay bars that show where it is scrolled
 
 - **1.1** `ImageHotspots::new(source, alt, natural, &hotspots).show(ui)` draws, top to bottom and
   8 px apart, a `ZoomControl` and the viewport: a focusable group named by `.label(…)`, 320 px tall
-  (`.height(…)`), filled with the canvas color inside a 1 px border, with the focus halo while the
+  (`.height(…)`, unless it is not finite and above 0), filled with the canvas color inside a 1 px
+  border, with the focus halo while the
   keyboard focused it. The canvas holds the image (an image node named by `alt`; an empty `alt`
   marks it decorative) and then the hotspots.
 - **1.2** At 100% the canvas fits the viewport inside its border and is never larger than the
   natural size (`natural`, in pixels); the zoom scales that fit. The zoom is the caller's
-  (`.zoom(&mut f64)`) or the widget's own from 100%, and every request shows in `zoom_requested`.
-  The zoom control steps through `DEFAULT_ZOOM_LEVELS`; inside the focused viewport `+` or `=`
-  asks for the next level up and `-` the next level down. `.show_zoom_reset(true)` adds the reset
+  (`.zoom(&mut f64)`) or the widget's own from 100%, which also shows for a zoom
+  that is not finite and above 0, and every request shows in `zoom_requested`.
+  The zoom control steps through `DEFAULT_ZOOM_LEVELS`; while the viewport or one of its
+  hotspots has focus, `+` or `=` asks for the next level up and `-` the next level down.
+  `.show_zoom_reset(true)` adds the reset
   button (100%). A canvas narrower or shorter than the viewport is centred on that axis; a larger
-  one scrolls by dragging, the wheel and the arrow keys (40 px). A new zoom keeps the point at the
+  one scrolls by dragging, the wheel and the arrow keys (40 px), and by the least that brings a
+  hotspot that gains focus into view. The wheel scrolls the canvas to its edge, then the page
+  around the viewport. A new zoom keeps the point at the
   viewport's centre in place as far as the scroll bounds allow. With `.zooms_on_wheel(true)`, the
-  wheel over the viewport steps the zoom one level a notch (small touchpad deltas add up to one),
-  keeping the point under the pointer in place, and does not scroll.
+  wheel over the viewport steps the zoom one level a notch (small touchpad deltas add up to one,
+  a change of direction starting afresh), as do a pinch and the wheel with Ctrl or Cmd,
+  keeping the point under the pointer in place, and does not scroll. Several images in one place
+  zoom and scroll apart; `.id_salt(…)` keeps an image's own state when what comes before it
+  changes.
 - **1.3** Each `Hotspot` (`id`, `label`, `rect`, `pressed`, `disabled`, `tone`, `message`) draws
   one hotspot over `rect`: `x`, `y`, `width` and `height` in percent of the image from its top
   left, so it covers the same part of the image at every zoom and viewport size.

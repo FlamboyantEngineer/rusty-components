@@ -5,7 +5,7 @@ Reference: ui-components `specs/FIELD.md`, `labs/reference/field.css`, `labs/sha
 builds on it, and a host can hold its own control in it.
 
 Not ported: help buttons, decorations, the field menu (Clear, Reset, Set to default), undo
-history beyond the text box's own, previous values, forms and their submit validation, external
+history beyond the text box's own, previous values, external
 form errors, asynchronous validators (a caller shows a running check with `pending`), the
 `responsive` label layout and the message tooltip.
 
@@ -35,12 +35,16 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   ui-components) instead draws a help button one size below the field's after the control,
   6 px apart and centred on its first line, named `Help for <label>`; its tooltip shows the
   help, which also describes the button. Every field control takes `help` and `help_button`.
+- **1.9** In a row or a grid cell a field starts at the top of the row, so fields side by side stay
+  level.
+- **1.10** Pressing the label focuses the control, unless the field is disabled. A control of a
+  host's own finds the press in `FieldContext::label_pressed`.
 
 ## RC-FIELD-2 Control frame
 
 - **2.1** `paint_control_frame` and `control_frame_shapes` draw a text control's frame: the
-  field fill and border at the base radius; the border in the dirty color while dirty, danger
-  while invalid, warning while warning, and the focus color while focused; a 1 px focus outline
+  field fill and border at the base radius; the border in the dirty color while dirty (never while
+  read-only or disabled, which offer no restore either), danger while invalid, warning while warning, and the focus color while focused; a 1 px focus outline
   outside the border while focused (shadcn: the focus halo, and a 3 px danger ring while
   invalid); a dashed border and the inactive fill while read-only; the inactive fill, dimmed to
   the disabled opacity, while disabled.
@@ -48,7 +52,7 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
 ## RC-FIELD-3 Validation
 
 - **3.1** `Validation::decide` decides a field's status in ui-components' order: a required field
-  left empty is invalid with `valueRequired`; then the first error; then pending with
+  left empty (nothing, blank text or an empty list) is invalid with `valueRequired`; then the first error; then pending with
   `validating`; then the first warning; otherwise valid. Issues list errors before warnings.
 - **3.2** An `Issue` has a severity (error or warning), a message and the validity state it
   matches (`ValueMissing`, `TooShort`, `TooLong`, `PatternMismatch`, `TypeMismatch`, `BadInput`,
@@ -60,3 +64,23 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
 - **3.4** The message shows under the control in the danger color while invalid, the warning
   color while warning, muted italic while pending; it describes the control, which is marked
   invalid while the field is.
+
+## RC-FIELD-6 Typing
+
+- **6.1** Keys act in the order they were pressed, however many one frame brings: a field that
+  reads Enter or the arrow keys against its text (the number, select and combobox fields, the
+  command palette, the code editor and the expression field) reads them after the letters typed
+  before them, and before those typed after.
+- **6.2** While an input method composes in a field, Enter, Escape, Tab and the arrow keys are the
+  input method's. A composition left unfinished ends when focus leaves the field, and holds no
+  key of any other field.
+- **6.3** The caret stays inside the text, whatever its script: deleting or passing a word from the
+  end of right-to-left text, or of text that begins with a combining mark, is safe.
+- **6.4** A press outside a field whose text commits when focus leaves it (the text, masked,
+  number, expression, code and inline text fields, the inline edit and a table's cell editor) ends
+  the edit at once, before the release that clicks: choosing another record commits the draft to
+  the record it was typed in. A form that shows one record after another gives each of its fields
+  `id_salt` with the record's id, as a `key` does in React: a record changed any other way, such as
+  by a keyboard shortcut, then leaves no draft behind either.
+- **6.5** Undo stays within the text the field shows: a text the application replaces takes the
+  steps of the text before it away. With `id_salt` by record, each record keeps steps of its own.

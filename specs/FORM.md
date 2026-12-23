@@ -16,8 +16,11 @@ and subscriptions (the response carries the verdict every frame).
 - **1.2** On a submit the form shows every field's validation from then on (`revealed`). While
   any enabled, editable field's value has an error or a check running (invalid or pending,
   shown or not), it blocks: `blocked` is set, `submitted` is not, and focus moves to the first
-  such field's control. A disabled or read-only field never blocks and never takes focus; a
-  read-only field still shows its validation and lists its problems.
+  such field's control: in a group (choices, ratings, segments, code cells, calendar days, a
+  signature's methods) to its chosen option, else the first that takes focus. A disabled or
+  read-only field never blocks and never takes focus; a read-only field still shows its validation
+  and lists its problems. The focused field scrolls into view, here and when a problem list
+  focuses it.
 - **1.3** A submit that no field blocks reports `submitted` (`onSubmit`).
 - **1.4** `validation_mode` sets when the fields inside show their validation (RC-FIELD-3.3),
   `Submit` by default: nothing until the first submit or check, then following the value. A
@@ -32,5 +35,20 @@ and subscriptions (the response carries the verdict every frame).
   `ProblemList` inside the form lists them (RC-PROBLEM-LIST-1.4).
 - **1.8** A form's fields end at an overlay opened inside it (popover, dialog, drawer, menu):
   an overlay draws in a ui of its own, so its fields belong to a form inside it or to none.
-- **1.9** Enter in a text field (`TextField` and the fields built on it) commits the value and
-  submits the form around it, as Enter in a browser form does.
+- **1.9** Enter in a text field (`TextField` and the fields built on it), a number field or a pin
+  input commits the value and submits the form around it, as Enter in a browser form does; in a
+  tags input it does so once no text is left to add. So does Enter on a checkbox or a switch,
+  which keeps its value.
+- **1.10** `pending(true)`, set by the caller while a save runs, makes Enter and `form.submit()` do
+  nothing; the form cannot see its submit button, so the button's own `pending` is set beside it.
+  `form.validate()` still works.
+- **1.11** `form.reset()` in the content, or `Form::reset(ctx, id)` with the `id` of the response
+  after a save, starts the form over from the next frame: no validation shows until the next
+  submit, each field takes its value then as committed, and text a field could not read goes. The
+  values are the caller's to clear.
+- **1.12** Fields in a collapsed `Disclosure`, accordion item, `Section`, `PropertySection` or
+  `PropertyCard` count too. A submit or check with such a section is decided one frame later:
+  that frame draws the collapsed contents out of sight, so their fields register, and a section
+  holding the first blocking field opens before focus moves there. Outside a submit, `blockers`
+  and `problems` list the fields that are drawn only. Parts a property panel's query or `hidden`
+  hides are not checked, nor is content a caller leaves out itself.

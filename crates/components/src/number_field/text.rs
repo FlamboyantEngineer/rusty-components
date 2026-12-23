@@ -44,15 +44,25 @@ pub(crate) fn write(value: Decimal, format: Format) -> String {
     text
 }
 
-/// The decimal a reader's text spells, `Ok(None)` for empty text. It skips spaces and `,` that
-/// group the whole part by threes (`6,000`), reads `−` as a minus, and refuses digits grouped as
+/// The minus signs and dashes read as `-`: `−`, `‒`, `–` and the small and full-width hyphens.
+const MINUS_SIGNS: [char; 5] = ['\u{2212}', '\u{2012}', '\u{2013}', '\u{fe63}', '\u{ff0d}'];
+
+/// Whether `c` is skipped wherever it stands: spaces, direction marks and the byte order mark,
+/// which come along with text copied from a page.
+fn is_skipped(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{feff}')
+}
+
+/// The decimal a reader's text spells, `Ok(None)` for empty text. It skips spaces, direction
+/// marks and `,` that group the whole part by threes (`6,000`), reads `−` and the dashes written
+/// for it as a minus, and refuses digits grouped as
 /// no one writes them (`1,5`, `12,50`, a `,` after the point), so they never read as another
 /// number.
 pub(crate) fn read(text: &str) -> Result<Option<Decimal>, DecimalError> {
     let text: String = text
         .chars()
-        .filter(|c| !c.is_whitespace())
-        .map(|c| if c == '\u{2212}' { '-' } else { c })
+        .filter(|c| !is_skipped(*c))
+        .map(|c| if MINUS_SIGNS.contains(&c) { '-' } else { c })
         .collect();
     if text.is_empty() {
         return Ok(None);
@@ -61,7 +71,12 @@ pub(crate) fn read(text: &str) -> Result<Option<Decimal>, DecimalError> {
     if fraction.contains(',') || !grouped_by_threes(whole) {
         return Err(DecimalError::Unreadable);
     }
-    text.replace(',', "").parse().map(Some)
+    let mut text = text.replace(',', "");
+    if text.contains('.') {
+        // Zeros at a fraction's end say nothing, however many there are.
+        text.truncate(text.trim_end_matches('0').len());
+    }
+    text.parse().map(Some)
 }
 
 /// Whether the `,` in a whole part (with its sign) group it by threes: the first group holds one
@@ -112,6 +127,22 @@ mod tests {
         assert_eq!(read("\u{2212}12.5"), Ok(Some(d("-12.5"))));
         assert_eq!(read("1 000.5"), Ok(Some(d("1000.5"))));
         assert_eq!(read("1."), Ok(Some(d("1"))));
+        // Dashes written for a minus, and marks copied along with a number.
+        for text in [
+            "\u{2212}5",
+            "\u{2012}5",
+            "\u{2013}5",
+            "\u{fe63}5",
+            "\u{ff0d}5",
+            "\u{200e}-5",
+            "\u{200f}\u{61c}-5\u{feff}",
+        ] {
+            assert_eq!(read(text), Ok(Some(d("-5"))), "{text:?}");
+        }
+        let zeros = "0".repeat(40);
+        assert_eq!(read(&format!("1.{zeros}")), Ok(Some(d("1"))));
+        assert_eq!(read(&format!("0.{zeros}")), Ok(Some(d("0"))));
+        assert!(read(&format!(".{zeros}1")).is_err());
         for text in ["1,5", "12,50", "1,2345", "0.5,5", "-", ".", "abc"] {
             assert!(read(text).is_err(), "{text} should be unreadable");
         }

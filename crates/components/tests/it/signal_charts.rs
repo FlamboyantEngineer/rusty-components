@@ -402,3 +402,58 @@ fn removing_a_row_keeps_the_others_state() {
     assert!(harness.query_by_label("Voltage plot").is_none());
     let _ = harness.get_by_role_and_label(Role::Pane, "Current plot");
 }
+
+/// A chart of one channel whose axis shows `range`, with its Set range dialog open.
+fn range_dialog(range: (f64, f64)) -> Harness<'static, Option<(f64, f64)>> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 560.0))
+        .build_ui_state(
+            move |ui, set: &mut Option<(f64, f64)>| {
+                let response = LinkedLineChart::new("capture", "Capture")
+                    .show_readings(false)
+                    .channel(
+                        LinkedChannel::new("v", "Voltage", [(0.0, range.0), (4.0, range.1)])
+                            .y_range(range.0, range.1),
+                    )
+                    .show(ui);
+                *set = response.y_ranges.first().map(|(_, range)| *range);
+            },
+            None,
+        );
+    harness.run();
+    open_axis_menu(&mut harness, "Voltage");
+    harness.get_by_label("Set range…").click();
+    for _ in 0..6 {
+        harness.run();
+    }
+    harness
+}
+
+// RC-CHART-15.9: the fields open with enough digits to tell the bounds of a narrow range apart,
+// and bounds left alone apply as they are.
+#[test]
+fn set_range_tells_narrow_bounds_apart() {
+    for (range, minimum, maximum) in [
+        ((1000.1, 1000.4), "1,000.1", "1,000.4"),
+        ((12_345.212_345, 12_345.4), "12,345.212", "12,345.4"),
+        ((99_999.5, 100_000.4), "99,999.5", "100,000.4"),
+        ((1.25e-12, 4.5e-12), "0.00000000000125", "0.0000000000045"),
+        ((0.0, 5.0), "0", "5"),
+    ] {
+        let mut harness = range_dialog(range);
+        let field = |harness: &Harness<'_, _>, name: &str| {
+            harness
+                .get_by_role_and_label(Role::TextInput, name)
+                .value()
+                .unwrap_or_default()
+        };
+        assert_eq!(field(&harness, "Minimum"), minimum);
+        assert_eq!(field(&harness, "Maximum"), maximum);
+        assert!(harness.query_by_label_contains("must be below").is_none());
+        harness.get_by_role_and_label(Role::Button, "Apply").click();
+        for _ in 0..3 {
+            harness.run();
+        }
+        assert_eq!(*harness.state(), Some(range), "untouched bounds stay exact");
+    }
+}

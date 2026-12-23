@@ -401,3 +401,129 @@ fn collapsing_keeps_cards_and_lanes_name_their_cells() {
     );
     assert_eq!(harness.state().collapses, 2);
 }
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_moves_a_card() {
+    super::drags::only_the_primary_button_drags(
+        "board",
+        || board(desk()),
+        |harness| {
+            let rect = |label| harness.get_by_role_and_label(Role::Row, label).rect();
+            let to = rect("Pick figs");
+            let to = egui::pos2(to.center().x, to.min.y + 4.0);
+            (rect("Pick plums").center(), to)
+        },
+        |harness| format!("{:?}", harness.state().moves),
+    );
+}
+
+// RC-LAYOUT-4.1
+#[test]
+fn stands_in_its_place_from_the_first_frame() {
+    super::first_frame::stands_from_its_first_frame("Board", &mut board(desk()));
+}
+
+#[test]
+fn a_card_held_at_the_edge_scrolls_to_the_columns_out_of_view() {
+    // RC-BOARD-2.2, RC-DRAG-HANDLE-1.5
+    let mut harness = board(desk());
+    harness.set_size(egui::vec2(400.0, 600.0));
+    harness.run();
+    let from = harness
+        .get_by_role_and_label(Role::Row, "Pick plums")
+        .rect()
+        .center();
+    let edge = egui::pos2(390.0, from.y);
+    harness.event(Event::PointerMoved(from));
+    harness.step();
+    press(&mut harness, from, true);
+    harness.step();
+    harness.event(Event::PointerMoved(edge));
+    for _ in 0..120 {
+        harness.step();
+    }
+    press(&mut harness, edge, false);
+    harness.run();
+    let moved: Vec<&str> = harness
+        .state()
+        .moves
+        .iter()
+        .map(|moved| moved.column.as_str())
+        .collect();
+    assert_eq!(moved, ["done"]);
+}
+
+fn focused(harness: &Harness<'_, Desk>, card: &str) -> bool {
+    harness
+        .get_by_role_and_label(Role::Row, &format!("Pick {card}"))
+        .is_focused()
+}
+
+#[test]
+fn a_press_or_a_drop_gives_a_card_focus_for_its_keys() {
+    // RC-BOARD-4.1
+    let mut harness = board(desk());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Row, "Pick pears")
+        .click();
+    harness.run();
+    assert!(focused(&harness, "pears"));
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+    harness.run();
+    assert_eq!(
+        harness
+            .state()
+            .moves
+            .last()
+            .map(|moved| moved.target.clone()),
+        Some(Some("plums".to_owned()))
+    );
+    // A dropped card takes focus where it lands.
+    let from = harness
+        .get_by_role_and_label(Role::Row, "Pick apples")
+        .rect()
+        .center();
+    let target = harness.get_by_role_and_label(Role::Row, "Pick figs").rect();
+    drag(
+        &mut harness,
+        from,
+        egui::pos2(target.center().x, target.min.y + 4.0),
+    );
+    harness.run();
+    assert!(order(&harness).contains(&("apples", "doing".to_owned())));
+    assert!(focused(&harness, "apples"));
+}
+
+#[test]
+fn focus_moves_to_the_nearest_card_when_the_focused_one_goes() {
+    // RC-BOARD-4.1
+    let mut harness = board(desk());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Row, "Pick apples")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert!(focused(&harness, "pears"));
+    harness.state_mut().cards.retain(|card| card.id != "pears");
+    harness.run();
+    assert!(focused(&harness, "plums"), "the card that took its place");
+    harness.state_mut().cards.retain(|card| card.id != "plums");
+    harness.run();
+    assert!(focused(&harness, "apples"), "the last card of the cell");
+    // Focus elsewhere stays there.
+    harness
+        .get_by_role_and_label(Role::Button, "Collapse Doing")
+        .focus();
+    harness.run();
+    harness.state_mut().cards.retain(|card| card.id != "apples");
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Collapse Doing")
+            .is_focused()
+    );
+}

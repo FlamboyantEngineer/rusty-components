@@ -200,6 +200,8 @@ struct Memory {
     refocus: bool,
     /// Rows a page shows, from the last pass.
     page: usize,
+    /// The cell that stood in for the current one while an axis had no items.
+    stand_in: Option<Id>,
 }
 
 /// A movement key pressed on the focused cell.
@@ -330,17 +332,13 @@ impl<'a> RelationMatrix<'a> {
 
     /// The width of a column, 32 points by default.
     pub fn column_width(mut self, width: f32) -> Self {
-        if width > 0.0 {
-            self.column_width = width;
-        }
+        self.column_width = crate::common::size_or(width, self.column_width);
         self
     }
 
     /// The height of a row, 32 points by default.
     pub fn row_height(mut self, height: f32) -> Self {
-        if height > 0.0 {
-            self.row_height = height;
-        }
+        self.row_height = crate::common::size_or(height, self.row_height);
         self
     }
 
@@ -430,6 +428,17 @@ impl<'a> RelationMatrix<'a> {
         current.row = key_of(self.rows, current.at.row);
         current.column = key_of(self.columns, current.at.column);
 
+        // While an axis is empty, as while its items load, the place waits for them and a cell
+        // that is left stands in, handing its focus over.
+        let waiting = rows == 0 || columns == 0;
+        let shown = cell_id(id, self.rows, self.columns, current.at);
+        if let Some(stand_in) = memory.stand_in.take()
+            && stand_in != shown
+            && ui.memory(|memory| memory.has_focus(stand_in))
+        {
+            memory.refocus = true;
+        }
+
         let mut run = Run {
             matrix: &self,
             id,
@@ -467,6 +476,7 @@ impl<'a> RelationMatrix<'a> {
             node.set_column_count(columns + 1);
         });
 
+        let went = run.next.is_some();
         if let Some(next) = run.next {
             current.at = next;
             current.row = key_of(self.rows, next.row);
@@ -480,7 +490,11 @@ impl<'a> RelationMatrix<'a> {
             ui.ctx().request_repaint();
         }
         memory.page = run.page;
-        memory.current = Some(current);
+        if waiting && !went {
+            memory.stand_in = Some(shown);
+        } else {
+            memory.current = Some(current);
+        }
         let out = run.out;
         crate::common::memory::put_state(ui.ctx(), id, memory);
         RelationMatrixResponse {
@@ -541,7 +555,7 @@ impl Run<'_, '_> {
         let first = (start / size).floor().max(0.0) as usize;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let last = (end / size).ceil().max(0.0) as usize;
-        first.saturating_sub(OVERSCAN)..(last + OVERSCAN).min(count)
+        first.saturating_sub(OVERSCAN)..last.saturating_add(OVERSCAN).min(count)
     }
 
     fn draw(&mut self, ui: &mut Ui, origin: Pos2, viewport: Rect) {
@@ -694,7 +708,8 @@ impl Run<'_, '_> {
         self.paint(ui, part, rect, &response);
 
         if response.clicked() || response.secondary_clicked() {
-            if !is_current {
+            // A press focuses the cell, also the one that is the tab stop already.
+            if !is_current || !response.has_focus() {
                 self.next = Some(spot);
             }
             if response.clicked()

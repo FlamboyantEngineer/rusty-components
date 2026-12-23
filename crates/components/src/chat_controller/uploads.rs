@@ -18,7 +18,7 @@ pub(super) struct Upload {
 }
 
 /// The file as a sent or queued message carries it: without its upload status.
-fn to_uploaded(file: &AttachmentData) -> AttachmentData {
+pub(super) fn to_uploaded(file: &AttachmentData) -> AttachmentData {
     AttachmentData {
         status: None,
         progress: None,
@@ -67,7 +67,7 @@ impl ChatController {
         }
         let added: Vec<(String, ChatFile)> = files
             .into_iter()
-            .map(|file| (self.ids.next(), file))
+            .map(|file| (self.new_id(), file))
             .collect();
         for (id, file) in &added {
             let mut attachment = AttachmentData::new(id.clone(), &file.name, &file.media_type);

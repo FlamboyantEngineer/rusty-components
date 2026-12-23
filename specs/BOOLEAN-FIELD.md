@@ -21,11 +21,13 @@ the dropdown and toggle button (UIC-BOOLEAN-FIELD-3.4).
 - **1.4** The checkbox and the switch are named by the field label; the toggle button by its
   caption then the label; the segments form a radio group. Each reports required, invalid and
   read-only.
+  Pressing the label flips the checkbox or the switch as pressing it does, unless it is locked.
 
 ## RC-BOOLEAN-FIELD-2 Interaction
 
 - **2.1** A press (or Space) on the checkbox, switch or toggle button flips the value and
-  commits it (`PickResponse::committed`); an unset value becomes true. Picking a segment or an
+  commits it (`PickResponse::committed`); an unset value becomes true.
+  Enter on the checkbox or the switch submits the form around it instead (RC-FORM-1.9). Picking a segment or an
   option sets and commits its value.
 - **2.2** With `allows_unset`, presses cycle unset, true, false and unset again; the segments
   and the dropdown list the unset value first. Without it, a press never unsets the value.

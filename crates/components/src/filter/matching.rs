@@ -81,12 +81,17 @@ fn real_day(text: &str) -> Option<Date> {
 
 /// The day a record's text falls on: an instant's day in `zone`, else the written day.
 fn record_day(text: &str, zone: &jiff::tz::TimeZone) -> Option<Date> {
+    let text = text.trim();
     let day = real_day(text.get(..10)?)?;
     if text.len() == 10 {
         return Some(day);
     }
-    // A date and time with an offset (and maybe a zone annotation) is an instant.
-    let Ok(instant) = text.parse::<jiff::Timestamp>() else {
+    // A date and time with an offset or a zone annotation is an instant.
+    let zoned = || {
+        text.parse::<jiff::ZonedDateTime>()
+            .map(|zoned| zoned.timestamp())
+    };
+    let Ok(instant) = text.parse::<jiff::Timestamp>().or_else(|_| zoned()) else {
         return Some(day);
     };
     let seconds = instant.as_second() + i64::from(zone.to_offset(instant).seconds());
@@ -369,6 +374,22 @@ mod tests {
         let zone = jiff::tz::TimeZone::try_system_with_tz_env(Some(b"Asia/Tokyo"))
             .expect("jiff reads the system's zone");
         assert_eq!(zone.iana_name(), Some("Asia/Tokyo"));
+    }
+
+    // RC-FILTER-BAR-3.1: an instant may name its zone with an offset, an annotation or both.
+    #[test]
+    fn a_time_with_only_a_zone_is_an_instant() {
+        let zone = jiff::tz::TimeZone::get("America/New_York").expect("a known zone");
+        for text in [
+            "2026-03-01T12:00:00[Asia/Tokyo]",
+            "2026-03-01T12:00:00+09:00",
+            "2026-03-01T12:00:00+09:00[Asia/Tokyo]",
+        ] {
+            assert_eq!(record_day(text, &zone), Date::new(2026, 2, 28), "{text}");
+        }
+        // Without either it is the day written.
+        let written = record_day("2026-03-01T12:00:00", &zone);
+        assert_eq!(written, Date::new(2026, 3, 1));
     }
 
     #[test]

@@ -5,7 +5,8 @@
 - **1.1** An avatar shows a picture when `image` is set and loads, else initials, else (for
   `AvatarKind::Group`) the users glyph on the surface with a border.
 - **1.2** Initials come from the first and last words of the name, else its first two
-  characters, upper-cased; `initials` replaces them.
+  characters, upper-cased; `initials` replaces them. A character is what a reader sees as one (a
+  grapheme cluster): a flag or a letter with its accent stays whole.
 - **1.3** The fill is a categorical color slot picked by ui-components' rolling UTF-16 hash of
   `color_key` (else the name), so both libraries give a person the same color; `color_slot`
   fixes it and `color_count` narrows the palette.

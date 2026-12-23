@@ -246,3 +246,38 @@ fn inline_field_submits_on_enter() {
     assert_eq!(harness.state().submitted, ["x^2"]);
     assert_eq!(harness.state().source, "x^2");
 }
+
+// RC-MATH-PREVIEW-1.5: source the parser cannot take shows as invalid math.
+#[test]
+fn hostile_source_shows_as_invalid() {
+    for source in [r"\charé", r"\begin{alignat}{é}x\end{alignat}"] {
+        let mut harness = preview(source, 10_000);
+        harness.run();
+        assert_eq!(harness.state().status, MathStatus::Invalid, "{source}");
+        harness.get_by_label("Expected a number after the command.");
+        harness.get_by_label(source);
+    }
+    let deep: &'static str = Box::leak(format!("{}x", r"\sqrt".repeat(800)).into_boxed_str());
+    let mut harness = preview(deep, 10_000);
+    harness.run();
+    assert_eq!(harness.state().status, MathStatus::Invalid);
+    harness.get_by_label("Commands are nested too deep without braces.");
+}
+
+// RC-MATH-PREVIEW-1.6: lengths written in the source never make math as tall or as wide as they
+// say, nor end the application.
+#[test]
+fn lengths_in_the_source_are_bounded() {
+    for (source, most) in [
+        (r"\Space{1em}{100000em}{0em}", 200.0),
+        (r"\genfrac{}{}{100000pt}{}{a}{b}", 250.0),
+        (r"\begin{matrix}a\\[99999em]b\end{matrix}", 300.0),
+        (r"a\hspace{99999999999em}b", 60.0),
+    ] {
+        let mut harness = preview(source, 10_000);
+        harness.run();
+        assert_eq!(harness.state().status, MathStatus::Ready, "{source}");
+        let height = harness.get_by_role(Role::Math).rect().height();
+        assert!(height < most, "{source}: {height}");
+    }
+}

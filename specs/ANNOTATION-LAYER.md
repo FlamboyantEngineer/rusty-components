@@ -24,7 +24,7 @@ margins, the card slide transition.
   `--ref-highlight-current` for the current annotation. Marks are paint only, absent from the
   accessibility tree, and are clipped to the content column.
 - **1.2** An annotation's `rects` are its anchor, in points from the top left corner of the
-  layer's content. Without them, an annotation with a `target` is anchored by the boxes the
+  layer's content; one that is not finite is left out. Without them, an annotation with a `target` is anchored by the boxes the
   content reports for that target with `AnnotationTargets::mark(ui, target, rect)` (one call per
   box) or `mark_text(ui, target, galley_pos, galley, chars)` (one box per line of a run of a
   galley, as an inline element's client rects). An annotation with neither, or whose target the
@@ -39,7 +39,9 @@ margins, the card slide transition.
 - **1.5** A reported box is cut to the clip rectangle of the `Ui` that reports it (a scroll area
   or any clipping container), and a box none of which shows is left out of the marks and the hit
   testing. A target clipped wholly out of view draws no mark and cannot be pressed but keeps its
-  annotation: its card is not orphaned and stays level with the top of its boxes.
+  annotation: its card is not orphaned and stays level with the top of its boxes. A press outside
+  the clip rectangle of the layer itself (below the scroll area it is in) reaches none of its
+  marks, owner `rects` included, and none of its cards.
 
 ## RC-ANNOTATION-LAYER-2 Margin
 
@@ -60,8 +62,8 @@ margins, the card slide transition.
   margin, whichever is taller.
 - **2.4** The cards are one tab stop: the card holding focus, else the current card, else the
   first is focusable, the others are not. While a card itself has focus, ArrowDown and ArrowUp
-  focus the next and the previous card, and Home and End the first and the last; the card shows
-  the focus ring. Focus moving into a card, onto it or a control inside it, makes its annotation
+  focus the next and the previous card, and Home and End the first and the last; a scroll area
+  around the layer scrolls to the card focused, and the card shows the focus ring. Focus moving into a card, onto it or a control inside it, makes its annotation
   current once no pointer button is held.
 - **2.5** With `presentation(AnnotationPresentation::Icons)` each item is an entry holding a
   marker button (28 px round, `--ref-surface`, a 1 px `--ref-border` border, `--ref-warning-fill`

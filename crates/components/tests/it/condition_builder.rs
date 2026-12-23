@@ -320,3 +320,34 @@ fn rules_show_their_messages() {
             .is_some()
     );
 }
+
+// RC-LAYOUT-4.1
+#[test]
+fn stands_in_its_place_from_the_first_frame() {
+    super::first_frame::stands_from_its_first_frame("ConditionBuilder", &mut builder(tree()));
+}
+
+// RC-CONDITION-BUILDER-1.3: with the clock, an empty date opens its calendar on today's month.
+#[test]
+fn a_date_rules_calendar_opens_on_today() {
+    let fields = vec![FilterField::new("due", "Due", FilterFieldType::Date)];
+    let mut root = ConditionGroup::new("root");
+    root.rules = vec![rule("a", "due", FilterOperator::Equals, FilterValue::Null)];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 700.0))
+        .build_ui_state(
+            |ui, root: &mut ConditionGroup| {
+                // Noon, June 15, 2026.
+                ConditionBuilder::new("tree", &fields, root)
+                    .now(1_781_524_800.0)
+                    .show(ui);
+            },
+            root,
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Calendar")
+        .click();
+    harness.run();
+    assert!(harness.query_all_by_label("June 2026").next().is_some());
+}

@@ -8,3 +8,28 @@
   ring clear of the box in the reference flavor, a 1 px ring with a translucent 3 px halo in the
   shadcn flavor. Rows that fill their container (menu rows, tabs, segments) draw the 2 px inset
   ring. Checkboxes, radios and switches draw a 2 px outline 2 px off their mark.
+- **1.3** A control that takes focus shows: the views around it (a scroll region, a dialog's body, a
+  conversation, an egui scroll area) scroll the least that brings it into view, as a browser does
+  for Tab and `focus()`. A control focused by a press on it stays where it is.
+- **1.4** A held Enter or Space presses the focused control once, when the key goes down: its
+  repeats press nothing. A number field's steps repeat while their key or button is held.
+- **1.5** A widget that takes away the control the reader pressed (a restore or reset button, a
+  removed file's button, Retry, a dock's launcher) hands its focus to the control the action was
+  about, else to the nearest one left, since egui starts Tab over at the top of the window when
+  nothing has focus.
+
+## RC-FOCUS-2 Assistive technology
+
+- **2.1** Every slider and splitter tells assistive technology its value, bounds and step, and
+  offers Increment, Decrement and Set value while it is enabled: a zoom control's and an effort's
+  slider, a color's area (its saturation) and tracks, a column's resizer, a split's, a dock panel's
+  and a resize handle's bar. A date or time segment offers Increment and Decrement. Each acts as the
+  arrow keys do, with or without keyboard focus.
+
+## RC-FOCUS-3 Drags
+
+- **3.1** Only the primary button drags: tabs, list and table rows, columns, cards, steps, files,
+  tiles, bars and events, separators, carousels, sliders and a color's area. Another button starts
+  no drag and sets no value, so its press opens the context menu wherever it is let go.
+- **3.2** Another button pressed or let go during a drag neither moves the drag's start nor ends
+  it; the drag lasts until the primary button is up or Escape.

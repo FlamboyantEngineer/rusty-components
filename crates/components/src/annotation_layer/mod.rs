@@ -248,6 +248,17 @@ impl<'a> AnnotationLayer<'a> {
     fn show_inner<R>(
         self,
         ui: &mut Ui,
+        margin: Option<AnnotationMargin<'_>>,
+        content: impl FnOnce(&mut Ui, &mut AnnotationTargets) -> R,
+        card: &mut dyn FnMut(&mut Ui, &Annotation, AnnotationCardState),
+    ) -> AnnotationLayerResponse<R> {
+        crate::common::upright(ui, |ui| self.show_inner_upright(ui, margin, content, card))
+    }
+
+    /// [`Self::show_inner`] in a layout that runs down from the top left.
+    fn show_inner_upright<R>(
+        self,
+        ui: &mut Ui,
         mut margin: Option<AnnotationMargin<'_>>,
         content: impl FnOnce(&mut Ui, &mut AnnotationTargets) -> R,
         card: &mut dyn FnMut(&mut Ui, &Annotation, AnnotationCardState),
@@ -326,6 +337,8 @@ impl<'a> AnnotationLayer<'a> {
         });
         if let Some(pos) = clicked
             && content_area.contains(pos)
+            // Not one scrolled out of the area around the layer.
+            && ui.clip_rect().contains(pos)
             && ui.ctx().layer_id_at(pos) == Some(ui.layer_id())
             && let Some(hit) = find_annotation_at(&anchors, pos - top_left.to_vec2())
         {
@@ -379,10 +392,12 @@ fn anchor(annotations: &[Annotation], targets: &AnnotationTargets) -> Vec<Anchor
         .iter()
         .map(|annotation| {
             if let Some(rects) = &annotation.rects {
+                // A rectangle without a place anchors nothing.
+                let rects: Vec<Rect> = rects.iter().copied().filter(Rect::is_finite).collect();
                 let top = rects.iter().map(Rect::top).reduce(f32::min);
                 return AnchoredAnnotation {
                     annotation: annotation.clone(),
-                    rects: rects.clone(),
+                    rects,
                     top,
                 };
             }

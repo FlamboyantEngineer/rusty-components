@@ -46,6 +46,29 @@ fn visuals_of(
     }
 }
 
+/// Sets the text styles of `ctx` that draw in a weight of their own, buttons and headings, in that
+/// weight's family or, without the families, in the proportional one.
+#[cfg(feature = "geist")]
+pub(crate) fn use_weights(ctx: &egui::Context, installed: bool) {
+    ctx.all_styles_mut(|style| {
+        for (text_style, weight) in [
+            (TextStyle::Button, Weight::Medium),
+            (TextStyle::Heading, Weight::Strong),
+        ] {
+            let (from, to) = if installed {
+                (egui::FontFamily::Proportional, weight.family())
+            } else {
+                (weight.family(), egui::FontFamily::Proportional)
+            };
+            if let Some(font) = style.text_styles.get_mut(&text_style)
+                && font.family == from
+            {
+                font.family = to;
+            }
+        }
+    });
+}
+
 /// The style egui draws with under `theme`.
 pub fn style(theme: &Theme) -> Style {
     let tokens = theme.tokens;

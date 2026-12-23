@@ -228,13 +228,13 @@ pub(crate) fn read_message_text(message: &ChatMessageData) -> Cow<'_, str> {
 /// The most characters a quote's excerpt keeps.
 const EXCERPT_LENGTH: usize = 140;
 
-/// One line of `text`, cut with an ellipsis past 140 characters (`toExcerpt`).
+/// One line of `text`, cut with an ellipsis past 140 characters (`toExcerpt`), between letters.
 pub(crate) fn to_excerpt(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= EXCERPT_LENGTH {
         return line;
     }
-    let cut: String = line.chars().take(EXCERPT_LENGTH - 1).collect();
+    let cut = crate::common::whole_prefix(&line, EXCERPT_LENGTH - 1);
     format!("{}\u{2026}", cut.trim_end())
 }
 
@@ -319,5 +319,11 @@ mod tests {
         let cut = to_excerpt(&long);
         assert!(cut.chars().count() <= 140);
         assert!(cut.ends_with('\u{2026}'));
+        // An accent stays with its letter.
+        let accented = format!("{}e\u{301}{}", "a".repeat(138), "b".repeat(9));
+        assert_eq!(
+            to_excerpt(&accented),
+            format!("{}\u{2026}", "a".repeat(138))
+        );
     }
 }

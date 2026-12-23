@@ -17,11 +17,13 @@ pub use layout::{
 
 use crate::{
     Glyph, MenuEntry,
-    common::{focus_visible, paint_focus_halo},
+    common::{dashed_line, drag_dropped, focus_visible, paint_focus_halo, size_or},
     overlay::announcer::{Announcer, Politeness},
     strings,
 };
 
+/// The height of one row by default.
+const ROW_HEIGHT: f32 = 80.0;
 /// `.ui-dashboard-grid { gap: 12px }`.
 const GAP: f32 = 12.0;
 /// `.ui-dashboard-grid__move { width: 32px; height: 20px }`.
@@ -191,7 +193,7 @@ impl<'a> DashboardGrid<'a> {
             layout,
             items: None,
             columns: 12,
-            row_height: 80.0,
+            row_height: ROW_HEIGHT,
             min_column_width: None,
             editing: false,
             tile: None,
@@ -218,7 +220,7 @@ impl<'a> DashboardGrid<'a> {
 
     /// The height of one row, in points, 80 by default.
     pub fn row_height(mut self, height: f32) -> Self {
-        self.row_height = height.max(1.0);
+        self.row_height = size_or(height, ROW_HEIGHT).max(1.0);
         self
     }
 
@@ -295,6 +297,12 @@ impl<'a> DashboardGrid<'a> {
         if !editable {
             memory.gesture = None;
         }
+        // A tile removed under its drag never reports that the drag stopped.
+        if memory.gesture.is_some()
+            && !ui.input(|input| input.pointer.any_down() || input.pointer.any_released())
+        {
+            memory.gesture = None;
+        }
         if let Some(gesture) = memory.gesture.as_mut() {
             let current = base.iter().find(|item| item.id == gesture.id);
             if current.is_none_or(|item| !item.same_cells(&gesture.origin)) {
@@ -318,7 +326,11 @@ impl<'a> DashboardGrid<'a> {
             order.push(item);
         }
 
-        let rows = shown.iter().map(|item| item.y + item.h).max().unwrap_or(0);
+        let mut rows = shown.iter().map(DashboardItem::bottom).max().unwrap_or(0);
+        if rows == 0 && self.editing && !self.space_menu.is_empty() {
+            // Room for the menu that fills an empty grid: as tall as a tile without a place.
+            rows = 2;
+        }
         let step = vec2((width + GAP) / shown_columns as f32, self.row_height + GAP);
         let height = if rows == 0 {
             0.0
@@ -497,7 +509,7 @@ impl Run<'_> {
                 outer.left_top(),
             ];
             let stroke = Stroke::new(1.0, self.theme.border_strong());
-            painter.extend(egui::Shape::dashed_line(&corners, stroke, 3.0, 3.0));
+            painter.extend(dashed_line(ui.clip_rect(), &corners, stroke, 3.0, 3.0));
         }
 
         // The tile's own Ui is its group and a context menu target, under its handles and content
@@ -570,6 +582,7 @@ impl Run<'_> {
             self.handle_id(&item.id, kind),
             Sense::click_and_drag(),
         );
+        let response = crate::common::drag::primary(response);
         let label = if kind == DashboardTileAction::Move {
             strings::move_tile(&tile.label)
         } else {
@@ -632,11 +645,19 @@ impl Run<'_> {
         let mut next = origin.clone();
         if kind == DashboardTileAction::Move {
             next.x = add(origin.x, dx, 0, self.columns.saturating_sub(origin.w));
-            next.y = add(origin.y, dy, 0, u32::MAX / 2);
+            next.y = add(origin.y, dy, 0, layout::MAX_ROWS);
         } else {
             let widest = self.columns.saturating_sub(origin.x).max(1);
-            next.w = add(origin.w, dx, tile.min_columns.min(widest), widest);
-            next.h = add(origin.h, dy, tile.min_rows, u32::MAX / 2);
+            // A side the step leaves alone keeps its span, and a tile stored below its minimum
+            // never grows from a step that shrinks it.
+            let least = |minimum: u32, span: u32, delta: i64| match delta.signum() {
+                1 => minimum,
+                _ => minimum.min(span),
+            };
+            let columns = least(tile.min_columns.min(widest), origin.w, dx);
+            next.w = add(origin.w, dx, columns, widest);
+            let rows = least(tile.min_rows, origin.h, dy);
+            next.h = add(origin.h, dy, rows, layout::MAX_ROWS);
         }
         next
     }
@@ -714,6 +735,7 @@ impl Run<'_> {
         if handle.drag_stopped()
             && let Some(gesture) = self.memory.gesture.take_if(|gesture| ours(gesture))
             && !gesture.cancelled
+            && drag_dropped(handle)
         {
             self.commit(ui, tile, &gesture.target, kind);
         }

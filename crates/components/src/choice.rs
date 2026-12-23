@@ -8,7 +8,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Glyph,
-    common::{focus_visible, galley, paint_focus_inset},
+    common::{access::accesskit_node, focus_visible, galley, paint_focus_inset, wrapping_galley},
 };
 
 /// The outline ui-components draws 2 pixels off a focused mark (`outline-offset: 2px`).
@@ -28,7 +28,7 @@ pub(crate) fn paint_focus_outline(ui: &Ui, rect: Rect, corner: CornerRadius, the
 fn space_after_sibling(ui: &mut Ui, kind: &'static str) {
     let id = ui.scope_id().with(("rc-sibling", kind));
     let pass = ui.ctx().cumulative_pass_nr();
-    let last: Option<(u64, egui::Pos2)> = ui.data(|data| data.get_temp(id));
+    let last: Option<(u64, egui::Pos2)> = crate::common::memory::recall_drawn(ui.ctx(), id);
     if ui.layout().main_dir() == egui::Direction::LeftToRight
         && last.is_some_and(|(at_pass, at)| at_pass == pass && at == ui.cursor().min)
     {
@@ -40,7 +40,7 @@ fn space_after_sibling(ui: &mut Ui, kind: &'static str) {
 fn note_sibling(ui: &mut Ui, kind: &'static str) {
     let id = ui.scope_id().with(("rc-sibling", kind));
     let at = (ui.ctx().cumulative_pass_nr(), ui.cursor().min);
-    ui.data_mut(|data| data.insert_temp(id, at));
+    crate::common::memory::keep_drawn(ui.ctx(), id, at);
 }
 
 /// Allocates a mark-then-label row as tall as a control of `size` and paints the label.
@@ -53,7 +53,13 @@ fn mark_row(
     theme: &Theme,
 ) -> (Rect, Rect, Response) {
     let tokens = theme.tokens;
-    let text = galley(ui, label.clone(), theme.control_font(size, Weight::Regular));
+    // `.ui-checkbox`: a label that wraps makes the row taller (RC-CHECKBOX-1.4).
+    let text = wrapping_galley(
+        ui,
+        label.clone(),
+        theme.control_font(size, Weight::Regular),
+        ui.available_width() - mark.x - gap,
+    );
     let has_label = !label.is_empty();
     let width = mark.x + if has_label { gap + text.size().x } else { 0.0 };
     let height = size.control_height(tokens).max(text.size().y);
@@ -63,6 +69,7 @@ fn mark_row(
         Sense::hover()
     };
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+    let response = crate::common::press::once(response);
     let mark_rect = Rect::from_min_size(pos2(rect.min.x, rect.center().y - mark.y / 2.0), mark);
     if has_label && ui.is_rect_visible(rect) {
         let color = if ui.is_enabled() {
@@ -136,7 +143,7 @@ impl Checkbox<'_> {
         let side = self.size.mark_size(tokens);
         let (_, mark, mut response) =
             mark_row(ui, self.size, Vec2::splat(side), 6.0, &self.label, &theme);
-        if response.clicked() {
+        if crate::form::flips(ui, &response) {
             *self.checked = !*self.checked;
             response.mark_changed();
         }
@@ -145,6 +152,16 @@ impl Checkbox<'_> {
         crate::common::access::widget_info(&response, &|| {
             WidgetInfo::selected(Role::CheckBox, enabled, checked, self.label.text())
         });
+        if self.indeterminate || self.invalid {
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
+                if self.indeterminate {
+                    node.set_toggled(egui::accesskit::Toggled::Mixed);
+                }
+                if self.invalid {
+                    node.set_invalid(egui::accesskit::Invalid::True);
+                }
+            });
+        }
         if ui.is_rect_visible(mark) {
             let corner = paint_checkbox_mark(
                 ui,
@@ -367,7 +384,7 @@ impl Switch<'_> {
             &self.label,
             &theme,
         );
-        if response.clicked() {
+        if crate::form::flips(ui, &response) {
             *self.on = !*self.on;
             response.mark_changed();
         }
@@ -530,7 +547,7 @@ fn segmented_core(
         Size::Lg => 12.0,
     };
     let font = theme.control_font(size, Weight::Regular);
-    let galleys: Vec<_> = labels
+    let mut galleys: Vec<_> = labels
         .iter()
         .map(|label| galley(ui, (*label).clone(), font.clone()))
         .collect();
@@ -538,21 +555,42 @@ fn segmented_core(
         .iter()
         .map(|label| label.size().x)
         .fold(0.0, f32::max);
-    // `.ui-segmented-choice[data-sizing='equal'] { display: grid }` takes its block's whole
-    // width in a column; in a row it sizes to its content.
-    let fill_share = (equal && icons.is_none() && !galleys.is_empty() && ui.layout().is_vertical())
-        .then(|| (ui.available_width() - 2.0) / galleys.len() as f32);
-    let widths: Vec<f32> = galleys
+    let own = |label: f32| label + padding * 2.0;
+    let mut widths: Vec<f32> = galleys
         .iter()
         .map(|label| {
             if icons.is_some() {
                 height - 2.0
             } else {
-                let own = (if equal { widest } else { label.size().x }) + padding * 2.0;
-                fill_share.map_or(own, |share| share.max(own))
+                own(if equal { widest } else { label.size().x })
             }
         })
         .collect();
+    // `.ui-segmented-choice[data-sizing='equal'] { display: grid }` takes its block's whole
+    // width in a column, in shares of `minmax(0, 1fr)`; in a row it sizes to its content.
+    if icons.is_none() && !widths.is_empty() && ui.layout().is_vertical() && !ui.is_sizing_pass() {
+        let room = (ui.available_width() - 2.0).max(0.0);
+        let sum: f32 = widths.iter().sum();
+        if equal {
+            let share = room / widths.len() as f32;
+            widths.fill(share);
+        } else if sum > room {
+            for width in &mut widths {
+                *width *= room / sum;
+            }
+        }
+        // A label longer than its share ends in an ellipsis; its name stays whole.
+        for ((galley, label), width) in galleys.iter_mut().zip(labels).zip(&widths) {
+            if own(galley.size().x) > width + 0.5 {
+                *galley = (*label).clone().into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Truncate),
+                    (width - padding * 2.0).max(0.0),
+                    egui::FontSelection::FontId(font.clone()),
+                );
+            }
+        }
+    }
     let total: f32 = widths.iter().sum::<f32>() + 2.0;
     let (frame, group) = ui.allocate_exact_size(vec2(total, height), Sense::hover());
     crate::common::access::widget_info(&group, &|| WidgetInfo::new(Role::RadioGroup));
@@ -600,8 +638,15 @@ fn segmented_core(
         ui.painter()
             .rect_filled(thumb, thumb_corner, fade(theme.selected()));
     }
+    // Tab reaches the focused segment, else the selected one, else the first (RC-SEGMENTED-1.7).
+    let tab_stop = ui
+        .memory(egui::Memory::focused)
+        .and_then(|focused| (0..count).find(|index| focused == group.id.with(*index)))
+        .or(selected_index)
+        .unwrap_or(0);
     let mut x = frame.min.x + 1.0;
     let mut pick = None;
+    let mut moved = None;
     for (index, (label_text, (label, width))) in labels
         .iter()
         .zip(galleys.into_iter().zip(widths.iter().copied()))
@@ -609,12 +654,15 @@ fn segmented_core(
     {
         let rect = Rect::from_min_size(pos2(x, frame.min.y + 1.0), vec2(width, height - 2.0));
         let id = group.id.with(index);
-        let sense = if enabled {
+        let sense = if !enabled {
+            Sense::hover()
+        } else if index == tab_stop {
             Sense::click()
         } else {
-            Sense::hover()
+            // Pressable, but not a Tab stop of its own.
+            Sense::CLICK
         };
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::press::once(ui.interact(rect, id, sense));
         let selected = selected_index == Some(index);
         crate::common::access::widget_info(&response, &|| {
             WidgetInfo::selected(Role::RadioButton, enabled, selected, label_text.text())
@@ -637,7 +685,7 @@ fn segmented_core(
             if let Some(step) = step {
                 let next = (index + step) % count;
                 pick = Some(next);
-                ui.memory_mut(|memory| memory.request_focus(group.id.with(next)));
+                moved = Some(next);
             }
         }
         let segment_corner = CornerRadius {
@@ -692,6 +740,10 @@ fn segmented_core(
             paint_focus_inset(painter, rect, segment_corner, &theme);
         }
         x += width;
+    }
+    // After the row: egui takes the focus from a segment drawn later that is not yet the stop.
+    if let Some(next) = moved {
+        ui.memory_mut(|memory| memory.request_focus(group.id.with(next)));
     }
     (group, pick)
 }

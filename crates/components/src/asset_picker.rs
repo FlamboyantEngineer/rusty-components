@@ -201,7 +201,8 @@ impl<'a> AssetPicker<'a> {
         self
     }
 
-    /// The pause after the last keystroke before a search, in seconds; 0.24 by default.
+    /// The pause after the last keystroke before a search, in seconds; 0.24 by default. Infinity
+    /// never searches what is typed.
     pub fn search_delay(mut self, seconds: f64) -> Self {
         self.search_delay = seconds.max(0.0);
         self
@@ -283,10 +284,7 @@ impl<'a> AssetPicker<'a> {
                         search = Some(memory.query.clone());
                         memory.asked_at = None;
                     } else {
-                        #[allow(clippy::cast_possible_truncation)] // Under a second.
-                        let left = (self.search_delay - waited) as f32;
-                        ui.ctx()
-                            .request_repaint_after(std::time::Duration::from_secs_f32(left));
+                        crate::common::repaint_after_seconds(ui.ctx(), self.search_delay - waited);
                     }
                 }
                 load_more |= self.grid(ui, id, results, state, &mut memory);
@@ -413,9 +411,9 @@ impl<'a> AssetPicker<'a> {
                         let width = ui.available_width();
                         // `.ui-asset-picker__item { padding: 4px; gap: 4px }`.
                         let frame = egui::Frame::new().inner_margin(4.0).show(ui, |ui| {
-                            ui.set_width(width - 8.0);
+                            let inner = (width - 8.0).max(0.0);
+                            ui.set_width(inner);
                             ui.spacing_mut().item_spacing.y = 4.0;
-                            let inner = width - 8.0;
                             // `.ui-asset-picker__thumbnail { aspect-ratio: 4 / 3 }`.
                             let _ = Image::new(
                                 id.with(("thumbnail", &asset.id)),

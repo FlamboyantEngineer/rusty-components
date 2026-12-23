@@ -5,6 +5,7 @@
 mod engine;
 mod find;
 mod geometry;
+mod limits;
 mod links;
 mod navigation;
 mod reading;
@@ -201,6 +202,24 @@ enum Phase {
 struct PageTexture {
     key: RenderKey,
     texture: TextureHandle,
+}
+
+/// The pixels a page shown at `size` points is drawn at: the screen's, fewer for a page of more
+/// than [`MAX_PAGE_PIXELS`] or with a side longer than the graphics card takes (RC-PDF-VIEWER-2.1).
+fn bitmap_size(ui: &Ui, size: Vec2, pixels_per_point: f32) -> [u32; 2] {
+    let longest = ui.input(|input| input.max_texture_side) as f32;
+    // The engine counts a bitmap's sides in 16 bits.
+    let longest = longest.clamp(1.0, f32::from(u16::MAX));
+    let mut pixels = size * pixels_per_point;
+    let area = pixels.x * pixels.y;
+    if area > MAX_PAGE_PIXELS {
+        pixels *= (MAX_PAGE_PIXELS / area).sqrt();
+    }
+    let larger = pixels.max_elem();
+    if larger > longest {
+        pixels *= longest / larger;
+    }
+    [pixels.x, pixels.y].map(|side| side.round().clamp(1.0, longest) as u32)
 }
 
 /// What a viewer keeps between frames.
@@ -715,7 +734,11 @@ impl<'a> PdfViewer<'a> {
 
     /// The zoom in effect: the caller's, or the viewer's own.
     fn zoom_value(&self, inner: &Inner) -> PdfZoom {
-        self.zoom.as_deref().copied().unwrap_or(inner.own_zoom)
+        match self.zoom.as_deref().copied().unwrap_or(inner.own_zoom) {
+            // No number: it would never equal the zoom reported last.
+            PdfZoom::Percent(percent) if percent.is_nan() => PdfZoom::Percent(100.0),
+            zoom => zoom,
+        }
     }
 
     /// Requests a zoom: the caller's value or the viewer's own takes it, and it is reported
@@ -1201,6 +1224,7 @@ impl<'a> PdfViewer<'a> {
             .id_salt(id.with("scroller"))
             .auto_shrink([false, false]);
         if let Some(offset) = offset {
+            crate::scroll_region::land_jump(ui);
             scroll = scroll.scroll_offset(offset.max(Vec2::ZERO));
         }
         let pixels_per_point = ui.ctx().pixels_per_point();
@@ -1304,15 +1328,11 @@ impl<'a> PdfViewer<'a> {
     ) {
         // `.ui-pdf-viewer__page { background: #ffffff }`: a page is white paper in both themes.
         ui.painter().rect_filled(page, 0.0, egui::Color32::WHITE);
-        let mut pixels = page.size() * pixels_per_point;
-        let area = pixels.x * pixels.y;
-        if area > MAX_PAGE_PIXELS {
-            pixels *= (MAX_PAGE_PIXELS / area).sqrt();
-        }
+        let [width, height] = bitmap_size(ui, page.size(), pixels_per_point);
         let key = RenderKey {
             page: index,
-            width: pixels.x.round().max(1.0) as u32,
-            height: pixels.y.round().max(1.0) as u32,
+            width,
+            height,
             thumbnail: false,
             turns: inner.turns,
         };

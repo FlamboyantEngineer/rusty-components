@@ -43,7 +43,8 @@ pub fn resolve_zoom_levels(levels: Option<&[f64]>) -> Vec<f64> {
     }
 }
 
-/// The percentage `zoom` applies on `levels`, fitting `page` (points) into `available`
+/// The percentage `zoom` applies on `levels` (kept between the lowest and the highest finite one;
+/// a percentage that is no number applies 100), fitting `page` (points) into `available`
 /// (screen points) for the fit modes.
 pub fn resolve_zoom_percent(
     zoom: PdfZoom,
@@ -51,9 +52,10 @@ pub fn resolve_zoom_percent(
     page: Option<Vec2>,
     available: Option<Vec2>,
 ) -> f64 {
-    let min = levels.first().copied().unwrap_or(25.0);
-    let max = levels.last().copied().unwrap_or(1000.0);
-    let clamp = |value: f64| value.clamp(min, max);
+    let finite = || levels.iter().copied().filter(|level| level.is_finite());
+    let min = finite().reduce(f64::min).unwrap_or(25.0);
+    let max = finite().reduce(f64::max).unwrap_or(1000.0);
+    let clamp = |value: f64| if value.is_nan() { 100.0 } else { value }.clamp(min, max);
     let fit = match zoom {
         PdfZoom::Percent(percent) => return clamp(percent),
         fit => fit,

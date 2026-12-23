@@ -14,7 +14,8 @@ acts on, reorders, searches by typing or scrolls through at length.
 - **1.2** Exactly one enabled row is a tab stop: the first row until focus enters the list, then
   the enabled row that last held focus, including focus on one of its trailing controls. A press
   or a focus request on another row moves the stop there. When the stop's row is disabled or
-  removed, the stop moves to a neighbouring enabled row.
+  removed, the stop moves to a neighbouring enabled row; a list with no enabled row has none, and
+  rests.
 - **1.3** Arrow Down and Arrow Up on a primary control move focus to the next or previous enabled
   row, and Home and End to the first or last, without wrapping or activating anything. Keys with
   a modifier, and keys in trailing controls, keep their ordinary behaviour.
@@ -58,20 +59,24 @@ acts on, reorders, searches by typing or scrolls through at length.
 - **3.1** `ListView` draws rows (`ListViewItem`, keyed) and sections from `entries`, each row a
   focusable row named by its title and meta, with `trailing` controls after its text. The list is
   one tab stop: Arrow Down and Arrow Up move between enabled rows, Home and End to the ends, and
-  Enter or a press acts: it follows the row's `url` or, with `actions(true)`, reports `action`.
+  Enter or a press acts: it follows the row's `url` (in a new tab with Ctrl or Cmd, where that does not
+  select) or, with `actions(true)`, reports `action`.
   `focused` reports the row holding focus; `focus_row` moves focus to a row when the list draws.
+  When the tab stop's row leaves the list, the nearest row left (after it first, then before) takes
+  its place, and focus when the row had it.
   A row's key and text may be borrowed (`Cow`), so an owner can build its entries each frame
   without copying their text.
 - **3.2** Typing printable characters moves focus to the next row whose text value (its title
-  unless `text_value` is set) starts with the typed text; characters within a second of each
-  other join one search.
+  unless `text_value` is set) starts with the typed text, case and accents ignored; characters
+  within a second of each other join one search. A space typed while a search runs belongs to it
+  and presses nothing; a character that matches no row ends the search.
 - **3.3** `selection_mode` `Single` or `Multiple` selects rows into the caller's set, reporting
   `selection_changed`; selected rows fill with the selected color and report themselves
   selected. With `Toggle` (the default) each row draws a checkbox named `Select <title>` before
   its text, a press or Space toggles the row, and with `actions(true)` a press acts while the
   checkbox selects. With `Replace` a press selects only that row, Ctrl adds or removes a row,
   Shift selects the range from the last pressed row, the arrow keys move the selection with
-  focus, and a double press or Enter acts. With `Multiple`, Ctrl+A or Cmd+A on a row selects
+  focus (with Shift they extend the range, with Ctrl they move focus alone), and a double press or Enter acts. With `Multiple`, Ctrl+A or Cmd+A on a row selects
   every enabled row, drawn or not. `disabled_keys` rows cannot be focused, selected,
   acted on or moved; `disallow_empty_selection` keeps one row selected.
 - **3.4** `ListViewSection` draws its title as an uppercase muted header row before its rows;
@@ -80,16 +85,21 @@ acts on, reorders, searches by typing or scrolls through at length.
 - **3.5** With `reorder`, each row draws a `DragHandle` first. A pointer drag from the row
   (`DragTrigger::Row`) or only its handle (`DragTrigger::Handle`) moves the row, or the selection
   when the row is selected, drawn at the dragging opacity, and a 2 px accent line inset 8 px marks
-  where it would land. Arrow Right on a row focuses its handle and Arrow Left returns; Enter on the
+  where it would land. The drag lasts while the button is down, whether or not the row is still
+  drawn, and drops at the spot under the pointer; rows that leave the list leave the drag; Escape abandons it. Arrow Right on a row focuses its handle and Arrow Left returns; Enter on the
   handle starts a keyboard drag at the first spot that moves the rows, the arrow keys move the
-  spot, Enter drops and Escape cancels. A drop reports one `ListMove` (keys, target, before or
-  after); spots on or beside a dragged row are refused, and rows disabled by the drop are left
+  spot, Enter drops, and Escape or the handle losing focus cancels. A drop reports one `ListMove`
+  (keys, target, before or after a row that stays); spots that would leave the order unchanged are
+  refused, and rows disabled by the drop are left
   out. The list never reorders itself.
 - **3.6** `virtualized(Some(true))` draws only the rows in view at `row_height` (48 px by
-  default; a height not above 0 means 48), headers included; unset, the list virtualizes itself
+  default; a height not above 0 means 48, one below 4 means 4), headers included. Where its
+  container offers no bounded height and `max_height` is unset, such a list takes at most the
+  visible height and scrolls inside; unset, the list virtualizes itself
   past 100 rows unless headers stick, and `Some(false)` draws every row. A focus move to a row
-  out of view scrolls it in. With `loads_more`, `load_more` is reported when the end of the rows
-  comes into view while nothing loads; `loading` draws a small loading empty state after the rows,
+  out of view scrolls it in. With `loads_more`, `load_more` is reported when the end of the rows,
+  or an empty list, is in view while nothing loads: once for each number of rows, and again after
+  the end left the view; `loading` draws a small loading empty state after the rows,
   alone while there are none. `empty_state` is drawn, muted and italic, for an empty list.
 
 ## RC-LIST-ROW-4 Row controls

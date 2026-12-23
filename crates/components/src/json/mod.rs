@@ -97,6 +97,10 @@ fn number_length(rest: &[u8]) -> usize {
     at
 }
 
+/// JSON's white space. Any other, such as the no-break space of text copied from a web page, no
+/// JSON parser takes (RC-CODE-EDITOR-8.2).
+const SPACE: [char; 4] = [' ', '\t', '\n', '\r'];
+
 fn is_word_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
@@ -106,15 +110,13 @@ fn is_word_byte(byte: u8) -> bool {
 pub(crate) fn read_token(source: &str, at: usize) -> (usize, Kind) {
     let rest = &source[at..];
     let c = rest.chars().next().unwrap_or(' ');
-    if c.is_whitespace() {
-        let len = rest
-            .find(|c: char| !c.is_whitespace())
-            .unwrap_or(rest.len());
+    if SPACE.contains(&c) {
+        let len = rest.find(|c| !SPACE.contains(&c)).unwrap_or(rest.len());
         return (at + len, Kind::Space);
     }
     if c == '"' {
         let end = end_of_string(source, at);
-        let key = source[end..].trim_start().starts_with(':');
+        let key = source[end..].trim_start_matches(SPACE).starts_with(':');
         return (end, if key { Kind::Key } else { Kind::String });
     }
     let number = number_length(rest.as_bytes());
@@ -162,14 +164,28 @@ pub(crate) struct Location {
     pub column: usize,
 }
 
-/// The line and column of byte `offset`.
-pub(crate) fn location_at(source: &str, offset: usize) -> Location {
-    let before = &source[..offset];
-    let line_start = before.rfind('\n').map_or(0, |at| at + 1);
-    Location {
-        line: before.matches('\n').count() + 1,
-        column: before[line_start..].chars().count() + 1,
+impl Location {
+    /// The start of a text.
+    pub(crate) const START: Self = Self { line: 1, column: 1 };
+
+    /// Where `text`, which starts here, ends.
+    pub(crate) fn after(self, text: &str) -> Self {
+        match text.rfind('\n') {
+            Some(at) => Self {
+                line: self.line + text.matches('\n').count(),
+                column: text[at + 1..].chars().count() + 1,
+            },
+            None => Self {
+                line: self.line,
+                column: self.column + text.chars().count(),
+            },
+        }
     }
+}
+
+/// The line and column of byte `offset`.
+fn location_at(source: &str, offset: usize) -> Location {
+    Location::START.after(&source[..offset])
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -321,6 +337,10 @@ pub(crate) fn find_error(source: &str) -> Option<Location> {
     first_bad_string.map(|offset| location_at(source, offset))
 }
 
+/// The deepest level formatting indents to: text nested deeper keeps this indentation, or its
+/// size would grow with the square of its depth.
+const MAX_INDENTED_DEPTH: usize = 100;
+
 /// The tokens with the gap formatting puts before each: a line break and `indent` spaces a level
 /// where a container opens or closes (an empty one stays on one line) and after a comma, a space
 /// after a colon, nothing elsewhere.
@@ -340,7 +360,7 @@ fn layout(source: &str, indent: usize) -> impl Iterator<Item = (Placed, String)>
         }
         let line_break = opens != closes || previous == ",";
         let gap = if width > 0 && line_break {
-            format!("\n{}", " ".repeat(width * depth))
+            format!("\n{}", " ".repeat(width * depth.min(MAX_INDENTED_DEPTH)))
         } else if width > 0 && previous == ":" {
             " ".to_owned()
         } else {
@@ -424,6 +444,15 @@ mod tests {
             [("\"open", Kind::String), ("1", Kind::Number)]
         );
         assert_eq!(kinds("01"), [("0", Kind::Number), ("1", Kind::Number)]);
+        assert_eq!(
+            kinds("\"a\"\u{a0}: 1"),
+            [
+                ("\"a\"", Kind::String),
+                ("\u{a0}", Kind::Invalid),
+                (":", Kind::Punctuation),
+                ("1", Kind::Number),
+            ]
+        );
     }
 
     // RC-CODE-EDITOR-9.1, 9.2
@@ -439,6 +468,13 @@ mod tests {
         assert_eq!(error("[\"a\tb\"]"), Some((1, 4)));
         assert_eq!(error(&"[".repeat(100_000)), Some((1, 100_001)));
         assert_eq!(error("[\"é\", x]"), Some((1, 7)));
+        for space in ["\u{a0}", "\u{2028}", "\u{3000}", "\u{85}", "\u{b}", "\u{c}"] {
+            assert_eq!(
+                error(&format!("{{\"a\":{space}1}}")),
+                Some((1, 6)),
+                "{space:?}"
+            );
+        }
     }
 
     // RC-CODE-EDITOR-10.1
@@ -457,5 +493,10 @@ mod tests {
         assert_eq!(format("[1, 2]", 0).as_deref(), Some("[1,2]"));
         assert_eq!(format("[1,", 2), None);
         assert!(!can_format("", 2));
+        // Deep nesting stays about as large as it was written.
+        let deep = format!("{}{}", "[".repeat(3000), "]".repeat(3000));
+        let formatted = format(&deep, 2).unwrap_or_default();
+        assert!(formatted.len() < 210 * deep.len());
+        assert!(!can_format(&formatted, 2));
     }
 }

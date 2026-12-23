@@ -24,7 +24,7 @@ use crate::{
         DocumentBlock, DocumentBlockType, DocumentMarkType, compare_blocks,
     },
     inline_links::{InlineLink, interact_links},
-    safe_url::{DEFAULT_URL_SCHEMES, is_safe_url},
+    safe_url::{DEFAULT_URL_SCHEMES, is_openable_url},
     strings,
     text_diff::{Step, change_navigation, paint_filler, step_keys},
 };
@@ -167,7 +167,12 @@ impl<'a> RedlineCompare<'a> {
     }
 
     /// Draws the compare.
-    pub fn show(mut self, ui: &mut Ui) -> RedlineCompareResponse {
+    pub fn show(self, ui: &mut Ui) -> RedlineCompareResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> RedlineCompareResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("rusty-redline-compare", &self.id_salt));
@@ -831,6 +836,8 @@ fn block_job(
                     chars: chars..chars + count,
                     href: href.clone(),
                     text: run.text.clone(),
+                    title: None,
+                    shows_address: true,
                 });
             }
             chars += count;
@@ -901,7 +908,7 @@ fn paint_block(
         DocumentBlockType::Paragraph | DocumentBlockType::Heading => {}
     }
     let origin = pos2(text_left, top + pad_y);
-    let safe = |link: &InlineLink| is_safe_url(&link.href, &DEFAULT_URL_SCHEMES);
+    let safe = |link: &InlineLink| is_openable_url(&link.href, &DEFAULT_URL_SCHEMES);
     if let Some(index) = interact_links(ui, theme, &galley, origin, &links, id, safe) {
         ui.ctx().open_url(OpenUrl::new_tab(&links[index].href));
     }

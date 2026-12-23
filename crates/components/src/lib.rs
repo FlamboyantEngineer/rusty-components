@@ -182,11 +182,12 @@ mod filter;
 #[cfg(feature = "data-views")]
 mod filter_bar;
 mod find_bar;
+mod finger;
 mod fit;
 mod floating_toolbar;
+mod focus;
 mod form;
 mod form_layout;
-#[cfg(any(feature = "charts", feature = "data-views"))]
 mod format;
 mod four_side_property_strip;
 pub mod glyph;
@@ -204,6 +205,8 @@ mod input_group;
 mod json;
 mod layered_layout;
 mod layout;
+#[cfg(any(feature = "compare", feature = "pdf"))]
+mod link_address;
 mod list_row;
 mod list_view;
 mod load_more;
@@ -773,6 +776,8 @@ pub use relation_matrix::{
     RelationAxisOperation, RelationCell, RelationKind, RelationMatrix, RelationMatrixResponse,
     set_relation, toggle_relation,
 };
+#[cfg(any(feature = "conversation", feature = "data-views"))]
+pub use relative_time::describe_relative_time_in;
 pub use relative_time::{Relation, RelativeDescription, RelativeTime, describe_relative_time};
 #[cfg(feature = "rich-text")]
 pub use rich_text::{

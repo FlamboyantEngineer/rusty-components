@@ -45,8 +45,14 @@ impl CellValue {
     }
 }
 
+/// The number with negative zero as zero, as JavaScript writes it (RC-TABLE-1.1).
+pub(super) fn unsigned_zero(number: f64) -> f64 {
+    number + 0.0
+}
+
 /// A number as JavaScript's `String(number)` writes it, for the usual values.
 pub(super) fn format_number(number: f64) -> String {
+    let number = unsigned_zero(number);
     if number.fract() == 0.0 && number.abs() < 1e15 {
         format!("{number:.0}")
     } else {
@@ -80,7 +86,9 @@ impl From<f64> for CellValue {
 
 impl From<f32> for CellValue {
     fn from(number: f32) -> Self {
-        Self::Number(f64::from(number))
+        // Through its shortest text, so 0.1 stays 0.1.
+        let shortest = number.to_string().parse();
+        Self::Number(shortest.unwrap_or_else(|_| f64::from(number)))
     }
 }
 

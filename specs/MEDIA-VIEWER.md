@@ -23,7 +23,8 @@ padding. Thumbnails scroll with the wheel as egui's horizontal scroll areas do.
   the shown one framed in the accent and marked current. Pressing one shows its item.
 - **1.4** Page Up and Page Down, and Arrow Left and Arrow Right, show the previous and next item,
   except while the focused viewport scrolls sideways, when the arrows pan; `+` (or `=`) and `-`
-  zoom a loaded image. Presses with a modifier, and presses in a text field or a slider, are left
+  zoom a loaded image. These keys leave the focus where it is: on the stage, which stays the same
+  focus stop for every item, or on the button that holds it. Presses with a modifier, and presses in a text field or a slider, are left
   alone.
 
 ## RC-MEDIA-VIEWER-2 Images
@@ -42,8 +43,10 @@ padding. Thumbnails scroll with the wheel as egui's horizontal scroll areas do.
   `image_failed` reports the item once per address. `status` reports `Loading`, `Loaded` or
   `Failed` (`Loaded` for a file that is not an image).
 - **2.5** With `.zooms_on_wheel(true)`, the wheel over a loaded image steps its zoom one level a
-  notch, keeping the point under the pointer in place, and does not scroll.
-- **2.6** `.zoom(&mut f64)` holds the zoom; every request shows in `zoom_requested`, and moving to
+  notch, as do a pinch and the wheel with Ctrl or Cmd, keeping the point under the pointer in
+  place, and does not scroll.
+- **2.6** `.zoom(&mut f64)` holds the zoom; a zoom that is not finite and above 0 shows as
+  100%; every request shows in `zoom_requested`, and moving to
   another item asks for the default zoom.
 - **2.7** A new `src` for the same `id` keeps the zoom, the turn and the last decoded size while it
   loads, and keeps the viewport's centre once it has.

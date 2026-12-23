@@ -25,12 +25,13 @@ than English.
   while it starts after). Without a value, or with one the mode cannot read, the trigger shows
   the placeholder ("Select an option") and no date follows it. Without `now` the trigger shows the
   absolute date and every preset is disabled.
-- **1.3** Pressing the trigger, or Arrow Down, Arrow Up, Enter or Space on it, opens the presets
-  as a list box; Arrow Down and Arrow Up move through the enabled presets, Enter or Space picks,
+- **1.3** Pressing the trigger, which focuses it, or Arrow Down, Arrow Up, Enter or Space on it, opens the presets
+  as a list box; Arrow Down and Arrow Up move through the enabled presets, the highlighted one
+  being the trigger's active descendant, Enter or Space picks,
   Escape and a press outside close. The default presets are today, tomorrow, yesterday, next week
   and last week. A preset `RelativePreset::new(amount, unit)` counts days, weeks, months or years
   from now (negative for the past) and is labelled in English relative words (`Next week`,
-  `In 3 days`, `2 months ago`). Picking commits the date it stands for, a `YYYY-MM-DD` date or,
+  `In 3 days`, `2 months ago`); one whose day lies outside the years 1 to 9999 is disabled. Picking commits the date it stands for, a `YYYY-MM-DD` date or,
   for a date and time, that day at the clock's time to the minute (`YYYY-MM-DDTHH:mm`), and
   closes the list; picking the value the field holds reports no change. A value the mode cannot
   read is invalid ("Enter a valid date.", bad input).

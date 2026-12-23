@@ -145,7 +145,12 @@ impl<'a> MergeView<'a> {
     }
 
     /// Draws the view.
-    pub fn show(mut self, ui: &mut Ui) -> MergeViewResponse {
+    pub fn show(self, ui: &mut Ui) -> MergeViewResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> MergeViewResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("rusty-merge-view", &self.id_salt));
@@ -350,6 +355,7 @@ impl<'a> MergeView<'a> {
             .max_height(240.0)
             .auto_shrink([false, true]);
         if let Some(offset) = memory.apply[0].take() {
+            crate::scroll_region::land_jump(ui);
             scroll = scroll.vertical_scroll_offset(offset);
         }
         let output = scroll.show(ui, |ui| {
@@ -475,6 +481,7 @@ impl<'a> MergeView<'a> {
             .max_height(320.0)
             .auto_shrink([false, true]);
         if let Some(offset) = memory.apply[1].take() {
+            crate::scroll_region::land_jump(ui);
             scroll = scroll.vertical_scroll_offset(offset);
         }
         let output = scroll.show(ui, |ui| {

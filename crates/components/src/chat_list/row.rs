@@ -9,7 +9,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use super::model::ChatConversation;
 use crate::people::avatar_side;
-use crate::relative_time::{describe_relative_time, recase};
+use crate::relative_time::{Clock, describe_on, recase};
 use crate::strings::{self, ConversationLabelParts};
 use crate::text_match::{TextMatchQuery, match_job};
 use crate::{AvatarGroup, Glyph};
@@ -34,16 +34,11 @@ const COUNT_PAD: f32 = 4.0;
 pub(super) fn time_text(
     conversation: &ChatConversation,
     now: f64,
-    utc_offset_minutes: i32,
+    clock: &Clock,
     fallback_after_days: u32,
 ) -> Option<String> {
     let time = conversation.time.as_deref()?;
-    let description = describe_relative_time(
-        time,
-        now,
-        i64::from(utc_offset_minutes) * 60,
-        i64::from(fallback_after_days),
-    )?;
+    let description = describe_on(time, now, clock, i64::from(fallback_after_days))?;
     Some(if description.relative {
         recase(&description.text, true)
     } else {

@@ -19,11 +19,12 @@ own focus trap applies).
   primary Next, or on the last step Finish (`finish_label`). With no steps it offers only Cancel.
 - **1.4** `vertical(true)` lays the steps in a column at least 140 pixels wide beside the panel,
   after a hairline; otherwise the steps sit 16 pixels above it.
+- **1.5** The parts stack in a row and in a grid cell too, no wider than the room there.
 
 ## RC-WIZARD-2 Navigation
 
 - **2.1** The shown step is `current` when held, else the kept one, else the first; a held or
-  kept id that names no step shows the first. Every move sets `current` and reports `moved`.
+  kept id that names no step shows the first, which then stays shown when a kept step comes back. Every move sets `current` and reports `moved`.
   Steps before the shown one are complete (or skipped), the shown one current.
 - **2.2** Next or Finish, or Enter in a field, submits the form: an invalid field keeps the step
   and takes focus. Once the fields pass, `validate` runs: `Stay` keeps the step, `Fail(message)`
@@ -42,8 +43,12 @@ own focus trap applies).
 - **2.7** When the last step passes and `on_finish` passes, the wizard is finished (`finished`
   that frame): every step shows complete (or skipped), none current, and Finish is disabled.
   Showing a step again makes it unfinished.
+- **2.8** `Wizard::reset(ctx, id)`, with the `id` of the response, starts the wizard over: the
+  first step (a held `current` is the caller's), no marks, no attempt, and forms that show no
+  validation yet. The values are the caller's to clear.
 
 ## RC-WIZARD-3 Accessibility
 
 - **3.1** After every move made from the wizard, focus moves to the new panel's heading, which
-  takes focus only then and is never a Tab stop. The first frame moves no focus.
+  takes focus only then and is never a Tab stop. The first frame moves no focus, and a step the
+  host held back takes none when it shows later.

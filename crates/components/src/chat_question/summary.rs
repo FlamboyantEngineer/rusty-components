@@ -11,7 +11,7 @@ use crate::{Glyph, Markdown, strings};
 
 /// One group per question: its title, then the chosen options and words as raised rows with a
 /// check, or "No answer".
-pub(super) fn answered(ui: &mut Ui, data: &ChatQuestionData) {
+pub(super) fn answered(ui: &mut Ui, data: &ChatQuestionData, images: crate::MarkupImagePolicy) {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     // .ui-chat-question__summary { gap: 14px }
@@ -57,7 +57,7 @@ pub(super) fn answered(ui: &mut Ui, data: &ChatQuestionData) {
                             bottom: 10,
                         })
                         .show(ui, |ui| {
-                            ui.set_width(full - 30.0);
+                            ui.set_width((full - 30.0).max(0.0));
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(
                                 egui::RichText::new(&choice.label)
@@ -68,6 +68,7 @@ pub(super) fn answered(ui: &mut Ui, data: &ChatQuestionData) {
                                 ui.scope(|ui| {
                                     ui.visuals_mut().override_text_color = Some(theme.muted());
                                     Markdown::new(("summary", &item.id, index), description)
+                                        .images(images)
                                         .show(ui);
                                 });
                             }

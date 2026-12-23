@@ -66,6 +66,7 @@ impl Widget for DragHandle {
             (true, false) => Sense::CLICK | Sense::DRAG,
         };
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(20.0), sense);
+        let response = crate::common::drag::primary(response);
         crate::common::access::widget_info(&response, &|| {
             WidgetInfo::labeled(Role::Button, enabled, &self.label)
         });

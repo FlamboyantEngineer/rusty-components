@@ -80,10 +80,14 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   outside is one step of it.
 - **3.5** Pointer: a press puts the caret, a drag selects, Shift+press extends the selection, a
   double press selects a word and a triple press its block. Typed text, an input method's
-  composition (shown at the caret, which the editor reports as the input method's place), copy,
-  cut and paste act at the selection. egui's clipboard carries text: a paste of the text this
-  editor last copied keeps its blocks and marks; other text pastes one paragraph per line,
+  composition (shown at the caret, which the editor reports as the input method's place), an
+  input method's deletion around the caret or composition (Backspace and corrections on an Android
+  keyboard), copy, cut and paste act at the selection. egui's clipboard carries text: a paste of the
+  text this editor last copied keeps its blocks and marks; other text pastes one paragraph per line,
   verbatim inside code.
+- **3.6** A composition ends with the text it shows, as a browser commits it, when focus leaves the
+  document, when the editor turns read-only or disabled, and when a press moves the caret, which
+  the input method is told of. The editor then takes typing and keys as before.
 
 ## RC-RICH-TEXT-EDITOR-4 Field behaviour
 
@@ -144,7 +148,8 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   schema supports (paragraph as "Text", headings 1 to 3, code block) with their glyphs, shows the
   type of the selected blocks, or its placeholder when they differ, and choosing one turns the
   selected blocks into it. `show_with` draws a caller's controls after the toolbar's own, such
-  as `InsertMenuButton` (ui-components' `children`).
+  as `InsertMenuButton` (ui-components' `children`). Each editor's select is its own, so Tab
+  reaches the toolbars of several editors in one place, read-only ones among them.
 - **6.3** The link button (pressed on a link; disabled where a link could not go, unless the
   selection has one) opens a popover with a "Link address" field holding the current address and
   focused, an Apply button (disabled for an empty or unsafe address) that Enter also presses, and

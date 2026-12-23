@@ -11,12 +11,15 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::common::{Tone, focus_visible, live_region, paint_focus_halo};
+use crate::common::{Tone, focus_visible, live_region, paint_focus_halo, size_or, zoom_or_fit};
 use crate::image::ImageStatus;
 use crate::strings;
 use crate::theme::radius;
 use crate::zoom_control::{DEFAULT_ZOOM_LEVELS, ZoomControl};
-use crate::zoom_view::ZoomView;
+use crate::zoom_view::{self, ZoomView};
+
+/// `.ui-image-hotspots__viewport { height: 320px }`.
+const HEIGHT: f32 = 320.0;
 
 /// A hotspot's rectangle in percent of the image's natural width and height, from its top left.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -184,8 +187,7 @@ impl<'a> ImageHotspots<'a> {
             zoom: None,
             show_zoom_reset: false,
             zooms_on_wheel: false,
-            // `.ui-image-hotspots__viewport { height: 320px }`.
-            height: 320.0,
+            height: HEIGHT,
             id_salt: None,
         }
     }
@@ -219,14 +221,15 @@ impl<'a> ImageHotspots<'a> {
         self
     }
 
-    /// The viewport's height (320 by default).
+    /// The viewport's height (320 by default, and where `height` is no finite length).
     #[must_use]
     pub fn height(mut self, height: f32) -> Self {
-        self.height = height;
+        self.height = size_or(height, HEIGHT);
         self
     }
 
-    /// Tells several image hotspots on one page apart.
+    /// Keeps the zoom and scroll position when what comes before the image changes; without a
+    /// salt they go by its place.
     #[must_use]
     pub fn id_salt(mut self, salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
         self.id_salt = Some(egui::IdSalt::new(salt));
@@ -237,15 +240,17 @@ impl<'a> ImageHotspots<'a> {
     pub fn show(self, ui: &mut Ui) -> ImageHotspotsResponse {
         let id = match &self.id_salt {
             Some(salt) => ui.make_persistent_id(("image-hotspots", salt)),
-            None => ui.make_persistent_id("image-hotspots"),
+            None => ui.next_auto_id().with("image-hotspots"),
         };
         let zoom_id = id.with("zoom");
         let mut held: f64 = ui.data(|d| d.get_temp(zoom_id)).unwrap_or(100.0);
         let controlled = self.zoom.is_some();
-        let zoom = match self.zoom {
+        let owned = match self.zoom {
             Some(zoom) => zoom,
             None => &mut held,
         };
+        let mut shown = zoom_or_fit(*owned);
+        let zoom = &mut shown;
         let theme = Theme::of(ui);
         let hotspots = self.hotspots;
         let source = self.source.trim();
@@ -265,6 +270,11 @@ impl<'a> ImageHotspots<'a> {
             let mut zoom_requested = control.show(ui).requested;
             let mut action = None;
             let mut status = ImageStatus::Error;
+            let focus_within = ui.memory(egui::Memory::focused).is_some_and(|focused| {
+                hotspots
+                    .iter()
+                    .any(|hotspot| hotspot_id(id, hotspot) == focused)
+            });
             let view = ZoomView {
                 id,
                 natural,
@@ -275,6 +285,7 @@ impl<'a> ImageHotspots<'a> {
                 label: &label,
                 border: true,
                 zoom_keys: true,
+                focus_within,
             }
             .show(ui, |ui, canvas| {
                 status = paint_image(ui, id, source, &alt, canvas, &theme);
@@ -287,6 +298,9 @@ impl<'a> ImageHotspots<'a> {
             if let Some(level) = view.requested {
                 *zoom = level;
                 zoom_requested = Some(level);
+            }
+            if zoom_requested.is_some() {
+                *owned = *zoom;
             }
             ImageHotspotsResponse {
                 response: view.response,
@@ -355,6 +369,10 @@ fn paint_image(
     status
 }
 
+fn hotspot_id(id: egui::Id, hotspot: &Hotspot) -> egui::Id {
+    id.with(("hotspot", &hotspot.id))
+}
+
 /// One hotspot: a frame in its tone over its part of the image, and its message below. Returns
 /// whether it was pressed (RC-IMAGE-HOTSPOTS-1.4 to 1.6).
 fn hotspot_button(
@@ -365,7 +383,10 @@ fn hotspot_button(
     theme: &Theme,
 ) -> bool {
     let rect = hotspot.rect.clamped().on(canvas);
-    let response = ui.interact(rect, id.with(("hotspot", &hotspot.id)), Sense::click());
+    let response = ui.interact(rect, hotspot_id(id, hotspot), Sense::click());
+    if response.gained_focus() {
+        zoom_view::reveal(ui.ctx(), id, rect.translate(-canvas.min.to_vec2()));
+    }
     let enabled = !hotspot.disabled;
     let message = hotspot
         .message

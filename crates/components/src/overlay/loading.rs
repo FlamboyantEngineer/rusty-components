@@ -97,12 +97,15 @@ impl LoadingCard {
     }
 }
 
+/// `.ui-loading-card { width: min(100%, 400px) }`.
+const CARD_WIDTH: f32 = 400.0;
+
 impl egui::Widget for LoadingCard {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         // `.ui-loading-card`: min(100%, 400px) wide, padding 16px, 8 px gaps.
-        let width = ui.available_width().min(400.0);
+        let width = ui.available_width().min(CARD_WIDTH);
         let small = theme.font(tokens.font_size_sm, Weight::Regular);
         let inner = egui::Frame::new()
             .fill(theme.raised())
@@ -111,7 +114,7 @@ impl egui::Widget for LoadingCard {
             .shadow(rusty_theme::shadow(&theme))
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
-                ui.set_width(width - 32.0);
+                ui.set_width((width - 32.0).max(0.0));
                 ui.spacing_mut().item_spacing.y = 8.0;
                 ui.horizontal(|ui| {
                     ui.label(
@@ -155,7 +158,8 @@ impl egui::Widget for LoadingCard {
                     ui.horizontal(|ui| {
                         if let Some(hint) = &self.hint {
                             let reserve = if step.is_some() { 64.0 } else { 0.0 };
-                            ui.allocate_ui(vec2(ui.available_width() - reserve, 0.0), |ui| {
+                            let room = (ui.available_width() - reserve).max(0.0);
+                            ui.allocate_ui(vec2(room, 0.0), |ui| {
                                 ui.add(
                                     egui::Label::new(
                                         egui::RichText::new(hint)
@@ -227,23 +231,40 @@ pub fn loading_overlay(
         return;
     }
     // `.ui-loading-overlay`: padding 16px; the card centred.
-    let size_id = id.with("card-size");
-    let size = ui
-        .data(|data| data.get_temp::<egui::Vec2>(size_id))
-        .unwrap_or(vec2(400.0_f32.min(rect.width() - 32.0), 100.0));
+    let size = card_size(ui, id, rect.width());
     let at = Rect::from_center_size(rect.center(), size);
     let mut child = ui.new_child(
         UiBuilder::new()
             .id_salt(id.with("card"))
             .max_rect(Rect::from_min_size(
                 at.min,
-                vec2((rect.width() - 32.0).clamp(0.0, 400.0), rect.height()),
+                vec2((rect.width() - 32.0).clamp(0.0, CARD_WIDTH), rect.height()),
             ))
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_opacity(opacity);
     let response = child.add(card.clone());
-    ui.data_mut(|data| data.insert_temp(size_id, response.rect.size()));
+    ui.data_mut(|data| data.insert_temp(id.with("card-size"), response.rect.size()));
+}
+
+/// The cover's rectangle over a region's content at `rect`: at least as wide as the card with its
+/// 16 px about it, as far as there is room, since a region fills its column. A region with nothing
+/// in it yet takes the card's height too, so what follows does not draw over it (RC-LOADING-3.3).
+fn card_room(ui: &mut Ui, id: Id, rect: Rect) -> Rect {
+    let room = (ui.max_rect().right() - rect.left()).min(CARD_WIDTH + 32.0);
+    let width = rect.width().max(room);
+    if rect.height() >= 1.0 {
+        return Rect::from_min_size(rect.min, vec2(width, rect.height()));
+    }
+    let height = card_size(ui, id, width).y + 32.0;
+    ui.allocate_exact_size(vec2(width, height), Sense::hover())
+        .0
+}
+
+/// The card's size at the last pass, or what to expect of it inside a cover `width` px wide.
+fn card_size(ui: &Ui, id: Id, width: f32) -> egui::Vec2 {
+    ui.data(|data| data.get_temp::<egui::Vec2>(id.with("card-size")))
+        .unwrap_or(vec2((width - 32.0).clamp(0.0, CARD_WIDTH), 100.0))
 }
 
 /// A region that blocks its content while `loading`: the content is disabled and busy, and the
@@ -335,13 +356,18 @@ impl LoadingRegion {
             theme.tokens.duration,
             crate::motion::Ease::Smooth,
         );
+        let focused = ui.memory(egui::Memory::focused);
         let inner = ui.scope(|ui| {
             if blocking {
                 ui.disable();
             }
             content(ui)
         });
-        let rect = inner.response.rect;
+        self.keep_focus(ui, id, focused, blocking, opacity);
+        let mut rect = inner.response.rect;
+        if opacity > 0.0 && !self.fullscreen && self.presentation == LoadingPresentation::Card {
+            rect = card_room(ui, id, rect);
+        }
         if blocking {
             accesskit_node(
                 ui.ctx(),
@@ -373,5 +399,29 @@ impl LoadingRegion {
             }
         }
         (inner.inner, blocking)
+    }
+
+    /// Remembers the widget that lost `focused` to the blocking, and gives focus back once it can
+    /// take it again, unless focus went elsewhere (RC-LOADING-3.4).
+    fn keep_focus(&self, ui: &Ui, id: Id, focused: Option<Id>, blocking: bool, opacity: f32) {
+        let held_id = id.with("held-focus");
+        let now = ui.memory(egui::Memory::focused);
+        if blocking {
+            // A disabled widget drops focus as it draws; the page around a fullscreen cover does
+            // so with the next pass.
+            if let Some(focused) = focused
+                && (now.is_none() || self.fullscreen)
+            {
+                ui.data_mut(|data| data.insert_temp(held_id, focused));
+            }
+        } else if opacity <= 0.0 || !self.fullscreen {
+            let held = ui.data(|data| data.get_temp::<Id>(held_id));
+            if let Some(held) = held {
+                ui.data_mut(|data| data.remove::<Id>(held_id));
+                if now.is_none() {
+                    super::keeper::give_back(ui.ctx(), held);
+                }
+            }
+        }
     }
 }

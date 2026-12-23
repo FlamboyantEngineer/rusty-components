@@ -7,6 +7,35 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, radius};
 
+/// The space `ui` has left, for a widget that fills it. A grid cell, a disclosure's body and the
+/// like leave their content's height open (infinite); such an axis takes the window's length, as
+/// what the widget holds has no size of its own to take (RC-LAYOUT-1.5).
+pub(crate) fn finite_area(ui: &Ui) -> Rect {
+    let mut area = ui.available_rect_before_wrap();
+    let window = ui.ctx().content_rect().size();
+    for axis in 0..2 {
+        if !area.max[axis].is_finite() {
+            area.max[axis] = area.min[axis] + window[axis];
+        }
+    }
+    area
+}
+
+/// `value` when it is a length (finite and not negative), else `fallback`: hosts work sizes out
+/// (a total over a count of nothing) and read kept ones back.
+pub(crate) fn length_or(value: f32, fallback: f32) -> f32 {
+    if value.is_finite() && value >= 0.0 {
+        value
+    } else {
+        fallback
+    }
+}
+
+/// `value` when it can bound a length (0 to infinity), else `None`.
+pub(crate) fn bound(value: f32) -> Option<f32> {
+    (value >= 0.0).then_some(value)
+}
+
 /// One step of the layout spacing scale, used for gaps and gutters (RC-LAYOUT-1.1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Space {
@@ -258,6 +287,11 @@ impl Grid {
 
     /// Lays out the cells `content` adds with [`GridUi::cell`].
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut GridUi<'_>) -> R) -> R {
+        crate::common::upright(ui, |ui| self.show_upright(ui, content))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright<R>(self, ui: &mut Ui, content: impl FnOnce(&mut GridUi<'_>) -> R) -> R {
         let gap = self.space.px();
         let width = ui.available_width();
         let count = match self.columns {
@@ -311,7 +345,7 @@ impl GridUi<'_> {
     /// Adds a cell `span` columns wide; a span past the row's end starts a new row.
     pub fn cell_span<R>(&mut self, span: usize, content: impl FnOnce(&mut Ui) -> R) -> R {
         let span = span.clamp(1, self.count);
-        if self.next + span > self.count {
+        if span > self.count.saturating_sub(self.next) {
             self.next = 0;
             self.row_top = self.row_bottom + self.gap;
         }
@@ -411,9 +445,10 @@ impl ToolbarItem {
 /// A row of controls with a leading group at the start and a trailing group at the end
 /// (RC-LAYOUT-2.1). [`StatusBar`] is the same row along the bottom of a view.
 #[must_use = "call `show` to lay the row out"]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ToolbarRow {
     id_salt: Id,
+    label: Option<String>,
     space: Space,
     surface: bool,
     status: bool,
@@ -422,10 +457,11 @@ pub struct ToolbarRow {
 }
 
 impl ToolbarRow {
-    /// A plain row spaced `md` (8 px); `id_salt` keeps the trailing group's measured width.
+    /// A plain row spaced `md` (8 px); `id_salt` tells it from other rows in the same place.
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
         Self {
             id_salt: Id::unique(("rusty-toolbar-row", id_salt)),
+            label: None,
             space: Space::Md,
             surface: false,
             status: false,
@@ -437,6 +473,12 @@ impl ToolbarRow {
     /// The gap between controls.
     pub fn space(mut self, space: Space) -> Self {
         self.space = space;
+        self
+    }
+
+    /// The toolbar's name for assistive technology (`aria-label`, RC-LAYOUT-2.6).
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
         self
     }
 
@@ -461,7 +503,9 @@ impl ToolbarRow {
     }
 
     /// Lays out the groups `content` adds with [`BarUi::leading`] and [`BarUi::trailing`].
-    pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut BarUi<'_>) -> R) -> R {
+    pub fn show<R>(mut self, ui: &mut Ui, content: impl FnOnce(&mut BarUi<'_>) -> R) -> R {
+        // Its measures belong to its place, so `push_id` tells rows with one salt apart.
+        self.id_salt = ui.make_persistent_id(self.id_salt);
         let theme = Theme::of(ui);
         let frame = if self.surface || self.status {
             // `padding: 4px 8px` on the surface variant and the status bar.
@@ -485,6 +529,18 @@ impl ToolbarRow {
                 let layout = Layout::left_to_right(Align::Center);
                 ui.allocate_ui_with_layout(vec2(ui.available_width(), height), layout, |ui| {
                     ui.spacing_mut().item_spacing.x = self.space.px();
+                    if !self.status {
+                        crate::common::access::accesskit_node(
+                            ui.ctx(),
+                            ui.unique_id(),
+                            &mut |node| {
+                                node.set_role(egui::accesskit::Role::Toolbar);
+                                if let Some(label) = &self.label {
+                                    node.set_label(label.as_str());
+                                }
+                            },
+                        );
+                    }
                     if self.status {
                         ui.style_mut().override_font_id = Some(
                             theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular),
@@ -603,7 +659,7 @@ impl ToolbarRow {
 /// A strip of status items along the bottom of a view: muted small text on the surface, leading
 /// items at the start and trailing ones at the end (RC-LAYOUT-2.2).
 #[must_use = "call `show` to lay the bar out"]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct StatusBar(ToolbarRow);
 
 impl StatusBar {

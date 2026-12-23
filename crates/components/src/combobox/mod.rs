@@ -6,8 +6,8 @@ mod field;
 use std::borrow::Cow;
 
 use egui::{
-    Align, Id, Key, Layout, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, UiBuilder, Vec2,
-    WidgetInfo, accesskit::Role, pos2, text::CCursor, text::CCursorRange, vec2,
+    Align, Event, Id, ImeEvent, Key, Layout, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui,
+    UiBuilder, Vec2, WidgetInfo, accesskit::Role, pos2, text::CCursor, text::CCursorRange, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -17,8 +17,10 @@ use crate::{
     Glyph, PickerEntry, PickerOption, Spinner, TextMatchQuery,
     common::focus_visible,
     field::{FrameState, ValidationStatus, control_frame_shapes},
+    overlay::out_of_sight,
     picker::{
-        Row, RowKey, chips, entry_rows, filtered_entries, fold, list, picker_options, small_corner,
+        Row, RowKey, chips, entry_rows, filtered_entries, fold_case, list, picker_options,
+        small_corner, toggle_id,
     },
     strings,
 };
@@ -125,8 +127,6 @@ struct Memory {
     known: Vec<PickerOption>,
     popup: Option<Rect>,
     frame_height: Option<f32>,
-    /// Whether text was last deleted, so inline completion waits for the next insertion.
-    deleting: bool,
 }
 
 /// The source of the suggestions.
@@ -411,7 +411,12 @@ impl Events {
 impl Combobox<'_> {
     /// Draws the combobox and its open list.
     #[allow(clippy::too_many_lines)]
-    pub fn show(mut self, ui: &mut Ui) -> ComboboxResponse {
+    pub fn show(self, ui: &mut Ui) -> ComboboxResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> ComboboxResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
@@ -438,8 +443,8 @@ impl Combobox<'_> {
             if !self.allows_create || create_text.is_empty() {
                 return false;
             }
-            let wanted = fold(create_text);
-            !picker_options(all).any(|option| fold(&option.label) == wanted)
+            let wanted = fold_case(create_text);
+            !picker_options(all).any(|option| fold_case(&option.label) == wanted)
         };
         let mut text = match &self.input {
             Some(text) => (**text).clone(),
@@ -467,6 +472,7 @@ impl Combobox<'_> {
         }
 
         let focused_before = memory.focused;
+        crate::common::typing::settle_typing(ui.ctx(), input_id);
         let has_focus = ui.memory(|m| m.has_focus(input_id));
         // Egui drops focus on Escape before widgets run: keep it in the input.
         let escape = focused_before && ui.input(|input| input.key_pressed(Key::Escape));
@@ -634,6 +640,7 @@ impl Combobox<'_> {
             theme.muted()
         };
         let before = text.clone();
+        crate::common::typing::before_edit(&entry, input_id, &text);
         let mut edit = TextEdit::singleline(&mut text)
             .id(input_id)
             .frame(egui::Frame::NONE)
@@ -655,46 +662,43 @@ impl Combobox<'_> {
         }
         let output = edit.show(&mut entry);
         let response = output.response.response.clone();
+        crate::common::reveal_focus(&response);
         let entry_height = entry.min_rect().height();
-        let typed = response.changed() && text != before;
+        let (inserts, commits) = insertion(ui);
+        // A composition that ends as it stood changes no text, but completes now.
+        let typed = response.changed() && text != before
+            || self.completes_inline && commits && response.has_focus();
 
         // Typing (RC-COMBOBOX-2.2, RC-COMBOBOX-3.4).
         if typed {
-            memory.deleting = text.len() < before.len();
             let query = text.clone();
-            if self.completes_inline && !memory.deleting {
-                let at_end = output
-                    .cursor_range
-                    .is_some_and(|range| range.primary.index.0 == text.chars().count());
-                if at_end && !query.is_empty() {
-                    let folded = fold(&query);
-                    let source = shown_for(&query);
-                    if let Some(option) = picker_options(&source)
-                        .find(|option| !option.disabled && fold(&option.label).starts_with(&folded))
-                    {
-                        let typed_chars = query.chars().count();
-                        let rest: String = option.label.chars().skip(typed_chars).collect();
-                        if !rest.is_empty() {
-                            text = format!("{query}{rest}");
-                            let mut state = output.state.clone();
-                            state.cursor.set_char_range(Some(CCursorRange::two(
-                                CCursor::new(typed_chars),
-                                CCursor::new(text.chars().count()),
-                            )));
-                            state.store(ui.ctx(), input_id);
-                        }
-                        memory.highlight = Some(RowKey::Option(option.id.clone()));
+            let mut completed = None;
+            let at_end = output
+                .cursor_range
+                .is_some_and(|range| range.primary.index.0 == text.chars().count());
+            if self.completes_inline && inserts && at_end {
+                let source = shown_for(&query);
+                if let Some((option, rest)) = completion(&source, &query) {
+                    if !rest.is_empty() {
+                        text.push_str(rest);
+                        let mut state = output.state.clone();
+                        state.cursor.set_char_range(Some(CCursorRange::two(
+                            CCursor::new(query.chars().count()),
+                            CCursor::new(text.chars().count()),
+                        )));
+                        state.store(ui.ctx(), input_id);
                     }
+                    completed = Some(RowKey::Option(option.id.clone()));
                 }
             }
-            memory.query = Some(query.clone());
-            events.input_changed = Some(ComboboxInputChangeReason::Input);
+            memory.query = Some(query);
+            if text != before {
+                events.input_changed = Some(ComboboxInputChangeReason::Input);
+            }
             if self.menu_trigger != MenuTrigger::Manual {
                 events.open(&mut memory, true, ComboboxOpenChangeReason::Input);
             }
-            if !(self.completes_inline && memory.highlight.is_some() && !memory.deleting) {
-                memory.highlight = None;
-            }
+            memory.highlight = completed;
             if let ComboboxValue::Single(value) = &mut self.value
                 && text.is_empty()
                 && value.is_some()
@@ -743,6 +747,18 @@ impl Combobox<'_> {
         {
             values.retain(|value| *value != chip);
             events.changed = Some(ComboboxChangeReason::Remove);
+        }
+
+        // A list opened without typing starts at the chosen option (RC-COMBOBOX-2.3).
+        if let Some((true, ComboboxOpenChangeReason::Manual | ComboboxOpenChangeReason::Focus)) =
+            events.open_changed
+            && memory.open
+            && memory.query.is_none()
+            && let ComboboxValue::Single(Some(chosen)) = &self.value
+            && picker_options(all).any(|option| option.id == *chosen && !option.disabled)
+        {
+            memory.highlight = Some(RowKey::Option(chosen.clone()));
+            memory.scroll_to_highlight = true;
         }
 
         // The list, filtered again only when this pass's keys changed the query.
@@ -845,11 +861,7 @@ impl Combobox<'_> {
                                 );
                             }
                             ComboboxValue::Multiple(values) => {
-                                if let Some(at) = values.iter().position(|id| *id == picked) {
-                                    values.remove(at);
-                                } else {
-                                    values.push(picked.clone());
-                                }
+                                toggle_id(values, &picked);
                                 events.changed = Some(ComboboxChangeReason::Select);
                                 memory.query = Some(String::new());
                                 events.text(
@@ -881,14 +893,29 @@ impl Combobox<'_> {
             || keep_focus
             || (pointer_inside && focused_before);
 
+        // The list closes once its input has scrolled away (RC-OVERLAY-1.7).
+        if memory.open && out_of_sight(&frame_hit) {
+            events.open(&mut memory, false, ComboboxOpenChangeReason::Dismiss);
+        }
+
         // Leaving or Escape: close and put back the chosen label, or keep custom text.
         let left = focused_before && !focused_now;
         if close_and_commit || left {
             events.open(&mut memory, false, ComboboxOpenChangeReason::Dismiss);
             let keep_text = self.allows_custom_value && memory.query.is_some();
-            if !keep_text {
+            let label = chosen_label(&memory, &self.value.ids());
+            if keep_text {
+                // The reader's own text takes the place of the option it does not name
+                // (RC-COMBOBOX-2.5).
+                if text != label
+                    && let ComboboxValue::Single(value) = &mut self.value
+                    && value.is_some()
+                {
+                    **value = None;
+                    events.changed = Some(ComboboxChangeReason::Clear);
+                }
+            } else {
                 memory.query = None;
-                let label = chosen_label(&memory, &self.value.ids());
                 events.text(&mut text, label, ComboboxInputChangeReason::Sync);
             }
         }
@@ -997,6 +1024,56 @@ impl Combobox<'_> {
             rect: final_rect,
         }
     }
+}
+
+/// Whether this pass's keys insert text for good (typing, a paste, the end of a composition, not a
+/// deletion nor text still being composed), and whether they end a composition.
+fn insertion(ui: &Ui) -> (bool, bool) {
+    ui.input(|input| {
+        let (mut inserts, mut commits) = (false, false);
+        for event in &input.events {
+            match event {
+                Event::Text(text) | Event::Paste(text) => inserts |= !text.is_empty(),
+                Event::Ime(ImeEvent::Commit(text)) => {
+                    commits = !text.is_empty();
+                    inserts |= commits;
+                }
+                Event::Ime(ImeEvent::Preedit { text, .. }) if !text.is_empty() => {
+                    (inserts, commits) = (false, false);
+                }
+                _ => {}
+            }
+        }
+        (inserts, commits)
+    })
+}
+
+/// The option that completes `typed` and what it adds: the first enabled one whose label starts
+/// with it, ignoring case and composition, and goes on (RC-COMBOBOX-3.4). With none, an option
+/// that `typed` spells out whole, which adds nothing.
+fn completion<'e>(entries: &'e [PickerEntry], typed: &str) -> Option<(&'e PickerOption, &'e str)> {
+    let mut whole = None;
+    for option in picker_options(entries).filter(|option| !option.disabled) {
+        match rest_after(&option.label, typed) {
+            Some("") => whole = whole.or(Some((option, ""))),
+            Some(rest) => return Some((option, rest)),
+            None => {}
+        }
+    }
+    whole
+}
+
+/// What follows `prefix` in `label`, where the label starts with it once both are folded.
+fn rest_after<'l>(label: &'l str, prefix: &str) -> Option<&'l str> {
+    let wanted = fold_case(prefix);
+    if wanted.is_empty() || !fold_case(label).starts_with(&wanted) {
+        return None;
+    }
+    label
+        .char_indices()
+        .map(|(start, letter)| start + letter.len_utf8())
+        .find(|end| fold_case(&label[..*end]) == wanted)
+        .map(|end| &label[end..])
 }
 
 /// The rows of `entries`, then the add row when there is one.

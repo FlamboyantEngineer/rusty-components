@@ -50,6 +50,12 @@ paragraphs that changed).
   the rest are plain runs, which lay out exactly as tall. The window follows scrolling. A frame
   without an edit lays nothing out again. A typed key at 5,000 lines of a preset language takes
   about 13 ms on the test machine (release build).
+- **1.11** What marks a place in the source holds for the text on screen: after an edit the
+  problems mark the edited text in the same frame, a source replaced from outside closes the hover
+  tip and ends a snippet's fields, and an offset inside a character counts as its start. No edit
+  or replacement ends the application, whatever characters the source holds.
+- **1.12** The text is laid out again when the display's scale changes and when egui clears its
+  font atlas, so it stays sharp and whole.
 
 ## RC-CODE-EDITOR-2 Line numbers
 
@@ -78,8 +84,9 @@ paragraphs that changed).
   previous one, wrapping at either end, scrolls it into view, shows its hover tip and reads its
   message out in a polite status, present while the editor has diagnostics. Without a marked
   range the keys do nothing.
-- **3.6** When the pointer rests on a marked range, or on an offset for which `hover` answers
-  text, a tooltip under that character lists each problem marked there in its severity's tone,
+- **3.6** When the pointer rests on a marked range, or on an offset for which `hover(source,
+  offset)` answers text (`source` being the text the byte offset belongs to, this frame's edits
+  included), a tooltip under that character lists each problem marked there in its severity's tone,
   then the caller's text (`max-width: 360px; padding: 6px 8px`, the popup surface). The tip
   stays while the pointer moves into it, hides 0.3 s after the pointer leaves both, and closes on
   Escape (which goes no further), on an edit and when the text area loses focus.
@@ -104,13 +111,15 @@ paragraphs that changed).
   in the text area. Losing focus closes the list.
 - **4.4** Inserting an option replaces the word before the caret (or the range its source names)
   with its label as an editor edit (6.1), puts the caret after it and closes the list. Options
-  found for text that has changed since insert nothing.
+  found for text that has changed since insert nothing, and an edit made while the pointer holds
+  an option closes the list.
 - **4.5** The list opens at the caret: below its line, or above it when there is more room there;
   `flip_completions(false)` keeps it below. It follows the caret as the reader types.
 - **4.6** `completion_source(&source)` instead calls `source(&CompletionRequest { value, caret,
   query, explicit })` on each edit, caret move, Ctrl+Space and revealing Tab, which answers at
   once `None` or a `CompletionAnswer` of options and, optionally, the text they replace (`from`,
-  defaulting to the start of the word, `to`, defaulting to the caret). The options are matched
+  defaulting to the start of the word, `to`, defaulting to the caret, in bytes; an offset
+  inside a character takes the whole character). The options are matched
   against the text from `from` to the caret unless the answer sets `filter(false)`; when that
   text is empty, all of them show after an edit or Ctrl+Space and none after a bare caret move.
 - **4.7** An option shows its completion's `kind` as a tag; while an option with
@@ -178,7 +187,8 @@ paragraphs that changed).
 - **8.2** `language("json")` colours JSON with tokens covering the text exactly: object keys,
   other strings, numbers (`-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?`), `true`, `false` and `null`
   (literals, not followed by a word character), braces, brackets, colons and commas
-  (punctuation), and any other character outside white space (invalid). A string without its
+  (punctuation), and any other character outside JSON's white space
+  (invalid; a no-break space or another wide or thin space is one). A string without its
   closing quote ends with its line. The code editor's `language("json")` colours it the same way.
 
 ## RC-CODE-EDITOR-9 JSON validation
@@ -200,7 +210,8 @@ paragraphs that changed).
 
 - **10.1** A JSON field that is not read-only shows a Format button (an extra-small ghost button)
   in the editor's toolbar. Pressing it lays the text out with `indent` spaces a level (2 by
-  default, at most 10), an empty container on one line, and commits it. Formatting changes only
+  default, at most 10; levels past the 100th keep its indentation), an empty container on one line,
+  and commits it. Formatting changes only
   white space, so every number, string and repeated key keeps the text it was written with. The
   button is disabled while the field is disabled, the text is blank, does not parse or is
   already formatted; a read-only field shows none.
@@ -233,16 +244,17 @@ field menu.
   `additionalProperties` (`false`, or a schema for the other keys), `items` (one schema for every
   item), `minimum`, `maximum`, `minLength`, `maxLength` (in characters), `pattern` (matched
   anywhere in the string with Rust's regex syntax; a pattern that does not compile is ignored),
-  `minItems` and `maxItems`. Both `enum` and `const` apply when both are given. Numbers compare by
-  their decimal digits and exponent, never rounded to a float nor expanded by the exponent; a
-  schema's number compares by its decimal spelling. Structured values compare by value: array
-  order matters, object key order does not, a repeated key takes its last value. A value of the
-  wrong type or outside its `enum` or `const` is not checked further. Parsing, checking and
+  `minItems` and `maxItems`. The text is checked again only when it or the schema changes, and the
+  first 1,000 problems are reported. Both `enum` and `const` apply when both are given. Numbers
+  compare by their decimal digits and exponent, never rounded to a float nor expanded by the
+  exponent; a schema's number compares by its decimal spelling. Structured values compare by value:
+  array order matters, object key order does not, a repeated key takes its last value. A value of
+  the wrong type or outside its `enum` or `const` is not checked further. Parsing, checking and
   comparing use explicit stacks. Each problem is an error diagnostic marking the value (a missing
   property marks the object's `{`, a key `additionalProperties(false)` refuses marks the key),
   reading "Expected …", "Missing property …", "Property … is not allowed", "Use at least N items",
-  "Use N items or fewer" or the field limits' messages. The field reports the first one as "Line
-  L, column C: message", before the caller's `validate`.
+  "Use N items or fewer" or the field limits' messages. The field reports the first one as "Line L,
+  column C: message", before the caller's `validate`.
 - **13.2** At a key of an object the schema describes (through `properties`,
   `additionalProperties` and `items`, in text that may not parse yet), the field completes with
   the properties the object lacks: the quoted name, its types as description and its

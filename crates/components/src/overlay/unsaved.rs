@@ -64,7 +64,12 @@ pub enum LeaveCheck {
 struct State {
     editors: Vec<(String, UnsavedEditor, u64)>,
     question: Option<Question>,
+    /// The last pass the guard let the window close in, or saw the request that followed.
+    let_go: Option<u64>,
 }
+
+/// How many passes after the guard's own `Close` the request it causes may take to arrive.
+const CLOSING: u64 = 3;
 
 #[derive(Clone, Debug)]
 struct Question {
@@ -173,6 +178,15 @@ impl UnsavedChangesGuard {
             return LeaveCheck::Clean;
         }
         let mut state = self.state(ctx);
+        // A running save is not asked about twice: the window closes once it is done
+        // (RC-UNSAVED-2.6).
+        if let Some(question) = &mut state.question
+            && (question.saving || question.saved)
+        {
+            question.from_window |= from_window;
+            self.store(ctx, state);
+            return LeaveCheck::Asking;
+        }
         state.question = Some(Question {
             covered,
             saving: false,
@@ -199,12 +213,25 @@ impl UnsavedChangesGuard {
         self.store(ctx, state);
     }
 
+    /// Whether the close request of this pass answers the guard's own `Close` (RC-UNSAVED-1.4).
+    fn closing(&self, ctx: &Context) -> bool {
+        let pass = ctx.cumulative_pass_nr();
+        let mut state = self.state(ctx);
+        let closing = state.let_go.is_some_and(|at| pass <= at + CLOSING);
+        if closing {
+            state.let_go = Some(pass);
+            self.store(ctx, state);
+        }
+        closing
+    }
+
     /// Draws the question while it is open, and asks when the window is about to close with
     /// dirty editors. Returns the reader's decision the pass they make it.
     pub fn show(&self, ctx: &Context) -> Option<LeaveDecision> {
         if self.confirm_close
             && ctx.input(|input| input.viewport().close_requested())
             && self.is_dirty(ctx)
+            && !self.closing(ctx)
         {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.ask(ctx, true);
@@ -214,6 +241,9 @@ impl UnsavedChangesGuard {
         // A save that finished: leave.
         if question.saved {
             state.question = None;
+            if question.from_window {
+                state.let_go = Some(ctx.cumulative_pass_nr());
+            }
             self.store(ctx, state);
             self.forget_dialog(ctx);
             if question.from_window {
@@ -278,6 +308,7 @@ impl UnsavedChangesGuard {
                 state.question = None;
                 self.forget_dialog(ctx);
                 if question.from_window {
+                    state.let_go = Some(ctx.cumulative_pass_nr());
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
                 Some(LeaveDecision::Discard(keys))

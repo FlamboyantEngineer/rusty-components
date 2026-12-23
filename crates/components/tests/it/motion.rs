@@ -3,7 +3,9 @@
 
 use egui::{Color32, Rect, Role, Shape, epaint::ClippedShape};
 use egui_kittest::{Harness, kittest::Queryable as _};
-use rusty_components::{SegmentedChoice, Tabs};
+use rusty_components::{
+    Button, Checkbox, ProgressBar, SegmentedChoice, Skeleton, Spinner, Switch, Tabs,
+};
 use rusty_theme::Theme;
 
 /// Every filled rectangle drawn this frame, in `color`.
@@ -266,4 +268,121 @@ fn tab_bar_of<S>(harness: &Harness<'_, S>) -> Rect {
         .collect();
     assert_eq!(bars.len(), 1, "one indicator bar: {bars:?}");
     bars[0]
+}
+
+/// The shapes one pass of `show` paints at `time`, in a context that allows motion.
+fn painted_at(ctx: &egui::Context, time: f64, show: fn(&mut egui::Ui)) -> String {
+    let input = egui::RawInput {
+        time: Some(time),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, show);
+    output.textures_delta.clear();
+    format!("{:?}", output.shapes)
+}
+
+// RC-MOTION-1.2: a loop moves on every frame however long the application has run, and with a clock
+// that counts from 1970.
+#[test]
+fn loops_run_smoothly_with_a_large_clock() {
+    let loops: [fn(&mut egui::Ui); 3] = [
+        |ui| drop(ui.add(Spinner::new())),
+        |ui| drop(ui.add(Skeleton::new())),
+        |ui| drop(ui.add(ProgressBar::indeterminate())),
+    ];
+    for (index, show) in loops.into_iter().enumerate() {
+        for start in [10.0, 30.0 * 86_400.0, 1.7e9] {
+            let ctx = egui::Context::default();
+            let mut frames: Vec<String> = (0..60)
+                .map(|frame| painted_at(&ctx, start + f64::from(frame) / 60.0, show))
+                .collect();
+            frames.sort();
+            frames.dedup();
+            assert!(
+                frames.len() > 30,
+                "loop {index} from {start}: {} pictures",
+                frames.len()
+            );
+        }
+    }
+}
+
+// RC-MOTION-1.2: a spinner, an animated glyph and a shimmering line scrolled out of view ask for
+// no frames; in view they do.
+#[test]
+fn loops_out_of_view_let_the_application_rest() {
+    use rusty_components::{AnimatedGlyph, InlineError, Trace, TraceIcon, TraceLine};
+    type Draw = fn(&mut egui::Ui);
+    let loops: &[(&str, Draw)] = &[
+        ("spinner", |ui| {
+            let _ = InlineError::new("Trying again").pending(true).show(ui);
+        }),
+        ("trace spinner", |ui| {
+            Trace::new().show(ui, |trace| {
+                trace.line(TraceLine::new("Reading").icon(TraceIcon::Spinner));
+            });
+        }),
+        ("glyph", |ui| {
+            Trace::new().show(ui, |trace| {
+                trace.line(
+                    TraceLine::new("Reading").icon(TraceIcon::Animated(AnimatedGlyph::Search)),
+                );
+            });
+        }),
+        #[cfg(feature = "conversation")]
+        ("shimmer", |ui| {
+            let _ = rusty_components::ChatStatusLine::new("Thinking").show(ui);
+        }),
+    ];
+    for &(name, draw) in loops {
+        for (space, rests) in [(4000.0, true), (0.0, false)] {
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(400.0, 300.0))
+                .build_ui(move |ui| {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink(false)
+                        .show(ui, |ui| {
+                            ui.add_space(space);
+                            draw(ui);
+                        });
+                });
+            set_motion(&harness, true);
+            harness.run_steps(30);
+            let delay = harness.output().viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+            assert_eq!(
+                delay > std::time::Duration::ZERO,
+                rests,
+                "{name} {space} px down"
+            );
+        }
+    }
+}
+
+// RC-MOTION-1.8: what a transition keeps goes with the part it belongs to, so rows that come and go
+// leave nothing behind.
+#[test]
+fn transitions_of_parts_gone_leave_nothing_behind() {
+    let mut harness = Harness::new_ui_state(
+        |ui, page: &mut usize| {
+            for row in 0..4 {
+                ui.push_id((*page, row), |ui| {
+                    let _ = ui.add(Button::new("Open"));
+                    let _ = ui.add(Checkbox::new(&mut true, "Keep"));
+                    let _ = ui.add(Switch::new(&mut true, "Wrap"));
+                });
+            }
+        },
+        0_usize,
+    );
+    let kept = |harness: &mut Harness<'_, usize>, pages: usize| {
+        for _ in 0..pages {
+            *harness.state_mut() += 1;
+            harness.step();
+        }
+        harness.ctx.data(egui::util::IdTypeMap::len)
+    };
+    let before = kept(&mut harness, 4);
+    let after = kept(&mut harness, 24);
+    // egui's own state of a row's scope is not the library's.
+    assert!(after - before < 24 * 4, "{before} to {after}");
 }

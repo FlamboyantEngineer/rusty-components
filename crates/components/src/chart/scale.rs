@@ -37,13 +37,35 @@ pub fn tick_step(span: f64, count: usize) -> Option<f64> {
         1.0
     };
     let step = power * factor;
-    step.is_finite().then_some(step)
+    // A span near the smallest number has no step: its power of ten rounds to zero.
+    (step.is_finite() && step > 0.0).then_some(step)
+}
+
+/// Whether adding `step` changes both ends: below that resolution no tick differs from the next.
+fn resolves((low, high): (f64, f64), step: f64) -> bool {
+    low + step > low && high - step < high
 }
 
 fn to_multiple(count: f64, step: f64) -> f64 {
     let decimals = i32::try_from(format::step_decimals(step)).unwrap_or(20);
     let factor = 10f64.powi(decimals);
     (count * step * factor).round() / factor
+}
+
+/// How far `value` lies from `low` (0) to `high` (1), also where the ends are further apart than a
+/// number can say.
+pub(crate) fn fraction(value: f64, (low, high): (f64, f64)) -> f64 {
+    let span = high - low;
+    if span.is_finite() {
+        (value - low) / span
+    } else {
+        (value / 2.0 - low / 2.0) / (high / 2.0 - low / 2.0)
+    }
+}
+
+/// `value` as an axis's fixed end: one that is not a finite number fixes nothing (RC-CHART-3.3).
+pub(crate) fn finite_end(value: Option<f64>) -> Option<f64> {
+    value.filter(|value| value.is_finite())
 }
 
 /// Widens `low..high` to whole tick steps, twice so the step settles.
@@ -53,26 +75,36 @@ pub fn nice(low: f64, high: f64, count: usize) -> (f64, f64) {
         let Some(step) = tick_step(high - low, count) else {
             break;
         };
-        low = to_multiple((low / step).floor(), step);
-        high = to_multiple((high / step).ceil(), step);
+        let ends = (
+            to_multiple((low / step).floor(), step),
+            to_multiple((high / step).ceil(), step),
+        );
+        if !ends.0.is_finite() || !ends.1.is_finite() {
+            break;
+        }
+        (low, high) = ends;
     }
     (low, high)
 }
 
+/// The most ticks an axis aims for, however long it is.
+const MOST_TICKS: usize = 500;
+
 /// About one tick per `spacing` pixels of `length`, and never fewer than two.
 pub fn tick_count(length: f32, spacing: f32) -> usize {
-    ((length / spacing).round() as usize).max(2)
+    ((length / spacing).round() as usize).clamp(2, MOST_TICKS)
 }
 
 impl Linear {
     /// A scale over `low..high` (never reversed) made nice at the ends not fixed by `fixed_low`
-    /// or `fixed_high`.
+    /// or `fixed_high`; an end fixed to a number that is not finite is left out.
     pub fn bounded(
         (low, high): (f64, f64),
         (fixed_low, fixed_high): (Option<f64>, Option<f64>),
         range: (f32, f32),
         count: usize,
     ) -> Self {
+        let (fixed_low, fixed_high) = (finite_end(fixed_low), finite_end(fixed_high));
         let low = fixed_low.unwrap_or(low);
         let high = fixed_high.unwrap_or(high);
         let (low, high) = if super::same(low, high) {
@@ -100,8 +132,12 @@ impl Linear {
         if super::same(d0, d1) {
             return f32::midpoint(r0, r1);
         }
-        let ratio = (value - d0) / (d1 - d0);
-        r0 + (ratio as f32) * (r1 - r0)
+        let position = r0 + (fraction(value, (d0, d1)) as f32) * (r1 - r0);
+        if position.is_nan() {
+            f32::midpoint(r0, r1)
+        } else {
+            position
+        }
     }
 
     /// The position of `value`, held inside the range.
@@ -118,10 +154,11 @@ impl Linear {
         )
     }
 
-    /// The tick step, `None` for an empty domain.
+    /// The tick step, `None` for an empty domain or one too narrow for its size to tell ticks
+    /// apart.
     pub fn step(&self) -> Option<f64> {
         let (low, high) = self.extent();
-        tick_step(high - low, self.count)
+        tick_step(high - low, self.count).filter(|step| resolves((low, high), *step))
     }
 
     /// The round values inside the domain.
@@ -132,21 +169,28 @@ impl Linear {
         };
         let first = (low / step - 1e-9).ceil();
         let last = (high / step + 1e-9).floor();
+        if !first.is_finite() || !last.is_finite() {
+            return vec![low];
+        }
         let mut values: Vec<f64> = Vec::new();
-        let mut index = first;
-        while index <= last && values.len() < 1000 {
+        // Counts whole rounds: past 2^53 adding one to a tick's number would change nothing.
+        for offset in 0..=(last - first).clamp(0.0, 1000.0) as u32 {
+            let index = first + f64::from(offset);
             let value = to_multiple(index, step);
-            if value >= low && value <= high && values.last() != Some(&value) {
+            if index <= last && value >= low && value <= high && values.last() != Some(&value) {
                 values.push(value);
             }
-            index += 1.0;
         }
         values
     }
 
-    /// `value` written as the axis writes it: with the step's decimals.
+    /// `value` written as the axis writes it: with the step's decimals, or as any number on an axis
+    /// without one.
     pub fn label(&self, value: f64) -> String {
-        format::number_with(value, self.step().map_or(0, format::step_decimals))
+        self.step().map_or_else(
+            || format::number(value),
+            |step| format::number_with(value, format::step_decimals(step)),
+        )
     }
 
     /// The ticks with their places and labels, as an axis paints them.
@@ -244,7 +288,12 @@ fn boundaries(first: Date, last: Date, unit: TimeUnit) -> Vec<Date> {
             let mut date = first.add_days(i64::from((7 - first.weekday()) % 7));
             while date <= last && dates.len() < 4000 {
                 push(&mut dates, date);
-                date = date.add_days(7);
+                let next = date.add_days(7);
+                // Dates stop at the last one there is.
+                if next <= date {
+                    break;
+                }
+                date = next;
             }
         }
         TimeUnit::Month | TimeUnit::Quarter => {
@@ -258,13 +307,23 @@ fn boundaries(first: Date, last: Date, unit: TimeUnit) -> Vec<Date> {
             });
             while date <= last && dates.len() < 4000 {
                 push(&mut dates, date);
-                date = date.month_start(months);
+                let next = date.month_start(months);
+                if next <= date {
+                    break;
+                }
+                date = next;
             }
         }
         TimeUnit::Year(step) => {
             let (year, _, _) = first.ymd();
-            let mut start = year.div_euclid(step) * step;
-            while let Some(date) = Date::new(start, 1, 1) {
+            // Counted wider than a year, which the steps can pass at either end of the calendar.
+            let step = i64::from(step);
+            let mut start = i64::from(year).div_euclid(step) * step;
+            if start < i64::from(i32::MIN) {
+                start += step;
+            }
+            let january = |year: i64| Date::new(i32::try_from(year).ok()?, 1, 1);
+            while let Some(date) = january(start) {
                 if date > last || dates.len() >= 4000 {
                     break;
                 }
@@ -352,5 +411,26 @@ mod tests {
         assert_eq!(unit.label(ticks[1]), "Apr 2026");
         let (unit, _) = time_ticks(date("1990-01-01"), date("2026-12-31"), 8);
         assert_eq!(unit, TimeUnit::Year(5));
+    }
+
+    // RC-CHART-3.4: the ticks end, and tell their values apart, however close or large the ends.
+    #[test]
+    fn ticks_end_for_any_domain() {
+        let ticks = |low, high| {
+            Linear {
+                domain: (low, high),
+                range: (0.0, 400.0),
+                count: 5,
+            }
+            .ticks()
+        };
+        assert_eq!(ticks(1e16, 1e16 + 4.0), vec![1e16]);
+        assert_eq!(ticks(1e16, 1e16 + 40.0).len(), 5);
+        assert_eq!(ticks(1.0, 1.0 + f64::EPSILON * 2.0), vec![1.0]);
+        assert_eq!(ticks(5e-324, 1e-323), vec![5e-324]);
+        assert_eq!(ticks(0.0, 10.0), vec![0.0, 2.0, 4.0, 6.0, 8.0, 10.0]);
+        assert_eq!(tick_step(5e-324, 5), None);
+        let (low, high) = nice(0.0, f64::MAX, 5);
+        assert!(low.is_finite() && high.is_finite());
     }
 }

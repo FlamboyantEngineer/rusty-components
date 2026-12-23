@@ -12,6 +12,7 @@ use super::{
     CalendarChangeKind, CalendarDragMode, CalendarEventChange, CalendarMenuAction, Drag, Run,
 };
 use crate::{
+    Date,
     common::{focus_visible, paint_focus_halo},
     fit::hold_arrows,
     strings,
@@ -56,7 +57,7 @@ impl EventShape {
     }
 
     /// Changes by drag and key: on the grids only, never in a list or the agenda.
-    fn changes(self) -> bool {
+    pub fn changes(self) -> bool {
         matches!(self, Self::Bar { .. } | Self::Block { .. })
     }
 }
@@ -86,6 +87,13 @@ pub(super) struct Drawn {
     pub key: (u8, i64),
 }
 
+impl Drawn {
+    /// The first day it is drawn on, in its week, day or list.
+    pub fn day(&self) -> Date {
+        Date::from_days(self.key.1)
+    }
+}
+
 /// The text shown before the title.
 fn time_text(placed: &Placed, time: TimeText) -> Option<String> {
     match time {
@@ -101,16 +109,27 @@ fn time_text(placed: &Placed, time: TimeText) -> Option<String> {
     }
 }
 
+/// Whether an event or edge that is no tab stop takes focus all the same: it has it, as an event of
+/// a neighbouring month's day, or assistive technology asks for it.
+fn takes_focus(ui: &Ui, id: egui::Id) -> bool {
+    let asked =
+        ui.input(|input| input.has_accesskit_action_request(id, egui::accesskit::Action::Focus));
+    if asked {
+        ui.memory_mut(|memory| memory.request_focus(id));
+    }
+    asked || ui.memory(|memory| memory.has_focus(id))
+}
+
 /// Draws one event and handles its press, menu, drags and keys.
 pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     let event = &run.events[drawn.placed.index];
-    let id = run.id.with(("event", &event.id, drawn.key));
+    let id = run.event_id(drawn);
     let changes = drawn.shape.changes();
     let movable = changes
         && run.drag_mode == CalendarDragMode::Move
         && run.may(event, CalendarChangeKind::Move);
     let resizable = changes && run.may(event, CalendarChangeKind::Resize);
-    let mut sense = if drawn.tab_stop {
+    let mut sense = if drawn.tab_stop || takes_focus(ui, id) {
         Sense::click()
     } else {
         Sense::CLICK
@@ -118,7 +137,7 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     if movable {
         sense |= Sense::DRAG;
     }
-    let response = ui.interact(drawn.rect, id, sense);
+    let response = crate::common::drag::primary(ui.interact(drawn.rect, id, sense));
     response.widget_info(|| {
         let when = layout::format_when(&drawn.placed);
         WidgetInfo::labeled(
@@ -127,7 +146,7 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
             strings::calendar_event(&event.title, &when),
         )
     });
-    let refocus = run.memory.refocus.clone();
+    let refocus = run.refocus.clone();
     let covers_focus =
         drawn.placed.start_day <= run.focus && run.focus <= drawn.placed.end_day && drawn.tab_stop;
     if covers_focus && refocus == Some((event.id.clone(), Part::Body)) && !run.refocused {
@@ -157,20 +176,20 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
                 (false, Part::Start) => Rect::from_min_size(rect.min, vec2(reach, rect.height())),
                 (false, _) => Rect::from_min_max(pos2(rect.max.x - reach, rect.min.y), rect.max),
             };
-            let edge_sense = if drawn.tab_stop {
+            let edge_id = id.with(part);
+            let edge_sense = if drawn.tab_stop || takes_focus(ui, edge_id) {
                 Sense::FOCUSABLE | Sense::DRAG
             } else {
                 Sense::DRAG
             };
-            let edge_id = id.with(part);
             let cursor = if vertical {
                 egui::CursorIcon::ResizeVertical
             } else {
                 egui::CursorIcon::ResizeHorizontal
             };
-            let edge_response = ui
-                .interact(edge, edge_id, edge_sense)
-                .on_hover_cursor(cursor);
+            let edge_response =
+                crate::common::drag::primary(ui.interact(edge, edge_id, edge_sense))
+                    .on_hover_cursor(cursor);
             let label = match part {
                 Part::Start => strings::change_event_start(&event.title),
                 _ => strings::change_event_end(&event.title),
@@ -193,9 +212,7 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     }
     for (part, handle) in handles {
         if handle.drag_started() && !run.memory.abandoned {
-            let origin = ui
-                .input(|input| input.pointer.press_origin())
-                .unwrap_or(handle.rect.center());
+            let origin = crate::common::drag::origin(handle).unwrap_or(handle.rect.center());
             run.memory.drag = Some(Drag {
                 event: event.id.clone(),
                 part,
@@ -249,16 +266,6 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
                     },
                     previous: event.clone(),
                 });
-                run.out.moved_to = Some(
-                    layout::place(
-                        drawn.placed.index,
-                        &super::CalendarEvent {
-                            when: drag.draft,
-                            ..event.clone()
-                        },
-                    )
-                    .start_day,
-                );
             }
         }
     }
@@ -295,13 +302,12 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
                 when,
                 ..event.clone()
             };
-            let placed = layout::place(drawn.placed.index, &next);
-            run.out.moved_to = Some(if part == Part::End {
-                placed.end_day
-            } else {
-                placed.start_day
+            // The focused day follows once the owner applies the step (RC-CALENDAR-VIEW-6.3).
+            run.memory.step = Some(super::KeyStep {
+                event: event.id.clone(),
+                part,
+                source: event.when,
             });
-            run.memory.refocus = Some((event.id.clone(), part));
             run.out.change = Some(CalendarEventChange {
                 next,
                 previous: event.clone(),
@@ -309,9 +315,15 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
         }
     }
 
-    // A press, Enter or Space (RC-CALENDAR-VIEW-2.2).
+    // A press, Enter or Space; a press gives the event focus (RC-CALENDAR-VIEW-2.2, 4.2).
     if response.clicked() && !just_dragged {
+        response.request_focus();
         run.out.action = Some(event.id.clone());
+    }
+
+    run.note_focus(drawn, Part::Body, &response);
+    for (part, edge) in &edges {
+        run.note_focus(drawn, *part, edge);
     }
 
     // The menu (RC-CALENDAR-VIEW-5.1).

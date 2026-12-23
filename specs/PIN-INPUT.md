@@ -51,3 +51,6 @@ composition inside a cell, undo and redo chords, the field menu, cells wrapping 
 - **2.9** Ctrl+A (Cmd+A) selects the whole code, drawn in the selection color. On that selection
   Backspace or Delete empties it and focuses the first cell, a typed character or a paste
   replaces it from the first cell, and copy and cut take the whole code. Any other key ends it.
+- **2.10** The focused cell of a code that can be edited asks for the on-screen keyboard, as a
+  password while `concealed`. Text its input method commits counts as typed, and a deletion before
+  the caret as Backspace.

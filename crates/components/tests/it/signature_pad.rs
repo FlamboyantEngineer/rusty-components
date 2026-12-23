@@ -2,7 +2,7 @@
 //! pointer strokes, keys and clicks as a user would. The harness stands in for the owner that
 //! reads image files and the clipboard.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -354,4 +354,220 @@ fn a_held_image_stays_shown_across_frames_and_follows_a_new_one() {
         area.value().as_deref(),
         Some("No image yet. Upload or paste one.")
     );
+}
+
+fn drawn(width: f32, height: f32, paths: &[&str]) -> SignatureValue {
+    SignatureValue::Drawn(DrawnSignature {
+        width,
+        height,
+        paths: paths.iter().map(|path| (*path).to_owned()).collect(),
+    })
+}
+
+/// A point of the drawing area, in pixels from its top left corner.
+fn in_area(harness: &Harness<'_, PadState>, x: f32, y: f32) -> Pos2 {
+    let area = harness.get_by_role_and_label(Role::Image, "Signature");
+    area.rect().min + vec2(x, y)
+}
+
+/// The points of the last signature stroke painted, in pixels from the area's top left corner.
+fn painted_stroke(harness: &Harness<'_, PadState>) -> Vec<Pos2> {
+    let origin = in_area(harness, 0.0, 0.0);
+    harness
+        .output()
+        .shapes
+        .iter()
+        .rev()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Path(path) if (path.stroke.width - 2.5).abs() < f32::EPSILON => Some(
+                path.points
+                    .iter()
+                    .map(|at| (*at - origin).to_pos2())
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .expect("a painted stroke")
+}
+
+#[test]
+fn a_stored_drawing_without_a_usable_space_takes_strokes_in_the_default_one() {
+    // RC-SIGNATURE-PAD-1.3
+    for (width, height) in [
+        (-5.0, 200.0),
+        (600.0, -5.0),
+        (f32::NAN, 200.0),
+        (600.0, f32::NEG_INFINITY),
+        (f32::INFINITY, 200.0),
+        (0.0, 0.0),
+    ] {
+        let mut harness = pad(PadState {
+            value: Some(drawn(width, height, &["M1 1 L20 20"])),
+            ..PadState::default()
+        });
+        harness.run();
+        stroke(&mut harness, &[(0.5, 0.5)]);
+        assert_eq!(
+            harness.state().value,
+            Some(drawn(600.0, 200.0, &["M1 1 L20 20", "M300 100 L300 100"])),
+            "{width} by {height}"
+        );
+    }
+}
+
+#[test]
+fn a_drawing_of_another_shape_is_stretched_over_the_area_and_strokes_follow_the_pen() {
+    // RC-SIGNATURE-PAD-1.3
+    for (width, height) in [(400.0, 200.0), (200.0, 200.0), (600.0, 100.0)] {
+        let corner = format!("M0 0 L{width} {height}");
+        let mut harness = pad(PadState {
+            value: Some(drawn(width, height, &[&corner])),
+            ..PadState::default()
+        });
+        harness.run();
+        let area = harness
+            .get_by_role_and_label(Role::Image, "Signature")
+            .rect();
+        let stored = painted_stroke(&harness);
+        let end = stored[stored.len() - 1];
+        assert!(end.distance(area.size().to_pos2()) < 0.1, "ends at {end}");
+
+        stroke(&mut harness, &[(0.3, 0.5), (0.7, 0.9)]);
+        let new = painted_stroke(&harness);
+        let (from, to) = (new[0], new[new.len() - 1]);
+        let pen = |x: f32, y: f32| pos2(area.width() * x, area.height() * y);
+        assert!(from.distance(pen(0.3, 0.5)) < 0.1, "starts at {from}");
+        assert!(to.distance(pen(0.7, 0.9)) < 0.1, "ends at {to}");
+    }
+}
+
+/// Runs one frame that receives all of `events`, as a slow frame does (`Harness::event` gives
+/// each event a frame of its own).
+fn one_frame(harness: &mut Harness<'_, PadState>, events: Vec<Event>) {
+    harness.input_mut().events.extend(events);
+    harness.step();
+}
+
+fn button(at: Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+#[test]
+fn every_position_between_two_frames_joins_the_stroke() {
+    // RC-SIGNATURE-PAD-1.2
+    let mut harness = pad(PadState::default());
+    harness.run();
+    let at = [
+        (20.0, 20.0),
+        (60.0, 20.0),
+        (100.0, 90.0),
+        (150.0, 20.0),
+        (200.0, 90.0),
+    ]
+    .map(|(x, y)| in_area(&harness, x, y));
+    let whole = "M40 40 Q120 40 160 110 Q200 180 250 110 Q300 40 350 110 L400 180".to_owned();
+    let moved = |index: usize| Event::PointerMoved(at[index]);
+
+    // The press and two moves arrive in one frame, two more moves and the release in the next.
+    one_frame(&mut harness, vec![moved(0)]);
+    one_frame(&mut harness, vec![button(at[0], true), moved(1), moved(2)]);
+    one_frame(&mut harness, vec![moved(3), moved(4), button(at[4], false)]);
+    harness.run();
+    assert_eq!(drawing(&harness).paths, vec![whole.clone()]);
+
+    // The whole stroke arrives in one frame.
+    one_frame(
+        &mut harness,
+        vec![
+            moved(0),
+            button(at[0], true),
+            moved(1),
+            moved(2),
+            moved(3),
+            moved(4),
+            button(at[4], false),
+        ],
+    );
+    harness.run();
+    assert_eq!(drawing(&harness).paths, vec![whole.clone(), whole]);
+    assert_eq!(harness.state().commits, 2);
+}
+
+#[test]
+fn a_press_outside_the_area_that_ends_inside_it_draws_nothing() {
+    // RC-SIGNATURE-PAD-1.2
+    let mut harness = pad(PadState::default());
+    harness.run();
+    let outside = in_area(&harness, 20.0, -4.0);
+    let inside = in_area(&harness, 60.0, 40.0);
+    one_frame(
+        &mut harness,
+        vec![
+            Event::PointerMoved(outside),
+            button(outside, true),
+            Event::PointerMoved(inside),
+        ],
+    );
+    one_frame(&mut harness, vec![button(inside, false)]);
+    harness.run();
+    assert_eq!(harness.state().value, None);
+}
+
+#[test]
+fn a_value_replaced_during_a_stroke_drops_the_stroke() {
+    // RC-SIGNATURE-PAD-1.6
+    let replacements = [
+        Some(drawn(600.0, 200.0, &["M1 1 L2 2"])),
+        Some(drawn(300.0, 100.0, &["M9 9 L30 30"])),
+        None,
+    ];
+    for replacement in replacements {
+        let mut harness = pad(PadState {
+            value: Some(drawn(600.0, 200.0, &["M9 9 L30 30"])),
+            ..PadState::default()
+        });
+        harness.run();
+        let (start, middle, end) = (
+            in_area(&harness, 20.0, 20.0),
+            in_area(&harness, 50.0, 50.0),
+            in_area(&harness, 80.0, 50.0),
+        );
+        harness.event(Event::PointerMoved(start));
+        harness.run();
+        press(&mut harness, start, true);
+        harness.run();
+        harness.event(Event::PointerMoved(middle));
+        harness.run();
+        harness.state_mut().value.clone_from(&replacement);
+        harness.run();
+        harness.event(Event::PointerMoved(end));
+        harness.run();
+        press(&mut harness, end, false);
+        harness.run();
+        assert_eq!(harness.state().value, replacement);
+        assert_eq!(harness.state().commits, 0);
+    }
+}
+
+#[test]
+fn an_image_is_read_by_its_content_whatever_type_it_is_offered_as() {
+    // RC-SIGNATURE-PAD-4.2
+    for mime in ["image/jpeg", "image/jpg", "application/octet-stream", ""] {
+        let mut harness = pad(PadState {
+            modes: Some(vec![SignatureMode::Image]),
+            offer: Some((png(40, 20), mime.to_owned())),
+            ..PadState::default()
+        });
+        harness.run();
+        let Some(SignatureValue::Image(image)) = &harness.state().value else {
+            panic!("{mime:?} was refused");
+        };
+        assert_eq!(image.mime, "image/png");
+        assert!(image.src.starts_with("data:image/png;base64,"));
+    }
 }

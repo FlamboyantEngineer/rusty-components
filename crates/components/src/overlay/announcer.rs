@@ -82,7 +82,7 @@ impl Announcer {
                     (oldest + LIFETIME - now).max(0.0),
                 ));
         }
-        let rect = Rect::from_min_size(ui.cursor().min, Vec2::ZERO);
+        let rect = Rect::from_min_size(ui.next_widget_position(), Vec2::ZERO);
         for (politeness, role, live) in [
             (Politeness::Polite, Role::Status, Live::Polite),
             (Politeness::Assertive, Role::Alert, Live::Assertive),

@@ -70,10 +70,11 @@ impl MathBox {
             .extend(other.items.into_iter().map(|item| item.moved(at)));
     }
 
-    /// Appends `other` after this box on its baseline.
+    /// Appends `other` after this box on its baseline; a negative space goes back to the box's
+    /// start at most.
     fn push(&mut self, other: Self) {
         let at = vec2(self.width, 0.0);
-        let width = self.width + other.width;
+        let width = (self.width + other.width).max(0.0);
         self.italic = other.italic;
         self.place(other, at);
         self.width = width;
@@ -232,7 +233,7 @@ impl Layout<'_, '_> {
         if let Some(size) = element.attribute("mathsize")
             && let Some(factor) = scale_factor(size)
         {
-            style.scale *= factor;
+            style.scale = (style.scale * factor).clamp(MIN_SIZE_FACTOR, MAX_SIZE_FACTOR);
         }
         let mut laid = self.content(element, &style);
         if let Some(color) = element.attribute("mathbackground").and_then(parse_color) {
@@ -525,10 +526,10 @@ impl Layout<'_, '_> {
         let axis = self.axis(style);
         let half = (ascent - axis).max(descent + axis);
         let mut height = half * 2.0 + em * 0.1;
-        if let Some(min) = element.attribute("minsize").and_then(|v| length(v, style)) {
+        if let Some(min) = element.attribute("minsize").and_then(|v| rise(v, style)) {
             height = height.max(min);
         }
-        if let Some(max) = element.attribute("maxsize").and_then(|v| length(v, style)) {
+        if let Some(max) = element.attribute("maxsize").and_then(|v| rise(v, style)) {
             height = height.min(max);
         }
         let Some(shape) = Fence::of(&text) else {
@@ -602,7 +603,7 @@ impl Layout<'_, '_> {
             .map_or(style.rule(), |value| {
                 length(value, style).unwrap_or(style.rule())
             })
-            .max(0.0);
+            .clamp(0.0, MAX_RULE * em);
         let (mut up, mut down) = if style.display {
             (0.677 * em, 0.686 * em)
         } else {
@@ -1030,13 +1031,13 @@ impl Layout<'_, '_> {
             element.attribute("columnspacing"),
             columns.saturating_sub(1),
             em * 0.8,
-            style,
+            |part| length(part, style),
         );
         let row_gaps = list_lengths(
             element.attribute("rowspacing"),
             cells.len().saturating_sub(1),
             em * X_HEIGHT * 1.2,
-            style,
+            |part| rise(part, style),
         );
         let aligns = list_words(element.attribute("columnalign"), columns);
         let heights: Vec<(f32, f32)> = cells
@@ -1527,47 +1528,45 @@ fn bezier([start, first, second, end]: [Pos2; 4], steps: usize) -> Vec<Pos2> {
 }
 
 fn space(element: &MathElement, style: &Style) -> MathBox {
-    let get = |name| {
+    let get = |name, read: fn(&str, &Style) -> Option<f32>| {
         element
             .attribute(name)
-            .and_then(|value| length(value, style))
+            .and_then(|value| read(value, style))
             .unwrap_or(0.0)
     };
     MathBox {
-        width: get("width"),
-        ascent: get("height"),
-        descent: get("depth"),
+        width: get("width", length),
+        ascent: get("height", rise).max(0.0),
+        descent: get("depth", rise).max(0.0),
         ..MathBox::default()
     }
 }
 
 fn padded(element: &MathElement, mut laid: MathBox, style: &Style) -> MathBox {
-    let read = |name| {
-        element
-            .attribute(name)
-            .and_then(|value| length(value, style))
+    let read = |name, read: fn(&str, &Style) -> Option<f32>| {
+        element.attribute(name).and_then(|value| read(value, style))
     };
-    if let Some(voffset) = read("voffset") {
+    if let Some(voffset) = read("voffset", rise) {
         laid.items = laid
             .items
             .into_iter()
             .map(|item| item.moved(vec2(0.0, -voffset)))
             .collect();
     }
-    if let Some(lspace) = read("lspace") {
+    if let Some(lspace) = read("lspace", length) {
         laid.items = laid
             .items
             .into_iter()
             .map(|item| item.moved(vec2(lspace, 0.0)))
             .collect();
     }
-    if let Some(width) = read("width") {
-        laid.width = width;
+    if let Some(width) = read("width", length) {
+        laid.width = width.max(0.0);
     }
-    if let Some(height) = read("height") {
-        laid.ascent = height;
+    if let Some(ascent) = read("height", rise) {
+        laid.ascent = ascent;
     }
-    if let Some(depth) = read("depth") {
+    if let Some(depth) = read("depth", rise) {
         laid.descent = depth;
     }
     laid
@@ -1646,8 +1645,24 @@ fn framed(laid: MathBox, pad: f32, color: Color32) -> MathBox {
     out
 }
 
-/// A length in points: `em`, `ex`, `px`, `pt`, `mu`, a percentage of the em, a named math space,
-/// or a bare number of ems.
+/// The longest length, up and down and across, in ems, that a source sets: any number may stand
+/// in it, and the text around the math makes room for it (RC-MATH-PREVIEW-1.6).
+const MAX_HEIGHT: f32 = 10.0;
+const MAX_WIDTH: f32 = 50.0;
+/// The thickest fraction rule, in ems.
+const MAX_RULE: f32 = 2.0;
+/// How small and large `mathsize` makes math, all sizes around it taken together.
+const MIN_SIZE_FACTOR: f32 = 0.1;
+const MAX_SIZE_FACTOR: f32 = 5.0;
+
+/// A length up or down.
+fn rise(value: &str, style: &Style) -> Option<f32> {
+    let most = MAX_HEIGHT * style.em();
+    length(value, style).map(|length| length.clamp(-most, most))
+}
+
+/// A length across, in points: `em`, `ex`, `px`, `pt`, `mu`, a percentage of the em, a named math
+/// space, or a bare number of ems.
 fn length(value: &str, style: &Style) -> Option<f32> {
     let em = style.em();
     let value = value.trim();
@@ -1684,13 +1699,15 @@ fn length(value: &str, style: &Style) -> Option<f32> {
         "%" => number / 100.0 * em,
         _ => return None,
     };
-    points.is_finite().then_some(points)
+    let most = MAX_WIDTH * em;
+    points.is_finite().then(|| points.clamp(-most, most))
 }
 
 fn scale_factor(value: &str) -> Option<f32> {
     let value = value.trim();
     if let Some(percent) = value.strip_suffix('%') {
-        return percent.parse::<f32>().ok().map(|p| p / 100.0);
+        let factor = percent.parse::<f32>().ok().map(|p| p / 100.0);
+        return factor.filter(|f| f.is_finite() && *f > 0.0);
     }
     let factor = value.strip_suffix("em").and_then(|n| n.parse::<f32>().ok());
     factor.filter(|f| f.is_finite() && *f > 0.0)
@@ -1709,14 +1726,14 @@ fn script_level(value: &str, current: u8) -> u8 {
 }
 
 /// A list attribute's lengths, the last repeating: `count` of them.
-fn list_lengths(value: Option<&str>, count: usize, default: f32, style: &Style) -> Vec<f32> {
+fn list_lengths(
+    value: Option<&str>,
+    count: usize,
+    default: f32,
+    read: impl Fn(&str) -> Option<f32>,
+) -> Vec<f32> {
     let given: Vec<f32> = value
-        .map(|value| {
-            value
-                .split_whitespace()
-                .filter_map(|part| length(part, style))
-                .collect()
-        })
+        .map(|value| value.split_whitespace().filter_map(&read).collect())
         .unwrap_or_default();
     (0..count)
         .map(|index| {

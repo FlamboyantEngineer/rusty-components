@@ -32,20 +32,59 @@ impl Weight {
 /// Installs Geist as the proportional family, Geist Medium and `SemiBold` as the families
 /// [`Weight::family`] names, and Geist Mono as the monospace family, ahead of the fonts `ctx`
 /// has: egui's own and the host's, which stay as fallbacks for the glyphs Geist lacks. A font to
-/// draw before Geist is added after this. Without the `geist` feature it changes no font, and the
+/// draw before Geist is added after this, with `Context::add_font`; `Context::set_fonts` replaces
+/// every font, these too, so call it before. Without the `geist` feature it changes no font, and the
 /// host's fonts stand in, as they do for the stylesheets (RC-THEME-3.1).
 pub fn install_fonts(ctx: &egui::Context) {
     #[cfg(feature = "geist")]
     ctx.set_fonts(with_geist(ctx.fonts(|fonts| fonts.definitions().clone())));
+    #[cfg(feature = "geist")]
+    {
+        if !weights_installed(ctx) {
+            crate::style::use_weights(ctx, true);
+        }
+        ctx.add_plugin(FollowFonts);
+    }
     ctx.data_mut(|data| data.insert_temp(installed_id(), cfg!(feature = "geist")));
+}
+
+/// Looks at the start of each pass whether the fonts in use still have the weight families: an
+/// application that calls `Context::set_fonts` after the theme replaces them, and every weight then
+/// draws with the proportional family again (RC-THEME-3.1).
+#[cfg(feature = "geist")]
+struct FollowFonts;
+
+#[cfg(feature = "geist")]
+impl egui::Plugin for FollowFonts {
+    fn debug_name(&self) -> &'static str {
+        "rusty-theme fonts"
+    }
+
+    fn on_begin_pass(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
+        let there = ctx.fonts(|fonts| {
+            let families = &fonts.definitions().families;
+            [Weight::Medium, Weight::Strong]
+                .iter()
+                .all(|weight| families.contains_key(&weight.family()))
+        });
+        if there != weights_installed(ctx) {
+            ctx.data_mut(|data| data.insert_temp(installed_id(), there));
+            crate::style::use_weights(ctx, there);
+            // The pass's own `Ui` took its style before this.
+            let style = ctx.global_style();
+            ui.set_style(style);
+        }
+    }
 }
 
 pub(crate) fn installed_id() -> egui::Id {
     egui::Id::unique("rusty-theme-fonts")
 }
 
-/// Whether [`install_fonts`] installed the weight families in `ctx`. Until it has, every weight
-/// draws with the proportional family, so a widget never asks for a family egui lacks.
+/// Whether `ctx` has the weight families [`install_fonts`] installs. Until it has, and once
+/// `Context::set_fonts` has replaced them, every weight draws with the proportional family, so a
+/// widget never asks for a family egui lacks.
 pub fn weights_installed(ctx: &egui::Context) -> bool {
     ctx.data(|data| data.get_temp(installed_id()))
         .unwrap_or(false)

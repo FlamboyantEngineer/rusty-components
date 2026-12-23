@@ -342,7 +342,12 @@ impl<'a> CharacterGrid<'a> {
     }
 
     /// Draws the grid.
-    pub fn show(mut self, ui: &mut Ui) -> CharacterGridResponse {
+    pub fn show(self, ui: &mut Ui) -> CharacterGridResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> CharacterGridResponse {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory = load_memory(ui, id);
@@ -551,6 +556,7 @@ impl<'a> CharacterGrid<'a> {
         let mut chosen = None;
         let mut move_to = None;
         if let Some(at) = focused {
+            memory.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
             move_to = Self::key_target(ui, memory, &places, sections, at);
             if ui.input(|i| i.key_pressed(Key::Enter)) {
                 let place = places[at];
