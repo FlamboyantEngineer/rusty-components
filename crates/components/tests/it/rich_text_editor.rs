@@ -519,6 +519,56 @@ fn a_composition_ends_when_focus_leaves() {
     );
 }
 
+// RC-RICH-TEXT-EDITOR-3.7: text an input method commits becomes one paragraph per line, and a line
+// break alone, which its Enter key brings again, ends the composition only.
+#[test]
+fn a_committed_line_break_is_not_text() {
+    let paragraphs = |lines: &[&str]| -> Value {
+        lines
+            .iter()
+            .map(|line| json!({ "type": "paragraph", "content": [{ "type": "text", "text": line }] }))
+            .collect()
+    };
+    let commit = |harness: &mut Harness<'_, Page>, text: &str| {
+        harness.event(Event::Ime(ImeEvent::Commit(text.to_owned())));
+        harness.run();
+    };
+    for composed in ["", "one"] {
+        let mut harness = self::harness(RichTextDocument::empty());
+        focus(&mut harness);
+        type_text(&mut harness, "a ");
+        if !composed.is_empty() {
+            compose(&mut harness, composed);
+        }
+        commit(&mut harness, "one\ntwo");
+        assert_eq!(
+            content(&harness),
+            paragraphs(&["a one", "two"]),
+            "{composed}"
+        );
+        type_text(&mut harness, "!");
+        assert_eq!(
+            content(&harness),
+            paragraphs(&["a one", "two!"]),
+            "{composed}"
+        );
+    }
+    let mut harness = harness(RichTextDocument::empty());
+    focus(&mut harness);
+    compose(&mut harness, "one");
+    commit(&mut harness, "\n");
+    assert_eq!(content(&harness), paragraphs(&["one"]));
+    type_text(&mut harness, "!");
+    assert_eq!(content(&harness), paragraphs(&["one!"]));
+    // Left in the middle of a composition, the text it showed has no line break either.
+    compose(&mut harness, "x\ny");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Other")
+        .click();
+    harness.run();
+    assert_eq!(content(&harness), paragraphs(&["one!x y"]));
+}
+
 // RC-RICH-TEXT-EDITOR-3.6: a read-only turn ends a composition too.
 #[test]
 fn a_composition_ends_when_the_editor_turns_read_only() {
