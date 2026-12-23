@@ -1,0 +1,3 @@
+# The lowest mutation score the Mutation workflow accepts (docs/ANTI-SLOP.md). The first run
+# scored 76.39: one more survivor still passes (75.00), two fail. Raise it as tests catch more.
+75

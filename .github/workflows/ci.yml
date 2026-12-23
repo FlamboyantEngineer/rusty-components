@@ -40,7 +40,18 @@ jobs:
         run: python3 tools/check-duplicates.py
       - name: Clean-build safety fixtures
         run: python3 -B tools/test-clean-build.py
-      - name: Lint workspace, persistence, defaults, no defaults, each feature in isolation and the web
+      - name: Anti-slop checker fixtures
+        run: python3 -B tools/anti-slop/test_check.py
+      - name: Anti-slop source rules (docs/ANTI-SLOP.md)
+        run: python3 -B tools/anti-slop/check.py
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3,cargo-machete@0.10.1
+      - name: Dependency licenses, advisories and sources
+        run: cargo deny --locked check
+      - name: No unused dependencies
+        run: cargo machete
+      - name: Lint workspace, persistence, defaults, no defaults, each feature in isolation, the web and the anti-slop ratchet
         run: python3 tools/clean-build.py lint
       - name: API documentation without warnings
         env: { RUSTDOCFLAGS: -D warnings }
