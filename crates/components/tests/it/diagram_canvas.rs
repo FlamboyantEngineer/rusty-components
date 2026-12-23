@@ -677,6 +677,19 @@ fn rc_diagram_canvas_4_3_nodes_moved_together_keep_their_distances() {
 }
 
 #[test]
+fn rc_diagram_canvas_3_4_a_node_dragged_partly_out_of_view_comes_back_in() {
+    let mut harness = canvas(true);
+    harness.run();
+    let inlet = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
+    // The node's middle ends just inside the canvas' right edge.
+    let across = 690.0 - inlet.center().x;
+    drag(&mut harness, inlet.center(), &[vec2(across, 0.0)]);
+    let moved = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
+    assert!(harness.state().nodes[0].x > 400.0);
+    assert!(moved.right() <= 700.0 - 15.0, "{moved:?}");
+}
+
+#[test]
 fn rc_diagram_canvas_4_3_a_drag_that_snaps_back_changes_nothing() {
     let mut harness = off_grid();
     let inlet = harness.get_by_role_and_label(Role::Group, "Inlet").rect();

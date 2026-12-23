@@ -819,6 +819,7 @@ pub(super) fn show(
         // A drag that ends where it began is no move.
         if moved != moving.origins {
             apply_moves(state, nodes, &moved, &mut announce);
+            reveal_moved(state, nodes, &moving.node);
         }
     }
     if let Some((key, action)) = keyed {
@@ -952,17 +953,7 @@ fn node_action(
                 .collect();
             let moved = shift_origins(&origins, key, step * grid, state.grid);
             apply_moves(state, nodes, &moved, announce);
-            // The moved node stays in view, as one that gains focus does (RC-DIAGRAM-CANVAS-3.4).
-            if let Some(node) = nodes.iter().find(|node| node.id == key)
-                && let Some(size) = state.memory.size
-            {
-                let box_ = node.rect();
-                let drawn = Rect::from_min_max(
-                    state.viewport.to_view(box_.min),
-                    state.viewport.to_view(box_.max),
-                );
-                reveal(state.viewport, drawn, Rect::from_min_size(Pos2::ZERO, size));
-            }
+            reveal_moved(state, nodes, key);
             ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
         }
         NodeKey::Focus(direction) => {
@@ -1084,6 +1075,20 @@ fn paint_port(
         theme.border_strong()
     };
     painter.circle(at, size / 2.0 - 1.0, fill, Stroke::new(2.0, ring));
+}
+
+/// Keeps the node just moved in view, as one that gains focus is (RC-DIAGRAM-CANVAS-3.4).
+fn reveal_moved(state: &mut Pass<'_>, nodes: &[DiagramNode], key: &str) {
+    if let Some(node) = nodes.iter().find(|node| node.id == key)
+        && let Some(size) = state.memory.size
+    {
+        let place = node.rect();
+        let drawn = Rect::from_min_max(
+            state.viewport.to_view(place.min),
+            state.viewport.to_view(place.max),
+        );
+        reveal(state.viewport, drawn, Rect::from_min_size(Pos2::ZERO, size));
+    }
 }
 
 /// Pans the least that brings `node` 16 points inside the viewport (RC-DIAGRAM-CANVAS-3.4).

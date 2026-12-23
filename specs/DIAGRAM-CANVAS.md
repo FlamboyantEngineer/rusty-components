@@ -72,8 +72,8 @@ adds at once).
   every node with 24 points around them, zoomed as far as fits but never above 100%, in whole
   percents rounded down (the reference shows the fraction; the zoom control shows the value
   unrounded). Without a view the canvas fits once it knows its size.
-- **3.4** A node that gains focus, or that the keyboard moves, pans the view the least that brings
-  it 16 points inside.
+- **3.4** A node that gains focus, or that the keyboard or a finished drag moves, pans the view the
+  least that brings it 16 points inside.
 - **3.5** Unless `minimap(false)`, the viewport shows a minimap in its bottom right corner
   on a `--ref-surface` ground drawing every node (selected ones in `--ref-accent`) and the part in view; pressing or dragging
   on it centres the view there.
