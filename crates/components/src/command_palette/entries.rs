@@ -366,7 +366,7 @@ mod tests {
         let found = |query| labels(&rank_commands(&entries, query, None));
         assert_eq!(found("-"), ["Sign-in options"]);
         assert_eq!(found("/"), ["Import/export"]);
-        assert!(found("_").is_empty());
+        assert_eq!(found("_").len(), 0);
         assert_eq!(found("sign_in"), ["Sign-in options"]);
     }
 

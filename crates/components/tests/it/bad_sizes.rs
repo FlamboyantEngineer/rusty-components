@@ -120,7 +120,7 @@ mod data_views {
                 .row_height(1e-30)
                 .show(ui);
         });
-        assert!(!thin.is_empty());
+        assert_ne!(thin.len(), 0);
     }
 
     #[test]

@@ -890,7 +890,7 @@ fn rc_chat_controller_1_5_a_sent_queued_message_leaves_the_queue_for_good() {
     f.controller.apply(&response);
     assert_eq!(f.calls.borrow().len(), 2);
     assert_eq!(text_of(&f.sent(1)[2]), "A");
-    assert!(f.controller.queue().is_empty());
+    assert_eq!(f.controller.queue().len(), 0);
 }
 
 #[test]

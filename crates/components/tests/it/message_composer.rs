@@ -594,7 +594,7 @@ fn a_paste_over_a_draft_with_a_pill_replaces_it() {
     harness.run();
     let draft = &harness.state().draft;
     assert_eq!(draft.text, "Καλημέρα");
-    assert!(draft.tokens.is_empty());
+    assert_eq!(draft.tokens.len(), 0);
 }
 
 // RC-MESSAGE-COMPOSER-4.8: a composition cut short by focus leaving holds no key back afterwards.

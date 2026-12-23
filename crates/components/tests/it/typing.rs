@@ -363,7 +363,7 @@ fn keys_inside_a_composition_belong_to_the_input_method() {
     }
     let mut harness = palette();
     composed(&mut harness, "zoom", Key::Enter);
-    assert!(harness.state().is_empty());
+    assert_eq!(harness.state().len(), 0);
     let mut harness = combobox();
     composed(&mut harness, "ban", Key::Enter);
     assert_eq!(harness.state(), &None);

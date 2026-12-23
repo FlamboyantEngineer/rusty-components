@@ -713,7 +713,7 @@ fn draws_at_any_width() {
         *harness.state_mut() = width;
         harness.run_steps(2);
     }
-    assert!(!tabs(&harness).is_empty());
+    assert_ne!(tabs(&harness).len(), 0);
 }
 
 // RC-EMOJI-PICKER-1.2: Left, Right, Home and End move between the category tabs and take the
