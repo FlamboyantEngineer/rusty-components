@@ -698,6 +698,8 @@ impl<'a> Timeline<'a> {
                     &placed,
                     (origin.y, row_height),
                 );
+                // What each item follows, by label: built once, for a screen reader's descriptions.
+                let before = std::cell::OnceCell::new();
                 // Items.
                 let selecting = self.selection_mode != SelectionMode::None;
                 for item in self.items {
@@ -728,18 +730,30 @@ impl<'a> Timeline<'a> {
                     });
                     // The description is built only for a screen reader (RC-TIMELINE-4).
                     ui.ctx().accesskit_node_builder(item_id, |node| {
+                        let before =
+                            before.get_or_init(|| predecessors(self.items, self.dependencies));
                         node.set_description(describe(
                             item,
                             days,
-                            self.items,
-                            self.dependencies,
+                            before.get(item.id.as_str()).map_or(&[], Vec::as_slice),
                             conflict,
                             movable,
                             resizable,
                         ));
                     });
+                    // An item out of view keeps its place for Tab and a screen reader but draws
+                    // nothing, unless it is being dragged. A milestone's label goes on beside it.
+                    let drawn = match item.kind {
+                        TimelineItemKind::Bar => rect.expand(2.0),
+                        TimelineItemKind::Milestone => rect.expand(2.0).with_max_x(f32::INFINITY),
+                    };
+                    let seen = drawn.intersects(view)
+                        || memory
+                            .drag
+                            .as_ref()
+                            .is_some_and(|drag| drag.item == item.id);
                     // Handles over the bar's ends.
-                    let edge_drag = (resizable && item.kind == TimelineItemKind::Bar)
+                    let edge_drag = (seen && resizable && item.kind == TimelineItemKind::Bar)
                         .then(|| {
                             let fill = Theme::mix(
                                 Color32::TRANSPARENT,
@@ -821,7 +835,9 @@ impl<'a> Timeline<'a> {
                         .selection
                         .as_ref()
                         .is_some_and(|selection| selection.contains(&item.id));
-                    paint_item(ui, &theme, item, rect, selected, conflict, dragging);
+                    if seen {
+                        paint_item(ui, &theme, item, rect, selected, conflict, dragging);
+                    }
                     if focus_visible(&response) {
                         paint_focus_halo(
                             ui.painter(),
@@ -830,7 +846,7 @@ impl<'a> Timeline<'a> {
                             &theme,
                         );
                     }
-                    if movable {
+                    if seen && movable {
                         let cursor = if dragging {
                             egui::CursorIcon::Grabbing
                         } else {
@@ -1094,13 +1110,30 @@ fn dragged_days(
     }
 }
 
+/// The labels of the items each item follows, by its id.
+fn predecessors<'i>(
+    items: &'i [TimelineItem],
+    dependencies: &'i [TimelineDependency],
+) -> HashMap<&'i str, Vec<&'i str>> {
+    let mut labels: HashMap<&str, &str> = HashMap::new();
+    for item in items {
+        labels.entry(&item.id).or_insert(&item.label);
+    }
+    let mut before: HashMap<&str, Vec<&str>> = HashMap::new();
+    for dependency in dependencies {
+        if let Some(label) = labels.get(dependency.from.as_str()) {
+            before.entry(&dependency.to).or_default().push(label);
+        }
+    }
+    before
+}
+
 /// The hidden description of an item: its days, progress, predecessors, conflict and keys
 /// (RC-TIMELINE-4.2).
 fn describe(
     item: &TimelineItem,
     days: (Date, Date),
-    items: &[TimelineItem],
-    dependencies: &[TimelineDependency],
+    before: &[&str],
     conflict: bool,
     movable: bool,
     resizable: bool,
@@ -1116,12 +1149,6 @@ fn describe(
             progress * 100.0
         )));
     }
-    let before: Vec<&str> = dependencies
-        .iter()
-        .filter(|dependency| dependency.to == item.id)
-        .filter_map(|dependency| items.iter().find(|other| other.id == dependency.from))
-        .map(|other| other.label.as_str())
-        .collect();
     if !before.is_empty() {
         parts.push(strings::timeline_depends_on(&before.join(", ")));
     }

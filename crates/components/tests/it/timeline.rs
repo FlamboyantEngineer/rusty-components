@@ -775,3 +775,24 @@ fn only_the_dependencies_in_view_are_drawn() {
     assert!(few > 20, "the lines in view are dashed");
     assert_eq!(drawn(400, dash), few);
 }
+
+// RC-TIMELINE-1.5, 4.2: an item out of view costs no shapes, and is still there for a screen
+// reader.
+#[test]
+fn only_the_items_in_view_are_drawn() {
+    let label = |shape: &Shape| matches!(shape, Shape::Text(text) if text.galley.text().starts_with("Task"));
+    let few = drawn(60, label);
+    assert!(few > 5, "the items in view are drawn");
+    assert_eq!(drawn(400, label), few);
+
+    let (rows, items, dependencies) = long_plan(400);
+    let mut harness = timeline(Plan {
+        rows,
+        items,
+        dependencies,
+        ..plan()
+    });
+    harness.run();
+    let text = description(&harness, "Task 399");
+    assert!(text.contains("Task 398"), "{text}");
+}
