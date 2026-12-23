@@ -581,3 +581,146 @@ fn a_file_removed_during_its_drag_is_not_dragged_when_it_returns() {
     assert_eq!(accent_strokes(&harness), 0);
     assert_eq!(harness.state().moves, []);
 }
+
+/// RC-FILE-UPLOAD-1.7: a file field names its drop zone's command by its label too.
+#[test]
+fn a_field_names_its_drop_zone_command() {
+    let harness = Harness::new_ui_state(
+        |ui, value: &mut Vec<FileFieldItem>| {
+            let _ = FileField::new("Attachments", value)
+                .variant(FileUploadVariant::Dropzone)
+                .show(ui);
+        },
+        Vec::new(),
+    );
+    harness.get_by_role_and_label(Role::Button, "Attachments Browse");
+    let plain = field(&[], &[]);
+    plain.get_by_role_and_label(Role::Button, "Attachments Add files");
+}
+
+/// RC-FILE-UPLOAD-1.4: a disabled upload disables its command and remove buttons, and its drop
+/// zone takes no drops.
+#[test]
+fn a_disabled_upload_takes_nothing() {
+    let files = listed(&["report.pdf"]);
+    let mut harness = Harness::new_ui_state(
+        move |ui, drops: &mut Drops| {
+            let response = FileUpload::new("Import contacts")
+                .variant(FileUploadVariant::Dropzone)
+                .files(&files)
+                .removable(true)
+                .enabled(false)
+                .show(ui);
+            drops.take(response);
+        },
+        Drops::default(),
+    );
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Browse")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Remove report.pdf")
+            .accesskit_node()
+            .is_disabled()
+    );
+    drop_file(&mut harness, "/tmp/contacts.csv");
+    assert_eq!(harness.state().names(), Vec::<&str>::new());
+}
+
+/// RC-FILE-UPLOAD-1.6: a read-only upload lists its files with neither the command nor the
+/// remove buttons.
+#[test]
+fn a_read_only_upload_only_lists() {
+    let files = listed(&["report.pdf", "plan.pdf"]);
+    let harness = Harness::new_ui(move |ui| {
+        let _ = FileUpload::new("Upload files")
+            .files(&files)
+            .removable(true)
+            .read_only(true)
+            .show(ui);
+    });
+    harness.get_by_role_and_label(Role::ListItem, "report.pdf");
+    harness.get_by_role_and_label(Role::ListItem, "plan.pdf");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Upload files")
+            .is_none()
+    );
+    assert_eq!(
+        harness
+            .query_all_by_role(Role::Button)
+            .filter(|button| button
+                .accesskit_node()
+                .label()
+                .is_some_and(|label| label.starts_with("Remove")))
+            .count(),
+        0
+    );
+}
+
+/// RC-FILE-UPLOAD-3.2, 3.3: an uploading file has a progress bar named by the file and its
+/// value; a failed one shows its error in an alert.
+#[test]
+fn uploading_and_failed_files_say_so() {
+    let files = vec![
+        FileUploadItem::new("a", "report.pdf")
+            .size(10)
+            .progress(40.0),
+        FileUploadItem::new("b", "plan.pdf")
+            .size(10)
+            .error("The server refused it"),
+    ];
+    let harness = Harness::new_ui(move |ui| {
+        let _ = FileUpload::new("Upload files").files(&files).show(ui);
+    });
+    let bar = harness.get_by_role_and_label(Role::ProgressIndicator, "report.pdf");
+    assert_eq!(
+        bar.accesskit_node().numeric_value().map(f64::round),
+        Some(40.0)
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ProgressIndicator, "plan.pdf")
+            .is_none()
+    );
+    harness.get_by_role_and_label(Role::Alert, "The server refused it");
+}
+
+/// RC-FILE-UPLOAD-3.6, 3.8: the owner's preview replaces the glyph, and the owner's actions come
+/// after the size and before the remove button.
+#[test]
+fn the_owners_preview_and_actions_take_their_places() {
+    let files = listed(&["report.pdf"]);
+    let harness = Harness::new_ui(move |ui| {
+        let _ = FileUpload::new("Upload files")
+            .files(&files)
+            .removable(true)
+            .file_preview(|ui, file| {
+                ui.label(format!("Cover of {}", file.name));
+                true
+            })
+            .file_actions(|ui, file| ui.button(format!("Share {}", file.name)).clicked())
+            .show(ui);
+    });
+    let cover = harness.get_by_label("Cover of report.pdf").rect();
+    let size = harness.get_by_label("10 B").rect();
+    let share = harness
+        .get_by_role_and_label(Role::Button, "Share report.pdf")
+        .rect();
+    let remove = harness
+        .get_by_role_and_label(Role::Button, "Remove report.pdf")
+        .rect();
+    assert!(
+        cover.min.x < size.min.x,
+        "the preview leads the row: {cover:?} {size:?}"
+    );
+    assert!(size.max.x <= share.min.x, "the actions follow the size");
+    assert!(
+        share.max.x <= remove.min.x,
+        "the remove button ends the row"
+    );
+}

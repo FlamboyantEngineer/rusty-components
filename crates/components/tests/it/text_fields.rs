@@ -959,3 +959,34 @@ fn a_field_out_of_view_keeps_an_unread_draft_and_its_message() {
         Some("12x")
     );
 }
+
+// RC-FIELD-1.1, RC-FIELD-1.3, RC-FIELD-1.4, RC-FIELD-3.4: the label names the control; a required
+// field draws its asterisk and marks the control required; the description and the message
+// describe the control, which is marked invalid while the field is.
+#[test]
+fn the_field_names_and_describes_its_control() {
+    let mut harness = field_harness("", |field| {
+        field.required(true).description("Where the server runs.")
+    });
+    harness.run();
+    let control = harness.get_by_role_and_label(Role::TextInput, "Host");
+    assert!(control.accesskit_node().is_required());
+    assert!(control.accesskit_node().data().invalid().is_some());
+    assert_eq!(
+        control.accesskit_node().description().as_deref(),
+        Some("Where the server runs. A value is required.")
+    );
+    let asterisk = harness.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::epaint::Shape::Text(text) if text.galley.text().trim() == "*")
+    });
+    assert!(asterisk, "the label is followed by an asterisk");
+    type_into(&mut harness, "Host", "db1");
+    harness.key_press(Key::Tab);
+    harness.run();
+    let control = harness.get_by_role_and_label(Role::TextInput, "Host");
+    assert!(control.accesskit_node().data().invalid().is_none());
+    assert_eq!(
+        control.accesskit_node().description().as_deref(),
+        Some("Where the server runs.")
+    );
+}

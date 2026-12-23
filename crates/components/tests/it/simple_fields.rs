@@ -627,3 +627,180 @@ fn a_read_only_pick_field_offers_no_restore() {
     );
     assert_eq!(harness.state().value, Some(false));
 }
+
+// RC-CHOICE-GROUP-1.2, RC-CHOICE-GROUP-1.3, RC-CHOICE-GROUP-2.1: each radio is named by its label
+// and described by its description; a disabled choice cannot be picked; the group is named and
+// described by the field and reports required and invalid.
+#[test]
+fn choice_group_names_describes_and_holds_a_disabled_choice() {
+    let mut harness = plans_harness(None, |group| {
+        group.required(true).description("Billed monthly.")
+    });
+    harness.run();
+    let group = harness.get_by_role_and_label(Role::RadioGroup, "Plan");
+    assert_eq!(
+        group.accesskit_node().description().as_deref(),
+        Some("Billed monthly. A value is required.")
+    );
+    assert!(group.accesskit_node().is_required());
+    assert!(group.accesskit_node().data().invalid().is_some());
+    let team = harness.get_by_role_and_label(Role::RadioButton, "Team");
+    assert_eq!(
+        team.accesskit_node().description().as_deref(),
+        Some("Up to 20 people")
+    );
+    let plus = harness.get_by_role_and_label(Role::RadioButton, "Plus");
+    assert!(plus.accesskit_node().is_disabled());
+    plus.click();
+    harness.run();
+    assert_eq!(harness.state().value, None);
+    assert_eq!(harness.state().commits, []);
+}
+
+// RC-CHOICE-GROUP-3.3: a stored key no choice lists stays in the value, picks no radio and does
+// not fill a required group.
+#[test]
+fn an_unlisted_key_counts_for_nothing() {
+    let mut harness = plans_harness(Some("gold"), |group| group.required(true));
+    harness.run();
+    assert_eq!(harness.state().value, Some("gold"));
+    assert_eq!(harness.state().status, ValidationStatus::Invalid);
+    assert!(
+        harness
+            .query_all_by_role(Role::RadioButton)
+            .all(|radio| radio.accesskit_node().toggled() != Some(egui::accesskit::Toggled::True))
+    );
+}
+
+// RC-CHOICE-GROUP-4.1, RC-CHOICE-GROUP-4.3: each box toggles its value and commits the new list;
+// a disabled box cannot be toggled; a required group with none ticked is invalid.
+#[test]
+fn multi_choice_toggles_commit_and_required_needs_one() {
+    #[derive(Default)]
+    struct Days {
+        value: Vec<&'static str>,
+        commits: Vec<Vec<&'static str>>,
+        status: ValidationStatus,
+    }
+    let mut harness = Harness::new_ui_state(
+        |ui, days: &mut Days| {
+            let group = MultiChoiceGroup::new("Days", &mut days.value)
+                .required(true)
+                .choice(Choice::new("mon", "Monday"))
+                .choice(Choice::new("tue", "Tuesday"))
+                .choice(Choice::new("sun", "Sunday").disabled(true))
+                .show(ui);
+            days.commits.extend(group.committed);
+            days.status = group.validation.status;
+        },
+        Days::default(),
+    );
+    harness.run();
+    assert_eq!(harness.state().status, ValidationStatus::Invalid);
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Tuesday")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Monday")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Sunday")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().commits, [vec!["tue"], vec!["tue", "mon"]]);
+    assert_ne!(harness.state().status, ValidationStatus::Invalid);
+}
+
+/// A rating field's value, what it committed and how it validated.
+#[derive(Default)]
+struct Rated {
+    value: Option<f64>,
+    commits: Vec<Option<f64>>,
+    status: ValidationStatus,
+    dirty: bool,
+}
+
+fn rated(
+    value: Option<f64>,
+    build: impl for<'a> Fn(RatingField<'a>) -> RatingField<'a> + 'static,
+) -> Harness<'static, Rated> {
+    Harness::new_ui_state(
+        move |ui, rated: &mut Rated| {
+            let field = build(RatingField::new("Score", &mut rated.value)).show(ui);
+            rated.commits.extend(field.committed);
+            rated.status = field.validation.status;
+            rated.dirty = field.dirty;
+        },
+        Rated {
+            value,
+            ..Rated::default()
+        },
+    )
+}
+
+// RC-RATING-FIELD-1.1, RC-RATING-FIELD-1.2: a radio group named by the label with one radio per
+// position up to `max_value`; picking one sets and commits its rating.
+#[test]
+fn rating_field_is_a_group_of_max_radios() {
+    let mut harness = rated(None, |field| field.max_value(3.0));
+    harness.run();
+    harness.get_by_role_and_label(Role::RadioGroup, "Score");
+    let names: Vec<_> = harness
+        .query_all_by_role(Role::RadioButton)
+        .map(|radio| radio.accesskit_node().label().unwrap_or_default())
+        .collect();
+    assert_eq!(names, ["1 out of 3", "2 out of 3", "3 out of 3"]);
+    harness
+        .get_by_role_and_label(Role::RadioButton, "2 out of 3")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().value, Some(2.0));
+    assert_eq!(harness.state().commits, [Some(2.0)]);
+    let mut halves = rated(None, |field| field.max_value(2.0).step(RatingStep::Half));
+    halves.run();
+    assert_eq!(halves.query_all_by_role(Role::RadioButton).count(), 4);
+}
+
+// RC-RATING-FIELD-2.3: a disabled field disables every radio; a read-only one keeps them
+// focusable and refuses picks.
+#[test]
+fn rating_field_disabled_and_read_only() {
+    let mut disabled = rated(Some(2.0), |field| field.enabled(false));
+    disabled.run();
+    assert!(
+        disabled
+            .query_all_by_role(Role::RadioButton)
+            .all(|radio| radio.accesskit_node().is_disabled())
+    );
+    let mut read_only = rated(Some(2.0), |field| field.read_only(true));
+    read_only.run();
+    let four = read_only.get_by_role_and_label(Role::RadioButton, "4 out of 5");
+    assert!(!four.accesskit_node().is_disabled());
+    four.click();
+    read_only.run();
+    assert_eq!(read_only.state().value, Some(2.0));
+    assert_eq!(read_only.state().commits, []);
+}
+
+// RC-RATING-FIELD-3.1: a required field with no rating is invalid; with `committed` it is dirty
+// while the rating differs, and the restore button puts it back.
+#[test]
+fn rating_field_required_dirty_and_restored() {
+    let mut required = rated(None, |field| field.required(true));
+    required.run();
+    assert_eq!(required.state().status, ValidationStatus::Invalid);
+    let mut harness = rated(Some(4.0), |field| {
+        field.committed(Some(2.0)).show_restore_button(true)
+    });
+    harness.run();
+    assert!(harness.state().dirty);
+    harness
+        .get_by_role_and_label(Role::Button, "Restore Score")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().value, Some(2.0));
+    harness.run();
+    assert!(!harness.state().dirty);
+}

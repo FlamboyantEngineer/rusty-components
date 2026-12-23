@@ -92,6 +92,7 @@ mod emoji_picker;
 mod expression_field;
 #[cfg(feature = "data-views")]
 mod facet_list;
+mod features;
 #[cfg(feature = "conversation")]
 mod file_drops;
 mod file_upload;

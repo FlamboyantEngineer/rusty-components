@@ -445,11 +445,10 @@ impl<'a> Dialog<'a> {
             close_clicked: false,
         };
         let primary_ready = self.primary_ready();
-        let dismiss = self.dismiss;
+        // A pending action holds it open against every dismissal (RC-DIALOG-2.4).
+        let dismiss = self.dismissible();
         let escape_dismiss = self.escape_dismiss;
         let outside_dismiss = self.outside_dismiss;
-        let any_pending = self.primary.as_ref().is_some_and(|action| action.pending)
-            || self.secondary.as_ref().is_some_and(|action| action.pending);
         let size = self.size;
         let edge = self.side;
         let non_modal = self.non_modal;
@@ -516,7 +515,7 @@ impl<'a> Dialog<'a> {
             closed = Some(CloseReason::CloseButton);
         } else if dismiss && escape_dismiss && take_escape(ctx, id) {
             closed = Some(CloseReason::Escape);
-        } else if dismiss && outside_dismiss && outside && !any_pending {
+        } else if dismiss && outside_dismiss && outside {
             closed = Some(CloseReason::Outside);
         }
         if closed.is_some() {
@@ -673,7 +672,7 @@ impl<'a> Dialog<'a> {
         let title = self.title.clone();
         let description = self.description.clone();
         let close_button = self.close_button;
-        let dismiss = self.dismiss;
+        let dismiss = self.dismissible();
         let actions = self.header_actions.take();
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
@@ -758,6 +757,12 @@ impl<'a> Dialog<'a> {
     }
 
     /// Whether the primary action shows and can run.
+    /// Whether the reader may dismiss it now: not refused, and no action pending.
+    fn dismissible(&self) -> bool {
+        let pending = |action: &Option<DialogAction>| action.as_ref().is_some_and(|a| a.pending);
+        self.dismiss && !pending(&self.primary) && !pending(&self.secondary)
+    }
+
     fn primary_ready(&self) -> bool {
         self.primary
             .as_ref()
@@ -790,7 +795,7 @@ impl<'a> Dialog<'a> {
         let primary_pending = self.primary.as_ref().is_some_and(|action| action.pending);
         let secondary_pending = self.secondary.as_ref().is_some_and(|action| action.pending);
         let tone = self.tone;
-        let dismiss = self.dismiss;
+        let dismiss = self.dismissible();
         let focus = self.focus;
         let footer_content = self.footer_content.take();
         let message = self

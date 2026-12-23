@@ -469,7 +469,7 @@ fn only_the_primary_button_moves_a_bar() {
 
 #[test]
 fn items_far_apart_draw_what_shows() {
-    // RC-TIMELINE-1.2, 1.9: an item to the last supported day, another before it ends (so its
+    // RC-TIMELINE-1.2, 1.7: an item to the last supported day, another before it ends (so its
     // connector is dashed across the whole axis), at every scale.
     let mut plan = plan();
     plan.items[0].end = Some(day("9998-12-31"));
