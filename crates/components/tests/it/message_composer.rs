@@ -1022,3 +1022,32 @@ fn a_held_chord_sends_once() {
     assert_eq!(harness.state().draft.text, "a\n\n\n");
 }
 
+// RC-MESSAGE-COMPOSER-3.5: when the earlier messages get fewer while one is recalled, Down ends
+// the recall with an empty composer and Up starts again at the newest.
+#[test]
+fn recall_survives_a_shorter_history() {
+    let mut state = host();
+    state.history = ["one", "two", "three", "four", "five", "six"]
+        .into_iter()
+        .map(ComposerMessage::from)
+        .collect();
+    let mut harness = harness(state);
+    harness.run_steps(2);
+    type_message(&mut harness, "");
+    for _ in 0..6 {
+        harness.key_press(Key::ArrowUp);
+        harness.run_steps(2);
+    }
+    assert_eq!(harness.state().draft.text, "one");
+    harness.state_mut().history = ["alpha", "beta", "gamma"]
+        .into_iter()
+        .map(ComposerMessage::from)
+        .collect();
+    harness.run_steps(2);
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(2);
+    assert_eq!(harness.state().draft.text, "");
+    harness.key_press(Key::ArrowUp);
+    harness.run_steps(2);
+    assert_eq!(harness.state().draft.text, "gamma");
+}

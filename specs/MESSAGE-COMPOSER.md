@@ -71,7 +71,8 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
   editing reports `edit_last`.
 - **3.5** Recalling earlier messages: with `history` (oldest first) and without `edit_last`, Up in
   the empty composer shows the newest entry with the caret at its end, each further Up an older
-  one, staying on the oldest; Down shows newer ones and, past the newest, empties the composer.
+  one, staying on the oldest; Down shows newer ones and, past the newest, empties the composer, as
+  it does when the entries got fewer than the one shown.
   The arrows recall only while the composer is empty or shows a recalled entry unchanged.
 - **3.6** Draft: with `persist_key`, the uncontrolled draft is kept under that key (persisted
   with the `persistence` feature) and read again when the key changes; an empty draft removes
