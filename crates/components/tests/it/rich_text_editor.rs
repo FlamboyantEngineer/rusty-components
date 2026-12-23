@@ -807,3 +807,46 @@ fn a_tools_tooltip_names_the_platforms_keys() {
         );
     }
 }
+
+/// A document of one paragraph for each text.
+fn paragraphs(texts: &[&str]) -> RichTextDocument {
+    let content: Vec<Value> = texts
+        .iter()
+        .map(|text| json!({ "type": "paragraph", "content": [{ "type": "text", "text": text }] }))
+        .collect();
+    doc(json!({ "type": "doc", "content": content }))
+}
+
+// RC-RICH-TEXT-EDITOR-4.2: a document changed from outside keeps the caret where the reader
+// writes: in another block than the changed one, before it, after it and in the changed text.
+#[test]
+fn an_outside_change_keeps_the_caret() {
+    for (after, typed) in [
+        (vec!["first", "SECOND"], vec!["fiYrst", "SECOND"]),
+        (
+            vec!["new", "first", "second"],
+            vec!["new", "fiYrst", "second"],
+        ),
+        (vec!["first"], vec!["fiYrst"]),
+        (
+            vec!["first and more", "second"],
+            vec!["fiYrst and more", "second"],
+        ),
+        (vec!["very first", "second"], vec!["very fiYrst", "second"]),
+    ] {
+        let mut harness = harness(paragraphs(&["first", "second"]));
+        focus(&mut harness);
+        press(&mut harness, Modifiers::COMMAND, Key::Home);
+        for _ in 0..2 {
+            press(&mut harness, Modifiers::NONE, Key::ArrowRight);
+        }
+        harness.state_mut().doc = paragraphs(&after);
+        harness.run();
+        type_text(&mut harness, "Y");
+        assert_eq!(harness.state().doc, paragraphs(&typed));
+        for _ in 0..2 {
+            press(&mut harness, Modifiers::COMMAND, Key::Z);
+        }
+        assert_eq!(harness.state().doc, paragraphs(&["first", "second"]));
+    }
+}

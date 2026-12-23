@@ -915,8 +915,9 @@ impl Engine {
     }
 
     /// Replaces the document with `json` as one undo step of its own, so undo brings the earlier
-    /// document back (RC-RICH-TEXT-EDITOR-4.2). Where the replacement cannot be one edit, the
-    /// document is opened afresh.
+    /// document back, and changes only the top-level blocks that differ, so the selection stays
+    /// where it was in the others (RC-RICH-TEXT-EDITOR-4.2). Where the replacement cannot be one
+    /// edit, the document is opened afresh.
     pub(crate) fn replace_document(
         &mut self,
         fonts: &mut FontsView<'_>,
@@ -924,22 +925,20 @@ impl Engine {
         json: &Value,
     ) -> Result<(), RichTextError> {
         let doc = json::read(self.editor.schema(), json)?;
+        let next = json::write(&doc);
+        let (range, len) = changed_blocks(&self.to_json(), &next);
         let trees: Vec<_> = doc
             .children(None)
+            .get(range.start..range.start + len)
+            .unwrap_or_default()
             .iter()
             .filter_map(|&id| doc.tree(id))
             .collect();
-        let slice = canvist::core::Slice::new(trees);
         let command = canvist::core::command(move |state| {
-            let selected = canvist::core::commands::select_all(state)?;
-            let replaced = canvist::core::commands::replace_selection(state, slice.clone())?;
-            Ok(match (selected, replaced) {
-                (Some(selected), Some(replaced)) => Some(selected.then(replaced)),
-                (selected, replaced) => replaced.or(selected),
-            })
+            blocks::replace_blocks(state, range.clone(), trees.clone())
         });
         self.edit(fonts, now, |editor, env| editor.run(&command, env));
-        if self.to_json() != json::write(&doc) {
+        if self.to_json() != next {
             let template = template(self.editor.platform())?;
             self.editor = template
                 .open(doc)
@@ -953,6 +952,24 @@ impl Engine {
         }
         Ok(())
     }
+}
+
+/// The top-level blocks of `before` that `after` replaces, and how many stand in their place: what
+/// is left between the blocks both documents start and end with.
+fn changed_blocks(before: &Value, after: &Value) -> (std::ops::Range<usize>, usize) {
+    let blocks = |doc: &Value| {
+        let content = doc.get("content").and_then(Value::as_array);
+        content.cloned().unwrap_or_default()
+    };
+    let (before, after) = (blocks(before), blocks(after));
+    let same = |(old, new): &(&Value, &Value)| old == new;
+    let start = before.iter().zip(&after).take_while(same).count();
+    let rest = before.len().min(after.len()) - start;
+    let end = (before.iter().rev().zip(after.iter().rev()))
+        .take(rest)
+        .take_while(same)
+        .count();
+    (start..before.len() - end, after.len() - end - start)
 }
 
 /// canvist's line navigation over this layout, for the document the editor passes in.

@@ -100,7 +100,9 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   quotes or code blocks); any other leaf, such as a divider, counts as content. In a
   [form](FORM.md) that shows when the form's mode says (RC-FORM-1.4), else from the start.
 - **4.2** When the value changes to a document other than the one shown, the editor replaces
-  its document as one undo step. The field commits when focus leaves it (`committed` in the
+  its document as one undo step. Only the top-level blocks that differ are replaced, so the
+  selection stays where it was in the others, and in a changed text that keeps its place, before or
+  after the part that changed. The field commits when focus leaves it (`committed` in the
   response) while the value differs from the committed one; moving between the document, the
   toolbar and the restore button does not leave it. `committed(&document)` lets the caller hold the
   committed document; without it a document the caller changes while no part of the field has focus
