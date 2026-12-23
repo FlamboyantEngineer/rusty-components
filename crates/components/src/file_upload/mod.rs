@@ -405,6 +405,9 @@ impl<'a> FileUpload<'a> {
         if key != memory.list_key {
             memory.list_key = key;
             memory.handed = 0;
+            // A file removed during its drag takes the drag with it (RC-FILE-UPLOAD-3.10).
+            let listed = |key: &String| self.files.iter().any(|file| file.id == *key);
+            memory.drag = memory.drag.take().filter(listed);
         }
         let (max_files, listed) = (self.rules.max_files, self.files.len());
         let places =
@@ -634,7 +637,9 @@ impl<'a> FileUpload<'a> {
                 // height is known.
                 let side = Size::Md.icon_size(tokens);
                 let (icon, _) = ui.allocate_exact_size(vec2(side, 1.0), Sense::hover());
-                let browse_width = remembered(ui, ui.scope_id().with("browse-width"));
+                // By the upload's own id: `ui.scope_id()` is shared by the uploads of one parent.
+                let browse_id = id.with("browse-width");
+                let browse_width = remembered(ui, browse_id);
                 let text_width = (ui.available_width() - browse_width - 10.0).max(0.0);
                 ui.allocate_ui_with_layout(
                     vec2(text_width, 0.0),
@@ -662,10 +667,7 @@ impl<'a> FileUpload<'a> {
                         .name(self.command_name(strings::BROWSE)),
                 );
                 ui.data_mut(|data| {
-                    data.insert_temp(
-                        ui.scope_id().with("browse-width"),
-                        browse.rect.max.x - before,
-                    );
+                    data.insert_temp(browse_id, browse.rect.max.x - before);
                 });
                 let described = if description.is_empty() {
                     self.label.clone()
