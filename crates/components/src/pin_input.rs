@@ -12,7 +12,7 @@ use rusty_theme::{Flavor, Theme, Weight};
 use crate::{
     Issue, Validation, Validity,
     ascii_digits::to_ascii_digits,
-    field::{FieldContext, FieldReport, FrameState, frame_shapes},
+    field::{FieldContext, FieldReport, FrameState, frame_parts},
     field_value::{
         Baseline, FieldOptions, Settled, Step, TextCheck, field_option_setters, restore_button,
         validation_shown, validation_was_shown,
@@ -746,14 +746,7 @@ fn draw_cells(
         };
         let mut frame = look.frame;
         frame.focused = has_focus;
-        let mut shapes = frame_shapes(frame_rect, cell_corner, &theme, frame);
-        let plain = FrameState {
-            focused: false,
-            status: crate::ValidationStatus::Valid,
-            ..frame
-        };
-        let body_count = frame_shapes(frame_rect, cell_corner, &theme, plain).len();
-        let body = shapes.split_off(shapes.len().saturating_sub(body_count));
+        let (ring, body) = frame_parts(frame_rect, cell_corner, &theme, frame);
         if look.whole && held.is_some() {
             bodies.push(Shape::rect_filled(
                 frame_rect.shrink(1.0),
@@ -779,11 +772,11 @@ fn draw_cells(
         if has_focus {
             ui.painter().extend(rings.drain(..));
             ui.painter().extend(bodies.drain(..));
-            ui.painter().extend(shapes);
+            ui.painter().extend(ring);
             ui.painter().extend(body);
         } else {
             if !shadcn {
-                rings.extend(shapes);
+                rings.extend(ring);
             }
             bodies.extend(body);
         }
@@ -795,14 +788,7 @@ fn draw_cells(
             focused: false,
             ..look.frame
         };
-        let mut shapes = frame_shapes(group, corner, &theme, frame);
-        let plain = FrameState {
-            status: crate::ValidationStatus::Valid,
-            ..frame
-        };
-        let body_count = frame_shapes(group, corner, &theme, plain).len();
-        shapes.truncate(shapes.len().saturating_sub(body_count));
-        rings.extend(shapes);
+        rings.extend(frame_parts(group, corner, &theme, frame).0);
     }
     ui.painter().extend(rings);
     ui.painter().extend(bodies);

@@ -32,6 +32,7 @@ use crate::{
     CodeSyntax, CodeToken, Completion, Severity,
     code_syntax::{Reader, TokenColors, retokenize, tokenize_with},
     field::{FrameState, ValidationStatus, control_frame_shapes},
+    text_mask::changed_range,
 };
 
 pub(crate) use complete::Completions;
@@ -1118,30 +1119,6 @@ struct KeptTokens {
     reads: u64,
     text: Arc<String>,
     tokens: Arc<Vec<CodeToken>>,
-}
-
-/// Where `new` differs from `old`: the changed bytes of `new`, and where they end in `old`.
-fn changed_range(old: &str, new: &str) -> (Range<usize>, usize) {
-    let mut prefix = old
-        .bytes()
-        .zip(new.bytes())
-        .take_while(|(a, b)| a == b)
-        .count();
-    while !new.is_char_boundary(prefix) || !old.is_char_boundary(prefix) {
-        prefix -= 1;
-    }
-    let room = old.len().min(new.len()) - prefix;
-    let mut suffix = old
-        .bytes()
-        .rev()
-        .zip(new.bytes().rev())
-        .take(room)
-        .take_while(|(a, b)| a == b)
-        .count();
-    while !new.is_char_boundary(new.len() - suffix) || !old.is_char_boundary(old.len() - suffix) {
-        suffix -= 1;
-    }
-    (prefix..new.len() - suffix, old.len() - suffix)
 }
 
 /// Selects `selection` (bytes of `text`) in the text area `text_id`, recording the text before

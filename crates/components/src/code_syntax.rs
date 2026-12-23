@@ -376,13 +376,13 @@ pub(crate) enum Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    /// The reader of the preset `language` names; `None` for plain text or an unknown name.
+    /// The reader of the preset `language` names, ignoring case; `None` for plain text or an unknown name.
     pub(crate) fn for_language(language: &str) -> Option<Reader<'static>> {
-        let language = code_language(language)?;
-        if language == "json" {
+        let name = language.to_lowercase();
+        if matches!(name.as_str(), "json" | "jsonc" | "json5") {
             return Some(Reader::Json);
         }
-        preset_syntax(language).map(Reader::Syntax)
+        preset_syntax(&name).map(Reader::Syntax)
     }
 
     fn step(self, source: &str, offset: usize, line: &mut LineEnd) -> (usize, Option<&'a str>) {
@@ -746,32 +746,6 @@ fn preset(language: &str) -> Option<Vec<Rule>> {
     })
 }
 
-/// The preset a language name stands for, ignoring case: the presets' names and their common
-/// short names (RC-CODE-BLOCK-1.4).
-pub fn code_language(name: &str) -> Option<&'static str> {
-    const NAMES: &[(&str, &[&str])] = &[
-        ("json", &["json", "jsonc", "json5"]),
-        ("javascript", &["javascript", "js", "jsx", "mjs", "cjs"]),
-        ("typescript", &["typescript", "ts", "tsx", "mts", "cts"]),
-        ("html", &["html", "htm", "xhtml"]),
-        ("css", &["css"]),
-        ("sql", &["sql"]),
-        ("python", &["python", "py"]),
-        ("java", &["java"]),
-        ("markdown", &["markdown", "md"]),
-        ("c", &["c", "h"]),
-        ("cpp", &["cpp", "c++", "cc", "cxx", "hpp", "hh"]),
-        ("yaml", &["yaml", "yml"]),
-        ("xml", &["xml", "svg", "xsl", "plist"]),
-        ("shell", &["shell", "sh", "bash", "zsh", "ksh"]),
-    ];
-    let name = name.to_lowercase();
-    NAMES
-        .iter()
-        .find(|(_, names)| names.contains(&name.as_str()))
-        .map(|(language, _)| *language)
-}
-
 /// Whether a language name, ignoring case, names plain text (`text`, `txt`, `plain`,
 /// `plaintext`).
 pub fn is_plain_text_language(name: &str) -> bool {
@@ -781,31 +755,34 @@ pub fn is_plain_text_language(name: &str) -> bool {
     )
 }
 
-/// The languages with a preset, in the order of their compiled rules below.
-const PRESET_LANGUAGES: [&str; 13] = [
-    "javascript",
-    "typescript",
-    "html",
-    "css",
-    "sql",
-    "python",
-    "java",
-    "c",
-    "cpp",
-    "yaml",
-    "xml",
-    "shell",
-    "markdown",
+/// The languages with a preset, each with the names it goes by, in the order of their compiled
+/// rules below (RC-CODE-BLOCK-1.4).
+const PRESET_LANGUAGES: [(&str, &[&str]); 13] = [
+    ("javascript", &["javascript", "js", "jsx", "mjs", "cjs"]),
+    ("typescript", &["typescript", "ts", "tsx", "mts", "cts"]),
+    ("html", &["html", "htm", "xhtml"]),
+    ("css", &["css"]),
+    ("sql", &["sql"]),
+    ("python", &["python", "py"]),
+    ("java", &["java"]),
+    ("c", &["c", "h"]),
+    ("cpp", &["cpp", "c++", "cc", "cxx", "hpp", "hh"]),
+    ("yaml", &["yaml", "yml"]),
+    ("xml", &["xml", "svg", "xsl", "plist"]),
+    ("shell", &["shell", "sh", "bash", "zsh", "ksh"]),
+    ("markdown", &["markdown", "md"]),
 ];
 
-/// The compiled preset for `language`, made the first time that language is read, so showing
+/// The compiled preset `name` stands for, made the first time that language is read, so showing
 /// one language never compiles the others' rules.
-fn preset_syntax(language: &str) -> Option<&'static CodeSyntax> {
+fn preset_syntax(name: &str) -> Option<&'static CodeSyntax> {
     static PRESETS: [OnceLock<Option<CodeSyntax>>; PRESET_LANGUAGES.len()] =
         [const { OnceLock::new() }; PRESET_LANGUAGES.len()];
-    let at = PRESET_LANGUAGES.iter().position(|name| *name == language)?;
-    PRESETS
-        .get(at)?
+    let ((language, _), compiled) = PRESET_LANGUAGES
+        .iter()
+        .zip(&PRESETS)
+        .find(|((_, names), _)| names.contains(&name))?;
+    compiled
         .get_or_init(|| {
             preset(language).map(|rules| CodeSyntax {
                 rules,
@@ -834,7 +811,7 @@ mod tests {
     // RC-CODE-BLOCK-1.4: every preset compiles on its own, and a name without one has none.
     #[test]
     fn compiles_each_preset_on_its_own() {
-        for language in PRESET_LANGUAGES {
+        for (language, _) in PRESET_LANGUAGES {
             assert!(preset_syntax(language).is_some(), "{language}");
         }
         assert!(preset_syntax("klingon").is_none());
@@ -1030,7 +1007,7 @@ mod tests {
     #[test]
     fn reading_costs_in_proportion_to_the_code() {
         let line = "a: b(\"c\") # d <!DOCTYPE e /* f\n";
-        for language in PRESET_LANGUAGES {
+        for (language, _) in PRESET_LANGUAGES {
             let syntax = preset_syntax(language).unwrap();
             let read = |lines: usize| {
                 let code = line.repeat(lines);

@@ -626,9 +626,6 @@ impl Widget for Input<'_> {
     }
 }
 
-/// A caller's check of a text field's value.
-type Validator<'a> = Box<dyn Fn(&str) -> Vec<Issue> + 'a>;
-
 /// Content a caller draws inside a text field's frame.
 type Adornment<'a> = Box<dyn FnMut(&mut Ui) + 'a>;
 
@@ -679,7 +676,7 @@ pub struct TextField<'a> {
     min_length: Option<usize>,
     max_length: Option<usize>,
     trim: bool,
-    validate: Option<Validator<'a>>,
+    validate: Option<TextCheck<'a>>,
     show_count: bool,
     allows_reveal: bool,
     revealed: Option<&'a mut bool>,

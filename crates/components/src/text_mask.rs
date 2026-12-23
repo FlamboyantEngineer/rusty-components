@@ -3,6 +3,8 @@
 //! the accepted characters only; the formatted text writes them into the pattern, with each
 //! literal shown once a slot after it is filled.
 
+use std::ops::Range;
+
 use unicode_general_category::{GeneralCategory, get_general_category};
 
 use crate::ascii_digits::to_ascii_digit;
@@ -367,6 +369,30 @@ impl TextMask {
     }
 }
 
+/// Where `new` differs from `old`: the changed bytes of `new`, and where they end in `old`.
+pub(crate) fn changed_range(old: &str, new: &str) -> (Range<usize>, usize) {
+    let mut prefix = old
+        .bytes()
+        .zip(new.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+    while !new.is_char_boundary(prefix) || !old.is_char_boundary(prefix) {
+        prefix -= 1;
+    }
+    let room = old.len().min(new.len()) - prefix;
+    let mut suffix = old
+        .bytes()
+        .rev()
+        .zip(new.bytes().rev())
+        .take(room)
+        .take_while(|(a, b)| a == b)
+        .count();
+    while !new.is_char_boundary(new.len() - suffix) || !old.is_char_boundary(old.len() - suffix) {
+        suffix -= 1;
+    }
+    (prefix..new.len() - suffix, old.len() - suffix)
+}
+
 /// An edit of a masked text: the text before and after the range it replaces, what it removed and
 /// what it inserted.
 #[derive(Clone, Copy, Debug)]
@@ -380,26 +406,12 @@ pub(crate) struct MaskEdit<'e> {
 impl<'e> MaskEdit<'e> {
     /// The edit that turned `old` into `new`: their common start and end around what changed.
     pub fn between(old: &'e str, new: &'e str) -> Self {
-        let prefix = old
-            .char_indices()
-            .zip(new.chars())
-            .take_while(|((_, a), b)| a == b)
-            .last()
-            .map_or(0, |((at, a), _)| at + a.len_utf8());
-        let old_rest = old.get(prefix..).unwrap_or_default();
-        let new_rest = new.get(prefix..).unwrap_or_default();
-        let suffix = old_rest
-            .chars()
-            .rev()
-            .zip(new_rest.chars().rev())
-            .take_while(|(a, b)| a == b)
-            .map(|(a, _)| a.len_utf8())
-            .sum::<usize>();
+        let (changed, old_end) = changed_range(old, new);
         Self {
-            before: old.get(..prefix).unwrap_or_default(),
-            removed: old_rest.get(..old_rest.len() - suffix).unwrap_or_default(),
-            inserted: new_rest.get(..new_rest.len() - suffix).unwrap_or_default(),
-            after: old_rest.get(old_rest.len() - suffix..).unwrap_or_default(),
+            before: old.get(..changed.start).unwrap_or_default(),
+            removed: old.get(changed.start..old_end).unwrap_or_default(),
+            inserted: new.get(changed).unwrap_or_default(),
+            after: old.get(old_end..).unwrap_or_default(),
         }
     }
 }

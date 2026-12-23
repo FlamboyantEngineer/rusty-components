@@ -5,8 +5,8 @@ use std::fmt;
 
 use crate::common::keys::{CommitKeys, CommitRule, commit_keys};
 use egui::{
-    Frame, IdSalt, Key, Margin, Modifiers, Response, Sense, Stroke, StrokeKind, TextEdit, Ui,
-    Widget as _, vec2,
+    Frame, IdSalt, Key, Margin, Modifiers, Response, Stroke, StrokeKind, TextEdit, Ui, Widget as _,
+    vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -160,7 +160,6 @@ impl<'a> InlineTextField<'a> {
         let line = crate::common::edit_line(ui, &font);
         crate::common::typing::before_edit(ui, id, &draft.text);
         let before = draft.text.clone();
-        let mut edit_text = draft.text.clone();
         let hint = self
             .placeholder
             .as_ref()
@@ -185,14 +184,13 @@ impl<'a> InlineTextField<'a> {
         let mut response = if self.read_only {
             edit(&mut before.as_str())
         } else {
-            edit(&mut edit_text)
+            edit(&mut draft.text)
         };
 
         crate::common::leave_on_press(&response, response.rect);
         let mut committed = None;
         let mut cancelled = false;
-        if edit_text != before {
-            draft.text = edit_text;
+        if draft.text != before {
             draft.settled = Settled::Open;
             response.mark_changed();
         }
@@ -264,7 +262,6 @@ impl<'a> InlineTextField<'a> {
             ));
         }
         ui.painter().set(background, egui::Shape::Vec(shapes));
-        let _ = ui.interact(rect, id.with("hover"), Sense::hover());
         let label = self.label;
         let read_only = self.read_only;
         ui.ctx().accesskit_node_builder(id, |node| {

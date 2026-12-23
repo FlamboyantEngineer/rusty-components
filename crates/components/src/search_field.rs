@@ -31,8 +31,6 @@ pub enum SearchLabelLayout {
     LabelControl,
 }
 
-type SearchValidator<'a> = Box<dyn Fn(&str) -> Vec<Issue> + 'a>;
-
 /// A search or filter box, as ui-components' `SearchField` (RC-SEARCH-FIELD-1): the query is
 /// not a stored value, so it has no dirty state or commit; Enter submits it, Escape and the clear
 /// button empty it.
@@ -62,7 +60,7 @@ pub struct SearchField<'a> {
     enabled: bool,
     clear_label: Option<String>,
     clear_text: Option<String>,
-    validate: Option<SearchValidator<'a>>,
+    validate: Option<TextCheck<'a>>,
     id_salt: Option<IdSalt>,
 }
 
