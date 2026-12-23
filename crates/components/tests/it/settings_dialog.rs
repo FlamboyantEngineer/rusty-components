@@ -7,8 +7,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, SettingsApplyMode, SettingsDialog, SettingsDialogState, SettingsItem, SettingsPage,
-    SettingsPane, SettingsSection, SettingsView, SettingsViewState, Switch,
+    Button, Input, SettingsApplyMode, SettingsDialog, SettingsDialogState, SettingsItem,
+    SettingsPage, SettingsPane, SettingsSection, SettingsView, SettingsViewState, Switch,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -425,4 +425,57 @@ fn branches_that_load_later_start_open() {
     harness.state_mut().state.current = Some("display".to_owned());
     harness.run();
     harness.get_by_role_and_label(Role::TreeItem, "Display");
+}
+
+// RC-SETTINGS-DIALOG-4.2: the dialog stays under the question, so Stay gives the keyboard back to
+// the control that had it, each time.
+#[test]
+fn stay_returns_the_focus_to_the_control() {
+    let sections =
+        vec![SettingsSection::new("a", "Alpha").settings(vec![SettingsItem::new("n", "Name")])];
+    let mut state = SettingsDialogState::<String>::default();
+    state.open = true;
+    let mut harness = Harness::builder()
+        .with_size(vec2(1000.0, 760.0))
+        .build_ui_state(
+            move |ui, (state, value): &mut (SettingsDialogState<String>, String)| {
+                SettingsDialog::new("stay", &sections)
+                    .apply_mode(SettingsApplyMode::Save)
+                    .show(ui.ctx(), state, value, |ui, _, value| {
+                        ui.add(Input::new(value).label("Name"))
+                    });
+            },
+            (state, String::new()),
+        );
+    harness.run_steps(12);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Name")
+        .focus();
+    harness.run_steps(4);
+    harness.event(egui::Event::Text("x".to_owned()));
+    harness.run_steps(4);
+    for _ in 0..2 {
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(12);
+        assert!(harness.state().0.asking());
+        harness.get_by_role_and_label(Role::Button, "Stay").click();
+        harness.run_steps(12);
+        assert!(harness.state().0.open && !harness.state().0.asking());
+        assert!(
+            harness
+                .get_by_role_and_label(Role::TextInput, "Name")
+                .is_focused()
+        );
+    }
+    // Escape in the question answers it with Stay.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(12);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(12);
+    assert!(harness.state().0.open && !harness.state().0.asking());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Name")
+            .is_focused()
+    );
 }

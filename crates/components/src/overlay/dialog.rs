@@ -197,6 +197,7 @@ pub struct Dialog<'a> {
     icon: Option<Glyph>,
     icon_set: bool,
     fill: Option<f32>,
+    cancel_closes: bool,
 }
 
 impl<'a> Dialog<'a> {
@@ -228,7 +229,20 @@ impl<'a> Dialog<'a> {
             icon: None,
             icon_set: false,
             fill: None,
+            cancel_closes: true,
         }
+    }
+
+    /// The dialog's place among the open overlays, for [`take_escape`](super::take_escape).
+    pub(crate) fn id(&self) -> Id {
+        self.id
+    }
+
+    /// Whether Cancel closes it (it does by default) or only reports its press, for a caller that
+    /// asks first.
+    pub(crate) fn cancel_closes(mut self, closes: bool) -> Self {
+        self.cancel_closes = closes;
+        self
     }
 
     /// Makes the panel `height` pixels tall (less where the viewport is shorter) and hands the
@@ -448,6 +462,7 @@ impl<'a> Dialog<'a> {
         let dismiss = self.dismissible();
         let escape_dismiss = self.escape_dismiss;
         let outside_dismiss = self.outside_dismiss;
+        let cancel_closes = self.cancel_closes;
         let size = self.size;
         let edge = self.side;
         let non_modal = self.non_modal;
@@ -507,7 +522,8 @@ impl<'a> Dialog<'a> {
         if control.run_primary && primary_ready && parts.action.is_none() {
             parts.action = Some(DialogActionKind::Primary);
         }
-        let cancelled = parts.action == Some(DialogActionKind::Cancel) || parts.close_clicked;
+        let cancelled =
+            parts.action == Some(DialogActionKind::Cancel) && cancel_closes || parts.close_clicked;
         let closed = settle(
             ctx,
             id,
