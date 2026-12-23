@@ -984,7 +984,6 @@ impl ResultList<'_> {
         }
         if let Some(next) = move_to {
             ui.memory_mut(|memory| memory.request_focus(self.row_id(next)));
-            ui.scroll_to_rect(Rect::from_min_size(ui.min_rect().min, vec2(0.0, 0.0)), None);
         }
         memory.shown_current = current_key;
         chosen
