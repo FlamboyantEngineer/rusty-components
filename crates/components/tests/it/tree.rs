@@ -919,3 +919,112 @@ fn a_rename_ends_when_its_row_goes() {
     );
     assert_eq!(harness.state().renamed, []);
 }
+
+fn expansion_entry_disabled(harness: &Harness<'_, Lab>, label: &str) -> bool {
+    harness
+        .get_by_role_and_label(Role::MenuItem, label)
+        .accesskit_node()
+        .is_disabled()
+}
+
+fn open_row_menu(harness: &mut Harness<'_, Lab>, row: &str) {
+    harness
+        .get_by_role_and_label(Role::TreeItem, row)
+        .click_secondary();
+    harness.run();
+}
+
+fn expanded(harness: &Harness<'_, Lab>) -> Vec<String> {
+    harness.state().state.expanded.iter().cloned().collect()
+}
+
+// RC-TREE-3.10: by default every row's menu offers Expand all and Collapse all; Expand all opens
+// the loaded branches only, and each entry is disabled while it would change nothing.
+#[test]
+fn row_menus_expand_and_collapse_every_branch_by_default() {
+    let mut harness = harness(|tree| tree);
+    harness.run();
+    open_row_menu(&mut harness, "Remote");
+    assert!(!expansion_entry_disabled(&harness, "Expand all"));
+    assert!(expansion_entry_disabled(&harness, "Collapse all"));
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Expand all")
+        .click();
+    harness.run();
+    assert_eq!(expanded(&harness), ["fruit", "roots"]);
+    harness.get_by_role_and_label(Role::TreeItem, "Beet");
+    assert_eq!(harness.state().menu, []);
+    open_row_menu(&mut harness, "Roots");
+    assert!(expansion_entry_disabled(&harness, "Expand all"));
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Collapse all")
+        .click();
+    harness.run();
+    assert_eq!(expanded(&harness), Vec::<String>::new());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TreeItem, "Beet")
+            .is_none()
+    );
+}
+
+// RC-TREE-3.10: the tree's entries follow the owner's after a separator and never reach
+// `menu_action`; the owner's still do.
+#[test]
+fn expansion_entries_follow_the_owner_entries() {
+    let mut harness = harness(|tree| {
+        tree.item_menu(|node| vec![("open".to_owned(), format!("Open {}", node.text()))])
+    });
+    harness.run();
+    open_row_menu(&mut harness, "Fruit");
+    let labels: Vec<String> = harness
+        .query_all_by_role(Role::MenuItem)
+        .filter_map(|item| item.accesskit_node().label())
+        .collect();
+    assert_eq!(labels, ["Open Fruit", "Expand all", "Collapse all"]);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Expand all")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().menu, []);
+    open_row_menu(&mut harness, "Fruit");
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Open Fruit")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().menu,
+        [("fruit".to_owned(), "open".to_owned())]
+    );
+}
+
+// RC-TREE-3.10: `expansion_menu(false)` leaves a tree without the owner's menu with none.
+#[test]
+fn expansion_menu_can_be_turned_off() {
+    let mut harness = harness(|tree| tree.expansion_menu(false));
+    harness.run();
+    open_row_menu(&mut harness, "Fruit");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::MenuItem, "Expand all")
+            .is_none()
+    );
+}
+
+// RC-TREE-3.10: while a filter shows its matches, Collapse all closes the ways it opened.
+#[test]
+fn collapse_all_closes_the_branches_a_filter_opened() {
+    let mut harness = harness(|tree| tree);
+    harness.state_mut().filter = "beet".to_owned();
+    harness.run();
+    open_row_menu(&mut harness, "Beet");
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Collapse all")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TreeItem, "Beet")
+            .is_none()
+    );
+}

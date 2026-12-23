@@ -24,6 +24,7 @@ use crate::{
         context_menu_shortcut, keyed_context_menu, keyed_context_menu_id, pointer_context_menu,
     },
     menu_entries::show_entries_with_focus,
+    strings,
 };
 
 pub use model::RevealMiss;
@@ -217,6 +218,11 @@ pub struct TreeResponse {
     pub focused: Option<String>,
 }
 
+/// The key [`Tree`]'s own Expand all entry reports; reserved among the owner's (RC-TREE-3.10).
+const EXPAND_ALL_KEY: &str = "ui-tree-expand-all";
+/// The key [`Tree`]'s own Collapse all entry reports; reserved among the owner's (RC-TREE-3.10).
+const COLLAPSE_ALL_KEY: &str = "ui-tree-collapse-all";
+
 /// Build only the menu of the row being acted on.
 type MenuFn<'a> = Box<dyn Fn(&TreeNode) -> Vec<MenuEntry> + 'a>;
 
@@ -314,6 +320,7 @@ pub struct Tree<'a> {
     max_height: Option<f32>,
     reveal: Option<(String, bool)>,
     menu: Option<MenuFn<'a>>,
+    expansion_menu: bool,
     indent: Option<f32>,
     label_painter: std::cell::RefCell<Option<TreeLabelPainter<'a>>>,
 }
@@ -345,6 +352,7 @@ impl<'a> Tree<'a> {
             max_height: None,
             reveal: None,
             menu: None,
+            expansion_menu: true,
             indent: None,
             label_painter: std::cell::RefCell::new(None),
         }
@@ -481,6 +489,14 @@ impl<'a> Tree<'a> {
     /// and the row id are reported in [`TreeResponse::menu_action`] (RC-TREE-3.9).
     pub fn item_menu_entries(mut self, menu: impl Fn(&TreeNode) -> Vec<MenuEntry> + 'a) -> Self {
         self.menu = Some(Box::new(menu));
+        self
+    }
+
+    /// Whether every row's menu ends with Expand all and Collapse all while the tree has a
+    /// branch; on by default, `false` leaves the menu to [`Tree::item_menu_entries`]
+    /// (RC-TREE-3.10).
+    pub fn expansion_menu(mut self, on: bool) -> Self {
+        self.expansion_menu = on;
         self
     }
 
@@ -771,6 +787,7 @@ impl<'a> Tree<'a> {
             mixed: &mixed,
             shown,
             nodes,
+            has_branches: self.expansion_menu && visits.iter().any(|visit| visit.node.expandable()),
         };
         let total = lines.len();
         let empty = nodes.is_empty();
@@ -1264,10 +1281,7 @@ impl<'a> Tree<'a> {
 
     // A context action targets the row without activating it or replacing a selection.
     fn row_menu(&self, ui: &Ui, pass: &mut Pass<'_, '_>, node: &TreeNode, row: &Response) {
-        let Some(menu) = &self.menu else {
-            return;
-        };
-        if node.disabled {
+        if (self.menu.is_none() && !pass.has_branches) || node.disabled {
             return;
         }
         let open_keys = context_menu_shortcut(row, row.has_focus());
@@ -1283,7 +1297,14 @@ impl<'a> Tree<'a> {
         if !opening && !egui::Popup::is_id_open(ui.ctx(), popup) {
             return;
         }
-        let entries = menu(node);
+        let mut entries = self
+            .menu
+            .as_ref()
+            .map(|menu| menu(node))
+            .unwrap_or_default();
+        if pass.has_branches {
+            pass.push_expansion_entries(&mut entries);
+        }
         if entries.is_empty() {
             egui::Popup::close_id(ui.ctx(), popup);
             return;
@@ -1308,7 +1329,9 @@ impl<'a> Tree<'a> {
             pass.memory.pending_focus = Some(node.id.clone());
             ui.ctx().request_repaint();
         }
-        if let Some(key) = chosen {
+        if let Some(key) = chosen
+            && !pass.run_expansion_entry(&key)
+        {
             pass.response.menu_action = Some((node.id.clone(), key));
         }
     }
@@ -1662,6 +1685,8 @@ struct Pass<'p, 'n> {
     /// The visits the filter shows, while there is one.
     shown: Option<&'p BTreeSet<usize>>,
     nodes: &'n [TreeNode],
+    /// Whether the rows' menus offer Expand all and Collapse all (RC-TREE-3.10).
+    has_branches: bool,
 }
 
 impl TreeMemory {
@@ -1786,6 +1811,52 @@ impl Pass<'_, '_> {
         } else {
             &self.state.expanded
         }
+    }
+
+    /// Ends a row's menu with Expand all and Collapse all, each disabled while it would change
+    /// nothing (RC-TREE-3.10).
+    fn push_expansion_entries(&self, entries: &mut Vec<MenuEntry>) {
+        let branches = model::branches(self.nodes);
+        let expanded = self.expanded_set();
+        let can_expand = branches.loaded.iter().any(|id| !expanded.contains(*id));
+        let can_collapse = branches.all.iter().any(|id| expanded.contains(*id));
+        if !entries.is_empty() {
+            entries.push(MenuEntry::Separator);
+        }
+        entries.push(
+            MenuEntry::item(EXPAND_ALL_KEY, strings::EXPAND_ALL)
+                .enabled(can_expand)
+                .into(),
+        );
+        entries.push(
+            MenuEntry::item(COLLAPSE_ALL_KEY, strings::COLLAPSE_ALL)
+                .enabled(can_collapse)
+                .into(),
+        );
+    }
+
+    /// Runs the tree's own entry; `false` for the owner's keys (RC-TREE-3.10).
+    fn run_expansion_entry(&mut self, key: &str) -> bool {
+        let open = match key {
+            EXPAND_ALL_KEY => true,
+            COLLAPSE_ALL_KEY => false,
+            _ => return false,
+        };
+        let branches = model::branches(self.nodes);
+        let set = if self.shown.is_some() {
+            &mut self.memory.filter_expanded
+        } else {
+            &mut self.state.expanded
+        };
+        if open {
+            set.extend(branches.loaded.iter().map(|id| (*id).to_owned()));
+        } else {
+            for id in &branches.all {
+                set.remove(*id);
+            }
+        }
+        self.response.expanded_changed = true;
+        true
     }
 
     fn toggle_expanded(&mut self, id: &str, open: bool) {

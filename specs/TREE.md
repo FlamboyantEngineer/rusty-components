@@ -69,6 +69,15 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   disabled rows and empty menus. The first enabled command receives focus. Choosing a command
   reports `(row, entry)` in `menu_action`. Choosing or pressing Escape returns focus to the row
   without activating it.
+- **3.10** By default, while the tree has a branch, every enabled row's menu
+  ends with Expand all and Collapse all (`strings::EXPAND_ALL`, `strings::COLLAPSE_ALL`), after a
+  separator when the owner gives the row entries, or alone without them. Expand all expands
+  every branch whose children are loaded, at every depth, and never asks for children: a branch
+  that only `has_children` stays closed. Collapse all collapses every branch. An entry that would
+  change nothing is disabled. Both change `TreeState::expanded` (the filter's own expansion while
+  a filter shows its matches) and report `expanded_changed`, never `menu_action`; their keys
+  `ui-tree-expand-all` and `ui-tree-collapse-all` are reserved. `expansion_menu(false)` leaves
+  the menu to the owner's entries.
 
 ## RC-TREE-4 States and options
 

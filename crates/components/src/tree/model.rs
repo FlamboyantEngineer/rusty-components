@@ -282,6 +282,33 @@ pub(crate) fn sections(visits: &[Visit<'_>]) -> (Vec<usize>, Sections) {
     (loose, groups)
 }
 
+/// A tree's branches, in reading order (RC-TREE-3.10).
+pub(crate) struct Branches<'a> {
+    /// Branches whose children are loaded: Expand all opens these.
+    pub loaded: Vec<&'a str>,
+    /// Every branch, loaded or not: Collapse all closes these.
+    pub all: Vec<&'a str>,
+}
+
+/// Every branch of `nodes`, loaded or not.
+pub(crate) fn branches(nodes: &[TreeNode]) -> Branches<'_> {
+    let mut found = Branches {
+        loaded: Vec::new(),
+        all: Vec::new(),
+    };
+    let mut stack: Vec<&TreeNode> = nodes.iter().rev().collect();
+    while let Some(node) = stack.pop() {
+        if !node.children.is_empty() {
+            found.loaded.push(node.id.as_str());
+            found.all.push(node.id.as_str());
+            stack.extend(node.children.iter().rev());
+        } else if node.has_children {
+            found.all.push(node.id.as_str());
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

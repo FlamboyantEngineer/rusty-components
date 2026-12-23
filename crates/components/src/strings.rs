@@ -1163,6 +1163,12 @@ pub fn change_event_end(title: &str) -> String {
     format!("Change end of {title}")
 }
 
+/// `expandAll`: a tree's context menu command that expands every branch.
+pub const EXPAND_ALL: &str = "Expand all";
+
+/// `collapseAll`: a tree's context menu command that collapses every branch.
+pub const COLLAPSE_ALL: &str = "Collapse all";
+
 /// `collapsePanel`: names a toggle that collapses `panel`.
 pub fn collapse_panel(panel: &str) -> String {
     format!("Collapse {panel}")
