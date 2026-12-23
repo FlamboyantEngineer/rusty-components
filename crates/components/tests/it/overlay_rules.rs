@@ -1168,6 +1168,25 @@ fn a_picker_is_one_dialog_around_its_controls() {
 
 // --- Tooltip -------------------------------------------------------------------------------------
 
+// RC-TOOLTIP-1.5: Escape closes a tooltip and goes on, so the dialog around it closes on the same
+// press.
+#[test]
+fn escape_on_a_tooltip_reaches_the_dialog_around_it() {
+    let mut harness = harness(true, |ui, open: &mut bool| {
+        let ctx = ui.ctx().clone();
+        Dialog::new("d").title("Order").show(&ctx, open, |ui, _| {
+            let _ = ui.add(Button::new("Send")).tooltip("Sends it today");
+        });
+    });
+    while focused(&harness).as_deref() != Some("Send") {
+        press(&mut harness, Key::Tab);
+    }
+    assert!(shown(&harness, "Sends it today"));
+    press(&mut harness, Key::Escape);
+    assert!(!shown(&harness, "Sends it today"));
+    assert!(!*harness.state());
+}
+
 // RC-TOOLTIP-1.4: one tooltip shows at a time: the one that opened last.
 #[test]
 fn one_tooltip_shows_at_a_time() {
