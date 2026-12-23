@@ -76,7 +76,7 @@ impl Panel {
         let mut color = self.color;
         let area = area(ui, &mut color);
         if self.focus_now {
-            area.request_focus();
+            crate::common::focus_in_place(ui.ctx(), area.id);
         }
         slider(ui, Channel::Hue, &mut color);
         if self.opacity {

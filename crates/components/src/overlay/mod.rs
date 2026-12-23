@@ -788,6 +788,12 @@ impl Float {
             child.set_invisible();
         }
         let min_width = self.min_width;
+        // The content keeps its ids when it starts or stops to scroll: with new ones a widget
+        // focused as the panel opened would lose the keyboard (RC-OVERLAY-1.5).
+        let mut content = |ui: &mut Ui| {
+            let builder = UiBuilder::new().scope_id(id.with("content"));
+            ui.scope_builder(builder, |ui| content(ui));
+        };
         let inner = self.frame.show(&mut child, |ui| {
             ui.set_min_width((min_width - padding.x).max(0.0));
             if !scrolls {
@@ -893,7 +899,9 @@ fn follow_focus(ui: &Ui, id: Id) {
         return;
     }
     ui.data_mut(|data| data.insert_temp(seen, focused));
-    if let Some(response) = focused.and_then(|focused| ui.ctx().read_response(focused))
+    if let Some(focused) = focused
+        && !crate::common::focused_in_place(ui.ctx(), focused)
+        && let Some(response) = ui.ctx().read_response(focused)
         && response.layer_id == ui.layer_id()
         && response.rect.height() > 0.0
     {

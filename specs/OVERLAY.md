@@ -20,8 +20,9 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   mouse wheel over a list inside it scrolls that list, not the page beneath.
 - **1.5** A floating panel is no taller than the room on the side it takes (React Aria's
   `maxHeight`): a list inside it shortens and scrolls, other content scrolls as a whole and follows
-  keyboard focus. With less than about three rows of room on either side it covers its anchor
-  rather than leave the screen.
+  keyboard focus. It opens at its top, and a widget focused as it opened keeps the keyboard when
+  the panel starts to scroll. With less than about three rows of room on either side it covers its
+  anchor rather than leave the screen.
 - **1.6** A panel above its anchor, or centred on it, whose content grows or shrinks is drawn at its
   new place in the same frame: its foot stays at the anchor.
 - **1.7** The list, calendar or picker a field opens and a dropdown menu's or select's menu close
