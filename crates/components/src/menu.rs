@@ -449,6 +449,22 @@ struct Row {
     focusable: bool,
 }
 
+/// Lets the menu whose content `ui` draws move its keys to `response` as to a row of its own: an
+/// item that draws itself, found by typing `label`.
+pub(crate) fn note_item(ui: &Ui, response: &Response, label: &str, checked: bool) {
+    if let Some(level) = Level::of(ui) {
+        let row = Row {
+            id: response.id,
+            label: label.to_owned(),
+            checked,
+            submenu: false,
+            hovered: response.hovered(),
+            focusable: true,
+        };
+        level.row(ui, response, row);
+    }
+}
+
 /// The row an opening menu starts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Start {
