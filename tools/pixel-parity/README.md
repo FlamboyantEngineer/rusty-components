@@ -1,7 +1,7 @@
 # Pixel parity with ui-components
 
 An occasional check, not a gate: it draws the same layouts with ui-components and with the web
-labs, then compares the pictures by their pixels (RC-LABS-3.2). Run it when you want to know how
+labs, then compares the pictures by their pixels (specs/LABS.md, Tools and process). Run it when you want to know how
 far the port has drifted; nothing in CI or in the builds runs it.
 
 ```sh

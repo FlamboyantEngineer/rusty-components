@@ -828,3 +828,135 @@ fn an_axis_over_one_value_names_it_whole() {
     );
     assert!(named, "the x axis reads 2.5");
 }
+
+/// The rectangles of a series' bars, by category.
+fn bars(harness: &Harness<'_, Seen>, series: &str) -> Vec<egui::Rect> {
+    ["Q1", "Q2", "Q3"]
+        .into_iter()
+        .filter_map(|category| {
+            harness
+                .query_by_label_contains(&format!("{series}, {category}:"))
+                .map(|bar| bar.rect())
+        })
+        .collect()
+}
+
+// RC-CHART-5.2: vertical bars rise from the bottom axis in category order, horizontal ones grow
+// from the left axis down the categories, both as long as their values; bars past a fixed end
+// stop at the plot's edge.
+#[test]
+fn bars_rise_or_grow_from_their_category_axis() {
+    let near = |a: f32, b: f32| (a - b).abs() < 0.5;
+    let up = bars(&bar_harness(BarOrientation::Vertical), "Apples");
+    let [q1, q2, q3] = up.as_slice() else {
+        panic!("three bars: {up:?}");
+    };
+    assert!(near(q1.bottom(), q2.bottom()) && near(q2.bottom(), q3.bottom()));
+    assert!(q1.center().x < q2.center().x && q2.center().x < q3.center().x);
+    assert!((q2.height() / q1.height() - 55.0 / 42.0).abs() < 0.02);
+
+    let across = bars(&bar_harness(BarOrientation::Horizontal), "Apples");
+    let [q1, q2, q3] = across.as_slice() else {
+        panic!("three bars: {across:?}");
+    };
+    assert!(near(q1.left(), q2.left()) && near(q2.left(), q3.left()));
+    assert!(q1.center().y < q2.center().y && q2.center().y < q3.center().y);
+    assert!((q3.width() / q1.width() - 61.0 / 42.0).abs() < 0.02);
+
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui_state(
+            |ui, _: &mut Seen| {
+                let _ = BarChart::new("capped", "Crates sold")
+                    .categories(["Q1", "Q2", "Q3"])
+                    .series(BarSeries::new("apples", "Apples", [42.0, 55.0, 61.0]))
+                    .max_value(50.0)
+                    .show(ui);
+            },
+            Seen::default(),
+        );
+    harness.run();
+    let capped = bars(&harness, "Apples");
+    let [q1, q2, q3] = capped.as_slice() else {
+        panic!("three bars: {capped:?}");
+    };
+    assert!(
+        near(q2.top(), q3.top()),
+        "both stop at the edge: {q2:?} {q3:?}"
+    );
+    assert!(q1.top() > q2.top());
+    assert!((q1.height() / q2.height() - 42.0 / 50.0).abs() < 0.02);
+}
+
+fn donut(table: bool) -> Harness<'static> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 360.0))
+        .build_ui(move |ui| {
+            let _ = DonutChart::new("fruit", "Fruit")
+                .segment(DonutSegment::new("apples", "Apples", 60.0))
+                .segment(DonutSegment::new("pears", "Pears", 45.0))
+                .segment(DonutSegment::new("plums", "Plums", 15.0))
+                .show(ui);
+        });
+    harness.run();
+    if table {
+        harness
+            .get_by_role_and_label(Role::Button, "Show as table")
+            .click();
+        harness.run();
+    }
+    harness
+}
+
+// RC-CHART-7.2: the donut's table has a row per segment under Category, Value and Share.
+#[test]
+fn donut_table_lists_category_value_and_share() {
+    let harness = donut(true);
+    let headers: Vec<String> = harness
+        .get_all_by_role(Role::ColumnHeader)
+        .filter_map(|header| header.accesskit_node().label())
+        .collect();
+    assert_eq!(headers, ["Category", "Value", "Share"]);
+    let rows: Vec<String> = harness
+        .get_all_by_role(Role::RowHeader)
+        .filter_map(|header| header.accesskit_node().label())
+        .collect();
+    assert_eq!(rows, ["Apples", "Pears", "Plums"]);
+    let _ = harness.get_by_role_and_label(Role::Cell, "60");
+    let _ = harness.get_by_role_and_label(Role::Cell, "50%");
+    let _ = harness.get_by_role_and_label(Role::Cell, "13%");
+}
+
+// RC-CHART-8.2: axes, references, lines and the donut's total make no nodes: only the figure,
+// its controls and the values do.
+#[test]
+fn chart_drawing_adds_no_nodes() {
+    let bars = bar_harness(BarOrientation::Vertical);
+    for label in ["Q1", "Q2", "Q3", "Goal", "0", "50"] {
+        assert!(
+            bars.query_by_label(label).is_none(),
+            "{label} is in the accessibility tree"
+        );
+    }
+    assert!(bars.query_by_label_contains("Goal").is_none());
+
+    let mut lines = Harness::builder()
+        .with_size(vec2(640.0, 360.0))
+        .build_ui(|ui| {
+            let _ = LineChart::new("samples", "Samples")
+                .series(LineSeries::new("a", "First", [(1.0, 3.0), (2.0, 4.0)]))
+                .series(LineSeries::new("b", "Second", [(2.0, 5.0), (4.0, 6.0)]))
+                .show(ui);
+        });
+    lines.run();
+    assert_eq!(
+        lines.get_all_by_role(Role::Image).count(),
+        4,
+        "a node per value and none for the lines"
+    );
+
+    let donut = donut(false);
+    assert!(donut.query_by_label_contains("total").is_none());
+    assert!(donut.query_by_label("120").is_none());
+    assert_eq!(donut.get_all_by_role(Role::Image).count(), 3);
+}

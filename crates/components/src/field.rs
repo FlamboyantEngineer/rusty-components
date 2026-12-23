@@ -715,10 +715,13 @@ impl Field {
         let read_only = report.read_only;
         ui.ctx().accesskit_node_builder(control_id, |node| {
             node.set_label(label);
-            if described.is_empty() {
+            // What the control says of itself (a switch's unset caption) comes first.
+            let own = node.description().map(str::to_owned);
+            let all: Vec<&str> = own.as_deref().into_iter().chain(described).collect();
+            if all.is_empty() {
                 node.clear_description();
             } else {
-                node.set_description(described.join(" "));
+                node.set_description(all.join(" "));
             }
             if required {
                 node.set_required();

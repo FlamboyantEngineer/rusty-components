@@ -57,7 +57,7 @@ The Cargo features of `rusty-components`, `rusty-theme` and `rusty-labs`. The
   build, so a dependency that keeps the defaults brings no widget family with it.
 - **3.2** `full` turns on every feature but `persistence` and `system-time-zones`.
 - **3.3** `rusty-theme` has `geist` and `fallback-fonts`, both on by default.
-- **3.4** `rusty-labs` has `a11y`, off by default (RC-LABS-1.8).
+- **3.4** `rusty-labs` has `a11y`, off by default (specs/LABS.md, Tools and process).
 
 The lint gate compiles the crate with `full`, with the defaults, without them and with each feature
 alone; the test gate runs the tests with `full` and with no feature (`crates/components/tests/it/main.rs` names the

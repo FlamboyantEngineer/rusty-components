@@ -1187,3 +1187,137 @@ fn button_groups_space_or_attach() {
     assert_eq!(*middle, egui::CornerRadius::ZERO);
     assert!(last.ne > 0 && last.se > 0 && last.nw == 0 && last.sw == 0);
 }
+
+/// The circles drawn in `fill`: their centers and radii.
+fn filled_circles<S>(harness: &Harness<'_, S>, fill: egui::Color32) -> Vec<(egui::Pos2, f32)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Circle(circle) = &clipped.shape
+                && circle.fill == fill
+            {
+                Some((circle.center, circle.radius))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+const FRUIT: [&str; 3] = ["Apple", "Banana", "Cherry"];
+
+fn fruit_group(
+    orientation: rusty_components::ChoiceOrientation,
+    size: rusty_components::Size,
+) -> Harness<'static, Option<usize>> {
+    let mut harness = Harness::builder().with_step_dt(0.01).build_ui_state(
+        move |ui, picked: &mut Option<usize>| {
+            let _ = ChoiceGroup::new("Fruit", picked)
+                .orientation(orientation)
+                .size(size)
+                .choices(
+                    FRUIT
+                        .iter()
+                        .enumerate()
+                        .map(|(index, fruit)| Choice::new(index, *fruit)),
+                )
+                .show(ui);
+        },
+        None,
+    );
+    harness.run();
+    harness
+}
+
+// RC-CHOICE-GROUP-1.4: choices stand in a column by default or run in a row; `size` sizes the
+// rings, the rows and the type.
+#[test]
+fn choice_groups_lay_out_and_size_their_choices() {
+    use rusty_components::{ChoiceOrientation, Size};
+    let rects = |harness: &Harness<'_, Option<usize>>| -> Vec<egui::Rect> {
+        FRUIT
+            .iter()
+            .map(|fruit| {
+                harness
+                    .get_by_role_and_label(Role::RadioButton, fruit)
+                    .rect()
+            })
+            .collect()
+    };
+    let column = rects(&fruit_group(ChoiceOrientation::Vertical, Size::Md));
+    for pair in column.windows(2) {
+        assert!(pair[1].top() >= pair[0].bottom() - 0.5, "{pair:?}");
+        assert!((pair[1].left() - pair[0].left()).abs() < 0.5, "{pair:?}");
+    }
+    let row = rects(&fruit_group(ChoiceOrientation::Horizontal, Size::Md));
+    for pair in row.windows(2) {
+        assert!(pair[1].left() >= pair[0].right() - 0.5, "{pair:?}");
+        assert!((pair[1].top() - pair[0].top()).abs() < 0.5, "{pair:?}");
+    }
+    for size in [Size::Sm, Size::Md, Size::Lg] {
+        let harness = fruit_group(ChoiceOrientation::Vertical, size);
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let tokens = theme.tokens;
+        let rings = filled_circles(&harness, theme.canvas());
+        assert_eq!(rings.len(), FRUIT.len(), "{size:?}: a ring each");
+        for (_, radius) in rings {
+            assert!(
+                (radius * 2.0 - size.mark_size(tokens)).abs() < 0.01,
+                "{size:?}: ring {radius}"
+            );
+        }
+        let apple = harness
+            .get_by_role_and_label(Role::RadioButton, "Apple")
+            .rect();
+        assert!(
+            apple.height() >= size.control_height(tokens) - 0.01,
+            "{size:?}: row {apple:?}"
+        );
+        let label = crate::drawing::painted_text(&harness, "Apple");
+        assert_eq!(
+            label.format.font_id,
+            theme.control_font(size, rusty_theme::Weight::Regular),
+            "{size:?} type"
+        );
+    }
+}
+
+// RC-CHOICE-GROUP-1.5: a picked ring thickens from 1 px to 30% of its size, over the fast duration.
+#[test]
+fn a_picked_ring_thickens() {
+    use rusty_components::{ChoiceOrientation, Size};
+    let mut harness = fruit_group(ChoiceOrientation::Vertical, Size::Md);
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let side = Size::Md.mark_size(theme.tokens);
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = theme.tokens.duration_fast);
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Apple")
+        .click();
+    let mut inner = Vec::new();
+    for _ in 0..30 {
+        harness.step();
+        inner.extend(
+            filled_circles(&harness, theme.on_fill())
+                .into_iter()
+                .map(|(_, radius)| radius),
+        );
+    }
+    assert_eq!(*harness.state(), Some(0));
+    let rest = side / 2.0 - side * 0.3;
+    assert!(
+        inner
+            .last()
+            .is_some_and(|radius| (radius - rest).abs() < 0.01),
+        "settles at 30%: {inner:?}"
+    );
+    assert!(
+        inner
+            .iter()
+            .any(|radius| *radius < side / 2.0 - 1.0 - 0.01 && *radius > rest + 0.01),
+        "passes between: {inner:?}"
+    );
+}

@@ -86,6 +86,7 @@ mod dock_user_menu;
 #[cfg(feature = "data-views")]
 mod drag_escape;
 mod drags;
+mod drawing;
 mod editing;
 mod emoji_picker;
 #[cfg(feature = "code")]
@@ -93,6 +94,7 @@ mod expression_field;
 #[cfg(feature = "data-views")]
 mod facet_list;
 mod features;
+mod feedback_drawing;
 #[cfg(feature = "conversation")]
 mod file_drops;
 mod file_upload;
@@ -133,6 +135,7 @@ mod motion;
 mod multi_date_field;
 mod navigation;
 mod number_field;
+mod overlay_drawing;
 mod overlay_rules;
 mod overlays;
 #[cfg(feature = "pdf")]
@@ -193,5 +196,6 @@ mod tree;
 mod tree_compare;
 #[cfg(feature = "code")]
 mod typing;
+mod widget_drawing;
 mod widgets;
 mod wizard;

@@ -1054,3 +1054,119 @@ fn read_only_inline_field_changes_nothing() {
     assert_eq!(harness.state().commits, Vec::<String>::new());
     assert_eq!(harness.state().cancels, 0);
 }
+
+// RC-BOOLEAN-FIELD-1.2: each variant draws its control: a checkbox mixed while unset, a switch,
+// a false and a true segment, a select, or a toggle button.
+#[test]
+fn boolean_variants_choose_the_control() {
+    let checkbox = boolean_harness(None, |field| field);
+    assert_eq!(
+        checkbox
+            .get_by_role_and_label(Role::CheckBox, "Notify")
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::Mixed)
+    );
+    let switch = boolean_harness(Some(true), |field| field.variant(BooleanVariant::Switch));
+    assert_eq!(
+        switch
+            .get_by_role_and_label(Role::Switch, "Notify")
+            .accesskit_node()
+            .toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
+    let mut segmented = boolean_harness(Some(false), |field| {
+        field.variant(BooleanVariant::Segmented)
+    });
+    segmented.run();
+    let segments: Vec<String> = segmented
+        .query_all_by_role(Role::RadioButton)
+        .filter_map(|segment| segment.accesskit_node().label())
+        .collect();
+    assert_eq!(segments, ["False", "True"]);
+    let mut dropdown = boolean_harness(Some(true), |field| field.variant(BooleanVariant::Dropdown));
+    dropdown.run();
+    assert!(dropdown.query_by_role(Role::ComboBox).is_some());
+    let mut toggle = boolean_harness(Some(true), |field| {
+        field.variant(BooleanVariant::ToggleButton)
+    });
+    toggle.run();
+    toggle.get_by_role_and_label(Role::Button, "True Notify");
+}
+
+// RC-BOOLEAN-FIELD-1.3: the values go by True, False and Unset unless named; a switch shows
+// the unset label as a caption only while unset, and it describes the switch.
+#[test]
+fn boolean_labels_name_the_values() {
+    let mut named = boolean_harness(Some(true), |field| {
+        field
+            .variant(BooleanVariant::Segmented)
+            .true_label("Yes")
+            .false_label("No")
+    });
+    named.run();
+    named.get_by_label("Yes");
+    named.get_by_label("No");
+    assert!(named.query_by_label("True").is_none());
+    let mut unset = boolean_harness(None, |field| {
+        field
+            .variant(BooleanVariant::Switch)
+            .allows_unset(true)
+            .unset_label("Not chosen")
+    });
+    unset.run();
+    assert_eq!(
+        unset
+            .get_by_role_and_label(Role::Switch, "Notify")
+            .accesskit_node()
+            .description()
+            .as_deref(),
+        Some("Not chosen")
+    );
+    let mut set = boolean_harness(Some(true), |field| {
+        field
+            .variant(BooleanVariant::Switch)
+            .allows_unset(true)
+            .unset_label("Not chosen")
+    });
+    set.run();
+    assert_eq!(
+        set.get_by_role_and_label(Role::Switch, "Notify")
+            .accesskit_node()
+            .description(),
+        None,
+        "a set switch draws no caption"
+    );
+    let mut toggle = boolean_harness(None, |field| {
+        field
+            .variant(BooleanVariant::ToggleButton)
+            .allows_unset(true)
+    });
+    toggle.run();
+    toggle.get_by_role_and_label(Role::Button, "Unset Notify");
+}
+
+// RC-BOOLEAN-FIELD-3.3: the toggle button keeps the width of its widest name.
+#[test]
+fn boolean_toggle_keeps_its_width() {
+    let mut harness = boolean_harness(Some(false), |field| {
+        field
+            .variant(BooleanVariant::ToggleButton)
+            .true_label("Yes")
+            .false_label("Absolutely not")
+    });
+    harness.run();
+    let before = harness
+        .get_by_role_and_label(Role::Button, "Absolutely not Notify")
+        .rect()
+        .width();
+    harness
+        .get_by_role_and_label(Role::Button, "Absolutely not Notify")
+        .click();
+    harness.run();
+    let after = harness
+        .get_by_role_and_label(Role::Button, "Yes Notify")
+        .rect()
+        .width();
+    assert!((before - after).abs() < 0.01, "{before} then {after}");
+}

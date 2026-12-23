@@ -169,3 +169,128 @@ fn body_lines_are_one_and_a_half_tall() {
     assert!((height - theme.line_height(size)).abs() < 0.01, "{height}");
     assert!((theme.line_height(14.0) - 21.0).abs() < f32::EPSILON);
 }
+
+/// The text of one flavor and theme's resolved values in `tokens.json`.
+fn resolved<'a>(json: &'a str, flavor: &str, theme: &str) -> &'a str {
+    let values = json.find("\"values\"").unwrap_or(0);
+    let flavor_at = values
+        + json[values..]
+            .find(&format!("\"{flavor}\": {{"))
+            .unwrap_or(0);
+    let theme_at = flavor_at
+        + json[flavor_at..]
+            .find(&format!("\"{theme}\": {{"))
+            .unwrap_or(0);
+    let end = theme_at
+        + json[theme_at..]
+            .find("\n      }")
+            .unwrap_or(json.len() - theme_at);
+    &json[theme_at..end]
+}
+
+/// The number, or the list of numbers, recorded for the custom property `name`.
+fn recorded(section: &str, name: &str) -> Vec<f32> {
+    let key = format!("\"{name}\": ");
+    let at = section
+        .find(&key)
+        .map_or(section.len(), |at| at + key.len());
+    let rest = &section[at..];
+    let value = if rest.starts_with('[') {
+        &rest[1..rest.find(']').unwrap_or(rest.len())]
+    } else {
+        &rest[..rest.find([',', '\n']).unwrap_or(rest.len())]
+    };
+    value
+        .split(',')
+        .map(|number| number.trim().parse::<f32>().expect("a number"))
+        .collect()
+}
+
+// RC-THEME-1.1, RC-THEME-1.2: tokens.json records the resolved values and their source commit,
+// and the generated constants hold the same ones: colors as straight 8-bit sRGB (a translucent
+// hover keeps its own channels), lengths in pixels.
+#[test]
+fn generated_tokens_match_the_recorded_values() {
+    let json = include_str!("../tokens.json");
+    assert!(
+        json.contains(&format!("\"commit\": \"{}\"", rusty_theme::SOURCE_COMMIT)),
+        "the commit is recorded"
+    );
+    for (flavor, flavor_name) in [(Flavor::Reference, "reference"), (Flavor::Shadcn, "shadcn")] {
+        for (dark, theme_name) in [(false, "light"), (true, "dark")] {
+            let tokens = Theme::new(flavor, dark).tokens;
+            let section = resolved(json, flavor_name, theme_name);
+            let colors = [
+                ("--ref-text", tokens.text),
+                ("--ref-muted", tokens.muted),
+                ("--ref-canvas", tokens.canvas),
+                ("--ref-surface", tokens.surface),
+                ("--ref-raised", tokens.raised),
+                ("--ref-border", tokens.border),
+                ("--ref-hover", tokens.hover),
+                ("--ref-selected", tokens.selected),
+                ("--ref-accent", tokens.accent),
+                ("--ref-accent-ink", tokens.accent_ink),
+                ("--ref-danger", tokens.danger),
+                ("--ref-focus", tokens.focus),
+            ];
+            for (name, color) in colors {
+                let channels: Vec<f32> =
+                    color.0.iter().map(|channel| f32::from(*channel)).collect();
+                assert_eq!(
+                    recorded(section, name),
+                    channels,
+                    "{flavor_name} {theme_name} {name}"
+                );
+            }
+            let lengths = [
+                ("--ref-font-size", tokens.font_size),
+                ("--ref-font-size-sm", tokens.font_size_sm),
+                ("--ref-radius", tokens.radius),
+                ("--ref-control-height-md", tokens.control_height_md),
+                ("--ref-icon-size-md", tokens.icon_size_md),
+                ("--ref-duration", tokens.duration),
+            ];
+            for (name, length) in lengths {
+                assert_eq!(
+                    recorded(section, name),
+                    [length],
+                    "{flavor_name} {theme_name} {name}"
+                );
+            }
+        }
+    }
+}
+
+// RC-THEME-3.3: the default `fallback-fonts` feature compiles in egui's own fonts, which then draw
+// what Geist lacks, after it. Without it they are there only when something else in the build
+// turns egui's `default_fonts` on, as a host can (and a workspace build of every crate does).
+#[test]
+fn fallback_fonts_follow_their_feature() {
+    let defaults = egui::FontDefinitions::default();
+    let fallback = defaults.font_data.contains_key("Ubuntu-Light");
+    if cfg!(feature = "fallback-fonts") {
+        assert!(fallback, "the feature compiles in egui's fonts");
+    }
+    assert_eq!(defaults.font_data.contains_key("Hack"), fallback);
+    let ctx = egui::Context::default();
+    rusty_theme::install_fonts(&ctx);
+    let mut pass = ctx.run_ui(egui::RawInput::default(), |_| {});
+    pass.textures_delta.clear();
+    let families = ctx.fonts(|fonts| fonts.definitions().families.clone());
+    let proportional = families
+        .get(&egui::FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    let ubuntu = proportional.iter().position(|name| name == "Ubuntu-Light");
+    assert_eq!(ubuntu.is_some(), fallback, "{proportional:?}");
+    if cfg!(feature = "geist") {
+        let geist = proportional
+            .iter()
+            .position(|name| name.starts_with("Geist"));
+        assert!(
+            geist.is_some_and(|geist| ubuntu.is_none_or(|ubuntu| geist < ubuntu)),
+            "Geist draws first: {proportional:?}"
+        );
+    }
+}

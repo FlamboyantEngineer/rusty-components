@@ -104,7 +104,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: ${{ env.WASM_BINDGEN }}
-      - name: Web labs build (RC-LABS-2.1)
+      - name: Web labs build (specs/LABS.md, Tools and process)
         run: tools/build-web.sh
       - name: Web bundle within budget
         run: |

@@ -814,3 +814,17 @@ fn inline_edit_text_box_says_busy_and_invalid() {
         Some(egui::accesskit::Invalid::True)
     );
 }
+
+// RC-TAG-GROUP-1.5: keyboard focus draws the 2 px focus ring 1 px outside the tag.
+#[test]
+fn a_focused_tag_draws_its_ring_outside() {
+    let mut harness = group_harness(SelectionMode::None);
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(focused_tag(&harness).as_deref(), Some("Alpha"));
+    let tag = harness.get_by_role_and_label(Role::Row, "Alpha").rect();
+    let focus = rusty_components::Theme::of_ctx(&harness.ctx).focus();
+    let rings = crate::drawing::rings_in(&harness.output().shapes, focus);
+    assert_eq!(rings, [(tag.expand(3.0), 2.0)], "1 px clear of the tag");
+}

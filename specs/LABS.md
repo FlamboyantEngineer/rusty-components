@@ -7,7 +7,6 @@
   Either way the picker reaches all of them.
 - **1.2** A lab's bar switches the flavor (Reference, shadcn/ui) and the theme (light, dark,
   system) live. `--theme` and `--flavor` set them at launch.
-- **1.3** A widget change updates its lab in the same pull request.
 - **1.4** The picker is a filterable select field: its labs sit under the groups of
   ui-components' lab index (`LAB_TIERS`: Setup and Layout, then Display to Overlays, the field
   groups, the assemblies and the widgets, in that order), each lab in the group its
@@ -18,7 +17,7 @@
   the same sorted index across frames and searches. Opening it again restores the full list.
 - **1.5** `--parity <case>` natively, or `?parity=<case>` on the web, draws only that pixel-parity
   case (`labs/src/parity.rs`, the ids of `tools/pixel-parity/cases.json`) on the canvas color with
-  a 16 px margin and no bar, for the pixel comparison of RC-LABS-3.2.
+  a 16 px margin and no bar, for the pixel comparison (`tools/pixel-parity`, under Tools).
 - **1.6** A lab with two or more sections shows an outline of them (the `Outline` widget, named
   "Lab sections") in a column at the window's left when the window is at least 960 px wide, as
   ui-components' labs do (`UIC-LABS-2.6`). It lists the section titles in page order, a section
@@ -30,32 +29,36 @@
   Changing the lab, available space, scale or theme triggers fresh measurements. Keyboard focus,
   dragging, Tab navigation and the accessibility tree still reach the controls. The long transcript
   and pinned table reuse grouping and row order while their data and settings stay the same.
-- **1.8** Native labs built with the `a11y` feature (`python3 tools/clean-build.py run -p
-  rusty-labs --features a11y`) reach the system's screen reader. It is off by default: tests read
-  the accessibility tree in process.
 - **1.9** A lab's content is as wide as the window leaves it beside the outline, 980 px at most, and
   the page opens at its top.
 
 ## RC-LABS-2 Web labs
 
-- **2.1** `tools/build-web.sh` builds the same labs for the web into `dist/web/`;
-  `index.html?lab=<lab>&theme=<light|dark>&flavor=<reference|shadcn>` opens one. CI builds it
-  with that script on every pull request, keeps the result as an artifact and fails when the
-  bundle passes `tools/wasm-budget`.
 - **2.2** The web labs leave out the bundled Twemoji images (`color-emoji`): the browser draws
   emoji in its own font. The emoji lab offers the Twemoji drawing only natively.
 
-## RC-LABS-3 Showcases
+## Tools and process
 
-- **3.1** `node tools/showcase.mjs` screenshots the web labs in light and dark (both flavors with
+These notes say how the labs are built, shown and kept up to date. They describe the repository's
+tools and review rules, which no test in the test run can prove, so they carry no requirement id.
+
+- A widget change updates its lab in the same pull request.
+- Native labs built with the `a11y` feature (`python3 tools/clean-build.py run -p
+  rusty-labs --features a11y`) reach the system's screen reader. It is off by default: tests read
+  the accessibility tree in process.
+- `tools/build-web.sh` builds the same labs for the web into `dist/web/`;
+  `index.html?lab=<lab>&theme=<light|dark>&flavor=<reference|shadcn>` opens one. CI builds it
+  with that script on every pull request, keeps the result as an artifact and fails when the
+  bundle passes `tools/wasm-budget`.
+- `node tools/showcase.mjs` screenshots the web labs in light and dark (both flavors with
   `--flavors`) and writes one self-contained HTML file: images embedded as WebP data URIs, each
   opening larger on click. `--interact` runs a script before each screenshot to open a popup.
-- **3.2** `node tools/pixel-parity/run.mjs` compares the pixels of the same layouts drawn by
+- `node tools/pixel-parity/run.mjs` compares the pixels of the same layouts drawn by
   ui-components and by the web labs (`tools/pixel-parity/README.md`). It is never part of CI or
   of a build: only a run fetches ui-components, into the OS temporary directory (or uses the
   checkout `--ui-components` names), and installs its packages there. For each case, theme and
   flavor it reports the share of pixels that differ beyond antialiasing (a few percent pass), and
   the margins, row heights, gaps between rows and items, and item boxes that differ by more than
   `--box-tolerance` px, in one self-contained HTML report.
-- **3.3** `node tools/readme-images.mjs` cuts the README pictures (`docs/images/*.webp`) from the
+- `node tools/readme-images.mjs` cuts the README pictures (`docs/images/*.webp`) from the
   web labs at two pixels per point. Its table names each picture's labs, themes and crops.

@@ -633,3 +633,251 @@ fn focus_moves_to_the_nearest_card_when_the_focused_one_goes() {
             .is_focused()
     );
 }
+
+/// Where a role's named node sits, in the cell or header that holds it.
+fn rect_of(harness: &Harness<'_, Desk>, role: Role, label: &str) -> egui::Rect {
+    harness.get_by_role_and_label(role, label).rect()
+}
+
+#[test]
+fn cards_sort_into_cells_in_item_order() {
+    // RC-BOARD-2.1
+    let mut harness = board(desk());
+    harness.run();
+    let top = |card: &str| rect_of(&harness, Role::Row, &format!("Pick {card}")).top();
+    let todo = rect_of(&harness, Role::Grid, "To do");
+    let doing = rect_of(&harness, Role::Grid, "Doing");
+    for card in ["apples", "pears", "plums"] {
+        assert!(todo.contains(rect_of(&harness, Role::Row, &format!("Pick {card}")).center()));
+    }
+    for card in ["figs", "limes"] {
+        assert!(doing.contains(rect_of(&harness, Role::Row, &format!("Pick {card}")).center()));
+    }
+    assert!(top("apples") < top("pears") && top("pears") < top("plums"));
+    assert!(top("figs") < top("limes"));
+
+    let mut desk = desk();
+    desk.lanes = true;
+    let mut harness = board(desk);
+    harness.run();
+    let top = |card: &str| rect_of(&harness, Role::Row, &format!("Pick {card}")).top();
+    // Home's cells come before Work's, each keeping the items' order.
+    assert!(top("apples") < top("pears") && top("pears") < top("plums"));
+    assert!(top("limes") < top("figs"), "limes is Home's, figs Work's");
+}
+
+/// A board whose columns carry icons and actions, and lanes an icon.
+fn decorated() -> Harness<'static, Desk> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1100.0, 800.0))
+        .build_ui_state(
+            |ui, desk: &mut Desk| {
+                let lanes = [BoardLane::new("home", "Home").icon(rusty_components::Glyph::Star)];
+                let _ = Board::new(
+                    "Chores",
+                    &desk.columns,
+                    &desk.cards,
+                    |card: &Card| card.id.to_owned(),
+                    |card: &Card| card.column.clone(),
+                )
+                .text(|card: &Card| format!("Pick {}", card.id))
+                .lanes(&lanes, |_| "home".to_owned())
+                .column_actions(|ui, column| {
+                    if ui
+                        .add(rusty_components::Button::new(format!(
+                            "Sort {}",
+                            column.title
+                        )))
+                        .clicked()
+                    {
+                        desk.actions.push(column.id.clone());
+                    }
+                })
+                .show(ui, |ui, card, _| {
+                    ui.label(card.id);
+                });
+            },
+            {
+                let mut desk = desk();
+                desk.columns = vec![
+                    BoardColumn::new("todo", "To do").icon(rusty_components::Glyph::Star),
+                    BoardColumn::new("doing", "Doing"),
+                ];
+                desk
+            },
+        );
+    harness.run();
+    harness
+}
+
+#[test]
+fn column_actions_end_the_open_headers() {
+    // RC-BOARD-1.9
+    let mut harness = decorated();
+    let sort = rect_of(&harness, Role::Button, "Sort To do");
+    let title = rect_of(&harness, Role::Label, "To do");
+    let count = harness.get_by_label("3 cards").rect();
+    assert!(title.right() <= count.left() && count.right() <= sort.left());
+    assert!(
+        (sort.center().y - title.center().y).abs() < 2.0,
+        "on the header row"
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Sort Doing")
+            .is_some()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Sort Doing")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().actions, ["doing"]);
+}
+
+/// Each solid color a shape paints, with the shape's box.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
+fn colors(shape: &egui::Shape, found: &mut Vec<(egui::Color32, egui::Rect)>) {
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| colors(shape, found)),
+        egui::Shape::Path(path) => {
+            if let egui::epaint::ColorMode::Solid(color) = path.stroke.color {
+                found.push((color, shape.visual_bounding_rect()));
+            }
+            found.push((path.fill, shape.visual_bounding_rect()));
+        }
+        egui::Shape::Mesh(mesh) => {
+            if let Some(vertex) = mesh.vertices.first() {
+                found.push((vertex.color, shape.visual_bounding_rect()));
+            }
+        }
+        egui::Shape::Circle(circle) => {
+            found.push((circle.fill, shape.visual_bounding_rect()));
+            found.push((circle.stroke.color, shape.visual_bounding_rect()));
+        }
+        egui::Shape::LineSegment { stroke, .. } => {
+            found.push((stroke.color, shape.visual_bounding_rect()));
+        }
+        _ => {}
+    }
+}
+
+/// The muted shapes painted between `from` and `to` on the row of `row`.
+fn muted_between(harness: &Harness<'_, Desk>, from: f32, to: f32, row: egui::Rect) -> usize {
+    let muted = rusty_components::Theme::of_ctx(&harness.ctx).muted();
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        colors(&clipped.shape, &mut found);
+    }
+    found
+        .iter()
+        .filter(|(color, rect)| {
+            *color == muted
+                && rect.left() >= from - 0.5
+                && rect.right() <= to + 0.5
+                && rect.center().y > row.top()
+                && rect.center().y < row.bottom()
+        })
+        .count()
+}
+
+#[test]
+fn column_and_lane_icons_sit_between_toggle_and_title() {
+    // RC-BOARD-1.10
+    let harness = decorated();
+    let toggle = rect_of(&harness, Role::Button, "Collapse To do");
+    let title = rect_of(&harness, Role::Label, "To do");
+    assert!(muted_between(&harness, toggle.right(), title.left(), title) > 0);
+    let plain_toggle = rect_of(&harness, Role::Button, "Collapse Doing");
+    let plain_title = rect_of(&harness, Role::Label, "Doing");
+    assert_eq!(
+        muted_between(
+            &harness,
+            plain_toggle.right(),
+            plain_title.left(),
+            plain_title
+        ),
+        0,
+        "a column without an icon draws none"
+    );
+    assert!(title.left() - toggle.right() > plain_title.left() - plain_toggle.right() + 10.0);
+    let lane_toggle = rect_of(&harness, Role::Button, "Collapse Home");
+    let lane_title = rect_of(&harness, Role::Label, "Home");
+    assert!(muted_between(&harness, lane_toggle.right(), lane_title.left(), lane_title) > 0);
+}
+
+#[test]
+fn dragging_a_column_handle_onto_a_header_moves_it() {
+    // RC-BOARD-3.1
+    let mut harness = board(desk());
+    harness.run();
+    let handle = rect_of(&harness, Role::Button, "Move column To do").center();
+    let done = rect_of(&harness, Role::Button, "Move column Done").center();
+    drag(&mut harness, handle, done + egui::vec2(20.0, 0.0));
+    assert_eq!(
+        harness.state().column_moves,
+        vec![BoardColumnMove {
+            key: "todo".to_owned(),
+            target: "done".to_owned(),
+            position: BoardPosition::After,
+        }],
+        "from the start side it lands after"
+    );
+    let handle = rect_of(&harness, Role::Button, "Move column Done").center();
+    let doing = rect_of(&harness, Role::Button, "Move column Doing").center();
+    drag(&mut harness, handle, doing + egui::vec2(20.0, 0.0));
+    assert_eq!(
+        harness.state().column_moves.last(),
+        Some(&BoardColumnMove {
+            key: "done".to_owned(),
+            target: "doing".to_owned(),
+            position: BoardPosition::Before,
+        }),
+        "from the end side it lands before"
+    );
+}
+
+#[test]
+fn a_dragged_column_shows_its_landing_bar() {
+    // RC-BOARD-3.1
+    let mut harness = board(desk());
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let from = rect_of(&harness, Role::Button, "Move column To do").center();
+    let to = rect_of(&harness, Role::Button, "Move column Done").center() + egui::vec2(20.0, 0.0);
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    press(&harness, from, true);
+    harness.run();
+    for step in 1..=4 {
+        harness.event(Event::PointerMoved(
+            from + (to - from) * (step as f32 / 4.0),
+        ));
+        harness.run();
+    }
+    let bars: Vec<egui::Rect> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.fill == theme.accent()
+            {
+                Some(rect.rect)
+            } else {
+                None
+            }
+        })
+        .filter(|rect| (rect.width() - 3.0).abs() < 0.01)
+        .collect();
+    let done = rect_of(&harness, Role::Grid, "Done");
+    assert!(
+        bars.iter()
+            .any(|bar| (bar.right() - done.right()).abs() < 2.0),
+        "no accent bar on Done's end side: {bars:?}"
+    );
+    press(&harness, to, false);
+    harness.run();
+}

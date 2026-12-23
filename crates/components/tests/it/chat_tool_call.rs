@@ -243,3 +243,86 @@ fn approve_keys_follow_the_platform() {
         assert_eq!(harness.state().approved, 1, "{modifiers:?}");
     }
 }
+
+/// The texts the last pass copied.
+fn copied(harness: &Harness<'_, Host>) -> Vec<String> {
+    harness
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            egui::OutputCommand::TextSelectionSettled(_)
+            | egui::OutputCommand::CopyImage(_)
+            | egui::OutputCommand::OpenUrl(_) => None,
+        })
+        .collect()
+}
+
+// RC-CHAT-TOOL-CALL-2.2: the copy buttons copy the arguments and the result as shown.
+#[test]
+fn copy_buttons_copy_what_they_show() {
+    let mut harness = harness(host(search()));
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Search recipes Done 1.2 seconds")
+        .click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Copy arguments")
+        .click();
+    harness.step();
+    assert_eq!(
+        copied(&harness),
+        ["{\n  \"query\": \"rye\",\n  \"limit\": 3\n}"]
+    );
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Copy result")
+        .click();
+    harness.step();
+    assert_eq!(copied(&harness), ["[]"]);
+}
+
+// RC-CHAT-TOOL-CALL-2.3: a custom body takes the place of the arguments and the result.
+#[test]
+fn a_custom_body_replaces_the_details() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(640.0, 500.0))
+        .build_ui(|ui| {
+            let call = search();
+            let _ = ChatToolCall::new(&call)
+                .default_expanded(true)
+                .body(|ui| {
+                    ui.label("Three loaves found");
+                })
+                .show(ui);
+        });
+    harness.run_steps(2);
+    harness.get_by_label("Three loaves found");
+    assert!(harness.query_by_label("Arguments").is_none());
+    assert!(harness.query_by_label("Copy result").is_none());
+}
+
+// RC-CHAT-TOOL-CALL-1.5: an auto-approved call carries a small Auto-approved badge; others none.
+#[test]
+fn auto_approved_calls_carry_a_badge() {
+    let call = |auto_approved: bool| ToolCallData {
+        approval: Some(ToolApproval {
+            decision: Some(ApprovalDecision::Approved),
+            auto_approved,
+            ..ToolApproval::default()
+        }),
+        ..search()
+    };
+    let mut badged = harness(host(call(true)));
+    badged.run_steps(2);
+    assert!(badged.query_all_by_label_contains("Auto-approved").count() > 0);
+    let mut plain = harness(host(call(false)));
+    plain.run_steps(2);
+    assert_eq!(
+        plain.query_all_by_label_contains("Auto-approved").count(),
+        0
+    );
+}

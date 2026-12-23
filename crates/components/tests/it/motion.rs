@@ -592,3 +592,52 @@ fn filled_rects_where(
         _ => Vec::new(),
     }
 }
+
+// RC-SAVE-STATUS-1.5: each new phase fades in over the theme's duration, easing out.
+#[test]
+fn save_status_fades_each_new_phase_in() {
+    let mut harness = Harness::builder().with_step_dt(0.02).build_ui_state(
+        |ui, phase: &mut rusty_components::SavePhase| {
+            let _status = rusty_components::SaveStatus::new("status", *phase).show(ui);
+        },
+        rusty_components::SavePhase::Saving,
+    );
+    set_motion(&harness, true);
+    harness.run_steps(20);
+    *harness.state_mut() = rusty_components::SavePhase::Error;
+    let duration = Theme::of_ctx(&harness.ctx).tokens.duration;
+    let steps = (duration / 0.02).ceil() as usize;
+    let alphas: Vec<u8> = (0..=steps + 1)
+        .map(|_| {
+            harness.step();
+            harness
+                .output()
+                .shapes
+                .iter()
+                .find_map(|clipped| {
+                    if let Shape::Text(text) = &clipped.shape
+                        && text.galley.text() == "Not saved"
+                    {
+                        text.galley.job.sections.first().map(|s| s.format.color.a())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(0)
+        })
+        .collect();
+    assert!(
+        alphas.first().is_some_and(|alpha| *alpha < 128),
+        "{alphas:?}"
+    );
+    assert!(
+        alphas.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{alphas:?}"
+    );
+    assert_eq!(alphas.last(), Some(&255), "{alphas:?}");
+    let half = alphas.get(steps / 2).copied().unwrap_or(0);
+    assert!(
+        half > 128,
+        "easing out: past half way at half time: {alphas:?}"
+    );
+}

@@ -951,3 +951,24 @@ fn section_header_heading_level() {
         Some(5)
     );
 }
+
+// RC-COPY-BUTTON-1.2: egui's clipboard takes every copy, so a press always reads "Copied" and never
+// "Copy failed".
+#[test]
+fn copy_button_never_reads_a_failed_copy() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _copy = CopyButton::new("token-42").show(ui);
+    });
+    harness.get_by_role_and_label(Role::Button, "Copy").click();
+    harness.step();
+    let copied = harness
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .any(|command| *command == egui::OutputCommand::CopyText("token-42".to_owned()));
+    assert!(copied, "the clipboard took the value");
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::Status, "Copied");
+    assert!(harness.query_by_label("Copy failed").is_none());
+}

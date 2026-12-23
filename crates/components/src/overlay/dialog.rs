@@ -574,6 +574,11 @@ impl<'a> Dialog<'a> {
             .clone()
             .or_else(|| self.label.clone())
             .unwrap_or_default();
+        // Header, body and footer meet with no gap: their paddings are the whole space between
+        // them (RC-DIALOG-1.2). Each part gets the spacing back inside it.
+        let spacing = ui.spacing().clone();
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.spacing_mut().interact_size.y = 0.0;
         // Header: `.ui-dialog__header`, padding 16px 16px 8px.
         let has_header = self.title.is_some() || self.close_button || self.header_actions.is_some();
         if has_header {
@@ -585,6 +590,7 @@ impl<'a> Dialog<'a> {
                     bottom: 8,
                 })
                 .show(ui, |ui| {
+                    *ui.spacing_mut() = spacing.clone();
                     ui.set_width(ui.available_width());
                     self.header(ui, &theme, parts);
                 });
@@ -612,13 +618,17 @@ impl<'a> Dialog<'a> {
                 vec2(width, body),
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
+                    *ui.spacing_mut() = spacing.clone();
                     ui.set_min_size(vec2(width, body));
                     content(ui, control);
                 },
             );
             if has_footer {
                 let start = ui.cursor().min.y;
-                self.footer(ui, &theme, focus_button, parts);
+                ui.scope(|ui| {
+                    *ui.spacing_mut() = spacing.clone();
+                    self.footer(ui, &theme, focus_button, parts);
+                });
                 let height = ui.min_rect().bottom() - start;
                 ui.data_mut(|data| data.insert_temp(self.id.with("footer-height"), height));
             }
@@ -641,6 +651,7 @@ impl<'a> Dialog<'a> {
                         bottom: 16,
                     })
                     .show(ui, |ui| {
+                        *ui.spacing_mut() = spacing.clone();
                         ui.set_width(ui.available_width());
                         if column {
                             ui.spacing_mut().item_spacing.y = 12.0;
@@ -650,7 +661,10 @@ impl<'a> Dialog<'a> {
             });
         if has_footer {
             let start = ui.cursor().min.y;
-            self.footer(ui, &theme, focus_button, parts);
+            ui.scope(|ui| {
+                *ui.spacing_mut() = spacing.clone();
+                self.footer(ui, &theme, focus_button, parts);
+            });
             let height = ui.min_rect().bottom() - start;
             ui.data_mut(|data| data.insert_temp(self.id.with("footer-height"), height));
         }
@@ -674,6 +688,9 @@ impl<'a> Dialog<'a> {
         let close_button = self.close_button;
         let dismiss = self.dismissible();
         let actions = self.header_actions.take();
+        // The header is as tall as what it holds, not egui's control height: the body starts
+        // 8 + 4 px under the title (RC-DIALOG-1.2).
+        ui.spacing_mut().interact_size.y = 0.0;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             let reserve =
