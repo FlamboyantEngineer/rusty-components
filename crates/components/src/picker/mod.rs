@@ -179,6 +179,14 @@ impl PickValue<'_> {
     pub(crate) fn is_multiple(&self) -> bool {
         matches!(self, Self::Multiple(_))
     }
+
+    /// Takes every pick out.
+    pub(crate) fn clear(&mut self) {
+        match self {
+            Self::Single(value) => **value = None,
+            Self::Multiple(values) => values.clear(),
+        }
+    }
 }
 
 /// Takes `picked` out of `values`, or adds it at the end; every id is held once afterwards.
