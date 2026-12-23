@@ -2,7 +2,7 @@
 //! (`specs/LIST-ROW.md`, RC-LIST-ROW-3).
 
 use crate::common::reveal::RevealingScroll as _;
-use crate::fit::{Typeahead, TypeaheadFold};
+use crate::fit::{Typeahead, TypeaheadFold, page_target};
 use std::{
     borrow::Cow,
     collections::{BTreeSet, HashMap},
@@ -310,6 +310,8 @@ struct Pass<'s> {
     step: Option<(usize, Step)>,
     /// Whether the focused row was drawn this pass, so typed text searches from it.
     typed: bool,
+    /// Page Down (true) or Page Up, and how many rows it moves by.
+    page: Option<(bool, usize)>,
     focused: Option<String>,
     focused_id: Option<Id>,
     order: Vec<&'s str>,
@@ -526,6 +528,7 @@ impl ListView {
             step: None,
             typed: false,
             focused: None,
+            page: None,
             focused_id: None,
             order: items.iter().map(|&item| &*item.key).collect(),
             row_rects: Vec::new(),
@@ -961,14 +964,18 @@ impl ListView {
             if let Some(step) = step_pressed_with_modifiers(ui, true, false) {
                 pass.step = Some((index, step));
             }
-            let (enter, space, right) = ui.input(|input| {
+            let (enter, space, right, [down, up]) = ui.input(|input| {
                 (
                     input.key_pressed(Key::Enter),
                     input.key_pressed(Key::Space),
                     input.key_pressed(Key::ArrowRight),
                 )
             });
-            if enter {
+            if down || up {
+                let rows = (ui.clip_rect().height() / rect.height()).floor().max(1.0);
+                pass.page = Some((down, rows as usize));
+            }
+            if enter && (self.actions || item.url.is_some()) {
                 self.act(ui, pass, item);
             }
             if space && selectable {
@@ -978,6 +985,8 @@ impl ListView {
             if select_all && self.selection_mode == SelectionMode::Multiple {
                 self.select_all(pass);
             }
+            } else if enter {
+                self.press(ui, pass, item);
             if right && self.reorder.is_some() {
                 pass.memory.handle_focus = Some(item.key.to_string());
                 ui.memory_mut(|memory| {
@@ -1265,6 +1274,9 @@ impl ListView {
                     .step(
                         ui,
                         TYPEAHEAD_SECONDS,
+            if let (Some(from), Some((down, page))) = (from, pass.page) {
+                target = page_target(down, from, page, keys.len(), usable);
+            }
                         TypeaheadFold::Lowercase,
                         from,
                         keys.len(),

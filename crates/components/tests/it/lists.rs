@@ -1203,3 +1203,46 @@ fn shift_with_no_anchor_grows_a_range() {
         assert_eq!(chosen(&harness), expected);
     }
 }
+
+// RC-LIST-ROW-3.3: Enter selects as a press does on a row with nothing to act on.
+#[test]
+fn enter_selects_a_row_without_an_action() {
+    for behavior in [SelectionBehavior::Toggle, SelectionBehavior::Replace] {
+        let configure: fn(ListView) -> ListView = match behavior {
+            SelectionBehavior::Toggle => |list| list.selection_mode(SelectionMode::Multiple),
+            SelectionBehavior::Replace => |list| {
+                list.selection_mode(SelectionMode::Multiple)
+                    .selection_behavior(SelectionBehavior::Replace)
+            },
+        };
+        let mut harness = numbered(3, configure);
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(chosen(&harness), ["1"], "{behavior:?}");
+    }
+}
+
+// RC-LIST-ROW-3.1: Page Down and Page Up move focus by the rows in view, to the ends at most.
+#[test]
+fn page_keys_move_by_a_view_of_rows() {
+    for count in [40, 400] {
+        let mut harness = numbered(count, |list| list.max_height(200.0));
+        let row = |harness: &Harness<'_, _>| -> usize {
+            let label = focused_label(harness).expect("a focused row");
+            label.trim_start_matches("Row ").parse().expect("a number")
+        };
+        harness.key_press(Key::PageDown);
+        harness.run_steps(20);
+        let first = row(&harness);
+        assert!((4..=8).contains(&first), "Page Down went to {first}");
+        harness.key_press(Key::PageDown);
+        harness.run_steps(20);
+        assert_eq!(row(&harness), 2 * first - 1);
+        harness.key_press(Key::PageUp);
+        harness.run_steps(20);
+        assert_eq!(row(&harness), first);
+        harness.key_press(Key::PageUp);
+        harness.run_steps(20);
+        assert_eq!(row(&harness), 1);
+    }
+}

@@ -1175,6 +1175,11 @@ fn long_tree(count: usize, replace: bool) -> Harness<'static, TreeState> {
     harness
 }
 
+fn tree_focus(harness: &Harness<'_, TreeState>) -> Option<(String, egui::Rect)> {
+    let node = harness.query_by(|node| node.is_focused() && node.role() == Role::TreeItem)?;
+    Some((node.accesskit_node().label()?, node.rect()))
+}
+
 // RC-TREE-4.5: a tree in a container of bounded height keeps to it and scrolls, drawn whole or by
 // the rows in view.
 #[test]
@@ -1186,5 +1191,51 @@ fn a_tree_keeps_to_the_height_of_its_container() {
         let (label, rect) = tree_focus(&harness).expect("a focused row");
         assert_eq!(label, format!("Row {}", count - 1));
         assert!(rect.bottom() <= 200.5, "{label} is at {rect:?}");
+    }
+}
+
+// RC-TREE-3.1: Page Down and Page Up move focus by the rows in view, to the ends at most.
+#[test]
+fn page_keys_move_by_a_view_of_tree_rows() {
+    let mut harness = long_tree(50, false);
+    let mut stops = Vec::new();
+    for key in [Key::PageDown, Key::PageDown, Key::PageUp, Key::PageUp] {
+        harness.key_press(key);
+        harness.run_steps(30);
+        let (label, _) = tree_focus(&harness).expect("a focused row");
+        stops.push(label);
+    }
+    let by: usize = stops
+        .first()
+        .and_then(|label| label.trim_start_matches("Row ").parse().ok())
+        .expect("a row's number");
+    assert!((4..=7).contains(&by), "a page of {by} rows");
+    assert_eq!(
+        stops,
+        [by, 2 * by, by, 0].map(|row| format!("Row {row}")),
+        "two pages down and up again"
+    );
+}
+
+// RC-TREE-3.2: with replaced selection, Ctrl with a movement key moves focus alone.
+#[test]
+fn control_moves_the_focus_of_a_replacing_tree_alone() {
+    let mut harness = long_tree(5, true);
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert!(harness.state().selected.contains("n1"));
+    for (key, row) in [
+        (Key::ArrowDown, "Row 2"),
+        (Key::ArrowUp, "Row 1"),
+        (Key::End, "Row 4"),
+        (Key::Home, "Row 0"),
+    ] {
+        harness.key_press_modifiers(Modifiers::COMMAND, key);
+        harness.run();
+        assert_eq!(
+            tree_focus(&harness).map(|(label, _)| label).as_deref(),
+            Some(row)
+        );
+        assert_eq!(harness.state().selected.iter().collect::<Vec<_>>(), ["n1"]);
     }
 }

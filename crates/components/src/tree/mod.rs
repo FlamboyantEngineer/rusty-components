@@ -4,7 +4,7 @@
 mod model;
 
 use crate::common::reveal::RevealingScroll as _;
-use crate::fit::{Step, Typeahead, TypeaheadFold, nearest_remaining_by, step_target};
+use crate::fit::{Step, Typeahead, TypeaheadFold, nearest_remaining_by, page_target, step_target};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -840,7 +840,9 @@ impl<'a> Tree<'a> {
         let outer = area.show_revealing(ui, |ui| draw(ui, &mut pass)).inner_rect;
         // Keys of the focused row (RC-TREE-3.1, 5.2, 6.2, 7.1).
         if let Some(focused) = *pass.focused {
-            self.keys(ui, &mut pass, &visits, &rows, focused);
+            let view = outer.intersect(ui.clip_rect()).height();
+            let page = (view / row_height).floor().max(1.0) as usize;
+            self.keys(ui, &mut pass, &visits, &rows, focused, page);
         }
         memory.focused = focused_row
             .and_then(|focused| visits.get(focused))
@@ -1513,6 +1515,7 @@ impl<'a> Tree<'a> {
         visits: &[Visit<'_>],
         rows: &[usize],
         focused: usize,
+        page: usize,
     ) {
         let Some(node) = visits.get(focused).map(|visit| visit.node) else {
             return;
@@ -1521,6 +1524,9 @@ impl<'a> Tree<'a> {
         crate::fit::hold_arrows_of(ui, row_id);
         let place = rows.iter().position(|row| *row == focused).unwrap_or(0);
         let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        // With Ctrl or Cmd they move focus alone (RC-TREE-3.2).
+        let moves =
+            |key| pressed(key) || ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, key));
         let expanded = pass.expanded_set().contains(&node.id);
         // Disabled rows are passed over.
         let usable = |place: usize| {
@@ -1532,14 +1538,20 @@ impl<'a> Tree<'a> {
             step_target(step, place, rows.len(), usable).and_then(|place| rows.get(place).copied())
         };
         let mut target = None;
-        if pressed(Key::ArrowDown) {
+        let paged = [(Key::PageDown, true), (Key::PageUp, false)]
+            .into_iter()
+            .find(|(key, _)| moves(*key));
+        if moves(Key::ArrowDown) {
             target = to(Step::Next);
-        } else if pressed(Key::ArrowUp) {
+        } else if moves(Key::ArrowUp) {
             target = to(Step::Previous);
-        } else if pressed(Key::Home) {
+        } else if moves(Key::Home) {
             target = to(Step::First);
-        } else if pressed(Key::End) {
+        } else if moves(Key::End) {
             target = to(Step::Last);
+        } else if let Some((_, down)) = paged {
+            target = page_target(down, place, page, rows.len(), usable)
+                .and_then(|place| rows.get(place).copied());
         } else if pressed(Key::ArrowRight) {
             if node.expandable() && !node.disabled {
                 if expanded {

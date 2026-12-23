@@ -318,6 +318,30 @@ pub(crate) fn step_target(
     }
 }
 
+/// The position Page Down (or with `down` false Page Up) reaches among `count` items from `from`:
+/// `page` items on, stopping at the end, or the usable one nearest to that on the way, else past it.
+pub(crate) fn page_target(
+    down: bool,
+    from: usize,
+    page: usize,
+    count: usize,
+    usable: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    if down {
+        let to = (from + page).min(count.saturating_sub(1));
+        let mut on_the_way = (from + 1..=to).rev();
+        on_the_way
+            .find(|&index| usable(index))
+            .or_else(|| (to..count).find(|&index| usable(index)))
+            .filter(|&index| index > from)
+    } else {
+        let to = from.saturating_sub(page);
+        (to..from)
+            .find(|&index| usable(index))
+            .or_else(|| (0..to).rev().find(|&index| usable(index)))
+    }
+}
+
 /// How long typed letters keep adding to one typeahead search: React Aria's one second, which
 /// most of ui-components' collections use (the outline pauses half a second).
 pub(crate) const TYPEAHEAD_PAUSE: f64 = 1.0;
