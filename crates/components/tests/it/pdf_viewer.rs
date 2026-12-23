@@ -1500,3 +1500,38 @@ fn rc_pdf_viewer_5_10_a_find_that_cannot_run_lets_the_viewer_rest() {
     assert_eq!(long.state().search.status, PdfSearchStatus::Ready);
     assert_comes_to_rest(&mut long, "a finished find");
 }
+
+// RC-PDF-VIEWER-9.2: a quarter turn swaps a thumbnail's width and height with its page's.
+#[test]
+fn rc_pdf_viewer_9_2_thumbnails_take_the_shape_of_the_turned_page() {
+    let mut host = Host::new(Some(long_pdf(12)));
+    host.default_sidebar_open = true;
+    host.default_page = 8;
+    host.controls_page = false;
+    let mut harness = open_with_room(host);
+    harness.run_steps(3);
+    let option = |harness: &Harness<'static, Host>| {
+        let node = harness.get_by_role_and_label(Role::ListBoxOption, "Page 9");
+        node.rect()
+    };
+    let upright = option(&harness);
+    choose_command(&mut harness, "Rotate clockwise");
+    wait(&mut harness, |host| host.rotation == 90 && !host.drawing);
+    harness.run_steps(3);
+    let turned = option(&harness);
+    assert!((turned.width() - upright.width()).abs() < 0.5);
+    // Besides the paper an option has the same 6 px around it and its number under it.
+    let paper = upright.width() - 12.0;
+    let around = upright.height() - paper * 595.0 / 420.0;
+    let height = around + paper * 420.0 / 595.0;
+    assert!(
+        (turned.height() - height).abs() < 1.0,
+        "{turned:?} {upright:?}"
+    );
+    // The reader's page is still in the list's view.
+    let list = harness.get_by_role_and_label(Role::ListBox, "Pages").rect();
+    assert!(
+        list.expand(0.5).contains_rect(turned),
+        "{turned:?} in {list:?}"
+    );
+}

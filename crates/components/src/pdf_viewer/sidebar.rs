@@ -56,7 +56,7 @@ pub(super) struct SidebarState {
     /// The thumbnail the arrow keys moved to, which takes focus once it is the reader's page.
     focus_thumb: Option<usize>,
     /// The reader's page the list last brought into view.
-    followed: Option<usize>,
+    pub(super) followed: Option<usize>,
     /// The list's scroll offset to apply on the next pass.
     scroll_to: Option<f32>,
     /// The caller's opening state has been applied.
@@ -249,7 +249,7 @@ impl PdfViewer<'_> {
             let canvas_width = (width - 2.0 * (LIST_PADDING + THUMB_PADDING)).max(8.0);
             let mut rects = Vec::with_capacity(count);
             let mut y = LIST_PADDING;
-            for size in &inner.sizes {
+            for size in inner.shown_sizes() {
                 let canvas_height = size.y * canvas_width / size.x.max(1.0);
                 let height = 2.0 * THUMB_PADDING + canvas_height + THUMB_GAP + label_height;
                 rects.push((

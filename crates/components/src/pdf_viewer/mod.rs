@@ -1577,6 +1577,8 @@ impl PdfViewer<'_> {
         match chosen.flatten() {
             Some(Command::Rotate(clockwise)) => {
                 inner.turns = inner.turns.turned(clockwise);
+                // The thumbnails turn too: the reader's page comes into view again.
+                inner.sidebar.followed = None;
                 out.rotation_changed = Some(inner.turns.degrees());
                 ui.ctx().request_repaint();
             }
