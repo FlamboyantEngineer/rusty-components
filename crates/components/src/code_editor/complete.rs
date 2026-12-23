@@ -7,8 +7,8 @@ use egui::{Galley, Id, Key, Modifiers, Pos2, Rect, Ui, text::CCursor};
 
 use super::{
     CodeEditor, Memory, apply_edit, byte_to_char, changed_range,
-    edit::{edit, normalize_line_breaks},
-    tools::{select, selection},
+    edit::{edit, normalize_line_breaks, selection},
+    tools::select,
 };
 use crate::{Completion, CompletionList, completion_list::completion_option_id, match_completions};
 
@@ -267,7 +267,7 @@ impl CodeEditor<'_> {
     /// list. Answers whether the source changed.
     pub(super) fn completion_keys(&mut self, ui: &Ui, text_id: Id, memory: &mut Memory) -> bool {
         let hash = egui::util::hash(self.value.as_str());
-        let current = selection(ui, text_id, self.value);
+        let current = selection(ui, text_id, self.value).unwrap_or_default();
         let open = memory
             .completion
             .open

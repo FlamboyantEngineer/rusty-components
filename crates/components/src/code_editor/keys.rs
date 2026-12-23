@@ -6,9 +6,9 @@
 use std::ops::Range;
 
 use super::indent::{Edit, Indent, backspace, close, indent, newline, outdent};
-use egui::{Event, FocusDirection, Id, ImeEvent, Key, Modifiers, Ui, text_edit::TextEditState};
+use egui::{Event, FocusDirection, Id, ImeEvent, Key, Modifiers, Ui};
 
-use super::{Memory, apply_edit, char_to_byte, edit};
+use super::{Memory, apply_edit, edit};
 
 /// How the editor treats its keys.
 pub(crate) struct Options {
@@ -145,16 +145,6 @@ fn input_method(events: &mut Vec<Event>, memory: &mut Memory) -> bool {
     ime || memory.composing
 }
 
-/// The selection of the text area `id`, in bytes of `text`; the end of the text before it has one.
-fn selection(ui: &Ui, id: Id, text: &str) -> Range<usize> {
-    TextEditState::load(ui.ctx(), id)
-        .and_then(|state| state.cursor.char_range())
-        .map_or(text.len()..text.len(), |range| {
-            let [start, end] = range.sorted_cursors();
-            char_to_byte(text, start.index.0)..char_to_byte(text, end.index.0)
-        })
-}
-
 /// Takes the editor's keys out of this frame's input and applies their edits to `text`.
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -195,7 +185,10 @@ pub(crate) fn take_keys(
     if other_key {
         memory.escaped = false;
     }
-    let mut sel = selection(ui, id, text);
+    if presses.is_empty() && memory.closers.is_empty() {
+        return outcome;
+    }
+    let mut sel = edit::selection(ui, id, text).unwrap_or(text.len()..text.len());
     forget_passed_closers(text, sel.start, memory);
     let unit = edit::unit(options.indent);
     let mut taken = 0;

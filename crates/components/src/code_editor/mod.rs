@@ -479,10 +479,9 @@ impl<'a> CodeEditor<'a> {
         }
 
         let text_focused = response.has_focus();
-        let selection = output.cursor_range.map(|range| {
-            let [start, end] = range.sorted_cursors();
-            char_to_byte(self.value, start.index.0)..char_to_byte(self.value, end.index.0)
-        });
+        let selection = output
+            .cursor_range
+            .map(|range| edit::byte_range(self.value, &range));
 
         // What the view shows: only the marks and matches there are worked out and drawn.
         let window = paint::visible_window(&galley, galley_pos, scroll_clip, self.value);
