@@ -55,7 +55,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   that is not a finite number fixes nothing, here and in every chart that takes bounds.
 - **3.4** An axis draws at most about 500 ticks. One whose ends lie so close together, for the size
   of its values, that a step would not change them draws a single tick at its low end, written as
-  any number is (4.2).
+  any number is (4.2). The steps of a date axis in years grow with its length: 1, 2, 5, 10,
+  20, 25, 50 and so on by tens.
 
 ## RC-CHART-4 Drawn values
 

@@ -356,7 +356,21 @@ pub fn time_ticks(first: Date, last: Date, count: usize) -> (TimeUnit, Vec<Date>
         }
     }
     if let Some((TimeUnit::Year(_), _)) = coarsest {
-        for step in [2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000] {
+        let years = i64::from(last.ymd().0) - i64::from(first.ymd().0);
+        // 2 and 5, then 10, 20, 25 and 50 and so on by tens, as far as years are counted.
+        let tens = (1..=9).map(|power| 10i32.pow(power));
+        let longer = tens.flat_map(|ten| {
+            [
+                Some(ten),
+                ten.checked_mul(2),
+                (ten / 10).checked_mul(25),
+                ten.checked_mul(5),
+            ]
+        });
+        let steps = [2, 5].into_iter().chain(longer.flatten());
+        // A step that is too short by far is not worth counting out.
+        let long = |step: &i32| years / i64::from(*step) <= count as i64 + 1;
+        for step in steps.filter(long) {
             let ticks = boundaries(first, last, TimeUnit::Year(step));
             if !ticks.is_empty() && ticks.len() <= count {
                 return (TimeUnit::Year(step), ticks);
@@ -411,6 +425,24 @@ mod tests {
         assert_eq!(unit.label(ticks[1]), "Apr 2026");
         let (unit, _) = time_ticks(date("1990-01-01"), date("2026-12-31"), 8);
         assert_eq!(unit, TimeUnit::Year(5));
+    }
+
+    // RC-CHART-3.4: the years between ticks grow with the domain, to the ends of the calendar.
+    #[test]
+    fn year_ticks_spread_over_any_domain() {
+        for (first, last, step) in [
+            (0, 20_000, 5_000),
+            (-1_000_000, 1_000_000, 500_000),
+            (i32::MIN, i32::MAX, 1_000_000_000),
+        ] {
+            let january = |year| Date::new(year, 1, 1).expect("a date");
+            let (unit, ticks) = time_ticks(january(first), january(last), 6);
+            assert_eq!(unit, TimeUnit::Year(step));
+            assert!((3..=6).contains(&ticks.len()), "{ticks:?}");
+            for pair in ticks.windows(2) {
+                assert_eq!(pair[1].ymd().0 - pair[0].ymd().0, step);
+            }
+        }
     }
 
     // RC-CHART-3.4: the ticks end, and tell their values apart, however close or large the ends.
