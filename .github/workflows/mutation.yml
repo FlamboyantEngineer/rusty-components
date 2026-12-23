@@ -12,6 +12,7 @@ on:
       - .cargo/mutants.toml
       - .github/workflows/mutation.yml
       - crates/components/src/number_field/**
+      - crates/components/tests/it/number_field.rs
       - tools/anti-slop/mutation-floor
       - tools/anti-slop/mutation-score.py
 
