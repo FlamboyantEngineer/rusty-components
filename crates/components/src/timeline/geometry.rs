@@ -33,6 +33,16 @@ impl TimelineScale {
         }
     }
 
+    /// The days of a unit, a month's and a quarter's about.
+    fn unit_days(self) -> i64 {
+        match self {
+            Self::Day => 1,
+            Self::Week => 7,
+            Self::Month => 30,
+            Self::Quarter => 91,
+        }
+    }
+
     /// The scale's name, as labs print it.
     pub fn name(self) -> &'static str {
         match self {
@@ -107,6 +117,24 @@ pub(crate) fn supports((start, end): (Date, Date)) -> bool {
     first <= start && start <= last && first <= end && end <= last
 }
 
+/// The most units of the scale an axis taken from the items spans.
+const MOST_UNITS: i64 = 2_000;
+
+/// The items' first to last day. Where they start more than [`MOST_UNITS`] apart it is the
+/// stretch of that length in which the most items start, to their last day or the stretch's: one
+/// placeholder date would make the axis centuries long (RC-TIMELINE-1.2).
+fn item_days(days: &[(Date, Date)], scale: TimelineScale) -> Option<(Date, Date)> {
+    let longest = MOST_UNITS * scale.unit_days();
+    let starts = days.iter().map(|(start, _)| *start).collect();
+    let (first, last) = crate::date::densest_span(starts, longest)?;
+    let end = days
+        .iter()
+        .filter(|(start, _)| (first..=last).contains(start))
+        .map(|(_, end)| *end)
+        .fold(last, Date::max);
+    Some((first, end.min(first.add_days(longest))))
+}
+
 /// The days the chart shows, both included: `explicit` (readable, as the caller checked), else the items'
 /// first to last day (`fallback` without items) widened to whole units and one more unit on each
 /// side (RC-TIMELINE-1.2).
@@ -120,16 +148,8 @@ pub(crate) fn chart_range(
     if let Some(range) = explicit {
         return range;
     }
-    // One pass, without sorting.
-    let (low, high) = days
-        .into_iter()
-        .fold(None, |bounds: Option<(Date, Date)>, (start, end)| {
-            Some(match bounds {
-                None => (start, end),
-                Some((low, high)) => (low.min(start), high.max(end)),
-            })
-        })
-        .unwrap_or((fallback, fallback));
+    let days: Vec<(Date, Date)> = days.into_iter().collect();
+    let (low, high) = item_days(&days, scale).unwrap_or((fallback, fallback));
     let first = unit_start(
         unit_start(low, scale, first_day).add_days(-1),
         scale,

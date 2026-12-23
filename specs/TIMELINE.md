@@ -21,8 +21,13 @@ right-to-left axes.
   list stay pinned and follow it.
 - **1.2** The chart shows `range` (both days included) when it is readable (it does not end before
   it starts), else the items' first
-  to last day (today without items), found in one pass, widened to whole units of the scale and one
-  more unit on each side. Items wholly outside it are left out; bars crossing an end are cut.
+  to last day (today without items), widened to whole units of the scale and one more unit on each
+  side. An axis taken from the items spans at most 2,000 units of the scale (days, weeks, months or
+  quarters): when the items start further apart, as with a placeholder date such as `0002-01-01` or
+  `9998-12-31`, it starts at the stretch of that length in which the most items start (the latest
+  of equals) and ends with their last day or the stretch. A readable `range` is drawn as given.
+  Items wholly outside the days shown are left out (the table lists them); bars crossing an end are
+  cut.
   The chart supports the days from 0002-01-01 to 9998-12-31, a year inside each end of the
   four-digit years: a range that reaches outside them is not readable, an item that does is left
   out of the chart (the table lists it), and no drag or key moves an item past them.

@@ -169,6 +169,33 @@ impl std::fmt::Display for Date {
     }
 }
 
+/// The first and last of `days`, unless they lie more than `limit` days apart: then those of the
+/// stretch of that length that holds the most of them, the latest of equals. A drawing that takes
+/// its days from its data uses it, so one placeholder date (a year 1 or 9999) cannot stretch it
+/// over thousands of years.
+#[cfg(any(feature = "charts", feature = "data-views"))]
+pub(crate) fn densest_span(mut days: Vec<Date>, limit: i64) -> Option<(Date, Date)> {
+    let (first, last) = (*days.iter().min()?, *days.iter().max()?);
+    if last.days() - first.days() <= limit {
+        return Some((first, last));
+    }
+    days.sort_unstable();
+    let mut starts = days.iter().copied().enumerate().peekable();
+    let (mut most, mut best) = (0, (first, last));
+    for (place, &day) in days.iter().enumerate() {
+        while starts
+            .next_if(|(_, start)| day.days() - start.days() > limit)
+            .is_some()
+        {}
+        if let Some(&(from, start)) = starts.peek()
+            && place + 1 - from >= most
+        {
+            (most, best) = (place + 1 - from, (start, day));
+        }
+    }
+    Some(best)
+}
+
 fn is_leap(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
@@ -229,6 +256,21 @@ mod tests {
             Date::parse("0099-12-31").map(|d| d.add_days(1).to_string()),
             Some("0100-01-01".to_owned())
         );
+    }
+
+    // RC-TIMELINE-1.2, RC-CHART-11.1
+    #[cfg(any(feature = "charts", feature = "data-views"))]
+    #[test]
+    fn the_densest_span_leaves_far_days_out() {
+        let span = |days: &[i64], limit| {
+            let days = days.iter().copied().map(Date::from_days).collect();
+            densest_span(days, limit).map(|(first, last)| (first.days(), last.days()))
+        };
+        assert_eq!(span(&[], 10), None);
+        assert_eq!(span(&[5], 10), Some((5, 5)));
+        assert_eq!(span(&[9, 0, 10], 10), Some((0, 10)));
+        assert_eq!(span(&[-900, 1, 4, 3, 900], 10), Some((1, 4)));
+        assert_eq!(span(&[0, 1, 50, 51], 10), Some((50, 51)), "the latest");
     }
 
     #[test]
