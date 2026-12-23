@@ -8,12 +8,13 @@ use egui_kittest::{
 };
 
 use rusty_components::{
-    AppliedCode, ChatPart, ChatParts, ChatPartsExpansion, ChatQuestionData, ChatQuestionItem,
-    ChatQuestionOption, ChatQuestionStatus, ChatReasoningPart, ChatRequestTarget, ChatSource,
-    ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart, ChatToolGroup,
-    ChatToolGroupLabels, ChatToolKind, MarkupImagePolicy, MessageToken, QuestionSelection,
-    ReasoningFormat, ReasoningStatus, TokenKind, ToolApproval, ToolCallData, ToolCallStatus,
-    ToolGrouping,
+    AppliedCode, AttachmentData, ChatCodePart, ChatCustomPart, ChatDiffPart, ChatFilesPart,
+    ChatPart, ChatParts, ChatPartsExpansion, ChatPlanPart, ChatPlanStep, ChatQuestionAnswer,
+    ChatQuestionData, ChatQuestionItem, ChatQuestionOption, ChatQuestionStatus, ChatReasoningPart,
+    ChatRequestTarget, ChatSource, ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart,
+    ChatToolGroup, ChatToolGroupLabels, ChatToolKind, MarkupImagePolicy, MessageToken,
+    PlanStepStatus, QuestionSelection, ReasoningFormat, ReasoningStatus, TokenKind, ToolApproval,
+    ToolCallData, ToolCallStatus, ToolGrouping, ToolReplaces,
 };
 
 struct Host {
@@ -96,9 +97,10 @@ fn expanded(harness: &Harness<'_, Host>, label: &str) -> Option<bool> {
         .is_expanded()
 }
 
-// RC-CHAT-PARTS-1.1, RC-CHAT-PARTS-5.1, RC-CHAT-PARTS-5.2: reasoning and calls fold into a group
-// summed up by its calls once it ends; text splits the run, and the group at the end of a
-// streaming message runs, open and labelled "Working…".
+// RC-CHAT-PARTS-1.1, RC-CHAT-PARTS-5.1, RC-CHAT-PARTS-5.2, RC-CHAT-PARTS-6.1: reasoning and calls
+// fold into a group summed up by its calls once it ends; text splits the run, and the group at the
+// end of a streaming message runs, open and labelled "Working…"; the reader's choice is kept by
+// group id in the caller's store and reported.
 #[test]
 fn folds_steps_into_groups() {
     let mut host = host(vec![
@@ -633,6 +635,96 @@ fn images_from_strangers_are_links() {
     assert_eq!(found.len(), 4, "{found:?}");
 }
 
+// RC-CHAT-PARTS-2.7: a link of the host's own, which nothing outside a web page can open, is
+// reported from a message's text, its reasoning and its questions, and opens nothing by itself.
+#[test]
+fn links_of_the_hosts_own_are_reported() {
+    let link = |name: &str| format!("[{name}](#record={name})");
+    let parts = vec![
+        ChatPart::text(link("text")),
+        ChatPart::Question(ChatQuestionData {
+            id: "ask".to_owned(),
+            questions: vec![ChatQuestionItem {
+                options: vec![
+                    ChatQuestionOption::new("yes", "Yes")
+                        .description(link("option"))
+                        .preview(link("preview")),
+                ],
+                ..ChatQuestionItem::new(
+                    "go",
+                    format!("Go ahead?\n\n{}", link("question")),
+                    QuestionSelection::Single,
+                )
+            }],
+            status: ChatQuestionStatus::Pending,
+            answers: Vec::new(),
+        }),
+        ChatPart::Question(ChatQuestionData {
+            id: "asked".to_owned(),
+            questions: vec![ChatQuestionItem {
+                options: vec![ChatQuestionOption::new("no", "No").description(link("summary"))],
+                ..ChatQuestionItem::new("stop", "Stop there?", QuestionSelection::Single)
+            }],
+            status: ChatQuestionStatus::Answered,
+            answers: vec![ChatQuestionAnswer {
+                question_id: "stop".to_owned(),
+                option_ids: vec!["no".to_owned()],
+                other_text: None,
+            }],
+        }),
+        ChatPart::Reasoning(ChatReasoningPart {
+            id: "why".to_owned(),
+            text: link("reasoning"),
+            title: None,
+            status: ReasoningStatus::Streaming,
+            duration_ms: None,
+            format: ReasoningFormat::Markdown,
+        }),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 900.0))
+        .build_ui_state(
+            move |ui, followed: &mut Vec<String>| {
+                let response = ChatParts::new("m", &parts)
+                    .streaming(true)
+                    .expands_activity(true)
+                    .answers_questions(true)
+                    .show(ui);
+                followed.extend(response.clicked_link);
+            },
+            Vec::new(),
+        );
+    harness.run_steps(4);
+    // An option's preview shows while the option is chosen.
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Yes")
+        .click();
+    harness.run_steps(3);
+    for name in [
+        "text",
+        "question",
+        "option",
+        "preview",
+        "summary",
+        "reasoning",
+    ] {
+        harness.get_by_role_and_label(Role::Link, name).click();
+        harness.run_steps(2);
+        assert_eq!(
+            std::mem::take(harness.state_mut()),
+            [format!("#record={name}")]
+        );
+        let opened = harness.output().platform_output.commands.iter();
+        assert_eq!(
+            opened
+                .filter(|command| matches!(command, egui::OutputCommand::OpenUrl(_)))
+                .count(),
+            0,
+            "{name}"
+        );
+    }
+}
+
 // RC-MATH-PREVIEW-1.4, RC-CHAT-PARTS-2.5: math that grows by its macros is typeset over several
 // passes, its source showing until its turn.
 #[test]
@@ -711,4 +803,156 @@ fn addresses_keep_what_reads_as_math_or_a_mention() {
     assert_eq!(url("data").as_deref(), Some(query));
     assert_eq!(url("ana").as_deref(), Some("https://example.com/@ana"));
     harness.get_by_label("by @ana");
+}
+
+/// What a message of `parts` drawn with the given options reported.
+#[derive(Default)]
+struct Seen {
+    retried: Vec<String>,
+    applied: Vec<AppliedCode>,
+}
+
+fn parts_with(parts: Vec<ChatPart>, custom: bool) -> Harness<'static, Seen> {
+    Harness::builder()
+        .with_size(egui::vec2(640.0, 900.0))
+        .build_ui_state(
+            move |ui, seen: &mut Seen| {
+                let mut drawn = ChatParts::new("m1", &parts)
+                    .retries_attachments(true)
+                    .apply_code(None)
+                    .tool_renderer("chart", ToolReplaces::Body, |ui, call| {
+                        ui.label(format!("Chart of {}", call.id));
+                        None
+                    });
+                if custom {
+                    drawn = drawn.render_part(|ui, part| {
+                        ui.label(format!("Custom {}", part.name));
+                    });
+                }
+                let response = drawn.show(ui);
+                seen.retried.extend(response.retried_attachment);
+                seen.applied.extend(response.applied_code);
+            },
+            Seen::default(),
+        )
+}
+
+// RC-CHAT-PARTS-4.1, RC-CHAT-PARTS-4.5: a plan part is a list of its steps, and a diff part is a
+// diff named by its title.
+#[test]
+fn a_plan_and_a_diff_part() {
+    let mut harness = parts_with(
+        vec![
+            ChatPart::Plan(ChatPlanPart {
+                id: "p1".to_owned(),
+                title: Some("Tidy the notes".to_owned()),
+                steps: vec![
+                    ChatPlanStep {
+                        id: "s1".to_owned(),
+                        label: "Read the notes".to_owned(),
+                        status: PlanStepStatus::Done,
+                    },
+                    ChatPlanStep {
+                        id: "s2".to_owned(),
+                        label: "Merge the lists".to_owned(),
+                        status: PlanStepStatus::InProgress,
+                    },
+                ],
+            }),
+            ChatPart::Diff(ChatDiffPart {
+                id: Some("d1".to_owned()),
+                title: Some("notes.txt".to_owned()),
+                old_text: "one\ntwo".to_owned(),
+                new_text: "one\nthree".to_owned(),
+            }),
+        ],
+        false,
+    );
+    harness.run_steps(3);
+    let plan = harness.get_by_role_and_label(Role::List, "Tidy the notes");
+    assert_eq!(plan.query_all_by_role(Role::ListItem).count(), 2);
+    plan.get_by_label_contains("Merge the lists");
+    harness.get_by_role_and_label(Role::Group, "notes.txt");
+}
+
+// RC-CHAT-PARTS-4.3, RC-CHAT-PARTS-4.4: a failed file offers Retry, reported by its id; a code
+// part's Apply reports its code and the part.
+#[test]
+fn files_retry_and_code_applies() {
+    let mut failed = AttachmentData::new("a1", "notes.pdf", "application/pdf");
+    failed.error = Some("Upload failed".to_owned());
+    let mut harness = parts_with(
+        vec![
+            ChatPart::Files(ChatFilesPart {
+                id: Some("f1".to_owned()),
+                attachments: vec![failed],
+            }),
+            ChatPart::Code(ChatCodePart {
+                id: Some("k1".to_owned()),
+                code: "fn main() {}".to_owned(),
+                language: Some("rust".to_owned()),
+                title: Some("main.rs".to_owned()),
+                ..ChatCodePart::default()
+            }),
+        ],
+        false,
+    );
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Button, "Retry").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().retried, ["a1"]);
+    harness.get_by_role_and_label(Role::Button, "Apply").click();
+    harness.run_steps(2);
+    let applied = &harness.state().applied;
+    assert_eq!(applied.len(), 1);
+    assert_eq!(applied[0].code, "fn main() {}");
+    assert_eq!(applied[0].part.title.as_deref(), Some("main.rs"));
+}
+
+// RC-CHAT-PARTS-3.2, RC-CHAT-PARTS-4.6: a renderer draws a tool's calls in place of the card's
+// body; a custom part draws what `render_part` draws, and nothing without it.
+#[test]
+fn renderers_and_custom_parts() {
+    let parts = || {
+        vec![
+            call(
+                "c1",
+                "chart",
+                ChatToolKind::Other,
+                ToolCallStatus::Succeeded,
+            ),
+            ChatPart::text("Here it is."),
+            ChatPart::Custom(ChatCustomPart {
+                id: Some("x1".to_owned()),
+                name: "poll".to_owned(),
+                data: None,
+            }),
+        ]
+    };
+    let mut drawn = parts_with(parts(), true);
+    drawn.run_steps(3);
+    drawn.get_by_label("Custom poll");
+    let mut plain = parts_with(parts(), false);
+    plain.run_steps(3);
+    assert!(plain.query_by_label("Custom poll").is_none());
+    plain.get_by_role_and_label(Role::Paragraph, "Here it is.");
+    // The call folds into a group; opened, its card draws the renderer's body.
+    let group = plain
+        .query_all_by_role(Role::Button)
+        .find(|button| button.accesskit_node().data().is_expanded() == Some(false))
+        .map(|button| button.accesskit_node().label().unwrap_or_default());
+    if let Some(group) = group {
+        plain.get_by_role_and_label(Role::Button, &group).click();
+        plain.run_steps(3);
+    }
+    let cards = plain
+        .query_all_by_role(Role::Button)
+        .filter(|button| button.accesskit_node().data().is_expanded() == Some(false))
+        .map(|button| button.accesskit_node().label().unwrap_or_default())
+        .collect::<Vec<_>>();
+    for card in cards {
+        plain.get_by_role_and_label(Role::Button, &card).click();
+        plain.run_steps(3);
+    }
+    plain.get_by_label("Chart of c1");
 }

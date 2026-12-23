@@ -482,3 +482,135 @@ fn saved_label_leaves_at_once_with_reduced_motion() {
     }
     assert!(harness.query_by_label("Saved").is_none(), "the label left");
 }
+
+// RC-INLINE-ERROR-1.4, RC-INLINE-ERROR-2.2: a pending message is a polite status whatever its
+// tone; a pending action and a disabled one report nothing when pressed.
+#[test]
+fn a_pending_message_is_polite_and_held_actions_do_nothing() {
+    let mut harness = Harness::new_ui_state(
+        |ui, events: &mut Events| {
+            let pending = InlineError::new("Saving the draft")
+                .pending(true)
+                .action(FeedbackAction::new("wait", "Waiting").pending(true))
+                .show(ui);
+            let held = InlineError::new("Could not load")
+                .action(FeedbackAction::new("open", "Open").enabled(false))
+                .show(ui);
+            events
+                .log
+                .extend(pending.action.into_iter().chain(held.action));
+        },
+        Events::default(),
+    );
+    harness.run();
+    let status = harness.get_by_role_and_label(Role::Status, "Saving the draft");
+    assert_eq!(live(&status), Live::Polite);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Alert, "Saving the draft")
+            .is_none()
+    );
+    harness.get_by_label("Waiting").click();
+    harness.run();
+    harness.get_by_label("Open").click();
+    harness.run();
+    assert!(harness.state().log.is_empty(), "{:?}", harness.state().log);
+}
+
+// RC-BANNER-1.1, RC-BANNER-3.1: a banner without a description reads its title alone, and a
+// pending one is busy.
+#[test]
+fn a_banner_reads_what_it_has_and_a_pending_one_is_busy() {
+    let harness = Harness::new_ui(|ui| {
+        let _ = Banner::new("offline")
+            .tone(Tone::Danger)
+            .title("Offline")
+            .show(ui);
+        let _ = Banner::new("sync")
+            .title("Syncing")
+            .description("Your changes are on their way.")
+            .pending(true)
+            .show(ui);
+    });
+    harness.get_by_role_and_label(Role::Alert, "Offline");
+    harness.get_by_label("Syncing Your changes are on their way.");
+    // The busy mark sits on the banner's frame, around its live region.
+    let busy: Vec<_> = harness
+        .query_all(egui_kittest::kittest::By::new().predicate(marked_busy))
+        .collect();
+    assert_eq!(busy.len(), 1);
+    assert!(
+        busy[0]
+            .query_by_label("Syncing Your changes are on their way.")
+            .is_some()
+    );
+}
+
+fn marked_busy(node: &egui_kittest::kittest::AccessKitNode<'_>) -> bool {
+    node.is_busy()
+}
+
+// RC-EMPTY-STATE-1.2, RC-EMPTY-STATE-1.5: the empty and error notices are plain text, with no
+// live region, and take no focus.
+#[test]
+fn empty_and_error_notices_are_plain_text() {
+    let mut harness = Harness::new_ui(|ui| {
+        EmptyState::new("No files yet").show(ui, |_| {});
+        EmptyState::new("Files could not load")
+            .variant(EmptyVariant::Error)
+            .show(ui, |_| {});
+        let _after = ui.button("After");
+    });
+    harness.run();
+    harness.get_by_label("No files yet");
+    harness.get_by_label("Files could not load");
+    assert_eq!(harness.query_all_by_role(Role::Status).count(), 0);
+    assert_eq!(harness.query_all_by_role(Role::Alert).count(), 0);
+    harness.key_press(egui::Key::Tab);
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "After")
+            .accesskit_node()
+            .is_focused(),
+        "the first Tab passes the notices"
+    );
+}
+
+// RC-COPY-BUTTON-1.3, RC-COPY-BUTTON-1.4: `label` names the button, and a disabled one copies
+// nothing.
+#[test]
+fn a_copy_button_takes_its_name_and_can_be_disabled() {
+    let mut harness = Harness::new_ui_state(
+        |ui, events: &mut Events| {
+            if CopyButton::new("token-42")
+                .label("Copy the token")
+                .show(ui)
+                .copied
+            {
+                events.log.push("token".to_owned());
+            }
+            if CopyButton::new("link")
+                .label("Copy the link")
+                .id_salt("link")
+                .enabled(false)
+                .show(ui)
+                .copied
+            {
+                events.log.push("link".to_owned());
+            }
+        },
+        Events::default(),
+    );
+    harness.run();
+    let link = harness.get_by_role_and_label(Role::Button, "Copy the link");
+    assert!(link.accesskit_node().is_disabled());
+    link.click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().log, Vec::<String>::new());
+    harness
+        .get_by_role_and_label(Role::Button, "Copy the token")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().log, ["token"]);
+}

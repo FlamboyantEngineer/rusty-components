@@ -10,8 +10,8 @@ use egui_kittest::{
 };
 use rusty_components::{
     Carousel, CurrentReason, NavigationRail, NumberOptions, NumberStyle, Outline, OutlineHeading,
-    OverviewMarker, RailItem, ScrollRegion, ScrollbarMode, carousel_step, format_outline_number,
-    overview_segments, rail_count_text, scroll_spy,
+    OverviewMarker, RailItem, ScrollAxis, ScrollRegion, ScrollbarMode, ScrollbarVisibility,
+    carousel_step, format_outline_number, overview_segments, rail_count_text, scroll_spy,
 };
 
 // RC-SCROLL-REGION-4.5: the last heading whose top reached the offset is current, the first
@@ -571,4 +571,191 @@ fn carousel_waits_any_interval() {
     harness.run_steps(4);
     assert_eq!(*harness.state(), 0);
     harness.get_by_role_and_label(Role::Button, "Stop automatic slide show");
+}
+
+/// What a region reported last frame, and the reports of an edge reached.
+#[derive(Default)]
+struct Region {
+    axis: ScrollAxis,
+    visibility: ScrollbarVisibility,
+    offset: egui::Vec2,
+    viewport: Option<egui::Rect>,
+    content: egui::Vec2,
+    overflow: [bool; 2],
+    edges: rusty_components::EdgeDistances,
+    top_reached: u32,
+    bottom_reached: u32,
+}
+
+/// An overlay region 100 by 200 px over a grid of 30 rows of wide labels.
+fn region(axis: ScrollAxis, visibility: ScrollbarVisibility) -> Harness<'static, Region> {
+    Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .with_step_dt(0.1)
+        .build_ui_state(
+            |ui, seen: &mut Region| {
+                let response = ScrollRegion::new("rows")
+                    .axis(seen.axis)
+                    .scrollbar(ScrollbarMode::Overlay)
+                    .scrollbar_visibility(seen.visibility)
+                    .max_height(100.0)
+                    .max_width(200.0)
+                    .show(ui, |ui| {
+                        for row in 0..30 {
+                            ui.add(
+                                egui::Label::new(format!("Row {row} {}", "wide ".repeat(20)))
+                                    .extend()
+                                    .selectable(false),
+                            );
+                        }
+                    });
+                seen.offset = response.offset;
+                seen.viewport = Some(response.viewport);
+                seen.content = response.content_size;
+                seen.overflow = response.overflow;
+                seen.edges = response.edges;
+                seen.top_reached += u32::from(response.top_reached);
+                seen.bottom_reached += u32::from(response.bottom_reached);
+            },
+            Region {
+                axis,
+                visibility,
+                ..Region::default()
+            },
+        )
+}
+
+// RC-SCROLL-REGION-1.1, RC-SCROLL-REGION-1.3, RC-SCROLL-REGION-2.2: the axis decides what scrolls;
+// the response reports the bounded viewport, the content and the overflow; each thumb is a named
+// scroll bar with its orientation and range.
+#[test]
+fn the_axis_decides_what_scrolls_and_the_thumbs_say_so() {
+    let mut both = region(ScrollAxis::Both, ScrollbarVisibility::Auto);
+    both.run_steps(2);
+    let seen = both.state();
+    let viewport = seen.viewport.unwrap_or(egui::Rect::NOTHING);
+    assert!((viewport.height() - 100.0).abs() < 0.5, "{viewport:?}");
+    assert!(viewport.width() <= 200.5, "{viewport:?}");
+    assert!(
+        seen.content.y > 400.0 && seen.content.x > 200.0,
+        "{:?}",
+        seen.content
+    );
+    assert_eq!(seen.overflow, [true, true]);
+    let vertical = both.get_by_role_and_label(Role::ScrollBar, "Scroll vertically");
+    assert_eq!(
+        vertical.accesskit_node().orientation(),
+        Some(egui::accesskit::Orientation::Vertical)
+    );
+    assert_eq!(vertical.accesskit_node().min_numeric_value(), Some(0.0));
+    let range = f64::from((seen.content.y - viewport.height()).round());
+    assert_eq!(vertical.accesskit_node().max_numeric_value(), Some(range));
+    let horizontal = both.get_by_role_and_label(Role::ScrollBar, "Scroll horizontally");
+    assert_eq!(
+        horizontal.accesskit_node().orientation(),
+        Some(egui::accesskit::Orientation::Horizontal)
+    );
+    let mut down = region(ScrollAxis::Y, ScrollbarVisibility::Auto);
+    down.run_steps(2);
+    assert!(
+        down.query_by_role_and_label(Role::ScrollBar, "Scroll horizontally")
+            .is_none()
+    );
+    let mut fixed = region(ScrollAxis::None, ScrollbarVisibility::Auto);
+    fixed.run_steps(2);
+    assert_eq!(fixed.query_all_by_role(Role::ScrollBar).count(), 0);
+}
+
+// RC-SCROLL-REGION-2.3, RC-SCROLL-REGION-4.1, RC-SCROLL-REGION-4.3: a focused thumb steps 40 px
+// per arrow, a viewport per page and to the ends with Home and End; the edges report how far the
+// content reaches past them, capped at 64, and each end reached reports once.
+#[test]
+fn a_thumb_steps_by_keys_and_the_edges_follow() {
+    let mut harness = region(ScrollAxis::Y, ScrollbarVisibility::Auto);
+    harness.run_steps(2);
+    assert_eq!(harness.state().edges.top, 0);
+    assert_eq!(harness.state().edges.bottom, 64);
+    harness
+        .get_by_role_and_label(Role::ScrollBar, "Scroll vertically")
+        .focus();
+    harness.run();
+    let at = |harness: &Harness<'_, Region>| harness.state().offset.y;
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(2);
+    assert!((at(&harness) - 40.0).abs() < 0.5, "{}", at(&harness));
+    assert_eq!(harness.state().edges.top, 40);
+    harness.key_press(Key::PageDown);
+    harness.run_steps(2);
+    assert!((at(&harness) - 140.0).abs() < 0.5, "{}", at(&harness));
+    assert_eq!(harness.state().edges.top, 64);
+    harness.key_press(Key::ArrowUp);
+    harness.run_steps(2);
+    assert!((at(&harness) - 100.0).abs() < 0.5, "{}", at(&harness));
+    harness.key_press(Key::End);
+    harness.run_steps(2);
+    assert_eq!(harness.state().edges.bottom, 0);
+    harness.key_press(Key::Home);
+    harness.run_steps(2);
+    assert!(at(&harness).abs() < 0.5);
+    harness.key_press(Key::Home);
+    harness.run_steps(2);
+    assert_eq!(
+        (harness.state().top_reached, harness.state().bottom_reached),
+        (1, 1),
+        "each end reached reports once"
+    );
+}
+
+// RC-SCROLL-REGION-2.8: `Scroll` shows the thumbs from a scroll until the hide delay passes.
+#[test]
+fn scroll_visibility_shows_the_thumbs_while_scrolling() {
+    let mut harness = region(ScrollAxis::Y, ScrollbarVisibility::Scroll);
+    harness.run_steps(2);
+    assert_eq!(harness.query_all_by_role(Role::ScrollBar).count(), 0);
+    harness.event(egui::Event::PointerMoved(egui::pos2(50.0, 50.0)));
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -40.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::ScrollBar, "Scroll vertically");
+    harness.run_steps(10);
+    assert_eq!(harness.query_all_by_role(Role::ScrollBar).count(), 0);
+    let mut always = region(ScrollAxis::Y, ScrollbarVisibility::Always);
+    always.run_steps(2);
+    always.get_by_role_and_label(Role::ScrollBar, "Scroll vertically");
+}
+
+// RC-SCROLL-REGION-2.9: a press on the track below the thumb pages down.
+#[test]
+fn a_press_on_the_track_pages_toward_it() {
+    let mut harness = region(ScrollAxis::Y, ScrollbarVisibility::Auto);
+    harness.run_steps(2);
+    let thumb = harness
+        .get_by_role_and_label(Role::ScrollBar, "Scroll vertically")
+        .rect();
+    let viewport = harness.state().viewport.unwrap_or(egui::Rect::NOTHING);
+    let below = egui::pos2(thumb.center().x, viewport.bottom() - 4.0);
+    assert!(below.y > thumb.bottom(), "{thumb:?}");
+    harness.event(egui::Event::PointerMoved(below));
+    // The pointer rests first, so the release flings nothing.
+    harness.run_steps(10);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: below,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+    }
+    harness.run_steps(2);
+    assert!(
+        (harness.state().offset.y - 100.0).abs() < 0.5,
+        "{}",
+        harness.state().offset.y
+    );
 }

@@ -27,7 +27,7 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
 - **1.5** Block quotes and lists open at most 32 deep; deeper markers keep their content in the
   enclosing container. Inline containers nest at most 32 deep the same way. The tree is built
   and walked without recursion.
-- **1.10**, **1.11** Emphasis, strong, `~`/`~~` strikethrough, code spans, escapes and
+- **1.10** to **1.11** Emphasis, strong, `~`/`~~` strikethrough, code spans, escapes and
   character references; inline, reference and autolinks (an email autolink gets `mailto:`), with
   their titles; images with the plain text of their description as `alt`.
 - **1.12** Raw HTML stays text. A link whose destination is not relative or `http`, `https`,
