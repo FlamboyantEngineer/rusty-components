@@ -20,7 +20,7 @@ use crate::{
     picker::{PickerAvatar, PickerOption},
     strings,
     text_field::{TextBox, TokenBox, text_box},
-    token_text::{Token, TokenLook, byte_index, repair_announced, snap_caret},
+    token_text::{Token, TokenLook, byte_index, repair_announced, snap_caret, unquoted_runs},
 };
 
 /// Where a submitted comment or message stands, as the host reports it the frames after
@@ -928,29 +928,13 @@ fn mention_tokens(text: &str) -> Vec<Token> {
             let start = at;
             // The name runs from after `[` to its unquoted `]`.
             let open = raw.find('[').map_or(0, |i| i + 1);
-            let mut shown = Vec::new();
-            let mut run_start = start + open;
-            let bytes = raw.as_bytes();
-            let mut i = open;
-            while let Some(&byte) = bytes.get(i)
-                && byte != b']'
-            {
-                if byte == b'\\' {
-                    if start + i > run_start {
-                        shown.push(run_start..start + i);
-                    }
-                    run_start = start + i + 1;
-                    i += 2;
-                    continue;
-                }
-                i += 1;
-            }
-            if start + i > run_start {
-                shown.push(run_start..start + i);
-            }
+            let (runs, _) = unquoted_runs(raw, open);
             tokens.push(Token {
                 range: start..start + raw.len(),
-                shown,
+                shown: runs
+                    .into_iter()
+                    .map(|run| start + run.start..start + run.end)
+                    .collect(),
                 label: name.clone(),
                 picture: None,
             });

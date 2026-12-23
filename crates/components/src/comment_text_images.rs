@@ -10,7 +10,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::{
     CommentImageData, CommentImageSegment, CommentImageSize, MediaItem, MediaViewer, is_image_line,
-    parse_comment_images, strings,
+    parse_comment_images, strings, token_text::paint_contained,
 };
 
 /// Where a comment's images load from: the host's address for an image source, such as a
@@ -234,12 +234,7 @@ fn paint_picture(ui: &Ui, rect: Rect, texture: Option<egui::load::SizedTexture>,
     let painter = ui.painter();
     painter.rect_filled(rect, corner, theme.canvas());
     if let Some(texture) = texture {
-        let natural = texture.size;
-        let scale = (rect.width() / natural.x.max(1.0)).min(rect.height() / natural.y.max(1.0));
-        let fitted = Rect::from_center_size(rect.center(), natural * scale);
-        egui::Image::from_texture(texture)
-            .corner_radius(corner)
-            .paint_at(ui, fitted);
+        paint_contained(ui, rect, texture, corner);
     }
     painter.rect_stroke(
         rect,
