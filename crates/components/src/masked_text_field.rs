@@ -290,7 +290,8 @@ fn take_repeated_deletion(events: &mut Vec<Event>) -> Option<Key> {
     Some(key)
 }
 
-fn set_caret(ui: &Ui, control: Id, at: usize) {
+/// Puts the caret of the text edit `control` after `at` characters.
+pub(crate) fn set_caret(ui: &Ui, control: Id, at: usize) {
     let mut state = TextEditState::load(ui.ctx(), control).unwrap_or_default();
     state
         .cursor

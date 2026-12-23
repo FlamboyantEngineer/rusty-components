@@ -16,6 +16,7 @@ use crate::{
     field::{FrameState, frame_shapes},
     field_value::{Baseline, FieldOptions, field_option_setters, restore_button, validation_shown},
     input_group::{BareText, bare_edit},
+    masked_text_field::set_caret,
     strings,
     tag_group::{GAP, Tag, TagEditing, TagLook, TagsLayout, flow},
     text_match::fold_base,
@@ -209,6 +210,8 @@ struct OpenEdit {
 #[derive(Default)]
 struct InputKeys {
     entered: Option<String>,
+    /// The text after a paste, which the caret stays before.
+    tail: Option<String>,
     to_last_tag: bool,
 }
 
@@ -440,6 +443,7 @@ impl<'a> TagsInput<'a> {
                         text.get(..start).unwrap_or_default(),
                         text.get(end..).unwrap_or_default()
                     ));
+                    keys.tail = Some(text.get(end..).unwrap_or_default().to_owned());
                     drop_paste = true;
                 }
                 _ => {}
@@ -622,6 +626,7 @@ impl<'a> TagsInput<'a> {
             focus_tag = Some(self.value.len() - 1);
         }
         let mut enter_text = keys.entered;
+        let mut tail = keys.tail;
 
         // The tag editor's keys: Enter accepts, Escape restores the tag (RC-TAGS-INPUT-2.2).
         let mut finish = editor_keys(ui, &memory);
@@ -792,7 +797,12 @@ impl<'a> TagsInput<'a> {
         if let Some(entered) = enter_text.take() {
             let keep_last =
                 !set && entered == text && self.rules.splits(&entered) && entered != before;
+            if keep_last {
+                let (_, caret) = selection_bytes(ui, input_id, &text);
+                tail = text.get(caret..).map(str::to_owned);
+            }
             let (added, refused) = self.enter(&mut memory, &mut text, &entered, keep_last);
+            stay_before(ui, input_id, &text, tail.as_deref());
             changed |= added;
             commit |= added;
             reveal |= refused;
@@ -956,6 +966,15 @@ impl<'a> TagsInput<'a> {
             },
             report,
         )
+    }
+}
+
+/// Leaves the caret before `tail`, the text that followed it, where `text` still ends with it
+/// (RC-TAGS-INPUT-1.2, 1.5).
+fn stay_before(ui: &Ui, id: Id, text: &str, tail: Option<&str>) {
+    if let Some(tail) = tail {
+        let before = text.strip_suffix(tail).unwrap_or(text);
+        set_caret(ui, id, before.chars().count());
     }
 }
 

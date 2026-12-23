@@ -868,3 +868,40 @@ fn a_held_backspace_removes_no_tag() {
     press_or_hold(&mut harness, Key::Backspace, false);
     assert_eq!(harness.state().value, ["one", "two"]);
 }
+
+// RC-TAGS-INPUT-1.2: a comma typed inside the text leaves the caret before the rest; a paste of a
+// refused tag leaves it where the pasted text ended.
+#[test]
+fn a_split_keeps_the_caret_before_the_rest() {
+    let mut harness = tags_harness(&[]);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .focus();
+    harness.run();
+    harness.event(Event::Text("foobar".to_owned()));
+    harness.run();
+    for _ in 0..3 {
+        press_or_hold(&mut harness, Key::ArrowLeft, false);
+    }
+    harness.event(Event::Text(",".to_owned()));
+    harness.run();
+    harness.event(Event::Text("X".to_owned()));
+    harness.run();
+    assert_eq!(harness.state().value, ["foo"]);
+    assert_eq!(input(&harness), "Xbar");
+
+    let mut harness = tags_harness(&["a"]);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Labels")
+        .focus();
+    harness.run();
+    harness.event(Event::Text("b".to_owned()));
+    harness.run();
+    press_or_hold(&mut harness, Key::Home, false);
+    harness.event(Event::Paste("a,".to_owned()));
+    harness.run();
+    assert_eq!(input(&harness), "a");
+    harness.event(Event::Text("Q".to_owned()));
+    harness.run();
+    assert_eq!(input(&harness), "aQ");
+}
