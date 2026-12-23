@@ -694,7 +694,9 @@ fn links_of_the_hosts_own_are_reported() {
         );
     harness.run_steps(4);
     // An option's preview shows while the option is chosen.
-    harness.get_by_role_and_label(Role::RadioButton, "Yes").click();
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Yes")
+        .click();
     harness.run_steps(3);
     for name in [
         "text",
