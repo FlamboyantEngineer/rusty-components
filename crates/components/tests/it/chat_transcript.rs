@@ -1222,3 +1222,23 @@ fn an_only_message_is_known_again_in_a_named_conversation() {
         );
     }
 }
+
+// RC-CHAT-TRANSCRIPT-1.5: older messages that load during the glide move it along, so the sent
+// message only ever comes closer to the top.
+#[test]
+fn older_messages_move_the_glide_along() {
+    let mut harness = sent_question(20);
+    harness.run_steps(12);
+    let mut last = top_of(&harness, "My question");
+    assert!(last > 100.0, "in mid glide: {last}");
+    let state = harness.state_mut();
+    let older = (0..20).map(|n| item(&format!("old{n}"), "Ben", &format!("Older {n}")));
+    state.items.splice(0..0, older);
+    for _ in 0..40 {
+        harness.run_steps(1);
+        let top = top_of(&harness, "My question");
+        assert!(top <= last + 0.5 && top > 0.0, "{last} -> {top}");
+        last = top;
+    }
+    assert!(last < 60.0, "{last}");
+}

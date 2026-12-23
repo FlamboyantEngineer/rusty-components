@@ -696,7 +696,9 @@ impl<'a> ChatTranscript<'a> {
             let target = target.clamp(0.0, limit);
             if (target - scrolled_to).abs() > 0.5 {
                 next = target;
-                if !gliding {
+                // A glide to the end moves on over the next frames; one that brings a message to the
+                // top keeps it where it is while rows appear above it.
+                if !gliding || memory.anchor.is_some() {
                     ctx.request_discard("chat transcript settles its scroll position");
                 }
                 ctx.request_repaint();
@@ -983,10 +985,10 @@ impl<'a> ChatTranscript<'a> {
         }
         if let Some(index) = anchor {
             let offset = top_at(index) - PADDING;
-            return memory
-                .glide
-                .as_mut()
-                .map_or(offset, |glide| glide.at(offset, now).0);
+            return memory.glide.as_mut().map_or(offset, |glide| {
+                glide.follow(offset);
+                glide.at(offset, now).0
+            });
         }
         if let Some(glide) = memory.glide.as_mut() {
             return glide.at(max, now).0;
@@ -1064,7 +1066,13 @@ impl<'a> ChatTranscript<'a> {
             return Some(self.focus_offset(memory, top, h, scrolled_to, viewport));
         }
         if let Some(top) = memory.anchor.as_deref().and_then(rows.actual_top) {
-            return (memory.following || still).then(|| Self::glide_to(memory, top - PADDING, now));
+            return (memory.following || still).then(|| {
+                let target = top - PADDING;
+                if let Some(glide) = memory.glide.as_mut() {
+                    glide.follow(target);
+                }
+                Self::glide_to(memory, target, now)
+            });
         }
         if memory.following {
             return Some(if gliding {

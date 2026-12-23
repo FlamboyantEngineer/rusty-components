@@ -41,6 +41,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   keeps the scroll range. The glide speeds up evenly through the first 6/13 of its time, travels
   at full speed and slows down evenly through the last 6/13, over 292.5 to 520 ms (195 ms plus
   0.2925 ms a point of travel); with reduced motion (`animation_time` 0, RC-MOTION-1.3) it jumps.
+  Rows that appear or change height above the message move the glide along, so the message only
+  ever comes closer to the top.
   The reader's own scroll stops it, and no jump button shows while it runs. A reply that fills
   the space below the message is followed to the end from then on. A message sent while
   `replying` that stopped the running reply (its last reply `Cancelled`), a steer, keeps the
