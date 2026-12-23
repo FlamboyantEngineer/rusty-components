@@ -38,24 +38,24 @@ A lint in the table may not be turned down: `check.py` fails when the workspace 
 
 ## Lints held per file
 
-The lints below had findings when the checks were adopted (2026-12-22: 2,994 lint findings, and
-651 of the source rules below, 3,645 in all). Rather than turn them off or rewrite thousands of lines at once,
+The lints below had findings when the checks were adopted (2026-12-23, after the review fixes of #214: 3,192 lint
+findings, and 619 of the source rules below, 3,811 in all). Rather than turn them off or rewrite thousands of lines at once,
 `tools/anti-slop/baseline.json` counts the findings by lint and file. `CLIPPY_RATCHET` in
 `check.py` lists them with what each catches:
 
 | Lint | Held | Why it is slop |
 | --- | ---: | --- |
-| `indexing_slicing` | 1,499 | an index that panics when out of range, in code that runs every frame |
-| `allow_attributes` | 357 | `#[allow]` stays after its reason is gone; `#[expect]` fails then |
-| `allow_attributes_without_reason` | 349 | a suppression that does not say why |
-| `string_slice` | 299 | a byte slice of a string panics inside a multi-byte character |
-| `wildcard_enum_match_arm` | 230 | a `_` arm silently takes variants added later |
-| `needless_pass_by_ref_mut` | 59 | `&mut` for a value that is never changed |
+| `indexing_slicing` | 1,602 | an index that panics when out of range, in code that runs every frame |
+| `allow_attributes` | 360 | `#[allow]` stays after its reason is gone; `#[expect]` fails then |
+| `allow_attributes_without_reason` | 353 | a suppression that does not say why |
+| `string_slice` | 328 | a byte slice of a string panics inside a multi-byte character |
+| `wildcard_enum_match_arm` | 262 | a `_` arm silently takes variants added later |
+| `needless_pass_by_ref_mut` | 57 | `&mut` for a value that is never changed |
 | `redundant_clone` | 42 | a copy nobody needs |
-| `let_underscore_must_use` | 36 | a must-use result dropped without a word |
-| `cognitive_complexity` | 31 | a function too tangled to review |
-| `expect_used`, `unwrap_used`, `panic` | 29, 9, 2 | a panic in library code (tests may panic: `clippy.toml`) |
-| others | 52 | `iter_over_hash_type`, `missing_assert_message`, `needless_collect`, `trivial_casts`, `map_err_ignore`, `assertions_on_result_states`, `literal_string_with_formatting_args`, `panic_in_result_fn`, `suspicious_operation_groupings`, `collection_is_never_read`, `use_debug` |
+| `let_underscore_must_use` | 50 | a must-use result dropped without a word |
+| `cognitive_complexity` | 32 | a function too tangled to review |
+| `expect_used`, `unwrap_used`, `panic` | 36, 10, 4 | a panic in library code (tests may panic: `clippy.toml`) |
+| others | 56 | `iter_over_hash_type`, `missing_assert_message`, `needless_collect`, `trivial_casts`, `map_err_ignore`, `assertions_on_result_states`, `literal_string_with_formatting_args`, `panic_in_result_fn`, `suspicious_operation_groupings`, `collection_is_never_read`, `use_debug` |
 
 The ratchet fails on:
 
@@ -79,13 +79,13 @@ from code), compiles nothing, and holds these in the same baseline:
 
 | Rule | Finds | Held |
 | --- | --- | ---: |
-| `test-without-assertion` | a `#[test]` with no `assert…!`, `panic!`, `get_by_…` query (it panics when nothing matches), `unwrap`/`expect`, or `assert_…`/`expect_…`/`check_…` helper; `#[should_panic]` counts | 1 |
-| `sleep-in-test` | `thread::sleep` in a test: wait on the event, not the clock | 5 |
+| `test-without-assertion` | a `#[test]` with no `assert…!`, `panic!`, `get_by_…` query (it panics when nothing matches), `unwrap`/`expect`, or `assert_…`/`expect_…`/`check_…` helper; `#[should_panic]` counts | 21 |
+| `sleep-in-test` | `thread::sleep` in a test: wait on the event, not the clock | 6 |
 | `placeholder-comment` | `TODO`, `FIXME`, `XXX`, `HACK`, "for now", "in a real", "not implemented", "should work", "hopefully", "for simplicity" and the like | 0 |
 | `commented-out-code` | a `//` line that is a statement, an item or a lone brace | 0 |
 | `module-wide-suppression` | `#![allow(…)]` or `#![expect(…)]` | 0 |
-| `unknown-requirement-id` | an `RC-` id the code names that no spec defines | 0 |
-| `requirement-without-test` | a requirement (`- **n.m**`) no test names, by id in a comment or as `rc_<area>_<n>_<m>` in its name | 645 |
+| `unknown-requirement-id` | an `RC-` id the code names that no spec defines | 2 |
+| `requirement-without-test` | a requirement (`- **n.m**`) no test names, by id in a comment or as `rc_<area>_<n>_<m>` in its name | 590 |
 | `weakened-lint` | a lint the workspace turns off beyond `WORKSPACE_ALLOWED`, or a member with its own lint table | 0 |
 | `mocking-crate` | `mockall`, `mockito`, `faux` and other stand-ins in `Cargo.lock`: pass a real host through the widget's seam | 0 |
 
