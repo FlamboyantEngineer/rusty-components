@@ -168,7 +168,8 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 
 - **6.1** The controls sit above the pages in a horizontally scrolling toolbar named
   "{label} controls": the sidebar toggle, zoom, the fit modes, then page navigation, the find
-  row and the commands menu, each after a separator.
+  row and the commands menu, each after a separator. The toolbar is one Tab stop, and the arrow
+  keys move between its controls (RC-FOCUS-1.6).
 
 ## RC-PDF-VIEWER-7 Overlays
 

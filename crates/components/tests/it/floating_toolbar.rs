@@ -6,7 +6,7 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 
-use rusty_components::{FloatingToolbar, Glyph, Input, ToggleButton};
+use rusty_components::{Button, FloatingToolbar, Glyph, Input, ToggleButton};
 
 struct Host {
     text: String,
@@ -127,4 +127,43 @@ fn escape_inside_closes() {
     harness.run();
     assert_eq!(harness.state().closes, 1);
     assert!(!toolbar_shown(&harness));
+}
+
+// RC-FLOATING-TOOLBAR-1.2, RC-FOCUS-1.6: the toolbar is one Tab stop; the arrows walk its
+// controls.
+#[test]
+fn a_floating_toolbar_is_one_tab_stop() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 500.0))
+        .build_ui(|ui| {
+            ui.add(Button::new("Before"));
+            let target = Rect::from_min_size(pos2(120.0, 200.0), vec2(80.0, 18.0));
+            FloatingToolbar::new("format", "Format")
+                .open(true)
+                .target(Some(target))
+                .show(ui, |ui| {
+                    for name in ["Bold", "Italic", "Code"] {
+                        ui.add(Button::new(name));
+                    }
+                });
+        });
+    harness.run();
+    let mut focus_after = |key| {
+        harness.key_press(key);
+        harness.run();
+        let focused = harness.get_by(|node| node.is_focused() && node.label().is_some());
+        focused.accesskit_node().label().unwrap_or_default()
+    };
+    let keys = [
+        Key::Tab,
+        Key::Tab,
+        Key::ArrowRight,
+        Key::ArrowRight,
+        Key::Tab,
+        Key::Tab,
+    ];
+    assert_eq!(
+        keys.map(&mut focus_after),
+        ["Before", "Bold", "Italic", "Code", "Before", "Code"]
+    );
 }

@@ -8,7 +8,7 @@ use egui::{
 };
 use rusty_theme::Theme;
 
-use crate::common::raised_frame;
+use crate::common::{raised_frame, rove};
 use crate::overlay::{Float, Placement, PlacementAlign};
 
 /// What the toolbar remembers between frames.
@@ -155,11 +155,15 @@ impl FloatingToolbar {
                 frame: toolbar_frame(&theme),
             };
             let label = self.label.clone();
+            let under = ui.layer_id();
             let (inner, _, _, _) = float.show_beside(&ctx, self.id, Order::Foreground, |ui| {
                 ui.horizontal(|ui| {
                     // `.ui-floating-toolbar__row { gap: 2px }`.
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    content(ui)
+                    let roves = rove::begin(ui, self.id, rove::Rove::default()).leaving_to(under);
+                    let inner = content(ui);
+                    roves.end(ui);
+                    inner
                 })
             });
             let row = inner.response.interact(Sense::hover());
