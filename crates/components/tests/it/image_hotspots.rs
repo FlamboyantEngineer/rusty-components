@@ -421,3 +421,27 @@ fn the_wheel_goes_on_to_the_page_at_the_edge_of_the_image() {
     let (_, page) = wheel(vec2(0.0, -50.0));
     assert!((page.y - 168.0).abs() < 1.0, "then the page: {page}");
 }
+
+// RC-FOCUS-3.1: the zoomed image pans with the primary button alone.
+#[test]
+fn only_the_primary_button_pans_the_zoomed_image() {
+    super::drags::assert_only_the_primary_button_drags(
+        "zoomed image",
+        || {
+            let spot = Hotspot::new("a", "Pump", [40.0, 40.0, 20.0, 20.0]);
+            let mut harness = harness("test://ok", vec![spot]);
+            harness.state_mut().zoom = 400.0;
+            harness.run_steps(4);
+            harness
+        },
+        |harness| {
+            let card = harness.get_by_role_and_label(Role::Group, "Card").rect();
+            let from = card.center() + vec2(0.0, 60.0);
+            (from, from + vec2(50.0, 20.0))
+        },
+        |harness| {
+            let spot = harness.get_by_role_and_label(Role::Button, "Pump").rect();
+            format!("{:.0?}", spot.center())
+        },
+    );
+}

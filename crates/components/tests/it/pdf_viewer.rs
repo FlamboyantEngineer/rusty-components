@@ -1535,3 +1535,29 @@ fn rc_pdf_viewer_9_2_thumbnails_take_the_shape_of_the_turned_page() {
         "{turned:?} in {list:?}"
     );
 }
+
+// RC-FOCUS-3.1, RC-PDF-VIEWER-11.3: only the primary button selects text; another keeps the
+// selection its menu is for.
+#[test]
+fn rc_pdf_viewer_11_3_only_the_primary_button_selects() {
+    let mut harness = open(Host::new(Some(report())));
+    let at = on_first_page(&mut harness);
+    let (from, to) = (at(pos2(49.0, 69.0)), at(pos2(380.0, 69.0)));
+    drag(&mut harness, from, to);
+    let selected = harness.state().selection.clone();
+    assert!(selected.is_some(), "the primary button selects");
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        harness.event(Event::PointerMoved(from));
+        harness.run_steps(1);
+        pointer(&harness, from, button, true);
+        harness.run_steps(1);
+        for step in 1..=3 {
+            harness.event(Event::PointerMoved(from + vec2(4.0, 0.0) * step as f32));
+            harness.run_steps(1);
+        }
+        pointer(&harness, from + vec2(12.0, 0.0), button, false);
+        harness.run_steps(2);
+        assert_eq!(harness.state().selection, selected, "{button:?}");
+        assert_eq!(copied(&mut harness), selected.clone().map(|kept| kept.text));
+    }
+}

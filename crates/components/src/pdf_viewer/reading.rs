@@ -195,7 +195,7 @@ impl PdfViewer<'_> {
         }
         let pointer = scroller.interact_pointer_pos();
         if scroller.drag_started()
-            && let Some(press) = scroller.ctx.input(|input| input.pointer.press_origin())
+            && let Some(press) = crate::common::drag::origin(scroller)
         {
             inner.selection = Self::caret_at(inner, origin, press).map(|caret| super::Selection {
                 anchor: caret,

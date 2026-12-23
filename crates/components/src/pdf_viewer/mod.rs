@@ -1224,11 +1224,11 @@ impl<'a> PdfViewer<'a> {
         // A mouse drag selects text over the pages (egui drags them only by touch,
         // RC-PDF-VIEWER-11.3); the scroller sits under the pages so their own controls take the
         // pointer first.
-        let scroller = ui.interact(
+        let scroller = crate::common::drag::primary(ui.interact(
             area,
             id.with("document"),
             Sense::CLICK | Sense::DRAG | Sense::FOCUSABLE,
-        );
+        ));
         let mut scroll = ScrollArea::both()
             .id_salt(id.with("scroller"))
             .auto_shrink([false, false]);
