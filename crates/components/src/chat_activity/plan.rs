@@ -158,9 +158,7 @@ fn header(ui: &mut Ui, title: Option<&str>, progress: &str) {
     ui.horizontal_wrapped(|ui| {
         if let Some(title) = title {
             let font = theme.font(tokens.font_size_md, Weight::Strong);
-            ui.add(
-                egui::Label::new(egui::RichText::new(title).font(font).color(theme.text())).wrap(),
-            );
+            crate::common::text(ui, title, font, theme.text());
         }
         let font = theme.font(tokens.font_size_sm, Weight::Regular);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

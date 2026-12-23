@@ -1178,13 +1178,11 @@ impl<'a> ChatMessage<'a> {
                 }
                 // `.ui-chat-message__error { gap: 8px; color: danger; font-size: sm }`.
                 ui.spacing_mut().item_spacing.x = 8.0;
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(error)
-                            .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                            .color(tokens.danger.color()),
-                    )
-                    .wrap(),
+                crate::common::text(
+                    ui,
+                    error,
+                    theme.font(tokens.font_size_sm, Weight::Regular),
+                    tokens.danger.color(),
                 );
                 self.retry
                     && ui

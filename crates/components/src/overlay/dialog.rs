@@ -1,6 +1,7 @@
 //! Dialog, sheet and confirmation dialog (`specs/DIALOG.md`).
 
 use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::muted_text;
 use crate::heading::{Heading, with_section_level};
 use crate::strings;
 use egui::{
@@ -9,9 +10,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use super::{
-    CloseReason, Edge, Focus, InitialFocus, blocking_layer, fade, muted_text, settle, stack_touch,
-};
+use super::{CloseReason, Edge, Focus, InitialFocus, blocking_layer, fade, settle, stack_touch};
 use crate::{Button, Glyph, Tone, Variant};
 
 /// A dialog's width (`data-size`).
@@ -828,13 +827,11 @@ impl<'a> Dialog<'a> {
                         } else {
                             theme.muted()
                         };
-                        let response = ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(text)
-                                    .font(theme.font(tokens.font_size_md, Weight::Regular))
-                                    .color(color),
-                            )
-                            .wrap(),
+                        let response = crate::common::text(
+                            ui,
+                            text,
+                            theme.font(tokens.font_size_md, Weight::Regular),
+                            color,
                         );
                         let live = if *alert {
                             egui::accesskit::Live::Assertive
@@ -1177,14 +1174,7 @@ impl<'a> ConfirmDialog<'a> {
         let response = dialog.show(ctx, open, |ui, _| {
             if let Some(message) = &message {
                 let theme = Theme::of(ui);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(message)
-                            .font(theme.font(theme.tokens.font_size, Weight::Regular))
-                            .color(theme.muted()),
-                    )
-                    .wrap(),
-                );
+                muted_text(ui, message, theme.tokens.font_size);
             }
             if let Some(extra) = extra {
                 extra(ui);

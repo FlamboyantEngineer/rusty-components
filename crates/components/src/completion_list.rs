@@ -621,14 +621,7 @@ fn note(
         .inner_margin(egui::Margin::symmetric(9, 4))
         .show(ui, |ui| {
             ui.set_max_width(max_width);
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(text)
-                        .font(theme.font(theme.tokens.font_size_sm, Weight::Regular))
-                        .color(theme.muted()),
-                )
-                .wrap(),
-            );
+            crate::common::muted_text(ui, text, theme.tokens.font_size_sm);
         });
 }
 

@@ -1121,19 +1121,6 @@ pub(crate) fn title_row(
     clicked
 }
 
-/// The text of a part, muted.
-pub(crate) fn muted_text(ui: &mut Ui, text: &str, size: f32) -> Response {
-    let theme = Theme::of(ui);
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(text)
-                .font(theme.font(size, rusty_theme::Weight::Regular))
-                .color(theme.muted()),
-        )
-        .wrap(),
-    )
-}
-
 /// How far an opening overlay is through its fade in, 0 to 1 over `--ref-duration-fast`, easing
 /// out (`[data-entering] { animation: ref-fade-in }`, RC-OVERLAY-1.3).
 pub(crate) fn fade(ctx: &Context, id: Id) -> f32 {

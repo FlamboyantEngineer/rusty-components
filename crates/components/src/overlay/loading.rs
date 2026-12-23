@@ -147,14 +147,7 @@ impl egui::Widget for LoadingCard {
                 let bar = ui.add(bar.size(Size::Md).show_value(false));
                 info_labeled(&bar, Role::ProgressIndicator, true, &name);
                 if let Some(description) = &self.description {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(description)
-                                .font(theme.font(tokens.font_size, Weight::Regular))
-                                .color(theme.muted()),
-                        )
-                        .wrap(),
-                    );
+                    crate::common::muted_text(ui, description, tokens.font_size);
                 }
                 let step = self.step_text();
                 if self.hint.is_some() || step.is_some() {
@@ -163,14 +156,7 @@ impl egui::Widget for LoadingCard {
                             let reserve = if step.is_some() { 64.0 } else { 0.0 };
                             let room = (ui.available_width() - reserve).max(0.0);
                             ui.allocate_ui(vec2(room, 0.0), |ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(hint)
-                                            .font(small.clone())
-                                            .color(theme.muted()),
-                                    )
-                                    .truncate(),
-                                );
+                                crate::common::text_cut(ui, hint, small.clone(), theme.muted());
                             });
                         }
                         if let Some(step) = &step {

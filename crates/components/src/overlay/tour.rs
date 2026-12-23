@@ -1,14 +1,13 @@
 //! Tour (`specs/TOUR.md`).
 
-use crate::common::memory;
+use crate::common::{memory, muted_text};
 use crate::heading::Heading;
 use crate::strings;
 use egui::{Color32, Context, CornerRadius, Id, Margin, Order, Rect, Stroke, Ui, accesskit::Role};
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{
-    Float, Focus, InitialFocus, Placement, blocking_layer, muted_text, panel_frame, stack_touch,
-    take_escape,
+    Float, Focus, InitialFocus, Placement, blocking_layer, panel_frame, stack_touch, take_escape,
 };
 use crate::{Button, Variant};
 
@@ -274,13 +273,11 @@ fn dialog(
         });
     });
     if !step.content.is_empty() {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(&step.content)
-                    .font(theme.font(tokens.font_size, Weight::Regular))
-                    .color(theme.text()),
-            )
-            .wrap(),
+        crate::common::text(
+            ui,
+            &step.content,
+            theme.font(tokens.font_size, Weight::Regular),
+            theme.text(),
         );
     }
     let last = index + 1 == count;

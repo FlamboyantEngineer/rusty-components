@@ -826,23 +826,14 @@ fn announce(ui: &Ui, id: Id, rect: Rect, content: &ToastContent) {
 fn text_lines(ui: &mut Ui, content: &ToastContent, theme: &Theme) {
     let tokens = theme.tokens;
     ui.spacing_mut().item_spacing.y = 2.0;
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(&content.title)
-                .font(theme.font(tokens.font_size, Weight::Strong))
-                .color(theme.text()),
-        )
-        .wrap(),
+    crate::common::text(
+        ui,
+        &content.title,
+        theme.font(tokens.font_size, Weight::Strong),
+        theme.text(),
     );
     if let Some(description) = &content.description {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(description)
-                    .font(theme.font(tokens.font_size_md, Weight::Regular))
-                    .color(theme.muted()),
-            )
-            .wrap(),
-        );
+        crate::common::muted_text(ui, description, tokens.font_size_md);
     }
 }
 

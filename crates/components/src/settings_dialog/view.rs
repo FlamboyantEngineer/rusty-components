@@ -642,14 +642,7 @@ fn page_header(
             }
         }
         if let Some(description) = &section.description {
-            ui.add(
-                Label::new(
-                    egui::RichText::new(description)
-                        .font(theme.font(tokens.font_size_sm, Weight::Regular))
-                        .color(theme.muted()),
-                )
-                .wrap(),
-            );
+            crate::common::muted_text(ui, description, tokens.font_size_sm);
         }
     });
     ui.add_space(8.0);

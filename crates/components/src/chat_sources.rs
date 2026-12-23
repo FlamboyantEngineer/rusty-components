@@ -103,13 +103,11 @@ fn summary(ui: &mut Ui, source: &ChatSource) {
             ui.add(Link::new(source.title.as_str()).url(url));
         }
         None => {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(&source.title)
-                        .font(theme.font(tokens.font_size_md, Weight::Medium))
-                        .color(theme.text()),
-                )
-                .wrap(),
+            crate::common::text(
+                ui,
+                &source.title,
+                theme.font(tokens.font_size_md, Weight::Medium),
+                theme.text(),
             );
         }
     }

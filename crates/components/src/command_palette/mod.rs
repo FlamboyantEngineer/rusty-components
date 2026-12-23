@@ -458,13 +458,11 @@ fn page_row(ui: &mut Ui, theme: &Theme, title: &str) -> bool {
                             .size(Size::Sm),
                     )
                     .clicked();
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(title)
-                            .font(theme.font(theme.tokens.font_size_sm, Weight::Strong))
-                            .color(theme.muted()),
-                    )
-                    .truncate(),
+                crate::common::text_cut(
+                    ui,
+                    title,
+                    theme.font(theme.tokens.font_size_sm, Weight::Strong),
+                    theme.muted(),
                 );
                 back
             })

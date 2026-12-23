@@ -697,6 +697,23 @@ pub(crate) fn column<R>(
     egui::InnerResponse { inner, response }
 }
 
+/// Adds `text` in `font` and `color`, wrapped to the width.
+pub(crate) fn text(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
+    ui.add(egui::Label::new(egui::RichText::new(text).font(font).color(color)).wrap())
+}
+
+/// [`text`] cut to one line at the width.
+pub(crate) fn text_cut(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
+    ui.add(egui::Label::new(egui::RichText::new(text).font(font).color(color)).truncate())
+}
+
+/// [`text`] at `size` in the muted color.
+pub(crate) fn muted_text(ui: &mut Ui, text: &str, size: f32) -> Response {
+    let theme = Theme::of(ui);
+    let font = theme.font(size, rusty_theme::Weight::Regular);
+    self::text(ui, text, font, theme.muted())
+}
+
 /// [`galley`], wrapped to `room` where the layout of `ui` wraps text (a column or a wrapping
 /// row); one line in a plain row.
 pub(crate) fn wrapping_galley(

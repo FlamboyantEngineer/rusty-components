@@ -965,14 +965,7 @@ fn diff_part(ui: &mut Ui, part: &ChatDiffPart) {
         let mut diff = TextDiff::new(&part.old_text, &part.new_text).id_salt("diff");
         if let Some(title) = &part.title {
             // .ui-chat-parts__diff-title { muted; mono; font-size: sm }
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(title)
-                        .font(theme.mono(tokens.font_size_sm))
-                        .color(theme.muted()),
-                )
-                .wrap(),
-            );
+            crate::common::text(ui, title, theme.mono(tokens.font_size_sm), theme.muted());
             diff = diff.label(title.clone());
         }
         diff.show(ui);
