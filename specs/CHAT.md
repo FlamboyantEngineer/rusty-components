@@ -148,7 +148,7 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   message into the composer under "Editing a queued message", and Up in the empty composer edits
   the newest one. Each change reports `queue_change` with the next queue and the operation
   (`Edit`, `Remove`, `Reorder`). The edit's start and its end (Save, Cancel, Escape, Remove, the
-  message leaving the queue, another edit or reply) report `queued_edit_changed`
+  message leaving the queue, another edit or reply, another conversation) report `queued_edit_changed`
   (`onQueuedEditChange`), only when it changes, so the host holds that message back meanwhile.
 - **4.6** While the host answers a send, a queue change or a steer (`submission` `Pending`), a
   progress line ("Sending…", "Queuing…", "Steering…", "Saving…", "Removing…") shows above the

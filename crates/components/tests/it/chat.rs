@@ -1905,3 +1905,23 @@ fn rc_chat_parts_2_7_a_followed_link_is_reported() {
     harness.run_steps(2);
     assert_eq!(harness.state().events, ["followed #record"]);
 }
+
+// RC-CHAT-4.5: showing another conversation ends the edit of a queued message, and says so.
+#[test]
+fn rc_chat_4_5_another_conversation_ends_the_queued_edit() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.queue = queued();
+    host.pending = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run_steps(2);
+    assert_eq!(harness.state().queued_edits, ["q2"]);
+    harness.state_mut().conversation = "c2";
+    harness.run_steps(3);
+    assert_eq!(harness.state().queued_edits, ["q2", "-"]);
+}

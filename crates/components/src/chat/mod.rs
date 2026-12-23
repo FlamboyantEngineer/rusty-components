@@ -97,7 +97,8 @@ pub struct ChatResponse {
     pub attachment_retried: Option<String>,
     /// The queued message the reader began editing, or `None` when the edit ended
     /// (`onQueuedEditChange`): a host holds that message back meanwhile, from the queue and
-    /// from Steer (RC-CHAT-4.5).
+    /// from Steer (RC-CHAT-4.5). An edit that another conversation ended is reported in that
+    /// conversation's first frame.
     pub queued_edit_changed: Option<Option<String>>,
     /// A "+" menu item the reader chose.
     pub menu: Option<ComposerMenuEvent>,
@@ -1538,6 +1539,8 @@ impl<'a> Chat<'a> {
         let state_id = id.with("state");
         // Taken out and put back at the end, so its maps are not cloned every frame.
         let mut state: State = ui.data_mut(|d| d.remove_temp(state_id)).unwrap_or_default();
+        // Another conversation ends the edit too, so it is read before the state starts over.
+        let queued_edit_before = state.editing_queued.clone();
         if state.conversation != conversation {
             state = State {
                 conversation,
@@ -1556,7 +1559,6 @@ impl<'a> Chat<'a> {
             self.sends_now = false;
         }
         let now = ui.input(|i| i.time);
-        let queued_edit_before = state.editing_queued.clone();
         self.settle(&mut state, now);
         let assistant = self.is_assistant();
         let total = self.height.unwrap_or_else(|| ui.available_height());
