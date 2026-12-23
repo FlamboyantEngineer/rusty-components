@@ -24,7 +24,8 @@
   ui-components' labs do (`UIC-LABS-2.6`). It lists the section titles in page order, a section
   drawn inside another nested under it, and follows the page as the lab redraws. Following an
   entry scrolls the page so its title sits just under the top; otherwise scroll tracking marks
-  the section being read. A narrower window or a lab with fewer sections shows no outline.
+  the section being read. A narrower window or a lab with fewer sections shows no outline,
+  and `--outline off` (`?outline=off` on the web) hides it.
 - **1.7** On long pages with independent samples, a fully offscreen sample can keep its measured
   space until it returns to view. Its heading and any nested headings stay in the outline.
   Changing the lab, available space, scale or theme triggers fresh measurements. Keyboard focus,
@@ -50,6 +51,8 @@
 - **3.1** `node tools/showcase.mjs` screenshots the web labs in light and dark (both flavors with
   `--flavors`) and writes one self-contained HTML file: images embedded as WebP data URIs, each
   opening larger on click. `--interact` runs a script before each screenshot to open a popup.
+  The script presses fixed points, so the labs then show without their outline, unless the script
+  exports `outline = true`. A script whose input changes no pixel of a lab fails the run.
 - **3.2** `node tools/pixel-parity/run.mjs` compares the pixels of the same layouts drawn by
   ui-components and by the web labs (`tools/pixel-parity/README.md`). It is never part of CI or
   of a build: only a run fetches ui-components, into the OS temporary directory (or uses the
