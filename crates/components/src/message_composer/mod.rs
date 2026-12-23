@@ -639,6 +639,10 @@ impl<'a> MessageComposer<'a> {
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's input events: this reads only the ones it names, and egui adds more"
+    )]
     fn show_upright(mut self, ui: &mut Ui) -> MessageComposerResponse {
         crate::install_color_emoji(ui.ctx());
         let id = ui.make_persistent_id(self.id_salt);
@@ -1539,7 +1543,7 @@ fn pill_tokens(message: &ComposerMessage) -> Vec<Token> {
 fn suggestion_option(suggestion: &ComposerSuggestion, kind: TokenKind) -> PickerOption {
     let label = match kind {
         TokenKind::Command => format!("/{}", suggestion.label),
-        _ => suggestion.label.clone(),
+        TokenKind::Mention | TokenKind::Reference | TokenKind::Trigger => suggestion.label.clone(),
     };
     let mut option = PickerOption::new(suggestion.id.clone(), label);
     if let Some(description) = &suggestion.description {
@@ -1559,6 +1563,10 @@ fn suggestion_option(suggestion: &ComposerSuggestion, kind: TokenKind) -> Picker
 /// Hands this frame's pastes to the host's hook first, in place of the text box: a refused
 /// paste goes, a fragment replaces the selection, and a plain one stays for the text box
 /// (RC-MESSAGE-COMPOSER-4.12). Returns whether the message changed.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's input events: this reads only the ones it names, and egui adds more"
+)]
 fn paste_through(
     ui: &Ui,
     control_id: Id,
@@ -1635,7 +1643,12 @@ fn insert_text(
 ) {
     let (from, to) = selection_bytes(ui, control_id, &message.text);
     let count = message.text.chars().count();
-    let selected = message.text[from..to].chars().count();
+    let selected = message
+        .text
+        .get(from..to)
+        .unwrap_or_default()
+        .chars()
+        .count();
     let room = limit.map_or(usize::MAX, |limit| limit.saturating_sub(count - selected));
     let fitting = crate::common::whole_prefix(insert, room);
     if fitting.is_empty() && !insert.is_empty() {
@@ -1655,7 +1668,12 @@ fn insert_pill(
     rich: bool,
 ) {
     let (_, mut at) = selection_bytes(ui, control_id, &message.text);
-    if message.text[..at].ends_with(|c: char| !c.is_whitespace()) {
+    if message
+        .text
+        .get(..at)
+        .unwrap_or_default()
+        .ends_with(|c: char| !c.is_whitespace())
+    {
         message.replace(at, at, " ");
         at += 1;
     }

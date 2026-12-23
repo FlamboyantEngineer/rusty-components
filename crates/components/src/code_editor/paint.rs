@@ -81,7 +81,7 @@ pub(crate) fn job(
         Some(window) => {
             let first = tokens.partition_point(|token| token.range.end <= window.start);
             let last = tokens.partition_point(|token| token.range.start < window.end);
-            &tokens[first..last.max(first)]
+            tokens.get(first..last.max(first)).unwrap_or_default()
         }
         None => tokens,
     };
@@ -92,10 +92,14 @@ pub(crate) fn job(
             continue;
         }
         if start > at {
-            job.append(&source[at..start], 0.0, colors.format(None, font, line));
+            job.append(
+                source.get(at..start).unwrap_or_default(),
+                0.0,
+                colors.format(None, font, line),
+            );
         }
         job.append(
-            &source[start..end],
+            source.get(start..end).unwrap_or_default(),
             0.0,
             colors.format(token.kind.as_deref(), font, line),
         );
@@ -103,7 +107,11 @@ pub(crate) fn job(
     }
     if at < source.len() || job.sections.is_empty() {
         // An empty source still has a section, for its row height.
-        job.append(&source[at..], 0.0, colors.format(None, font, line));
+        job.append(
+            source.get(at..).unwrap_or_default(),
+            0.0,
+            colors.format(None, font, line),
+        );
     }
     job
 }

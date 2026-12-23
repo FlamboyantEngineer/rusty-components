@@ -199,7 +199,7 @@ pub(super) fn interleave_codewords(
     for block in 0..blocks {
         let length = short_length + usize::from(block >= short_blocks);
         let end = (start + length).min(data.len());
-        let slice = &data[start.min(end)..end];
+        let slice = data.get(start.min(end)..end).unwrap_or_default();
         start += length;
         ecc_blocks.push(compute_error_correction(slice, &generator));
         data_blocks.push(slice);

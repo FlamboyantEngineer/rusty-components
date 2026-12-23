@@ -354,9 +354,12 @@ impl<'a> StateMachineSequence<'a> {
         {
             let at = memory.order.iter().position(|key| *key == lost);
             let candidates: Vec<String> = match at {
-                Some(at) => memory.order[at + 1..]
+                Some(at) => memory
+                    .order
+                    .get(at + 1..)
+                    .unwrap_or_default()
                     .iter()
-                    .chain(memory.order[..at].iter().rev())
+                    .chain(memory.order.get(..at).unwrap_or_default().iter().rev())
                     .cloned()
                     .collect(),
                 None => Vec::new(),

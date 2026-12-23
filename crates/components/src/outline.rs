@@ -123,7 +123,11 @@ fn write_level(number: u64, style: NumberStyle) -> String {
         NumberStyle::UpperAlpha if number >= 1 => alpha(number).to_uppercase(),
         NumberStyle::LowerRoman if (1..=3999).contains(&number) => roman(number),
         NumberStyle::UpperRoman if (1..=3999).contains(&number) => roman(number).to_uppercase(),
-        _ => number.to_string(),
+        NumberStyle::Decimal
+        | NumberStyle::LowerAlpha
+        | NumberStyle::UpperAlpha
+        | NumberStyle::LowerRoman
+        | NumberStyle::UpperRoman => number.to_string(),
     }
 }
 

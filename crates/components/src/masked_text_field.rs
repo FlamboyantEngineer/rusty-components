@@ -98,6 +98,10 @@ impl<'a> MaskedTextField<'a> {
     }
 
     /// Draws the field.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's input events: this reads only the ones it names, and egui adds more"
+    )]
     pub fn show(self, ui: &mut Ui) -> MaskedTextFieldResponse {
         let mask = TextMask::parse(&self.pattern, &self.tokens);
         let (_, salt) = self.options.field();
@@ -254,6 +258,10 @@ impl<'a> MaskedTextField<'a> {
 
 /// Takes the first of this frame's plain Backspace and Delete presses while another follows it with
 /// no other typing before or between.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's input events: this reads only the ones it names, and egui adds more"
+)]
 fn take_repeated_deletion(events: &mut Vec<Event>) -> Option<Key> {
     let deletion = |event: &Event| match event {
         Event::Key {

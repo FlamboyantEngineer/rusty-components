@@ -101,7 +101,7 @@ pub fn character_grid(ui: &mut Ui, state: &mut CharacterState) {
         "Six to a row, in the monospace family and the accent color, with the grid's own recent list.",
         |ui| {
             let accent = Theme::of(ui).accent();
-            let _ = CharacterGrid::new("styled", &categories[2..])
+            let _ = CharacterGrid::new("styled", categories.get(2..).unwrap_or_default())
                 .label("Mathematical symbols")
                 .columns(6)
                 .font_family(FontFamily::Monospace)

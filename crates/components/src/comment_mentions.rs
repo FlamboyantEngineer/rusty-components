@@ -198,7 +198,7 @@ fn read_mention_part(text: &str, start: usize, closer: u8) -> Option<(String, us
     let mut budget = 2 * MAX_PART_LENGTH + 1;
     let mut at = start;
     while at < text.len() && budget > 0 {
-        let c = text[at..].chars().next()?;
+        let c = text.get(at..).unwrap_or_default().chars().next()?;
         let byte = bytes[at];
         if byte == closer {
             return Some((value, at + 1));
@@ -250,7 +250,7 @@ pub fn serialize_mention(candidate: &MentionCandidate) -> Result<String, Mention
 /// The mention, or the literal text of a malformed token, starting at `at` (`readMention`).
 fn read_mention(text: &str, at: usize) -> Option<CommentTextSegment> {
     let (kind_end, open_end) = opener_at(text, at)?;
-    let kind = match &text[at + 1..kind_end] {
+    let kind = match text.get(at + 1..kind_end).unwrap_or_default() {
         "" => "person",
         kind => kind,
     };
@@ -261,9 +261,11 @@ fn read_mention(text: &str, at: usize) -> Option<CommentTextSegment> {
             .flatten()
     });
     let (Some((name, _)), Some((id, id_end))) = (name, id) else {
-        return Some(CommentTextSegment::Text(text[at..open_end].to_owned()));
+        return Some(CommentTextSegment::Text(
+            text.get(at..open_end).unwrap_or_default().to_owned(),
+        ));
     };
-    let raw = text[at..id_end].to_owned();
+    let raw = text.get(at..id_end).unwrap_or_default().to_owned();
     if !is_kind(kind) || !is_mention_part(&name) || !is_mention_part(&id) {
         return Some(CommentTextSegment::Text(raw));
     }
@@ -333,7 +335,12 @@ fn scan_mentions(text: &str) -> Vec<Span> {
     while at < bytes.len() {
         match bytes[at] {
             b'\\' => {
-                let next = text[at + 1..].chars().next().map_or(0, char::len_utf8);
+                let next = text
+                    .get(at + 1..)
+                    .unwrap_or_default()
+                    .chars()
+                    .next()
+                    .map_or(0, char::len_utf8);
                 spans.push(Span {
                     start: at,
                     end: at + 1 + next,
@@ -415,13 +422,17 @@ pub fn parse_mentions(text: &str) -> Vec<CommentTextSegment> {
             continue;
         };
         if span.start > plain {
-            segments.push(CommentTextSegment::Text(text[plain..span.start].to_owned()));
+            segments.push(CommentTextSegment::Text(
+                text.get(plain..span.start).unwrap_or_default().to_owned(),
+            ));
         }
         segments.push(mention);
         plain = span.end;
     }
     if plain < text.len() {
-        segments.push(CommentTextSegment::Text(text[plain..].to_owned()));
+        segments.push(CommentTextSegment::Text(
+            text.get(plain..).unwrap_or_default().to_owned(),
+        ));
     }
     segments
 }

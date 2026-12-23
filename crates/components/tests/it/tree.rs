@@ -373,6 +373,10 @@ fn row_menus_are_built_only_when_opened() {
 
 // RC-TREE-1.2: a long secondary string cannot push the primary label out of a narrow row.
 #[test]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn labels_have_priority_over_metadata_and_keep_trailing_space() {
     const META: &str = "the-complete-beginners-guide-to-irrigating-the-garden.md";
     let mut harness = Harness::new_ui_state(

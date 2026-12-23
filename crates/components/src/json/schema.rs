@@ -517,7 +517,15 @@ mod tests {
             .map(|tree| validate(&tree, schema))
             .unwrap_or_default()
             .into_iter()
-            .map(|issue| (source[issue.start..issue.end].to_owned(), issue.message))
+            .map(|issue| {
+                (
+                    source
+                        .get(issue.start..issue.end)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    issue.message,
+                )
+            })
             .collect()
     }
 

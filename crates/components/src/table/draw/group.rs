@@ -140,7 +140,8 @@ impl<T> Run<'_, '_, T> {
             };
             let text = match aggregate {
                 Aggregate::Custom(custom) => custom(&rows),
-                built_in => {
+                built_in
+                @ (Aggregate::Count | Aggregate::Sum | Aggregate::Min | Aggregate::Max) => {
                     let values: Vec<CellValue> =
                         rows.iter().map(|row| (column.value)(row)).collect();
                     aggregate_values(&values, built_in)

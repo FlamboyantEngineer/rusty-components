@@ -710,6 +710,10 @@ fn pointer_drags_move_rows_both_ways() {
 }
 
 /// The accent-filled 2-point lines painted this frame.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn accent_lines(harness: &Harness<'_, impl Sized>) -> usize {
     let accent = rusty_theme::Theme::of_ctx(&harness.ctx).accent();
     harness

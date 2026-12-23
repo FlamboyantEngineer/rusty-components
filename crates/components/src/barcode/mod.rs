@@ -112,7 +112,7 @@ fn encode_digits(
     if value.len() != length && value.len() != length - 1 {
         return Err(BarcodeInvalid::Length);
     }
-    let data = &value[..length - 1];
+    let data = value.get(..length - 1).unwrap_or_default();
     let text = format!("{data}{}", ean_check_digit(data));
     if value.len() == length && value != text {
         return Err(BarcodeInvalid::Checksum);

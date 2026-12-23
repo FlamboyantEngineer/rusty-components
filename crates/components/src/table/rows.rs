@@ -30,7 +30,7 @@ impl CellValue {
         match self {
             Self::Text(text) => Some(text.clone()),
             Self::Number(number) if number.is_finite() => Some(format_number(*number)),
-            _ => None,
+            Self::Empty | Self::Number(_) | Self::Bool(_) | Self::Date(_) => None,
         }
     }
 

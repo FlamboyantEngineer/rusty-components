@@ -2685,7 +2685,9 @@ fn tokens(ui: &mut Ui) {
     let t = theme.tokens;
     let source = format!(
         "From ui-components@{}.",
-        &rusty_components::theme::SOURCE_COMMIT[..7]
+        rusty_components::theme::SOURCE_COMMIT
+            .get(..7)
+            .unwrap_or_default()
     );
     section(ui, "Surfaces and text", &source, |ui| {
         swatches(

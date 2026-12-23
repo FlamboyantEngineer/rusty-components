@@ -228,7 +228,9 @@ fn is_host_and_port(address: &str) -> bool {
     let Some((host, rest)) = address.split_once(':') else {
         return false;
     };
-    let digits = rest.find(['/', '?', '#']).map_or(rest, |end| &rest[..end]);
+    let digits = rest
+        .find(['/', '?', '#'])
+        .map_or(rest, |end| rest.get(..end).unwrap_or_default());
     !host.is_empty()
         && host
             .chars()

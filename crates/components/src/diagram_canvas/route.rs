@@ -726,7 +726,7 @@ fn level_corners(from: End, to: End, boxes: [Rect; 2], shift: f32) -> Vec<Pos2> 
         return scored[0].0.clone();
     }
     let mut chosen = &scored[0];
-    for option in &scored[1..] {
+    for option in scored.get(1..).unwrap_or_default() {
         if option.1 < chosen.1 || (option.1 == chosen.1 && option.2 < chosen.2) {
             chosen = option;
         }

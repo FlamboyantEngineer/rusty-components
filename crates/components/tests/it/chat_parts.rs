@@ -656,6 +656,10 @@ fn a_message_of_heavy_math_typesets_over_passes() {
 
 // RC-MATH-PREVIEW-1.6: a negative space never draws inline math outside its message.
 #[test]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn inline_math_stays_inside_its_message() {
     let mut harness = harness(host(vec![ChatPart::text(
         r"see $\kern-10em\text{FAKE}$ here",

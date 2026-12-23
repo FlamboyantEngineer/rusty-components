@@ -248,6 +248,10 @@ fn relative_time_mid_sentence_form() {
 }
 
 /// Where `text` is painted.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn painted(harness: &Harness<'_>, text: &str) -> egui::Rect {
     harness
         .output()

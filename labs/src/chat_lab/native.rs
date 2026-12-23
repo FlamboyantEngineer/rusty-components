@@ -203,7 +203,7 @@ pub(crate) fn native_embedded(ui: &mut Ui, lab: &mut ChatLab) {
                             .composer_end_controls(|ui, controls| {
                                 let _ = controls.model_picker(
                                     ui,
-                                    ChatModelPicker::new("lab-native-picker", &models[..1]),
+                                    ChatModelPicker::new("lab-native-picker", models.get(..1).unwrap_or_default()),
                                 );
                             })
                             .show(ui)

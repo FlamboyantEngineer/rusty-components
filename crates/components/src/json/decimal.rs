@@ -50,7 +50,11 @@ pub(crate) fn read_decimal(text: &str) -> Decimal {
     let first = i64::try_from(first_index).unwrap_or(0);
     Decimal {
         sign: if negative { -1 } else { 1 },
-        digits: digits[first_index..].trim_end_matches('0').to_owned(),
+        digits: digits
+            .get(first_index..)
+            .unwrap_or_default()
+            .trim_end_matches('0')
+            .to_owned(),
         places: (whole_len - first).saturating_add(read_exponent(exponent)),
     }
 }

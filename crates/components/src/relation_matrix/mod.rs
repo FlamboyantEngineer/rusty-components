@@ -798,7 +798,7 @@ impl Run<'_, '_> {
                 && match part {
                     Part::Row(_) => spot.row == self.current.row,
                     Part::Column(_) => spot.column == self.current.column,
-                    _ => false,
+                    Part::Corner | Part::Body(..) => false,
                 }
         };
         let spot = Self::spot(part);

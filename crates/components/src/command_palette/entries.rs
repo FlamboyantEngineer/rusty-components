@@ -265,7 +265,7 @@ pub(crate) fn find_command<'e>(entries: &'e [CommandEntry], id: &str) -> Option<
     entries.iter().find_map(|entry| match entry {
         CommandEntry::Command(command) if command.id == id => Some(command),
         CommandEntry::Section { entries, .. } => find_command(entries, id),
-        _ => None,
+        CommandEntry::Command(_) | CommandEntry::Separator => None,
     })
 }
 

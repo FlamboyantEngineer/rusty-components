@@ -51,7 +51,7 @@ fn pair_follows(rest: &str) -> bool {
 /// Whether the text before `at` ends with a word character: a letter, a decimal digit, `_` or
 /// `$`, after any combining marks (`afterWordCharacter`).
 fn after_word(source: &str, at: usize) -> bool {
-    let mut before = source[..at].chars().rev();
+    let mut before = source.get(..at).unwrap_or_default().chars().rev();
     let mut c = before.next();
     while let Some(mark) = c
         && is_mark(mark)
@@ -75,9 +75,9 @@ fn is_mark(c: char) -> bool {
 /// (a quote not right after a word character). `None` lets the character in alone.
 pub(crate) fn insert_pair(source: &str, selection: Range<usize>, typed: char) -> Option<Edit> {
     let closer = partner(typed)?;
-    let selected = &source[selection.clone()];
+    let selected = source.get(selection.clone()).unwrap_or_default();
     if selected.is_empty()
-        && (!pair_follows(&source[selection.end..])
+        && (!pair_follows(source.get(selection.end..).unwrap_or_default())
             || (is_quote(typed) && after_word(source, selection.start)))
     {
         return None;
@@ -92,7 +92,9 @@ pub(crate) fn insert_pair(source: &str, selection: Range<usize>, typed: char) ->
 
 /// A closer typed right before the same closer the editor inserted steps over it.
 pub(crate) fn skip_closer(source: &str, caret: usize, typed: char) -> Option<Edit> {
-    (source[caret..].starts_with(typed) && (is_closer(typed) || is_quote(typed))).then(|| {
+    (source.get(caret..).unwrap_or_default().starts_with(typed)
+        && (is_closer(typed) || is_quote(typed)))
+    .then(|| {
         let after = caret + typed.len_utf8();
         edit(after..after, "", after..after)
     })
@@ -104,12 +106,20 @@ pub(crate) fn delete_pair(source: &str, selection: Range<usize>) -> Option<Edit>
         return None;
     }
     let caret = selection.start;
-    let before = source[..caret].chars().next_back()?;
+    let before = source
+        .get(..caret)
+        .unwrap_or_default()
+        .chars()
+        .next_back()?;
     let closer = partner(before)?;
-    source[caret..].starts_with(closer).then(|| {
-        let start = caret - before.len_utf8();
-        edit(start..caret + closer.len_utf8(), "", start..start)
-    })
+    source
+        .get(caret..)
+        .unwrap_or_default()
+        .starts_with(closer)
+        .then(|| {
+            let start = caret - before.len_utf8();
+            edit(start..caret + closer.len_utf8(), "", start..start)
+        })
 }
 
 /// Text with CRLF and CR as LF, as a native text area reads it (RC-CODE-EDITOR-1.1).
@@ -127,7 +137,10 @@ pub(crate) fn char_to_byte(text: &str, index: usize) -> usize {
 /// The char index of byte `at` in `text`; of the character it lies in when it is inside one, so an
 /// offset into the text of a moment ago never ends the application (RC-CODE-EDITOR-1.11).
 pub(crate) fn byte_to_char(text: &str, at: usize) -> usize {
-    text[..text.floor_char_boundary(at)].chars().count()
+    text.get(..text.floor_char_boundary(at))
+        .unwrap_or_default()
+        .chars()
+        .count()
 }
 
 #[cfg(test)]

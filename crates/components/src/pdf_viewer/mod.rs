@@ -737,7 +737,7 @@ impl<'a> PdfViewer<'a> {
         match self.zoom.as_deref().copied().unwrap_or(inner.own_zoom) {
             // No number: it would never equal the zoom reported last.
             PdfZoom::Percent(percent) if percent.is_nan() => PdfZoom::Percent(100.0),
-            zoom => zoom,
+            zoom @ (PdfZoom::Percent(_) | PdfZoom::PageWidth | PdfZoom::PageFit) => zoom,
         }
     }
 
@@ -1377,6 +1377,10 @@ impl<'a> PdfViewer<'a> {
     /// The reader's keys: zoom shortcuts anywhere in the viewer, the page keys and scrolling in
     /// the focused scroller, and the wheel with Ctrl or Command over the pages
     /// (RC-PDF-VIEWER-3.4, 3.5, 4.6).
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's input events: this reads only the ones it names, and egui adds more"
+    )]
     fn keys(
         &mut self,
         ui: &Ui,

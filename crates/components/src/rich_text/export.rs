@@ -59,7 +59,9 @@ fn attr_text(value: &Value) -> Option<String> {
     match value {
         Value::Null => None,
         Value::String(text) => Some(text.clone()),
-        other => Some(other.to_string()),
+        other @ (Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_)) => {
+            Some(other.to_string())
+        }
     }
 }
 
@@ -85,7 +87,9 @@ fn same_mark(a: &Value, b: &Value) -> bool {
             .filter(|(_, value)| !value.is_null())
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect::<std::collections::BTreeMap<_, _>>(),
-        _ => std::collections::BTreeMap::new(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
+            std::collections::BTreeMap::new()
+        }
     };
     kind(a) == kind(b) && attrs(a) == attrs(b)
 }
@@ -123,7 +127,7 @@ fn inline(node: &Value, out: &mut String) {
         for (_, tag) in active.drain(keep..).rev() {
             close(out, tag);
         }
-        for mark in &own[keep..] {
+        for mark in own.get(keep..).unwrap_or_default() {
             let (tag, attributes) = mark_tag(mark);
             open(out, tag, &attributes);
             active.push((mark, tag));

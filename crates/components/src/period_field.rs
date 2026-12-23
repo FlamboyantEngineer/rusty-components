@@ -124,7 +124,10 @@ impl PeriodGranularity {
     /// `Mar` or `2026`.
     fn short_name(self, index: i64) -> String {
         match self {
-            Self::Month => crate::date::MONTH_NAMES[index.rem_euclid(12) as usize][..3].to_owned(),
+            Self::Month => crate::date::MONTH_NAMES[index.rem_euclid(12) as usize]
+                .get(..3)
+                .unwrap_or_default()
+                .to_owned(),
             Self::Year => index.to_string(),
         }
     }

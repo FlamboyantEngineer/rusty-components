@@ -93,11 +93,11 @@ fn apply_changes(base: &[String], span: Span, changes: &[&SideChange]) -> Vec<St
     let mut lines = Vec::new();
     let mut position = span.start;
     for change in changes {
-        lines.extend_from_slice(&base[position..change.start]);
+        lines.extend_from_slice(base.get(position..change.start).unwrap_or_default());
         lines.extend_from_slice(&change.lines);
         position = change.end;
     }
-    lines.extend_from_slice(&base[position..span.end]);
+    lines.extend_from_slice(base.get(position..span.end).unwrap_or_default());
     lines
 }
 
@@ -120,7 +120,7 @@ fn to_chunk(
     };
     MergeChunk {
         kind,
-        base: base[span.start..span.end].to_vec(),
+        base: base.get(span.start..span.end).unwrap_or_default().to_vec(),
         ours: our_lines,
         theirs: their_lines,
     }
@@ -141,7 +141,7 @@ pub fn merge_three_way(base: &str, ours: &str, theirs: &str) -> Vec<MergeChunk> 
     let mut position = 0;
     let push_unchanged = |chunks: &mut Vec<MergeChunk>, from: usize, end: usize| {
         if end > from {
-            let lines = base_lines[from..end].to_vec();
+            let lines = base_lines.get(from..end).unwrap_or_default().to_vec();
             chunks.push(MergeChunk {
                 kind: MergeChunkKind::Unchanged,
                 base: lines.clone(),

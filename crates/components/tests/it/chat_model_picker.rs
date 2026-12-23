@@ -548,6 +548,10 @@ fn sparkle_fill_floats_unless_still() {
 
 /// How many step dots (the slider's 2px circles) the last frame painted.
 fn step_dots(harness: &Harness<'_, Vec<String>>) -> usize {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an egui enum: only the named variants act here, and egui adds more"
+    )]
     fn count(shape: &egui::Shape) -> usize {
         match shape {
             egui::Shape::Vec(shapes) => shapes.iter().map(count).sum(),
@@ -601,6 +605,10 @@ fn any_steps_take_any_fill_and_sparkles_hide_dots() {
 
 /// The x of the slider thumb's centre in the last frame (its 12px-radius circle).
 fn thumb_x(harness: &Harness<'_, Vec<String>>) -> f32 {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an egui enum: only the named variants act here, and egui adds more"
+    )]
     fn find(shape: &egui::Shape) -> Option<f32> {
         match shape {
             egui::Shape::Vec(shapes) => shapes.iter().find_map(find),

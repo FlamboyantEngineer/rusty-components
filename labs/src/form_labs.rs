@@ -76,8 +76,12 @@ fn find_all(text: &str, query: &str, options: &BTreeSet<String>) -> Vec<Range<us
         .map(|(at, found)| at..at + found.len())
         .filter(|range| {
             !word
-                || (!is_word(text[..range.start].chars().next_back())
-                    && !is_word(text[range.end..].chars().next()))
+                || (!is_word(
+                    text.get(..range.start)
+                        .unwrap_or_default()
+                        .chars()
+                        .next_back(),
+                ) && !is_word(text.get(range.end..).unwrap_or_default().chars().next()))
         })
         .collect()
 }
@@ -239,14 +243,18 @@ fn passage(ui: &mut Ui, text: &str, matches: &[Range<usize>], current: Option<us
     let mut at = 0;
     let plain = egui::TextFormat::simple(font, theme.text());
     for (index, range) in matches.iter().enumerate() {
-        job.append(&text[at..range.start], 0.0, plain.clone());
+        job.append(
+            text.get(at..range.start).unwrap_or_default(),
+            0.0,
+            plain.clone(),
+        );
         let background = if Some(index) == current {
             theme.tokens.highlight_current.color()
         } else {
             theme.tokens.highlight.color()
         };
         job.append(
-            &text[range.clone()],
+            text.get(range.clone()).unwrap_or_default(),
             0.0,
             egui::TextFormat {
                 background,
@@ -255,7 +263,7 @@ fn passage(ui: &mut Ui, text: &str, matches: &[Range<usize>], current: Option<us
         );
         at = range.end;
     }
-    job.append(&text[at..], 0.0, plain);
+    job.append(text.get(at..).unwrap_or_default(), 0.0, plain);
     job.wrap.max_width = ui.available_width();
     ui.label(job);
 }

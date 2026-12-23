@@ -165,7 +165,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
     let border = match status {
         FileStatus::Error => danger,
         _ if file.added => success,
-        _ => theme.border(),
+        FileStatus::Selected | FileStatus::Uploading | FileStatus::Complete => theme.border(),
     };
     let background = if file.added {
         tinted(&theme, success)

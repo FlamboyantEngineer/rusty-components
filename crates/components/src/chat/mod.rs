@@ -1485,7 +1485,9 @@ impl<'a> Chat<'a> {
                     }
                     TranscriptEntry::message(key.as_str(), message)
                 }
-                other => TranscriptEntry::part(other.key()),
+                other @ (ChatSequenceItem::Date { .. } | ChatSequenceItem::Unread { .. }) => {
+                    TranscriptEntry::part(other.key())
+                }
             })
             .collect();
         let label = self

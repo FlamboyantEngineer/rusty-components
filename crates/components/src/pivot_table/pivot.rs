@@ -419,7 +419,11 @@ fn aggregate_values(values: &[CellValue], aggregate: &PivotAggregate) -> Option<
     let numbers = || {
         values.iter().filter_map(|value| match value {
             CellValue::Number(number) if number.is_finite() => Some(*number),
-            _ => None,
+            CellValue::Empty
+            | CellValue::Text(_)
+            | CellValue::Number(_)
+            | CellValue::Bool(_)
+            | CellValue::Date(_) => None,
         })
     };
     match aggregate {

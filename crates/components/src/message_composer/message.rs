@@ -172,7 +172,7 @@ impl ComposerMessage {
     /// and returns the byte after the space.
     pub(crate) fn insert_token(&mut self, at: usize, to: usize, mut token: MessageToken) -> usize {
         let pill = token.text();
-        let reuse = self.text[to..].starts_with(' ');
+        let reuse = self.text.get(to..).unwrap_or_default().starts_with(' ');
         let inserted = if reuse {
             pill.clone()
         } else {
@@ -285,14 +285,18 @@ pub(crate) fn trigger_query(
     openers: &[(char, bool)],
 ) -> Option<(usize, usize, String)> {
     let text = &message.text;
-    let line_start = text[..caret].rfind('\n').map_or(0, |i| i + 1);
-    let line = &text[line_start..caret];
+    let line_start = text
+        .get(..caret)
+        .unwrap_or_default()
+        .rfind('\n')
+        .map_or(0, |i| i + 1);
+    let line = text.get(line_start..caret).unwrap_or_default();
     let mut found = None;
     for (i, c) in line.char_indices() {
         let Some(opener) = openers.iter().position(|(o, _)| *o == c) else {
             continue;
         };
-        let starts = i == 0 || line[..i].ends_with([' ', '\t']);
+        let starts = i == 0 || line.get(..i).unwrap_or_default().ends_with([' ', '\t']);
         let in_pill = message
             .tokens
             .iter()
@@ -302,7 +306,7 @@ pub(crate) fn trigger_query(
         }
     }
     let (at, opener, width) = found?;
-    let query = &text[at + width..caret];
+    let query = text.get(at + width..caret).unwrap_or_default();
     let spaces = openers[opener].1;
     // A query runs to the caret over words, but a pill or a double space ends it, and any space
     // when its opener takes none.
@@ -350,9 +354,21 @@ mod tests {
     fn pills_follow_edits() {
         let mut message = with_pill();
         assert_eq!(message.text, "Hi @Ana Lopez there");
-        assert_eq!(&message.text[message.tokens[0].range.clone()], "@Ana Lopez");
+        assert_eq!(
+            message
+                .text
+                .get(message.tokens[0].range.clone())
+                .unwrap_or_default(),
+            "@Ana Lopez"
+        );
         message.follow_edit("Oh, hi @Ana Lopez there");
-        assert_eq!(&message.text[message.tokens[0].range.clone()], "@Ana Lopez");
+        assert_eq!(
+            message
+                .text
+                .get(message.tokens[0].range.clone())
+                .unwrap_or_default(),
+            "@Ana Lopez"
+        );
         message.follow_edit("Oh, hi @Ana Lopez there!");
         assert_eq!(message.tokens.len(), 1);
         message.follow_edit("Oh, hi @Ana Lope there!");
@@ -415,7 +431,13 @@ mod tests {
         assert_eq!(message.text, "Trip: porto @Ana Lopez there");
         assert_eq!(end, label.len());
         assert_eq!(message.tokens.len(), 2);
-        assert_eq!(&message.text[message.tokens[1].range.clone()], "@Ana Lopez");
+        assert_eq!(
+            message
+                .text
+                .get(message.tokens[1].range.clone())
+                .unwrap_or_default(),
+            "@Ana Lopez"
+        );
     }
 
     // UIC-COMPLETION-LIST-2.1: words of the query start words of the label.

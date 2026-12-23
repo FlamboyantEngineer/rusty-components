@@ -100,7 +100,22 @@ impl ChatController {
                     ChatStreamEvent::Finish => {
                         self.end_run(serial, &ChatReplyOutcome::Complete);
                     }
-                    event => {
+                    event @ (ChatStreamEvent::TextDelta(_)
+                    | ChatStreamEvent::ReasoningDelta { .. }
+                    | ChatStreamEvent::ReasoningEnd { .. }
+                    | ChatStreamEvent::ToolCall(_)
+                    | ChatStreamEvent::ToolResult { .. }
+                    | ChatStreamEvent::ApprovalRequest { .. }
+                    | ChatStreamEvent::Question { .. }
+                    | ChatStreamEvent::Plan { .. }
+                    | ChatStreamEvent::PlanStep { .. }
+                    | ChatStreamEvent::Source(_)
+                    | ChatStreamEvent::File(_)
+                    | ChatStreamEvent::Code(_)
+                    | ChatStreamEvent::Diff(_)
+                    | ChatStreamEvent::Custom(_)
+                    | ChatStreamEvent::Reaction { .. }
+                    | ChatStreamEvent::Status(_)) => {
                         if self.apply_event(&event).is_err() {
                             let error = ChatReplyOutcome::Error(self.failure_text.clone());
                             self.end_run(serial, &error);
@@ -170,7 +185,15 @@ impl ChatController {
                     ChatPart::ToolCall(tool) => {
                         tool.call.id == call.id && original.same_as(&tool.call)
                     }
-                    _ => false,
+                    ChatPart::Text(_)
+                    | ChatPart::Reasoning(_)
+                    | ChatPart::Question(_)
+                    | ChatPart::Plan(_)
+                    | ChatPart::Sources(_)
+                    | ChatPart::Files(_)
+                    | ChatPart::Code(_)
+                    | ChatPart::Diff(_)
+                    | ChatPart::Custom(_) => false,
                 });
                 if !same {
                     return Err(());
@@ -195,7 +218,22 @@ impl ChatController {
             {
                 return Err(());
             }
-            _ => {}
+            ChatStreamEvent::TextDelta(_)
+            | ChatStreamEvent::ReasoningDelta { .. }
+            | ChatStreamEvent::ReasoningEnd { .. }
+            | ChatStreamEvent::ToolCall(_)
+            | ChatStreamEvent::ToolResult { .. }
+            | ChatStreamEvent::Plan { .. }
+            | ChatStreamEvent::PlanStep { .. }
+            | ChatStreamEvent::Source(_)
+            | ChatStreamEvent::File(_)
+            | ChatStreamEvent::Code(_)
+            | ChatStreamEvent::Diff(_)
+            | ChatStreamEvent::Custom(_)
+            | ChatStreamEvent::Reaction { .. }
+            | ChatStreamEvent::Status(_)
+            | ChatStreamEvent::Finish
+            | ChatStreamEvent::Error(_) => {}
         }
         Ok(())
     }
@@ -235,7 +273,9 @@ impl ChatController {
             .position(|message| message.id == run.reply_id)
             .unwrap_or(self.messages.len().saturating_sub(1));
         let target = message_id.map(str::to_owned).or_else(|| {
-            self.messages[..end]
+            self.messages
+                .get(..end)
+                .unwrap_or_default()
                 .iter()
                 .rev()
                 .find(|message| message.author_id.as_deref() == Some(self.current_user.as_str()))
@@ -320,7 +360,16 @@ impl ChatController {
                                 .get(&tool.call.id)
                                 .map(|start| (tool.call.id.clone(), *start))
                         }
-                        _ => None,
+                        ChatPart::Text(_)
+                        | ChatPart::Reasoning(_)
+                        | ChatPart::ToolCall(_)
+                        | ChatPart::Question(_)
+                        | ChatPart::Plan(_)
+                        | ChatPart::Sources(_)
+                        | ChatPart::Files(_)
+                        | ChatPart::Code(_)
+                        | ChatPart::Diff(_)
+                        | ChatPart::Custom(_) => None,
                     })
                     .collect();
                 if !starts.is_empty() {
@@ -446,7 +495,7 @@ impl ChatController {
             status: ChatStatus::Streaming,
             ..base.clone()
         };
-        let mut conversation = self.messages[..index].to_vec();
+        let mut conversation = self.messages.get(..index).unwrap_or_default().to_vec();
         let reply_id = base.id.clone();
         conversation.push(base);
         self.start_run(reply_id, &conversation, transcript);
@@ -462,7 +511,7 @@ impl ChatController {
             reply_id: reply.id.clone(),
             base_parts: None,
         });
-        let conversation = self.messages[..index].to_vec();
+        let conversation = self.messages.get(..index).unwrap_or_default().to_vec();
         let mut transcript = self.messages.clone();
         let reply_id = reply.id.clone();
         transcript[index] = reply;

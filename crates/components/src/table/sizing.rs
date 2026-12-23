@@ -82,7 +82,7 @@ pub(crate) fn track_widths(tracks: &[Track], available: f32) -> Vec<f32> {
                 None
             }
             ColumnWidth::Content => Some(min),
-            _ => {
+            ColumnWidth::Points(_) | ColumnWidth::Share(_) | ColumnWidth::Percent(_) => {
                 flexible.push((at, 1.0));
                 None
             }

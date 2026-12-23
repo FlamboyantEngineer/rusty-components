@@ -45,7 +45,7 @@ impl ChatController {
     ) -> Vec<ChatQueuedMessage> {
         let removed = match operation {
             ChatQueueOperation::Remove { id } => Some(id),
-            _ => None,
+            ChatQueueOperation::Edit { .. } | ChatQueueOperation::Reorder { .. } => None,
         };
         let held = |id: &String, queue: &[ChatQueuedMessage]| queue.iter().any(|m| &m.id == id);
         let kept = changed.iter().filter(|m| held(&m.id, &self.queue));

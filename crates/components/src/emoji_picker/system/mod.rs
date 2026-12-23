@@ -69,7 +69,9 @@ impl Bitmap {
             };
             if to_x < self.width && to_y < self.height {
                 let to = (to_y * self.width + to_x) * 4;
-                self.rgba[to..to + 4].copy_from_slice(pixel);
+                if let Some(target) = self.rgba.get_mut(to..to + 4) {
+                    target.copy_from_slice(pixel);
+                }
             }
         }
     }

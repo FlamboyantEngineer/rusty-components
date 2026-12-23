@@ -312,6 +312,10 @@ impl<'a> CommentComposer<'a> {
     }
 
     /// Draws the composer.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's keys: only the named ones act here, and egui adds more"
+    )]
     pub fn show(mut self, ui: &mut Ui) -> CommentComposerResponse {
         crate::install_color_emoji(ui.ctx());
         let id = ui.make_persistent_id(self.id_salt);
@@ -597,7 +601,7 @@ impl<'a> CommentComposer<'a> {
                             .filter(|c| crate::serialize_mention(c).is_ok())
                             .cloned()
                             .collect(),
-                        _ => Vec::new(),
+                        MentionSearch::Loading | MentionSearch::Failed => Vec::new(),
                     };
                     if matches!(answer, MentionSearch::Ready(_))
                         && candidates.is_empty()
@@ -646,12 +650,12 @@ impl<'a> CommentComposer<'a> {
                     && let Ok(token) = crate::serialize_mention(&candidate)
                 {
                     // Insert the pill and a space after it, reusing one already there.
-                    let reuse = draft[caret..].starts_with(' ');
+                    let reuse = draft.get(caret..).unwrap_or_default().starts_with(' ');
                     let mut text = String::with_capacity(draft.len() + token.len() + 1);
-                    text.push_str(&draft[..at]);
+                    text.push_str(draft.get(..at).unwrap_or_default());
                     text.push_str(&token);
                     text.push(' ');
-                    text.push_str(&draft[caret + usize::from(reuse)..]);
+                    text.push_str(draft.get(caret + usize::from(reuse)..).unwrap_or_default());
                     let after = at + token.len() + 1;
                     draft = text;
                     set_caret(ui, control_id, &draft, after);
@@ -870,7 +874,9 @@ impl<'a> CommentComposer<'a> {
                     crate::ImageUploadStatus::Stored { source, alt } => Some(
                         CommentImageData::new(source.clone(), alt.clone().unwrap_or_default()),
                     ),
-                    _ => None,
+                    crate::ImageUploadStatus::Uploading(_) | crate::ImageUploadStatus::Failed => {
+                        None
+                    }
                 })
         });
         let mut adding = std::mem::take(&mut self.insert);
@@ -1005,18 +1011,22 @@ fn mention_tokens(text: &str) -> Vec<Token> {
 /// The `@` query at `caret`: the byte offset of its `@` and the text typed after it, when the
 /// `@` starts a line or follows a space and no quoting covers it (RC-COMMENT-COMPOSER-2.1).
 fn mention_query(text: &str, caret: usize) -> Option<(usize, String)> {
-    let line_start = text[..caret].rfind('\n').map_or(0, |i| i + 1);
-    let line = &text[line_start..caret];
+    let line_start = text
+        .get(..caret)
+        .unwrap_or_default()
+        .rfind('\n')
+        .map_or(0, |i| i + 1);
+    let line = text.get(line_start..caret).unwrap_or_default();
     // The last `@` that starts a word; a query may hold spaces (`@Ana Lo`).
     let mut found = None;
     for (i, _) in line.match_indices('@') {
-        let starts = i == 0 || line[..i].ends_with([' ', '\t']);
+        let starts = i == 0 || line.get(..i).unwrap_or_default().ends_with([' ', '\t']);
         if starts {
             found = Some(i);
         }
     }
     let at = line_start + found?;
-    let query = &text[at + 1..caret];
+    let query = text.get(at + 1..caret).unwrap_or_default();
     if query.contains(['[', ']', '(', ')', '@']) || query.starts_with(' ') {
         return None;
     }
@@ -1081,7 +1091,11 @@ mod tests {
         let text = r"Hi @[A\]b](1)";
         let tokens = mention_tokens(text);
         assert_eq!(tokens.len(), 1);
-        let shown: String = tokens[0].shown.iter().map(|r| &text[r.clone()]).collect();
+        let shown: String = tokens[0]
+            .shown
+            .iter()
+            .map(|r| text.get(r.clone()).unwrap_or_default())
+            .collect();
         assert_eq!(shown, "A]b");
         assert_eq!(tokens[0].label, "A]b");
     }

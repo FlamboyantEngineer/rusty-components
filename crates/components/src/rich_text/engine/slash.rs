@@ -37,11 +37,13 @@ pub(super) fn find(state: &EditorState) -> Option<SlashQuery> {
     let inline = doc.inline(caret.block)?;
     let before = inline.as_str().get(..caret.offset as usize)?;
     let slash = before.rfind('/')?;
-    let query = &before[slash + 1..];
+    let query = before.get(slash + 1..).unwrap_or_default();
     if query.chars().any(char::is_whitespace) {
         return None;
     }
-    if before[..slash]
+    if before
+        .get(..slash)
+        .unwrap_or_default()
         .chars()
         .next_back()
         .is_some_and(|previous| !previous.is_whitespace())

@@ -76,10 +76,14 @@ fn with_alignment(mathml: &str) -> String {
     let mut rest = mathml;
     // Text escapes its `<`, so one always opens a tag; only a tag's own attributes are read.
     while let Some(open) = rest.find('<') {
-        let end = rest[open..].find('>').map_or(rest.len(), |at| open + at);
-        let tag = &rest[open..end];
-        out.push_str(&rest[..open]);
-        rest = &rest[end..];
+        let end = rest
+            .get(open..)
+            .unwrap_or_default()
+            .find('>')
+            .map_or(rest.len(), |at| open + at);
+        let tag = rest.get(open..end).unwrap_or_default();
+        out.push_str(rest.get(..open).unwrap_or_default());
+        rest = rest.get(end..).unwrap_or_default();
         let class = tag.split_once(CLASS).and_then(|(before, after)| {
             let (classes, after) = after.split_once('"')?;
             Some((before, classes, after))
@@ -218,7 +222,7 @@ mod tests {
                 }
                 for source in &sources {
                     let typeset = render_latex_math(source, MathDisplay::Inline);
-                    let start = &source[..20];
+                    let start = source.get(..20).unwrap_or_default();
                     assert!(matches!(typeset, MathTypeset::Invalid(_)), "{start}");
                 }
             })
@@ -244,7 +248,9 @@ mod tests {
     fn classes_become_alignment_only_inside_tags() {
         let ready = |source: &str| match render_latex_math(source, MathDisplay::Display) {
             MathTypeset::Ready(mathml) => mathml,
-            other => panic!("{source}: {other:?}"),
+            other @ (MathTypeset::Invalid(_) | MathTypeset::Pending) => {
+                panic!("{source}: {other:?}")
+            }
         };
         let text = ready("\\text{set class=\"big\" here}");
         assert!(text.contains(">set class=\"big\" here</mtext>"), "{text}");

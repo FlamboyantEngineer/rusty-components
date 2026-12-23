@@ -186,6 +186,10 @@ pub(crate) fn typed_events(ui: &Ui) -> Vec<Event> {
 
 /// `events` with text the input method commits as typed text, and its deletions before the caret as
 /// Backspace presses, which is how a phone's keyboard may send them.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's input events: this reads only the ones it names, and egui adds more"
+)]
 pub(crate) fn as_typed(events: &[Event]) -> Vec<Event> {
     let backspace = Event::Key {
         key: Key::Backspace,
@@ -350,7 +354,7 @@ impl TypeaheadFold {
         for part in text.split_inclusive(['/', '_', '-']) {
             let word = part.trim_end_matches(['/', '_', '-']);
             folded.push_str(&normalize_match_text(word, options));
-            folded.push_str(&part[word.len()..]);
+            folded.push_str(part.get(word.len()..).unwrap_or_default());
         }
         folded
     }
@@ -360,6 +364,10 @@ impl Typeahead {
     /// Takes the Space key away from the collection's items while a search runs: it is a letter
     /// of the search then, and [`Typeahead::step`] reads its text. Call it before the items read
     /// their keys, on a pass where one of them has focus.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an egui enum: only the named variants act here, and egui adds more"
+    )]
     pub(crate) fn hold_space(&self, ui: &Ui, pause: f64) {
         ui.input_mut(|input| {
             let mut running = !self.typed.is_empty() && input.time - self.typed_at <= pause;
@@ -383,6 +391,10 @@ impl Typeahead {
     /// focus, if one matches: searching from the item after `from` for a new single letter, from
     /// `from` itself while the search grows, wrapping round the `count` items. `label` gives an
     /// item's label, `None` for an item that cannot take focus.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an egui enum: only the named variants act here, and egui adds more"
+    )]
     pub(crate) fn step<'a>(
         &mut self,
         ui: &Ui,

@@ -792,7 +792,7 @@ fn first_line_of(
                 .map(|line| (line.line.id.clone(), split))
                 .or_else(|| removed.first().map(|line| (line.line.id.clone(), false)))
         }
-        _ => None,
+        DiffBlock::Unchanged { .. } | DiffBlock::Change { .. } => None,
     })
 }
 

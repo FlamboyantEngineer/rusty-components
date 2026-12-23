@@ -62,13 +62,13 @@ impl std::ops::Deref for Samples {
     type Target = [Sample];
 
     fn deref(&self) -> &[Sample] {
-        &self.all[self.dropped..]
+        self.all.get(self.dropped..).unwrap_or_default()
     }
 }
 
 impl std::ops::DerefMut for Samples {
     fn deref_mut(&mut self) -> &mut [Sample] {
-        &mut self.all[self.dropped..]
+        self.all.get_mut(self.dropped..).unwrap_or_default()
     }
 }
 
@@ -126,7 +126,9 @@ fn ordered<T>(items: impl IntoIterator<Item = T>, x: impl Fn(&T) -> f64) -> Vec<
 fn around<T>(items: &[T], x: impl Fn(&T) -> f64, range: (f64, f64)) -> &[T] {
     let start = items.partition_point(|item| x(item) < range.0);
     let end = items.partition_point(|item| x(item) <= range.1);
-    &items[start.saturating_sub(1)..(end + 1).min(items.len())]
+    items
+        .get(start.saturating_sub(1)..(end + 1).min(items.len()))
+        .unwrap_or_default()
 }
 
 impl LinkedChannel {
@@ -353,7 +355,7 @@ impl LinkedChannel {
         // The last sample off the middle, and where the trace reached the middle since.
         let mut before: Option<(f64, &Sample)> = None;
         let mut reached = None;
-        for sample in &self.samples[start..end] {
+        for sample in self.samples.get(start..end).unwrap_or_default() {
             let Some(side) = above(sample) else {
                 (before, reached) = (None, None);
                 continue;
@@ -631,7 +633,7 @@ impl LinkedChannel {
     fn inside(&self, range: (f64, f64)) -> impl Iterator<Item = &Sample> {
         let start = self.samples.partition_point(|s| s.x < range.0);
         let end = self.samples.partition_point(|s| s.x <= range.1).max(start);
-        self.samples[start..end].iter()
+        self.samples.get(start..end).unwrap_or_default().iter()
     }
 
     /// The reading at `x` (RC-CHART-15.2): the acquired sample there, else a value interpolated
@@ -724,7 +726,9 @@ impl LinkedChannel {
                     }
                     let crosses = match target {
                         Target::Rising => a.y < level && b.y >= level,
-                        _ => a.y > level && b.y <= level,
+                        Target::Minimum | Target::Maximum | Target::Falling | Target::Outside => {
+                            a.y > level && b.y <= level
+                        }
                     };
                     crosses.then(|| a.x + (b.x - a.x) * (level - a.y) / (b.y - a.y))
                 })

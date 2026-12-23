@@ -581,7 +581,7 @@ impl<'a> Tree<'a> {
             .iter()
             .filter_map(|line| match line {
                 Line::Row { visit, .. } => Some(*visit),
-                _ => None,
+                Line::Heading(_) | Line::Loader { .. } => None,
             })
             .collect();
         let usable = |visit: usize| !visits[visit].node.disabled;
@@ -1289,7 +1289,9 @@ impl<'a> Tree<'a> {
             .then(|| pass.memory.anchor.as_ref().and_then(place))
             .flatten();
         let next: BTreeSet<String> = if let (Some(from), Some(to)) = (from, place(id)) {
-            let mut range: BTreeSet<String> = rows[from.min(to)..=from.max(to)]
+            let mut range: BTreeSet<String> = rows
+                .get(from.min(to)..=from.max(to))
+                .unwrap_or_default()
                 .iter()
                 .map(|row| visits[*row].node)
                 .filter(|node| !node.disabled)
@@ -1456,9 +1458,14 @@ impl<'a> Tree<'a> {
         } else if pressed(Key::ArrowRight) {
             if node.expandable() && !node.disabled {
                 if expanded {
-                    target = rows[place + 1..].iter().copied().find(|next| {
-                        visits[*next].parent == Some(focused) && !visits[*next].node.disabled
-                    });
+                    target = rows
+                        .get(place + 1..)
+                        .unwrap_or_default()
+                        .iter()
+                        .copied()
+                        .find(|next| {
+                            visits[*next].parent == Some(focused) && !visits[*next].node.disabled
+                        });
                 } else {
                     pass.toggle_expanded(&node.id, true);
                 }

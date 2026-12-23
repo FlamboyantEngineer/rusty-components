@@ -134,8 +134,10 @@ impl SourceKey {
     fn of(src: &str) -> Self {
         const END: usize = 256;
         let bytes = src.as_bytes();
-        let head = &bytes[..bytes.len().min(END)];
-        let tail = &bytes[bytes.len().saturating_sub(END)..];
+        let head = bytes.get(..bytes.len().min(END)).unwrap_or_default();
+        let tail = bytes
+            .get(bytes.len().saturating_sub(END)..)
+            .unwrap_or_default();
         Self {
             address: src.as_ptr() as usize,
             len: src.len(),
@@ -627,6 +629,10 @@ fn usable_drawing(value: Option<&SignatureValue>) -> Option<DrawnSignature> {
 /// Follows the pointer through every event of the frame, in order, and gives the paths of the
 /// strokes that ended in it: several positions, or a whole stroke, may arrive between two frames
 /// (RC-SIGNATURE-PAD-1.2).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn finished_strokes(
     ui: &Ui,
     surface: &Response,

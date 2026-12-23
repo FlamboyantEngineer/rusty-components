@@ -31,7 +31,7 @@ pub(crate) const WEEKDAY_NAMES: [&str; 7] = [
 
 /// `Jan` for month 1.
 fn short_month(month: u32) -> &'static str {
-    &MONTH_NAMES[month as usize - 1][..3]
+    MONTH_NAMES[month as usize - 1].get(..3).unwrap_or_default()
 }
 
 /// A calendar day, never an instant, so no time zone moves it (`YYYY-MM-DD`).
@@ -140,7 +140,9 @@ impl Date {
 
     /// `Mon`.
     pub fn weekday_name(self) -> &'static str {
-        &WEEKDAY_NAMES[self.weekday() as usize][..3]
+        WEEKDAY_NAMES[self.weekday() as usize]
+            .get(..3)
+            .unwrap_or_default()
     }
 }
 

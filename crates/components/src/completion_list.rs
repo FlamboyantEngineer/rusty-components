@@ -102,8 +102,13 @@ fn is_word_start(label: &[char], index: usize) -> bool {
 fn gaps_from(lower: &[char], query: &[char], first: usize) -> Option<usize> {
     let mut gaps = 0;
     let mut at = first + 1;
-    for character in &query[1..] {
-        let found = at + lower[at..].iter().position(|c| c == character)?;
+    for character in query.get(1..).unwrap_or_default() {
+        let found = at
+            + lower
+                .get(at..)
+                .unwrap_or_default()
+                .iter()
+                .position(|c| c == character)?;
         if found > at {
             gaps += 1;
         }

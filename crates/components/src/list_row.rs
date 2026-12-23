@@ -142,7 +142,7 @@ impl<'a> ListRowContent<'a> {
     pub fn size(mut self, size: Size) -> Self {
         self.size = match size {
             Size::Lg => Size::Md,
-            other => other,
+            other @ (Size::Xs | Size::Sm | Size::Md) => other,
         };
         self
     }
@@ -174,7 +174,7 @@ impl<'a> ListRowContent<'a> {
         let title_size = match self.size {
             Size::Xs => tokens.font_size_xs,
             Size::Sm => tokens.font_size_sm,
-            _ => tokens.font_size_md,
+            Size::Md | Size::Lg => tokens.font_size_md,
         };
         let lead = self.lead().map(|lead| {
             let side = match lead {
@@ -186,7 +186,7 @@ impl<'a> ListRowContent<'a> {
                 Lead::Image(_) => match self.size {
                     Size::Xs => 24.0,
                     Size::Sm => 32.0,
-                    _ => 40.0,
+                    Size::Md | Size::Lg => 40.0,
                 },
             };
             (lead, Vec2::splat(side))
@@ -547,7 +547,7 @@ impl ListUi<'_> {
             // [data-size='sm'] { min-height: 32px; padding: 2px 8px }
             Size::Sm => (32.0, 2.0, 8.0),
             // .ui-list-row__primary { min-height: 40px; padding: 4px 8px }
-            _ => (40.0, 4.0, 8.0),
+            Size::Md | Size::Lg => (40.0, 4.0, 8.0),
         };
         let header_font = theme.font(tokens.font_size_sm, Weight::Regular);
         let mut cursor_y = outer_top + inset;
@@ -596,7 +596,7 @@ impl ListUi<'_> {
             let role = match kind {
                 Kind::Link if enabled => Role::Link,
                 Kind::Action => Role::Button,
-                _ => Role::ListItem,
+                Kind::Link | Kind::Static => Role::ListItem,
             };
             let mut info = WidgetInfo::labeled(role, enabled, name);
             if row.current {

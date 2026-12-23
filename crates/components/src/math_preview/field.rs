@@ -373,7 +373,7 @@ fn latex_runs(
                     while at < bytes.len() && bytes[at].is_ascii_alphabetic() {
                         at += 1;
                     }
-                } else if let Some(c) = source[at..].chars().next() {
+                } else if let Some(c) = source.get(at..).unwrap_or_default().chars().next() {
                     at += c.len_utf8();
                 }
                 runs.push((start..at, keyword));
@@ -395,7 +395,12 @@ fn latex_runs(
                 runs.push((start..at, number));
             }
             _ => {
-                at += source[at..].chars().next().map_or(1, char::len_utf8);
+                at += source
+                    .get(at..)
+                    .unwrap_or_default()
+                    .chars()
+                    .next()
+                    .map_or(1, char::len_utf8);
             }
         }
     }

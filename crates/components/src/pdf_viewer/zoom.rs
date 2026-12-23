@@ -58,7 +58,7 @@ pub fn resolve_zoom_percent(
     let clamp = |value: f64| if value.is_nan() { 100.0 } else { value }.clamp(min, max);
     let fit = match zoom {
         PdfZoom::Percent(percent) => return clamp(percent),
-        fit => fit,
+        fit @ (PdfZoom::PageWidth | PdfZoom::PageFit) => fit,
     };
     let (Some(page), Some(available)) = (page, available) else {
         return clamp(100.0);

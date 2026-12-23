@@ -48,7 +48,9 @@ fn opened_urls(ui: &egui::Ui) -> Vec<(String, bool)> {
             .iter()
             .filter_map(|command| match command {
                 OutputCommand::OpenUrl(open) => Some((open.url.clone(), open.new_tab)),
-                _ => None,
+                OutputCommand::CopyText(_)
+                | OutputCommand::TextSelectionSettled(_)
+                | OutputCommand::CopyImage(_) => None,
             })
             .collect()
     })

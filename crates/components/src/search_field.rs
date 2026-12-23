@@ -419,7 +419,9 @@ impl<'a> SearchField<'a> {
             focused: focus_within,
             status: match validation.status {
                 ValidationStatus::Warning => ValidationStatus::Valid,
-                status => status,
+                status @ (ValidationStatus::Valid
+                | ValidationStatus::Invalid
+                | ValidationStatus::Pending) => status,
             },
             read_only: self.read_only,
             disabled: !enabled,

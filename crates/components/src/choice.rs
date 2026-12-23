@@ -615,7 +615,7 @@ fn segmented_core(
     // (`.ui-segmented-choice__indicator { transition: translate, width, height }`,
     // RC-SEGMENTED-1.6).
     if let Some(index) = selected_index {
-        let left = frame.min.x + 1.0 + widths[..index].iter().sum::<f32>();
+        let left = frame.min.x + 1.0 + widths.get(..index).unwrap_or_default().iter().sum::<f32>();
         let target = Rect::from_min_size(
             pos2(left, frame.min.y + 1.0),
             vec2(widths[index], height - 2.0),

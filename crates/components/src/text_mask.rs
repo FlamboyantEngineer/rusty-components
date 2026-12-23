@@ -286,9 +286,13 @@ impl TextMask {
         if index >= characters.len() {
             return None;
         }
-        let before: String = characters[..index].iter().collect();
+        let before: String = characters.get(..index).unwrap_or_default().iter().collect();
         let removed = characters[index].to_string();
-        let after: String = characters[index + 1..].iter().collect();
+        let after: String = characters
+            .get(index + 1..)
+            .unwrap_or_default()
+            .iter()
+            .collect();
         let edit = MaskEdit {
             before: &before,
             removed: &removed,
@@ -320,9 +324,13 @@ impl TextMask {
         let Some(index) = index.filter(|index| *index < characters.len()) else {
             return (self.unmask(text), caret);
         };
-        let before: String = characters[..index].iter().collect();
+        let before: String = characters.get(..index).unwrap_or_default().iter().collect();
         let removed = characters[index].to_string();
-        let after: String = characters[index + 1..].iter().collect();
+        let after: String = characters
+            .get(index + 1..)
+            .unwrap_or_default()
+            .iter()
+            .collect();
         let edit = MaskEdit {
             before: &before,
             removed: &removed,
@@ -378,8 +386,8 @@ impl<'e> MaskEdit<'e> {
             .take_while(|((_, a), b)| a == b)
             .last()
             .map_or(0, |((at, a), _)| at + a.len_utf8());
-        let old_rest = &old[prefix..];
-        let new_rest = &new[prefix..];
+        let old_rest = old.get(prefix..).unwrap_or_default();
+        let new_rest = new.get(prefix..).unwrap_or_default();
         let suffix = old_rest
             .chars()
             .rev()
@@ -388,10 +396,10 @@ impl<'e> MaskEdit<'e> {
             .map(|(a, _)| a.len_utf8())
             .sum::<usize>();
         Self {
-            before: &old[..prefix],
-            removed: &old_rest[..old_rest.len() - suffix],
-            inserted: &new_rest[..new_rest.len() - suffix],
-            after: &old_rest[old_rest.len() - suffix..],
+            before: old.get(..prefix).unwrap_or_default(),
+            removed: old_rest.get(..old_rest.len() - suffix).unwrap_or_default(),
+            inserted: new_rest.get(..new_rest.len() - suffix).unwrap_or_default(),
+            after: old_rest.get(old_rest.len() - suffix..).unwrap_or_default(),
         }
     }
 }

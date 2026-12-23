@@ -617,9 +617,13 @@ fn marked(theme: &Theme, label: &str, query: &TextMatchQuery) -> LayoutJob {
     let mut job = LayoutJob::default();
     let mut at = 0;
     for hit in query.ranges(label) {
-        job.append(&label[at..hit.range.start], 0.0, plain.clone());
         job.append(
-            &label[hit.range.clone()],
+            label.get(at..hit.range.start).unwrap_or_default(),
+            0.0,
+            plain.clone(),
+        );
+        job.append(
+            label.get(hit.range.clone()).unwrap_or_default(),
             0.0,
             TextFormat {
                 background: mark_color(theme, hit.term),
@@ -628,7 +632,7 @@ fn marked(theme: &Theme, label: &str, query: &TextMatchQuery) -> LayoutJob {
         );
         at = hit.range.end;
     }
-    job.append(&label[at..], 0.0, plain);
+    job.append(label.get(at..).unwrap_or_default(), 0.0, plain);
     job
 }
 

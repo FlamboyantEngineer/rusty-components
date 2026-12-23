@@ -41,7 +41,16 @@ pub(super) fn close_open_parts(
                     reasoning.duration_ms = context.elapsed(&reasoning.id);
                 }
             }
-            _ => {}
+            ChatPart::Text(_)
+            | ChatPart::Reasoning(_)
+            | ChatPart::ToolCall(_)
+            | ChatPart::Question(_)
+            | ChatPart::Plan(_)
+            | ChatPart::Sources(_)
+            | ChatPart::Files(_)
+            | ChatPart::Code(_)
+            | ChatPart::Diff(_)
+            | ChatPart::Custom(_) => {}
         }
     }
 }
@@ -81,7 +90,15 @@ pub(super) fn add_part(parts: &mut Vec<ChatPart>, part: ChatPart, context: &Chat
 pub(super) fn append_source(parts: &mut Vec<ChatPart>, source: ChatSource) {
     let sources = parts.iter_mut().find_map(|part| match part {
         ChatPart::Sources(sources) => Some(sources),
-        _ => None,
+        ChatPart::Text(_)
+        | ChatPart::Reasoning(_)
+        | ChatPart::ToolCall(_)
+        | ChatPart::Question(_)
+        | ChatPart::Plan(_)
+        | ChatPart::Files(_)
+        | ChatPart::Code(_)
+        | ChatPart::Diff(_)
+        | ChatPart::Custom(_) => None,
     });
     let Some(sources) = sources else {
         parts.push(ChatPart::Sources(ChatSourcesPart {
@@ -152,7 +169,15 @@ fn settle_part(part: &mut ChatPart, outcome: &ChatReplyOutcome) {
         ChatPart::Question(question) if cut && question.status == ChatQuestionStatus::Pending => {
             question.status = ChatQuestionStatus::Dismissed;
         }
-        _ => {}
+        ChatPart::Text(_)
+        | ChatPart::Reasoning(_)
+        | ChatPart::Question(_)
+        | ChatPart::Plan(_)
+        | ChatPart::Sources(_)
+        | ChatPart::Files(_)
+        | ChatPart::Code(_)
+        | ChatPart::Diff(_)
+        | ChatPart::Custom(_) => {}
     }
 }
 

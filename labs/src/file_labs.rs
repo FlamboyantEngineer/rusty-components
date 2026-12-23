@@ -157,7 +157,7 @@ impl Default for FileState {
             signature: None,
             signature_offer: None,
             initials: Some(SignatureValue::Drawn(DrawnSignature {
-                paths: sample_drawing().paths[..1].to_vec(),
+                paths: sample_drawing().paths.get(..1).unwrap_or_default().to_vec(),
                 ..sample_drawing()
             })),
             approver: Some(SignatureValue::Image(ImageSignature {
@@ -401,7 +401,11 @@ pub fn file_field(ui: &mut Ui, state: &mut FileState) {
                         .width(320.0)
                         .show(ui);
                 });
-                let mut held = state.attachments_saved[..2].to_vec();
+                let mut held = state
+                    .attachments_saved
+                    .get(..2)
+                    .unwrap_or_default()
+                    .to_vec();
                 column(ui, 320.0, |ui| {
                     let _ = FileField::new("Archived files", &mut held)
                         .allows_multiple(true)
@@ -511,7 +515,12 @@ pub fn file_upload(ui: &mut Ui, state: &mut FileState) {
         "The files keep their previews and sizes; there is no command and no removal.",
         |ui| {
             let _ = FileUpload::new("Upload files")
-                .files(&state.listed[..2.min(state.listed.len())])
+                .files(
+                    state
+                        .listed
+                        .get(..2.min(state.listed.len()))
+                        .unwrap_or_default(),
+                )
                 .files_label("Shared files")
                 .read_only(true)
                 .id_salt("read-only upload")
@@ -523,7 +532,7 @@ pub fn file_upload(ui: &mut Ui, state: &mut FileState) {
 /// A wavy line through the drawing space, as a drawn stroke.
 fn sample_stroke(points: &[(f32, f32)]) -> String {
     let mut stroke = SignatureStroke::new(egui::pos2(points[0].0, points[0].1));
-    for &(x, y) in &points[1..] {
+    for &(x, y) in points.get(1..).unwrap_or_default() {
         stroke.add(egui::pos2(x, y));
     }
     stroke.path().to_owned()

@@ -79,7 +79,11 @@ pub(crate) fn asks_too_much<'a>(page: &Page<'a>) -> bool {
                 stream.dict().clone()
             }
             Object::Dict(dict) => dict,
-            _ => continue,
+            Object::Null(_)
+            | Object::Boolean(_)
+            | Object::Number(_)
+            | Object::String(_)
+            | Object::Name(_) => continue,
         };
         for (name, entry) in dict.entries() {
             // Where an annotation belongs and where it leads are other pages' matter.
@@ -109,7 +113,13 @@ fn is_large_image(dict: &Dict<'_>) -> bool {
         .and_then(|space| space.iter::<Object<'_>>().nth(1))
         .and_then(|names| match names {
             Object::Array(names) => Some(names.raw_iter().count() as u64),
-            _ => None,
+            Object::Null(_)
+            | Object::Boolean(_)
+            | Object::Number(_)
+            | Object::String(_)
+            | Object::Name(_)
+            | Object::Dict(_)
+            | Object::Stream(_) => None,
         });
     pixels > MAX_IMAGE_PIXELS || pixels.saturating_mul(inks.unwrap_or(1).max(1)) > MAX_IMAGE_SAMPLES
 }
