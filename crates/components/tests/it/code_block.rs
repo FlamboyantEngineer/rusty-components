@@ -291,3 +291,220 @@ fn only_the_primary_button_drags_the_code_sideways() {
         },
     );
 }
+
+/// One painted text of the last pass: where it starts, its font, line height, color and rows.
+#[derive(Clone, Debug)]
+struct Drawn {
+    text: String,
+    at: egui::Pos2,
+    font: egui::FontId,
+    line_height: Option<f32>,
+    color: egui::Color32,
+    rows: usize,
+}
+
+fn drawn(harness: &Harness<'_, Host>) -> Vec<Drawn> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            let egui::Shape::Text(shape) = &clipped.shape else {
+                return None;
+            };
+            let format = &shape.galley.job.sections.first()?.format;
+            Some(Drawn {
+                text: shape.galley.text().to_owned(),
+                at: shape.pos,
+                font: format.font_id.clone(),
+                line_height: format.line_height,
+                color: match format.color {
+                    egui::Color32::PLACEHOLDER => shape.fallback_color,
+                    color => color,
+                },
+                rows: shape.galley.rows.len(),
+            })
+        })
+        .collect()
+}
+
+fn find(harness: &Harness<'_, Host>, text: &str) -> Option<Drawn> {
+    drawn(harness).into_iter().find(|found| found.text == text)
+}
+
+fn plain(code: &str) -> CodeBlock<'_> {
+    CodeBlock::new(code)
+}
+
+fn small(code: &str) -> CodeBlock<'_> {
+    CodeBlock::new(code).small(true)
+}
+
+// RC-CODE-BLOCK-1.2, RC-CODE-BLOCK-1.7: the code shows as given, in monospace at 0.9 of the body
+// size with a 1.45 line height; small code at 0.8.
+/// Builds one code block case from its source.
+type CodeCase = fn(&str) -> CodeBlock<'_>;
+
+#[test]
+fn code_type_and_size() {
+    let scales: [(CodeCase, f32); 2] = [(plain, 0.9), (small, 0.8)];
+    for (build, scale) in scales {
+        let mut harness = harness(build, "let  spaced = 1;\nnext();");
+        harness.run();
+        let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+        let size = theme.tokens.font_size_md * scale;
+        for line in ["let  spaced = 1;", "next();"] {
+            let found = find(&harness, line);
+            assert!(
+                found.as_ref().is_some_and(|found| found.font.family
+                    == egui::FontFamily::Monospace
+                    && (found.font.size - size).abs() < 0.01
+                    && found
+                        .line_height
+                        .is_some_and(|height| (height - size * 1.45).abs() < 0.01)),
+                "{scale}: {found:?}"
+            );
+        }
+    }
+}
+
+fn numbered(code: &str) -> CodeBlock<'_> {
+    CodeBlock::new(code).line_numbers(true).first_line_number(9)
+}
+
+// RC-CODE-BLOCK-1.5: numbered lines count from `first_line_number` in a muted gutter `digits *
+// 1ch + 20px` wide; the empty line after a final break gets no number, and the copied text has
+// none.
+#[test]
+fn line_numbers_sit_in_a_muted_gutter() {
+    let code = "alpha();\nbeta();\n";
+    let mut harness = harness(numbered, code);
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let nine = find(&harness, "9");
+    let ten = find(&harness, "10");
+    assert!(
+        nine.as_ref()
+            .is_some_and(|found| found.color == theme.muted()),
+        "{nine:?}"
+    );
+    assert!(ten.is_some(), "the second line is numbered 10");
+    assert!(
+        find(&harness, "11").is_none(),
+        "the empty last line got a number"
+    );
+    let alpha = find(&harness, "alpha();").map(|found| found.at.x);
+    let beta = find(&harness, "beta();").map(|found| found.at.x);
+    let char_width = harness
+        .ctx
+        .fonts_mut(|fonts| fonts.glyph_width(&theme.mono(theme.tokens.font_size_md * 0.9), '0'));
+    let unnumbered = {
+        let mut harness = self::harness(plain, code);
+        harness.run();
+        find(&harness, "alpha();").map(|found| found.at.x)
+    };
+    // Two digits make the gutter `2ch + 20px` where unnumbered code starts 12 px in.
+    let moved = alpha.zip(unnumbered).map(|(alpha, plain)| alpha - plain);
+    assert!(
+        moved.is_some_and(|moved| (moved - (2.0 * char_width + 20.0 - 12.0)).abs() < 0.01),
+        "{moved:?}"
+    );
+    assert_eq!(alpha, beta);
+    assert_eq!(copied(&mut harness, "Copy code").as_deref(), Some(code));
+}
+
+fn wrapped_and_numbered(code: &str) -> CodeBlock<'_> {
+    CodeBlock::new(code).wrap(true).line_numbers(true)
+}
+
+// RC-CODE-BLOCK-1.6: a wrapped long line takes several rows and keeps one number.
+#[test]
+fn wrapped_lines_keep_one_number() {
+    let long = "let a_very_long_name_that_goes_on_and_on = another_very_long_function_name(with, many, arguments, here);";
+    let mut harness = harness(wrapped_and_numbered, long);
+    harness.run();
+    let line = find(&harness, long);
+    assert!(
+        line.is_some_and(|found| found.rows > 1),
+        "the line did not wrap"
+    );
+    assert!(find(&harness, "1").is_some());
+    assert!(
+        find(&harness, "2").is_none(),
+        "a wrapped row got its own number"
+    );
+}
+
+fn marked(code: &str) -> CodeBlock<'_> {
+    use rusty_components::CodeLineMark;
+    CodeBlock::new(code)
+        .mark_line(0, CodeLineMark::Added)
+        .mark_line(1, CodeLineMark::Removed)
+        .mark_line(2, CodeLineMark::Highlighted)
+        .footer("Three lines")
+}
+
+// RC-CODE-BLOCK-1.8: marked lines are tinted across the block, added in the success tone, removed
+// in the danger tone and highlighted in the accent with a 2 px accent bar at the start; a footer
+// adds muted small text under a rule.
+#[test]
+fn marked_lines_and_footer() {
+    let mut harness = harness(marked, "added();\nremoved();\nlooked_at();");
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let tokens = theme.tokens;
+    let tint = |tone: egui::Color32, amount: f32| {
+        rusty_theme::Theme::mix(egui::Color32::TRANSPARENT, tone, amount)
+    };
+    let fills: Vec<(egui::Rect, egui::Color32)> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape {
+                Some((rect.rect, rect.fill))
+            } else {
+                None
+            }
+        })
+        .collect();
+    let row_of = |text: &str| find(&harness, text).map(|found| found.at.y);
+    for (text, fill) in [
+        ("added();", tint(tokens.success.color(), tokens.tint)),
+        ("removed();", tint(tokens.danger.color(), tokens.tint)),
+        ("looked_at();", tint(theme.accent(), tokens.tint_subtle)),
+    ] {
+        let y = row_of(text);
+        let tinted = fills.iter().any(|(rect, color)| {
+            *color == fill
+                && y.is_some_and(|y| (rect.top() - y).abs() < 0.5)
+                && rect.width() > 300.0
+        });
+        assert!(tinted, "{text} is not tinted across the block");
+    }
+    let bar = fills.iter().any(|(rect, color)| {
+        *color == theme.accent()
+            && (rect.width() - 2.0).abs() < 0.01
+            && row_of("looked_at();").is_some_and(|y| (rect.top() - y).abs() < 0.5)
+    });
+    assert!(bar, "no accent bar before the highlighted line");
+    let footer = find(&harness, "Three lines");
+    assert!(
+        footer
+            .as_ref()
+            .is_some_and(|found| found.color == theme.muted()
+                && (found.font.size - tokens.font_size_sm).abs() < 0.01),
+        "{footer:?}"
+    );
+    let rule = harness.output().shapes.iter().any(|clipped| {
+        if let egui::Shape::LineSegment { points, stroke } = &clipped.shape {
+            stroke.color == theme.border()
+                && footer.as_ref().is_some_and(|found| {
+                    points[0].y < found.at.y && found.at.y - points[0].y < 12.0
+                })
+        } else {
+            false
+        }
+    });
+    assert!(rule, "no rule over the footer");
+}

@@ -3,10 +3,11 @@
 
 use egui::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
+use rusty_components::Size;
 use rusty_components::{
-    Avatar, AvatarGroup, Date, DescriptionList, DescriptionRow, PresenceStatus, Relation,
-    RelativeTime, Step, StepStatus, Steps, UserIdentity, color_index, describe_relative_time,
-    initials,
+    Avatar, AvatarGroup, AvatarKind, AvatarShape, AvatarVariant, Date, DescriptionList,
+    DescriptionRow, PresenceStatus, Relation, RelativeTime, Step, StepStatus, Steps, UserIdentity,
+    color_index, describe_relative_time, initials,
 };
 
 // RC-AVATAR-1.2: initials come from the first and last words, else the first two characters.
@@ -444,4 +445,269 @@ fn a_time_zone_reads_each_half_of_the_year() {
         .query_all_by_label_contains("Jul 2, 2026, 12:30 AM")
         .find(|node| egui_kittest::kittest::NodeT::accesskit_node(node).role() == Role::Row)
         .expect("the row reads its time");
+}
+
+/// The steps' list items, in reading order, with their places.
+fn step_items(harness: &Harness<'_>) -> Vec<(String, egui::Rect)> {
+    harness
+        .query_all_by_role(Role::ListItem)
+        .map(|item| {
+            (
+                egui_kittest::kittest::NodeT::accesskit_node(&item)
+                    .label()
+                    .unwrap_or_default(),
+                item.rect(),
+            )
+        })
+        .collect()
+}
+
+// RC-STEPS-1.1: steps are a named list of items in order, side by side or stacked; compact steps
+// show only the current step's label.
+#[test]
+fn steps_lay_out_in_order() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = Steps::new(import_steps())
+            .current("prepare")
+            .name("Import")
+            .show(ui);
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::List, "Import");
+    let across = step_items(&harness);
+    assert_eq!(across.len(), 4);
+    assert!(
+        across
+            .windows(2)
+            .all(|pair| pair[1].1.left() > pair[0].1.left()),
+        "{across:?}"
+    );
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = Steps::new(import_steps())
+            .current("prepare")
+            .vertical(true)
+            .show(ui);
+    });
+    harness.run();
+    let down = step_items(&harness);
+    assert!(
+        down.windows(2)
+            .all(|pair| pair[1].1.top() >= pair[0].1.bottom() - 0.5),
+        "{down:?}"
+    );
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = Steps::new(import_steps())
+            .current("prepare")
+            .compact(true)
+            .show(ui);
+    });
+    harness.run();
+    let words: Vec<String> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Text(text) = &clipped.shape {
+                Some(text.galley.text().to_owned())
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(words.iter().any(|word| word == "Prepare"), "{words:?}");
+    assert!(
+        !words
+            .iter()
+            .any(|word| word == "Upload" || word == "Import"),
+        "{words:?}"
+    );
+}
+
+// RC-STEPS-1.4: the current step is the current step to assistive technology, and only it.
+#[test]
+fn the_current_step_is_marked() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = Steps::new(import_steps()).current("review").show(ui);
+    });
+    harness.run();
+    let current: Vec<String> = harness
+        .query_all_by_role(Role::ListItem)
+        .filter(|item| {
+            egui_kittest::kittest::NodeT::accesskit_node(item)
+                .data()
+                .aria_current()
+                == Some(egui::accesskit::AriaCurrent::Step)
+        })
+        .map(|item| {
+            egui_kittest::kittest::NodeT::accesskit_node(&item)
+                .label()
+                .unwrap_or_default()
+        })
+        .collect();
+    assert_eq!(current.len(), 1, "{current:?}");
+    assert!(
+        current.iter().all(|name| name.starts_with("Review")),
+        "{current:?}"
+    );
+}
+
+/// What the frame painted: filled rectangles, circles and text with their colors.
+#[derive(Debug, Default)]
+struct Drawn {
+    fills: Vec<(egui::Rect, egui::Color32, egui::CornerRadius)>,
+    strokes: Vec<(egui::Rect, egui::Color32)>,
+    circles: Vec<(egui::Pos2, f32, egui::Color32)>,
+    text: Vec<(String, egui::Color32)>,
+}
+
+fn drawn(harness: &Harness<'_>) -> Drawn {
+    let mut found = Drawn::default();
+    let page = harness.ctx.global_style().visuals.panel_fill;
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Rect(rect) = &clipped.shape {
+            // The avatar's own fills, not the page behind it.
+            if rect.fill != egui::Color32::TRANSPARENT && rect.fill != page {
+                found.fills.push((rect.rect, rect.fill, rect.corner_radius));
+            }
+            if rect.stroke.width > 0.0 {
+                found.strokes.push((rect.rect, rect.stroke.color));
+            }
+        }
+        if let egui::Shape::Circle(circle) = &clipped.shape {
+            found
+                .circles
+                .push((circle.center, circle.radius, circle.fill));
+        }
+        if let egui::Shape::Text(text) = &clipped.shape {
+            found
+                .text
+                .push((text.galley.text().to_owned(), text.fallback_color));
+        }
+    }
+    found
+}
+
+// RC-AVATAR-2.1: avatars are 20, 24, 32 and 40 px.
+#[test]
+fn avatar_sizes() {
+    let mut harness = Harness::new_ui(|ui| {
+        for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+            ui.add(Avatar::new(format!("{size:?} Person")).size(size));
+        }
+    });
+    harness.run();
+    let side = |label: &str| {
+        harness
+            .get_by_role_and_label(Role::Image, label)
+            .rect()
+            .width()
+    };
+    for (label, width) in [
+        ("Xs Person", 20.0),
+        ("Sm Person", 24.0),
+        ("Md Person", 32.0),
+        ("Lg Person", 40.0),
+    ] {
+        assert!((side(label) - width).abs() < f32::EPSILON, "{label}");
+    }
+}
+
+// RC-AVATAR-1.1, 2.2: a filled avatar draws on-color initials over its slot color; an outlined
+// one rings it and draws the initials in the text color; a group draws no initials.
+#[test]
+fn avatar_variants_and_group() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(Avatar::new("Ada Lovelace"));
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let filled = drawn(&harness);
+    assert_eq!(filled.text, [("AL".to_owned(), theme.on_fill())]);
+    assert_eq!(filled.fills.len(), 1, "{:?}", filled.fills);
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(Avatar::new("Ada Lovelace").variant(AvatarVariant::Outlined));
+    });
+    harness.run();
+    let outlined = drawn(&harness);
+    assert_eq!(outlined.text, [("AL".to_owned(), theme.text())]);
+    assert_eq!(outlined.strokes.len(), 1);
+    assert_eq!(outlined.fills.len(), 0);
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(Avatar::new("Team").kind(AvatarKind::Group));
+    });
+    harness.run();
+    assert_eq!(drawn(&harness).text, Vec::<(String, egui::Color32)>::new());
+}
+
+// RC-AVATAR-2.3: circles, rounded and square corners.
+#[test]
+fn avatar_shapes() {
+    let corner = |shape: AvatarShape| {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(Avatar::new("Ada Lovelace").shape(shape));
+        });
+        harness.run();
+        drawn(&harness)
+            .fills
+            .first()
+            .map_or(255, |(_, _, corner)| corner.nw)
+    };
+    assert_eq!(corner(AvatarShape::Circle), 16);
+    assert_eq!(corner(AvatarShape::Rounded), 8);
+    assert_eq!(corner(AvatarShape::Square), 0);
+}
+
+// RC-AVATAR-11.1: a status dot sits on the bottom end corner in its tone.
+#[test]
+fn avatar_status_dots() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(Avatar::new("Ada Lovelace").status(PresenceStatus::Busy));
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let avatar = harness
+        .get_by_role_and_label(Role::Image, "Ada Lovelace, Busy")
+        .rect();
+    let dots = drawn(&harness).circles;
+    assert!(
+        dots.iter()
+            .any(|(center, _, fill)| *fill == theme.tokens.danger.color()
+                && center.x > avatar.center().x
+                && center.y > avatar.center().y),
+        "{dots:?} {avatar:?}"
+    );
+}
+
+// RC-AVATAR-GROUP-1.1: grouped avatars overlap by 10 px at Md; a strip spaces them 4 px apart.
+#[test]
+fn avatar_groups_overlap_or_space() {
+    let lefts = |strip: bool| {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.add(
+                AvatarGroup::new(["Ada Lovelace", "Grace Hopper"].map(Avatar::new)).strip(strip),
+            );
+        });
+        harness.run();
+        let rect = |label: &str| harness.get_by_role_and_label(Role::Image, label).rect();
+        rect("Grace Hopper").left() - rect("Ada Lovelace").right()
+    };
+    assert!((lefts(false) + 10.0).abs() < 0.5, "{}", lefts(false));
+    assert!((lefts(true) - 4.0).abs() < 0.5, "{}", lefts(true));
+}
+
+// RC-USER-IDENTITY-1.1: the name stands 8 px after a decorative avatar, the description under it.
+#[test]
+fn user_identity_lays_out_name_and_description() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(UserIdentity::new(Avatar::new("Ada Lovelace")).description("Analyst"));
+    });
+    harness.run();
+    assert!(
+        harness.query_by_role(Role::Image).is_none(),
+        "the avatar is decorative"
+    );
+    let name = harness.get_by_label("Ada Lovelace").rect();
+    let description = harness.get_by_label("Analyst").rect();
+    assert!((name.left() - 8.0 - 32.0 - 8.0).abs() < 1.0, "{name:?}");
+    assert!(description.top() >= name.bottom() - 0.5);
 }

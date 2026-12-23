@@ -653,3 +653,133 @@ fn disabled_pagination_and_load_more_do_nothing() {
     harness.run();
     assert_eq!(*harness.state(), (2, 0));
 }
+
+/// The text the frame painted, with its color and box.
+fn painted_boxes<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::Color32, egui::Rect)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Text(text) = &clipped.shape {
+                let color = text
+                    .galley
+                    .job
+                    .sections
+                    .first()
+                    .map(|section| section.format.color)
+                    .filter(|color| *color != egui::Color32::PLACEHOLDER)
+                    .unwrap_or(text.fallback_color);
+                let rect = egui::Rect::from_min_size(text.pos, text.galley.size());
+                Some((text.galley.text().to_owned(), color, rect))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn planets(ui: &mut egui::Ui) {
+    ui.add(
+        ProseTable::new([
+            ProseColumn::new("Planet"),
+            ProseColumn::new("Moons").align(rusty_components::ColumnAlign::End),
+            ProseColumn::new("Notes").align(rusty_components::ColumnAlign::Center),
+        ])
+        .caption("Outer planets")
+        .row(ProseRow::new(["Jupiter", "95", "The largest of them all"]))
+        .row(ProseRow::new(["Saturn", "146", "Rings"]))
+        .footer(ProseRow::new(["Total", "241", ""])),
+    );
+}
+
+// RC-PROSE-TABLE-2.1: the caption draws muted over the table, 4 px above it.
+#[test]
+fn prose_table_caption_sits_above() {
+    let mut harness = Harness::new_ui(planets);
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let heading = harness
+        .get_by_role_and_label(Role::ColumnHeader, "Planet")
+        .rect();
+    let caption = painted_boxes(&harness)
+        .into_iter()
+        .find(|(text, _, _)| text == "Outer planets");
+    assert!(
+        caption
+            .as_ref()
+            .is_some_and(|(_, color, rect)| *color == theme.muted()
+                && (heading.top() - rect.bottom() - 4.0).abs() < 1.5),
+        "{caption:?} {heading:?}"
+    );
+}
+
+// RC-PROSE-TABLE-2.2: footer rows follow the body under a 2 px rule.
+#[test]
+fn prose_table_footer_follows_the_body() {
+    let mut harness = Harness::new_ui(planets);
+    harness.run();
+    let saturn = harness.get_by_role_and_label(Role::Cell, "Saturn").rect();
+    let total = harness.get_by_role_and_label(Role::Cell, "Total").rect();
+    assert!(total.top() >= saturn.bottom() - 0.5, "{saturn:?} {total:?}");
+    let thick = harness.output().shapes.iter().any(|clipped| {
+        let line = matches!(&clipped.shape, egui::Shape::LineSegment { points, stroke }
+            if (stroke.width - 2.0).abs() < 0.01 && (points[0].y - total.top()).abs() < 2.0);
+        let bar = matches!(&clipped.shape, egui::Shape::Rect(rect)
+            if (rect.rect.height() - 2.0).abs() < 0.01
+                && (rect.rect.center().y - total.top()).abs() < 2.0);
+        line || bar
+    });
+    assert!(thick, "a 2 px rule over the footer");
+}
+
+// RC-PROSE-TABLE-2.4: a column's alignment aligns its heading and cells.
+#[test]
+fn prose_table_columns_align() {
+    let mut harness = Harness::new_ui(planets);
+    harness.run();
+    let text = painted_boxes(&harness);
+    let placed = |word: &str| {
+        text.iter()
+            .find(|(painted, _, _)| painted == word)
+            .map_or(egui::Rect::NOTHING, |(_, _, rect)| *rect)
+    };
+    let cell = |label: &str| harness.get_by_role_and_label(Role::Cell, label).rect();
+    let moons = cell("146");
+    assert!(
+        (moons.right() - placed("146").right() - 8.0).abs() < 1.0,
+        "end aligned"
+    );
+    let notes = cell("Rings");
+    assert!(
+        (notes.center().x - placed("Rings").center().x).abs() < 1.0,
+        "centred"
+    );
+    let planet = cell("Saturn");
+    assert!(
+        (placed("Saturn").left() - planet.left() - 8.0).abs() < 1.0,
+        "start aligned"
+    );
+}
+
+// RC-PROSE-TABLE-1.4: a column with longer content takes more of the width.
+#[test]
+fn prose_table_columns_share_by_content() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.set_width(500.0);
+        planets(ui);
+    });
+    harness.run();
+    let width = |label: &str| {
+        harness
+            .get_by_role_and_label(Role::ColumnHeader, label)
+            .rect()
+            .width()
+    };
+    assert!(
+        width("Notes") > width("Moons"),
+        "{} {}",
+        width("Notes"),
+        width("Moons")
+    );
+}

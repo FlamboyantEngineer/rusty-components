@@ -1205,7 +1205,7 @@ struct TriggerText<'t> {
 }
 
 /// Paints the trigger's text in `rect`, after the chosen option's icon, muted for the
-/// placeholder and while disabled, in the regular weight for a value no option names.
+/// placeholder and while disabled, in italics for a value no option names.
 fn paint_trigger_text(
     ui: &Ui,
     rect: Rect,
@@ -1235,12 +1235,9 @@ fn paint_trigger_text(
     } else {
         theme.text()
     };
-    let font = if look.missing {
-        theme.font(font.size, Weight::Regular)
-    } else {
-        font
-    };
-    let text = galley(ui, look.text, font);
+    // `.ui-select-field__value[data-missing] { font-style: italic }`.
+    let text = egui::RichText::new(look.text);
+    let text = galley(ui, if look.missing { text.italics() } else { text }, font);
     let clip = Rect::from_min_max(pos2(x, rect.top()), rect.max);
     painter
         .with_clip_rect(clip)

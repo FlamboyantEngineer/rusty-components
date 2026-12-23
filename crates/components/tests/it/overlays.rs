@@ -8,9 +8,9 @@ use egui_kittest::{
 };
 use rusty_components::{
     Accordion, Announcer, Button, CloseReason, ConfirmDialog, ConfirmOutcome, Dialog, DialogAction,
-    DialogActionKind, Disclosure, Drawer, HoverCard, LeaveCheck, LeaveDecision, LoadingCard,
-    LoadingRegion, Politeness, Popover, ToastContent, ToastList, ToastOptions, ToastQueue,
-    ToastRegion, Tone, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
+    DialogActionKind, DialogSize, Disclosure, Drawer, HoverCard, LeaveCheck, LeaveDecision,
+    LoadingCard, LoadingRegion, Politeness, Popover, ToastContent, ToastList, ToastOptions,
+    ToastQueue, ToastRegion, Tone, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
 };
 
 /// The label of the node with keyboard focus.
@@ -1533,4 +1533,620 @@ fn the_cover_takes_presses_and_a_short_load_shows_nothing() {
     *delayed.state_mut() = false;
     delayed.run_steps(20);
     assert!(delayed.query_by_role(Role::Status).is_none());
+}
+
+// RC-TOAST-2.1: the region is a landmark named by its label showing the five newest toasts, at
+// most 400 px wide, 16 px from the bottom end of the screen.
+#[test]
+fn the_toast_region_shows_the_newest_five() {
+    let queue = ToastQueue::new();
+    for n in 1..=6 {
+        let _ = queue.add(
+            ToastContent::new(format!("Note {n}")),
+            ToastOptions::default().timeout(0),
+        );
+    }
+    let shown = queue;
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 700.0))
+        .build_ui(move |ui| {
+            let _ = ToastRegion::new(&shown).show(ui.ctx());
+        });
+    harness.run_steps(PASSES);
+    harness.get_by_label("Notifications");
+    // Piled, only the newest is whole; the pointer over the pile spreads it.
+    harness
+        .get_by_role_and_label(Role::Status, "Note 6")
+        .hover();
+    harness.run_steps(PASSES);
+    let titles: Vec<String> = harness
+        .query_all_by_role(Role::Status)
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    assert_eq!(titles.len(), 5, "{titles:?}");
+    assert!(!titles.iter().any(|title| title == "Note 1"), "{titles:?}");
+    let newest = harness.get_by_role_and_label(Role::Status, "Note 6").rect();
+    assert!(newest.right() <= 900.0 - 16.0 + 0.5, "{newest:?}");
+    assert!(newest.left() >= 900.0 - 16.0 - 400.0 - 0.5, "{newest:?}");
+}
+
+/// The room a dialog's body had, shown open in a 1400 by 900 window with `build`.
+fn dialog_body(build: fn(Dialog<'_>) -> Dialog<'_>) -> egui::Rect {
+    let mut harness = Harness::builder()
+        .with_size(vec2(1400.0, 900.0))
+        .build_ui_state(
+            move |ui, (open, body): &mut (bool, egui::Rect)| {
+                let _ = build(Dialog::new("sized").title("Sized")).show(ui.ctx(), open, |ui, _| {
+                    *body = egui::Rect::from_min_size(
+                        ui.max_rect().min,
+                        vec2(ui.available_width(), 1.0),
+                    );
+                    ui.label("Body");
+                });
+            },
+            (true, egui::Rect::NOTHING),
+        );
+    harness.run();
+    harness.state().1
+}
+
+// RC-DIALOG-1.4: dialogs are 400, 560, 800 and 1120 px wide, or the screen less 16 px a side,
+// centred; the body pads 16 px on each side.
+/// Builds one dialog size case.
+type DialogCase = fn(Dialog<'_>) -> Dialog<'_>;
+
+#[test]
+fn dialog_sizes() {
+    let cases: [(DialogCase, f32); 5] = [
+        (|dialog| dialog.size(DialogSize::Sm), 400.0),
+        (|dialog| dialog, 560.0),
+        (|dialog| dialog.size(DialogSize::Lg), 800.0),
+        (|dialog| dialog.size(DialogSize::Xl), 1120.0),
+        (|dialog| dialog.size(DialogSize::Full), 1400.0 - 32.0),
+    ];
+    for (build, width) in cases {
+        let body = dialog_body(build);
+        assert!(
+            (body.width() - (width - 32.0)).abs() < 1.5,
+            "{width} {body:?}"
+        );
+        assert!((body.center().x - 700.0).abs() < 1.5, "{width} {body:?}");
+    }
+}
+
+// RC-DIALOG-8.3: a sheet stands against its edge at its width, or across the whole width on the
+// top or bottom.
+#[test]
+fn sheets_stand_against_their_edge() {
+    let right = dialog_body(|dialog| dialog.sheet(rusty_components::Edge::Right));
+    assert!((1400.0 - 16.0 - right.right()).abs() < 1.5, "{right:?}");
+    assert!((right.width() - (560.0 - 32.0)).abs() < 1.5, "{right:?}");
+    let top = dialog_body(|dialog| dialog.sheet(rusty_components::Edge::Top));
+    assert!((top.width() - (1400.0 - 32.0)).abs() < 1.5, "{top:?}");
+}
+
+/// The fill and border painted under a button.
+fn fill_under<S>(harness: &Harness<'_, S>, label: &str) -> Option<(egui::Color32, egui::Color32)> {
+    let button = harness.get_by_role_and_label(Role::Button, label).rect();
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.fill != egui::Color32::TRANSPARENT
+                && (rect.rect.center() - button.center()).length() < 1.0
+            {
+                Some((rect.fill, rect.stroke.color))
+            } else {
+                None
+            }
+        })
+        .next_back()
+}
+
+// RC-DIALOG-4.3, RC-DIALOG-21.2: danger makes the primary action destructive; other tones keep
+// it primary.
+#[test]
+fn danger_makes_the_action_destructive() {
+    let fill = |tone: Tone| {
+        let mut harness = harness(true, move |ui, open| {
+            let _ = ConfirmDialog::new("remove", "Remove the file?")
+                .tone(tone)
+                .confirm_label("Remove")
+                .show(ui.ctx(), open);
+        });
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        (fill_under(&harness, "Remove"), theme)
+    };
+    let (danger, theme) = fill(Tone::Danger);
+    assert_eq!(
+        danger.map(|(_, border)| border),
+        Some(theme.tokens.danger.color())
+    );
+    let (info, _) = fill(Tone::Info);
+    assert_eq!(info.map(|(fill, _)| fill), Some(theme.accent()));
+}
+
+/// Where `text` is painted in the last pass.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
+fn text_at<S>(harness: &Harness<'_, S>, text: &str) -> Option<egui::Rect> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => {
+                Some(shape.galley.rect.translate(shape.pos.to_vec2()))
+            }
+            _ => None,
+        })
+}
+
+// RC-DISCLOSURE-1.4: the indicator sits before the title by default, so the title starts after
+// it, or at the row's end, so the title starts at the trigger's padding.
+#[test]
+fn disclosure_indicator_sits_at_the_start_or_the_end() {
+    use rusty_components::IndicatorPosition;
+    for (position, inset) in [
+        (IndicatorPosition::Start, 6.0 + 16.0 + 6.0),
+        (IndicatorPosition::End, 6.0),
+    ] {
+        let harness = self::harness((), move |ui, ()| {
+            Disclosure::new("details", "Details")
+                .indicator_position(position)
+                .show(ui, |ui| {
+                    ui.label("Hidden text");
+                });
+        });
+        let trigger = harness
+            .get_by_role_and_label(Role::Button, "Details")
+            .rect();
+        let title = text_at(&harness, "Details");
+        let left = title.map(|title| title.left() - trigger.left());
+        assert!(
+            left.is_some_and(|left| (left - inset).abs() < 1.0),
+            "{position:?}: the title starts {left:?} px into the trigger"
+        );
+    }
+}
+
+// RC-DISCLOSURE-3.3: a disabled accordion disables every disclosure in it, which then ignore
+// presses.
+#[test]
+fn disabled_accordion_disables_its_disclosures() {
+    let mut harness = harness((), |ui, ()| {
+        Accordion::new("faq").enabled(false).show(ui, |group| {
+            group.item("one", "First", |ui| {
+                ui.label("First answer");
+            });
+            group.item("two", "Second", |ui| {
+                ui.label("Second answer");
+            });
+        });
+    });
+    for name in ["First", "Second"] {
+        let trigger = harness.get_by_role_and_label(Role::Button, name);
+        assert!(trigger.accesskit_node().is_disabled(), "{name} is enabled");
+    }
+    harness.get_by_role_and_label(Role::Button, "First").click();
+    harness.run();
+    assert!(harness.query_by_label("First answer").is_none());
+}
+
+// RC-DISCLOSURE-4.1: Tab moves through the triggers and the content of the expanded panels, in
+// order.
+#[test]
+fn tab_runs_through_triggers_and_open_panels() {
+    let mut harness = harness((), |ui, ()| {
+        Accordion::new("faq")
+            .allows_multiple_expanded(true)
+            .default_expanded_keys(["one"])
+            .show(ui, |group| {
+                group.item("one", "First", |ui| {
+                    ui.add(Button::new("Inside first"));
+                });
+                group.item("two", "Second", |ui| {
+                    ui.add(Button::new("Inside second"));
+                });
+                group.item("three", "Third", |ui| {
+                    ui.label("Third answer");
+                });
+            });
+    });
+    let mut order = Vec::new();
+    for _ in 0..4 {
+        harness.key_press(Key::Tab);
+        harness.run();
+        order.extend(focused(&harness));
+    }
+    assert_eq!(order, ["First", "Inside first", "Second", "Third"]);
+}
+
+/// The drawer's painted panel: its raised fill, and the rounding of its corners.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
+fn drawer_panel(harness: &Harness<'_, bool>) -> Option<(egui::Rect, egui::CornerRadius)> {
+    let raised = rusty_components::Theme::of_ctx(&harness.ctx).raised();
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == raised => Some((rect.rect, rect.corner_radius)),
+            _ => None,
+        })
+}
+
+fn drawer_at(
+    width: f32,
+    edge: rusty_components::Edge,
+    size: rusty_components::DrawerSize,
+) -> Harness<'static, bool> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(width, 700.0))
+        .build_ui_state(
+            move |ui, open| {
+                Drawer::new("details")
+                    .title("Order details")
+                    .side(edge)
+                    .size(size)
+                    .show(ui.ctx(), open, |ui, _| {
+                        ui.label("Order body");
+                    });
+            },
+            true,
+        );
+    harness.run();
+    harness
+}
+
+// RC-DRAWER-1.2, RC-DRAWER-1.3: the drawer rests against the end (right) edge by default, or the
+// one asked for; beside a side it is 320, 400 or 560 px wide, at most 48 px short of the screen,
+// and against the top or bottom 30, 50 or 80 percent of the screen high, rounded away from its
+// edge.
+#[test]
+fn drawer_edges_and_sizes() {
+    use rusty_components::{DrawerSize, Edge};
+    let close = |a: f32, b: f32| (a - b).abs() < 0.5;
+    let found = |width, side, size| drawer_panel(&drawer_at(width, side, size));
+    let right = found(900.0, Edge::End, DrawerSize::Md);
+    assert!(
+        right.is_some_and(|(rect, _)| close(rect.right(), 900.0) && close(rect.width(), 400.0)),
+        "{right:?}"
+    );
+    for (size, width) in [(DrawerSize::Sm, 320.0), (DrawerSize::Lg, 560.0)] {
+        let panel = found(900.0, Edge::Right, size);
+        assert!(
+            panel.is_some_and(|(rect, _)| close(rect.width(), width)),
+            "{size:?}: {panel:?}"
+        );
+    }
+    for side in [Edge::Start, Edge::Left] {
+        let panel = found(900.0, side, DrawerSize::Md);
+        assert!(
+            panel.is_some_and(|(rect, corner)| close(rect.left(), 0.0)
+                && close(rect.height(), 700.0)
+                && corner == egui::CornerRadius::ZERO),
+            "{side:?}: {panel:?}"
+        );
+    }
+    let narrow = found(500.0, Edge::End, DrawerSize::Lg);
+    assert!(
+        narrow.is_some_and(|(rect, _)| close(rect.width(), 452.0)),
+        "{narrow:?}"
+    );
+    for (size, share) in [
+        (DrawerSize::Sm, 0.3),
+        (DrawerSize::Md, 0.5),
+        (DrawerSize::Lg, 0.8),
+    ] {
+        let top = found(900.0, Edge::Top, size);
+        assert!(
+            top.is_some_and(|(rect, corner)| close(rect.top(), 0.0)
+                && close(rect.height(), 700.0 * share)
+                && close(rect.width(), 900.0)
+                && corner.nw == 0
+                && corner.sw > 0
+                && corner.se > 0),
+            "top {size:?}: {top:?}"
+        );
+        let bottom = found(900.0, Edge::Bottom, size);
+        assert!(
+            bottom.is_some_and(|(rect, corner)| close(rect.bottom(), 700.0)
+                && close(rect.height(), 700.0 * share)
+                && corner.se == 0
+                && corner.nw > 0
+                && corner.ne > 0),
+            "bottom {size:?}: {bottom:?}"
+        );
+    }
+}
+
+/// Where the content of a popover opened under a 200 px trigger lays out, and the trigger.
+fn popover_content(build: fn(Popover) -> Popover) -> (egui::Rect, egui::Rect) {
+    type Seen = Option<(egui::Rect, egui::Rect)>;
+    let mut harness = harness(Seen::None, move |ui, seen: &mut Seen| {
+        let trigger = ui.add_sized([200.0, 32.0], Button::new("Columns"));
+        build(Popover::new("columns").label("Columns")).show(&trigger, |ui, _| {
+            ui.label("A column list");
+            *seen = Some((ui.max_rect(), trigger.rect));
+        });
+    });
+    harness
+        .get_by_role_and_label(Role::Button, "Columns")
+        .click();
+    harness.run();
+    harness
+        .state()
+        .unwrap_or((egui::Rect::NOTHING, egui::Rect::NOTHING))
+}
+
+fn unchanged(popover: Popover) -> Popover {
+    popover
+}
+
+fn matched(popover: Popover) -> Popover {
+    popover.match_trigger_width(true)
+}
+
+fn flush(popover: Popover) -> Popover {
+    popover.flush(true)
+}
+
+// RC-POPOVER-1.6: `match_trigger_width` makes the panel as wide as its trigger: its content then
+// spans the trigger less the body's padding and the panel's 1 px border.
+#[test]
+fn popover_can_match_its_trigger_width() {
+    let (content, trigger) = popover_content(matched);
+    assert!(
+        (content.width() + 24.0 + 2.0 - trigger.width()).abs() < 0.5,
+        "content {content:?} under trigger {trigger:?}"
+    );
+    let (fitted, _) = popover_content(unchanged);
+    assert!(
+        (fitted.width() + 24.0 - trigger.width()).abs() > 10.0,
+        "{fitted:?}"
+    );
+}
+
+// RC-POPOVER-1.7: `flush` lays the content against the panel's border, without the body's 12 px
+// padding: it starts 12 px higher and spans 24 px more of the same 320 px panel.
+#[test]
+fn flush_popover_drops_the_body_padding() {
+    let (padded, _) = popover_content(unchanged);
+    let (flush, _) = popover_content(flush);
+    assert!(
+        (flush.width() - padded.width() - 24.0).abs() < 0.5
+            && (padded.top() - flush.top() - 12.0).abs() < 0.5,
+        "padded {padded:?}, flush {flush:?}"
+    );
+}
+
+/// The spotlight's ring: a 4 px stroke in the accent ink, as painted.
+fn spotlight_ring<S>(harness: &Harness<'_, S>) -> Option<egui::Rect> {
+    let ink = rusty_components::Theme::of_ctx(&harness.ctx).accent_ink();
+    harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Rect(rect) = &clipped.shape
+            && (rect.stroke.width - 4.0).abs() < f32::EPSILON
+            && rect.stroke.color == ink
+        {
+            Some(rect.rect)
+        } else {
+            None
+        }
+    })
+}
+
+/// The scrim's fills, as painted.
+fn scrim_fills<S>(harness: &Harness<'_, S>) -> Vec<egui::Rect> {
+    let scrim = rusty_components::Theme::of_ctx(&harness.ctx)
+        .tokens
+        .scrim
+        .color();
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.fill == scrim
+            {
+                Some(rect.rect)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+const SPOT: egui::Rect = egui::Rect {
+    min: Pos2::new(300.0, 300.0),
+    max: Pos2::new(400.0, 340.0),
+};
+
+fn one_step(step: TourStep) -> Harness<'static, (bool, usize)> {
+    let mut harness = harness((true, 0_usize), move |ui, (open, index)| {
+        let steps = [step.clone()];
+        let _ = Tour::new("tour", &steps).show(ui.ctx(), open, index);
+    });
+    harness.run();
+    harness
+}
+
+// RC-TOUR-1.1: a step has a title naming its dialog, its content, a target and a placement: a
+// step above a rectangle sits over it, below it under it, and one without a target at the
+// screen's centre.
+#[test]
+fn tour_steps_place_against_their_target() {
+    let next = |harness: &Harness<'_, (bool, usize)>| {
+        harness.get_by_role_and_label(Role::Button, "Finish").rect()
+    };
+    let above = one_step(
+        TourStep::new("Above", "Over the box.")
+            .target(TourTarget::Rect(SPOT))
+            .placement(rusty_components::Placement::TOP),
+    );
+    let _ = above.get_by_role_and_label(Role::Dialog, "Above");
+    assert!(above.query_by_label("Over the box.").is_some());
+    assert!(next(&above).bottom() < SPOT.top(), "{:?}", next(&above));
+    let below = one_step(TourStep::new("Below", "Under the box.").target(TourTarget::Rect(SPOT)));
+    assert!(next(&below).top() > SPOT.bottom(), "{:?}", next(&below));
+    let centred = one_step(TourStep::new("Centred", "Nowhere in particular."));
+    let content = text_at(&centred, "Nowhere in particular.");
+    assert!(
+        content.is_some_and(|rect| (rect.center().x - 450.0).abs() < 160.0
+            && (rect.center().y - 350.0).abs() < 120.0),
+        "{content:?}"
+    );
+}
+
+// RC-TOUR-1.3: the spotlight dims the screen but the target, ringed 4 px in the accent ink;
+// without a target the whole screen dims.
+#[test]
+fn tour_spotlight_dims_around_its_target() {
+    let spotted = one_step(TourStep::new("Box", "This box.").target(TourTarget::Rect(SPOT)));
+    assert_eq!(spotlight_ring(&spotted), Some(SPOT.expand(2.0)));
+    let fills = scrim_fills(&spotted);
+    assert_eq!(fills.len(), 4, "{fills:?}");
+    assert!(
+        fills.iter().all(|fill| !fill.intersects(SPOT.shrink(0.5))),
+        "the scrim covers the target"
+    );
+    let covered: f32 = fills.iter().map(egui::Rect::area).sum();
+    assert!(
+        (covered + SPOT.area() - 900.0 * 700.0).abs() < 1.0,
+        "{covered}"
+    );
+    let plain = one_step(TourStep::new("Nothing", "No target."));
+    assert_eq!(spotlight_ring(&plain), None);
+    assert_eq!(
+        scrim_fills(&plain),
+        [egui::Rect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0))]
+    );
+}
+
+/// Every shape of the last pass, nested ones included, with the index of the top-level shape it
+/// is part of: its place in paint order.
+fn flat_shapes<S>(harness: &Harness<'_, S>) -> Vec<(usize, egui::Shape)> {
+    fn walk(index: usize, shape: &egui::Shape, out: &mut Vec<(usize, egui::Shape)>) {
+        if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(index, shape, out);
+            }
+        } else {
+            out.push((index, shape.clone()));
+        }
+    }
+    let mut out = Vec::new();
+    for (index, clipped) in harness.output().shapes.iter().enumerate() {
+        walk(index, &clipped.shape, &mut out);
+    }
+    out
+}
+
+/// The loading card's frame: the raised fill with a 1 px border.
+fn raised_frame<S>(harness: &Harness<'_, S>) -> Option<egui::Rect> {
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    flat_shapes(harness).into_iter().find_map(|(_, shape)| {
+        if let egui::Shape::Rect(rect) = shape
+            && rect.fill == theme.raised()
+            && (rect.stroke.width - 1.0).abs() < f32::EPSILON
+        {
+            Some(rect.rect)
+        } else {
+            None
+        }
+    })
+}
+
+// RC-LOADING-1.1: the card says "Loading" by default, is a raised card at most 400 px wide, border
+// included, padded 16 px, and truncates its hint to one line.
+#[test]
+fn loading_card_defaults_and_hint() {
+    let hint = "Reading every row of the sheet and checking each value against the rules";
+    let harness = harness((), move |ui, ()| {
+        ui.add(LoadingCard::new().hint(hint));
+    });
+    let _ = harness.get_by_role_and_label(Role::Status, "Loading");
+    let frame = raised_frame(&harness).unwrap_or(egui::Rect::NOTHING);
+    assert!((frame.width() - 400.0).abs() < 0.5, "{frame:?}");
+    let title = text_at(&harness, "Loading").unwrap_or(egui::Rect::NOTHING);
+    assert!(
+        // The 16 px padding inside the 1 px border; the title's line sits within its row.
+        (title.left() - frame.left() - 17.0).abs() < 0.5 && title.top() - frame.top() >= 17.0,
+        "{title:?} in {frame:?}"
+    );
+    let rows = harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Text(text) = &clipped.shape
+            && text.galley.job.text == hint
+        {
+            Some(text.galley.rows.len())
+        } else {
+            None
+        }
+    });
+    assert_eq!(rows, Some(1), "the hint is not one line");
+    let narrow = self::harness((), |ui, ()| {
+        ui.set_max_width(300.0);
+        ui.add(LoadingCard::new());
+    });
+    let frame = raised_frame(&narrow).unwrap_or(egui::Rect::NOTHING);
+    assert!((frame.width() - 300.0).abs() < 0.5, "{frame:?}");
+}
+
+// RC-LOADING-2.3: a fullscreen overlay covers the whole window, above an open modal dialog.
+#[test]
+fn fullscreen_loading_covers_an_open_dialog() {
+    let harness = spinning((), |ui, ()| {
+        let mut open = true;
+        let _ = Dialog::new("settings")
+            .title("Settings")
+            .show(ui.ctx(), &mut open, |ui, _| {
+                ui.label("Dialog body");
+            });
+        let _ = LoadingRegion::new("everything")
+            .loading(true)
+            .fullscreen(true)
+            .show(ui, |ui| ui.label("Page"));
+    });
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let scrim = theme.canvas().gamma_multiply(theme.tokens.tint_solid);
+    let shapes = flat_shapes(&harness);
+    let cover = shapes.iter().find_map(|(index, shape)| {
+        if let egui::Shape::Rect(rect) = shape
+            && rect.fill == scrim
+            && rect.rect == harness.ctx.content_rect()
+        {
+            Some(*index)
+        } else {
+            None
+        }
+    });
+    // The dialog is blurred under the cover: its text is painted as faint copies, all before it.
+    let dialog = shapes
+        .iter()
+        .filter_map(|(index, shape)| {
+            if let egui::Shape::Text(text) = shape
+                && text.galley.text() == "Dialog body"
+            {
+                Some(*index)
+            } else {
+                None
+            }
+        })
+        .max();
+    assert!(cover.is_some(), "no cover over the whole window");
+    assert!(
+        cover
+            .zip(dialog)
+            .is_some_and(|(cover, dialog)| cover > dialog),
+        "the dialog paints over the cover: {cover:?}, {dialog:?}"
+    );
 }

@@ -724,3 +724,122 @@ fn the_owners_preview_and_actions_take_their_places() {
         "the remove button ends the row"
     );
 }
+
+#[derive(Default)]
+struct Reorder {
+    value: Vec<FileFieldItem>,
+    commits: Vec<Vec<String>>,
+}
+
+/// A field of `ids` with the caller's actions and preview, reordering, and `uploads` running.
+fn field_with_extras(ids: &[&str], uploads: Vec<FileUploadItem>) -> Harness<'static, Reorder> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, state: &mut Reorder| {
+            let response = FileField::new("Attachments", &mut state.value)
+                .allows_multiple(true)
+                .allows_reordering(true)
+                .uploads(&uploads)
+                .file_actions(|ui, file| {
+                    ui.add(rusty_components::Button::new(format!(
+                        "Share {}",
+                        file.name
+                    )));
+                    true
+                })
+                .file_preview(|ui, file| {
+                    ui.label(format!("Preview of {}", file.name));
+                    true
+                })
+                .show(ui);
+            if let Some(committed) = response.field.committed {
+                state
+                    .commits
+                    .push(committed.iter().map(|file| file.id.clone()).collect());
+            }
+        },
+        Reorder {
+            value: ids.iter().map(|id| stored(id)).collect(),
+            ..Reorder::default()
+        },
+    );
+    harness.run();
+    harness
+}
+
+/// RC-FILE-FIELD-2.2: the caller's actions follow each held file's download link and its preview
+/// shows; an upload gets neither.
+#[test]
+fn caller_actions_and_previews_for_held_files() {
+    let harness = field_with_extras(
+        &["report"],
+        vec![FileUploadItem::new("sending", "sending.pdf")],
+    );
+    let link = harness
+        .get_by_role_and_label(Role::Link, "Download report.pdf")
+        .rect();
+    let share = harness
+        .get_by_role_and_label(Role::Button, "Share report.pdf")
+        .rect();
+    assert!(
+        share.left() >= link.right(),
+        "{share:?} is not after {link:?}"
+    );
+    assert!(harness.query_by_label("Preview of report.pdf").is_some());
+    assert!(harness.query_by_label("Share sending.pdf").is_none());
+    assert!(harness.query_by_label("Preview of sending.pdf").is_none());
+}
+
+/// RC-FILE-FIELD-2.5: with reordering, Alt+ArrowDown on a held file's handle moves it and commits
+/// the value in its new order.
+#[test]
+fn reordering_held_files_commits() {
+    let mut harness = field_with_extras(&["one", "two"], Vec::new());
+    harness.get_by_label("Move one.pdf").focus();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+    harness.run();
+    let order: Vec<&str> = harness
+        .state()
+        .value
+        .iter()
+        .map(|file| file.id.as_str())
+        .collect();
+    assert_eq!(order, ["two", "one"]);
+    assert_eq!(harness.state().commits, [vec!["two", "one"]]);
+}
+
+/// RC-FILE-FIELD-3.1: while the value differs from the committed files, a held file not among them
+/// is marked added: a success border.
+#[test]
+fn files_not_committed_are_marked_added() {
+    let harness = field(&["report", "extra"], &["report"]);
+    let success = rusty_theme::Theme::of_ctx(&harness.ctx)
+        .tokens
+        .success
+        .color();
+    let marked: Vec<egui::Rect> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.stroke.color == success
+            {
+                Some(rect.rect)
+            } else {
+                None
+            }
+        })
+        .collect();
+    let extra = harness
+        .get_by_role_and_label(Role::Link, "Download extra.pdf")
+        .rect();
+    let report = harness
+        .get_by_role_and_label(Role::Link, "Download report.pdf")
+        .rect();
+    assert!(
+        marked.iter().any(|row| row.contains_rect(extra)),
+        "{marked:?}"
+    );
+    assert!(!marked.iter().any(|row| row.contains_rect(report)));
+}

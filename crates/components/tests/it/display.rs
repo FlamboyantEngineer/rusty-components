@@ -614,3 +614,340 @@ fn a_copy_button_takes_its_name_and_can_be_disabled() {
     harness.run_steps(2);
     assert_eq!(harness.state().log, ["token"]);
 }
+
+/// The filled rectangles the frame painted, with their fills.
+fn filled_rects<S>(harness: &Harness<'_, S>) -> Vec<(egui::Rect, egui::Color32)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape {
+                Some((rect.rect, rect.fill))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-LABEL-1.2: `size` sets the glyph and the gap after it: Sm 12/4, Md 16/8, Lg 20/12.
+#[test]
+fn label_size_sets_its_glyph_and_gap() {
+    let mut harness = Harness::new_ui_state(
+        |ui, widths: &mut Vec<f32>| {
+            widths.clear();
+            widths.push(ui.add(Label::new("Notes")).rect.width());
+            for size in [
+                rusty_components::Size::Sm,
+                rusty_components::Size::Md,
+                rusty_components::Size::Lg,
+            ] {
+                let label = Label::new("Notes")
+                    .glyph(rusty_components::Glyph::Check)
+                    .size(size);
+                widths.push(ui.add(label).rect.width());
+            }
+        },
+        Vec::new(),
+    );
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let tokens = theme.tokens;
+    let widths = harness.state().clone();
+    let text = widths[0];
+    let expected = [
+        tokens.icon_size_sm + 4.0,
+        tokens.icon_size_md + 8.0,
+        tokens.icon_size_lg + 12.0,
+    ];
+    for (got, extra) in widths[1..].iter().zip(expected) {
+        assert!((got - text - extra).abs() < 0.01, "{widths:?}");
+    }
+}
+
+// RC-LABEL-1.3: a truncated label keeps to the width it has and offers its text in a tooltip; a
+// growing one takes the row's free width.
+#[test]
+fn label_truncates_and_grows() {
+    let mut harness = Harness::new_ui_state(
+        |ui, widths: &mut Vec<f32>| {
+            widths.clear();
+            ui.set_width(120.0);
+            widths.push(
+                ui.add(Label::new("A label far too long for its narrow row").truncate(true))
+                    .rect
+                    .width(),
+            );
+            widths.push(ui.add(Label::new("Short").grow(true)).rect.width());
+            widths.push(ui.available_width());
+        },
+        Vec::new(),
+    );
+    harness.run();
+    let widths = harness.state().clone();
+    assert!(widths[0] <= 120.0 + 0.01, "{widths:?}");
+    assert!((widths[1] - widths[2]).abs() < 0.01, "{widths:?}");
+    harness
+        .get_by_label("A label far too long for its narrow row")
+        .hover();
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_label("A label far too long for its narrow row")
+            .count()
+            >= 2,
+        "the tooltip repeats the text"
+    );
+}
+
+// RC-SKELETON-1.1, 1.2: a still placeholder fills in the border color and reaches no assistive
+// technology; a rectangle spans the width at 48 px, a text line is 0.8 em with 0.35 em above
+// and below, a circle 40 px across, and `size` replaces them.
+#[test]
+fn skeleton_shapes_and_fill() {
+    use rusty_components::SkeletonShape;
+    let mut harness = Harness::new_ui_state(
+        |ui, rects: &mut Vec<egui::Rect>| {
+            rects.clear();
+            ui.set_width(300.0);
+            for skeleton in [
+                Skeleton::new(),
+                Skeleton::new().shape(SkeletonShape::Text),
+                Skeleton::new().shape(SkeletonShape::Circle),
+                Skeleton::new().size(egui::vec2(60.0, 10.0)),
+            ] {
+                rects.push(ui.add(skeleton.animated(false)).rect);
+            }
+        },
+        Vec::new(),
+    );
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let em = theme.tokens.font_size;
+    let rects = harness.state().clone();
+    let painted: Vec<(egui::Rect, egui::Color32)> = filled_rects(&harness)
+        .into_iter()
+        .filter(|(_, fill)| *fill == theme.border())
+        .collect();
+    assert_eq!(painted.len(), 4, "{painted:?}");
+    let sizes: Vec<egui::Vec2> = painted.iter().map(|(rect, _)| rect.size()).collect();
+    assert!(
+        (sizes[0] - egui::vec2(300.0, 48.0)).length() < 0.01,
+        "{sizes:?}"
+    );
+    assert!(
+        (sizes[1] - egui::vec2(300.0, 0.8 * em)).length() < 0.01,
+        "{sizes:?}"
+    );
+    assert!((rects[1].height() - 1.5 * em).abs() < 0.01, "{rects:?}");
+    assert!(
+        (sizes[2] - egui::vec2(40.0, 40.0)).length() < 0.01,
+        "{sizes:?}"
+    );
+    assert!(
+        (sizes[3] - egui::vec2(60.0, 10.0)).length() < 0.01,
+        "{sizes:?}"
+    );
+    assert_eq!(
+        harness
+            .query_all(egui_kittest::kittest::By::new().predicate(hidden_node))
+            .count(),
+        4,
+        "each placeholder is hidden from assistive technology"
+    );
+}
+
+fn hidden_node(node: &egui_kittest::kittest::AccessKitNode<'_>) -> bool {
+    node.is_hidden()
+}
+
+// RC-SKELETON-3.1: skeleton text draws three lines by default, the last 60% wide.
+#[test]
+fn skeleton_text_lines() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.set_width(200.0);
+        ui.add(SkeletonText::default().animated(false));
+        ui.add(SkeletonText::new(0).animated(false));
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let widths: Vec<f32> = filled_rects(&harness)
+        .iter()
+        .filter(|(_, fill)| *fill == theme.border())
+        .map(|(rect, _)| rect.width())
+        .collect();
+    assert_eq!(
+        widths,
+        [200.0, 200.0, 120.0, 200.0],
+        "three lines, then one"
+    );
+}
+
+// RC-SKELETON-2.2: content shown after loading works and keeps its state.
+#[test]
+fn skeleton_content_keeps_its_state() {
+    let mut harness = Harness::new_ui_state(
+        |ui, loading: &mut bool| {
+            Skeleton::new().loading(*loading).show(ui, |ui| {
+                egui::CollapsingHeader::new("More").show(ui, |ui| {
+                    ui.label("Inside");
+                });
+            });
+        },
+        false,
+    );
+    harness.run();
+    harness.get_by_label("More").click();
+    harness.run();
+    harness.get_by_label("Inside");
+    *harness.state_mut() = true;
+    harness.run();
+    *harness.state_mut() = false;
+    harness.run();
+    harness.get_by_label("Inside");
+    harness.get_by_label("More").click();
+    harness.run();
+    assert!(harness.query_by_label("Inside").is_none(), "it still works");
+}
+
+// RC-EXPAND-TOGGLE-1.4, 1.8: a disabled toggle takes no press; a pending one refuses presses and
+// adds "Loading" to its name.
+#[test]
+fn expand_toggle_disabled_and_pending() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (first, second): &mut (bool, bool)| {
+            ui.add(ExpandToggle::new(first).label("Details").enabled(false));
+            ui.add(ExpandToggle::new(second).label("History").pending(true));
+        },
+        (false, false),
+    );
+    harness.run();
+    let details = harness.get_by_role_and_label(Role::Button, "Details");
+    assert!(details.accesskit_node().is_disabled());
+    details.click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "History Loading")
+        .click();
+    harness.run();
+    assert_eq!(*harness.state(), (false, false));
+}
+
+// RC-EXPAND-TOGGLE-1.6: sizes take the control heights.
+#[test]
+fn expand_toggle_sizes() {
+    use rusty_components::Size;
+    let mut harness = Harness::new_ui_state(
+        |ui, heights: &mut Vec<f32>| {
+            heights.clear();
+            for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+                let mut open = false;
+                heights.push(
+                    ui.add(ExpandToggle::new(&mut open).size(size))
+                        .rect
+                        .height(),
+                );
+            }
+        },
+        Vec::new(),
+    );
+    harness.run();
+    let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
+    let expected: Vec<f32> = [Size::Xs, Size::Sm, Size::Md, Size::Lg]
+        .into_iter()
+        .map(|size| size.control_height(tokens))
+        .collect();
+    assert_eq!(harness.state(), &expected);
+}
+
+// RC-EXPAND-TOGGLE-1.9: `glyph` replaces the chevron in both states.
+#[test]
+fn expand_toggle_glyph() {
+    let draw = |expanded: bool| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, open: &mut bool| {
+                ui.add(ExpandToggle::new(open).glyph(rusty_components::Glyph::Plus));
+            },
+            expanded,
+        );
+        harness.run();
+        let plain = Harness::new_ui_state(
+            move |ui, open: &mut bool| {
+                ui.add(ExpandToggle::new(open));
+            },
+            expanded,
+        );
+        (harness, plain)
+    };
+    for expanded in [false, true] {
+        let (mut custom, mut plain) = draw(expanded);
+        custom.run();
+        plain.run();
+        let shapes = |harness: &Harness<'_, bool>| format!("{:?}", harness.output().shapes);
+        assert_ne!(
+            shapes(&custom),
+            shapes(&plain),
+            "the glyph replaces the chevron"
+        );
+    }
+}
+
+// RC-SECTION-HEADER-1.1, 1.6: the actions follow the title, which keeps the width they leave; in a
+// narrow header they drop below it.
+#[test]
+fn section_header_actions_follow_or_drop_below() {
+    let header = |width: f32| {
+        let mut harness = Harness::new_ui(move |ui| {
+            ui.set_width(width);
+            SectionHeader::new("Members")
+                .description("Who can see it")
+                .show(ui, |ui| {
+                    ui.add(Button::new("Invite"));
+                    ui.add(Button::new("Export"));
+                });
+        });
+        harness.run();
+        let title = harness
+            .get_by_role_and_label(Role::Heading, "Members")
+            .rect();
+        let invite = harness.get_by_role_and_label(Role::Button, "Invite").rect();
+        let export = harness.get_by_role_and_label(Role::Button, "Export").rect();
+        (title, invite, export)
+    };
+    let (title, invite, export) = header(600.0);
+    assert!(
+        invite.left() >= title.right() + 16.0 - 0.5,
+        "{title:?} {invite:?}"
+    );
+    assert!(
+        (export.left() - invite.right() - 8.0).abs() < 0.5,
+        "{invite:?} {export:?}"
+    );
+    assert!(invite.top() < title.bottom(), "beside the title");
+    let (title, invite, _) = header(240.0);
+    assert!(
+        invite.top() >= title.bottom(),
+        "below the title: {title:?} {invite:?}"
+    );
+}
+
+// RC-SECTION-HEADER-1.2: `heading_level` sets the heading's level.
+#[test]
+fn section_header_heading_level() {
+    let mut harness = Harness::new_ui(|ui| {
+        SectionHeader::new("Plain").show(ui, |_| {});
+        SectionHeader::new("Fifth")
+            .heading_level(5)
+            .show(ui, |_| {});
+    });
+    harness.run();
+    assert_eq!(
+        level(&harness.get_by_role_and_label(Role::Heading, "Fifth")),
+        Some(5)
+    );
+    assert_ne!(
+        level(&harness.get_by_role_and_label(Role::Heading, "Plain")),
+        Some(5)
+    );
+}

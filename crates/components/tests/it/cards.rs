@@ -290,3 +290,200 @@ fn cards_open_until_some_are_selected() {
         Some(true)
     );
 }
+
+/// The card's frame as painted: the 1 px stroked rect in the raised or surface fill.
+fn card_frame<S>(harness: &Harness<'_, S>) -> Option<egui::epaint::RectShape> {
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Rect(rect) = &clipped.shape
+            && (rect.fill == theme.raised() || rect.fill == theme.surface())
+            && (rect.stroke.width - 1.0).abs() < f32::EPSILON
+        {
+            Some(rect.clone())
+        } else {
+            None
+        }
+    })
+}
+
+/// A card built by `build` with a body that records where its `Ui` starts, after `passes`.
+fn built_card(build: fn(Card<'_>) -> Card<'_>) -> Harness<'static, egui::Pos2> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, body: &mut egui::Pos2| {
+            build(Card::new("card")).show(ui, |ui| {
+                *body = ui.max_rect().min;
+                ui.label("Body text");
+            });
+        },
+        egui::Pos2::ZERO,
+    );
+    harness.run();
+    harness
+}
+
+fn as_is(card: Card<'_>) -> Card<'_> {
+    card
+}
+
+fn panel(card: Card<'_>) -> Card<'_> {
+    card.variant(rusty_components::CardVariant::Panel)
+}
+
+fn selected(card: Card<'_>) -> Card<'_> {
+    card.selected(true)
+}
+
+fn interactive_flush(card: Card<'_>) -> Card<'_> {
+    card.interactive(true).flush(true)
+}
+
+fn comfortable(card: Card<'_>) -> Card<'_> {
+    card.density(rusty_components::CardDensity::Comfortable)
+}
+
+fn compact(card: Card<'_>) -> Card<'_> {
+    card.density(rusty_components::CardDensity::Compact)
+}
+
+fn tight(card: Card<'_>) -> Card<'_> {
+    card.density(rusty_components::CardDensity::Tight)
+}
+
+fn small(card: Card<'_>) -> Card<'_> {
+    card.size(rusty_components::Size::Sm)
+}
+
+// RC-CARD-2.1: a card draws on the raised surface, a panel card on the muted one.
+#[test]
+fn panel_cards_draw_on_the_muted_surface() {
+    let harness = built_card(as_is);
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    assert_eq!(
+        card_frame(&harness).map(|frame| frame.fill),
+        Some(theme.raised())
+    );
+    let harness = built_card(panel);
+    assert_eq!(
+        card_frame(&harness).map(|frame| frame.fill),
+        Some(theme.surface())
+    );
+}
+
+// RC-CARD-2.3: a selected card draws a 2 px accent edge: its border and a 1 px line inside it.
+#[test]
+fn selected_cards_draw_an_accent_edge() {
+    let harness = built_card(selected);
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let frame = card_frame(&harness);
+    assert_eq!(
+        frame.as_ref().map(|frame| frame.stroke.color),
+        Some(theme.accent())
+    );
+    let inner = frame.and_then(|frame| {
+        harness.output().shapes.iter().find_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.stroke.color == theme.accent()
+                && rect.rect == frame.rect.shrink(1.0)
+            {
+                Some(rect.stroke.width)
+            } else {
+                None
+            }
+        })
+    });
+    assert_eq!(inner, Some(1.0));
+}
+
+// RC-CARD-2.4: an interactive card strengthens its border under the pointer; a flush card has
+// square corners.
+#[test]
+fn interactive_cards_strengthen_their_border_on_hover() {
+    let mut harness = built_card(interactive_flush);
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let frame = card_frame(&harness);
+    assert_eq!(
+        frame.as_ref().map(|frame| frame.stroke.color),
+        Some(theme.border())
+    );
+    assert_eq!(
+        frame.as_ref().map(|frame| frame.corner_radius),
+        Some(egui::CornerRadius::ZERO)
+    );
+    let rect = frame.map_or(egui::Rect::NOTHING, |frame| frame.rect);
+    harness.hover_at(rect.center());
+    harness.run();
+    assert_eq!(
+        card_frame(&harness).map(|frame| frame.stroke.color),
+        Some(theme.border_strong())
+    );
+    let rounded = card_frame(&built_card(as_is)).map(|frame| frame.corner_radius);
+    assert!(rounded.is_some_and(|corner| corner.nw > 0), "{rounded:?}");
+}
+
+/// How far into the card's frame its body starts.
+fn body_inset(build: fn(Card<'_>) -> Card<'_>) -> egui::Vec2 {
+    let harness = built_card(build);
+    let frame = card_frame(&harness).map_or(egui::Rect::NOTHING, |frame| frame.rect);
+    *harness.state() - frame.min
+}
+
+// RC-CARD-2.2, RC-CARD-2.6: a density gives the card one interior padding (10, 8 or 6 by 4 px)
+// in place of the parts' insets; a small card insets its body 12 by 8 px instead of 16 by 12. The
+// frame's 1 px border comes before either.
+#[test]
+fn densities_and_sizes_inset_the_body() {
+    let near = |inset: egui::Vec2, x: f32, y: f32| {
+        assert!(
+            (inset.x - x - 1.0).abs() < 0.01 && (inset.y - y - 1.0).abs() < 0.01,
+            "{inset:?} for {x} by {y}"
+        );
+    };
+    near(body_inset(as_is), 16.0, 12.0);
+    near(body_inset(small), 12.0, 8.0);
+    near(body_inset(comfortable), 10.0, 10.0);
+    near(body_inset(compact), 8.0, 8.0);
+    near(body_inset(tight), 6.0, 4.0);
+}
+
+// RC-CARD-4.1: media draws first, edge to edge across the card's interior padding.
+#[test]
+fn media_spans_the_card_edge_to_edge() {
+    type Seen = (Option<egui::Rect>, Option<egui::Rect>);
+    let mut harness = Harness::new_ui_state(
+        |ui, seen: &mut Seen| {
+            Card::new("card")
+                .title("Orchard row")
+                .density(rusty_components::CardDensity::Comfortable)
+                .media(|ui| {
+                    seen.0 = Some(ui.max_rect());
+                    ui.label("Media");
+                })
+                .show(ui, |ui| {
+                    seen.1 = Some(ui.max_rect());
+                    ui.label("Body text");
+                });
+        },
+        (None, None),
+    );
+    harness.run();
+    let frame = card_frame(&harness).map_or(egui::Rect::NOTHING, |frame| frame.rect);
+    let (media, body) = *harness.state();
+    let media = media.unwrap_or(egui::Rect::NOTHING);
+    let body = body.unwrap_or(egui::Rect::NOTHING);
+    assert!(
+        (media.left() - frame.left() - 1.0).abs() < 0.01
+            && (media.top() - frame.top() - 1.0).abs() < 0.01,
+        "media {media:?} in {frame:?}"
+    );
+    assert!(
+        (media.width() - (frame.width() - 2.0)).abs() < 0.01,
+        "{media:?}"
+    );
+    let title = harness
+        .get_by_role_and_label(Role::Heading, "Orchard row")
+        .rect();
+    assert!(
+        title.top() > media.top() && body.top() > title.top(),
+        "media is not first"
+    );
+}

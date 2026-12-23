@@ -760,3 +760,191 @@ fn the_toggle_flips_and_follows_the_composer() {
     }
     assert!(!off.state().1);
 }
+
+/// What a host's own control read from the composer's controls.
+#[derive(Default)]
+struct Read {
+    enabled: bool,
+    width: Option<f32>,
+    compact: Option<bool>,
+    controls_enabled: Option<bool>,
+}
+
+fn menu_sections() -> Vec<ComposerMenuSection> {
+    let many = (1..=12)
+        .map(|index| ComposerMenuItem::new(format!("t{index}"), format!("Tool {index}")))
+        .collect();
+    vec![
+        ComposerMenuSection::new(
+            "add",
+            "Add",
+            vec![
+                ComposerMenuItem::new("photo", "Photo")
+                    .glyph(rusty_components::Glyph::Photo)
+                    .description("From the library")
+                    .shortcut("Ctrl+P"),
+                ComposerMenuItem::new("scan", "Scan")
+                    .description("With the camera")
+                    .disabled(Some("No camera found")),
+                ComposerMenuItem::new("more", "More sources").items(vec![
+                    ComposerMenuItem::new("drive", "Shared drive"),
+                    ComposerMenuItem::new("link", "From a link"),
+                ]),
+            ],
+        ),
+        ComposerMenuSection::new("tools", "Tools", many),
+    ]
+}
+
+fn menu_harness(read: Read) -> Harness<'static, Read> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 700.0))
+        .build_ui_state(
+            |ui, read: &mut Read| {
+                ui.add_space(500.0);
+                let sections = menu_sections();
+                let mut draft = ComposerMessage::default();
+                let mut seen = (None, None);
+                let mut composer = MessageComposer::new("menu-composer")
+                    .value(&mut draft)
+                    .enabled(read.enabled)
+                    .start_controls(|ui, controls| {
+                        seen = (Some(controls.compact()), Some(controls.enabled()));
+                        controls.menu(ui, &sections);
+                        // A host's own control, too wide for a narrow row.
+                        ui.add(rusty_components::Button::new(
+                            "A host control with a long label",
+                        ));
+                    });
+                if let Some(width) = read.width {
+                    composer = composer.width(width);
+                }
+                let _ = composer.show(ui);
+                (read.compact, read.controls_enabled) = seen;
+            },
+            read,
+        );
+    harness.run_steps(4);
+    harness
+}
+
+/// Whether `text` is painted in the last pass, nested shapes included.
+fn painted(harness: &Harness<'_, Read>, text: &str) -> bool {
+    fn holds(shape: &egui::Shape, text: &str) -> bool {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().any(|shape| holds(shape, text)),
+            egui::Shape::Text(shape) => shape.galley.text().contains(text),
+            egui::Shape::Noop
+            | egui::Shape::Circle(_)
+            | egui::Shape::Ellipse(_)
+            | egui::Shape::LineSegment { .. }
+            | egui::Shape::Path(_)
+            | egui::Shape::Band(_)
+            | egui::Shape::Rect(_)
+            | egui::Shape::Mesh(_)
+            | egui::Shape::QuadraticBezier(_)
+            | egui::Shape::CubicBezier(_)
+            | egui::Shape::Callback(_)
+            | egui::Shape::Clear(_) => false,
+        }
+    }
+    harness
+        .output()
+        .shapes
+        .iter()
+        .any(|clipped| holds(&clipped.shape, text))
+}
+
+fn open_menu(harness: &mut Harness<'_, Read>) {
+    harness
+        .get_by_role_and_label(Role::Button, "Add and more")
+        .click();
+    harness.run_steps(3);
+}
+
+// RC-MESSAGE-COMPOSER-5.1: the "+" button named "Add and more" opens a menu above the composer,
+// at its start, each section under its title, scrolling past 320 points.
+#[test]
+fn the_plus_menu_opens_above_in_sections() {
+    let mut harness = menu_harness(Read {
+        enabled: true,
+        ..Read::default()
+    });
+    let input = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .rect();
+    open_menu(&mut harness);
+    for title in ["Add", "Tools"] {
+        assert!(
+            harness.query_by_label(title).is_some(),
+            "no {title} heading"
+        );
+    }
+    let photo = harness.get_by_label_contains("Photo").rect();
+    assert!(
+        photo.bottom() < input.top(),
+        "the menu is not above: {photo:?}"
+    );
+    let button = harness
+        .get_by_role_and_label(Role::Button, "Add and more")
+        .rect();
+    assert!(
+        photo.left() < button.right(),
+        "the menu does not start at the composer's start: {photo:?}"
+    );
+    // Twelve tools and three items do not fit 320 points: the last tool waits below the scroll.
+    let last = harness.query_by_label_contains("Tool 12");
+    let shown = last.is_some_and(|node| {
+        node.accesskit_node()
+            .bounding_box()
+            .is_some_and(|rect| rect.y0 < f64::from(input.top()))
+    });
+    assert!(!shown, "the menu grew past 320 points instead of scrolling");
+}
+
+// RC-MESSAGE-COMPOSER-5.2: an item shows its label, description and shortcut; a disabled item
+// stays listed with its reason in place of its description; an item with items opens a submenu.
+#[test]
+fn plus_menu_items_and_submenus() {
+    let mut harness = menu_harness(Read {
+        enabled: true,
+        ..Read::default()
+    });
+    open_menu(&mut harness);
+    for text in ["From the library", "Ctrl+P", "No camera found"] {
+        assert!(painted(&harness, text), "{text} is not shown");
+    }
+    assert!(!painted(&harness, "With the camera"));
+    let scan = harness.get_by_label_contains("Scan");
+    assert!(scan.accesskit_node().is_disabled());
+    harness.get_by_label_contains("Scan").click();
+    harness.run_steps(2);
+    assert!(
+        harness.query_by_label_contains("Photo").is_some(),
+        "a disabled item closed the menu"
+    );
+    harness.get_by_label_contains("More sources").hover();
+    harness.run_steps(3);
+    harness.get_by_label_contains("More sources").click();
+    harness.run_steps(3);
+    assert!(painted(&harness, "Shared drive"));
+}
+
+// RC-MESSAGE-COMPOSER-6.5: a host's own control reads whether the row is compact and whether the
+// composer is enabled.
+#[test]
+fn host_controls_read_compact_and_enabled() {
+    let wide = menu_harness(Read {
+        enabled: true,
+        ..Read::default()
+    });
+    assert_eq!(wide.state().compact, Some(false));
+    assert_eq!(wide.state().controls_enabled, Some(true));
+    let narrow = menu_harness(Read {
+        enabled: false,
+        width: Some(240.0),
+        ..Read::default()
+    });
+    assert_eq!(narrow.state().compact, Some(true));
+    assert_eq!(narrow.state().controls_enabled, Some(false));
+}

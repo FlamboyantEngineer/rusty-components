@@ -1028,3 +1028,125 @@ fn collapse_all_closes_the_branches_a_filter_opened() {
             .is_none()
     );
 }
+
+fn sized_small(tree: Tree<'_>) -> Tree<'_> {
+    tree
+}
+
+fn sized_medium(tree: Tree<'_>) -> Tree<'_> {
+    tree.size(rusty_components::Size::Md)
+}
+
+fn sized_large(tree: Tree<'_>) -> Tree<'_> {
+    tree.size(rusty_components::Size::Lg)
+}
+
+fn picking(tree: Tree<'_>) -> Tree<'_> {
+    tree.picker(true)
+}
+
+/// The color the row label `text` is painted in.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
+fn label_color(harness: &Harness<'_, Lab>, text: &str) -> Option<egui::Color32> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => shape
+                .galley
+                .job
+                .sections
+                .first()
+                .map(|section| match section.format.color {
+                    egui::Color32::PLACEHOLDER => shape.fallback_color,
+                    color => color,
+                }),
+            _ => None,
+        })
+}
+
+// RC-TREE-4.3: rows are 28 px high at `Sm`, the default, 32 at `Md` and 40 at `Lg`; a picker
+// fades a disabled row as a whole instead of greying its text.
+/// Sizes one tree case.
+type TreeCase = fn(Tree<'_>) -> Tree<'_>;
+
+#[test]
+fn tree_sizes_and_picker_rows() {
+    let sizes: [(TreeCase, f32); 3] = [
+        (sized_small, 28.0),
+        (sized_medium, 32.0),
+        (sized_large, 40.0),
+    ];
+    for (configure, height) in sizes {
+        let mut harness = harness(configure);
+        harness.run();
+        let row = harness
+            .get_by_role_and_label(Role::TreeItem, "Fruit")
+            .rect();
+        assert!((row.height() - height).abs() < 0.5, "{row:?} for {height}");
+    }
+    let theme = |harness: &Harness<'_, Lab>| rusty_components::Theme::of_ctx(&harness.ctx);
+    let mut plain = harness(sized_small);
+    plain.state_mut().state.expanded.insert("fruit".to_owned());
+    plain.run();
+    let grey = theme(&plain).disabled(theme(&plain).text());
+    assert_eq!(label_color(&plain, "Plum"), Some(grey));
+    let mut picker = harness(picking);
+    picker.state_mut().state.expanded.insert("fruit".to_owned());
+    picker.run();
+    let tokens = theme(&picker).tokens;
+    let faded = rusty_components::Theme::mix(
+        egui::Color32::TRANSPARENT,
+        theme(&picker).text(),
+        tokens.disabled_opacity,
+    );
+    assert_eq!(label_color(&picker, "Plum"), Some(faded));
+    assert_ne!(faded, grey);
+}
+
+fn many(count: usize) -> Vec<TreeNode> {
+    (1..=count)
+        .map(|index| TreeNode::new(format!("item-{index}"), format!("Item {index}")))
+        .collect()
+}
+
+/// How many rows a tree of `count` items draws, and the tree's height.
+fn drawn_rows(count: usize, configure: fn(Tree<'_>) -> Tree<'_>) -> (usize, f32) {
+    let nodes = many(count);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 700.0))
+        .build_ui_state(
+            move |ui, (state, height): &mut (TreeState, f32)| {
+                let shown = ui.scope(|ui| {
+                    configure(Tree::new("long", "Items")).show(ui, &nodes, state, |_, _| {})
+                });
+                *height = shown.response.rect.height();
+            },
+            (TreeState::default(), 0.0),
+        );
+    harness.run();
+    let rows = harness
+        .query_all_by(|node| node.role() == Role::TreeItem)
+        .count();
+    (rows, harness.state().1)
+}
+
+fn virtual_and_bounded(tree: Tree<'_>) -> Tree<'_> {
+    tree.virtualized(Some(true)).max_height(200.0)
+}
+
+// RC-TREE-4.5: past 100 items, or when asked, the tree draws only the rows in view; `max_height`
+// bounds it, and it scrolls.
+#[test]
+fn long_trees_draw_only_the_rows_in_view() {
+    assert_eq!(drawn_rows(60, sized_small).0, 60);
+    let (rows, _) = drawn_rows(150, sized_small);
+    assert!(rows < 40, "{rows} of 150 rows drawn in a 700 px window");
+    let (rows, height) = drawn_rows(60, virtual_and_bounded);
+    assert!(rows < 15, "{rows} of 60 rows drawn in 200 px");
+    assert!(height <= 200.5, "the tree is {height} px high");
+}

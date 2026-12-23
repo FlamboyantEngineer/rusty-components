@@ -864,3 +864,290 @@ fn outline_collapses_below_a_level_and_reports_toggles() {
         Some(true)
     );
 }
+
+/// A rail whose expanded width the reader can drag, starting at `width`.
+fn resizable_rail(width: f32) -> Harness<'static, (bool, f32)> {
+    Harness::new_ui_state(
+        |ui, (collapsed, width): &mut (bool, f32)| {
+            let _ = NavigationRail::new("rail", "Main", collapsed)
+                .resizable(width)
+                .show(ui, |rail| {
+                    let _ = rail.item(RailItem::new("Inbox"));
+                });
+        },
+        (false, width),
+    )
+}
+
+// RC-NAVIGATION-RAIL-1.3: a resizable rail ends in a handle named "Resize navigation" that keeps
+// its width between 180 and 400.
+#[test]
+fn rail_resize_handle_bounds_the_width() {
+    let mut harness = resizable_rail(100.0);
+    harness.run();
+    assert!(
+        (harness.state().1 - 180.0).abs() < 0.01,
+        "{}",
+        harness.state().1
+    );
+    harness.get_by_label("Resize navigation").focus();
+    harness.run();
+    harness.key_press(Key::End);
+    harness.run();
+    assert!(
+        (harness.state().1 - 400.0).abs() < 0.01,
+        "{}",
+        harness.state().1
+    );
+    harness.key_press(Key::Home);
+    harness.run();
+    assert!(
+        (harness.state().1 - 180.0).abs() < 0.01,
+        "{}",
+        harness.state().1
+    );
+}
+
+/// The text the frame painted.
+fn painted_words<S>(harness: &Harness<'_, S>) -> Vec<String> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Text(text) = &clipped.shape {
+                Some(text.galley.text().to_owned())
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-NAVIGATION-RAIL-2.1: a section's title is drawn in capitals while expanded and hidden while
+// collapsed; its links stand 2 px apart.
+#[test]
+fn rail_section_titles() {
+    let mut harness = rail_harness(false);
+    harness.run();
+    assert!(painted_words(&harness).iter().any(|word| word == "MAIL"));
+    let inbox = harness.get_by_role_and_label(Role::Link, "Inbox 12").rect();
+    let sent = harness.get_by_role_and_label(Role::Link, "Sent").rect();
+    assert!(
+        (sent.top() - inbox.bottom() - 2.0).abs() < 0.5,
+        "{inbox:?} {sent:?}"
+    );
+    let mut harness = rail_harness(true);
+    harness.run();
+    assert!(!painted_words(&harness).iter().any(|word| word == "MAIL"));
+}
+
+// RC-NAVIGATION-RAIL-2.4: collapsed, a link draws no label, an item without an icon shows its
+// initials, and hovering it shows its label in a tooltip.
+#[test]
+fn rail_collapsed_links_show_initials_and_tooltips() {
+    let mut harness = rail_harness(true);
+    harness.run();
+    let words = painted_words(&harness);
+    assert!(!words.iter().any(|word| word == "Sent"), "{words:?}");
+    assert!(words.iter().any(|word| word == "SE"), "{words:?}");
+    harness.get_by_role_and_label(Role::Link, "Sent").hover();
+    harness.run();
+    assert!(painted_words(&harness).iter().any(|word| word == "Sent"));
+}
+
+// RC-NAVIGATION-RAIL-3.1: the current link is the current page, and the group buttons and the
+// toggle report whether they are expanded.
+#[test]
+fn rail_reports_current_and_expanded() {
+    let mut harness = rail_harness(false);
+    harness.run();
+    let current = |label: &str| {
+        harness
+            .get_by_role_and_label(Role::Link, label)
+            .accesskit_node()
+            .data()
+            .aria_current()
+    };
+    assert_eq!(
+        current("Inbox 12"),
+        Some(egui::accesskit::AriaCurrent::Page)
+    );
+    assert_eq!(current("Sent"), None);
+    let expanded = |harness: &Harness<'_, RailSeen>, label: &str| {
+        harness
+            .get_by_role_and_label(Role::Button, label)
+            .accesskit_node()
+            .data()
+            .is_expanded()
+    };
+    assert_eq!(expanded(&harness, "Folders"), Some(false));
+    assert_eq!(expanded(&harness, "Collapse navigation"), Some(true));
+    harness
+        .get_by_role_and_label(Role::Button, "Folders")
+        .click();
+    harness.run();
+    assert_eq!(expanded(&harness, "Folders"), Some(true));
+}
+
+/// What a 200 by 100 px region over 30 rows draws: its viewport, and the width its content had.
+#[derive(Default)]
+struct Drawn {
+    viewport: Option<egui::Rect>,
+    content_width: f32,
+}
+
+fn rows_region(mode: ScrollbarMode, overview: bool, fades: bool) -> Harness<'static, Drawn> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui_state(
+            move |ui, drawn: &mut Drawn| {
+                let mut region = ScrollRegion::new("rows")
+                    .scrollbar(mode)
+                    .edge_fades(fades)
+                    .max_height(100.0)
+                    .max_width(200.0);
+                if overview {
+                    region = region.overview_layer(
+                        "marks",
+                        [OverviewMarker::new(
+                            0.0,
+                            200.0,
+                            Color32::from_rgb(200, 40, 40),
+                        )],
+                    );
+                }
+                let response = region.show(ui, |ui| {
+                    drawn.content_width = ui.available_width();
+                    for row in 0..30 {
+                        ui.add(egui::Label::new(format!("Row {row}")).selectable(false));
+                    }
+                });
+                drawn.viewport = Some(response.viewport);
+            },
+            Drawn::default(),
+        );
+    harness.run();
+    harness
+}
+
+fn fills_of(harness: &Harness<'_, Drawn>, color: Color32) -> Vec<egui::Rect> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.fill == color
+            {
+                Some(rect.rect)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-SCROLL-REGION-1.2: `Native` leaves the bars to egui; `Overlay` draws its own thin bars, named
+// scroll bars, over the content, which keeps the viewport's whole width.
+#[test]
+fn overlay_bars_take_no_room() {
+    // The overlay's own vertical bar: an 8 px track 2 px in from the viewport's end.
+    let thin_bars = |harness: &Harness<'_, Drawn>| {
+        let viewport = harness.state().viewport.unwrap_or(egui::Rect::NOTHING);
+        harness
+            .query_all_by_role(Role::ScrollBar)
+            .filter(|node| {
+                node.accesskit_node().bounding_box().is_some_and(|rect| {
+                    (rect.width() - 8.0).abs() < 0.01
+                        && (f64::from(viewport.right()) - 2.0 - rect.x1).abs() < 0.01
+                })
+            })
+            .count()
+    };
+    assert_eq!(
+        thin_bars(&rows_region(ScrollbarMode::Native, false, false)),
+        0
+    );
+    let overlay = rows_region(ScrollbarMode::Overlay, false, false);
+    assert_eq!(thin_bars(&overlay), 1);
+    let content = overlay.state().content_width;
+    let view = overlay.state().viewport.map_or(0.0, |rect| rect.width());
+    assert!((content - view).abs() < 0.5, "{content} in {view}");
+}
+
+// RC-SCROLL-REGION-3.1: overview markers draw beside the vertical bar at half opacity, 6 px wide
+// against the edge with native bars and 8 px wide, inset 2 px, with overlay bars.
+#[test]
+fn overview_strip_sits_beside_the_bar() {
+    let color = Color32::from_rgb(200, 40, 40).gamma_multiply(0.5);
+    for (mode, width, inset) in [
+        (ScrollbarMode::Native, 6.0, 0.0),
+        (ScrollbarMode::Overlay, 8.0, 2.0),
+    ] {
+        let harness = rows_region(mode, true, false);
+        let viewport = harness.state().viewport.unwrap_or(egui::Rect::NOTHING);
+        let strip = fills_of(&harness, color);
+        assert!(
+            strip
+                .first()
+                .is_some_and(|rect| (rect.width() - width).abs() < 0.01
+                    && (viewport.right() - inset - rect.right()).abs() < 0.01
+                    && (rect.top() - viewport.top()).abs() < 0.01),
+            "{mode:?}: {strip:?} in {viewport:?}"
+        );
+    }
+}
+
+/// The edge fades of the last pass, meshes shaded in a tint of the text color: each one's depth,
+/// and whether it is at the top.
+fn fades(harness: &Harness<'_, Drawn>) -> Vec<(bool, f32)> {
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let shade = rusty_components::Theme::mix(Color32::TRANSPARENT, theme.text(), theme.tokens.tint);
+    let viewport = harness.state().viewport.unwrap_or(egui::Rect::NOTHING);
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Mesh(mesh) = &clipped.shape
+                && mesh.vertices.iter().any(|vertex| vertex.color == shade)
+            {
+                let bounds = mesh.calc_bounds();
+                Some((
+                    (bounds.top() - viewport.top()).abs() < 0.01,
+                    bounds.height(),
+                ))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-SCROLL-REGION-4.6: edge fades, in a tint of the text color, shade only the edges the content
+// reaches past, 8 px deep at most.
+#[test]
+fn edge_fades_shade_the_edges_with_more_content() {
+    let mut harness = rows_region(ScrollbarMode::Overlay, false, true);
+    // At the top only the bottom edge has more content.
+    assert_eq!(fades(&harness), [(false, 8.0)]);
+    let region = harness.state().viewport.unwrap_or(egui::Rect::NOTHING);
+    harness.hover_at(region.center());
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -60.0),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    harness.run();
+    let both = fades(&harness);
+    assert!(
+        both.contains(&(true, 8.0)) && both.contains(&(false, 8.0)),
+        "{both:?}"
+    );
+
+    let plain = rows_region(ScrollbarMode::Overlay, false, false);
+    assert_eq!(fades(&plain), Vec::<(bool, f32)>::new());
+}

@@ -8,7 +8,8 @@ use egui_kittest::{
 };
 
 use rusty_components::{
-    ActivityKind, CommentAuthor, CommentThread, ReplyOptions, ThreadActivity, ThreadComment,
+    ActivityKind, CommentAuthor, CommentThread, MenuEntry, ReplyOptions, ThreadAction,
+    ThreadActivity, ThreadComment,
 };
 
 /// A host that applies every reported change at once.
@@ -487,4 +488,267 @@ fn times_read_on_the_readers_clock() {
     });
     harness.run_steps(3);
     harness.get_by_label_contains("Mar 2, 2026");
+}
+
+/// What a configured thread reported.
+#[derive(Default)]
+struct Reported {
+    actions: Vec<ThreadAction>,
+    resolve: Vec<bool>,
+}
+
+type Build = for<'a> fn(CommentThread<'a>) -> CommentThread<'a>;
+
+/// A thread of `comments` with `build` setting its options.
+fn built(comments: Vec<ThreadComment>, build: Build) -> Harness<'static, Reported> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 900.0))
+        .build_ui_state(
+            move |ui, reported: &mut Reported| {
+                let thread = CommentThread::new("thread", &comments)
+                    .resolvable(true)
+                    .now(1_765_800_000.0)
+                    .reply(ReplyOptions::default())
+                    .width(480.0);
+                let out = build(thread).show(ui);
+                reported.actions.extend(out.action);
+                reported.resolve.extend(out.resolve);
+            },
+            Reported::default(),
+        );
+    harness.run();
+    harness
+}
+
+fn two_comments() -> Vec<ThreadComment> {
+    Host::default().comments
+}
+
+// RC-COMMENT-THREAD-1.6: a read-only thread draws no composer, no Resolve and no comment menus.
+#[test]
+fn read_only_thread_offers_no_changes() {
+    let harness = built(two_comments(), |thread| thread.read_only(true));
+    assert_eq!(articles_of(&harness), 2);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::MultilineTextInput, "Reply")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Resolve")
+            .is_none()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Comment actions")
+            .is_none()
+    );
+}
+
+fn articles_of<S>(harness: &Harness<'_, S>) -> usize {
+    harness.query_all_by_role(Role::Article).count()
+}
+
+// RC-COMMENT-THREAD-1.7: `error` shows after the comments.
+#[test]
+fn error_shows_after_the_comments() {
+    let harness = built(two_comments(), |thread| {
+        thread.error(Some("The reply did not send."))
+    });
+    let error = harness
+        .get_by_label_contains("The reply did not send.")
+        .rect();
+    let last = harness.get_by_label_contains("Yes, moving it.").rect();
+    assert!(error.top() >= last.bottom(), "{error:?} {last:?}");
+}
+
+// RC-COMMENT-THREAD-1.9: a new thread's composer reads "Add a comment" and "Comment", a thread
+// with comments "Reply"; the reply options rename both.
+#[test]
+fn composer_labels_follow_the_thread() {
+    let harness = built(Vec::new(), |thread| thread);
+    harness.get_by_role_and_label(Role::MultilineTextInput, "Add a comment");
+    harness.get_by_role_and_label(Role::Button, "Comment");
+    let harness = built(two_comments(), |thread| thread);
+    harness.get_by_role_and_label(Role::MultilineTextInput, "Reply");
+    harness.get_by_role_and_label(Role::Button, "Reply");
+    let harness = built(two_comments(), |thread| {
+        thread.reply(ReplyOptions {
+            label: Some("Answer".to_owned()),
+            submit_label: Some("Send".to_owned()),
+            ..ReplyOptions::default()
+        })
+    });
+    harness.get_by_role_and_label(Role::MultilineTextInput, "Answer");
+    harness.get_by_role_and_label(Role::Button, "Send");
+}
+
+// RC-COMMENT-THREAD-1.8: `only_when_selected` shows the composer only on a selected thread.
+#[test]
+fn composer_shows_only_when_selected() {
+    fn only_selected(thread: CommentThread<'_>, selected: bool) -> CommentThread<'_> {
+        thread.selected(selected).reply(ReplyOptions {
+            only_when_selected: true,
+            ..ReplyOptions::default()
+        })
+    }
+    let harness = built(two_comments(), |thread| only_selected(thread, false));
+    assert!(
+        harness
+            .query_by_role_and_label(Role::MultilineTextInput, "Reply")
+            .is_none()
+    );
+    let harness = built(two_comments(), |thread| only_selected(thread, true));
+    harness.get_by_role_and_label(Role::MultilineTextInput, "Reply");
+}
+
+// RC-COMMENT-THREAD-1.15: the thread's menu entries go in "More actions" and report no comment;
+// `first_in_menu` moves the opening comment's entries there.
+#[test]
+fn thread_menu_reports_its_entries() {
+    let comments = || {
+        let mut comments = two_comments();
+        if let Some(first) = comments.first_mut() {
+            first.editable = true;
+            first.deletable = true;
+        }
+        comments
+    };
+    let mut harness = built(comments(), |thread| {
+        thread.menu(vec![MenuEntry::Item(MenuEntry::item("pin", "Pin thread"))])
+    });
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::Button, "Comment actions")
+            .count(),
+        2
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "More actions")
+        .click();
+    harness.run();
+    harness.get_by_label("Pin thread").click();
+    harness.run();
+    assert_eq!(
+        harness.state().actions,
+        [ThreadAction {
+            comment: None,
+            id: "pin".to_owned()
+        }]
+    );
+    let mut harness = built(comments(), |thread| {
+        thread
+            .menu(vec![MenuEntry::Item(MenuEntry::item("pin", "Pin thread"))])
+            .first_in_menu(true)
+    });
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::Button, "Comment actions")
+            .count(),
+        1,
+        "the opener's entries moved to the header"
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "More actions")
+        .click();
+    harness.run();
+    harness.get_by_label("Edit");
+    harness.get_by_label("Pin thread");
+}
+
+// RC-COMMENT-THREAD-1.16: `resolve_in_menu` offers Reopen in the header menu, not as a button.
+#[test]
+fn reopen_in_the_menu() {
+    let mut harness = built(two_comments(), |thread| {
+        thread.resolved(true).resolve_in_menu(true)
+    });
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Reopen")
+            .is_none()
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "More actions")
+        .click();
+    harness.run();
+    harness.get_by_label("Reopen").click();
+    harness.run();
+    assert_eq!(harness.state().resolve, [false]);
+}
+
+// RC-COMMENT-THREAD-1.17: a new thread shows who starts it above its composer.
+#[test]
+fn a_new_thread_shows_its_author() {
+    let harness = built(Vec::new(), |thread| {
+        thread.author(CommentAuthor::new("Ana Lopez"), None)
+    });
+    let name = harness.get_by_label("Ana Lopez").rect();
+    let input = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Add a comment")
+        .rect();
+    assert!(name.bottom() <= input.top(), "{name:?} {input:?}");
+}
+
+// RC-COMMENT-THREAD-1.10: `indent_replies` indents replies 32 px under the opening comment.
+#[test]
+fn replies_indent_under_the_opener() {
+    let left = |build: Build| {
+        let harness = built(two_comments(), build);
+        let opener = harness.get_by_label_contains("Move the bake time?").rect();
+        let reply = harness.get_by_label_contains("Yes, moving it.").rect();
+        reply.left() - opener.left()
+    };
+    let flat = left(|thread| thread);
+    let indented = left(|thread| thread.indent_replies(true));
+    assert!((indented - flat - 32.0).abs() < 0.5, "{flat} {indented}");
+}
+
+// RC-COMMENT-THREAD-1.11: `status_icon_only` shows Resolved as a focusable image.
+#[test]
+fn resolved_status_as_an_icon() {
+    let mut harness = built(two_comments(), |thread| {
+        thread.resolved(true).status_icon_only(true)
+    });
+    harness
+        .get_by_role_and_label(Role::Image, "Resolved")
+        .focus();
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Image, "Resolved")
+            .accesskit_node()
+            .is_focused(),
+        "a focusable badge"
+    );
+}
+
+// RC-COMMENT-THREAD-2.5: `body` draws a comment in place of its text, and `reactions` after it.
+#[test]
+fn body_and_reactions_draw_for_each_comment() {
+    let harness = built(two_comments(), |thread| {
+        thread
+            .body(|ui, comment| {
+                if comment.id == "1" {
+                    ui.label("Drawn by the host");
+                    true
+                } else {
+                    false
+                }
+            })
+            .reactions(|ui, comment| {
+                ui.label(format!("Reactions of {}", comment.id));
+            })
+    });
+    harness.get_by_label("Drawn by the host");
+    assert!(
+        harness
+            .query_by_label_contains("Move the bake time?")
+            .is_none()
+    );
+    harness.get_by_label_contains("Yes, moving it.");
+    let text = harness.get_by_label("Drawn by the host").rect();
+    let reactions = harness.get_by_label("Reactions of 1").rect();
+    assert!(reactions.top() >= text.bottom());
+    harness.get_by_label("Reactions of 2");
 }

@@ -990,3 +990,330 @@ fn the_field_names_and_describes_its_control() {
         Some("Where the server runs.")
     );
 }
+
+// RC-TEXT-FIELD-1.4: each field keeps its draft under its label, or its `id_salt`, so two fields
+// never share one: typing into the first leaves the second as it was.
+#[test]
+fn fields_keep_their_own_drafts() {
+    let mut harness = Harness::new_ui_state(
+        |ui, values: &mut [String; 4]| {
+            let [street, town, first, second] = values;
+            let _ = TextField::new("Street", street).show(ui);
+            let _ = TextField::new("Town", town).show(ui);
+            let _ = TextField::new("Name", first).id_salt("first").show(ui);
+            let _ = TextField::new("Name", second).id_salt("second").show(ui);
+        },
+        [String::new(), String::new(), String::new(), String::new()],
+    );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Street")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Street")
+        .type_text("Elm");
+    harness.run();
+    let names: Vec<_> = harness
+        .get_all_by_role_and_label(Role::TextInput, "Name")
+        .collect();
+    if let Some(first) = names.first() {
+        first.focus();
+    }
+    harness.run();
+    let names: Vec<_> = harness
+        .get_all_by_role_and_label(Role::TextInput, "Name")
+        .collect();
+    if let Some(first) = names.first() {
+        first.type_text("Ada");
+    }
+    harness.run();
+    let value = |node: &egui_kittest::Node<'_>| node.accesskit_node().value().unwrap_or_default();
+    assert_eq!(
+        value(&harness.get_by_role_and_label(Role::TextInput, "Street")),
+        "Elm"
+    );
+    assert_eq!(
+        value(&harness.get_by_role_and_label(Role::TextInput, "Town")),
+        ""
+    );
+    let names: Vec<String> = harness
+        .get_all_by_role_and_label(Role::TextInput, "Name")
+        .map(|node| value(&node))
+        .collect();
+    assert_eq!(names, ["Ada", ""]);
+}
+
+// RC-TEXT-FIELD-1.2: one line by default; `multiline` shows 3 rows in a frame 64 px high at
+// least; rows set with `rows` size the area by its text alone, without that minimum, and stop
+// growing at their maximum, where it scrolls.
+#[test]
+fn multiline_fields_size_by_their_rows() {
+    #[derive(Default)]
+    struct Page {
+        values: [String; 4],
+        /// Each field's whole height, label included.
+        heights: [f32; 4],
+    }
+    let mut harness = Harness::new_ui_state(
+        |ui, page: &mut Page| {
+            let [one, default, short, three] = &mut page.values;
+            let heights = [
+                ui.scope(|ui| TextField::new("One", one).show(ui)),
+                ui.scope(|ui| TextField::new("Default", default).multiline(true).show(ui)),
+                ui.scope(|ui| {
+                    TextField::new("Short", short)
+                        .multiline(true)
+                        .rows(1, Some(3))
+                        .show(ui)
+                }),
+                ui.scope(|ui| {
+                    TextField::new("Three", three)
+                        .multiline(true)
+                        .rows(3, Some(3))
+                        .show(ui)
+                }),
+            ]
+            .map(|shown| shown.response.rect.height());
+            page.heights = heights;
+        },
+        Page::default(),
+    );
+    harness.run();
+    let text = |harness: &Harness<'_, Page>, role, label: &str| {
+        harness.get_by_role_and_label(role, label).rect().height()
+    };
+    // A one-line text box fills its frame, so the rest of its height is the label's.
+    let one = text(&harness, Role::TextInput, "One");
+    let label = harness.state().heights[0] - one;
+    let frame = |harness: &Harness<'_, Page>, index: usize| harness.state().heights[index] - label;
+    let short = text(&harness, Role::MultilineTextInput, "Short");
+    let three = text(&harness, Role::MultilineTextInput, "Three");
+    let default = text(&harness, Role::MultilineTextInput, "Default");
+    assert!(
+        (default - three).abs() < 0.5,
+        "{default} vs three rows' {three}"
+    );
+    assert!(short < three - 10.0, "{short} vs {three}");
+    assert!(frame(&harness, 1) >= 64.0 - 0.5, "{}", frame(&harness, 1));
+    assert!(frame(&harness, 3) < 64.0, "{}", frame(&harness, 3));
+    for label in ["Short", "Three"] {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, label)
+            .focus();
+        harness.run();
+        for line in ["a", "b", "c", "d", "e"] {
+            harness
+                .get_by_role_and_label(Role::MultilineTextInput, label)
+                .type_text(line);
+            harness.run();
+            harness.key_press(Key::Enter);
+            harness.run();
+        }
+    }
+    // The text runs past three rows, and both frames stop at three: the rest scrolls.
+    let text_height = text(&harness, Role::MultilineTextInput, "Short");
+    let (grown, most) = (frame(&harness, 2), frame(&harness, 3));
+    assert!(text_height > most, "{text_height} vs {most}");
+    assert!(
+        (grown - most).abs() < 0.5,
+        "five lines in at most three rows: {grown} vs {most}"
+    );
+}
+
+/// Where a field's parts land in one layout: the label node, the text box and the painted
+/// description, beside the whole field.
+struct Parts {
+    label: Option<egui::Rect>,
+    input: egui::Rect,
+    description: Option<egui::Rect>,
+    field: egui::Rect,
+}
+
+/// Where `text` is painted, by its galley's rectangle.
+fn painted_at<S>(harness: &Harness<'_, S>, text: &str) -> Option<egui::Rect> {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an egui enum: only the named variants act here, and egui adds more"
+    )]
+    fn walk(shape: &egui::Shape, text: &str) -> Option<egui::Rect> {
+        match shape {
+            egui::Shape::Text(run) if run.galley.job.text == text => {
+                Some(run.galley.rect.translate(run.pos.to_vec2()))
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| walk(shape, text)),
+            _ => None,
+        }
+    }
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| walk(&clipped.shape, text))
+}
+
+fn laid_out(layout: rusty_components::LabelLayout) -> Parts {
+    let mut harness = Harness::new_ui_state(
+        move |ui, field: &mut egui::Rect| {
+            let mut value = String::new();
+            *field = ui
+                .scope(|ui| {
+                    let _ = TextField::new("Name", &mut value)
+                        .label_layout(layout)
+                        .description("As on the card.")
+                        .show(ui);
+                })
+                .response
+                .rect;
+        },
+        egui::Rect::NOTHING,
+    );
+    harness.run();
+    Parts {
+        label: harness
+            .query_by_role_and_label(Role::Label, "Name")
+            .or_else(|| harness.query_by_role_and_label(Role::Label, "Name:"))
+            .map(|label| label.rect()),
+        input: harness
+            .get_by_role_and_label(Role::TextInput, "Name")
+            .rect(),
+        description: painted_at(&harness, "As on the card."),
+        field: *harness.state(),
+    }
+}
+
+// RC-FIELD-1.2: the label sits above the control by default, before it with a colon taking at
+// most half the field, after it, or nowhere while still naming the text box.
+#[test]
+fn label_layouts_place_the_label() {
+    use rusty_components::LabelLayout;
+    let above = laid_out(LabelLayout::LabelControl);
+    let label = above.label.expect("a label above");
+    assert!(
+        label.bottom() <= above.input.top(),
+        "{label:?} {:?}",
+        above.input
+    );
+    assert!((label.left() - above.field.left()).abs() < 0.5);
+
+    let colon = laid_out(LabelLayout::LabelColonControl);
+    let label = colon.label.expect("a label before");
+    assert!(
+        label.right() <= colon.input.left(),
+        "{label:?} {:?}",
+        colon.input
+    );
+    assert!(label.top() < colon.input.bottom() && colon.input.top() < label.bottom());
+    assert!(label.width() <= colon.field.width() / 2.0 + 0.5);
+    let description = colon.description.expect("a description");
+    assert!(
+        description.top() > label.center().y,
+        "{description:?} under {label:?}"
+    );
+    assert!(
+        description.left() >= label.right() - 0.5,
+        "the description starts under the control: {description:?}"
+    );
+
+    let after = laid_out(LabelLayout::ControlLabel);
+    let label = after.label.expect("a label after");
+    assert!(
+        label.left() >= after.input.right(),
+        "{label:?} {:?}",
+        after.input
+    );
+
+    let none = laid_out(LabelLayout::ControlOnly);
+    assert!(none.label.is_none(), "a hidden label still draws");
+}
+
+/// How tall a field stands, with or without a message.
+fn field_height(density: rusty_components::Density, message: Option<&'static str>) -> f32 {
+    let mut harness = Harness::new_ui_state(
+        move |ui, height: &mut f32| {
+            let mut value = String::new();
+            *height = ui
+                .scope(|ui| {
+                    let _ = TextField::new("Name", &mut value)
+                        .density(density)
+                        .error(message)
+                        .show(ui);
+                })
+                .response
+                .rect
+                .height();
+        },
+        0.0,
+    );
+    harness.run();
+    *harness.state()
+}
+
+// RC-FIELD-1.5: the default density keeps the message line, so a message moves nothing; a
+// compact field takes it only while a message shows.
+#[test]
+fn density_keeps_or_takes_the_message_line() {
+    use rusty_components::Density;
+    let resting = field_height(Density::Default, None);
+    assert!((field_height(Density::Default, Some("Required.")) - resting).abs() < 0.5);
+    let compact = field_height(Density::Compact, None);
+    assert!(compact < resting, "{compact} vs {resting}");
+    assert!(field_height(Density::Compact, Some("Required.")) > compact + 0.5);
+}
+
+// RC-FIELD-1.6: a field is 280 px wide, never wider than its space, unless `width` says.
+#[test]
+fn fields_are_280_wide_within_their_space() {
+    let widths = [(None, 600.0), (None, 200.0), (Some(350.0), 600.0)].map(|(width, room)| {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(room, 200.0))
+            .build_ui_state(
+                move |ui, drawn: &mut f32| {
+                    let mut value = String::new();
+                    *drawn = ui
+                        .scope(|ui| {
+                            let field = TextField::new("Name", &mut value);
+                            let _ = match width {
+                                Some(width) => field.width(width),
+                                None => field,
+                            }
+                            .show(ui);
+                        })
+                        .response
+                        .rect
+                        .width();
+                },
+                0.0,
+            );
+        harness.run();
+        (*harness.state(), harness.ctx.content_rect().width())
+    });
+    let [(wide, _), (narrow, room), (set, _)] = widths;
+    assert!((wide - 280.0).abs() < 0.5, "{wide}");
+    assert!(narrow < 280.0 && narrow <= room, "{narrow} in {room}");
+    assert!((set - 350.0).abs() < 0.5, "{set}");
+}
+
+// RC-FIELD-3.2: an issue carries its severity, message and validity state; only errors make
+// the field invalid.
+#[test]
+fn issues_carry_severity_message_and_validity() {
+    let short = Issue::error("Too short.").with_validity(Validity::TooShort);
+    assert_eq!(
+        (short.severity, short.message.as_str(), short.validity),
+        (
+            rusty_components::Severity::Error,
+            "Too short.",
+            Some(Validity::TooShort)
+        )
+    );
+    let unusual = Issue::warning("Unusual.");
+    assert_eq!(
+        (unusual.severity, unusual.validity),
+        (rusty_components::Severity::Warning, None)
+    );
+    assert!(!Validation::decide(false, false, vec![unusual.clone()], false).is_invalid());
+    let both = Validation::decide(false, false, vec![unusual, short], false);
+    assert!(both.is_invalid());
+    assert_eq!(both.message.as_deref(), Some("Too short."));
+}

@@ -918,3 +918,91 @@ fn home_end_and_page_keys_move_the_highlight() {
         assert_eq!(press(Key::PageDown), 1 + page);
     }
 }
+
+fn inside_chips(select: SelectField<'_>) -> SelectField<'_> {
+    select.chip_placement(rusty_components::ChipPlacement::Inside)
+}
+
+// RC-SELECT-FIELD-4.4: chips placed inside draw in the field's frame, before its chevron; by
+// default they follow under it.
+#[test]
+fn chips_inside_the_frame() {
+    let chip_row = |build: fn(SelectField<'_>) -> SelectField<'_>| {
+        let mut harness = multiple(build);
+        harness.state_mut().values = vec!["apple".to_owned()];
+        harness.run();
+        let field = harness
+            .get_by_role_and_label(Role::ComboBox, "Fruit")
+            .rect();
+        let chip = harness.get_by_label("Remove Apple").rect();
+        (field, chip)
+    };
+    let (field, chip) = chip_row(inside_chips);
+    assert!(
+        field.y_range().contains(chip.center().y) && chip.right() < field.right() - 16.0,
+        "the chip {chip:?} is not inside {field:?} before the chevron"
+    );
+    let (field, chip) = chip_row(|select| select);
+    assert!(
+        chip.top() >= field.bottom(),
+        "the chip {chip:?} is not under {field:?}"
+    );
+}
+
+fn with_paris_disabled() -> Vec<TreeNode> {
+    vec![
+        TreeNode::new("paris", "Paris").disabled(true),
+        TreeNode::new("tokyo", "Tokyo"),
+    ]
+}
+
+// RC-SELECT-FIELD-9.1: a tree choice reads its nodes' labels and disabled marks, and keeps the
+// field's clear button.
+#[test]
+fn tree_choice_keeps_the_field_around_it() {
+    let mut harness = Harness::new_ui_state(
+        |ui, picks: &mut Picks| {
+            let response = SelectField::single("Fruit", &mut picks.value)
+                .tree(with_paris_disabled())
+                .clearable(true)
+                .show(ui);
+            record(picks, &response);
+        },
+        Picks::default(),
+    );
+    open(&mut harness);
+    assert_eq!(tree_rows(&harness), ["Paris", "Tokyo"]);
+    let paris = harness.get_by_role_and_label(Role::TreeItem, "Paris");
+    assert!(paris.accesskit_node().is_disabled());
+    press_row(&mut harness, "Paris");
+    assert_eq!(harness.state().value, None);
+    press_row(&mut harness, "Tokyo");
+    assert_eq!(harness.state().value.as_deref(), Some("tokyo"));
+    assert_eq!(trigger_text(&harness), "Tokyo");
+    harness.get_by_label("Clear Fruit").click();
+    harness.run();
+    assert_eq!(harness.state().value, None);
+}
+
+// RC-SELECT-FIELD-9.5: a chosen id that no node names reads as the id itself, in italics.
+#[test]
+fn an_unknown_tree_id_reads_as_itself_in_italics() {
+    let mut harness = tree_single(|select| select);
+    harness.state_mut().value = Some("atlantis".to_owned());
+    harness.run();
+    assert_eq!(trigger_text(&harness), "atlantis");
+    let italic = harness.output().shapes.iter().any(|clipped| {
+        if let egui::Shape::Text(text) = &clipped.shape {
+            text.galley.text() == "atlantis"
+                && text
+                    .galley
+                    .job
+                    .sections
+                    .iter()
+                    .all(|section| section.format.italics)
+        } else {
+            false
+        }
+    });
+    assert!(italic, "the unknown id is not drawn in italics");
+}

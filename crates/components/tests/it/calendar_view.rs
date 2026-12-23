@@ -768,3 +768,111 @@ fn a_time_past_the_day_is_its_last_minute() {
         assert_eq!(time.minute, 1439, "{hour}:{minute}");
     }
 }
+
+// RC-CALENDAR-VIEW-1.4: only today's cell is named as today.
+#[test]
+fn only_today_is_named_today() {
+    let mut harness = calendar(book(CalendarViewKind::Month));
+    harness.run();
+    let today: Vec<String> = harness
+        .query_all_by_role(Role::GridCell)
+        .filter_map(|cell| cell.accesskit_node().label())
+        .filter(|name| name.ends_with(", Today"))
+        .collect();
+    assert_eq!(today, ["Wednesday, March 11, 2026, Today"]);
+}
+
+// RC-CALENDAR-VIEW-1.6: the focused day stops at the last day the calendar reaches.
+#[test]
+fn the_focused_day_stops_at_the_ends() {
+    let mut late = book(CalendarViewKind::Month);
+    late.state.date = day("9998-12-20");
+    let mut harness = calendar(late);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Next month")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().state.date, day("9998-12-31"));
+    let mut early = book(CalendarViewKind::Month);
+    early.state.date = day("0002-01-10");
+    let mut harness = calendar(early);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Previous month")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().state.date, day("0002-01-01"));
+}
+
+// RC-CALENDAR-VIEW-1.7: the day view is one column of the week's time grid.
+#[test]
+fn the_day_view_shows_one_day() {
+    let mut harness = calendar(book(CalendarViewKind::Day));
+    harness.run();
+    assert_eq!(harness.query_all_by_role(Role::ColumnHeader).count(), 1);
+    harness.get_by_role_and_label(Role::Button, "Review, 10:00 – 11:00 AM");
+    assert!(harness.query_by_label_contains("Retro").is_none());
+}
+
+fn noted(date: Date) -> Option<String> {
+    (date == day("2026-03-11")).then(|| "On call".to_owned())
+}
+
+// RC-CALENDAR-VIEW-3.1: `day_note` draws its text in the day's cell; no note draws nothing.
+#[test]
+fn day_notes_draw_in_their_cells() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1100.0, 1400.0))
+        .build_ui_state(
+            |ui, book: &mut Book| {
+                let _ = CalendarView::new("Team", &book.events, &mut book.state)
+                    .today(day("2026-03-11"))
+                    .day_note(|day| noted(day.date))
+                    .show(ui);
+            },
+            book(CalendarViewKind::Month),
+        );
+    harness.run();
+    let cell = harness
+        .get_by_role_and_label(Role::GridCell, "Wednesday, March 11, 2026, Today")
+        .rect();
+    let notes: Vec<egui::Pos2> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Text(text) = &clipped.shape
+                && text.galley.text() == "On call"
+            {
+                Some(text.pos)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(notes.len(), 1, "one day has a note");
+    assert!(
+        notes.iter().all(|note| cell.contains(*note)),
+        "{notes:?} {cell:?}"
+    );
+}
+
+// RC-CALENDAR-VIEW-5.2: Edit reports the choice and opens no editor of the calendar's own.
+#[test]
+fn edit_opens_no_editor() {
+    let mut harness = calendar(book(CalendarViewKind::Week));
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Review, 10:00 – 11:00 AM")
+        .focus();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
+    harness.run();
+    harness.get_by_label("Edit").click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().menu.len(), 1);
+    assert_eq!(harness.query_all_by_role(Role::TextInput).count(), 0);
+    assert!(harness.query_by_role(Role::Dialog).is_none());
+}

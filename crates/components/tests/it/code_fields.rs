@@ -711,3 +711,43 @@ fn leaving_a_refused_composition_commits_the_value() {
     assert_eq!(value, "kant7");
     assert_eq!(commits, &["kant7"]);
 }
+
+// RC-PIN-INPUT-1.1: the pin input is a group named by its label of `length` cells, 1 to 64.
+#[test]
+fn pin_input_cells() {
+    for (length, cells) in [(6, 6), (0, 1), (100, 64)] {
+        let mut harness = pin_harness("", length, |pin| pin);
+        harness.run();
+        harness.get_by_role_and_label(Role::Group, "Code");
+        let count = harness
+            .query_all_by_label_contains("Character ")
+            .filter(|node| {
+                node.accesskit_node()
+                    .label()
+                    .is_some_and(|name| name.ends_with(&format!(" of {cells}")))
+            })
+            .count();
+        assert_eq!(count, cells, "{length} asked");
+    }
+}
+
+// RC-PIN-INPUT-2.7: given a committed code, a different one offers a restore button that puts it
+// back.
+#[test]
+fn pin_input_restores_the_committed_code() {
+    let mut harness = pin_harness("123000", 6, |pin| {
+        pin.committed("123456").show_restore_button(true)
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Restore Code")
+        .click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().value, "123456");
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Restore Code")
+            .is_none()
+    );
+}

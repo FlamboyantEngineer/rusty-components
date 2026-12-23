@@ -941,3 +941,224 @@ fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
         assert_eq!(focused_label(&harness).as_deref(), Some("Row 1"));
     }
 }
+
+/// Horizontal rules the frame painted, by their height on screen.
+fn rules<S>(harness: &Harness<'_, S>) -> Vec<f32> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::LineSegment { points, .. } = &clipped.shape
+                && (points[0].y - points[1].y).abs() < 0.01
+            {
+                Some(points[0].y)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// The text the frame painted, with its color.
+fn painted<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::Color32, egui::Pos2)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Text(text) = &clipped.shape {
+                let color = text
+                    .galley
+                    .job
+                    .sections
+                    .first()
+                    .map(|section| section.format.color)
+                    .filter(|color| *color != egui::Color32::PLACEHOLDER)
+                    .unwrap_or(text.fallback_color);
+                Some((text.galley.text().to_owned(), color, text.pos))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-LIST-ROW-1.1: a list is a list named by its label; a row with no command is a focusable
+// read-only row.
+#[test]
+fn a_named_list_of_rows() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = List::new("pages").label("Pages").show(ui, |list| {
+            list.row(ListRow::new("notes", "Notes"));
+        });
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::List, "Pages");
+    harness.get_by_label("Notes").focus();
+    harness.run();
+    assert!(harness.get_by_label("Notes").is_focused());
+}
+
+fn divided_list(ui: &mut egui::Ui, loading: &mut Option<ListLoading>) {
+    let _ = List::new("rows")
+        .label("Rows")
+        .divided(true)
+        .loading(*loading)
+        .show(ui, |list| {
+            list.row(ListRow::new("a", "Alpha"));
+            list.row(ListRow::new("b", "Beta"));
+            list.separator();
+            list.row(ListRow::new("c", "Gamma"));
+            list.row(ListRow::new("d", "Delta"));
+        });
+}
+
+// RC-LIST-ROW-1.6, RC-LIST-ROW-1.8: a divided list rules between neighbouring rows but not beside
+// a separator, which stands 4 px clear of the rows on each side; a loading list is busy.
+#[test]
+fn dividers_separators_and_loading() {
+    let mut harness = Harness::new_ui_state(divided_list, None);
+    harness.run();
+    let row = |label: &str| harness.get_by_label(label).rect();
+    let (beta, gamma) = (row("Beta"), row("Gamma"));
+    assert!(
+        (gamma.top() - beta.bottom() - 9.0).abs() < 1.0,
+        "{beta:?} {gamma:?}"
+    );
+    let lines = rules(&harness);
+    assert_eq!(
+        lines.len(),
+        3,
+        "Alpha|Beta, the separator, Gamma|Delta: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|y| (y - f32::midpoint(beta.bottom(), gamma.top())).abs() < 1.0),
+        "{lines:?}"
+    );
+    assert!(
+        !harness
+            .get_by_role_and_label(Role::List, "Rows")
+            .accesskit_node()
+            .is_busy()
+    );
+    *harness.state_mut() = Some(ListLoading::Loading);
+    harness.step();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::List, "Rows")
+            .accesskit_node()
+            .is_busy()
+    );
+}
+
+// RC-LIST-ROW-2.2: trailing controls follow the primary control in the row, not inside it.
+#[test]
+fn trailing_controls_follow_the_primary_control() {
+    let mut harness = Harness::new_ui_state(
+        |ui, end: &mut f32| {
+            ui.set_width(400.0);
+            let _ = List::new("files").show(ui, |list| {
+                let _ = list.row_with(ListRow::new("a", "Report").action(), |ui| {
+                    let _remove = ui.button("Remove");
+                });
+            });
+            *end = ui.min_rect().right();
+        },
+        0.0,
+    );
+    harness.run();
+    let primary = harness.get_by_role_and_label(Role::Button, "Report").rect();
+    let remove = harness.get_by_role_and_label(Role::Button, "Remove").rect();
+    let end = *harness.state();
+    assert!(remove.left() >= primary.right(), "{primary:?} {remove:?}");
+    assert!((end - remove.right() - 8.0).abs() < 1.5, "{remove:?} {end}");
+}
+
+// RC-LIST-ROW-2.7: a danger row draws its meta line in the danger color.
+#[test]
+fn a_danger_row_draws_its_meta_in_danger() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = List::new("jobs").show(ui, |list| {
+            list.row(
+                ListRow::new("a", "Upload")
+                    .meta("Failed")
+                    .tone(rusty_components::Tone::Danger),
+            );
+            list.row(ListRow::new("b", "Export").meta("Done"));
+        });
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let text = painted(&harness);
+    let color = |word: &str| {
+        text.iter()
+            .find(|(painted, _, _)| painted == word)
+            .map(|(_, color, _)| *color)
+    };
+    assert_eq!(color("Failed"), Some(theme.tokens.danger.color()));
+    assert_ne!(color("Done"), Some(theme.tokens.danger.color()));
+}
+
+// RC-LIST-ROW-2.10: row sizes are 40, 32 and 24 px tall.
+#[test]
+fn row_sizes() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = List::new("sizes").show(ui, |list| {
+            for (key, size) in [
+                ("md", rusty_components::Size::Md),
+                ("sm", rusty_components::Size::Sm),
+                ("xs", rusty_components::Size::Xs),
+            ] {
+                list.row(ListRow::new(key, key).action().size(size));
+            }
+        });
+    });
+    harness.run();
+    let height = |label: &str| {
+        harness
+            .get_by_role_and_label(Role::Button, label)
+            .rect()
+            .height()
+    };
+    assert!((height("md") - 40.0).abs() < 0.5, "{}", height("md"));
+    assert!((height("sm") - 32.0).abs() < 0.5, "{}", height("sm"));
+    assert!((height("xs") - 24.0).abs() < 0.5, "{}", height("xs"));
+}
+
+// RC-LIST-ROW-2.11: `header` draws a muted line before the primary control and `footer` one
+// after it.
+#[test]
+fn header_and_footer_lines() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = List::new("files").show(ui, |list| {
+            list.row(
+                ListRow::new("a", "Report")
+                    .action()
+                    .header("Shared folder")
+                    .footer("Edited today"),
+            );
+        });
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let primary = harness.get_by_role_and_label(Role::Button, "Report").rect();
+    let text = painted(&harness);
+    let line = |word: &str| text.iter().find(|(painted, _, _)| painted == word).cloned();
+    let header = line("Shared folder");
+    let footer = line("Edited today");
+    assert!(
+        header
+            .as_ref()
+            .is_some_and(|(_, color, pos)| *color == theme.muted() && pos.y < primary.top()),
+        "{header:?} {primary:?}"
+    );
+    assert!(
+        footer
+            .as_ref()
+            .is_some_and(|(_, color, pos)| *color == theme.muted() && pos.y >= primary.bottom()),
+        "{footer:?} {primary:?}"
+    );
+}

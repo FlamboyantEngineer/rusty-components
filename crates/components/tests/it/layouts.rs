@@ -2,7 +2,10 @@
 //! label, with clicks, keys and drags.
 
 use egui::{Key, Modifiers, Role, vec2};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
     Columns, DockPane, DockPaneUi, DockPanel, DockPosition, DockState, Grid, Orientation, Pane,
     ResizeHandle, SplitState, SplitView,
@@ -712,4 +715,421 @@ fn dock_panel_keys_and_reported_changes() {
     harness.run();
     assert_eq!((harness.state().size, harness.state().size_end), (1, 1));
     assert_eq!(harness.state().expanded, 0);
+}
+
+// RC-LAYOUT-1.1: the spacing scale, smallest first, in pixels.
+#[test]
+fn the_spacing_scale() {
+    let px: Vec<f32> = rusty_components::Space::ALL
+        .iter()
+        .map(|space| space.px())
+        .collect();
+    assert_eq!(px, [0.0, 1.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 16.0, 24.0]);
+    let names: Vec<&str> = rusty_components::Space::ALL
+        .iter()
+        .map(|space| space.name())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "none", "3xs", "2xs", "xs", "sm", "md", "lg", "xl", "2xl", "3xl"
+        ]
+    );
+}
+
+// RC-LAYOUT-1.2: a stack lays its children `space` apart (2xl by default), stretched to its
+// width.
+#[test]
+fn a_stack_spaces_and_stretches_its_children() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.set_width(300.0);
+        rusty_components::Stack::new().show(ui, |ui| {
+            ui.add(rusty_components::Button::new("First"));
+            ui.add(rusty_components::Button::new("Second"));
+        });
+        rusty_components::Stack::new()
+            .space(rusty_components::Space::Xs)
+            .show(ui, |ui| {
+                ui.add(rusty_components::Button::new("Third"));
+                ui.add(rusty_components::Button::new("Fourth"));
+            });
+    });
+    harness.run();
+    let rect = |label: &str| harness.get_by_role_and_label(Role::Button, label).rect();
+    expect_near(rect("Second").top() - rect("First").bottom(), 16.0);
+    expect_near(rect("Fourth").top() - rect("Third").bottom(), 4.0);
+    expect_near(rect("First").width(), 300.0);
+}
+
+/// The filled rects of the last pass in `color`.
+fn fills_in<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<egui::Rect> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.fill == color
+            {
+                Some(rect.rect)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-SPLIT-1.1: a handle is a separator named by its label that reports its value; it is 6, 8,
+// 10 or 14 px thick by size, with a 2 by 24, 2 by 32, 2 by 40 or 4 by 56 grip in the strong
+// border color that turns to the accent while hovered.
+#[test]
+fn resize_handle_sizes_and_grip() {
+    use rusty_components::Size;
+    for (size, thickness, grip) in [
+        (Size::Xs, 6.0, vec2(2.0, 24.0)),
+        (Size::Sm, 8.0, vec2(2.0, 32.0)),
+        (Size::Md, 10.0, vec2(2.0, 40.0)),
+        (Size::Lg, 14.0, vec2(4.0, 56.0)),
+    ] {
+        let mut harness = Harness::new_ui_state(
+            move |ui, value: &mut f32| {
+                let _ = ui.add(
+                    ResizeHandle::new(value, Orientation::Horizontal)
+                        .size(size)
+                        .length(100.0)
+                        .label("Resize the list"),
+                );
+            },
+            40.0,
+        );
+        harness.run();
+        let handle = harness.get_by_role_and_label(Role::Splitter, "Resize the list");
+        let rect = handle.rect();
+        assert_eq!(handle.accesskit_node().numeric_value(), Some(40.0));
+        assert!(
+            (rect.width() - thickness).abs() < 0.01 && (rect.height() - 100.0).abs() < 0.01,
+            "{size:?}: {rect:?}"
+        );
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let strong = theme.tokens.border_strong.color();
+        let at_rest = fills_in(&harness, strong);
+        assert!(
+            at_rest
+                .iter()
+                .any(|found| (found.size() - grip).length() < 0.01
+                    && (found.center() - rect.center()).length() < 0.01),
+            "{size:?}: grips {at_rest:?}"
+        );
+        harness.hover_at(rect.center());
+        harness.run();
+        let hovered = fills_in(&harness, theme.accent());
+        assert!(
+            hovered
+                .iter()
+                .any(|found| (found.size() - grip).length() < 0.01),
+            "{size:?}: no accent grip while hovered"
+        );
+    }
+}
+
+/// Each pane's id and the clip rect its `Ui` had.
+type Panes = Vec<(String, egui::Rect)>;
+
+// RC-SPLIT-2.1: a split lays its panes out inside a 1 px border with a handle between each pair,
+// and calls the caller once per pane with a `Ui` clipped to that pane.
+#[test]
+fn split_view_calls_each_pane_once_clipped_to_it() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(800.0, 300.0))
+        .build_ui_state(
+            |ui, panes: &mut Panes| {
+                panes.clear();
+                let _ = SplitView::new("three")
+                    .pane(Pane::percent("nav").default_size(30.0))
+                    .pane(Pane::percent("main"))
+                    .pane(Pane::pixel("side").default_size(200.0))
+                    .show(ui, |ui, pane| {
+                        panes.push((pane.to_owned(), ui.clip_rect()));
+                        ui.label(pane);
+                    });
+            },
+            Panes::new(),
+        );
+    harness.run();
+    let panes = harness.state().clone();
+    let ids: Vec<&str> = panes.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids, ["nav", "main", "side"]);
+    let handles = harness
+        .query_all_by(|node| node.role() == Role::Splitter)
+        .count();
+    assert_eq!(handles, 2);
+    // Side by side without overlapping, the panes leave room for the two handles between them.
+    for pair in panes.windows(2) {
+        if let [(_, before), (_, after)] = pair {
+            assert!(
+                before.right() < after.left(),
+                "{before:?} overlaps {after:?}"
+            );
+        }
+    }
+    let side = panes.last().map(|(_, rect)| rect.width());
+    assert!(
+        side.is_some_and(|width| (width - 200.0).abs() < 1.5),
+        "{side:?}"
+    );
+    // The border is the split's own 1 px line round all of it.
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let outer = harness.output().shapes.iter().any(|clipped| {
+        if let egui::Shape::Rect(rect) = &clipped.shape {
+            (rect.stroke.width - 1.0).abs() < f32::EPSILON
+                && rect.stroke.color == theme.border()
+                && rect.rect.width() > 700.0
+        } else {
+            false
+        }
+    });
+    assert!(outer, "no 1 px border round the split");
+}
+
+/// The clip rect of each of `fixed_split`'s two tracks in an 800 by 400 window.
+fn tracks(orientation: Orientation, ratio: rusty_components::Ratio) -> Vec<egui::Rect> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(800.0, 400.0))
+        .build_ui_state(
+            move |ui, tracks: &mut Vec<egui::Rect>| {
+                tracks.clear();
+                rusty_components::fixed_split(ui, orientation, ratio, 0.0, |ui, _| {
+                    tracks.push(ui.clip_rect());
+                });
+            },
+            Vec::new(),
+        );
+    harness.run();
+    assert!(
+        harness
+            .query_by(|node| node.role() == Role::Splitter)
+            .is_none(),
+        "a fixed split has no separator"
+    );
+    harness.state().clone()
+}
+
+// RC-SPLIT-3.1: a fixed split lays two tracks at a fixed ratio: equal halves, a 120 to 200 px
+// sidebar (48 to 64 stacked) or a 96 px rail (48 stacked) beside a flexible main track.
+#[test]
+fn fixed_split_ratios() {
+    use rusty_components::Ratio;
+    let second = |orientation, ratio| {
+        let found = tracks(orientation, ratio);
+        let size = |rect: &egui::Rect| match orientation {
+            Orientation::Horizontal => rect.width(),
+            Orientation::Vertical => rect.height(),
+        };
+        assert_eq!(found.len(), 2, "{ratio:?}");
+        let first = found.first().map(size).unwrap_or_default();
+        let second = found.get(1).map(size).unwrap_or_default();
+        (first, second)
+    };
+    // The window's content is 784 by 384 px inside its 8 px margins.
+    let (first, rest) = second(Orientation::Horizontal, Ratio::Equal);
+    expect_near(first, rest);
+    expect_near(second(Orientation::Horizontal, Ratio::MainSidebar).1, 200.0);
+    expect_near(second(Orientation::Horizontal, Ratio::MainRail).1, 96.0);
+    expect_near(second(Orientation::Vertical, Ratio::MainSidebar).1, 64.0);
+    expect_near(second(Orientation::Vertical, Ratio::MainRail).1, 48.0);
+}
+
+/// Where a dock at `position` and its main content went, in a 900 by 400 window.
+#[derive(Default)]
+struct Placed {
+    panel: Option<egui::Rect>,
+    main: Option<egui::Rect>,
+    frame: Option<egui::Rect>,
+}
+
+fn placed(position: DockPosition) -> Harness<'static, Placed> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 400.0))
+        .build_ui_state(
+            move |ui, placed: &mut Placed| {
+                placed.frame = Some(ui.available_rect_before_wrap());
+                let response = dock("test-placed", position).show(ui, |pane| {
+                    pane.content(|ui| {
+                        ui.label("Pane content");
+                    });
+                });
+                placed.panel = Some(response.rect);
+                placed.main = Some(response.main(ui, |ui| ui.max_rect()));
+            },
+            Placed::default(),
+        );
+    harness.run();
+    harness
+}
+
+// RC-DOCK-PANEL-1.1: the panel sits against the start, end or bottom edge on the surface, and the
+// main content lays out in the rest of the space.
+#[test]
+fn dock_panel_takes_its_edge_and_leaves_the_rest() {
+    for position in [DockPosition::Start, DockPosition::End, DockPosition::Bottom] {
+        let harness = placed(position);
+        let state = harness.state();
+        let (frame, panel, main) = (
+            state.frame.unwrap_or(egui::Rect::NOTHING),
+            state.panel.unwrap_or(egui::Rect::NOTHING),
+            state.main.unwrap_or(egui::Rect::NOTHING),
+        );
+        let near = |a: f32, b: f32| (a - b).abs() < 0.5;
+        let against = match position {
+            DockPosition::Start => {
+                near(panel.left(), frame.left()) && near(main.right(), frame.right())
+            }
+            DockPosition::End => {
+                near(panel.right(), frame.right()) && near(main.left(), frame.left())
+            }
+            DockPosition::Bottom => {
+                near(panel.bottom(), frame.bottom()) && near(main.top(), frame.top())
+            }
+        };
+        assert!(
+            against,
+            "{position:?}: panel {panel:?}, main {main:?} in {frame:?}"
+        );
+        assert!(
+            !panel.shrink(0.5).intersects(main),
+            "{position:?}: the main content overlaps the panel"
+        );
+        let surface = rusty_components::Theme::of_ctx(&harness.ctx).surface();
+        let drawn = harness.output().shapes.iter().any(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape {
+                rect.fill == surface && rect.rect == panel
+            } else {
+                false
+            }
+        });
+        assert!(drawn, "{position:?}: the panel is not on the surface");
+    }
+}
+
+/// The rects a pane's actions, footer and content had, and the panel's.
+#[derive(Default)]
+struct PaneParts {
+    panel: Option<egui::Rect>,
+    actions: Option<egui::Rect>,
+    footer: Option<egui::Rect>,
+    content: Option<egui::Rect>,
+}
+
+// RC-DOCK-PANEL-1.4: a pane draws its actions at its top, padded 4 by 8 px over a line, its footer
+// at its bottom, padded 8 px under a line, and its content between them, padded 8 px.
+#[test]
+fn dock_pane_lays_out_actions_footer_and_content() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 400.0))
+        .build_ui_state(
+            |ui, parts: &mut PaneParts| {
+                let response = dock("test-parts", DockPosition::End).show(ui, |mut pane| {
+                    pane.actions(|ui| {
+                        parts.actions = Some(ui.max_rect());
+                        ui.add(rusty_components::Button::new("Refresh"));
+                    });
+                    pane.footer(|ui| {
+                        parts.footer = Some(ui.max_rect());
+                        ui.label("Footer note");
+                    });
+                    pane.content(|ui| {
+                        parts.content = Some(ui.max_rect());
+                        ui.label("Pane content");
+                    });
+                });
+                parts.panel = Some(response.rect);
+            },
+            PaneParts::default(),
+        );
+    harness.run();
+    let parts = harness.state();
+    let actions = parts.actions.unwrap_or(egui::Rect::NOTHING);
+    let footer = parts.footer.unwrap_or(egui::Rect::NOTHING);
+    let content = parts.content.unwrap_or(egui::Rect::NOTHING);
+    let panel = parts.panel.unwrap_or(egui::Rect::NOTHING);
+    assert!(
+        (actions.left() - panel.left() - 8.0).abs() < 1.5,
+        "actions {actions:?} in {panel:?}"
+    );
+    assert!(
+        actions.bottom() < content.top(),
+        "the actions are not above the content"
+    );
+    assert!(
+        footer.top() > content.top() && (panel.bottom() - footer.bottom() - 8.0).abs() < 0.5,
+        "footer {footer:?} in {panel:?}"
+    );
+    assert!(
+        (content.left() - panel.left() - 8.0).abs() < 1.5,
+        "content {content:?} in {panel:?}"
+    );
+    let border = rusty_components::Theme::of_ctx(&harness.ctx).border();
+    let lines: Vec<f32> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::LineSegment { points, stroke }
+                if stroke.color == border && (points[0].y - points[1].y).abs() < 0.01 =>
+            {
+                Some(points[0].y)
+            }
+            egui::Shape::Noop
+            | egui::Shape::Vec(_)
+            | egui::Shape::Circle(_)
+            | egui::Shape::Ellipse(_)
+            | egui::Shape::LineSegment { .. }
+            | egui::Shape::Path(_)
+            | egui::Shape::Band(_)
+            | egui::Shape::Rect(_)
+            | egui::Shape::Text(_)
+            | egui::Shape::Mesh(_)
+            | egui::Shape::QuadraticBezier(_)
+            | egui::Shape::CubicBezier(_)
+            | egui::Shape::Callback(_)
+            | egui::Shape::Clear(_) => None,
+        })
+        .collect();
+    assert!(
+        lines
+            .iter()
+            .any(|y| *y > actions.bottom() && *y < content.top() + 1.0),
+        "no line under the actions: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|y| *y < footer.top() && *y > content.top()),
+        "no line over the footer: {lines:?}"
+    );
+}
+
+// RC-DOCK-PANEL-3.5: with `persist(true)` the panel keeps its state in egui's persisted memory;
+// without it, in memory that ends with the app.
+#[cfg(feature = "persistence")]
+#[test]
+fn dock_panel_persists_when_asked() {
+    let persisted = |persist: bool| {
+        let mut harness = Harness::builder()
+            .with_size(vec2(900.0, 400.0))
+            .build_ui(move |ui| {
+                let _ = dock("test-persist", DockPosition::End)
+                    .persist(persist)
+                    .show(ui, |pane| {
+                        pane.content(|ui| {
+                            ui.label("Pane content");
+                        })
+                    });
+            });
+        harness.run();
+        harness
+            .ctx
+            .data(|data| data.len() - data.temp_keys().count())
+    };
+    assert!(persisted(true) > persisted(false));
 }

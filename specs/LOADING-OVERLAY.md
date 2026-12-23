@@ -16,7 +16,8 @@
 - **2.1** `loading_overlay` covers a rectangle with the canvas at the solid tint and, as the card
   presentation, centres the card on it; the scrim presentation shows the cover alone. Presses
   on the cover go nowhere.
-- **2.2** The cover fades in and out over the fast duration.
+- **2.2** The cover fades in and out over the normal duration (`--ref-duration`, as
+  `.ui-loading-overlay { transition: opacity var(--ref-duration) }`).
 - **2.3** A fullscreen overlay covers the whole window above every modal.
 - **2.4** What the overlay covers shows blurred beneath the scrim, a Gaussian blur of the scrim
   blur token's deviation (`--ref-scrim-blur`) that grows and fades with the cover. egui paints

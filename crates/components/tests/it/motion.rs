@@ -479,3 +479,116 @@ fn indeterminate_bar_slides_its_fill() {
         "{lefts:?}"
     );
 }
+
+// RC-TOUR-1.4: moving to a step with another target glides the spotlight there over the normal
+// duration instead of jumping.
+#[test]
+fn tour_spotlight_glides_between_targets() {
+    use rusty_components::{Tour, TourStep, TourTarget};
+    let first = Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(80.0, 40.0));
+    let second = Rect::from_min_size(egui::pos2(500.0, 400.0), egui::vec2(80.0, 40.0));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 700.0))
+        .with_step_dt(0.05)
+        .build_ui_state(
+            move |ui, step: &mut usize| {
+                let steps = [
+                    TourStep::new("First", "Here.").target(TourTarget::Rect(first)),
+                    TourStep::new("Second", "There.").target(TourTarget::Rect(second)),
+                ];
+                let mut open = true;
+                let _ = Tour::new("tour", &steps).show(ui.ctx(), &mut open, step);
+            },
+            0_usize,
+        );
+    harness.run_steps(4);
+    set_motion(&harness, true);
+    let ink = Theme::of_ctx(&harness.ctx).accent_ink();
+    let ring = |harness: &Harness<'_, usize>| {
+        harness.output().shapes.iter().find_map(|clipped| {
+            if let Shape::Rect(rect) = &clipped.shape
+                && (rect.stroke.width - 4.0).abs() < f32::EPSILON
+                && rect.stroke.color == ink
+            {
+                Some(rect.rect)
+            } else {
+                None
+            }
+        })
+    };
+    assert_eq!(ring(&harness), Some(first.expand(2.0)));
+    *harness.state_mut() = 1;
+    harness.step();
+    harness.step();
+    let between = ring(&harness).map_or(egui::Pos2::ZERO, |rect| rect.center());
+    assert!(
+        between.x > first.center().x + 1.0 && between.x < second.center().x - 1.0,
+        "the spotlight jumped: {between:?}"
+    );
+    let duration = Theme::of_ctx(&harness.ctx).tokens.duration;
+    harness.run_steps((duration / 0.05).ceil() as usize + 4);
+    assert_eq!(ring(&harness), Some(second.expand(2.0)));
+}
+
+// RC-LOADING-2.2: the loading cover fades in over the normal duration, not at once.
+#[test]
+fn loading_cover_fades_in() {
+    use rusty_components::LoadingRegion;
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 400.0))
+        .with_step_dt(0.05)
+        .build_ui_state(
+            |ui, loading: &mut bool| {
+                let _ = LoadingRegion::new("cover")
+                    .loading(*loading)
+                    .show(ui, |ui| ui.label("Rows"));
+            },
+            false,
+        );
+    harness.run_steps(2);
+    set_motion(&harness, true);
+    let theme = Theme::of_ctx(&harness.ctx);
+    let full = theme.canvas().gamma_multiply(theme.tokens.tint_solid);
+    let cover_alpha = |harness: &Harness<'_, bool>| {
+        let mut alphas = Vec::new();
+        for clipped in &harness.output().shapes {
+            for rect in filled_rects_where(&clipped.shape, &|rect| {
+                rect.rect.width() > 300.0 && rect.fill.a() > 0 && rect.fill.a() <= full.a()
+            }) {
+                alphas.push(rect.fill.a());
+            }
+        }
+        alphas.into_iter().max()
+    };
+    *harness.state_mut() = true;
+    harness.step();
+    harness.step();
+    let early = cover_alpha(&harness);
+    assert!(
+        early.is_some_and(|alpha| alpha < full.a()),
+        "the cover did not fade in: {early:?} of {}",
+        full.a()
+    );
+    let duration = theme.tokens.duration;
+    harness.run_steps((duration / 0.05).ceil() as usize + 4);
+    assert_eq!(cover_alpha(&harness), Some(full.a()));
+}
+
+/// The filled rectangles in `shape`, nested ones included, that `keep` keeps.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's shapes: only the named ones hold rectangles, and epaint adds more"
+)]
+fn filled_rects_where(
+    shape: &Shape,
+    keep: &dyn Fn(&egui::epaint::RectShape) -> bool,
+) -> Vec<egui::epaint::RectShape> {
+    match shape {
+        Shape::Vec(shapes) => shapes
+            .iter()
+            .flat_map(|shape| filled_rects_where(shape, keep))
+            .collect(),
+        Shape::Rect(rect) if keep(rect) => vec![rect.clone()],
+        _ => Vec::new(),
+    }
+}
