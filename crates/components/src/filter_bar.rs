@@ -170,18 +170,21 @@ impl<'a> FilterBar<'a> {
                             },
                         );
                     }
-                    let occurrences: Vec<usize> = (0..conditions.len())
-                        .map(|index| {
+                    let occurrences: Vec<usize> = conditions
+                        .iter()
+                        .enumerate()
+                        .map(|(index, condition)| {
                             conditions
                                 .get(..index)
                                 .unwrap_or_default()
                                 .iter()
-                                .filter(|other| other.field == conditions[index].field)
+                                .filter(|other| other.field == condition.field)
                                 .count()
                         })
                         .collect();
-                    for (index, condition) in conditions.iter_mut().enumerate() {
-                        let occurrence = occurrences[index];
+                    for (index, (condition, &occurrence)) in
+                        conditions.iter_mut().zip(&occurrences).enumerate()
+                    {
                         let key = (condition.field.clone(), occurrence);
                         let chip_id = id.with(("chip", &key));
                         let field = fields.iter().find(|field| field.id == condition.field);
@@ -507,7 +510,9 @@ fn paint_border(ui: &Ui, rect: Rect, corner: CornerRadius, color: egui::Color32,
             center_y + radius * angle.sin(),
         ));
     }
-    points.push(points[0]);
+    if let Some(&first) = points.first() {
+        points.push(first);
+    }
     ui.painter()
         .extend(egui::Shape::dashed_line(&points, stroke, 4.0, 3.0));
 }

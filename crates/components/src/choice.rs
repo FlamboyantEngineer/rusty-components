@@ -618,7 +618,7 @@ fn segmented_core(
         let left = frame.min.x + 1.0 + widths.get(..index).unwrap_or_default().iter().sum::<f32>();
         let target = Rect::from_min_size(
             pos2(left, frame.min.y + 1.0),
-            vec2(widths[index], height - 2.0),
+            vec2(widths.get(index).copied().unwrap_or_default(), height - 2.0),
         );
         let thumb = crate::motion::tween_within(
             ui.ctx(),

@@ -727,7 +727,8 @@ fn preset_syntax(language: &str) -> Option<&'static CodeSyntax> {
     static PRESETS: [OnceLock<Option<CodeSyntax>>; PRESET_LANGUAGES.len()] =
         [const { OnceLock::new() }; PRESET_LANGUAGES.len()];
     let at = PRESET_LANGUAGES.iter().position(|name| *name == language)?;
-    PRESETS[at]
+    PRESETS
+        .get(at)?
         .get_or_init(|| {
             preset(language).map(|rules| CodeSyntax {
                 rules,

@@ -77,8 +77,11 @@ pub fn set_chat_reaction(
     reactions: &[ChatReaction],
     change: &ChatReactionChange,
 ) -> Option<Vec<ChatReaction>> {
-    let found = reactions.iter().position(|r| r.emoji == change.emoji);
-    let Some(index) = found else {
+    let found = reactions
+        .iter()
+        .enumerate()
+        .find(|(_, r)| r.emoji == change.emoji);
+    let Some((index, reaction)) = found else {
         if !change.reacted {
             return None;
         }
@@ -89,7 +92,6 @@ pub fn set_chat_reaction(
         ));
         return Some(next);
     };
-    let reaction = &reactions[index];
     // A summary cannot tell whether this participant is already counted.
     let ids = reaction.participant_ids.as_ref()?;
     if ids.contains(&change.participant_id) == change.reacted {
@@ -111,10 +113,10 @@ pub fn set_chat_reaction(
         };
     }
     let mut next = reactions.to_vec();
-    if changed.has_reactors() {
-        next[index] = changed;
-    } else {
+    if !changed.has_reactors() {
         next.remove(index);
+    } else if let Some(slot) = next.get_mut(index) {
+        *slot = changed;
     }
     Some(next)
 }

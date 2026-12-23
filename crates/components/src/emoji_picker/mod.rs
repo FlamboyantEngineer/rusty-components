@@ -765,7 +765,7 @@ impl<'a> EmojiPicker<'a> {
         // The keys are read before the tabs are drawn: only the selected tab takes focus, so the
         // next one must be it in the pass that focuses it.
         let count = tabs.len();
-        let tab_at = |index: usize| id.with(("tab", tabs[index].id));
+        let tab_at = |index: usize| id.with(("tab", tabs.get(index).map_or("", |tab| tab.id)));
         if let Some(index) = (0..count).find(|index| ui.memory(|m| m.has_focus(tab_at(*index)))) {
             let step = ui.input(|i| {
                 if i.key_pressed(Key::ArrowRight) {
@@ -848,8 +848,8 @@ impl<'a> EmojiPicker<'a> {
             }
             let _ = crate::tooltip::tooltip(response, name.to_owned());
         }
-        if let Some(index) = pick {
-            memory.tab = Some(tabs[index].id.to_owned());
+        if let Some(tab) = pick.and_then(|index| tabs.get(index)) {
+            memory.tab = Some(tab.id.to_owned());
             memory.preview = None;
         }
     }
@@ -1214,7 +1214,7 @@ impl<'a> EmojiPicker<'a> {
                 });
                 if let Some(step) = step {
                     let next = (index + step) % count;
-                    pick = Some(SkinTone::ALL[next]);
+                    pick = SkinTone::ALL.get(next).copied();
                     ui.memory_mut(|m| m.request_focus(id.with(("tone", next))));
                 }
             }
@@ -1373,7 +1373,7 @@ fn key_target(ui: &Ui, memory: &mut PickerMemory, entries: &[EmojiEntry]) -> Opt
             TypeaheadFold::Lowercase,
             at,
             labels.len(),
-            |index| Some(labels[index].as_str()),
+            |index| labels.get(index).map(String::as_str),
         )
         .filter(|&index| index != at)
 }

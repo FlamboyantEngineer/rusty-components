@@ -803,9 +803,10 @@ impl Drawer<'_, '_> {
         let labels = self.group_labels.and_then(|labels| labels(&group));
         // A host-labelled group of one kind is led by that kind's glyph.
         let glyph_kind = labels.as_ref().and_then(|labels| {
-            labels
-                .glyph_kind
-                .or_else(|| (group.kinds.len() == 1).then(|| group.kinds[0]))
+            labels.glyph_kind.or(match group.kinds.as_slice() {
+                &[kind] => Some(kind),
+                _ => None,
+            })
         });
         let running_label = labels.as_ref().and_then(|labels| labels.running.as_deref());
         let complete_label = labels
@@ -893,7 +894,9 @@ fn plain_text(
                 chip.job.append(run, 0.0, plain.clone());
             }
             TokenPiece::Token(index) => {
-                let token = listed[index];
+                let Some(&token) = listed.get(index) else {
+                    continue;
+                };
                 if let Some(presentation) = resolve_reference(references, token) {
                     let label = presentation.label.as_deref().unwrap_or(&token.label);
                     let format = token_format(&theme, token.kind, plain.clone());

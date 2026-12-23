@@ -541,7 +541,7 @@ pub fn format_bytes(bytes: u64) -> String {
         format!(
             "{}.{fraction} {}",
             crate::strings::grouped(whole),
-            UNITS[exponent]
+            UNITS.get(exponent).copied().unwrap_or_default()
         )
     }
 }

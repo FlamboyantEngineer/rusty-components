@@ -745,8 +745,12 @@ impl<'a> DockPanel<'a> {
     ) {
         let theme = Theme::of(ui);
         let font = theme.font(theme.tokens.font_size_sm, Weight::Regular);
-        let enabled: Vec<usize> = (0..self.panes.len())
-            .filter(|&i| !self.panes[i].disabled && !forced)
+        let enabled: Vec<usize> = self
+            .panes
+            .iter()
+            .enumerate()
+            .filter(|(_, pane)| !pane.disabled && !forced)
+            .map(|(i, _)| i)
             .collect();
         let mut focus = None;
         let _ = events;
@@ -831,8 +835,8 @@ impl<'a> DockPanel<'a> {
                         None
                     }
                 });
-                if let Some(target) = target {
-                    focus = Some(ui.scope_id().with(("launcher", &self.panes[target].id)));
+                if let Some(pane) = target.and_then(|target| self.panes.get(target)) {
+                    focus = Some(ui.scope_id().with(("launcher", &pane.id)));
                 }
             }
             if !ui.is_rect_visible(rect) {

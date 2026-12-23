@@ -478,7 +478,12 @@ fn simplify(points: &[Pos2]) -> Vec<Pos2> {
     let distinct: Vec<Pos2> = points
         .iter()
         .enumerate()
-        .filter(|(index, point)| *index == 0 || (**point - points[index - 1]).length() > 1e-6)
+        .filter(|&(index, point)| {
+            index
+                .checked_sub(1)
+                .and_then(|before| points.get(before))
+                .is_none_or(|before| (*point - *before).length() > 1e-6)
+        })
         .map(|(_, point)| *point)
         .collect();
     distinct

@@ -75,7 +75,10 @@ pub(crate) fn kept_items(
     min_visible: usize,
 ) -> Vec<usize> {
     let order = keep_order(priorities, sizes.len(), collapse_from);
-    let ordered: Vec<f32> = order.iter().map(|&index| sizes[index]).collect();
+    let ordered: Vec<f32> = order
+        .iter()
+        .filter_map(|&index| sizes.get(index).copied())
+        .collect();
     // The keep order already starts at the kept end.
     let count = resolve_overflow_count(&ordered, available, gap, indicator, CollapseFrom::End)
         .max(min_visible.min(sizes.len()));

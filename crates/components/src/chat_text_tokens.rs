@@ -165,7 +165,7 @@ pub(crate) fn restore_token_labels(text: &str, labels: &[String]) -> String {
         .into_iter()
         .map(|piece| match piece {
             TokenPiece::Text(run) => run,
-            TokenPiece::Token(index) => labels[index].as_str(),
+            TokenPiece::Token(index) => labels.get(index).map_or("", String::as_str),
         })
         .collect()
 }

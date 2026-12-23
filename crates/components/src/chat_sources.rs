@@ -467,7 +467,7 @@ fn read_marker(rest: &str) -> Option<(Vec<usize>, usize)> {
     let mut at = 0;
     loop {
         let start = at;
-        while at < bytes.len() && bytes[at].is_ascii_digit() && at - start < 5 {
+        while bytes.get(at).is_some_and(u8::is_ascii_digit) && at - start < 5 {
             at += 1;
         }
         let digits = at - start;
@@ -475,14 +475,14 @@ fn read_marker(rest: &str) -> Option<(Vec<usize>, usize)> {
             return None;
         }
         numbers.push(rest.get(start..at).unwrap_or_default().parse().ok()?);
-        while at < bytes.len() && matches!(bytes[at], b' ' | b'\t') {
+        while matches!(bytes.get(at), Some(b' ' | b'\t')) {
             at += 1;
         }
         match bytes.get(at) {
             Some(b']') => return Some((numbers, at + 1)),
             Some(b',') => {
                 at += 1;
-                while at < bytes.len() && matches!(bytes[at], b' ' | b'\t') {
+                while matches!(bytes.get(at), Some(b' ' | b'\t')) {
                     at += 1;
                 }
             }

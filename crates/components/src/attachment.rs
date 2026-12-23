@@ -858,7 +858,9 @@ fn show_gallery(
         at
     } else {
         let at = at.min(gallery.len() - 1);
-        shown.clone_from(&gallery[at].id);
+        if let Some(item) = gallery.get(at) {
+            shown.clone_from(&item.id);
+        }
         at
     };
     let mut open = true;

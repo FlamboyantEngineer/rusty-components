@@ -416,17 +416,13 @@ pub fn remove_form_layout_node<D>(
     id: &str,
 ) -> Option<FormLayoutNode<D>> {
     // Walks to the node itself: a stored layout may repeat its container's id.
-    for index in 0..layout.len() {
-        if layout[index].id == id {
-            return Some(layout.remove(index));
-        }
-        if let Some(children) = layout[index].children.as_mut()
-            && let Some(node) = remove_form_layout_node(children, id)
-        {
-            return Some(node);
-        }
+    if let Some(index) = layout.iter().position(|node| node.id == id) {
+        return Some(layout.remove(index));
     }
-    None
+    layout
+        .iter_mut()
+        .filter_map(|node| node.children.as_mut())
+        .find_map(|children| remove_form_layout_node(children, id))
 }
 
 /// Inserts `node` at `place`, its index clamped to the container's children; `false`, leaving the

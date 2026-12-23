@@ -293,9 +293,9 @@ fn skip_code_span(text: &str, at: usize) -> usize {
         .map_or(text.len(), |i| run_end + i);
     let mut i = run_end;
     while i < line_end {
-        if bytes[i] == b'`' {
+        if bytes.get(i) == Some(&b'`') {
             let start = i;
-            while i < line_end && bytes[i] == b'`' {
+            while i < line_end && bytes.get(i) == Some(&b'`') {
                 i += 1;
             }
             if i - start == run {
@@ -323,8 +323,8 @@ pub fn parse_comment_images(text: &str) -> Vec<CommentImageSegment> {
     let bytes = text.as_bytes();
     let mut plain = 0;
     let mut at = 0;
-    while at < bytes.len() {
-        match bytes[at] {
+    while let Some(&byte) = bytes.get(at) {
+        match byte {
             b'\\' => {
                 // Step over the quoted character whole.
                 at += 1 + text

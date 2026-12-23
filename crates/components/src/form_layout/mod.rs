@@ -128,7 +128,9 @@ fn draw_nodes<D>(
         nodes.len(),
         Space::Xl,
         |ui, index| {
-            let node = &nodes[index];
+            let Some(node) = nodes.get(index) else {
+                return;
+            };
             ui.push_id(&node.id, |ui| draw_node(ui, node, types, leaf));
         },
     );

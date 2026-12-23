@@ -97,7 +97,7 @@ pub fn code128_values(text: &str) -> Vec<u32> {
     };
     let mut values = vec![set.start()];
     let mut index = 0;
-    while index < text.len() {
+    while let Some(&code) = text.get(index) {
         if set == CodeSet::C {
             let pair = text.get(index..index + 2);
             if let Some(&[high, low]) = pair
@@ -117,7 +117,6 @@ pub fn code128_values(text: &str) -> Vec<u32> {
             values.push(set.switch());
             continue;
         }
-        let code = text[index];
         let needed = if code < 32 {
             CodeSet::A
         } else if code >= 96 {

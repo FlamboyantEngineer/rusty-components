@@ -56,23 +56,31 @@ pub(super) fn close_open_parts(
 }
 
 /// The index of the part of `kind` with `id`.
-pub(super) fn find_part(parts: &[ChatPart], kind: &str, id: &str) -> Option<usize> {
+pub(super) fn find_part<'p>(
+    parts: &'p mut [ChatPart],
+    kind: &str,
+    id: &str,
+) -> Option<&'p mut ChatPart> {
     parts
-        .iter()
-        .position(|part| part.kind() == kind && part.id() == Some(id))
+        .iter_mut()
+        .find(|part| part.kind() == kind && part.id() == Some(id))
 }
 
 /// Closes the open parts and adds `part` at the end, or, when a part of its kind has its id,
 /// merges it into that part in place, keeping that part's status and leaving the open parts
 /// open (RC-CHAT-STREAM-2.5).
 pub(super) fn add_part(parts: &mut Vec<ChatPart>, part: ChatPart, context: &ChatStreamContext<'_>) {
-    let existing = part.id().and_then(|id| find_part(parts, part.kind(), id));
-    let Some(index) = existing else {
+    let existing = part.id().and_then(|id| {
+        parts
+            .iter()
+            .position(|other| other.kind() == part.kind() && other.id() == Some(id))
+    });
+    let Some(existing) = existing.and_then(|index| parts.get_mut(index)) else {
         close_open_parts(parts, context, |_| false);
         parts.push(part);
         return;
     };
-    match (&mut parts[index], part) {
+    match (existing, part) {
         (ChatPart::Question(old), ChatPart::Question(new)) => {
             // Keeps its status and the reader's answers.
             old.questions = new.questions;
@@ -110,11 +118,11 @@ pub(super) fn append_source(parts: &mut Vec<ChatPart>, source: ChatSource) {
     let same = source.id.as_ref().and_then(|id| {
         sources
             .sources
-            .iter()
-            .position(|entry| entry.id.as_ref() == Some(id))
+            .iter_mut()
+            .find(|entry| entry.id.as_ref() == Some(id))
     });
     match same {
-        Some(index) => sources.sources[index] = source,
+        Some(entry) => *entry = source,
         None => sources.sources.push(source),
     }
 }
@@ -122,8 +130,8 @@ pub(super) fn append_source(parts: &mut Vec<ChatPart>, source: ChatSource) {
 /// Adds a file to the files part just before it, or starts a files part.
 pub(super) fn append_file(parts: &mut Vec<ChatPart>, attachment: AttachmentData) {
     if let Some(ChatPart::Files(files)) = parts.last_mut() {
-        match files.attachments.iter().position(|a| a.id == attachment.id) {
-            Some(index) => files.attachments[index] = attachment,
+        match files.attachments.iter_mut().find(|a| a.id == attachment.id) {
+            Some(entry) => *entry = attachment,
             None => files.attachments.push(attachment),
         }
         return;

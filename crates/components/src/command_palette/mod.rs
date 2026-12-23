@@ -263,7 +263,7 @@ impl<'a> CommandPalette<'a> {
                     (None, true) => 0,
                     (None, false) => count - 1,
                 };
-                state.highlight = Some(enabled[next].to_owned());
+                state.highlight = enabled.get(next).map(|id| (*id).to_owned());
                 state.keyed = true;
             }
             if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter)) {

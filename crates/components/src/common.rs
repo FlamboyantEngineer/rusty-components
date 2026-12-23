@@ -346,15 +346,17 @@ pub(crate) fn dashed_line(
 ) -> Vec<egui::Shape> {
     // Longer than any line that shows whole.
     const LONG: f32 = 10_000.0;
-    let length: f32 = path.windows(2).map(|ends| ends[0].distance(ends[1])).sum();
+    let length: f32 = path
+        .array_windows()
+        .map(|&[from, to]| from.distance(to))
+        .sum();
     if length <= LONG {
         return egui::Shape::dashed_line(path, stroke, dash, gap);
     }
     let period = dash + gap;
     let near = clip.expand(period);
     let mut shapes = Vec::new();
-    for ends in path.windows(2) {
-        let (from, to) = (ends[0], ends[1]);
+    for &[from, to] in path.array_windows() {
         let length = from.distance(to);
         if length <= 0.0 || !Rect::from_two_pos(from, to).intersects(near) {
             continue;

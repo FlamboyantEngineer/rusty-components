@@ -285,7 +285,10 @@ impl<'a> ChatQuestion<'a> {
             .unwrap_or(0);
         let mut step = index;
         self.tabs(ui, kept, &mut step);
-        let item = &questions[step];
+        let Some(item) = questions.get(step) else {
+            self.actions(ui, kept, out, None, editable);
+            return;
+        };
         kept.step = Some(item.id.clone());
         let draft = kept.drafts.get(&item.id).cloned().unwrap_or_default();
         let draft = normalize_draft(item, &draft);
@@ -403,9 +406,11 @@ impl<'a> ChatQuestion<'a> {
         let (step, enter) = shown.unwrap_or((0, false));
         let last = step + 1 >= count;
         let shown_answered = shown.is_some_and(|_| {
-            kept.drafts
-                .get(&questions[step].id)
-                .is_some_and(|draft| is_answered(&questions[step], draft))
+            questions.get(step).is_some_and(|question| {
+                kept.drafts
+                    .get(&question.id)
+                    .is_some_and(|draft| is_answered(question, draft))
+            })
         });
         let stepped = count > 1;
         let has_actions = stepped || self.answerable || self.dismissible;
@@ -486,8 +491,8 @@ impl<'a> ChatQuestion<'a> {
                 go = Some(step + 1);
             }
         }
-        if let Some(next) = go {
-            kept.step = Some(questions[next].id.clone());
+        if let Some(question) = go.and_then(|next| questions.get(next)) {
+            kept.step = Some(question.id.clone());
             kept.focus_answer = true;
             ui.ctx().request_repaint();
         }
