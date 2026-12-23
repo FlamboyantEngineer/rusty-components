@@ -963,7 +963,7 @@ fn a_row_held_at_the_edge_scrolls_the_page_around_the_table() {
                     .show(ui, |ui| {
                         ui.set_max_height(3000.0);
                         let _ = Table::new("Items", &rows, &columns, String::clone)
-                            .reorder(DragTrigger::Row)
+                            .reorder(Some(DragTrigger::Row))
                             .show(ui, &mut TableState::default());
                     })
                     .state

@@ -11,7 +11,7 @@ pub(super) type ChildRows<'a, T> = Box<dyn Fn(&'a T) -> &'a [T] + 'a>;
 /// Rows and the rows nested under them, by index into `rows`.
 pub(super) struct Forest<'a, T> {
     pub rows: Vec<&'a T>,
-    /// Each row's nested rows, in order.
+    /// Each row's nested rows, in order; empty when no row can nest any.
     pub children: Vec<Vec<usize>>,
     /// The top-level rows, in order.
     pub roots: Vec<usize>,
@@ -45,12 +45,13 @@ impl<'a, T> Forest<'a, T> {
     pub fn build(rows: &'a [T], child_rows: Option<&ChildRows<'a, T>>) -> Self {
         let mut forest = Self {
             rows: rows.iter().collect(),
-            children: vec![Vec::new(); rows.len()],
+            children: Vec::new(),
             roots: (0..rows.len()).collect(),
         };
         let Some(child_rows) = child_rows else {
             return forest;
         };
+        forest.children = vec![Vec::new(); rows.len()];
         // Breadth first: a row's nested rows always come after it.
         let mut at = 0;
         while let Some(row) = forest.row(at) {
@@ -69,6 +70,12 @@ impl<'a, T> Forest<'a, T> {
     /// Keeps the rows that pass, or that hold a nested row that passes, with only their nested
     /// rows that are kept (RC-TABLE-9.3).
     pub fn retain(&mut self, mut passes: impl FnMut(&'a T) -> bool) {
+        if self.children.is_empty() {
+            let rows = &self.rows;
+            self.roots
+                .retain(|root| rows.get(*root).is_some_and(|row| passes(row)));
+            return;
+        }
         let mut kept = vec![false; self.rows.len()];
         let is_kept = |kept: &[bool], at: &usize| kept.get(*at).copied().unwrap_or(false);
         // Nested rows come after their row, so a reverse walk settles them first.

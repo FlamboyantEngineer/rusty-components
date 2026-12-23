@@ -184,8 +184,26 @@ struct Memory {
     editing: Option<editing::Editing>,
     /// The rows' filtered and sorted order, kept while the owner's revision holds.
     order: Option<Arc<OrderCache>>,
+    /// The keys of the rows presented in that order.
+    reached: Option<Reached>,
     /// The summary row's texts by column id, worked out under that kept order (RC-TABLE-12.1).
     footers: Option<(Arc<OrderCache>, BTreeMap<String, String>)>,
+}
+
+/// The keys of the rows a kept order presents while the rows of `expanded` are open.
+#[derive(Clone, Debug)]
+struct Reached {
+    order: Arc<OrderCache>,
+    expanded: BTreeSet<String>,
+    keys: ReachedKeys,
+}
+
+/// The keys of every row the table presents, on any page, in order, and those select all reaches
+/// when rows nest: these and the ones under closed rows (RC-TABLE-3.1).
+#[derive(Clone, Debug)]
+struct ReachedKeys {
+    presented: Arc<[String]>,
+    selectable: Option<Arc<[String]>>,
 }
 
 /// What the options of a set filter are listed from: the owner's revision, the number of rows and
@@ -320,7 +338,7 @@ pub(super) fn show<T>(
             });
         }
 
-        let presented = present(&table, state, &mut memory.order);
+        let presented = present(&table, state, &mut memory);
         let page_count = presented.pages;
         let mut run = Run::new(
             &mut table,
@@ -331,8 +349,8 @@ pub(super) fn show<T>(
             id,
             presented.page,
         );
-        run.presented = presented.keys;
-        run.selectable = presented.selectable;
+        run.presented = presented.keys.presented;
+        run.selectable = presented.keys.selectable;
         run.footer_rows = presented.top;
         run.groups = presented.groups;
         run.out.sort_changed = dropped;
@@ -449,13 +467,13 @@ fn columns_menu<T>(ui: &mut Ui, id: Id, table: &Table<'_, T>, state: &mut TableS
 fn present<'a, T>(
     table: &Table<'a, T>,
     state: &mut TableState,
-    cache: &mut Option<Arc<OrderCache>>,
+    memory: &mut Memory,
 ) -> Presented<'a, T> {
     let mut forest = Forest::build(table.rows, table.child_rows.as_ref());
-    let (pinned_top, pinned_bottom) = order_rows(table, state, &mut forest, cache);
-    let roots = forest.roots.clone();
+    let (pinned_top, pinned_bottom) = order_rows(table, state, &mut forest, &mut memory.order);
+    let roots = forest.roots.as_slice();
     let (page_roots, pages) = match table.page_size {
-        None => (roots.clone(), None),
+        None => (roots, None),
         Some(size) => {
             let count = table.row_count.unwrap_or(roots.len());
             let pages = count.div_ceil(size).max(1);
@@ -463,12 +481,12 @@ fn present<'a, T>(
             state.page = state.page.max(1);
             let shown = state.page.min(pages);
             if table.row_count.is_some() {
-                (roots.clone(), Some(pages))
+                (roots, Some(pages))
             } else {
                 let start = (shown - 1) * size;
                 let end = (start + size).min(roots.len());
                 (
-                    roots.get(start.min(end)..end).unwrap_or_default().to_vec(),
+                    roots.get(start.min(end)..end).unwrap_or_default(),
                     Some(pages),
                 )
             }
@@ -486,7 +504,7 @@ fn present<'a, T>(
     };
     let mut nodes = Vec::new();
     if groupings.is_empty() {
-        layout.add(&page_roots, 0, None, &mut nodes);
+        layout.add(page_roots, 0, None, &mut nodes);
     } else {
         // Group keys avoid every row key, drawn or not (RC-TABLE-13.1).
         let mut reserved: BTreeSet<String> = forest.rows.iter().map(|row| key(row)).collect();
@@ -577,47 +595,70 @@ fn present<'a, T>(
                 .filter_map(|at| pinned_node(at, RowPin::Bottom)),
         )
         .collect();
-    let walked = forest.walk(&roots, |at| {
-        forest
-            .row(at)
-            .is_some_and(|row| state.expanded.contains(&key(row)))
-    });
-    let presented = pinned_top
-        .iter()
-        .copied()
-        .chain(walked.into_iter().map(|(at, _)| at))
-        .chain(pinned_bottom.iter().copied())
-        .filter_map(|at| forest.row(at).map(key))
-        .collect();
-    // Select all reaches the rows under closed rows too (RC-TABLE-3.1).
-    let selectable = (table.child_rows.is_some()
-        && table.selection_mode == SelectionMode::Multiple)
-        .then(|| {
-            let walked = forest.walk(&roots, |_| true);
-            pinned_top
-                .iter()
-                .copied()
-                .chain(walked.into_iter().map(|(at, _)| at))
-                .chain(pinned_bottom.iter().copied())
-                .filter_map(|at| forest.row(at).map(key))
-                .collect()
-        });
-    let top = pinned_top
-        .iter()
-        .chain(&roots)
-        .chain(&pinned_bottom)
-        .filter_map(|at| forest.row(*at))
-        .collect();
+    let keys = reach(table, state, &forest, [&pinned_top, &pinned_bottom], memory);
+    let top = if table.columns.iter().any(|column| column.footer.is_some()) {
+        pinned_top
+            .iter()
+            .chain(roots)
+            .chain(&pinned_bottom)
+            .filter_map(|at| forest.row(*at))
+            .collect()
+    } else {
+        Vec::new()
+    };
     Presented {
         kept,
         page_roots: page_root_keys,
         page,
-        keys: presented,
-        selectable,
+        keys,
         top,
         pages,
         groups,
     }
+}
+
+/// The keys the rows of `forest` give between the ones `pinned` at each edge, those of the last pass
+/// while the kept order and the open rows are the same.
+fn reach<T>(
+    table: &Table<'_, T>,
+    state: &TableState,
+    forest: &Forest<'_, T>,
+    [top, bottom]: [&[usize]; 2],
+    memory: &mut Memory,
+) -> ReachedKeys {
+    // Select all reaches the rows under closed rows too (RC-TABLE-3.1).
+    let nests = table.child_rows.is_some() && table.selection_mode == SelectionMode::Multiple;
+    if let (Some(order), Some(reached)) = (&memory.order, &memory.reached)
+        && Arc::ptr_eq(order, &reached.order)
+        && reached.expanded == state.expanded
+        && reached.keys.selectable.is_some() == nests
+    {
+        return reached.keys.clone();
+    }
+    let keys_of = |open: &dyn Fn(usize) -> bool| -> Arc<[String]> {
+        let walked = forest.walk(&forest.roots, open);
+        let drawn = walked.iter().map(|(at, _)| at);
+        top.iter()
+            .chain(drawn)
+            .chain(bottom)
+            .filter_map(|at| forest.row(*at).map(&table.key))
+            .collect()
+    };
+    let is_open = |at| {
+        forest
+            .row(at)
+            .is_some_and(|row| state.expanded.contains(&(table.key)(row)))
+    };
+    let keys = ReachedKeys {
+        presented: keys_of(&is_open),
+        selectable: nests.then(|| keys_of(&|_| true)),
+    };
+    memory.reached = memory.order.clone().map(|order| Reached {
+        order,
+        expanded: state.expanded.clone(),
+        keys: keys.clone(),
+    });
+    keys
 }
 
 /// The table's groupings: columns by id with their values and headers, computed groupings as
@@ -660,9 +701,7 @@ struct Presented<'a, T> {
     kept: BTreeSet<String>,
     page_roots: BTreeSet<String>,
     page: Vec<Node<'a, T>>,
-    keys: Vec<String>,
-    /// The keys select all reaches, when rows nest: those and the ones under closed rows.
-    selectable: Option<Vec<String>>,
+    keys: ReachedKeys,
     top: Vec<&'a T>,
     pages: Option<usize>,
     groups: Vec<GroupHead<'a, T>>,
@@ -689,9 +728,9 @@ struct Run<'r, 'a, T> {
     /// The drawn rows of the current page.
     page: Vec<Node<'a, T>>,
     /// The keys of every row the table presents, on any page, in order.
-    presented: Vec<String>,
-    /// [`Presented::selectable`].
-    selectable: Option<Vec<String>>,
+    presented: Arc<[String]>,
+    /// [`ReachedKeys::selectable`].
+    selectable: Option<Arc<[String]>>,
     /// Each body row's top from the body's start, and the body's end last.
     tops: Vec<f32>,
     row_height: f32,
@@ -811,7 +850,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             } else {
                 page
             },
-            presented: Vec::new(),
+            presented: Arc::default(),
             selectable: None,
             tops: Vec::new(),
             row_height,
@@ -3442,6 +3481,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn select_all_state(&self) -> (bool, bool) {
+        if self.state.selected.is_empty() {
+            return (false, false);
+        }
         let (mut enabled, mut selected) = (0usize, 0usize);
         for key in self.selectable_keys() {
             enabled += 1;

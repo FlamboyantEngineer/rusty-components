@@ -185,8 +185,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **7.3** Only the rows in view of the scroll area, three past each edge, and the focused row are
   drawn and in the accessibility tree; the scroll area keeps the full height, so scrolling reaches
   the last row and a moved-to row scrolls into view clear of the header.
-- **7.4** `revision(u64)` is the owner's word that the rows, and what the columns' closures return
-  for them, are unchanged while the number holds. The table then keeps the rows' searched, filtered
+- **7.4** `revision(u64)` is the owner's word that the rows, their keys, and what the columns' closures
+  return for them, are unchanged while the number holds. The table then keeps the rows' searched, filtered
   and sorted order, and the summary row's texts, between passes and works them out again only when
   the revision, the row count, the columns, the query, the column filters, the sort or the pinned
   rows change; without a revision it works them out on every pass. Either way it presents the same

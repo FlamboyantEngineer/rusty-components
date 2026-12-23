@@ -2598,3 +2598,41 @@ fn an_open_set_filter_lists_its_values_once_a_revision() {
         ["Shelf 0", "Shelf 1", "Shelf 2", "Shelf 3"]
     );
 }
+
+#[test]
+fn a_revision_keeps_the_keys_between_idle_passes() {
+    // RC-TABLE-7.4, RC-TABLE-10.1: with pages, an idle pass asks for the keys it draws.
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0_usize));
+    let seen = std::rc::Rc::clone(&calls);
+    let rows: Vec<u32> = (0..2_000).collect();
+    let columns = [TableColumn::new("number", "Number", |row: &u32| {
+        f64::from(*row).into()
+    })];
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 700.0))
+        .build_ui_state(
+            move |ui, state: &mut TableState| {
+                let seen = std::rc::Rc::clone(&seen);
+                let key = move |row: &u32| {
+                    seen.set(seen.get() + 1);
+                    row.to_string()
+                };
+                let _ = Table::new("Numbers", &rows, &columns, key)
+                    .selection_mode(SelectionMode::Multiple)
+                    .page_size(10)
+                    .revision(1)
+                    .show(ui, state);
+            },
+            TableState::default(),
+        );
+    harness.run();
+    calls.set(0);
+    harness.step();
+    assert!(calls.get() < 100, "{} keys were asked for", calls.get());
+    // The rows of every page are still there to select.
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Select All")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().selected.len(), 2_000);
+}
