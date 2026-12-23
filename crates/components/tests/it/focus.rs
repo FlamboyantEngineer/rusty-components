@@ -391,6 +391,17 @@ fn tab_goes_round_from_a_toolbar_at_the_edge_of_the_page() {
     );
 }
 
+/// The scrolling control whose text starts with `name`.
+fn scroller<'t>(harness: &'t Harness<'_>, name: &str, role: Role) -> egui_kittest::Node<'t> {
+    let reads = |node: &egui_kittest::Node<'t>| {
+        let node = node.accesskit_node();
+        let text = node.label().or_else(|| node.value());
+        text.is_some_and(|text| text.starts_with(name))
+    };
+    let mut nodes = harness.query_all_by_role(role);
+    nodes.find(reads).expect("the scroller is there")
+}
+
 /// Whether the control with focus keeps it while `keys` scroll it, with a button on every side.
 fn keeps_focus(show: impl Fn(&mut egui::Ui) + 'static, name: &str, role: Role, keys: &[Key]) {
     let mut harness = Harness::builder()
@@ -405,22 +416,13 @@ fn keeps_focus(show: impl Fn(&mut egui::Ui) + 'static, name: &str, role: Role, k
             ui.add(Button::new("below"));
         });
     harness.run();
-    fn find<'t>(harness: &'t Harness<'_>, name: &str, role: Role) -> egui_kittest::Node<'t> {
-        let reads = |node: &egui_kittest::Node<'t>| {
-            let node = node.accesskit_node();
-            let text = node.label().or_else(|| node.value());
-            text.is_some_and(|text| text.starts_with(name))
-        };
-        let mut nodes = harness.query_all_by_role(role);
-        nodes.find(reads).expect("the scroller is there")
-    }
-    find(&harness, name, role).focus();
+    scroller(&harness, name, role).focus();
     harness.run();
-    assert!(find(&harness, name, role).is_focused(), "{name}");
+    assert!(scroller(&harness, name, role).is_focused(), "{name}");
     for key in keys {
         harness.key_press(*key);
         harness.run();
-        let kept = find(&harness, name, role).is_focused();
+        let kept = scroller(&harness, name, role).is_focused();
         assert!(kept, "{name} lost the focus to {key:?}");
     }
 }
