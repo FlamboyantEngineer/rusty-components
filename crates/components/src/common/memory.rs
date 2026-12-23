@@ -14,9 +14,13 @@
 //! - [`memo`] for a result derived from inputs (a parsed document, a diff), not for what the user
 //!   did.
 
-use std::{any::Any, collections::HashMap, hash::Hash};
+use std::{
+    any::{Any, TypeId},
+    collections::{BTreeMap, HashMap},
+    hash::Hash,
+};
 
-use egui::{Context, Id, util::id_type_map::RawKey};
+use egui::{Context, Id, Ui, ViewportId, util::id_type_map::RawKey};
 
 /// What egui's temporary memory can hold.
 pub(crate) trait Temp: 'static + Any + Clone + Send + Sync {}
@@ -101,33 +105,130 @@ pub(crate) fn store_kept<T: Kept>(ctx: &Context, id: Id, state: T, persist: bool
     store(ctx, id, state);
 }
 
-/// The memo's entries of one value type: by widget id, the hash of the inputs it was computed
-/// from, the pass it was last asked for in, and the result.
-struct Memos<V> {
-    pass: u32,
-    entries: HashMap<Id, (u64, u32, V)>,
+/// How many passes of its window [`memo`]'s results outlive the last one that asked for them: none.
+const AT_ONCE: u64 = 1;
+
+/// How many passes of its window [`recall_drawn`] state may outlive the last one that asked for it.
+const LINGER: u64 = 64;
+
+/// What a widget keeps while it is drawn: the inputs' hash it was computed from (0 for state that
+/// has none), and the window and pass that last asked for it.
+struct Slot<V> {
+    viewport: ViewportId,
+    used: u64,
+    key: u64,
+    value: V,
 }
 
-impl<V> Default for Memos<V> {
-    fn default() -> Self {
-        Self {
-            pass: 0,
-            entries: HashMap::new(),
+/// The slots of one value type that are freed once their window drew `PASSES` passes without
+/// asking for them.
+struct Slots<V, const PASSES: u64>(HashMap<Id, Slot<V>>);
+
+/// Frees what no widget asks for any more.
+trait Sweep: Any + Send + Sync {
+    /// After the pass `now` of its window; `is_open` tells whether another window still is.
+    fn sweep(&mut self, now: (ViewportId, u64), is_open: &dyn Fn(ViewportId) -> bool);
+}
+
+impl<V: 'static + Send + Sync, const PASSES: u64> Sweep for Slots<V, PASSES> {
+    fn sweep(&mut self, (viewport, pass): (ViewportId, u64), is_open: &dyn Fn(ViewportId) -> bool) {
+        // Every pass for a memo, now and then for what lingers.
+        if !pass.is_multiple_of(PASSES) {
+            return;
+        }
+        self.0.retain(|_, slot| {
+            if slot.viewport == viewport {
+                pass.saturating_sub(slot.used) < PASSES
+            } else {
+                is_open(slot.viewport)
+            }
+        });
+    }
+}
+
+/// Every [`Slots`] of the application, by type. A slot's age counts the passes of its own window:
+/// a window at rest draws none while another animates, and what it shows stays (RC-MOTION-1.8).
+/// egui's own caches are swept after the pass of any window, without saying which.
+#[derive(Default)]
+struct Store {
+    slots: BTreeMap<TypeId, Box<dyn Sweep>>,
+    /// The windows drawing now and the pass each is in: several while one draws another inside it.
+    passes: Vec<(ViewportId, u64)>,
+}
+
+impl Store {
+    fn now(&self, ctx: &Context) -> (ViewportId, u64) {
+        let now = self.passes.last().copied();
+        now.unwrap_or_else(|| (ctx.viewport_id(), ctx.cumulative_pass_nr()))
+    }
+}
+
+impl egui::Plugin for Store {
+    fn debug_name(&self) -> &'static str {
+        "rusty-components/memory"
+    }
+
+    fn on_begin_pass(&mut self, ui: &mut Ui) {
+        self.passes
+            .push((ui.ctx().viewport_id(), ui.ctx().cumulative_pass_nr()));
+    }
+
+    fn on_end_pass(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx();
+        let now = self.now(ctx);
+        self.passes.pop();
+        let is_open = |viewport| ctx.input(|input| input.raw.viewports.contains_key(&viewport));
+        for slots in self.slots.values_mut() {
+            slots.sweep(now, &is_open);
         }
     }
 }
 
-impl<V: 'static + Send + Sync> egui::cache::CacheTrait for Memos<V> {
-    /// At the end of each pass, frees the results no widget asked for during it.
-    fn update(&mut self) {
-        let pass = self.pass;
-        self.entries.retain(|_, (_, used, _)| *used == pass);
-        self.pass = self.pass.wrapping_add(1);
-    }
+/// Runs `with` on the slots of one type, with the window and pass that ask.
+fn slots<V, const PASSES: u64, R>(
+    ctx: &Context,
+    with: impl FnOnce(&mut HashMap<Id, Slot<V>>, (ViewportId, u64)) -> R,
+) -> Option<R>
+where
+    V: 'static + Send + Sync,
+{
+    let store = ctx.plugin_or_default::<Store>();
+    let mut store = store.lock();
+    let now = store.now(ctx);
+    let slots: &mut dyn Any = store
+        .slots
+        .entry(TypeId::of::<Slots<V, PASSES>>())
+        .or_insert_with(|| Box::new(Slots::<V, PASSES>(HashMap::new())))
+        .as_mut();
+    let Slots(slots) = slots.downcast_mut::<Slots<V, PASSES>>()?;
+    Some(with(slots, now))
+}
 
-    fn len(&self) -> usize {
-        self.entries.len()
-    }
+/// The value under `id` when it was kept for inputs hashing to `key`, marked as asked for now.
+fn recall_slot<V, const PASSES: u64>(ctx: &Context, id: Id, key: u64) -> Option<V>
+where
+    V: 'static + Clone + Send + Sync,
+{
+    slots::<V, PASSES, _>(ctx, |slots, now| {
+        let slot = slots.get_mut(&id).filter(|slot| slot.key == key)?;
+        (slot.viewport, slot.used) = now;
+        Some(slot.value.clone())
+    })?
+}
+
+fn keep_slot<V, const PASSES: u64>(ctx: &Context, id: Id, key: u64, value: V)
+where
+    V: 'static + Send + Sync,
+{
+    slots::<V, PASSES, _>(ctx, |slots, (viewport, used)| {
+        let slot = Slot {
+            viewport,
+            used,
+            key,
+            value,
+        };
+        slots.insert(id, slot);
+    });
 }
 
 /// The result `compute` derives from `inputs` for the widget `id`: computed again only when the
@@ -154,94 +255,33 @@ pub(crate) fn recall<V>(ctx: &Context, id: Id, key: u64) -> Option<V>
 where
     V: 'static + Clone + Send + Sync,
 {
-    ctx.memory_mut(|memory| {
-        let memos = memory.caches.cache::<Memos<V>>();
-        let pass = memos.pass;
-        memos
-            .entries
-            .get_mut(&id)
-            .filter(|(hash, _, _)| *hash == key)
-            .map(|(_, used, value)| {
-                *used = pass;
-                value.clone()
-            })
-    })
+    recall_slot::<V, AT_ONCE>(ctx, id, key)
 }
 
 /// Keeps `value` as the [`memo`] result under `id`, computed from inputs hashing to `key`.
 pub(crate) fn remember<V>(ctx: &Context, id: Id, key: u64, value: V)
 where
-    V: 'static + Clone + Send + Sync,
+    V: 'static + Send + Sync,
 {
-    ctx.memory_mut(|memory| {
-        let memos = memory.caches.cache::<Memos<V>>();
-        let pass = memos.pass;
-        memos.entries.insert(id, (key, pass, value));
-    });
-}
-
-/// How many passes [`recall_drawn`] state outlives the last pass that asked for it: enough for the
-/// passes other windows of the application run in between.
-const LINGER: u32 = 64;
-
-/// State of parts that are drawn now, by id: the pass it was last asked for in, and the state.
-struct Drawn<V> {
-    pass: u32,
-    entries: HashMap<Id, (u32, V)>,
-}
-
-impl<V> Default for Drawn<V> {
-    fn default() -> Self {
-        Self {
-            pass: 0,
-            entries: HashMap::new(),
-        }
-    }
-}
-
-impl<V: 'static + Send + Sync> egui::cache::CacheTrait for Drawn<V> {
-    /// At the end of a pass, now and then: frees what nothing asked for lately.
-    fn update(&mut self) {
-        self.pass = self.pass.wrapping_add(1);
-        let pass = self.pass;
-        if pass.is_multiple_of(LINGER) {
-            self.entries
-                .retain(|_, (used, _)| pass.wrapping_sub(*used) <= LINGER);
-        }
-    }
-
-    fn len(&self) -> usize {
-        self.entries.len()
-    }
+    keep_slot::<V, AT_ONCE>(ctx, id, key, value);
 }
 
 /// The state [`keep_drawn`] keeps under `id` while the part it belongs to is drawn: freed some
-/// passes after the last one that asked for it, where [`store`]d state would stay for good (egui
-/// frees none). For what a part that comes back may start afresh, such as a transition.
+/// passes of its window after the last one that asked for it, where [`store`]d state would stay for
+/// good (egui frees none). For what a part that comes back may start afresh, such as a transition.
 pub(crate) fn recall_drawn<V>(ctx: &Context, id: Id) -> Option<V>
 where
     V: 'static + Clone + Send + Sync,
 {
-    ctx.memory_mut(|memory| {
-        let drawn = memory.caches.cache::<Drawn<V>>();
-        let pass = drawn.pass;
-        drawn.entries.get_mut(&id).map(|(used, value)| {
-            *used = pass;
-            value.clone()
-        })
-    })
+    recall_slot::<V, LINGER>(ctx, id, 0)
 }
 
 /// Keeps `value` under `id` for [`recall_drawn`].
 pub(crate) fn keep_drawn<V>(ctx: &Context, id: Id, value: V)
 where
-    V: 'static + Clone + Send + Sync,
+    V: 'static + Send + Sync,
 {
-    ctx.memory_mut(|memory| {
-        let drawn = memory.caches.cache::<Drawn<V>>();
-        let pass = drawn.pass;
-        drawn.entries.insert(id, (pass, value));
-    });
+    keep_slot::<V, LINGER>(ctx, id, 0, value);
 }
 
 /// The state [`keep_settled`] keeps under `id`.
@@ -265,16 +305,13 @@ pub(crate) fn keep_settled<V: Temp>(ctx: &Context, id: Id, value: V, settled: bo
 /// Forgets the state [`keep_settled`] keeps under `id`.
 pub(crate) fn forget_settled<V: Temp>(ctx: &Context, id: Id) {
     ctx.data_mut(|data| data.remove::<V>(id));
-    ctx.memory_mut(|memory| {
-        let drawn = memory.caches.cache::<Drawn<V>>();
-        drawn.entries.remove(&id);
-    });
+    slots::<V, LINGER, _>(ctx, |slots, _| slots.remove(&id));
 }
 
 /// How many [`memo`] results of type `V` are kept.
 #[cfg(test)]
 pub(crate) fn held<V: 'static + Send + Sync>(ctx: &Context) -> usize {
-    ctx.memory_mut(|memory| egui::cache::CacheTrait::len(memory.caches.cache::<Memos<V>>()))
+    slots::<V, AT_ONCE, _>(ctx, |slots, _| slots.len()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -358,5 +395,59 @@ mod tests {
         );
         pass(&ctx, |ctx| assert_eq!(*ask(ctx, "abcd"), 4));
         assert_eq!(computed.get(), 3, "a returning widget computes again");
+    }
+
+    // RC-MOTION-1.8: a window at rest keeps what it shows while another one draws, and gives it up
+    // after passes of its own without it, or once it is closed.
+    #[test]
+    fn another_window_ages_nothing() {
+        let ctx = Context::default();
+        ctx.set_embed_viewports(false);
+        let resting = ViewportId::from_hash_of("resting");
+        let id = Id::unique("part");
+        let run = |viewport_id, windows: &[ViewportId], keep: bool| {
+            let viewports = windows
+                .iter()
+                .map(|id| (*id, egui::ViewportInfo::default()));
+            let input = egui::RawInput {
+                viewport_id,
+                viewports: viewports.collect(),
+                ..egui::RawInput::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                if viewport_id == ViewportId::ROOT {
+                    let builder = egui::ViewportBuilder::default();
+                    ui.ctx().show_viewport_deferred(resting, builder, |_, _| {});
+                } else if keep {
+                    remember(ui.ctx(), id, 1, 1_u8);
+                    keep_drawn(ui.ctx(), id, 2_u8);
+                }
+            });
+            output.textures_delta.clear();
+        };
+        let kept = || {
+            [
+                held::<u8>(&ctx),
+                slots::<u8, LINGER, _>(&ctx, |slots, _| slots.len()).unwrap_or_default(),
+            ]
+        };
+        let both = [ViewportId::ROOT, resting];
+        run(ViewportId::ROOT, &both, false);
+        run(resting, &both, true);
+        for _ in 0..200 {
+            run(ViewportId::ROOT, &both, false);
+        }
+        assert_eq!(kept(), [1, 1], "the other window ages nothing");
+        run(resting, &both, false);
+        assert_eq!(kept(), [0, 1], "its own next pass frees the memo alone");
+        for _ in 0..200 {
+            run(resting, &both, false);
+        }
+        assert_eq!(kept(), [0, 0]);
+        run(resting, &both, true);
+        for _ in 0..200 {
+            run(ViewportId::ROOT, &[ViewportId::ROOT], false);
+        }
+        assert_eq!(kept(), [0, 0], "a closed window keeps nothing");
     }
 }
