@@ -920,6 +920,13 @@ fn paint_connectors<'i>(
             pos2(to_x, to_rect.center().y),
             to_row_top,
         );
+        // The arrow head and the stroke reach at most 6 points from the path.
+        if !Rect::from_points(&path)
+            .expand(6.0)
+            .intersects(painter.clip_rect())
+        {
+            continue;
+        }
         let color = if conflict {
             theme.tokens.danger.color()
         } else {

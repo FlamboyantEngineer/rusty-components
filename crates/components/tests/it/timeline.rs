@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, Shape, pos2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -723,4 +723,55 @@ fn a_drag_in_a_timeline_disabled_under_it_reports_nothing() {
         .get_by_role_and_label(Role::Button, "Sketches")
         .rect();
     assert!((after.center().x - from.x).abs() < 0.5);
+}
+
+/// A plan of `count` rows, each with an item that starts before the item it depends on ends.
+fn long_plan(count: usize) -> (Vec<TimelineRow>, Vec<TimelineItem>, Vec<TimelineDependency>) {
+    let rows = (0..count)
+        .map(|at| TimelineRow::new(format!("r{at}"), format!("Row {at}")))
+        .collect();
+    let items = (0..count)
+        .map(|at| {
+            let row = format!("r{at}");
+            let id = format!("i{at}");
+            if at % 2 == 0 {
+                TimelineItem::bar(
+                    id,
+                    row,
+                    format!("Task {at}"),
+                    day("2026-03-03"),
+                    day("2026-03-06"),
+                )
+            } else {
+                TimelineItem::milestone(id, row, format!("Task {at}"), day("2026-03-04"))
+            }
+        })
+        .collect();
+    let dependencies = (1..count)
+        .map(|at| TimelineDependency::new(format!("i{}", at - 1), format!("i{at}")))
+        .collect();
+    (rows, items, dependencies)
+}
+
+/// The shapes of the chart of [`long_plan`] that `keep` picks.
+fn drawn(count: usize, keep: impl Fn(&Shape) -> bool) -> usize {
+    let (rows, items, dependencies) = long_plan(count);
+    let mut harness = timeline(Plan {
+        rows,
+        items,
+        dependencies,
+        ..plan()
+    });
+    harness.run();
+    let shapes = &harness.output().shapes;
+    shapes.iter().filter(|clipped| keep(&clipped.shape)).count()
+}
+
+// RC-TIMELINE-1.7: a dependency out of view costs no shapes.
+#[test]
+fn only_the_dependencies_in_view_are_drawn() {
+    let dash = |shape: &Shape| matches!(shape, Shape::LineSegment { points: [a, b], .. } if a.distance(*b) <= 4.5);
+    let few = drawn(60, dash);
+    assert!(few > 20, "the lines in view are dashed");
+    assert_eq!(drawn(400, dash), few);
 }
