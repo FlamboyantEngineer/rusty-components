@@ -26,6 +26,8 @@
   control that uses the arrows itself (a text field, a slider, a group of radios, an open select)
   keeps them; an arrow that points out of a field's text moves on, and Tab goes from such a control
   to the next one of the bar, so each control is in reach.
+- **1.7** A key that scrolls the focused content (the arrows on code, math, a diff's pane or a merge
+  view's side) leaves the focus on it.
 
 ## RC-FOCUS-2 Assistive technology
 

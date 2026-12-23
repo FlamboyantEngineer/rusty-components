@@ -345,3 +345,92 @@ fn tab_goes_round_from_a_toolbar_at_the_edge_of_the_page() {
         ["first a", "last a", "first a", "last a", "first a"]
     );
 }
+
+/// Whether the control with focus keeps it while `keys` scroll it, with a button on every side.
+fn keeps_focus(show: impl Fn(&mut egui::Ui) + 'static, name: &str, role: Role, keys: &[Key]) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 700.0))
+        .build_ui(move |ui| {
+            ui.add(Button::new("above"));
+            ui.horizontal(|ui| {
+                ui.add(Button::new("left"));
+                ui.allocate_ui(vec2(500.0, 300.0), |ui| ui.vertical(&show));
+                ui.add(Button::new("right"));
+            });
+            ui.add(Button::new("below"));
+        });
+    harness.run();
+    fn find<'t>(harness: &'t Harness<'_>, name: &str, role: Role) -> egui_kittest::Node<'t> {
+        let reads = |node: &egui_kittest::Node<'t>| {
+            let node = node.accesskit_node();
+            let text = node.label().or_else(|| node.value());
+            text.is_some_and(|text| text.starts_with(name))
+        };
+        let mut nodes = harness.query_all_by_role(role);
+        nodes.find(reads).expect("the scroller is there")
+    }
+    find(&harness, name, role).focus();
+    harness.run();
+    assert!(find(&harness, name, role).is_focused(), "{name}");
+    for key in keys {
+        harness.key_press(*key);
+        harness.run();
+        let kept = find(&harness, name, role).is_focused();
+        assert!(kept, "{name} lost the focus to {key:?}");
+    }
+}
+
+// RC-FOCUS-1.7: the arrows that scroll focused code, math, a diff or a merge side leave the focus
+// on it.
+#[cfg(all(feature = "compare", feature = "math"))]
+#[test]
+fn arrows_that_scroll_leave_the_focus() {
+    let long = "a long line of plain words that goes on ".repeat(12);
+    let sides = [Key::ArrowRight, Key::ArrowLeft];
+    let all = [
+        Key::ArrowRight,
+        Key::ArrowLeft,
+        Key::ArrowDown,
+        Key::ArrowUp,
+    ];
+    let text = long.clone();
+    keeps_focus(
+        move |ui| {
+            let _ = rusty_components::CodeBlock::new(&text).show(ui);
+        },
+        "a long line",
+        Role::Label,
+        &sides,
+    );
+    let source = "x + ".repeat(120) + "x";
+    keeps_focus(
+        move |ui| {
+            let _ = rusty_components::MathPreview::new(&source).show(ui);
+        },
+        "x + x",
+        Role::Math,
+        &sides,
+    );
+    let new = format!("{long}\nmore");
+    let old = long.clone();
+    keeps_focus(
+        move |ui| {
+            let _ = rusty_components::TextDiff::new(&old, &new)
+                .layout(rusty_components::TextDiffLayout::Split)
+                .show(ui);
+        },
+        "Before",
+        Role::Group,
+        &all,
+    );
+    keeps_focus(
+        move |ui| {
+            let ours = format!("{long} ours");
+            let theirs = format!("{long} theirs");
+            let _ = rusty_components::MergeView::new("merge", &long, &ours, &theirs).show(ui);
+        },
+        "Ours",
+        Role::Group,
+        &all,
+    );
+}
