@@ -152,9 +152,14 @@ pub(crate) struct Keys {
     pub meta: bool,
 }
 
-/// The revision the answers hold for, and whether each command asked about (alone, or in place
-/// of the slash query) could run.
-type CanCache = (u64, Vec<(bool, RichTextCommand, bool)>);
+/// Whether the commands asked about could run.
+#[derive(Default)]
+struct CanCache {
+    /// The state of a revision, copied at its first question to try each command on.
+    tried: Option<(u64, canvist::core::EditorState)>,
+    /// Each command asked about, alone or in place of the slash query, and the answer.
+    answers: Vec<(bool, RichTextCommand, bool)>,
+}
 
 /// One open document: canvist's editor (document, selection, history) and its layout.
 pub(crate) struct Engine {
@@ -169,9 +174,10 @@ pub(crate) struct Engine {
     /// Counts the edits (selection and stored marks included), so answers about the selection
     /// are worked out once per state.
     revision: u64,
-    /// Whether each command asked about could run (alone, or in place of the slash query), for
-    /// `revision`.
+    /// Whether each command asked about could run, for `revision`.
     can_cache: RefCell<CanCache>,
+    /// The document's text, by its version.
+    plain: RefCell<Option<(u64, Arc<str>)>>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -205,7 +211,8 @@ impl Engine {
             clock: Duration::ZERO,
             copied: None,
             revision: 0,
-            can_cache: RefCell::new((u64::MAX, Vec::new())),
+            can_cache: RefCell::default(),
+            plain: RefCell::default(),
         })
     }
 
@@ -214,9 +221,19 @@ impl Engine {
         json::write(self.editor.state().doc())
     }
 
-    /// The document's text, one line per text block.
-    pub(crate) fn plain_text(&self) -> String {
-        canvist::extensions::clipboard::to_plain_text_document(self.editor.state().doc())
+    /// The document's text, one line per text block, written once per version.
+    pub(crate) fn plain_text(&self) -> Arc<str> {
+        let version = self.version();
+        let mut plain = self.plain.borrow_mut();
+        if let Some((written, text)) = &*plain
+            && *written == version
+        {
+            return text.clone();
+        }
+        let doc = self.editor.state().doc();
+        let text: Arc<str> = canvist::extensions::clipboard::to_plain_text_document(doc).into();
+        *plain = Some((version, text.clone()));
+        text
     }
 
     /// Whether the document is one empty text block, which shows the placeholder
@@ -594,7 +611,9 @@ impl Engine {
             | RichTextCommand::DeleteBlock => {}
         }
         self.cached(false, command, |state| {
-            commands::apply(state, command).is_ok_and(|update| update.is_some())
+            state
+                .dry_run(|state| commands::apply(state, command))
+                .unwrap_or(false)
         })
     }
 
@@ -603,7 +622,7 @@ impl Engine {
         self.cached(true, command, |state| slash::can_run(state, command))
     }
 
-    /// Asks `check` about a copy of the state once per revision.
+    /// Asks `check`, which leaves the state as it was, once per revision about a copy of it.
     fn cached(
         &self,
         slash: bool,
@@ -611,19 +630,22 @@ impl Engine {
         check: impl FnOnce(&mut canvist::core::EditorState) -> bool,
     ) -> bool {
         let mut cache = self.can_cache.borrow_mut();
-        if cache.0 != self.revision {
-            *cache = (self.revision, Vec::new());
-        }
-        if let Some((_, _, can)) = cache
-            .1
+        let CanCache { tried, answers } = &mut *cache;
+        let (_, state) = match tried {
+            Some(kept) if kept.0 == self.revision => kept,
+            _ => {
+                answers.clear();
+                tried.insert((self.revision, self.editor.state().clone()))
+            }
+        };
+        if let Some((_, _, can)) = answers
             .iter()
             .find(|(kind, asked, _)| *kind == slash && asked == command)
         {
             return *can;
         }
-        let mut state = self.editor.state().clone();
-        let can = check(&mut state);
-        cache.1.push((slash, command.clone(), can));
+        let can = check(state);
+        answers.push((slash, command.clone(), can));
         can
     }
 
@@ -1109,4 +1131,43 @@ pub(crate) fn point(block: BlockId, offset: u32) -> Point {
 /// The document point under screen point `at`, for a widget whose document starts at `origin`.
 pub(crate) fn to_document(at: Pos2, origin: Pos2) -> Pos2 {
     pos2(at.x - origin.x, at.y - origin.y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusty_theme::Theme;
+    use serde_json::json;
+
+    // RC-RICH-TEXT-EDITOR-1.1, 5.2: the text for assistive technology is written once per version
+    // of the document, and asking what a command could do changes nothing.
+    #[test]
+    fn questions_write_nothing_again() {
+        let ctx = egui::Context::default();
+        let look = EditorLook::new(&Theme::of_ctx(&ctx), egui::Color32::LIGHT_BLUE, false);
+        let doc = json!({ "type": "doc", "content": [
+            { "type": "paragraph", "content": [{ "type": "text", "text": "One" }] },
+            { "type": "paragraph", "content": [{ "type": "text", "text": "Two" }] },
+        ] });
+        let mut engine = Engine::open(&doc, Platform::Other, look, 300.0).unwrap();
+        let text = engine.plain_text();
+        assert!(Arc::ptr_eq(&text, &engine.plain_text()));
+        let insert = RichTextCommand::InsertText {
+            text: "Zero ".to_owned(),
+        };
+        let bold = RichTextCommand::ToggleMark {
+            mark: "bold".to_owned(),
+        };
+        for command in [&insert, &RichTextCommand::DeleteBlock, &bold, &insert] {
+            assert!(engine.can(command), "{command:?}");
+        }
+        assert!(!engine.can_slash(&insert));
+        assert_eq!(engine.to_json(), doc);
+        assert!(Arc::ptr_eq(&text, &engine.plain_text()));
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.fonts_mut(|fonts| engine.run(fonts, Duration::ZERO, &insert));
+        });
+        output.textures_delta.clear();
+        assert_eq!(engine.plain_text().lines().next(), Some("Zero One"));
+    }
 }

@@ -677,7 +677,7 @@ fn describe(ui: &Ui, engine: &Engine, options: &SurfaceOptions<'_>, response: &R
     ui.ctx().accesskit_node_builder(options.id, |node| {
         node.set_role(accesskit::Role::MultilineTextInput);
         node.set_label(label);
-        node.set_value(engine.plain_text());
+        node.set_value(&*engine.plain_text());
         if let Some(placeholder) = placeholder {
             node.set_placeholder(placeholder);
         }
