@@ -243,6 +243,11 @@ impl Spread {
         if span.is_finite() { span } else { 0.0 }
     }
 
+    /// The lowest and the highest, without values `None`.
+    fn range(self) -> Option<(f64, f64)> {
+        (self.low <= self.high).then_some((self.low, self.high))
+    }
+
     fn merge(self, other: Self) -> Self {
         Self {
             count: self.count + other.count,

@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 use super::state::{
     Bus, BusValue, ChannelState, ClockEdge, Radix, SampleMark, Sampling, StateStyle, States,
 };
+use crate::chart::Spread;
 use crate::chart::scale::nice;
 use crate::chart::viewport::AxisScale;
 
@@ -752,13 +753,9 @@ impl LinkedChannel {
         if self.states.is_some() {
             return None;
         }
-        let (low, high) = self
-            .inside(range)
-            .filter(|s| s.y.is_finite())
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), s| {
-                (low.min(s.y), high.max(s.y))
-            });
-        (low <= high).then_some(high - low)
+        let values = self.inside(range).map(|s| s.y).filter(|y| y.is_finite());
+        let (low, high) = Spread::of(values).range()?;
+        Some(high - low)
     }
 }
 

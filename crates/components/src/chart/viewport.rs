@@ -8,8 +8,8 @@ use egui::{
 };
 use rusty_theme::Theme;
 
-use super::format;
 use super::scale::{Linear, fraction, tick_count};
+use super::{Spread, format};
 
 /// How an x axis spaces its values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -169,12 +169,7 @@ impl Axis {
 
 /// The lowest and highest of `values` that `scale` can show.
 pub(crate) fn extent(values: impl Iterator<Item = f64>, scale: AxisScale) -> Option<(f64, f64)> {
-    let (low, high) = values
-        .filter(|value| scale.forward(*value).is_some())
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
-            (low.min(value), high.max(value))
-        });
-    (low <= high).then_some((low, high))
+    Spread::of(values.filter(|value| scale.forward(*value).is_some())).range()
 }
 
 /// The extent an axis shows for data from `low` to `high`: a single place widens by a twentieth of

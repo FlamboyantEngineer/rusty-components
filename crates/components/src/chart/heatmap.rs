@@ -244,28 +244,25 @@ impl CalendarHeatmap {
         let id = ui.make_persistent_id(self.id_salt);
         let memory = frame::Memory::load(ui, id, &self.options);
         let range = self.range();
-        let values: Vec<f64> = range
-            .map(|(first, last)| {
+        let values = range.map_or(Spread::EMPTY, |(first, last)| {
+            Spread::of(
                 self.days
                     .range(first..=last)
                     .map(|(_, value)| *value)
-                    .filter(|value| value.is_finite())
-                    .collect()
-            })
-            .unwrap_or_default();
+                    .filter(|value| value.is_finite()),
+            )
+        });
         let span = self.span();
         let summary = match range {
-            Some((first, last)) if !values.is_empty() => {
+            Some((first, last)) if values.count > 0 => {
                 let days = last.days() - first.days() + 1;
-                let low = values.iter().copied().fold(f64::INFINITY, f64::min);
-                let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                 format!(
                     "{days} {}, {} {}, from {} to {}",
                     if days == 1 { "day" } else { "days" },
-                    values.len(),
-                    if values.len() == 1 { "value" } else { "values" },
-                    format::number_in(low, span),
-                    format::number_in(high, span)
+                    values.count,
+                    if values.count == 1 { "value" } else { "values" },
+                    format::number_in(values.low, span),
+                    format::number_in(values.high, span)
                 )
             }
             _ => "No data".to_owned(),
@@ -286,7 +283,7 @@ impl CalendarHeatmap {
         };
         let parts = Parts {
             summary,
-            empty: values.is_empty(),
+            empty: values.count == 0,
             legend: None,
             table: &table,
         };
@@ -299,7 +296,7 @@ impl CalendarHeatmap {
             &parts,
             |ui, memory| {
                 let (first, last) = range?;
-                self.draw(ui, id, memory, first, last, &values)
+                self.draw(ui, id, memory, first, last, values)
             },
         )
     }
@@ -311,14 +308,11 @@ impl CalendarHeatmap {
         memory: &mut frame::Memory,
         first: Date,
         last: Date,
-        values: &[f64],
+        values: Spread,
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
-        let low = finite_end(self.min_value)
-            .unwrap_or_else(|| values.iter().copied().fold(0.0, f64::min));
-        let high = finite_end(self.max_value)
-            .unwrap_or_else(|| values.iter().copied().fold(f64::NEG_INFINITY, f64::max))
-            .max(low);
+        let low = finite_end(self.min_value).unwrap_or(values.low.min(0.0));
+        let high = finite_end(self.max_value).unwrap_or(values.high).max(low);
         let levels = Levels {
             low,
             high,

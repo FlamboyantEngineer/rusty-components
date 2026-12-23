@@ -367,7 +367,7 @@ impl LineChart {
             &self.options,
             memory,
             &parts,
-            |ui, memory| self.draw(ui, id, memory, &read, (dates, spans)),
+            |ui, memory| self.draw(ui, id, memory, (&read, values), (dates, spans)),
         )
     }
 
@@ -376,19 +376,15 @@ impl LineChart {
         ui: &mut Ui,
         id: egui::Id,
         memory: &mut frame::Memory,
-        read: &[Read<'_>],
+        (read, spread): (&[Read<'_>], Spread),
         (dates, spans): (bool, (f64, f64)),
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
         // The plot leaves 8 above, 24 below and 24 to the right (RC-CHART-4.6).
         let (top, bottom, right) = (8.0, 24.0, 24.0);
         let length = self.height - top - bottom;
-        let spread = read
-            .iter()
-            .fold(Spread::EMPTY, |spread, series| spread.merge(series.values));
-        let (low, high) = (spread.low.min(0.0), spread.high.max(0.0));
         let values = Linear::bounded(
-            (low, high),
+            (spread.low.min(0.0), spread.high.max(0.0)),
             (self.min_value, self.max_value),
             (length, 0.0),
             tick_count(length, 40.0),

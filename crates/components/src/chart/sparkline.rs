@@ -133,11 +133,7 @@ impl Sparkline {
 
     /// The bottom and top values.
     fn bounds(&self) -> (f64, f64) {
-        let low = self.finite().map(|(_, v)| v).fold(f64::INFINITY, f64::min);
-        let high = self
-            .finite()
-            .map(|(_, v)| v)
-            .fold(f64::NEG_INFINITY, f64::max);
+        let Spread { low, high, .. } = Spread::of(self.finite().map(|(_, value)| value));
         (
             finite_end(self.min_value).unwrap_or(low),
             finite_end(self.max_value).unwrap_or(high),

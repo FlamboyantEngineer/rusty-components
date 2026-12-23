@@ -93,12 +93,9 @@ pub struct ScatterChart {
 
 /// A nice extent of `values`; one value widens by a tenth of it either side, or by 1 for zero.
 fn extent(values: impl Iterator<Item = f64>) -> (f64, f64) {
-    let (low, high) = values.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
-        (low.min(value), high.max(value))
-    });
-    if !low.is_finite() {
+    let Some((low, high)) = Spread::of(values).range() else {
         return (0.0, 1.0);
-    }
+    };
     if super::same(low, high) {
         let widen = if low == 0.0 { 1.0 } else { low.abs() / 10.0 };
         return ((low - widen).max(f64::MIN), (high + widen).min(f64::MAX));
