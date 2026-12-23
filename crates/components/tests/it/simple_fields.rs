@@ -899,6 +899,25 @@ fn rating_field_disabled_and_read_only() {
     read_only.run();
     assert_eq!(read_only.state().value, Some(2.0));
     assert_eq!(read_only.state().commits, []);
+    // The keys reach the radios and pick nothing.
+    let mut keyed = rated(Some(2.0), |field| field.read_only(true));
+    keyed.run();
+    keyed.key_press(Key::Tab);
+    keyed.run();
+    let focused = |harness: &Harness<'_, _>| {
+        harness
+            .query_by(|node| node.is_focused() && node.role() == Role::RadioButton)
+            .and_then(|node| node.accesskit_node().label())
+    };
+    assert_eq!(focused(&keyed).as_deref(), Some("2 out of 5"));
+    keyed.key_press(Key::ArrowRight);
+    keyed.run();
+    assert!(
+        focused(&keyed).is_some(),
+        "an arrow keeps the focus in the group"
+    );
+    assert_eq!(keyed.state().value, Some(2.0));
+    assert_eq!(keyed.state().commits, []);
 }
 
 // RC-RATING-FIELD-3.1: a required field with no rating is invalid; with `committed` it is dirty
