@@ -19,10 +19,10 @@ use crate::{
     Validity,
     common::galley,
     describe_relative_time,
-    field::{FrameState, control_frame_shapes},
-    field_value::{FieldOptions, field_option_setters},
+    field::FrameState,
+    field_value::{self, FieldOptions, field_option_setters},
     overlay::left_popup,
-    picker::{Row, RowKey, list, step_key},
+    picker::{Row, RowKey, list, paint_trigger, step_key},
     strings,
 };
 
@@ -408,24 +408,9 @@ impl<'a> RelativeDateField<'a> {
 
     /// The bounds' issue with `days` (RC-RELATIVE-DATE-FIELD-2.4).
     fn bound_issue(&self, days: &[Date]) -> Option<Issue> {
-        let (min, max) = (self.bound(false), self.bound(true));
-        for day in days {
-            if let Some(min) = min
-                && *day < min
-            {
-                return Some(
-                    Issue::error(strings::date_too_early(&min.medium()))
-                        .with_validity(Validity::RangeUnderflow),
-                );
-            }
-            if let Some(max) = max
-                && *day > max
-            {
-                return Some(
-                    Issue::error(strings::date_too_late(&max.medium()))
-                        .with_validity(Validity::RangeOverflow),
-                );
-            }
+        let bounds = (self.bound(false), self.bound(true));
+        if let Some(issue) = field_value::bound_issue(days, bounds, Date::medium) {
+            return Some(issue);
         }
         if let [start, end] = days
             && end < start
@@ -721,7 +706,7 @@ impl<'a> RelativeDateField<'a> {
                     .as_ref()
                     .and_then(|value| self.days_of(value))
                     .and_then(|days| Some((*days.first()?, *days.last()?)));
-                let far = (Date::from_days(-1_000_000), Date::from_days(1_000_000));
+                let (first, last) = writable_days();
                 let shown_calendar = Calendar {
                     id: id.with("calendar"),
                     anchor: shown_list.rect,
@@ -736,7 +721,7 @@ impl<'a> RelativeDateField<'a> {
                     bounds: (min, max),
                     disabled: false,
                     allowed: &allowed,
-                    picking: memory.anchor.map(|anchor| (anchor, far.0, far.1)),
+                    picking: memory.anchor.map(|anchor| (anchor, first, last)),
                     set: &[],
                     presets: &[],
                     actions: &[],
@@ -805,55 +790,44 @@ impl<'a> RelativeDateField<'a> {
                 Some(days) => issues.extend(self.bound_issue(&days)),
             }
         }
-        issues.extend(self.error.iter().map(Issue::error));
-        let mode = crate::form::field_mode(ui, self.options.validation_mode);
-        if crate::form::starts_showing(mode, changed, trigger.lost_focus()) {
-            memory.shown = true;
-        }
-        let (validation, actual) = crate::form::split(
-            crate::form::shows(ui, mode, memory.shown),
-            Validation::decide(self.options.required, current.is_none(), issues, false),
+        let (validation, actual) = field_value::settle(
+            ui,
+            &self.options,
+            &mut memory.shown,
+            (changed, trigger.lost_focus()),
+            current.is_none(),
+            issues,
+            self.error.as_ref(),
         );
 
         // Painting.
         let focused =
             memory.open || (crate::common::focus_visible(&trigger) && trigger.has_focus());
-        ui.painter().set(
-            frame_shape,
-            Shape::Vec(control_frame_shapes(
-                trigger_rect,
-                &theme,
-                FrameState {
-                    focused,
-                    dirty: false,
-                    status: validation.status,
-                    read_only: self.options.read_only,
-                    disabled,
-                },
-            )),
-        );
-        let painter = ui.painter();
         let center = trigger_rect.center().y;
         let chevron = Rect::from_center_size(
             pos2(trigger_rect.right() - 1.0 - 8.0 - 8.0, center),
             Vec2::splat(16.0),
         );
-        Glyph::ChevronDown.paint(painter, chevron, theme.muted());
         let color = if described.is_none() || disabled {
             theme.muted()
         } else {
             theme.text()
         };
-        let text = galley(ui, shown.as_str(), font);
-        let clip = Rect::from_min_max(
-            pos2(trigger_rect.left() + 9.0, trigger_rect.top()),
-            pos2(chevron.left() - 6.0, trigger_rect.bottom()),
+        paint_trigger(
+            ui,
+            frame_shape,
+            trigger_rect,
+            FrameState {
+                focused,
+                dirty: false,
+                status: validation.status,
+                read_only: self.options.read_only,
+                disabled,
+            },
+            (galley(ui, shown.as_str(), font), color),
+            chevron.left() - 6.0,
         );
-        ui.painter().with_clip_rect(clip).galley(
-            pos2(trigger_rect.left() + 9.0, center - text.size().y / 2.0),
-            text,
-            color,
-        );
+        Glyph::ChevronDown.paint(ui.painter(), chevron, theme.muted());
         let mut used = trigger_rect;
         // `.ui-relative-date-field__preview { color: muted; font-size: sm }`, 8 px after the
         // trigger.

@@ -11,10 +11,10 @@ use crate::{
     Button, Date, FieldReport, Glyph, Issue, Placement, PlacementAlign, Validation, Validity,
     Variant,
     common::{focus_visible, galley, paint_focus_halo, press::pressed_within},
-    field::{FrameState, control_frame_shapes},
-    field_value::{FieldOptions, field_option_setters},
+    field::FrameState,
+    field_value::{self, FieldOptions, field_option_setters},
     overlay::{Float, left_popup},
-    picker::popup_frame,
+    picker::{paint_trigger, popup_frame},
     strings,
 };
 
@@ -652,69 +652,42 @@ impl<'a> PeriodField<'a> {
                     .push(Issue::error(strings::DATE_UNREADABLE).with_validity(Validity::BadInput));
             }
             (Some(_), Some(index)) => {
-                if let Some(min) = min
-                    && index < min
-                {
-                    issues.push(
-                        Issue::error(strings::date_too_early(&granularity.full_name(min)))
-                            .with_validity(Validity::RangeUnderflow),
-                    );
-                }
-                if let Some(max) = max
-                    && index > max
-                {
-                    issues.push(
-                        Issue::error(strings::date_too_late(&granularity.full_name(max)))
-                            .with_validity(Validity::RangeOverflow),
-                    );
-                }
+                let named = |bound| granularity.full_name(bound);
+                issues.extend(field_value::bound_issue(&[index], (min, max), named));
             }
             (None, _) => {}
         }
-        issues.extend(self.error.iter().map(Issue::error));
-        let mode = crate::form::field_mode(ui, self.options.validation_mode);
         let left = trigger.lost_focus() || open_changed == Some(false);
-        if crate::form::starts_showing(mode, changed, left) {
-            memory.shown = true;
-        }
-        let (validation, actual) = crate::form::split(
-            crate::form::shows(ui, mode, memory.shown),
-            Validation::decide(self.options.required, self.value.is_none(), issues, false),
+        let (validation, actual) = field_value::settle(
+            ui,
+            &self.options,
+            &mut memory.shown,
+            (changed, left),
+            self.value.is_none(),
+            issues,
+            self.error.as_ref(),
         );
 
         // Painting the trigger.
         let focused = memory.open || (focus_visible(&trigger) && trigger.has_focus());
-        ui.painter().set(
-            frame_shape,
-            Shape::Vec(control_frame_shapes(
-                trigger_rect,
-                &theme,
-                FrameState {
-                    focused,
-                    dirty: false,
-                    status: validation.status,
-                    read_only: self.options.read_only,
-                    disabled,
-                },
-            )),
-        );
         let color = if placeholder_shown || disabled {
             theme.muted()
         } else {
             theme.text()
         };
-        let text = galley(ui, shown.as_str(), font);
-        let clip = Rect::from_min_max(
-            pos2(trigger_rect.left() + 9.0, trigger_rect.top()),
-            pos2(trigger_rect.right() - 9.0, trigger_rect.bottom()),
-        );
-        ui.painter().with_clip_rect(clip).galley(
-            pos2(
-                trigger_rect.left() + 9.0,
-                trigger_rect.center().y - text.size().y / 2.0,
-            ),
-            text,
-            color,
+        paint_trigger(
+            ui,
+            frame_shape,
+            trigger_rect,
+            FrameState {
+                focused,
+                dirty: false,
+                status: validation.status,
+                read_only: self.options.read_only,
+                disabled,
+            },
+            (galley(ui, shown.as_str(), font), color),
+            trigger_rect.right() - 9.0,
         );
         ui.allocate_rect(trigger_rect, Sense::hover());
         let expanded = memory.open;

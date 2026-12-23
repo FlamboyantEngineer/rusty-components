@@ -4,7 +4,7 @@
 use egui::{Id, Response, Ui};
 use rusty_theme::Size;
 
-use crate::{Button, Glyph, Variant, field::ValidationMode, strings};
+use crate::{Button, Glyph, Issue, Validation, Validity, Variant, field::ValidationMode, strings};
 
 /// Whether a field's validation shows yet, by its mode: from the start, once a pick changed the
 /// value, or once focus left the field. Keeps what it needs under `id`.
@@ -29,6 +29,46 @@ pub(crate) fn validation_was_shown(ui: &Ui, id: Id, own: Option<ValidationMode>)
     let own_shown =
         crate::form::kept::<(bool, bool)>(ui, id.with("shown")).is_some_and(|(shown, _)| shown);
     crate::form::shows(ui, mode, own_shown)
+}
+
+/// The first of `values` past a bound, as the issue a date field reports; `show` writes a bound.
+pub(crate) fn bound_issue<T: Copy + PartialOrd>(
+    values: &[T],
+    (min, max): (Option<T>, Option<T>),
+    show: impl Fn(T) -> String,
+) -> Option<Issue> {
+    values.iter().find_map(|value| {
+        if let Some(min) = min.filter(|min| value < min) {
+            return Some(
+                Issue::error(strings::date_too_early(&show(min)))
+                    .with_validity(Validity::RangeUnderflow),
+            );
+        }
+        max.filter(|max| value > max).map(|max| {
+            Issue::error(strings::date_too_late(&show(max))).with_validity(Validity::RangeOverflow)
+        })
+    })
+}
+
+/// A field's validation from its own `issues` and the caller's `error`: what it shows, and what
+/// its form blocks on while it shows nothing. `shown` turns on once a change or focus leaving the
+/// field starts showing it.
+pub(crate) fn settle(
+    ui: &Ui,
+    options: &FieldOptions,
+    shown: &mut bool,
+    (changed, left): (bool, bool),
+    empty: bool,
+    mut issues: Vec<Issue>,
+    error: Option<&String>,
+) -> (Validation, Option<Validation>) {
+    let mode = crate::form::field_mode(ui, options.validation_mode);
+    *shown |= crate::form::starts_showing(mode, changed, left);
+    issues.extend(error.map(Issue::error));
+    crate::form::split(
+        crate::form::shows(ui, mode, *shown),
+        Validation::decide(options.required, empty, issues, false),
+    )
 }
 
 /// The size one step below a field's, which its buttons take (`xs` stays `xs`).

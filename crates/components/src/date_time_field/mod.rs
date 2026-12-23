@@ -32,7 +32,7 @@ use crate::{
     ascii_digits::to_ascii_digit,
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
-    field_value::{FieldOptions, field_option_setters},
+    field_value::{self, FieldOptions, field_option_setters},
     overlay::left_popup,
     strings,
 };
@@ -1018,19 +1018,18 @@ impl DateTimeField<'_> {
         let did_commit = (run.enter || left || run.commit_now)
             && own.is_none()
             && run.memory.committed.as_ref() != Some(&key);
-        let mode = crate::form::field_mode(ui, self.options.validation_mode);
-        if crate::form::starts_showing(mode, run.changed, left) {
-            run.memory.shown = true;
-        }
-        let mut issues: Vec<Issue> = own.iter().map(Issue::error).collect();
-        issues.extend(self.error.iter().map(Issue::error));
         let empty = key.is_empty() && !filled.incomplete;
         if did_commit {
             run.memory.committed = Some(key);
         }
-        let (validation, actual) = crate::form::split(
-            crate::form::shows(ui, mode, run.memory.shown),
-            Validation::decide(self.options.required, empty, issues, false),
+        let (validation, actual) = field_value::settle(
+            ui,
+            &self.options,
+            &mut run.memory.shown,
+            (run.changed, left),
+            empty,
+            own.iter().map(Issue::error).collect(),
+            self.error.as_ref(),
         );
         (validation, actual, did_commit)
     }

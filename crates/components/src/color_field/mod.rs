@@ -20,7 +20,7 @@ use crate::{
         press::pressed_within,
     },
     field::{FrameState, control_frame_shapes},
-    field_value::{FieldOptions, field_option_setters},
+    field_value::{self, FieldOptions, field_option_setters},
     overlay::{Float, left_popup},
     picker::popup_frame,
     strings,
@@ -537,23 +537,17 @@ impl<'a> ColorField<'a> {
         {
             issues.push(Issue::error(strings::COLOR_UNREADABLE).with_validity(Validity::BadInput));
         }
-        issues.extend(self.error.iter().map(Issue::error));
-        let mode = crate::form::field_mode(ui, self.options.validation_mode);
-        if crate::form::starts_showing(
-            mode,
-            outcome.changed,
-            trigger.lost_focus() || outcome.open_changed == Some(false),
-        ) {
-            memory.shown = true;
-        }
-        let (validation, actual) = crate::form::split(
-            crate::form::shows(ui, mode, memory.shown),
-            Validation::decide(
-                self.options.required,
-                self.value.is_none() || (typed_empty && self.options.required),
-                issues,
-                false,
+        let (validation, actual) = field_value::settle(
+            ui,
+            &self.options,
+            &mut memory.shown,
+            (
+                outcome.changed,
+                trigger.lost_focus() || outcome.open_changed == Some(false),
             ),
+            self.value.is_none() || (typed_empty && self.options.required),
+            issues,
+            self.error.as_ref(),
         );
 
         // Painting the frame.

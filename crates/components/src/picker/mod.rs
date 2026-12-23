@@ -5,14 +5,20 @@ pub(crate) mod chips;
 pub(crate) mod list;
 pub mod tree;
 
+use std::sync::Arc;
+
 use egui::{
-    Align2, Color32, CornerRadius, Id, Rect, Response, Sense, Ui, Vec2, WidgetInfo,
-    accesskit::Role, pos2, vec2,
+    Align2, Color32, CornerRadius, Galley, Id, Rect, Response, Sense, Shape, Ui, Vec2, WidgetInfo,
+    accesskit::Role, layers::ShapeIdx, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
 
-use crate::{Glyph, TextMatch, TextMatchQuery, common::galley};
+use crate::{
+    Glyph, TextMatch, TextMatchQuery,
+    common::galley,
+    field::{FrameState, control_frame_shapes},
+};
 
 /// One choice in a picker: an id the value holds, the label it shows and optional parts
 /// (`PickerOption`, RC-COMBOBOX-2.1).
@@ -714,6 +720,25 @@ pub(crate) fn popup_frame(theme: &Theme) -> egui::Frame {
         rusty_theme::radius(theme.tokens.radius),
         egui::Margin::ZERO,
     )
+}
+
+/// Draws a field's trigger that holds a text: its frame, into the slot kept behind it, and
+/// `text`, centred in its height, from 9 px in to `end`.
+pub(crate) fn paint_trigger(
+    ui: &Ui,
+    slot: ShapeIdx,
+    rect: Rect,
+    state: FrameState,
+    (text, color): (Arc<Galley>, Color32),
+    end: f32,
+) {
+    let theme = Theme::of(ui);
+    let frame = Shape::Vec(control_frame_shapes(rect, &theme, state));
+    ui.painter().set(slot, frame);
+    let start = rect.left() + 9.0;
+    let clip = Rect::from_min_max(pos2(start, rect.top()), pos2(end, rect.bottom()));
+    let at = pos2(start, rect.center().y - text.size().y / 2.0);
+    ui.painter().with_clip_rect(clip).galley(at, text, color);
 }
 
 /// A small round of the trailing buttons' hover (`--ref-radius-sm`).

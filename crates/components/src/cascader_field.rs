@@ -9,10 +9,10 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Button, FieldReport, Glyph, Issue, Placement, PlacementAlign, Validation,
+    Button, FieldReport, Glyph, Placement, PlacementAlign, Validation,
     common::{focus_visible, galley, press::pressed_within},
     field::{FrameState, control_frame_shapes},
-    field_value::{FieldOptions, field_option_setters},
+    field_value::{self, FieldOptions, field_option_setters},
     fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
     overlay::{Float, height_left, left_popup},
     picker::popup_frame,
@@ -477,16 +477,15 @@ impl<'a> CascaderField<'a> {
         }
 
         // Validation.
-        let mut issues = Vec::new();
-        issues.extend(self.error.iter().map(Issue::error));
-        let mode = crate::form::field_mode(ui, self.options.validation_mode);
         let left = trigger.lost_focus() || outcome.open_changed == Some(false);
-        if crate::form::starts_showing(mode, outcome.changed, left) {
-            memory.shown = true;
-        }
-        let (validation, actual) = crate::form::split(
-            crate::form::shows(ui, mode, memory.shown),
-            Validation::decide(self.options.required, self.value.is_none(), issues, false),
+        let (validation, actual) = field_value::settle(
+            ui,
+            &self.options,
+            &mut memory.shown,
+            (outcome.changed, left),
+            self.value.is_none(),
+            Vec::new(),
+            self.error.as_ref(),
         );
 
         // Painting the trigger.
