@@ -50,7 +50,7 @@ fn jumps<S>(name: &str, harness: &mut Harness<'_, S>) -> Vec<String> {
 }
 
 #[track_caller]
-pub(super) fn stands_from_its_first_frame<S>(name: &str, harness: &mut Harness<'_, S>) {
+pub(super) fn assert_stands_from_its_first_frame<S>(name: &str, harness: &mut Harness<'_, S>) {
     let jumps = jumps(name, harness);
     assert!(jumps.is_empty(), "{jumps:#?}");
 }

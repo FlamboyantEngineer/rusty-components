@@ -403,5 +403,12 @@ fn narrow_widths_draw() {
         });
         harness.set_size(egui::vec2(width + 16.0, 400.0));
         harness.run_steps(3);
+        assert!(
+            harness
+                .query_all_by_label_contains("Recents")
+                .next()
+                .is_some(),
+            "the list is still named at {width}"
+        );
     }
 }

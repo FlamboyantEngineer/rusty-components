@@ -593,7 +593,7 @@ fn a_progress_bar_of_no_number_is_empty() {
     clippy::wildcard_enum_match_arm,
     reason = "an egui enum: only the named variants act here, and egui adds more"
 )]
-fn painted(harness: &Harness<'_>, text: &str) -> egui::Rect {
+fn assert_painted(harness: &Harness<'_>, text: &str) -> egui::Rect {
     harness
         .output()
         .shapes
@@ -617,7 +617,10 @@ fn a_long_progress_label_wraps_before_the_percentage() {
     let bar = harness
         .get_by_role_and_label(Role::ProgressIndicator, LABEL)
         .rect();
-    let (label, value) = (painted(&harness, LABEL), painted(&harness, "40%"));
+    let (label, value) = (
+        assert_painted(&harness, LABEL),
+        assert_painted(&harness, "40%"),
+    );
     assert!(
         label.max.x + 8.0 <= value.min.x + 0.5,
         "{label:?} {value:?}"
@@ -661,8 +664,8 @@ fn a_half_percent_rounds_up() {
         ui.add(ProgressBar::new(0.125));
         ui.add(ProgressBar::new(0.025));
     });
-    painted(&harness, "13%");
-    painted(&harness, "3%");
+    assert_painted(&harness, "13%");
+    assert_painted(&harness, "3%");
 }
 
 const CONSENT: &str = "I agree that the notes of this meeting may be shared with every member of \

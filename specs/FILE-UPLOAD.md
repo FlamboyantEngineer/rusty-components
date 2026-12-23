@@ -50,8 +50,7 @@ egui's loaders read).
   first offered file (`MultipleFileBehavior::First`) or refuses a multi-file offer whole
   (`Reject`).
 - **2.2** A file larger than `max_size` is refused (`Size`); **2.5** one smaller than `min_size`
-  too (`MinSize`). **2.10** A file whose size nothing tells (`size_unknown`) passes both: its
-  owner checks it once read.
+  too (`MinSize`).
 - **2.3** Refusals are reported as `rejected` and named in an alert below the command: by name
   for three refusals or fewer (`notes.txt is not an accepted type.`), else counted by reason;
   files over the limit are always counted, and each file the owner's check refused reads
@@ -76,6 +75,8 @@ egui's loaders read).
   else the one the pointer was last over, else none; one behind an open modal never does. An
   application that knows the position (its own `dragover` handler, the system's cursor) sends it
   as `Event::PointerMoved` before the drop.
+- **2.10** A file whose size nothing tells (`size_unknown`) passes `max_size` and `min_size`: its
+  owner checks it once read.
 
 ## RC-FILE-UPLOAD-3 Listed files
 

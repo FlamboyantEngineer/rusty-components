@@ -79,7 +79,7 @@ mod tests {
     use egui::RawInput;
 
     use super::*;
-    use crate::pdf_viewer::{PdfStatus, PdfViewer};
+    use crate::pdf_viewer::{PdfStatus, PdfViewer, wakes::Wakes};
 
     /// One pass, with the viewer when `source` is given: its state and status.
     fn pass(
@@ -112,7 +112,7 @@ mod tests {
 
     /// Shows the viewer until its document is open and a page is drawn.
     fn settle(ctx: &Context, source: &Arc<[u8]>, page: &mut usize) -> Shared {
-        let start = std::time::Instant::now();
+        let (start, wakes) = (std::time::Instant::now(), Wakes::of(ctx));
         loop {
             let (shared, status) = pass(ctx, Some(source), page).expect("the viewer is shown");
             let drawn = !shared
@@ -123,8 +123,7 @@ mod tests {
             if drawn && status == PdfStatus::Open {
                 return shared;
             }
-            assert!(start.elapsed().as_secs() < 30, "the viewer did not settle");
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            wakes.next(start, "the viewer did not settle");
         }
     }
 

@@ -466,6 +466,12 @@ fn narrow_widths_draw() {
                 .show(ui);
         });
         harness.run_steps(3);
+        assert!(
+            harness
+                .query_by_label_contains("Move the bake time?")
+                .is_some(),
+            "the comment still reads at {width}"
+        );
     }
 }
 

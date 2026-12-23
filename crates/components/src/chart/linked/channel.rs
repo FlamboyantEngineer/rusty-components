@@ -938,8 +938,11 @@ mod tests {
     // RC-CHART-15.1, UIC-CHART-1.5: an app can build a channel once and keep it.
     #[test]
     fn channels_can_be_kept_and_shared() {
-        fn shareable<T: Clone + Send + Sync>(_: &T) {}
-        shareable(&wave().format_y(|value| format!("{value} V")));
+        let kept = wave().format_y(|value| format!("{value} V"));
+        let shared = kept.clone();
+        let written = std::thread::spawn(move || shared.write(2.5)).join();
+        assert_eq!(written.ok(), Some(kept.write(2.5)));
+        assert_eq!(kept.write(2.5), "2.5 V");
     }
 
     // RC-CHART-15.2: new cursors take the first free alphabetic id.

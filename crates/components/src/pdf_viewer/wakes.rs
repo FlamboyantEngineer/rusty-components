@@ -1,0 +1,39 @@
+//! Waits on the requests to repaint a context, as the engine's worker makes one when it finishes
+//! a job, so that a test waits on the worker rather than guessing how long it takes.
+
+use std::{
+    sync::mpsc::{Receiver, RecvTimeoutError, channel},
+    time::{Duration, Instant},
+};
+
+use egui::Context;
+
+/// The requests to repaint one context, from when it was watched: each says how long the
+/// repaint may wait.
+pub(super) struct Wakes(Receiver<Duration>);
+
+impl Wakes {
+    /// Watches `ctx`, in place of any earlier watcher.
+    pub(super) fn of(ctx: &Context) -> Self {
+        let (wake, wakes) = channel();
+        ctx.set_repaint_observer(move |info| {
+            wake.send(info.delay).ok();
+        });
+        Self(wakes)
+    }
+
+    /// Waits for the next request to repaint, and for as long as it asks to wait unless another
+    /// comes first; fails with `what` once 30 s have passed since `start`.
+    #[track_caller]
+    pub(super) fn next(&self, start: Instant, what: &str) {
+        let left = || Duration::from_secs(30).saturating_sub(start.elapsed());
+        let delay = self.0.recv_timeout(left());
+        assert!(delay.is_ok(), "{what}");
+        if let Ok(delay) = delay
+            && !delay.is_zero()
+        {
+            let woken = self.0.recv_timeout(delay.min(left()));
+            assert!(woken != Err(RecvTimeoutError::Disconnected), "{what}");
+        }
+    }
+}

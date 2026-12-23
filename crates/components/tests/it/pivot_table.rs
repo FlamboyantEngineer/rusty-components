@@ -417,7 +417,7 @@ fn a_revision_keeps_the_pivot_until_the_records_or_layout_change() {
 #[test]
 fn stands_in_its_place_from_the_first_frame() {
     let mut harness = pivot_table(desk(layout(&["region"], &["year"], vec![boxes()])));
-    super::first_frame::stands_from_its_first_frame("PivotTable", &mut harness);
+    super::first_frame::assert_stands_from_its_first_frame("PivotTable", &mut harness);
 }
 
 #[test]
