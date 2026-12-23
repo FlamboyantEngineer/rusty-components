@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use egui::{Event, Key, Modifiers, OutputCommand, Role, Ui, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Breadcrumb, Button, Card, Checkbox, Choice, Crumb, ListView, ListViewItem, MultiChoiceGroup,
-    NavigationLink, NavigationMenu, SelectionBehavior, SelectionMode, Switch,
+    Breadcrumb, Button, Card, Checkbox, Choice, Crumb, Link, ListView, ListViewItem,
+    MultiChoiceGroup, NavigationLink, NavigationMenu, SelectionBehavior, SelectionMode, Switch,
 };
 
 /// Presses `key` and holds it for five frames: one press, four repeats, no release.
@@ -187,4 +187,42 @@ fn a_command_press_still_selects_a_row() {
         list(ui, SelectionMode::Multiple);
     });
     assert!(opened.is_empty(), "{opened:?}");
+}
+
+// RC-LINK-1.3, RC-LIST-ROW-3.1, RC-CARD-3.1: an address that would run as script opens nothing,
+// however it is written; an application's own scheme opens.
+#[test]
+fn a_script_address_opens_nothing() {
+    fn row(url: &str) -> impl Fn(&mut Ui) {
+        move |ui| {
+            let entries = [ListViewItem::new("a", "Guide").url(url).into()];
+            ListView::new("list").show(ui, &entries, &mut BTreeSet::new(), |_, _| ());
+        }
+    }
+    fn link(url: &str) -> impl Fn(&mut Ui) {
+        move |ui| {
+            ui.add(Link::new("Guide").url(url));
+        }
+    }
+    for url in [
+        "javascript:alert(1)",
+        "JavaScript:alert(1)",
+        " java\tscript:alert(1)",
+        "vbscript:run()",
+    ] {
+        let opened = followed(Role::Row, "Guide", Modifiers::NONE, row(url));
+        assert!(opened.is_empty(), "a row opened {opened:?}");
+        let opened = followed(Role::Link, "Guide", Modifiers::NONE, link(url));
+        assert!(opened.is_empty(), "a link opened {opened:?}");
+        let opened = followed(Role::Link, "Guide", Modifiers::NONE, |ui| {
+            Card::new("c").title("Guide").url(url).show(ui, |_| ());
+        });
+        assert!(opened.is_empty(), "a card opened {opened:?}");
+    }
+    for url in ["notes://open/7", "/guide", "mailto:team@example.com"] {
+        let opened = followed(Role::Row, "Guide", Modifiers::NONE, row(url));
+        assert_eq!(opened, [(url.to_owned(), false)]);
+        let opened = followed(Role::Link, "Guide", Modifiers::NONE, link(url));
+        assert_eq!(opened, [(url.to_owned(), true)]);
+    }
 }
