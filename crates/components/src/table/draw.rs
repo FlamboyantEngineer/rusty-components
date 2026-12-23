@@ -2233,6 +2233,28 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         self.table.disabled.contains(key)
     }
 
+    /// Paints a row's fills over `rect`: the mark's tint, hover and selection, and the line
+    /// under it.
+    fn paint_row_fills(&self, painter: &egui::Painter, rect: Rect, fills: RowFills) {
+        let theme = self.theme;
+        let round = self.round(rect);
+        if let Some(tone) = fills.tint {
+            let tint = theme.tint(tone.color(&theme), theme.tokens.tint_subtle);
+            painter.rect_filled(rect, round, tint);
+        }
+        if fills.hovered {
+            painter.rect_filled(rect, round, theme.hover());
+        }
+        if fills.selected {
+            painter.rect_filled(rect, round, theme.selected());
+        }
+        painter.hline(
+            rect.x_range(),
+            rect.bottom() - 0.5,
+            Stroke::new(1.0, theme.border()),
+        );
+    }
+
     fn body_row(
         &mut self,
         ui: &mut Ui,
@@ -2266,15 +2288,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         // The row: focusable when it holds the tab stop with no cell focused.
         let row_id = self.row_id(&key);
         let row_current = current.is_some_and(|spot| spot.lane.is_none());
-        let row_response = ui.interact(
-            rect,
-            row_id,
-            if row_current {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
-        );
+        let row_response = ui.interact(rect, row_id, crate::common::press_sense(!row_current));
         let name = self
             .columns()
             .get(self.row_header)
@@ -2304,25 +2318,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let hovered = ui.rect_contains_pointer(rect) && !disabled;
 
         // Fills: the mark's tint, hover and selection over the canvas.
-        let painter = ui.painter();
-        if let Some(tone) = mark.tint {
-            painter.rect_filled(
-                rect,
-                self.round(rect),
-                theme.tint(tone.color(&theme), tokens.tint_subtle),
-            );
-        }
-        if hovered {
-            painter.rect_filled(rect, self.round(rect), theme.hover());
-        }
-        if selected {
-            painter.rect_filled(rect, self.round(rect), theme.selected());
-        }
-        painter.hline(
-            rect.x_range(),
-            rect.bottom() - 0.5,
-            Stroke::new(1.0, theme.border()),
-        );
+        let fills = RowFills {
+            tint: mark.tint,
+            hovered,
+            selected,
+        };
+        self.paint_row_fills(ui.painter(), rect, fills);
 
         let mut pressed: Option<(Spot, bool, Option<Key>, bool)> = None;
         let last_data = self
@@ -2342,24 +2343,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 let full = Rect::from_min_max(cell_rect.min, pos2(cell_rect.max.x, rect.max.y));
                 let painter = ui.painter();
                 painter.rect_filled(full, self.round(full), theme.canvas());
-                if let Some(tone) = mark.tint {
-                    painter.rect_filled(
-                        full,
-                        self.round(full),
-                        theme.tint(tone.color(&theme), tokens.tint_subtle),
-                    );
-                }
-                if hovered {
-                    painter.rect_filled(full, self.round(full), theme.hover());
-                }
-                if selected {
-                    painter.rect_filled(full, self.round(full), theme.selected());
-                }
-                painter.hline(
-                    full.x_range(),
-                    full.bottom() - 0.5,
-                    Stroke::new(1.0, theme.border()),
-                );
+                self.paint_row_fills(painter, full, fills);
             }
             if !ui.is_rect_visible(cell_rect) && current.is_none_or(|spot| spot.lane != Some(lane))
             {
@@ -4129,4 +4113,12 @@ fn keyed(ui: &Ui) -> Option<Key> {
             None
         }
     })
+}
+
+/// The fills a body row paints under its cells.
+#[derive(Clone, Copy)]
+struct RowFills {
+    tint: Option<crate::Tone>,
+    hovered: bool,
+    selected: bool,
 }

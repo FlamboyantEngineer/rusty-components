@@ -480,45 +480,18 @@ impl TagsLayout<'_, '_> {
                 self.keys(ui, index, &mut out, &mut move_to, &mut remove_at, selection);
             }
 
-            // The tag's body.
-            let tone = tag.tone.unwrap_or(self.tone);
-            // `.ui-tag-group__tag[data-disabled] { opacity: var(--ref-disabled-opacity) }`.
-            let mut painter = ui.painter().clone();
-            if !usable {
-                painter.multiply_opacity(theme.tokens.disabled_opacity);
-            }
-            let corner = CornerRadius::same(255);
-            let (fill, border) = if tone == Tone::Neutral {
-                (theme.surface(), theme.border())
-            } else {
-                let tone_fill = tone.fill(&theme);
-                (
-                    rusty_theme::Theme::mix(theme.canvas(), tone_fill, theme.tokens.tint_subtle),
-                    rusty_theme::Theme::mix(theme.canvas(), tone_fill, theme.tokens.tint_border),
-                )
-            };
-            let border = if is_selected {
-                theme.accent()
-            } else if selectable && usable && response.hovered() {
-                theme.border_strong()
-            } else {
-                border
-            };
-            painter.rect_filled(rect, corner, fill);
-            painter.rect_stroke(rect, corner, Stroke::new(1.0, border), StrokeKind::Inside);
-            if is_selected {
-                // `box-shadow: inset 0 0 0 1px var(--ref-accent)`.
-                painter.rect_stroke(
-                    rect.shrink(1.0),
-                    corner,
-                    Stroke::new(1.0, border),
-                    StrokeKind::Inside,
-                );
-            }
-            if ring {
-                // `outline: var(--ref-focus-ring); outline-offset: 1px`.
-                paint_focus_halo(ui.painter(), rect.expand(1.0), corner, &theme);
-            }
+            let painter = paint_tag(
+                ui,
+                &theme,
+                rect,
+                &TagState {
+                    tone: tag.tone.unwrap_or(self.tone),
+                    usable,
+                    selected: is_selected,
+                    hovered: selectable && usable && response.hovered(),
+                    ring,
+                },
+            );
 
             if editing_this {
                 self.editor(ui, rect, &theme, &mut out);
@@ -792,4 +765,56 @@ fn one_line(
         overflow_character: Some('…'),
     };
     ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+/// How one tag's body looks this frame.
+struct TagState {
+    tone: Tone,
+    usable: bool,
+    selected: bool,
+    /// Hovered where a press selects it.
+    hovered: bool,
+    ring: bool,
+}
+
+/// Paints a tag's body and gives the painter for what it holds, faded when it is disabled.
+fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> egui::Painter {
+    // `.ui-tag-group__tag[data-disabled] { opacity: var(--ref-disabled-opacity) }`.
+    let mut painter = ui.painter().clone();
+    if !look.usable {
+        painter.multiply_opacity(theme.tokens.disabled_opacity);
+    }
+    let corner = CornerRadius::same(255);
+    let (fill, border) = if look.tone == Tone::Neutral {
+        (theme.surface(), theme.border())
+    } else {
+        let tone_fill = look.tone.fill(theme);
+        (
+            rusty_theme::Theme::mix(theme.canvas(), tone_fill, theme.tokens.tint_subtle),
+            rusty_theme::Theme::mix(theme.canvas(), tone_fill, theme.tokens.tint_border),
+        )
+    };
+    let border = if look.selected {
+        theme.accent()
+    } else if look.hovered {
+        theme.border_strong()
+    } else {
+        border
+    };
+    painter.rect_filled(rect, corner, fill);
+    painter.rect_stroke(rect, corner, Stroke::new(1.0, border), StrokeKind::Inside);
+    if look.selected {
+        // `box-shadow: inset 0 0 0 1px var(--ref-accent)`.
+        painter.rect_stroke(
+            rect.shrink(1.0),
+            corner,
+            Stroke::new(1.0, border),
+            StrokeKind::Inside,
+        );
+    }
+    if look.ring {
+        // `outline: var(--ref-focus-ring); outline-offset: 1px`.
+        paint_focus_halo(ui.painter(), rect.expand(1.0), corner, theme);
+    }
+    painter
 }

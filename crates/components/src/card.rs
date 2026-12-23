@@ -737,6 +737,77 @@ impl<'a> Card<'a> {
         }
     }
 
+    /// Draws the description and the meta under the title, from `at` and `width` wide, and gives
+    /// where they end.
+    fn muted_lines(&self, ui: &mut Ui, theme: &Theme, at: egui::Pos2, width: f32) -> f32 {
+        let tokens = theme.tokens;
+        let mut y = at.y;
+        // .ui-card__heading { gap: 4px } .ui-card__description { md, muted } .ui-card__meta { sm, muted }
+        for (text, size) in [
+            (&self.description, tokens.font_size_md),
+            (&self.meta, tokens.font_size_sm),
+        ] {
+            if text.is_empty() {
+                continue;
+            }
+            let galley = ui.fonts_mut(|fonts| {
+                fonts.layout(
+                    text.clone(),
+                    theme.font(size, Weight::Regular),
+                    theme.muted(),
+                    width,
+                )
+            });
+            y += 4.0;
+            let rect = Rect::from_min_size(pos2(at.x, y), galley.size());
+            let response = ui.allocate_rect(rect, Sense::hover());
+            crate::common::access::widget_info(&response, &|| {
+                WidgetInfo::labeled(Role::Label, true, text)
+            });
+            ui.painter().galley(rect.min, galley.clone(), theme.muted());
+            y += galley.size().y;
+        }
+        y
+    }
+
+    /// Draws the grid item's selection checkbox at `at`, centred on the 28 px controls row, and
+    /// gives its side; `None` without a selection.
+    fn selection_mark(&self, ui: &Ui, at: egui::Pos2, theme: &Theme) -> Option<f32> {
+        let selection = self.selection.as_ref()?;
+        let side = Size::Sm.mark_size(theme.tokens);
+        let mark = Rect::from_min_size(pos2(at.x, at.y + (28.0 - side) / 2.0), Vec2::splat(side));
+        let sense = if selection.enabled {
+            Sense::CLICK
+        } else {
+            Sense::hover()
+        };
+        let check = ui.interact(mark.expand(2.0), selection.id, sense);
+        let selected = selection.selected;
+        crate::common::access::widget_info(&check, &|| {
+            WidgetInfo::selected(
+                Role::CheckBox,
+                selection.enabled,
+                selected,
+                format!("Select {}", self.title),
+            )
+        });
+        if check.clicked() {
+            ui.data_mut(|data| data.insert_temp(selection.id.with("clicked"), true));
+        }
+        paint_checkbox_mark(
+            ui,
+            mark,
+            CheckMark {
+                checked: selected,
+                hovered: check.hovered(),
+                enabled: selection.enabled,
+                ..CheckMark::default()
+            },
+            theme,
+        );
+        Some(side)
+    }
+
     /// The header row: selection checkbox, leading content, title block, toggle and More.
     #[expect(clippy::too_many_arguments, reason = "The row's parts in order")]
     fn header_row(
@@ -767,38 +838,7 @@ impl<'a> Card<'a> {
         let mut x = top.x;
         let mut row_height: f32 = 0.0;
         // The grid item's selection checkbox (RC-CARD-5.3).
-        if let Some(selection) = &self.selection {
-            let side = Size::Sm.mark_size(tokens);
-            let mark = Rect::from_min_size(pos2(x, top.y + (28.0 - side) / 2.0), Vec2::splat(side));
-            let sense = if selection.enabled {
-                Sense::CLICK
-            } else {
-                Sense::hover()
-            };
-            let check = ui.interact(mark.expand(2.0), selection.id, sense);
-            let selected = selection.selected;
-            crate::common::access::widget_info(&check, &|| {
-                WidgetInfo::selected(
-                    Role::CheckBox,
-                    selection.enabled,
-                    selected,
-                    format!("Select {}", self.title),
-                )
-            });
-            if check.clicked() {
-                ui.data_mut(|data| data.insert_temp(selection.id.with("clicked"), true));
-            }
-            paint_checkbox_mark(
-                ui,
-                mark,
-                CheckMark {
-                    checked: selected,
-                    hovered: check.hovered(),
-                    enabled: selection.enabled,
-                    ..CheckMark::default()
-                },
-                theme,
-            );
+        if let Some(side) = self.selection_mark(ui, pos2(x, top.y), theme) {
             x += side + gap.min(8.0);
             row_height = row_height.max(28.0);
         }
@@ -900,31 +940,7 @@ impl<'a> Card<'a> {
             block_y = title_rect.bottom().max(top.y + 28.0);
         }
         if presentation == Presentation::Full {
-            // .ui-card__heading { gap: 4px } .ui-card__description { md, muted } .ui-card__meta { sm, muted }
-            for (text, size) in [
-                (&self.description, tokens.font_size_md),
-                (&self.meta, tokens.font_size_sm),
-            ] {
-                if text.is_empty() {
-                    continue;
-                }
-                let galley = ui.fonts_mut(|fonts| {
-                    fonts.layout(
-                        text.clone(),
-                        theme.font(size, Weight::Regular),
-                        theme.muted(),
-                        block_width,
-                    )
-                });
-                block_y += 4.0;
-                let rect = Rect::from_min_size(pos2(x, block_y), galley.size());
-                let response = ui.allocate_rect(rect, Sense::hover());
-                crate::common::access::widget_info(&response, &|| {
-                    WidgetInfo::labeled(Role::Label, true, text)
-                });
-                ui.painter().galley(rect.min, galley.clone(), theme.muted());
-                block_y += galley.size().y;
-            }
+            block_y = self.muted_lines(ui, theme, pos2(x, block_y), block_width);
         }
         row_height = row_height.max(block_y - top.y);
         // The toggle, then More.

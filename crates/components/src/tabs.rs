@@ -467,6 +467,109 @@ impl Strip<'_> {
         (!stays && target < self.labels.len()).then_some((index, target, position))
     }
 
+    /// The keys on the focused tab `id` at `index`: Alt and the arrows move it, Delete closes it,
+    /// Shift+F10 opens its menu, and the arrows, Home and End move to another, wrapping and
+    /// passing over disabled tabs.
+    fn focused_keys(
+        &self,
+        ui: &Ui,
+        id: egui::Id,
+        index: usize,
+        (closes, reorder, has_menu): (bool, bool, bool),
+    ) -> FocusedKeys {
+        let count = self.labels.len();
+        crate::common::rove::keep_arrows(ui.ctx(), id);
+        ui.memory_mut(|memory| {
+            memory.set_focus_lock_filter(
+                id,
+                EventFilter {
+                    horizontal_arrows: true,
+                    ..EventFilter::default()
+                },
+            );
+        });
+        let moved = if reorder {
+            self.alt_move(ui, index, count)
+        } else {
+            None
+        };
+        let deleted = closes
+            && ui.input_mut(|input| {
+                input.consume_key(Modifiers::NONE, Key::Delete)
+                    || input.consume_key(Modifiers::NONE, Key::Backspace)
+            });
+        let removal = if deleted {
+            self.removal(TabRemovalKind::Close, index)
+        } else {
+            None
+        };
+        let menu = has_menu
+            && ui.input_mut(|input| {
+                input.consume_key(Modifiers::SHIFT, Key::F10)
+                    || input.consume_key(Modifiers::NONE, Key::Menu)
+            });
+        let usable = |at: &usize| !self.is_disabled(*at);
+        let step = ui.input(|input| {
+            if input.modifiers.alt {
+                None
+            } else if input.key_pressed(Key::ArrowRight) {
+                (1..count).map(|by| (index + by) % count).find(usable)
+            } else if input.key_pressed(Key::ArrowLeft) {
+                (1..count)
+                    .map(|by| (index + count - by) % count)
+                    .find(usable)
+            } else if input.key_pressed(Key::Home) {
+                (0..count).find(usable)
+            } else if input.key_pressed(Key::End) {
+                (0..count).rev().find(usable)
+            } else {
+                None
+            }
+        });
+        FocusedKeys {
+            moved,
+            removal,
+            menu,
+            step,
+        }
+    }
+
+    /// The move of the tab at `index` one place before or after itself.
+    fn tab_step(
+        &self,
+        index: usize,
+        position: DropPosition,
+    ) -> Option<(usize, usize, DropPosition)> {
+        let target = match position {
+            DropPosition::Before => index.saturating_sub(1),
+            DropPosition::After => index + 1,
+        };
+        self.tab_move(index, target, position)
+    }
+
+    /// Alt+Left and Alt+Right move the focused tab at `index` of `count`; at either end the keys
+    /// are claimed and nothing moves (RC-TABS-2.2).
+    fn alt_move(
+        &self,
+        ui: &Ui,
+        index: usize,
+        count: usize,
+    ) -> Option<(usize, usize, DropPosition)> {
+        let (back, forward) = ui.input_mut(|input| {
+            (
+                input.consume_key(Modifiers::ALT, Key::ArrowLeft),
+                input.consume_key(Modifiers::ALT, Key::ArrowRight),
+            )
+        });
+        if back && index > 0 {
+            self.tab_move(index, index - 1, DropPosition::Before)
+        } else if forward && index + 1 < count {
+            self.tab_move(index, index + 1, DropPosition::After)
+        } else {
+            None
+        }
+    }
+
     /// Shows the strip and reports, by index, what the reader asked of it.
     fn show(
         &self,
@@ -590,16 +693,7 @@ impl Strip<'_> {
                     .enumerate()
                 {
                     let enabled = enabled && !self.is_disabled(index);
-                    let sense = match (enabled, reorder) {
-                        (false, _) => Sense::hover(),
-                        (true, false) => Sense::CLICK,
-                        (true, true) => Sense::CLICK | touch::drag_sense(ui),
-                    };
-                    let sense = if enabled && tab_stop == Some(index) {
-                        sense | Sense::FOCUSABLE
-                    } else {
-                        sense
-                    };
+                    let sense = tab_sense(ui, enabled, reorder, tab_stop == Some(index));
                     let response = crate::common::press::once(ui.interact(rect, id, sense));
                     let response = crate::common::drag::primary(response);
                     let selected = selected_index == Some(index);
@@ -613,30 +707,8 @@ impl Strip<'_> {
                     let closes = self.closes(index) && enabled;
                     let has_menu = self.has_menu() && enabled;
                     let description = self.descriptions.get(index).and_then(Option::as_ref);
-                    let any_shortcut = closes || reorder || has_menu;
                     if enabled || description.is_some() {
-                        crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
-                            if let Some(description) = description {
-                                node.set_description(description.clone());
-                            }
-                            // Any tab, not only the Tab stop.
-                            if enabled {
-                                node.add_action(Action::Focus);
-                            }
-                            if any_shortcut {
-                                let shortcuts = [
-                                    (closes, "Delete"),
-                                    (reorder, "Alt+ArrowLeft Alt+ArrowRight"),
-                                    (has_menu, "Shift+F10"),
-                                ]
-                                .iter()
-                                .filter(|(on, _)| *on)
-                                .map(|(_, keys)| *keys)
-                                .collect::<Vec<_>>()
-                                .join(" ");
-                                node.set_keyboard_shortcut(shortcuts);
-                            }
-                        });
+                        describe_tab(ui, id, description, enabled, [closes, reorder, has_menu]);
                     }
                     // The close mark sits over the tab, so a press on it never selects the tab. It is
                     // hidden from assistive technology: Delete does the same (RC-TABS-3.1).
@@ -664,64 +736,14 @@ impl Strip<'_> {
                     }
                     let mut keyed_menu = false;
                     if response.has_focus() && pick.is_none() {
-                        crate::common::rove::keep_arrows(ui.ctx(), id);
-                        ui.memory_mut(|memory| {
-                            memory.set_focus_lock_filter(
-                                id,
-                                EventFilter {
-                                    horizontal_arrows: true,
-                                    ..EventFilter::default()
-                                },
-                            );
-                        });
-                        if reorder {
-                            let (back, forward) = ui.input_mut(|input| {
-                                (
-                                    input.consume_key(Modifiers::ALT, Key::ArrowLeft),
-                                    input.consume_key(Modifiers::ALT, Key::ArrowRight),
-                                )
-                            });
-                            // At either end the keys are claimed and nothing moves (RC-TABS-2.2).
-                            if back && index > 0 {
-                                moved = self.tab_move(index, index - 1, DropPosition::Before);
-                            } else if forward && index + 1 < count {
-                                moved = self.tab_move(index, index + 1, DropPosition::After);
-                            }
-                        }
-                        if closes
-                            && ui.input_mut(|input| {
-                                input.consume_key(Modifiers::NONE, Key::Delete)
-                                    || input.consume_key(Modifiers::NONE, Key::Backspace)
-                            })
-                        {
-                            removal = self.removal(TabRemovalKind::Close, index);
+                        let keys = self.focused_keys(ui, id, index, (closes, reorder, has_menu));
+                        moved = keys.moved.or(moved);
+                        if keys.removal.is_some() {
+                            removal = keys.removal;
                             keyed_removal = true;
                         }
-                        keyed_menu = has_menu
-                            && ui.input_mut(|input| {
-                                input.consume_key(Modifiers::SHIFT, Key::F10)
-                                    || input.consume_key(Modifiers::NONE, Key::Menu)
-                            });
-                        // The arrows wrap and, like Home and End, pass over disabled tabs.
-                        let usable = |at: &usize| !self.is_disabled(*at);
-                        let step = ui.input(|input| {
-                            if input.modifiers.alt {
-                                None
-                            } else if input.key_pressed(Key::ArrowRight) {
-                                (1..count).map(|by| (index + by) % count).find(usable)
-                            } else if input.key_pressed(Key::ArrowLeft) {
-                                (1..count)
-                                    .map(|by| (index + count - by) % count)
-                                    .find(usable)
-                            } else if input.key_pressed(Key::Home) {
-                                (0..count).find(usable)
-                            } else if input.key_pressed(Key::End) {
-                                (0..count).rev().find(usable)
-                            } else {
-                                None
-                            }
-                        });
-                        if let Some(next) = step {
+                        keyed_menu = keys.menu;
+                        if let Some(next) = keys.step {
                             pick = Some(next);
                             // Asked for after the strip: a tab drawn later in this pass is not
                             // the Tab stop yet and would drop the focus.
@@ -747,11 +769,7 @@ impl Strip<'_> {
                         menu_open = by_pointer.is_some() || by_keys.is_some();
                         match by_pointer.flatten().or(by_keys.flatten()) {
                             Some(MenuAction::Move(position)) => {
-                                let target = match position {
-                                    DropPosition::Before => index.saturating_sub(1),
-                                    DropPosition::After => index + 1,
-                                };
-                                moved = self.tab_move(index, target, position);
+                                moved = self.tab_step(index, position);
                             }
                             Some(MenuAction::Close(kind)) => {
                                 removal = self.removal(kind, index);
@@ -765,53 +783,29 @@ impl Strip<'_> {
                         let _ = touch::drag_started(ui, &response);
                     }
                     let dropped = drag_dropped(&response);
-                    if reorder && (response.dragged() || dropped) {
-                        drag = Some((index, dropped));
-                    }
+                    let dragged = reorder && (response.dragged() || dropped);
+                    drag = drag.or(dragged.then_some((index, dropped)));
                     let dragging = reorder && response.dragged();
                     let hovered = enabled
                         && (response.hovered()
                             || mark.as_ref().is_some_and(Response::hovered)
                             || menu_open);
-                    let painter = ui.painter().clone();
-                    let painter = if dragging {
-                        // .ui-tabs__tab[data-dragging] { opacity: var(--ref-dragging-opacity) }
-                        let mut faded = painter;
-                        faded.multiply_opacity(tokens.dragging_opacity);
-                        faded
+                    let mut painter = ui.painter().clone();
+                    // .ui-tabs__tab[data-dragging] { opacity: var(--ref-dragging-opacity) }
+                    painter.multiply_opacity(if dragging {
+                        tokens.dragging_opacity
                     } else {
-                        painter
-                    };
+                        1.0
+                    });
                     if hovered && !dragging {
                         painter.rect_filled(rect, CornerRadius::ZERO, theme.hover());
                     }
-                    let color = if selected || hovered {
-                        theme.text()
-                    } else {
-                        theme.muted()
-                    };
-                    let color = if enabled {
-                        color
-                    } else {
-                        theme.disabled(color)
-                    };
-                    let label = if selected {
-                        reserved.clone()
-                    } else {
-                        galley(
-                            ui,
-                            (*label_text).clone(),
-                            theme.font(font_size, Weight::Regular),
-                        )
-                    };
+                    let color = tab_color(&theme, selected || hovered, enabled);
+                    let label = tab_label(ui, &theme, (*label_text, reserved), font_size, selected);
                     let icon = self.icons.get(index).copied().flatten();
                     // .ui-tabs__icon { width: icon-size-sm; margin-inline-end: 6px }
-                    let icon_room = if icon.is_some() {
-                        tokens.icon_size_sm + 6.0
-                    } else {
-                        0.0
-                    };
-                    let close_room = if closes { mark_room } else { 0.0 };
+                    let icon_room = icon.map_or(0.0, |_| tokens.icon_size_sm + 6.0);
+                    let close_room = mark.as_ref().map_or(0.0, |_| mark_room);
                     // The icon and label centre in the room left of the close mark.
                     let room =
                         Rect::from_min_max(rect.min, pos2(rect.max.x - close_room, rect.max.y));
@@ -842,29 +836,9 @@ impl Strip<'_> {
                         );
                     }
                     if let Some(mark) = &mark {
-                        // .ui-tabs__remove { color: muted; border-radius: sm } :hover { background: pressed; color: text }
-                        let mark_color = if mark.hovered() {
-                            painter.rect_filled(
-                                mark.rect,
-                                rusty_theme::radius(tokens.radius_sm),
-                                theme.pressed(),
-                            );
-                            theme.text()
-                        } else {
-                            theme.muted()
-                        };
-                        Glyph::XMark.paint(
-                            &painter,
-                            Rect::from_center_size(
-                                mark.rect.center(),
-                                Vec2::splat(tokens.icon_size_sm),
-                            ),
-                            mark_color,
-                        );
+                        paint_close_mark(&painter, &theme, mark);
                     }
-                    if selected {
-                        selected_rect = Some(rect);
-                    }
+                    selected_rect = selected_rect.or(selected.then_some(rect));
                     if focus_visible(&response) {
                         paint_focus_inset(&painter, rect, CornerRadius::ZERO, &theme);
                     }
@@ -1051,4 +1025,107 @@ fn paint_tab_indicator(
     );
     ui.painter()
         .rect_filled(bar, CornerRadius::ZERO, theme.accent());
+}
+
+/// How a tab takes the pointer: a disabled tab only shows it; the others press, drag when tabs
+/// reorder, and the Tab stop takes focus.
+fn tab_sense(ui: &Ui, enabled: bool, reorder: bool, tab_stop: bool) -> Sense {
+    let sense = match (enabled, reorder) {
+        (false, _) => Sense::hover(),
+        (true, false) => Sense::CLICK,
+        (true, true) => Sense::CLICK | touch::drag_sense(ui),
+    };
+    if enabled && tab_stop {
+        sense | Sense::FOCUSABLE
+    } else {
+        sense
+    }
+}
+
+/// A tab's ink: the text while it is selected or hovered, else muted; faded while disabled.
+fn tab_color(theme: &Theme, strong: bool, enabled: bool) -> egui::Color32 {
+    let color = if strong { theme.text() } else { theme.muted() };
+    if enabled {
+        color
+    } else {
+        theme.disabled(color)
+    }
+}
+
+/// Paints a tab's close mark (`.ui-tabs__remove { color: muted; border-radius: sm } :hover {
+/// background: pressed; color: text }`).
+fn paint_close_mark(painter: &egui::Painter, theme: &Theme, mark: &Response) {
+    let tokens = theme.tokens;
+    let color = if mark.hovered() {
+        painter.rect_filled(
+            mark.rect,
+            rusty_theme::radius(tokens.radius_sm),
+            theme.pressed(),
+        );
+        theme.text()
+    } else {
+        theme.muted()
+    };
+    let glyph = Rect::from_center_size(mark.rect.center(), Vec2::splat(tokens.icon_size_sm));
+    Glyph::XMark.paint(painter, glyph, color);
+}
+
+/// What the keys did on the focused tab.
+struct FocusedKeys {
+    moved: Option<(usize, usize, DropPosition)>,
+    removal: Option<(TabRemovalKind, usize, Vec<usize>)>,
+    /// Shift+F10 or the menu key asked for the tab's menu.
+    menu: bool,
+    /// The tab to select and focus.
+    step: Option<usize>,
+}
+
+/// A tab's label: the selected tab's is laid out strong in advance (`reserved`), so the strip
+/// keeps its width.
+fn tab_label(
+    ui: &Ui,
+    theme: &Theme,
+    (text, reserved): (&WidgetText, &std::sync::Arc<egui::Galley>),
+    font_size: f32,
+    selected: bool,
+) -> std::sync::Arc<egui::Galley> {
+    if selected {
+        reserved.clone()
+    } else {
+        galley(ui, text.clone(), theme.font(font_size, Weight::Regular))
+    }
+}
+
+/// Describes a tab to assistive technology: its description, that any tab takes focus, and the
+/// keys that close it, move it and open its menu, where they do.
+fn describe_tab(
+    ui: &Ui,
+    id: egui::Id,
+    description: Option<&String>,
+    enabled: bool,
+    [closes, reorder, has_menu]: [bool; 3],
+) {
+    let any_shortcut = closes || reorder || has_menu;
+    crate::common::access::accesskit_node(ui.ctx(), id, &mut |node| {
+        if let Some(description) = description {
+            node.set_description(description.clone());
+        }
+        // Any tab, not only the Tab stop.
+        if enabled {
+            node.add_action(Action::Focus);
+        }
+        if any_shortcut {
+            let shortcuts = [
+                (closes, "Delete"),
+                (reorder, "Alt+ArrowLeft Alt+ArrowRight"),
+                (has_menu, "Shift+F10"),
+            ]
+            .iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, keys)| *keys)
+            .collect::<Vec<_>>()
+            .join(" ");
+            node.set_keyboard_shortcut(shortcuts);
+        }
+    });
 }

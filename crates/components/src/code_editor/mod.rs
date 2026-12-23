@@ -380,74 +380,40 @@ impl<'a> CodeEditor<'a> {
         }
         let mut memory = Memory::load(ui, id);
         let hash = egui::util::hash(self.value.as_str());
-        if memory.hash != Some(hash) {
-            // Replaced from outside: the closers the editor inserted, the tip and the snippet
-            // fields point into the text before (RC-CODE-EDITOR-1.11).
-            memory.closers.clear();
-            if memory.hash.is_some() {
-                crate::common::typing::forget_undo(ui.ctx(), text_id);
-            }
-            memory.tip = None;
-            memory.completion.snippet = None;
-        }
+        memory.follow_source(ui, text_id, hash);
 
         crate::common::typing::settle_typing(ui.ctx(), text_id);
         let focused = ui.memory(|m| m.has_focus(text_id));
-        if !focused {
-            memory.escaped = false;
-        }
         let mut marks = self.marks(ui, id, hash);
-        let mut reveal = None;
         let mut search_replaced = false;
-        if focused {
-            reveal = self.editor_keys(ui, text_id, &marks, &mut memory);
-        }
-        let mut outcome = keys::Outcome::default();
-        if focused && editable {
-            let options = keys::Options {
-                multiline: self.multiline,
-                indent: self.indent,
-                indent_with_tab: self.indent_with_tab,
-                auto_close_brackets: self.auto_close_brackets,
-                submits: self.submits,
-            };
-            let inserted = self.completes() && self.completion_keys(ui, text_id, &mut memory);
-            outcome = keys::take_keys(ui, text_id, self.value, &options, &mut memory);
-            outcome.changed |= inserted;
-        }
+        let mut reveal = if focused {
+            self.editor_keys(ui, text_id, &marks, &mut memory)
+        } else {
+            memory.escaped = false;
+            None
+        };
+        let outcome = if focused && editable {
+            self.typing_keys(ui, text_id, &mut memory)
+        } else {
+            keys::Outcome::default()
+        };
 
         let tokens = self.tokens(ui, id);
-        let width = self
-            .width
-            .unwrap_or_else(|| ui.available_width().min(420.0))
-            .max(120.0);
-        let width = match self.resize {
-            CodeResize::Both if self.multiline => memory.width.unwrap_or(width).max(200.0),
-            CodeResize::Vertical | CodeResize::Both | CodeResize::None => width,
-        };
+        let width = self.frame_width(ui, &memory);
 
         let top_left = ui.cursor().min;
         let frame_slot = ui.painter().add(Shape::Noop);
         let mut y = top_left.y;
         let mut separators = Vec::new();
         if let Some(toolbar) = self.toolbar.take() {
-            // `.ui-code-editor__toolbar`: `min-height: 28px; padding: 2px 8px; gap: 8px`, a rule
-            // under it, muted small type.
-            let rect = Rect::from_min_size(pos2(top_left.x, y), vec2(width, 28.0));
-            let mut row = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(rect.shrink2(vec2(8.0, 2.0)))
-                    .layout(Layout::left_to_right(Align::Center)),
+            y += show_toolbar(
+                ui,
+                &theme,
+                Rect::from_min_size(pos2(top_left.x, y), vec2(width, 28.0)),
+                toolbar,
             );
-            row.spacing_mut().item_spacing.x = 8.0;
-            row.style_mut().override_text_style = None;
-            row.visuals_mut().override_text_color = Some(theme.muted());
-            toolbar(&mut row);
-            let height = (row.min_rect().height() + 4.0).max(28.0);
-            y += height;
             separators.push(y);
         }
-
         if memory.search.open {
             // `.ui-code-editor__search`: `padding: 4px 8px`, the surface fill, a rule under it.
             let rect = Rect::from_min_size(pos2(top_left.x, y), vec2(width, 32.0));
@@ -459,9 +425,7 @@ impl<'a> CodeEditor<'a> {
                     .layout(Layout::left_to_right(Align::Center)),
             );
             let (found, replaced) = self.search_bar(&mut row, text_id, editable, &mut memory);
-            if found.is_some() {
-                reveal = found;
-            }
+            reveal = found.or(reveal);
             search_replaced = replaced;
             y += (row.min_rect().height() + 8.0).max(32.0);
             separators.push(y);
@@ -474,12 +438,7 @@ impl<'a> CodeEditor<'a> {
         };
         let surface = Rect::from_min_size(pos2(top_left.x, y), vec2(width, surface_height));
         let gutter_width = if self.line_numbers && self.multiline {
-            let digits = (self.first_line_number + self.value.matches('\n').count())
-                .to_string()
-                .len()
-                .max(3);
-            // `width: calc(3ch + 2 * pad)`, wider for more digits.
-            digits as f32 * metrics.char_width + 2.0 * metrics.pad
+            metrics.gutter_width(self.first_line_number + self.value.matches('\n').count())
         } else {
             0.0
         };
@@ -511,11 +470,7 @@ impl<'a> CodeEditor<'a> {
         if outcome.changed || search_replaced {
             response.mark_changed();
         }
-        if !self.multiline && self.value.contains('\n') {
-            // RC-CODE-EDITOR-1.7: line breaks that arrived another way become spaces in place.
-            *self.value = self.value.replace('\n', " ");
-            response.mark_changed();
-        }
+        self.fold_line_breaks(&mut response);
 
         // RC-CODE-EDITOR-1.11: after an edit the problems mark the text drawn, not the one before.
         if response.changed() {
@@ -543,76 +498,24 @@ impl<'a> CodeEditor<'a> {
             && selection.is_empty()
             && let Some(pair) = brackets::bracket_pair(self.value, &tokens, selection.start)
         {
-            let source = self.value.as_str();
-            let unmatched = pair.partner.is_none();
-            for range in std::iter::once(pair.at).chain(pair.partner) {
-                let chars = byte_to_char(source, range.start)..byte_to_char(source, range.end);
-                for rect in paint::range_rects(&galley, chars) {
-                    let rect = rect.translate(galley_pos.to_vec2());
-                    let (fill, outline) = if unmatched {
-                        (
-                            Theme::mix(
-                                egui::Color32::TRANSPARENT,
-                                theme.tokens.danger.color(),
-                                theme.tokens.tint,
-                            ),
-                            theme.tokens.danger.color(),
-                        )
-                    } else {
-                        (theme.selected(), theme.border_strong())
-                    };
-                    let corner = rusty_theme::radius(theme.tokens.radius_xs);
-                    behind_shapes.push(Shape::rect_filled(rect, corner, fill));
-                    behind_shapes.push(Shape::rect_stroke(
-                        rect,
-                        corner,
-                        Stroke::new(1.0, outline),
-                        egui::StrokeKind::Outside,
-                    ));
-                }
-            }
+            behind_shapes.extend(bracket_shapes(
+                self.value, &pair, &galley, galley_pos, &theme,
+            ));
         }
         if memory.search.open {
-            let matches = search::find_matches(self.value, &memory.search.query);
-            // The matches come in order, so each is counted from the one before.
-            let (mut at, mut counted) = (0, 0);
-            for (index, range) in matches.iter().enumerate().filter(|(_, range)| near(range)) {
-                let current = memory.search.current == Some(index);
-                counted += self
-                    .value
-                    .get(at..range.start)
-                    .unwrap_or_default()
-                    .chars()
-                    .count();
-                at = range.start;
-                let chars = counted
-                    ..counted
-                        + self
-                            .value
-                            .get(range.clone())
-                            .unwrap_or_default()
-                            .chars()
-                            .count();
-                for rect in paint::range_rects(&galley, chars) {
-                    let rect = rect.translate(galley_pos.to_vec2());
-                    let corner = rusty_theme::radius(theme.tokens.radius_xs);
-                    // `.ui-code-editor__match`, the current one with a warning outline.
-                    let fill = if current {
-                        theme.tokens.highlight_current.color()
-                    } else {
-                        theme.tokens.highlight.color()
-                    };
-                    behind_shapes.push(Shape::rect_filled(rect, corner, fill));
-                    if current {
-                        behind_shapes.push(Shape::rect_stroke(
-                            rect,
-                            corner,
-                            Stroke::new(1.0, theme.tokens.warning.color()),
-                            egui::StrokeKind::Outside,
-                        ));
-                    }
-                }
-            }
+            let shown: Vec<(usize, Range<usize>)> =
+                search::find_matches(self.value, &memory.search.query)
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, range)| near(range))
+                    .collect();
+            behind_shapes.extend(match_shapes(
+                self.value,
+                &shown,
+                memory.search.current,
+                (&galley, galley_pos),
+                &theme,
+            ));
         }
         ui.painter()
             .with_clip_rect(scroll_clip)
@@ -673,67 +576,27 @@ impl<'a> CodeEditor<'a> {
         // RC-CODE-EDITOR-1.8: the grip resizes the surface.
         let mut bottom = surface.bottom();
         if self.multiline && self.resize != CodeResize::None {
-            let grip = Rect::from_min_size(surface.max - vec2(12.0, 12.0), vec2(12.0, 12.0));
-            let handle = ui.interact(grip, id.with("grip"), Sense::DRAG);
-            let handle = crate::common::drag::primary(handle);
-            let icon = if self.resize == CodeResize::Both {
-                CursorIcon::ResizeNwSe
-            } else {
-                CursorIcon::ResizeVertical
-            };
-            let handle = handle.on_hover_cursor(icon);
-            if handle.dragged() {
-                let delta = handle.drag_delta();
-                memory.height = Some((surface_height + delta.y).max(72.0));
-                if self.resize == CodeResize::Both {
-                    let room = ui.available_rect_before_wrap().right() - top_left.x;
-                    memory.width = Some((width + delta.x).clamp(200.0, room.max(200.0)));
-                }
-            }
-            let painter = ui.painter();
-            let stroke = Stroke::new(1.0, theme.muted());
-            for step in [4.0, 8.0] {
-                painter.line_segment(
-                    [
-                        pos2(grip.right() - 2.0 - step, grip.bottom() - 2.0),
-                        pos2(grip.right() - 2.0, grip.bottom() - 2.0 - step),
-                    ],
-                    stroke,
-                );
-            }
+            self.resize_grip(ui, id, surface, (width, top_left.x), &mut memory);
         }
         if self.list_diagnostics && !self.diagnostics.is_empty() {
             separators.push(bottom);
             bottom = self.diagnostic_list(ui, &theme, pos2(top_left.x, bottom), width);
         }
         if !self.diagnostics.is_empty() {
-            // `.ui-code-editor__announcement`: a polite status that reads a problem out.
-            let status = ui.interact(
-                Rect::from_min_size(pos2(top_left.x, bottom - 1.0), vec2(1.0, 1.0)),
-                id.with("announcement"),
-                Sense::hover(),
-            );
-            let text = memory.announcement.clone();
-            status.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Status, true, &text));
-            crate::common::live_region(
-                ui,
-                status.id,
-                accesskit::Role::Status,
-                accesskit::Live::Polite,
-            );
+            announcement(ui, id, pos2(top_left.x, bottom - 1.0), &memory.announcement);
         }
 
+        let invalid = self.invalid
+            || self
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.severity == Severity::Error);
         let frame_rect = Rect::from_min_max(top_left, pos2(top_left.x + width, bottom));
         let mut shapes = control_frame_shapes(
             frame_rect,
             &theme,
             FrameState {
-                status: if self.invalid
-                    || self
-                        .diagnostics
-                        .iter()
-                        .any(|diagnostic| diagnostic.severity == Severity::Error)
-                {
+                status: if invalid {
                     ValidationStatus::Invalid
                 } else {
                     ValidationStatus::Valid
@@ -753,28 +616,12 @@ impl<'a> CodeEditor<'a> {
         ui.painter().set(frame_slot, Shape::Vec(shapes));
         ui.allocate_rect(frame_rect, Sense::hover());
 
-        let label = self.label.clone();
-        let invalid = self.invalid
-            || self
-                .diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.severity == Severity::Error);
-        let read_only = self.read_only;
-        let multiline = self.multiline;
-        ui.ctx().accesskit_node_builder(text_id, |node| {
-            if let Some(label) = label {
-                node.set_label(label);
-            }
-            if invalid {
-                node.set_invalid(accesskit::Invalid::True);
-            }
-            if read_only {
-                node.set_read_only();
-            }
-            if !multiline {
-                node.set_role(accesskit::Role::TextInput);
-            }
-        });
+        describe_text(
+            ui,
+            text_id,
+            self.label.clone(),
+            (invalid, self.read_only, self.multiline),
+        );
 
         if self.completes()
             && self.after_text_area(
@@ -795,6 +642,84 @@ impl<'a> CodeEditor<'a> {
             response,
             submitted: outcome.submitted,
             selection,
+        }
+    }
+
+    /// Takes the keys the focused, editable editor handles itself: the completion's, then the
+    /// editing keys.
+    fn typing_keys(&mut self, ui: &Ui, text_id: Id, memory: &mut Memory) -> keys::Outcome {
+        let options = keys::Options {
+            multiline: self.multiline,
+            indent: self.indent,
+            indent_with_tab: self.indent_with_tab,
+            auto_close_brackets: self.auto_close_brackets,
+            submits: self.submits,
+        };
+        let inserted = self.completes() && self.completion_keys(ui, text_id, memory);
+        let mut outcome = keys::take_keys(ui, text_id, self.value, &options, memory);
+        outcome.changed |= inserted;
+        outcome
+    }
+
+    /// RC-CODE-EDITOR-1.7: in a single line, line breaks that arrived another way become spaces in
+    /// place.
+    fn fold_line_breaks(&mut self, response: &mut egui::Response) {
+        if !self.multiline && self.value.contains('\n') {
+            *self.value = self.value.replace('\n', " ");
+            response.mark_changed();
+        }
+    }
+
+    /// The editor's width: the one asked for or the room up to 420, at least 120; a multiline
+    /// editor that resizes both ways keeps the width it was dragged to, at least 200.
+    fn frame_width(&self, ui: &Ui, memory: &Memory) -> f32 {
+        let width = self
+            .width
+            .unwrap_or_else(|| ui.available_width().min(420.0))
+            .max(120.0);
+        match self.resize {
+            CodeResize::Both if self.multiline => memory.width.unwrap_or(width).max(200.0),
+            CodeResize::Vertical | CodeResize::Both | CodeResize::None => width,
+        }
+    }
+
+    /// The grip at the surface's corner that resizes it, down and with [`CodeResize::Both`] also
+    /// across, within the room `left` leaves (RC-CODE-EDITOR-1.8).
+    fn resize_grip(
+        &self,
+        ui: &Ui,
+        id: Id,
+        surface: Rect,
+        (width, left): (f32, f32),
+        memory: &mut Memory,
+    ) {
+        let grip = Rect::from_min_size(surface.max - vec2(12.0, 12.0), vec2(12.0, 12.0));
+        let handle = ui.interact(grip, id.with("grip"), Sense::DRAG);
+        let handle = crate::common::drag::primary(handle);
+        let icon = if self.resize == CodeResize::Both {
+            CursorIcon::ResizeNwSe
+        } else {
+            CursorIcon::ResizeVertical
+        };
+        let handle = handle.on_hover_cursor(icon);
+        if handle.dragged() {
+            let delta = handle.drag_delta();
+            memory.height = Some((surface.height() + delta.y).max(72.0));
+            if self.resize == CodeResize::Both {
+                let room = ui.available_rect_before_wrap().right() - left;
+                memory.width = Some((width + delta.x).clamp(200.0, room.max(200.0)));
+            }
+        }
+        let painter = ui.painter();
+        let stroke = Stroke::new(1.0, Theme::of(ui).muted());
+        for step in [4.0, 8.0] {
+            painter.line_segment(
+                [
+                    pos2(grip.right() - 2.0 - step, grip.bottom() - 2.0),
+                    pos2(grip.right() - 2.0, grip.bottom() - 2.0 - step),
+                ],
+                stroke,
+            );
         }
     }
 
@@ -1067,6 +992,13 @@ pub(crate) struct Metrics {
 }
 
 impl Metrics {
+    /// The line-number gutter's width for numbers up to `last` (`width: calc(3ch + 2 * pad)`,
+    /// wider for more digits).
+    fn gutter_width(&self, last: usize) -> f32 {
+        let digits = last.to_string().len().max(3);
+        digits as f32 * self.char_width + 2.0 * self.pad
+    }
+
     fn of(theme: &Theme, size: Size) -> Self {
         let tokens = theme.tokens;
         // `--ref-code-editor-font / -pad / -line` and the surface's starting `height`.
@@ -1160,6 +1092,20 @@ pub(crate) struct Memory {
 }
 
 impl Memory {
+    /// Forgets what pointed into a source replaced from outside (of another `hash`): the closers
+    /// the editor inserted, the tip, the snippet fields and the undo steps (RC-CODE-EDITOR-1.11).
+    fn follow_source(&mut self, ui: &Ui, text_id: Id, hash: u64) {
+        if self.hash == Some(hash) {
+            return;
+        }
+        self.closers.clear();
+        if self.hash.is_some() {
+            crate::common::typing::forget_undo(ui.ctx(), text_id);
+        }
+        self.tip = None;
+        self.completion.snippet = None;
+    }
+
     fn load(ui: &Ui, id: Id) -> Self {
         ui.data(|d| d.get_temp::<Self>(id.with("memory")))
             .unwrap_or_default()
@@ -1222,4 +1168,146 @@ pub(crate) fn apply_edit(ui: &Ui, text_id: Id, text: &mut String, edit: &alumina
     undoer.add_undo(&(after, text.clone()));
     state.set_undoer(undoer);
     state.store(ui.ctx(), text_id);
+}
+
+/// The fills and outlines of a bracket and its partner, in the danger tone while it has none
+/// (RC-CODE-EDITOR-6.5).
+fn bracket_shapes(
+    source: &str,
+    pair: &brackets::BracketPair,
+    galley: &egui::Galley,
+    galley_pos: egui::Pos2,
+    theme: &Theme,
+) -> Vec<Shape> {
+    let unmatched = pair.partner.is_none();
+    let (fill, outline) = if unmatched {
+        (
+            Theme::mix(
+                egui::Color32::TRANSPARENT,
+                theme.tokens.danger.color(),
+                theme.tokens.tint,
+            ),
+            theme.tokens.danger.color(),
+        )
+    } else {
+        (theme.selected(), theme.border_strong())
+    };
+    let corner = rusty_theme::radius(theme.tokens.radius_xs);
+    let mut shapes = Vec::new();
+    for range in std::iter::once(pair.at.clone()).chain(pair.partner.clone()) {
+        let chars = byte_to_char(source, range.start)..byte_to_char(source, range.end);
+        for rect in paint::range_rects(galley, chars) {
+            let rect = rect.translate(galley_pos.to_vec2());
+            shapes.push(Shape::rect_filled(rect, corner, fill));
+            shapes.push(Shape::rect_stroke(
+                rect,
+                corner,
+                Stroke::new(1.0, outline),
+                egui::StrokeKind::Outside,
+            ));
+        }
+    }
+    shapes
+}
+
+/// The search matches near the view, by their index among all (`.ui-code-editor__match`), the
+/// current one with a warning outline.
+fn match_shapes(
+    source: &str,
+    shown: &[(usize, Range<usize>)],
+    current: Option<usize>,
+    (galley, galley_pos): (&egui::Galley, egui::Pos2),
+    theme: &Theme,
+) -> Vec<Shape> {
+    let corner = rusty_theme::radius(theme.tokens.radius_xs);
+    let mut shapes = Vec::new();
+    // The matches come in order, so each is counted from the one before.
+    let (mut at, mut counted) = (0, 0);
+    for (index, range) in shown {
+        let is_current = current == Some(*index);
+        counted += source
+            .get(at..range.start)
+            .unwrap_or_default()
+            .chars()
+            .count();
+        at = range.start;
+        let length = source
+            .get(range.clone())
+            .unwrap_or_default()
+            .chars()
+            .count();
+        let fill = if is_current {
+            theme.tokens.highlight_current.color()
+        } else {
+            theme.tokens.highlight.color()
+        };
+        for rect in paint::range_rects(galley, counted..counted + length) {
+            let rect = rect.translate(galley_pos.to_vec2());
+            shapes.push(Shape::rect_filled(rect, corner, fill));
+            if is_current {
+                shapes.push(Shape::rect_stroke(
+                    rect,
+                    corner,
+                    Stroke::new(1.0, theme.tokens.warning.color()),
+                    egui::StrokeKind::Outside,
+                ));
+            }
+        }
+    }
+    shapes
+}
+
+/// Shows the toolbar in `rect` (`.ui-code-editor__toolbar`: `min-height: 28px; padding: 2px 8px;
+/// gap: 8px`, a rule under it, muted small type). Gives the height it takes.
+fn show_toolbar(ui: &mut Ui, theme: &Theme, rect: Rect, toolbar: Toolbar<'_>) -> f32 {
+    let mut row = ui.new_child(
+        UiBuilder::new()
+            .max_rect(rect.shrink2(vec2(8.0, 2.0)))
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    row.spacing_mut().item_spacing.x = 8.0;
+    row.style_mut().override_text_style = None;
+    row.visuals_mut().override_text_color = Some(theme.muted());
+    toolbar(&mut row);
+    (row.min_rect().height() + 4.0).max(28.0)
+}
+
+/// Names the text area to assistive technology: its label, invalid and read-only states, and a
+/// single line as a text input.
+fn describe_text(
+    ui: &Ui,
+    text_id: Id,
+    label: Option<String>,
+    (invalid, read_only, multiline): (bool, bool, bool),
+) {
+    ui.ctx().accesskit_node_builder(text_id, |node| {
+        if let Some(label) = label {
+            node.set_label(label);
+        }
+        if invalid {
+            node.set_invalid(accesskit::Invalid::True);
+        }
+        if read_only {
+            node.set_read_only();
+        }
+        if !multiline {
+            node.set_role(accesskit::Role::TextInput);
+        }
+    });
+}
+
+/// `.ui-code-editor__announcement`: a polite status at `at` that reads a problem out.
+fn announcement(ui: &Ui, id: Id, at: egui::Pos2, text: &str) {
+    let status = ui.interact(
+        Rect::from_min_size(at, vec2(1.0, 1.0)),
+        id.with("announcement"),
+        Sense::hover(),
+    );
+    status.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Status, true, text));
+    crate::common::live_region(
+        ui,
+        status.id,
+        accesskit::Role::Status,
+        accesskit::Live::Polite,
+    );
 }

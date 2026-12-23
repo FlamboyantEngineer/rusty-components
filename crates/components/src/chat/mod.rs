@@ -213,6 +213,14 @@ struct Awaiting {
     message: ComposerMessage,
 }
 
+/// The files of the composer: the drafts added since a queued message's edit started, that
+/// message's own files kept, and the files shown.
+struct ComposerFiles {
+    new_drafts: Vec<AttachmentData>,
+    kept: Vec<AttachmentData>,
+    files: Vec<AttachmentData>,
+}
+
 /// What the chat keeps between frames, for one conversation.
 #[derive(Clone, Debug, Default)]
 struct State {
@@ -259,6 +267,16 @@ struct State {
 }
 
 impl State {
+    /// Keeps which message's actions are held open: `id`'s while `held`.
+    fn hold_actions(&mut self, id: &str, held: bool) {
+        let open = self.actions_open.as_deref() == Some(id);
+        if held && !open {
+            self.actions_open = Some(id.to_owned());
+        } else if !held && open {
+            self.actions_open = None;
+        }
+    }
+
     /// Begins a reply to `id`, in place of any edit (RC-CHAT-2.3).
     fn start_reply(&mut self, id: String, ctx: &egui::Context) {
         self.leave();
@@ -293,6 +311,115 @@ impl State {
     }
 
     /// Waits for the host's answer to `message`.
+    /// The draft to hand the host: when the conversation loads and after each edit, but not an
+    /// edit session's text (RC-CHAT-4.11).
+    fn draft_to_report(
+        &mut self,
+        shown: &crate::MessageComposerResponse,
+    ) -> Option<ComposerMessage> {
+        let edits = self.editing.is_some() || self.editing_queued.is_some();
+        let due = shown.changed || self.draft_reported != Some(self.conversation);
+        if edits || !due {
+            return None;
+        }
+        self.draft_reported = Some(self.conversation);
+        Some(shown.draft.clone())
+    }
+
+    /// Leaves the reply when its banner's cancel was pressed, or the composer was `escaped`
+    /// outside an edit.
+    fn leave_reply(&mut self, cancelled: bool, escaped: bool) {
+        let editing = self.editing.is_some() || self.editing_queued.is_some();
+        if cancelled || (escaped && !editing) {
+            self.leave();
+        }
+    }
+
+    /// Whether the composer takes the focus asked for: the frame after it was asked for, so the
+    /// press that asked does not take it back.
+    fn focus_due(&mut self, ctx: &egui::Context) -> bool {
+        let Some(since) = self.focus_from else {
+            return false;
+        };
+        if ctx.cumulative_frame_nr() > since {
+            self.focus_from = None;
+            true
+        } else {
+            ctx.request_repaint();
+            false
+        }
+    }
+
+    /// The files the composer shows (RC-CHAT-4.8): none while editing a sent message; the
+    /// queued message's own, less those removed, and the files added since, while editing a
+    /// queued one; else the host's.
+    fn composer_files(
+        &self,
+        attachments: &[AttachmentData],
+        queued: Option<&ChatQueuedMessage>,
+        editing: bool,
+    ) -> ComposerFiles {
+        let new_drafts: Vec<AttachmentData> = attachments
+            .iter()
+            .filter(|a| {
+                self.edit_drafts
+                    .as_ref()
+                    .is_none_or(|ids| !ids.contains(&a.id))
+            })
+            .cloned()
+            .collect();
+        let kept: Vec<AttachmentData> = queued
+            .map(|m| {
+                m.attachments
+                    .iter()
+                    .filter(|a| !self.queued_removed.contains(&a.id))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        let files = if editing {
+            Vec::new()
+        } else {
+            kept.iter().chain(&new_drafts).cloned().collect()
+        };
+        ComposerFiles {
+            new_drafts,
+            kept,
+            files,
+        }
+    }
+
+    /// Starts the composer's files over when another queued message's edit starts or ends: the
+    /// host's files then are the drafts that message's own files do not include.
+    fn follow_queued_files(&mut self, attachments: &[AttachmentData]) {
+        if self.files_for != self.editing_queued {
+            self.files_for.clone_from(&self.editing_queued);
+            self.queued_removed.clear();
+            self.edit_drafts = self
+                .editing_queued
+                .as_ref()
+                .map(|_| attachments.iter().map(|a| a.id.clone()).collect());
+        }
+    }
+
+    /// Follows the composer's file list: a queued message's own file goes on Save, the host
+    /// removes a draft's; a retry goes to the host.
+    fn follow_files(
+        &mut self,
+        out: &mut ChatResponse,
+        list: crate::AttachmentListResponse,
+        kept: &[AttachmentData],
+    ) {
+        if let Some(id) = list.removed {
+            if kept.iter().any(|a| a.id == id) {
+                self.queued_removed.push(id);
+            } else {
+                out.attachment_removed = Some(id);
+            }
+        }
+        out.attachment_retried = list.retried;
+    }
+
     fn await_answer(&mut self, sent: Sent, message: &ComposerMessage) {
         self.awaiting = Some(Awaiting {
             sent,
@@ -1105,6 +1232,198 @@ impl<'a> Chat<'a> {
         self
     }
 
+    /// The composer's banner: the edit under way, else the message the reply quotes, by its
+    /// author and excerpt.
+    fn banner(
+        &self,
+        editing_queued: bool,
+        editing: bool,
+        replied: Option<&ChatMessageData>,
+    ) -> Option<(&'static str, Option<(String, String)>)> {
+        if editing_queued {
+            Some((strings::CHAT_EDITING_QUEUED, None))
+        } else if editing {
+            Some((strings::CHAT_EDITING_MESSAGE, None))
+        } else {
+            replied.map(|message| {
+                let author = message
+                    .author_id
+                    .as_deref()
+                    .map(|id| self.name_of(id))
+                    .unwrap_or_default();
+                (
+                    strings::CHAT_REPLYING_TO,
+                    Some((author, to_excerpt(&read_message_text(message)))),
+                )
+            })
+        }
+    }
+
+    /// The composer's placeholder: the host's text, or its hint for what the composer offers.
+    fn placeholder_text(
+        &self,
+        ctx: &egui::Context,
+        shortcuts: &ComposerShortcuts,
+        (saving, pending, steers): (bool, bool, bool),
+    ) -> Option<String> {
+        match self.placeholder.as_ref()? {
+            Placeholder::Text(text) => Some(text.clone()),
+            Placeholder::Hint(hint) => {
+                let (action, blocked) = self.hint_action(saving, pending, steers);
+                Some(hint(&ChatComposerHint::new(
+                    ctx,
+                    shortcuts,
+                    action,
+                    blocked,
+                    self.sends_now && self.enabled,
+                )))
+            }
+        }
+    }
+
+    /// What the composer's hint offers, and whether that is blocked: saving an edit, sending,
+    /// steering the running reply or queueing behind it.
+    fn hint_action(&self, saving: bool, pending: bool, steers: bool) -> (ChatHintAction, bool) {
+        let action = if saving {
+            ChatHintAction::Save
+        } else if !pending {
+            ChatHintAction::Send
+        } else if steers && self.sends_now {
+            ChatHintAction::Steer
+        } else {
+            ChatHintAction::Queue
+        };
+        let blocked = !self.enabled
+            || (pending && !saving && !self.queue_changes && action != ChatHintAction::Steer);
+        (action, blocked)
+    }
+
+    /// Up in an empty composer edits the newest queued message, `queued`, else the reader's
+    /// last written message (RC-CHAT-4.2).
+    fn edit_last(&self, state: &mut State, ctx: &egui::Context, queued: bool) {
+        if queued {
+            if let Some(last) = self.queue.last() {
+                state.start_queued_edit(last.id.clone(), ctx);
+            }
+        } else if let Some(last) = self.messages.iter().rev().find(|m| {
+            m.author_id.as_deref() == Some(self.current_user) && !m.deleted && has_written_text(m)
+        }) {
+            state.start_edit(last.id.clone(), ctx);
+        }
+    }
+
+    /// Follows a choice in the composer's menu: the sending options, a command that runs, else
+    /// the host's event.
+    fn follow_menu(
+        state: &mut State,
+        out: &mut ChatResponse,
+        commands: &[ComposerSuggestion],
+        event: ComposerMenuEvent,
+    ) {
+        match event {
+            ComposerMenuEvent::Toggled(id, on) if id == STEER_OPTION => {
+                state.steers = on;
+                out.steers_while_pending_changed = Some(on);
+            }
+            ComposerMenuEvent::Toggled(id, on) if id == MODIFIER_OPTION => {
+                state.with_modifier = on;
+                out.sends_with_modifier_changed = Some(on);
+            }
+            ComposerMenuEvent::Chosen(id)
+                if commands
+                    .iter()
+                    .any(|command| command.runs && command.id == id) =>
+            {
+                out.run_command(id);
+            }
+            event @ (ComposerMenuEvent::Chosen(_) | ComposerMenuEvent::Toggled(..)) => {
+                out.menu = Some(event);
+            }
+        }
+    }
+
+    /// Hands the host a message sent, queued behind a running reply when `pending`, or sent
+    /// now to steer it, with the files uploaded.
+    fn send(
+        &self,
+        state: &mut State,
+        out: &mut ChatResponse,
+        (sent, sent_now): (Option<ComposerMessage>, Option<ComposerMessage>),
+        pending: bool,
+        now: f64,
+    ) {
+        if let Some(message) = sent {
+            state.await_answer(Sent::Send, &message);
+            out.sent = Some(ChatOutgoingMessage {
+                attachments: complete_files(self.attachments),
+                ..ChatOutgoingMessage::from_composer(message, state.reply_to.clone())
+            });
+            let action = if pending {
+                ChatProgressAction::Queue
+            } else {
+                ChatProgressAction::Send
+            };
+            state.progress = Some((action, now));
+        }
+        if let Some(message) = sent_now {
+            state.await_answer(Sent::Send, &message);
+            out.sent_now = Some(ChatOutgoingMessage {
+                attachments: complete_files(self.attachments),
+                ..ChatOutgoingMessage::from_composer(message, state.reply_to.clone())
+            });
+            state.progress = Some((ChatProgressAction::Steer, now));
+        }
+    }
+
+    /// Saves an edit: a queued message's text and files (those `kept` and the drafts added) go
+    /// to the queue, a sent message's text to the host.
+    fn save_edit(
+        &self,
+        state: &mut State,
+        out: &mut ChatResponse,
+        message: ComposerMessage,
+        (kept, new_drafts): (&[AttachmentData], &[AttachmentData]),
+        now: f64,
+    ) {
+        state.await_answer(Sent::Save, &message);
+        if let Some(id) = state.editing_queued.clone() {
+            let attachments: Vec<AttachmentData> = kept
+                .iter()
+                .cloned()
+                .chain(complete_files(new_drafts))
+                .collect();
+            let next = self
+                .queue
+                .iter()
+                .map(|queued| {
+                    if queued.id == id {
+                        ChatQueuedMessage {
+                            text: message.text.clone(),
+                            tokens: message.tokens.clone(),
+                            attachments: attachments.clone(),
+                            ..queued.clone()
+                        }
+                    } else {
+                        queued.clone()
+                    }
+                })
+                .collect();
+            out.queue_change = Some((
+                next,
+                ChatQueueOperation::Edit {
+                    id,
+                    text: message.text,
+                    tokens: message.tokens,
+                    attachments,
+                },
+            ));
+            state.progress = Some((ChatProgressAction::Save, now));
+        } else if let Some(id) = state.editing.clone() {
+            out.edited = Some((id, ChatOutgoingMessage::from_composer(message, None)));
+            state.progress = Some((ChatProgressAction::Save, now));
+        }
+    }
+
     /// The commands `/` completes (`commands`).
     pub fn commands(mut self, commands: &'a [ComposerSuggestion]) -> Self {
         self.slash_commands = commands;
@@ -1663,42 +1982,12 @@ impl<'a> Chat<'a> {
             .as_ref()
             .and_then(|id| self.messages.iter().find(|m| &m.id == id));
         let mut cancel_reply = false;
-        // The files the composer shows (RC-CHAT-4.8): none while editing a sent message; the
-        // queued message's own, less those removed, and the files added since, while editing a
-        // queued one; else the host's.
-        if state.files_for != state.editing_queued {
-            state.files_for.clone_from(&state.editing_queued);
-            state.queued_removed.clear();
-            state.edit_drafts = state
-                .editing_queued
-                .as_ref()
-                .map(|_| self.attachments.iter().map(|a| a.id.clone()).collect());
-        }
-        let new_drafts: Vec<AttachmentData> = self
-            .attachments
-            .iter()
-            .filter(|a| {
-                state
-                    .edit_drafts
-                    .as_ref()
-                    .is_none_or(|ids| !ids.contains(&a.id))
-            })
-            .cloned()
-            .collect();
-        let kept: Vec<AttachmentData> = editing_queued
-            .map(|m| {
-                m.attachments
-                    .iter()
-                    .filter(|a| !state.queued_removed.contains(&a.id))
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
-        let files: Vec<AttachmentData> = if editing.is_some() {
-            Vec::new()
-        } else {
-            kept.iter().chain(&new_drafts).cloned().collect()
-        };
+        state.follow_queued_files(self.attachments);
+        let ComposerFiles {
+            new_drafts,
+            kept,
+            files,
+        } = state.composer_files(self.attachments, editing_queued, editing.is_some());
         let uploaded = !complete_files(&files).is_empty();
         let deciding = state.awaiting.is_some() && self.submission == Submission::Pending;
         let file_actions = self.enabled && !deciding;
@@ -1755,13 +2044,8 @@ impl<'a> Chat<'a> {
         if let Some(id) = self.composer_input_id {
             composer = composer.input_id(id);
         }
-        if let Some(since) = state.focus_from {
-            if ui.ctx().cumulative_frame_nr() > since {
-                state.focus_from = None;
-                composer = composer.takes_focus(true);
-            } else {
-                ui.ctx().request_repaint();
-            }
+        if state.focus_due(ui.ctx()) {
+            composer = composer.takes_focus(true);
         }
         for trigger in std::mem::take(&mut self.triggers) {
             composer = composer.trigger(trigger);
@@ -1771,33 +2055,11 @@ impl<'a> Chat<'a> {
                 .insertions(insertions)
                 .insert_target(self.conversation.map(str::to_owned));
         }
-        match &self.placeholder {
-            Some(Placeholder::Text(text)) => composer = composer.placeholder(text.clone()),
-            Some(Placeholder::Hint(hint)) => {
-                let saving = editing.is_some() || editing_queued.is_some();
-                let action = if saving {
-                    ChatHintAction::Save
-                } else if !pending {
-                    ChatHintAction::Send
-                } else if steers && self.sends_now {
-                    ChatHintAction::Steer
-                } else {
-                    ChatHintAction::Queue
-                };
-                let blocked = !self.enabled
-                    || (pending
-                        && !saving
-                        && !self.queue_changes
-                        && action != ChatHintAction::Steer);
-                composer = composer.placeholder(hint(&ChatComposerHint::new(
-                    ui.ctx(),
-                    &shortcuts,
-                    action,
-                    blocked,
-                    self.sends_now && self.enabled,
-                )));
-            }
-            None => {}
+        let saving = editing.is_some() || editing_queued.is_some();
+        if let Some(placeholder) =
+            self.placeholder_text(ui.ctx(), &shortcuts, (saving, pending, steers))
+        {
+            composer = composer.placeholder(placeholder);
         }
         if let (Some(min), Some(max)) = (self.min_rows, self.max_rows) {
             composer = composer.min_rows(min).max_rows(max);
@@ -1815,36 +2077,10 @@ impl<'a> Chat<'a> {
             prompts = chat_prompts(self.messages, self.current_user);
             composer = composer.history(&prompts);
         }
-        if let Some(message) = editing_queued {
-            composer = composer.edit(
-                ("queued", &message.id),
-                ComposerMessage {
-                    text: message.text.clone(),
-                    tokens: message.tokens.clone(),
-                },
-            );
-        } else if let Some(message) = editing
-            && let Some(text) = editable_text(message)
-        {
-            composer = composer.edit(("message", &message.id), text);
+        if let Some((key, text)) = edit_session(editing_queued, editing) {
+            composer = composer.edit(key, text);
         }
-        let banner = if editing_queued.is_some() {
-            Some((strings::CHAT_EDITING_QUEUED, None))
-        } else if editing.is_some() {
-            Some((strings::CHAT_EDITING_MESSAGE, None))
-        } else {
-            replied.map(|message| {
-                let author = message
-                    .author_id
-                    .as_deref()
-                    .map(|id| self.name_of(id))
-                    .unwrap_or_default();
-                (
-                    strings::CHAT_REPLYING_TO,
-                    Some((author, to_excerpt(&read_message_text(message)))),
-                )
-            })
-        };
+        let banner = self.banner(editing_queued.is_some(), editing.is_some(), replied);
         if let Some((label, quote)) = banner {
             let cancel = &mut cancel_reply;
             composer = composer.banner(move |ui| banner_view(ui, label, quote.as_ref(), cancel));
@@ -1872,34 +2108,20 @@ impl<'a> Chat<'a> {
         let shown = composer.show(ui);
         state.text_id = Some(shown.response.id);
         state.shown.clone_from(&shown.shown);
-        // The draft when the conversation loads and after each edit; an edit session's text
-        // is not the draft (RC-CHAT-4.11).
-        let edits = state.editing.is_some() || state.editing_queued.is_some();
-        if !edits && (shown.changed || state.draft_reported != Some(state.conversation)) {
-            state.draft_reported = Some(state.conversation);
-            out.draft_changed = Some(shown.draft.clone());
+        if let Some(draft) = state.draft_to_report(&shown) {
+            out.draft_changed = Some(draft);
         }
         out.composer_selection.clone_from(&shown.selection_changed);
         if let Some(id) = shown.ran.clone() {
             out.run_command(id);
         }
         if let Some(list) = listed {
-            if let Some(id) = list.removed {
-                // A queued message's own file goes on Save; the host removes a draft's.
-                if kept.iter().any(|a| a.id == id) {
-                    state.queued_removed.push(id);
-                } else {
-                    out.attachment_removed = Some(id);
-                }
-            }
-            out.attachment_retried = list.retried;
+            state.follow_files(out, list, &kept);
         }
         out.dropped = shown.dropped;
         out.insertions = shown.insertions;
         let escaped = shown.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
-        if cancel_reply || (escaped && state.editing.is_none() && state.editing_queued.is_none()) {
-            state.leave();
-        }
+        state.leave_reply(cancel_reply, escaped);
         if cancel_reply {
             shown.response.request_focus();
         }
@@ -1910,102 +2132,20 @@ impl<'a> Chat<'a> {
         } else {
             (shown.submitted, shown.submitted_now)
         };
-        if let Some(message) = sent {
-            state.await_answer(Sent::Send, &message);
-            out.sent = Some(ChatOutgoingMessage {
-                attachments: complete_files(self.attachments),
-                ..ChatOutgoingMessage::from_composer(message, state.reply_to.clone())
-            });
-            let action = if pending {
-                ChatProgressAction::Queue
-            } else {
-                ChatProgressAction::Send
-            };
-            state.progress = Some((action, now));
-        }
-        if let Some(message) = sent_now {
-            state.await_answer(Sent::Send, &message);
-            out.sent_now = Some(ChatOutgoingMessage {
-                attachments: complete_files(self.attachments),
-                ..ChatOutgoingMessage::from_composer(message, state.reply_to.clone())
-            });
-            state.progress = Some((ChatProgressAction::Steer, now));
-        }
+        self.send(state, out, (sent, sent_now), pending, now);
         if let Some(message) = shown.saved {
-            state.await_answer(Sent::Save, &message);
-            if let Some(id) = state.editing_queued.clone() {
-                let attachments: Vec<AttachmentData> = kept
-                    .iter()
-                    .cloned()
-                    .chain(complete_files(&new_drafts))
-                    .collect();
-                let next = self
-                    .queue
-                    .iter()
-                    .map(|queued| {
-                        if queued.id == id {
-                            ChatQueuedMessage {
-                                text: message.text.clone(),
-                                tokens: message.tokens.clone(),
-                                attachments: attachments.clone(),
-                                ..queued.clone()
-                            }
-                        } else {
-                            queued.clone()
-                        }
-                    })
-                    .collect();
-                out.queue_change = Some((
-                    next,
-                    ChatQueueOperation::Edit {
-                        id,
-                        text: message.text,
-                        tokens: message.tokens,
-                        attachments,
-                    },
-                ));
-                state.progress = Some((ChatProgressAction::Save, now));
-            } else if let Some(id) = state.editing.clone() {
-                out.edited = Some((id, ChatOutgoingMessage::from_composer(message, None)));
-                state.progress = Some((ChatProgressAction::Save, now));
-            }
+            self.save_edit(state, out, message, (&kept, &new_drafts), now);
         }
         if shown.cancelled {
             state.leave();
         }
         if shown.edit_last {
-            if queued_edit {
-                if let Some(last) = self.queue.last() {
-                    state.start_queued_edit(last.id.clone(), ui.ctx());
-                }
-            } else if let Some(last) = self.messages.iter().rev().find(|m| {
-                m.author_id.as_deref() == Some(self.current_user)
-                    && !m.deleted
-                    && has_written_text(m)
-            }) {
-                state.start_edit(last.id.clone(), ui.ctx());
-            }
+            self.edit_last(state, ui.ctx(), queued_edit);
         }
         out.stopped |= shown.stopped;
         out.attach |= shown.attach;
-        match shown.menu {
-            Some(ComposerMenuEvent::Toggled(id, on)) if id == STEER_OPTION => {
-                state.steers = on;
-                out.steers_while_pending_changed = Some(on);
-            }
-            Some(ComposerMenuEvent::Toggled(id, on)) if id == MODIFIER_OPTION => {
-                state.with_modifier = on;
-                out.sends_with_modifier_changed = Some(on);
-            }
-            Some(ComposerMenuEvent::Chosen(id))
-                if commands
-                    .iter()
-                    .any(|command| command.runs && command.id == id) =>
-            {
-                out.run_command(id);
-            }
-            Some(event) => out.menu = Some(event),
-            None => {}
+        if let Some(event) = shown.menu {
+            Self::follow_menu(state, out, &commands, event);
         }
     }
 
@@ -2090,6 +2230,23 @@ impl<'a> Chat<'a> {
 }
 
 /// The banner above the composer's input: what is replied to or edited, and Cancel reply.
+/// The edit the composer holds, by its session key: the queued message's, else the sent
+/// message's text while it can be edited.
+fn edit_session<'m>(
+    queued: Option<&'m ChatQueuedMessage>,
+    sent: Option<&'m ChatMessageData>,
+) -> Option<((&'static str, &'m str), ComposerMessage)> {
+    if let Some(message) = queued {
+        let text = ComposerMessage {
+            text: message.text.clone(),
+            tokens: message.tokens.clone(),
+        };
+        return Some((("queued", message.id.as_str()), text));
+    }
+    let message = sent?;
+    Some((("message", message.id.as_str()), editable_text(message)?))
+}
+
 fn banner_view(ui: &mut Ui, label: &str, quote: Option<&(String, String)>, cancel: &mut bool) {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;

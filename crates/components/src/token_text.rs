@@ -417,6 +417,49 @@ pub(crate) fn repair_edit(
 }
 
 #[cfg(feature = "conversation")]
+/// Repairs an edit of `text` from `old` that cut into a token, which then goes whole, and
+/// announces each token removed: gives where the caret goes when it did.
+pub(crate) fn repair_announced(
+    ctx: &egui::Context,
+    old: &str,
+    text: &mut String,
+    tokens: &[Token],
+    announcer: crate::Announcer,
+) -> Option<usize> {
+    let (repaired, caret, removed) = repair_edit(old, text, tokens)?;
+    *text = repaired;
+    for label in removed {
+        announcer.announce(
+            ctx,
+            crate::strings::removed_from_message(&label),
+            crate::Politeness::Polite,
+        );
+    }
+    Some(caret)
+}
+
+#[cfg(feature = "conversation")]
+/// Steps the caret and selection of the text edit `id` over `text`'s tokens whole, from where
+/// they were last pass (`previous`): gives the selection.
+pub(crate) fn snap_caret(
+    ctx: &egui::Context,
+    id: egui::Id,
+    text: &str,
+    tokens: &[Token],
+    previous: Option<CCursorRange>,
+) -> Option<CCursorRange> {
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    if let Some(range) = state.cursor.char_range() {
+        let snapped = snap_range(text, tokens, range, previous);
+        if snapped != range {
+            state.cursor.set_char_range(Some(snapped));
+            state.clone().store(ctx, id);
+        }
+    }
+    state.cursor.char_range()
+}
+
+#[cfg(feature = "conversation")]
 /// Keeps both ends of a selection out of tokens: an end that moved forward into a token goes to
 /// its end, one that moved back to its start, and one placed inside to the nearer edge.
 pub(crate) fn snap_range(

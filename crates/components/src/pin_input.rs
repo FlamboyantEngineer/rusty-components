@@ -4,8 +4,8 @@
 use std::fmt;
 
 use egui::{
-    CornerRadius, Event, IMEPurpose, Id, Key, Rect, Response, Role, Sense, Shape, Ui, WidgetInfo,
-    accesskit, pos2, vec2,
+    CornerRadius, Event, IMEPurpose, Id, Key, Pos2, Rect, Response, Role, Sense, Shape, Ui, Vec2,
+    WidgetInfo, accesskit, pos2, vec2,
 };
 use rusty_theme::{Flavor, Theme, Weight};
 
@@ -570,6 +570,64 @@ struct CellLook<'l> {
 }
 
 /// Draws the group and its cells; returns the group's response and the cell a press focused.
+/// Where the cells stand. Reference: `width: calc(control-height + 4px); height:
+/// calc(control-height + 8px)`, a 6 pixel gap and a 10 pixel dash; shadcn: square cells sharing
+/// borders, a 9 pixel dash with 11.5 pixels of margin on each side.
+struct Spacing {
+    cell: Vec2,
+    gap: f32,
+    /// The room a dash between groups takes.
+    dash: f32,
+}
+
+impl Spacing {
+    fn of(shadcn: bool, control: f32) -> Self {
+        if shadcn {
+            Self {
+                cell: vec2(control, control),
+                gap: 0.0,
+                dash: 32.0,
+            }
+        } else {
+            Self {
+                cell: vec2(control + 4.0, control + 8.0),
+                gap: 6.0,
+                dash: 10.0 + 6.0,
+            }
+        }
+    }
+}
+
+/// A shadcn cell joined to the cells of its group: rounded by `radius` only at the group's ends,
+/// and sharing its start border with the cell before (`border-inline-start-width: 0`).
+fn joined_cell(rect: Rect, radius: u8, start: bool, end: bool) -> (Rect, CornerRadius) {
+    let at_start = if start { radius } else { 0 };
+    let at_end = if end { radius } else { 0 };
+    let corner = CornerRadius {
+        nw: at_start,
+        sw: at_start,
+        ne: at_end,
+        se: at_end,
+    };
+    let frame = if start {
+        rect
+    } else {
+        rect.with_min_x(rect.min.x - 1.0)
+    };
+    (frame, corner)
+}
+
+/// Paints the dash between two groups of cells, centred on `center`.
+fn paint_dash(ui: &Ui, theme: &Theme, center: Pos2) {
+    let (size, color) = if theme.flavor == Flavor::Shadcn {
+        (vec2(9.0, 1.5), theme.text())
+    } else {
+        (vec2(10.0, 2.0), theme.muted())
+    };
+    let rect = Rect::from_center_size(center, size);
+    ui.painter().rect_filled(rect, CornerRadius::same(1), color);
+}
+
 fn draw_cells(
     ui: &mut Ui,
     group_id: Id,
@@ -582,22 +640,12 @@ fn draw_cells(
     let size = look.size;
     let control = size.control_height(tokens);
     let shadcn = theme.flavor == Flavor::Shadcn;
-    // Reference: `width: calc(control-height + 4px); height: calc(control-height + 8px)`, a 6
-    // pixel gap and a 10 pixel dash; shadcn: square cells sharing borders, a 9 pixel dash with
-    // 11.5 pixels of margin on each side.
-    let (cell, gap, dash) = if shadcn {
-        (vec2(control, control), 0.0, 32.0)
-    } else {
-        (vec2(control + 4.0, control + 8.0), 6.0, 10.0 + 6.0)
-    };
+    let Spacing { cell, gap, dash } = Spacing::of(shadcn, control);
     let separated = |index: usize| index > 0 && look.separators.contains(&index);
-    let mut width = 0.0;
-    for index in 0..shape.length {
-        if separated(index) {
-            width += dash;
-        }
-        width += cell.x + if index + 1 < shape.length { gap } else { 0.0 };
-    }
+    let dashes = (0..shape.length).filter(|index| separated(*index)).count();
+    let width = shape.length as f32 * cell.x
+        + shape.length.saturating_sub(1) as f32 * gap
+        + dashes as f32 * dash;
     let (rect, _) = ui.allocate_exact_size(vec2(width, cell.y), Sense::hover());
     let group = ui.interact(rect, group_id, Sense::hover());
     ui.ctx()
@@ -621,30 +669,21 @@ fn draw_cells(
     let mut cells = Vec::with_capacity(shape.length);
     for index in 0..shape.length {
         if separated(index) {
-            let (dash_size, color) = if shadcn {
-                (vec2(9.0, 1.5), theme.text())
-            } else {
-                (vec2(10.0, 2.0), theme.muted())
-            };
-            let center = pos2(
-                x + dash / 2.0 - if shadcn { 0.0 } else { gap / 2.0 },
-                rect.center().y,
+            paint_dash(
+                ui,
+                &theme,
+                pos2(x + dash / 2.0 - gap / 2.0, rect.center().y),
             );
-            let dash_rect = Rect::from_center_size(center, dash_size);
-            ui.painter()
-                .rect_filled(dash_rect, CornerRadius::same(1), color);
             x += dash;
         }
         let cell_rect = Rect::from_min_size(pos2(x, rect.min.y), cell);
         x += cell.x + gap;
         let id = cell_id(group_id, index);
-        let sense = if !look.enabled {
-            Sense::hover()
-        } else if index == tabbable {
-            Sense::click()
-        } else {
+        let sense = match (look.enabled, index == tabbable) {
+            (false, _) => Sense::hover(),
+            (true, true) => Sense::click(),
             // Pressable, but not a Tab stop of its own: one cell is in the tab order.
-            Sense::CLICK
+            (true, false) => Sense::CLICK,
         };
         let response = ui.interact(cell_rect, id, sense);
         let name = strings::character_position(index + 1, shape.length);
@@ -705,20 +744,7 @@ fn draw_cells(
     let mut bodies = Vec::new();
     for (cell_rect, start, end, held, has_focus) in cells {
         let (frame_rect, cell_corner) = if shadcn {
-            let r = corner.nw;
-            let joined = CornerRadius {
-                nw: if start { r } else { 0 },
-                sw: if start { r } else { 0 },
-                ne: if end { r } else { 0 },
-                se: if end { r } else { 0 },
-            };
-            // `border-inline-start-width: 0`: a cell shares its start border with the cell before.
-            let frame = if start {
-                cell_rect
-            } else {
-                cell_rect.with_min_x(cell_rect.min.x - 1.0)
-            };
-            (frame, joined)
+            joined_cell(cell_rect, corner.nw, start, end)
         } else {
             (cell_rect, corner)
         };

@@ -151,6 +151,181 @@ pub struct MessageScroller<'a> {
 /// The viewport's padding and the rows' gap (`padding: 12px`, `margin-block-end: 12px`).
 const PADDING: f32 = 12.0;
 
+impl Memory {
+    /// Where the view settles this frame, from the tops measured this frame: the anchor's row,
+    /// the end it follows or settles to, the row it opened at, or, while the reader `still` does
+    /// not scroll, the row it was placed at.
+    fn target(
+        &self,
+        anchor_top: Option<f32>,
+        limit: f32,
+        still: bool,
+        measured_top: &dyn Fn(&str) -> Option<f32>,
+    ) -> Option<f32> {
+        if let Some(top) = anchor_top {
+            Some(top - PADDING)
+        } else if self.following {
+            Some(limit)
+        } else if let Some(settle) = &self.settle {
+            match settle {
+                Settle::End => Some(limit),
+                Settle::Row(key) => measured_top(key).map(|top| top - PADDING),
+            }
+        } else if still && let Some((key, delta)) = &self.place {
+            measured_top(key).map(|top| top - delta)
+        } else {
+            None
+        }
+    }
+
+    /// Each item's height as last frame measured it, by its message where it has one, else by
+    /// its place; 40 for one not measured yet.
+    fn estimated_heights(&self, items: &[ScrollerItem]) -> Vec<f32> {
+        let mut by_key: HashMap<&str, f32> = HashMap::with_capacity(self.heights.len());
+        for (key, height) in &self.heights {
+            if let Some(key) = key {
+                by_key.entry(key.as_str()).or_insert(*height);
+            }
+        }
+        let height_of = |item: &ScrollerItem, index: usize| {
+            item.message_id
+                .as_deref()
+                .and_then(|key| by_key.get(key).copied())
+                .or_else(|| {
+                    self.heights
+                        .get(index)
+                        .filter(|(key, _)| key.is_none())
+                        .map(|(_, h)| *h)
+                })
+                .unwrap_or(40.0)
+        };
+        let heights: Vec<f32> = items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| height_of(item, i))
+            .collect();
+        heights
+    }
+
+    /// Where the scroller opens: at the row to open at (its top `open_top`), the start, or the
+    /// end, which it then follows when it `follows`. Gives the offset to start from.
+    fn open(
+        &mut self,
+        open_top: Option<f32>,
+        opening: ScrollerOpening,
+        (limit, follows): (f32, bool),
+    ) -> f32 {
+        if let Some(top) = open_top {
+            self.settle = self.open_at.clone().map(Settle::Row);
+            top - PADDING
+        } else if opening == ScrollerOpening::Start {
+            0.0
+        } else {
+            self.following = follows;
+            self.settle = Some(Settle::End);
+            limit
+        }
+    }
+
+    /// Takes in this frame's items: the arrivals since last frame, the anchor to follow or open
+    /// at, and the messages that finished (RC-MESSAGE-SCROLLER-1.2, 2.1). Gives how many did.
+    fn scan(
+        &mut self,
+        items: &[ScrollerItem],
+        mode: ScrollerMode,
+        opening: ScrollerOpening,
+    ) -> usize {
+        let tail = if self.scanned {
+            new_tail(items, &self.known)
+        } else {
+            Vec::new()
+        };
+        let last_anchor = items
+            .iter()
+            .rev()
+            .find(|i| i.scroll_anchor && i.message_id.is_some())
+            .and_then(|i| i.message_id.clone());
+        let newly_marked = last_anchor.as_ref().is_some_and(|key| {
+            tail.iter().any(|i| i.message_id.as_ref() == Some(key))
+                || self.anchors.get(key) == Some(&false)
+        });
+        if mode == ScrollerMode::Anchor && newly_marked {
+            if self.opened {
+                self.anchor.clone_from(&last_anchor);
+                self.following = true;
+            } else {
+                self.open_at.clone_from(&last_anchor);
+            }
+        }
+        if !self.opened && opening == ScrollerOpening::LastAnchor {
+            self.open_at.clone_from(&last_anchor);
+        }
+        if mode != ScrollerMode::Anchor {
+            self.anchor = None;
+        }
+        if let Some(anchor) = &self.anchor
+            && !items
+                .iter()
+                .any(|i| i.message_id.as_ref() == Some(anchor) && i.scroll_anchor)
+        {
+            self.anchor = None;
+        }
+        let mut count = 0;
+        let streaming: HashMap<&str, bool> = items
+            .iter()
+            .filter_map(|i| i.message_id.as_deref().map(|id| (id, i.streaming)))
+            .collect();
+        self.pending
+            .retain(|key| match streaming.get(key.as_str()) {
+                Some(true) => true,
+                Some(false) => {
+                    count += 1;
+                    false
+                }
+                None => false,
+            });
+        for item in &tail {
+            if let Some(key) = &item.message_id {
+                if item.streaming {
+                    self.pending.insert(key.clone());
+                } else {
+                    count += 1;
+                }
+            }
+        }
+        self.scanned = true;
+        self.known = items.iter().filter_map(|i| i.message_id.clone()).collect();
+        self.anchors = items
+            .iter()
+            .filter_map(|i| i.message_id.clone().map(|id| (id, i.scroll_anchor)))
+            .collect();
+        count
+    }
+}
+
+/// Scrolls from `offset` by the key the focused viewport takes: arrows a line, page keys a
+/// viewport less a line, Home and End to the ends.
+fn scroll_keys(ui: &Ui, offset: f32, viewport: f32, limit: f32) -> f32 {
+    let step = |key: Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+    let page = (viewport - 40.0).max(40.0);
+    let next = if step(Key::ArrowDown) {
+        offset + 40.0
+    } else if step(Key::ArrowUp) {
+        offset - 40.0
+    } else if step(Key::PageDown) {
+        offset + page
+    } else if step(Key::PageUp) {
+        offset - page
+    } else if step(Key::Home) {
+        0.0
+    } else if step(Key::End) {
+        limit
+    } else {
+        offset
+    };
+    next.clamp(0.0, limit)
+}
+
 impl<'a> MessageScroller<'a> {
     /// A scroller of `items`, oldest first.
     pub fn new(id_salt: impl Hash + std::fmt::Debug, items: &'a [ScrollerItem]) -> Self {
@@ -223,109 +398,13 @@ impl<'a> MessageScroller<'a> {
         let follows = self.mode != ScrollerMode::None;
 
         // Arrivals, anchors and completions (RC-MESSAGE-SCROLLER-1.2, 2.1).
-        let tail = if memory.scanned {
-            new_tail(self.items, &memory.known)
-        } else {
-            Vec::new()
-        };
-        let last_anchor = self
-            .items
-            .iter()
-            .rev()
-            .find(|i| i.scroll_anchor && i.message_id.is_some())
-            .and_then(|i| i.message_id.clone());
-        let newly_marked = last_anchor.as_ref().is_some_and(|key| {
-            tail.iter().any(|i| i.message_id.as_ref() == Some(key))
-                || memory.anchors.get(key) == Some(&false)
-        });
-        if self.mode == ScrollerMode::Anchor && newly_marked {
-            if memory.opened {
-                memory.anchor.clone_from(&last_anchor);
-                memory.following = true;
-            } else {
-                memory.open_at.clone_from(&last_anchor);
-            }
-        }
-        if !memory.opened && self.opening == ScrollerOpening::LastAnchor {
-            memory.open_at.clone_from(&last_anchor);
-        }
-        if self.mode != ScrollerMode::Anchor {
-            memory.anchor = None;
-        }
-        if let Some(anchor) = &memory.anchor
-            && !self
-                .items
-                .iter()
-                .any(|i| i.message_id.as_ref() == Some(anchor) && i.scroll_anchor)
-        {
-            memory.anchor = None;
-        }
-        let mut count = 0;
-        let streaming: HashMap<&str, bool> = self
-            .items
-            .iter()
-            .filter_map(|i| i.message_id.as_deref().map(|id| (id, i.streaming)))
-            .collect();
-        memory
-            .pending
-            .retain(|key| match streaming.get(key.as_str()) {
-                Some(true) => true,
-                Some(false) => {
-                    count += 1;
-                    false
-                }
-                None => false,
-            });
-        for item in &tail {
-            if let Some(key) = &item.message_id {
-                if item.streaming {
-                    memory.pending.insert(key.clone());
-                } else {
-                    count += 1;
-                }
-            }
-        }
+        let count = memory.scan(self.items, self.mode, self.opening);
         if count > 0 {
             announcer.announce(&ctx, strings::new_message_count(count), Politeness::Polite);
         }
-        memory.scanned = true;
-        memory.known = self
-            .items
-            .iter()
-            .filter_map(|i| i.message_id.clone())
-            .collect();
-        memory.anchors = self
-            .items
-            .iter()
-            .filter_map(|i| i.message_id.clone().map(|id| (id, i.scroll_anchor)))
-            .collect();
 
         // Estimates from last frame.
-        let mut by_key: HashMap<&str, f32> = HashMap::with_capacity(memory.heights.len());
-        for (key, height) in &memory.heights {
-            if let Some(key) = key {
-                by_key.entry(key.as_str()).or_insert(*height);
-            }
-        }
-        let height_of = |item: &ScrollerItem, index: usize| {
-            item.message_id
-                .as_deref()
-                .and_then(|key| by_key.get(key).copied())
-                .or_else(|| {
-                    memory
-                        .heights
-                        .get(index)
-                        .filter(|(key, _)| key.is_none())
-                        .map(|(_, h)| *h)
-                })
-                .unwrap_or(40.0)
-        };
-        let heights: Vec<f32> = self
-            .items
-            .iter()
-            .enumerate()
-            .map(|(i, item)| height_of(item, i))
-            .collect();
+        let heights = memory.estimated_heights(self.items);
         let mut tops = Vec::with_capacity(heights.len());
         let mut y = PADDING;
         for h in &heights {
@@ -355,21 +434,12 @@ impl<'a> MessageScroller<'a> {
         // Where to start this frame.
         let mut offset = memory.offset;
         if !memory.opened && !self.items.is_empty() {
-            if let Some(top) = memory
+            let open_top = memory
                 .open_at
                 .as_deref()
                 .and_then(index_of)
-                .and_then(top_at)
-            {
-                offset = top - PADDING;
-                memory.settle = memory.open_at.clone().map(Settle::Row);
-            } else if self.opening == ScrollerOpening::Start {
-                offset = 0.0;
-            } else {
-                offset = limit_est;
-                memory.following = follows;
-                memory.settle = Some(Settle::End);
-            }
+                .and_then(top_at);
+            offset = memory.open(open_top, self.opening, (limit_est, follows));
         } else if let Some(top) = anchor_top_est {
             offset = top - PADDING;
         } else if memory.following {
@@ -487,26 +557,12 @@ impl<'a> MessageScroller<'a> {
             memory.anchor = None;
             memory.following = true;
         }
-        let target = if let Some(top) = anchor_top {
-            Some(top - PADDING)
-        } else if memory.following {
-            Some(limit)
-        } else if let Some(settle) = &memory.settle {
-            match settle {
-                Settle::End => Some(limit),
-                Settle::Row(key) => index_of(key)
-                    .and_then(|index| measured.get(index).copied().flatten())
-                    .map(|(top, _)| top - PADDING),
-            }
-        } else if moved < 1.0
-            && let Some((key, delta)) = &memory.place
-            && let Some(index) = index_of(key)
-            && let Some(&Some((top, _))) = measured.get(index)
-        {
-            Some(top - delta)
-        } else {
-            None
+        let measured_top = |key: &str| {
+            index_of(key)
+                .and_then(|index| measured.get(index).copied().flatten())
+                .map(|(top, _)| top)
         };
+        let target = memory.target(anchor_top, limit, moved < 1.0, &measured_top);
         let mut next = at;
         if let Some(target) = target {
             let target = target.clamp(0.0, limit);
@@ -521,23 +577,8 @@ impl<'a> MessageScroller<'a> {
 
         // The keyboard scroll stop: arrows, page keys, Home and End scroll the viewport.
         if response.has_focus() {
-            let step = |key: Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
-            let page = (viewport - 40.0).max(40.0);
             let before = next;
-            if step(Key::ArrowDown) {
-                next += 40.0;
-            } else if step(Key::ArrowUp) {
-                next -= 40.0;
-            } else if step(Key::PageDown) {
-                next += page;
-            } else if step(Key::PageUp) {
-                next -= page;
-            } else if step(Key::Home) {
-                next = 0.0;
-            } else if step(Key::End) {
-                next = limit;
-            }
-            next = next.clamp(0.0, limit);
+            next = scroll_keys(ui, next, viewport, limit);
             if (next - before).abs() > 0.0 {
                 memory.following = follows && next >= limit - 1.0;
                 memory.anchor = None;

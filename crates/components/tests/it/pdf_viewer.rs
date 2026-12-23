@@ -272,7 +272,11 @@ impl Wakes {
     fn of<S>(harness: &Harness<'_, S>) -> Self {
         let (wake, wakes) = channel();
         harness.ctx.set_repaint_observer(move |info| {
-            wake.send(info.delay).ok();
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the test that waited may have finished: its wakes then go nowhere"
+            )]
+            let _: Result<(), _> = wake.send(info.delay);
         });
         Self(wakes, Instant::now())
     }

@@ -818,29 +818,13 @@ impl ListView {
         });
         let trail_key = row_id.with("trail");
         let trail_width: f32 = ui.data(|data| data.get_temp(trail_key)).unwrap_or(0.0);
-        let text_right = left + width
-            - 8.0
-            - if trail_width > 0.0 {
-                trail_width + 8.0
-            } else {
-                0.0
-            };
-        let color = if disabled {
-            theme.muted()
-        } else {
-            theme.text()
-        };
+        let text_right = left + width - 8.0 - gapped(trail_width);
+        let color = text_color(theme, disabled);
         let layout = item.content.layout(ui, (text_right - x).max(0.0), color);
         let height = fixed.unwrap_or((layout.size.y + 8.0).max(40.0));
         let rect = Rect::from_min_size(pos2(left, top), vec2(width, height));
         let drag_by_row = self.reorder == Some(DragTrigger::Row) && !disabled;
-        let sense = match (disabled, is_stop, drag_by_row) {
-            (true, _, _) => Sense::hover(),
-            (false, true, true) => Sense::click() | touch::drag_sense(ui),
-            (false, true, false) => Sense::click(),
-            (false, false, true) => Sense::CLICK | touch::drag_sense(ui),
-            (false, false, false) => Sense::CLICK,
-        };
+        let sense = row_sense(ui, disabled, is_stop, drag_by_row);
         let response = crate::common::press::once(ui.interact(rect, row_id, sense));
         let response = crate::common::drag::primary(response);
         let selectable = self.selection_mode != SelectionMode::None;
@@ -931,35 +915,19 @@ impl ListView {
         trail_ui.spacing_mut().item_spacing.x = 4.0;
         trailing(&mut trail_ui, item);
         let used = trail_ui.min_rect();
-        let measured = if used.width() > 0.5 {
-            used.width()
-        } else {
-            0.0
-        };
+        let measured = drawn_width(used.width());
         let reason = "a list view row's trailing width";
         crate::common::keep_size(ui, trail_key, trail_width, measured, reason);
         ui.allocate_rect(rect, Sense::hover());
-        // Paint.
         if ui.is_rect_visible(rect) {
-            let mut painter = ui.painter().clone();
-            if dragging {
-                painter.multiply_opacity(tokens.dragging_opacity);
-            }
-            let corner = rusty_theme::radius(tokens.radius);
-            let fill = if selected {
-                Some(theme.selected())
-            } else if !disabled && (response.hovered() || response.is_pointer_button_down_on()) {
-                Some(theme.hover())
-            } else {
-                None
+            let look = RowLook {
+                dragging,
+                selected,
+                disabled,
+                color,
+                text_x: x,
             };
-            if let Some(fill) = fill {
-                painter.rect_filled(rect, corner, fill);
-            }
-            ListRowContent::paint(&layout, &painter, x, rect.center().y, color, theme);
-            if focus_visible(&response) {
-                paint_focus_inset(&painter, rect, corner, theme);
-            }
+            look.paint(ui, theme, &response, &layout);
         }
         if disabled {
             return rect;
@@ -1516,4 +1484,79 @@ fn paint_sticky_header(ui: &Ui, headers: &[(&&ListViewSection<'_>, Rect)], theme
     );
     let sticky = Rect::from_min_size(pos2(rect.left(), y), rect.size());
     paint_header(ui.painter(), sticky, &galley, false, theme);
+}
+
+/// A row's text color: muted while it is disabled.
+fn text_color(theme: &Theme, disabled: bool) -> egui::Color32 {
+    if disabled {
+        theme.muted()
+    } else {
+        theme.text()
+    }
+}
+
+/// A trailing part's width, none under half a pixel.
+fn drawn_width(width: f32) -> f32 {
+    if width > 0.5 { width } else { 0.0 }
+}
+
+/// Room for a trailing part `width` wide, with the 8 px gap before it when there is one.
+fn gapped(width: f32) -> f32 {
+    if width > 0.0 { width + 8.0 } else { 0.0 }
+}
+
+/// How a row takes the pointer: a disabled row only shows it; the tab stop takes focus, and a row
+/// that drags by itself takes drags.
+fn row_sense(ui: &Ui, disabled: bool, is_stop: bool, drag_by_row: bool) -> Sense {
+    match (disabled, is_stop, drag_by_row) {
+        (true, _, _) => Sense::hover(),
+        (false, true, true) => Sense::click() | touch::drag_sense(ui),
+        (false, true, false) => Sense::click(),
+        (false, false, true) => Sense::CLICK | touch::drag_sense(ui),
+        (false, false, false) => Sense::CLICK,
+    }
+}
+
+/// How a row draws this pass.
+struct RowLook {
+    dragging: bool,
+    selected: bool,
+    disabled: bool,
+    color: egui::Color32,
+    /// Where the content starts.
+    text_x: f32,
+}
+
+impl RowLook {
+    /// Paints the row `response` covers: its fill, content and focus ring.
+    fn paint(
+        &self,
+        ui: &Ui,
+        theme: &Theme,
+        response: &Response,
+        layout: &crate::list_row::ContentLayout,
+    ) {
+        let tokens = theme.tokens;
+        let rect = response.rect;
+        let mut painter = ui.painter().clone();
+        if self.dragging {
+            painter.multiply_opacity(tokens.dragging_opacity);
+        }
+        let corner = rusty_theme::radius(tokens.radius);
+        let fill = if self.selected {
+            Some(theme.selected())
+        } else if !self.disabled && (response.hovered() || response.is_pointer_button_down_on()) {
+            Some(theme.hover())
+        } else {
+            None
+        };
+        if let Some(fill) = fill {
+            painter.rect_filled(rect, corner, fill);
+        }
+        let y = rect.center().y;
+        ListRowContent::paint(layout, &painter, self.text_x, y, self.color, theme);
+        if focus_visible(response) {
+            paint_focus_inset(&painter, rect, corner, theme);
+        }
+    }
 }

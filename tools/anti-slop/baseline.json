@@ -1,37 +1,12 @@
 {
  "clippy::cognitive_complexity": {
-  "crates/components/src/action_row.rs": 1,
-  "crates/components/src/board/mod.rs": 1,
-  "crates/components/src/calendar_view/event.rs": 1,
-  "crates/components/src/card.rs": 1,
-  "crates/components/src/carousel.rs": 1,
-  "crates/components/src/chat/mod.rs": 1,
-  "crates/components/src/chat/row.rs": 1,
   "crates/components/src/chat_transcript/mod.rs": 1,
-  "crates/components/src/choice.rs": 1,
-  "crates/components/src/code_editor/mod.rs": 1,
-  "crates/components/src/color_field/mod.rs": 1,
   "crates/components/src/combobox/mod.rs": 1,
-  "crates/components/src/comment_composer.rs": 1,
   "crates/components/src/date_time_field/mod.rs": 1,
-  "crates/components/src/date_time_field/relative.rs": 1,
   "crates/components/src/diagram_canvas/canvas.rs": 1,
-  "crates/components/src/find_bar.rs": 1,
-  "crates/components/src/list_view.rs": 1,
-  "crates/components/src/menu.rs": 1,
   "crates/components/src/message_composer/mod.rs": 1,
-  "crates/components/src/message_scroller.rs": 1,
-  "crates/components/src/number_field/mod.rs": 1,
-  "crates/components/src/pin_input.rs": 1,
-  "crates/components/src/scroll_region.rs": 1,
-  "crates/components/src/search_pane.rs": 1,
   "crates/components/src/select_field.rs": 1,
-  "crates/components/src/table/draw.rs": 1,
-  "crates/components/src/tabs.rs": 1,
-  "crates/components/src/tag_group.rs": 1,
-  "crates/components/src/tags_input.rs": 1,
-  "crates/components/src/timeline/mod.rs": 1,
-  "crates/components/src/tree/mod.rs": 1
+  "crates/components/src/tags_input.rs": 1
  },
  "requirement-without-test": {
   "specs/ACTION-ROW.md": 6,
@@ -152,32 +127,5 @@
   "specs/TREE.md": 3,
   "specs/UNSAVED-CHANGES.md": 2,
   "specs/WIZARD.md": 2
- },
- "sleep-in-test": {
-  "crates/components/src/pdf_viewer/engine.rs": 2,
-  "crates/components/src/pdf_viewer/release.rs": 1,
-  "crates/components/tests/it/pdf_viewer.rs": 3
- },
- "test-without-assertion": {
-  "crates/components/src/chart/linked/channel.rs": 1,
-  "crates/components/tests/it/board.rs": 1,
-  "crates/components/tests/it/chat_list.rs": 1,
-  "crates/components/tests/it/chat_question.rs": 2,
-  "crates/components/tests/it/code_block.rs": 1,
-  "crates/components/tests/it/comment_thread.rs": 1,
-  "crates/components/tests/it/condition_builder.rs": 1,
-  "crates/components/tests/it/expression_field.rs": 1,
-  "crates/components/tests/it/lists.rs": 1,
-  "crates/components/tests/it/message_composer.rs": 1,
-  "crates/components/tests/it/pivot_table.rs": 1,
-  "crates/components/tests/it/property_panel.rs": 1,
-  "crates/components/tests/it/table.rs": 1,
-  "crates/components/tests/it/text_fields.rs": 2,
-  "crates/components/tests/it/typing.rs": 1,
-  "crates/components/tests/it/widgets.rs": 1
- },
- "unknown-requirement-id": {
-  "crates/components/src/section.rs": 1,
-  "crates/components/tests/it/file_upload.rs": 1
  }
 }

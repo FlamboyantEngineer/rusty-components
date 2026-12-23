@@ -480,6 +480,84 @@ impl<'a> FindBar<'a> {
         .inner
     }
 
+    /// The width the replace buttons take after the replacement.
+    fn replace_buttons(&self, ui: &Ui, theme: &Theme) -> f32 {
+        let button_font = theme.font(theme.tokens.font_size_sm, Weight::Medium);
+        let text_button = |text: &str| galley(ui, text, button_font.clone()).size().x + 16.0;
+        let mut buttons = 0.0;
+        if self.replace {
+            buttons += GAP + text_button(strings::REPLACE);
+        }
+        if self.replace_all {
+            buttons += GAP + text_button(strings::REPLACE_ALL);
+        }
+        buttons
+    }
+
+    /// The bar's parts as flexible items, in their order, for a bar `width` wide.
+    fn items(&self, ui: &Ui, theme: &Theme, width: f32, navigation_width: f32) -> Vec<Item> {
+        let height = Size::Sm.control_height(theme.tokens);
+        let has_replace = self.replacement.is_some() && (self.replace || self.replace_all);
+        let pane = self.fit == BarFit::Pane;
+        let mut items = Vec::new();
+        // `.ui-find-bar__query { flex: 1 1 140px; min-width: 100px; max-width: 260px }`; in a
+        // pane `flex: 1 1 8rem; min-width: 6rem; max-width: none`, alone on its line in a pane
+        // 18.75rem or narrower.
+        items.push(if pane {
+            Item {
+                part: Part::Query,
+                basis: 128.0,
+                min: 96.0,
+                max: f32::INFINITY,
+                flexible: true,
+                own_line: width <= 300.0,
+            }
+        } else {
+            Item {
+                part: Part::Query,
+                basis: 140.0,
+                min: 100.0,
+                max: 260.0,
+                flexible: true,
+                own_line: false,
+            }
+        });
+        items.push(Item::fixed(Part::Navigation, navigation_width));
+        if self
+            .options
+            .as_ref()
+            .is_some_and(|(options, _)| !options.is_empty())
+        {
+            items.push(Item::fixed(Part::Options, height));
+        }
+        // `.ui-find-bar__replace-group { flex: 1 1 260px }` around a replacement of `flex: 1 1
+        // 140px; min-width: 100px; max-width: 260px`; in a pane the group takes the line below
+        // (`flex: 1 1 100%; order: 1`) and the replacement `min-width: 4rem; max-width: none`.
+        let buttons = if has_replace {
+            self.replace_buttons(ui, theme)
+        } else {
+            0.0
+        };
+        let replace_item = Item {
+            part: Part::Replace,
+            basis: 260.0,
+            min: if pane { 64.0 } else { 100.0 } + buttons,
+            max: if pane { f32::INFINITY } else { 260.0 } + buttons,
+            flexible: true,
+            own_line: pane,
+        };
+        if has_replace && !pane {
+            items.push(replace_item);
+        }
+        if self.closable {
+            items.push(Item::fixed(Part::Close, height));
+        }
+        if has_replace && pane {
+            items.push(replace_item);
+        }
+        items
+    }
+
     fn show_inside(mut self, ui: &mut Ui, label: &str, width: f32) -> FindBarResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
@@ -525,73 +603,7 @@ impl<'a> FindBar<'a> {
         };
         // `.ui-find-bar__next { margin-inline-start: 4px }`.
         let navigation_width = status_width + if shows_steps { height * 2.0 + 4.0 } else { 0.0 };
-        let button_font = theme.font(tokens.font_size_sm, Weight::Medium);
-        let text_button = |text: &str| galley(ui, text, button_font.clone()).size().x + 16.0;
-        let has_replace = self.replacement.is_some() && (self.replace || self.replace_all);
-        let replace_buttons = if has_replace {
-            let mut buttons = 0.0;
-            if self.replace {
-                buttons += GAP + text_button(strings::REPLACE);
-            }
-            if self.replace_all {
-                buttons += GAP + text_button(strings::REPLACE_ALL);
-            }
-            buttons
-        } else {
-            0.0
-        };
-        let pane = self.fit == BarFit::Pane;
-        let mut items = Vec::new();
-        // `.ui-find-bar__query { flex: 1 1 140px; min-width: 100px; max-width: 260px }`; in a
-        // pane `flex: 1 1 8rem; min-width: 6rem; max-width: none`, alone on its line in a pane
-        // 18.75rem or narrower.
-        items.push(if pane {
-            Item {
-                part: Part::Query,
-                basis: 128.0,
-                min: 96.0,
-                max: f32::INFINITY,
-                flexible: true,
-                own_line: width <= 300.0,
-            }
-        } else {
-            Item {
-                part: Part::Query,
-                basis: 140.0,
-                min: 100.0,
-                max: 260.0,
-                flexible: true,
-                own_line: false,
-            }
-        });
-        items.push(Item::fixed(Part::Navigation, navigation_width));
-        if self
-            .options
-            .as_ref()
-            .is_some_and(|(options, _)| !options.is_empty())
-        {
-            items.push(Item::fixed(Part::Options, height));
-        }
-        // `.ui-find-bar__replace-group { flex: 1 1 260px }` around a replacement of `flex: 1 1
-        // 140px; min-width: 100px; max-width: 260px`; in a pane the group takes the line below
-        // (`flex: 1 1 100%; order: 1`) and the replacement `min-width: 4rem; max-width: none`.
-        let replace_item = Item {
-            part: Part::Replace,
-            basis: 260.0,
-            min: if pane { 64.0 } else { 100.0 } + replace_buttons,
-            max: if pane { f32::INFINITY } else { 260.0 } + replace_buttons,
-            flexible: true,
-            own_line: pane,
-        };
-        if has_replace && !pane {
-            items.push(replace_item);
-        }
-        if self.closable {
-            items.push(Item::fixed(Part::Close, height));
-        }
-        if has_replace && pane {
-            items.push(replace_item);
-        }
+        let items = self.items(ui, &theme, width, navigation_width);
         let placed = flow(&items, width, height);
         let origin = ui.cursor().min.to_vec2();
         let rect_of = |part: Part| {
@@ -724,9 +736,10 @@ impl<'a> FindBar<'a> {
         let mut replace_all = None;
         let mut replacement_id = None;
         let can_replace = has_matches && !self.replace_disabled;
+        let replace_buttons = self.replace_buttons(ui, &theme);
         if let (Some(rect), Some(replacement)) = (rect_of(Part::Replace), self.replacement) {
             let box_width = (rect.width() - replace_buttons).max(0.0);
-            let box_width = if pane {
+            let box_width = if self.fit == BarFit::Pane {
                 box_width
             } else {
                 box_width.min(260.0)

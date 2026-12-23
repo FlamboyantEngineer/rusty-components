@@ -215,6 +215,55 @@ impl ActionRow {
         crate::common::upright(ui, |ui| self.show_inner_upright(ui, actions, lead))
     }
 
+    /// Names the buttons in `rect` a toolbar, when the row is one.
+    fn name_toolbar(&self, ui: &Ui, rect: Rect, id: Id) {
+        let Some(label) = &self.toolbar else {
+            return;
+        };
+        let toolbar = ui.interact(rect, id.with("toolbar"), Sense::hover());
+        crate::common::access::widget_info(&toolbar, &|| {
+            WidgetInfo::labeled(Role::Toolbar, true, label)
+        });
+    }
+
+    /// The lead's room: with a menu for the actions that do not fit, the lead keeps its width up
+    /// to half the row and the actions take the rest; else the actions take what they need.
+    fn lead_room(&self, available: f32, actions: f32, natural: f32, row_gap: f32) -> f32 {
+        if self.overflow == ActionOverflow::Menu {
+            let limit = if self.lead_scroll {
+                available - (available / 2.0).min(actions)
+            } else {
+                available / 2.0
+            };
+            natural.min(limit).min(available - row_gap)
+        } else {
+            (available - actions - row_gap).max(0.0)
+        }
+    }
+
+    /// Draws the lead in `rect`, scrolling sideways when it scrolls, and gives its natural width.
+    fn show_lead(&self, ui: &mut Ui, key: Id, rect: Rect, theme: &Theme, lead: Lead<'_>) -> f32 {
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .id_salt(key)
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        if self.lead_scroll {
+            ScrollArea::horizontal()
+                .id_salt(key.with("scroll"))
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .show(&mut child, |ui| {
+                    ui.horizontal(|ui| lead(ui)).response.rect.width()
+                })
+                .inner
+        } else {
+            child.style_mut().visuals.override_text_color = Some(theme.muted());
+            child.horizontal(|ui| lead(ui)).response.rect.width()
+        }
+    }
+
     /// [`Self::show_inner`] in a layout that runs down from the top left.
     fn show_inner_upright(
         self,
@@ -250,17 +299,7 @@ impl ActionRow {
         let lead_natural = widths.get(lead_key).unwrap_or(0.0);
         let has_lead = lead.is_some();
         let lead_room = if has_lead {
-            if self.overflow == ActionOverflow::Menu {
-                // The lead keeps its width up to half the row; the actions take the rest.
-                let limit = if self.lead_scroll {
-                    available - (available / 2.0).min(all)
-                } else {
-                    available / 2.0
-                };
-                lead_natural.min(limit).min(available - row_gap)
-            } else {
-                (available - all - row_gap).max(0.0)
-            }
+            self.lead_room(available, all, lead_natural, row_gap)
         } else {
             0.0
         };
@@ -314,25 +353,7 @@ impl ActionRow {
         let response = ui.allocate_rect(row_rect, Sense::hover());
         if let Some(lead) = lead {
             let lead_rect = Rect::from_min_size(start, vec2(lead_room, height));
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .id_salt(lead_key)
-                    .max_rect(lead_rect)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
-            child.set_clip_rect(lead_rect.intersect(ui.clip_rect()));
-            let natural = if self.lead_scroll {
-                ScrollArea::horizontal()
-                    .id_salt(lead_key.with("scroll"))
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .show(&mut child, |ui| {
-                        ui.horizontal(|ui| lead(ui)).response.rect.width()
-                    })
-                    .inner
-            } else {
-                child.style_mut().visuals.override_text_color = Some(theme.muted());
-                child.horizontal(|ui| lead(ui)).response.rect.width()
-            };
+            let natural = self.show_lead(ui, lead_key, lead_rect, &theme, lead);
             widths.record(lead_key, natural);
         }
         let actions_width: f32 = visible.iter().filter_map(|&i| sizes.get(i)).sum::<f32>()
@@ -390,25 +411,14 @@ impl ActionRow {
             if response.has_focus() {
                 focus_now = Some(action.id.clone());
                 if toolbar {
-                    hold_arrows(&strip, &response);
-                    if let Some(step) = step_pressed(&strip, false, false) {
-                        step_to = step_target(
-                            step,
-                            position,
-                            visible.len() + usize::from(!hidden.is_empty()),
-                            |_| true,
-                        );
-                    }
+                    let count = visible.len() + usize::from(!hidden.is_empty());
+                    step_to = toolbar_step(&strip, &response, position, count).or(step_to);
                 }
             }
         }
         let more_id = id.with("more");
         if !hidden.is_empty() {
-            let name = if hidden.len() == 1 {
-                "1 more item".to_owned()
-            } else {
-                format!("{} more items", hidden.len())
-            };
+            let name = more_items(hidden.len());
             let is_stop = !toolbar || stop.as_deref() == Some("\u{0}more");
             let trigger = Button::icon(Glyph::EllipsisHorizontal, name)
                 .variant(Variant::Ghost)
@@ -460,10 +470,8 @@ impl ActionRow {
             if response.has_focus() {
                 focus_now = Some("\u{0}more".to_owned());
                 if toolbar {
-                    hold_arrows(&strip, &response);
-                    if let Some(step) = step_pressed(&strip, false, false) {
-                        step_to = step_target(step, visible.len(), visible.len() + 1, |_| true);
-                    }
+                    let count = visible.len() + 1;
+                    step_to = toolbar_step(&strip, &response, visible.len(), count).or(step_to);
                 }
             }
         }
@@ -486,19 +494,13 @@ impl ActionRow {
             && let Some(lost) = &was_focused
             && ui.memory(|memory| memory.focused().is_none())
             && !drawn_ids.contains(&lost.as_str())
-            && lost != "\u{0}more"
-            && let Some(old) = actions.iter().position(|a| &a.id == lost)
         {
-            let next = visible.iter().find(|&&index| index > old).copied();
-            let previous = visible.iter().rev().find(|&&index| index < old).copied();
-            let key = match (next, hidden.is_empty(), previous) {
-                (None, false, _) => Some("\u{0}more".to_owned()),
-                (Some(index), _, _) | (None, true, Some(index)) => {
-                    actions.get(index).map(|action| action.id.clone())
-                }
-                _ => None,
+            let shown = Shown {
+                actions,
+                visible: &visible,
+                more: !hidden.is_empty(),
             };
-            if let Some(key) = key
+            if let Some(key) = shown.after_lost(lost)
                 && let Some(&button) = button_ids.get(&key)
             {
                 ui.memory_mut(|memory| memory.request_focus(button));
@@ -514,13 +516,7 @@ impl ActionRow {
             data.insert_temp(buttons_id, button_ids);
             data.insert_temp(focused_id, focus_now);
         });
-        if let Some(label) = &self.toolbar {
-            let rect = strip.min_rect();
-            let toolbar = ui.interact(rect, id.with("toolbar"), Sense::hover());
-            crate::common::access::widget_info(&toolbar, &|| {
-                WidgetInfo::labeled(Role::Toolbar, true, label)
-            });
-        }
+        self.name_toolbar(ui, strip.min_rect(), id);
         ActionRowResponse {
             response,
             pressed,
@@ -531,5 +527,53 @@ impl ActionRow {
                 .map(|action| action.id.clone())
                 .collect(),
         }
+    }
+}
+
+/// Moves focus between a toolbar's buttons by the arrow keys, from the button at `position` of
+/// `count`: gives the button to focus.
+fn toolbar_step(ui: &Ui, response: &Response, position: usize, count: usize) -> Option<usize> {
+    hold_arrows(ui, response);
+    step_target(step_pressed(ui, false, false)?, position, count, |_| true)
+}
+
+/// The actions drawn as buttons, and whether a more button holds the rest.
+struct Shown<'s> {
+    actions: &'s [RowAction],
+    visible: &'s [usize],
+    more: bool,
+}
+
+impl Shown<'_> {
+    /// Where focus goes from the action `lost` when it left the buttons: the next one still there,
+    /// else the more button, else the previous one (RC-ACTION-ROW-1.7).
+    fn after_lost(&self, lost: &str) -> Option<String> {
+        if lost == "\u{0}more" {
+            return None;
+        }
+        let old = self.actions.iter().position(|a| a.id == lost)?;
+        let next = self.visible.iter().find(|&&index| index > old).copied();
+        let previous = self
+            .visible
+            .iter()
+            .rev()
+            .find(|&&index| index < old)
+            .copied();
+        match (next, self.more, previous) {
+            (None, true, _) => Some("\u{0}more".to_owned()),
+            (Some(index), _, _) | (None, false, Some(index)) => {
+                self.actions.get(index).map(|action| action.id.clone())
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The name of the button that holds `count` actions that do not fit.
+fn more_items(count: usize) -> String {
+    if count == 1 {
+        "1 more item".to_owned()
+    } else {
+        format!("{count} more items")
     }
 }

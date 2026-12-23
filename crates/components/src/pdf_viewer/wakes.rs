@@ -17,7 +17,11 @@ impl Wakes {
     pub(super) fn of(ctx: &Context) -> Self {
         let (wake, wakes) = channel();
         ctx.set_repaint_observer(move |info| {
-            wake.send(info.delay).ok();
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the test that waited may have finished: its wakes then go nowhere"
+            )]
+            let _: Result<(), _> = wake.send(info.delay);
         });
         Self(wakes)
     }
