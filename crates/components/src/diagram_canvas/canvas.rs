@@ -415,6 +415,7 @@ fn draw_edges(
         }
     };
     let label_font = theme.font(theme.tokens.font_size_sm * view.scale, Weight::Regular);
+    let clip = view.painter.clip_rect();
     let mut drawn_edges = Vec::new();
     for edge in edges {
         let (Some(source), Some(target)) = (
@@ -435,36 +436,37 @@ fn draw_edges(
         } else {
             theme.border_strong()
         };
-        let points: Vec<Pos2> = route
-            .points(CURVE_STEPS)
-            .into_iter()
-            .map(|point| view.to_screen(point))
-            .collect();
-        let width = if selected { 2.5 } else { 1.5 } * view.scale;
-        view.painter
-            .add(Shape::line(points.clone(), Stroke::new(width, color)));
-        view.painter.add(Shape::convex_polygon(
-            route
-                .arrow
-                .iter()
-                .map(|point| view.to_screen(*point))
-                .collect(),
-            color,
-            Stroke::NONE,
-        ));
-        let label = edge.label.as_ref().map(|text| {
-            paint_edge_label(
-                view,
-                theme,
-                (text, &label_font),
-                (view.to_screen(route.label), selected),
-            )
-        });
-        drawn_edges.push(DrawnEdge {
-            id: edge.id.clone(),
-            points,
-            label,
-        });
+        let on_screen = |points: &[Pos2]| -> Vec<Pos2> {
+            points.iter().map(|point| view.to_screen(*point)).collect()
+        };
+        let mut points = on_screen(&route.points(CURVE_STEPS));
+        let arrow = on_screen(&route.arrow);
+        // A line or a label out of view is neither drawn nor pressed; the press reaches farther
+        // than the line is wide.
+        let bounds = Rect::from_points(&points).union(Rect::from_points(&arrow));
+        if bounds.expand(EDGE_HIT * view.scale).intersects(clip) {
+            let width = if selected { 2.5 } else { 1.5 } * view.scale;
+            view.painter
+                .add(Shape::line(points.clone(), Stroke::new(width, color)));
+            view.painter
+                .add(Shape::convex_polygon(arrow, color, Stroke::NONE));
+        } else {
+            points.clear();
+        }
+        let at = view.to_screen(route.label);
+        let line = Rangef::point(at.y).expand(LABEL_LINE * view.scale);
+        let label = edge
+            .label
+            .as_ref()
+            .filter(|_| line.intersects(clip.y_range()))
+            .map(|text| paint_edge_label(view, theme, (text, &label_font), (at, selected)));
+        if !points.is_empty() || label.is_some() {
+            drawn_edges.push(DrawnEdge {
+                id: edge.id.clone(),
+                points,
+                label,
+            });
+        }
     }
     drawn_edges
 }
@@ -608,7 +610,12 @@ fn draw_node(
     let id = node_id(state.id, &node.id);
     let selected = view.shown.contains(&node.id);
     let corner = rusty_theme::radius(state.theme.tokens.radius * view.scale);
-    paint_node_box(state, view, node, (screen, corner), selected);
+    // Out of view a node keeps its response and its content, for Tab and screen readers.
+    // `box-shadow: 0 0 0 1px` lies outside the box, and so does the shadow of a node that moves.
+    let reach = screen.expand(1.0) + rusty_theme::shadow(state.theme).margin();
+    if view.painter.clip_rect().intersects(reach) {
+        paint_node_box(state, view, node, (screen, corner), selected);
+    }
     let response = node_content(ui, state, view, node, (id, screen), selected);
     describe_node(ui.ctx(), id, node, links_of, selected);
     if focus_visible(&response) {
@@ -716,7 +723,7 @@ fn node_content(
                 .layout(egui::Layout::top_down(egui::Align::Min)),
             |ui| content(ui, node, node_state),
         );
-    } else {
+    } else if child.is_rect_visible(screen) {
         let node_font = theme.font(theme.tokens.font_size_md * view.scale, Weight::Regular);
         let mut job =
             egui::text::LayoutJob::simple_singleline(node.label.clone(), node_font, theme.text());
