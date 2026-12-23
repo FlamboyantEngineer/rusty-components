@@ -244,7 +244,6 @@ struct PaneMemory {
     note: Option<ReplacedNote>,
     turned: Option<TurnedPage>,
     focus_row: Option<String>,
-    keyed: bool,
     shown_current: Option<String>,
 }
 
@@ -903,11 +902,7 @@ impl ResultList<'_> {
             }
             if memory.focus_row.as_deref() == Some(result.id.as_str()) {
                 memory.focus_row = None;
-                memory.keyed = true;
                 ui.memory_mut(|memory| memory.request_focus(row_id));
-            }
-            if response.is_pointer_button_down_on() {
-                memory.keyed = false;
             }
             // A press, Enter or Space makes the row current (RC-SEARCH-PANE-3.2).
             if response.clicked() {
@@ -983,12 +978,11 @@ impl ResultList<'_> {
                 &font,
                 theme,
             );
-            if response.has_focus() && (memory.keyed || focus_visible(&response)) {
+            if response.has_focus() && focus_visible(&response) {
                 paint_focus_inset(ui.painter(), rect, corner, theme);
             }
         }
         if let Some(next) = move_to {
-            memory.keyed = true;
             ui.memory_mut(|memory| memory.request_focus(self.row_id(next)));
             ui.scroll_to_rect(Rect::from_min_size(ui.min_rect().min, vec2(0.0, 0.0)), None);
         }
