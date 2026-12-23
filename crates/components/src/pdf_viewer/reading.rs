@@ -173,10 +173,8 @@ impl PdfViewer<'_> {
             theme.tokens.tint_strong,
         );
         for rect in text.line_boxes(range) {
-            let rect = inner.turned(index, rect);
-            let rect =
-                Rect::from_min_size(page.min + rect.min.to_vec2() * scale, rect.size() * scale);
-            ui.painter().rect_filled(rect, 0.0, color);
+            ui.painter()
+                .rect_filled(inner.on_page(index, rect, page, scale), 0.0, color);
         }
     }
 

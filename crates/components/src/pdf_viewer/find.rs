@@ -294,7 +294,7 @@ impl PdfViewer<'_> {
                     && !inner.text_failed.contains(&page)
                     && inner.text_requested.insert(page)
                 {
-                    inner.engine.read_text(inner.lifetime, page);
+                    inner.engine.read_text(page);
                 }
             }
         }
@@ -401,9 +401,7 @@ impl PdfViewer<'_> {
                 theme.tokens.highlight.color()
             };
             for rect in text.line_boxes(found.start..found.end) {
-                let rect = inner.turned(index, rect);
-                let rect =
-                    Rect::from_min_size(page.min + rect.min.to_vec2() * scale, rect.size() * scale);
+                let rect = inner.on_page(index, rect, page, scale);
                 // `.ui-pdf-viewer__match { margin: -1px; padding: 1px }`
                 ui.painter()
                     .rect_filled(rect.expand(1.0), theme.tokens.radius_sm, color);
@@ -431,11 +429,7 @@ impl PdfViewer<'_> {
         if !bounds.is_positive() {
             return None;
         }
-        let bounds = inner.turned(found.page, bounds);
-        let rect = Rect::from_min_size(
-            page.min + bounds.min.to_vec2() * column.scale,
-            bounds.size() * column.scale,
-        );
+        let rect = inner.on_page(found.page, bounds, *page, column.scale);
         let viewport = Rect::from_min_size(inner.offset.to_pos2(), view);
         if viewport.contains_rect(rect) {
             return None;

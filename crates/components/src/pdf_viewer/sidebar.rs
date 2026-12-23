@@ -372,7 +372,7 @@ impl PdfViewer<'_> {
             inner
                 .requested
                 .retain(|other| !other.thumbnail || other.page != index || *other == key);
-            inner.engine.render(inner.lifetime, key);
+            inner.engine.render(key);
         }
         // `box-shadow: 0 0 0 1px var(--ref-border)`
         ui.painter().rect_stroke(

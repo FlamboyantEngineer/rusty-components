@@ -225,6 +225,7 @@ fn bitmap_size(ui: &Ui, size: Vec2, pixels_per_point: f32) -> [u32; 2] {
 }
 
 /// What a viewer keeps between frames.
+#[derive(Default)]
 struct Inner {
     engine: Engine,
     source: Option<Arc<[u8]>>,
@@ -271,82 +272,31 @@ struct Inner {
 }
 
 impl Inner {
-    fn new() -> Self {
-        Self {
-            engine: Engine::default(),
-            source: None,
-            lifetime: 0,
-            phase: Phase::Loading,
-            sizes: Vec::new(),
-            textures: HashMap::new(),
-            requested: HashSet::new(),
-            failed: HashMap::new(),
-            own_zoom: PdfZoom::default(),
-            applied: None,
-            reported_zoom: None,
-            current_page: 0,
-            written_page: None,
-            target: None,
-            column: Column::default(),
-            offset: Vec2::ZERO,
-            view: Vec2::ZERO,
-            page_field: None,
-            password: String::new(),
-            wheel_travel: 0.0,
-            position: None,
-            zoom_requested: false,
-            nudge_x: 0.0,
-            texts: HashMap::new(),
-            text_requested: HashSet::new(),
-            text_failed: HashSet::new(),
-            find: FindState::default(),
-            selection: None,
-            reported_selection: None,
-            menu: None,
-            navigation: Navigation::default(),
-            outline: Arc::from(Vec::new()),
-            destination_seen: None,
-            revealed: None,
-            sidebar: sidebar::SidebarState::default(),
-            turns: Turns::default(),
-            laid_turns: Turns::default(),
-            unlocked: None,
-            released: false,
-        }
-    }
-
     /// Ends the current document lifetime and starts the next with `source`
     /// (RC-PDF-VIEWER-1.1).
     fn load(&mut self, ctx: &Context, source: Option<&Arc<[u8]>>) {
-        self.lifetime += 1;
-        self.source = source.cloned();
-        self.phase = Phase::Loading;
-        self.sizes.clear();
-        self.textures.clear();
-        self.requested.clear();
-        self.failed.clear();
-        self.applied = None;
-        self.current_page = 0;
-        self.target = None;
-        self.column = Column::default();
-        self.offset = Vec2::ZERO;
-        self.password.clear();
-        self.position = None;
-        self.texts.clear();
-        self.text_requested.clear();
-        self.text_failed.clear();
-        self.find.reset();
-        self.selection = None;
-        self.menu = None;
-        self.navigation = Navigation::default();
-        self.outline = Arc::from(Vec::new());
-        self.destination_seen = None;
-        self.revealed = None;
-        self.sidebar.reset();
-        self.turns = Turns::default();
-        self.laid_turns = Turns::default();
-        self.unlocked = None;
-        self.released = false;
+        let mut find = std::mem::take(&mut self.find);
+        find.reset();
+        let mut sidebar = std::mem::take(&mut self.sidebar);
+        sidebar.reset();
+        // What outlives a document; everything else starts afresh.
+        *self = Self {
+            engine: std::mem::take(&mut self.engine),
+            source: source.cloned(),
+            lifetime: self.lifetime + 1,
+            own_zoom: self.own_zoom,
+            reported_zoom: self.reported_zoom,
+            written_page: self.written_page,
+            view: self.view,
+            page_field: self.page_field.take(),
+            wheel_travel: self.wheel_travel,
+            zoom_requested: self.zoom_requested,
+            nudge_x: self.nudge_x,
+            find,
+            reported_selection: self.reported_selection.take(),
+            sidebar,
+            ..Self::default()
+        };
         match source {
             Some(bytes) => self
                 .engine
@@ -399,6 +349,13 @@ impl Inner {
         self.sizes
             .get(page)
             .map_or(rect, |size| self.turns.rect(rect, *size))
+    }
+
+    /// A rectangle of a page's text, in the page's unturned points, where `page` shows it at
+    /// `scale`.
+    fn on_page(&self, index: usize, rect: Rect, page: Rect, scale: f32) -> Rect {
+        let rect = self.turned(index, rect);
+        Rect::from_min_size(page.min + rect.min.to_vec2() * scale, rect.size() * scale)
     }
 
     /// A destination, in the page's unturned points, on the page as displayed; a side it does
@@ -622,7 +579,7 @@ impl<'a> PdfViewer<'a> {
     pub fn show(mut self, ui: &mut Ui) -> PdfViewerResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let shared: Shared = ui.data_mut(|data| {
-            data.get_temp_mut_or_insert_with(id, || Arc::new(Mutex::new(Inner::new())))
+            data.get_temp_mut_or_insert_with(id, || Arc::new(Mutex::new(Inner::default())))
                 .clone()
         });
         release::mark_shown(ui.ctx(), id, &shared);
@@ -682,7 +639,7 @@ impl<'a> PdfViewer<'a> {
                 },
             )
             .inner;
-        self.keys(ui, id, &mut inner, &levels, rect, &out);
+        self.keys(ui, id, &mut inner, &levels, rect);
         let response = response.interact(Sense::hover());
         let ready = inner.phase == Phase::Open;
         if ready {
@@ -749,13 +706,12 @@ impl<'a> PdfViewer<'a> {
 
     /// Requests a zoom: the caller's value or the viewer's own takes it, and it is reported
     /// (RC-PDF-VIEWER-3.1).
-    fn request_zoom(&mut self, inner: &mut Inner, zoom: PdfZoom, out: &Report) {
+    fn request_zoom(&mut self, inner: &mut Inner, zoom: PdfZoom) {
         if let Some(held) = self.zoom.as_deref_mut() {
             *held = zoom;
         } else {
             inner.own_zoom = zoom;
         }
-        let _ = out;
         inner.zoom_requested = true;
     }
 
@@ -889,7 +845,7 @@ impl<'a> PdfViewer<'a> {
                                 if ui.add(toggle).clicked() {
                                     inner.sidebar.open = !inner.sidebar.open;
                                 }
-                                self.zoom_group(ui, inner, levels, ready, out);
+                                self.zoom_group(ui, inner, levels, ready);
                                 group_start(ui);
                                 Self::page_group(ui, inner, ready);
                                 if self.find_controls {
@@ -914,14 +870,7 @@ impl<'a> PdfViewer<'a> {
         ui.painter().rect_filled(line, 0.0, theme.border());
     }
 
-    fn zoom_group(
-        &mut self,
-        ui: &mut Ui,
-        inner: &mut Inner,
-        levels: &[f64],
-        ready: bool,
-        out: &Report,
-    ) {
+    fn zoom_group(&mut self, ui: &mut Ui, inner: &mut Inner, levels: &[f64], ready: bool) {
         let mut percent = inner.applied.unwrap_or(100.0).round();
         let zoom = ZoomControl::new(&mut percent)
             .levels(levels.to_vec())
@@ -937,7 +886,7 @@ impl<'a> PdfViewer<'a> {
                 find_next_zoom_level(levels, applied, requested > applied.round())
                     .unwrap_or(requested)
             };
-            self.request_zoom(inner, PdfZoom::Percent(level), out);
+            self.request_zoom(inner, PdfZoom::Percent(level));
         }
         let current = self.zoom_value(inner);
         for (fit, glyph, label) in [
@@ -950,7 +899,7 @@ impl<'a> PdfViewer<'a> {
                 .selected(current == fit)
                 .enabled(ready);
             if ui.add(button).clicked() {
-                self.request_zoom(inner, fit, out);
+                self.request_zoom(inner, fit);
             }
         }
     }
@@ -1246,7 +1195,7 @@ impl<'a> PdfViewer<'a> {
                     continue;
                 };
                 let page = page.translate(origin.to_vec2());
-                Self::draw_page(ui, inner, index, page, pixels_per_point, &theme);
+                Self::draw_page(ui, inner, index, page, pixels_per_point);
                 Self::paint_matches(ui, inner, index, page, column.scale);
                 Self::paint_selection(ui, inner, index, page, column.scale);
                 Self::page_links(ui, inner, index, page, column.scale, out);
@@ -1330,14 +1279,7 @@ impl<'a> PdfViewer<'a> {
 
     /// One page: white paper, its bitmap once drawn, its error if drawing failed; asks for a
     /// sharper bitmap when the zoom or the screen changed (RC-PDF-VIEWER-2.1, 2.6).
-    fn draw_page(
-        ui: &mut Ui,
-        inner: &mut Inner,
-        index: usize,
-        page: Rect,
-        pixels_per_point: f32,
-        theme: &Theme,
-    ) {
+    fn draw_page(ui: &mut Ui, inner: &mut Inner, index: usize, page: Rect, pixels_per_point: f32) {
         // `.ui-pdf-viewer__page { background: #ffffff }`: a page is white paper in both themes.
         ui.painter().rect_filled(page, 0.0, egui::Color32::WHITE);
         let [width, height] = bitmap_size(ui, page.size(), pixels_per_point);
@@ -1372,7 +1314,6 @@ impl<'a> PdfViewer<'a> {
                 .retry()
                 .show(&mut child)
                 .retry;
-            let _ = theme;
             if !retry && failed_key == key {
                 return;
             }
@@ -1383,7 +1324,7 @@ impl<'a> PdfViewer<'a> {
             inner
                 .requested
                 .retain(|other| other.thumbnail || other.page != index || *other == key);
-            inner.engine.render(inner.lifetime, key);
+            inner.engine.render(key);
         }
     }
 
@@ -1394,15 +1335,7 @@ impl<'a> PdfViewer<'a> {
         clippy::wildcard_enum_match_arm,
         reason = "egui's input events: this reads only the ones it names, and egui adds more"
     )]
-    fn keys(
-        &mut self,
-        ui: &Ui,
-        id: Id,
-        inner: &mut Inner,
-        levels: &[f64],
-        rect: Rect,
-        out: &Report,
-    ) {
+    fn keys(&mut self, ui: &Ui, id: Id, inner: &mut Inner, levels: &[f64], rect: Rect) {
         if inner.phase != Phase::Open {
             return;
         }
@@ -1425,13 +1358,13 @@ impl<'a> PdfViewer<'a> {
                 (plus, minus, zero)
             });
             if zoom_in && let Some(level) = step(true) {
-                self.request_zoom(inner, PdfZoom::Percent(level), out);
+                self.request_zoom(inner, PdfZoom::Percent(level));
             }
             if zoom_out && let Some(level) = step(false) {
-                self.request_zoom(inner, PdfZoom::Percent(level), out);
+                self.request_zoom(inner, PdfZoom::Percent(level));
             }
             if reset {
-                self.request_zoom(inner, self.default_zoom, out);
+                self.request_zoom(inner, self.default_zoom);
             }
             // Ctrl or Command + F focuses the find box (RC-PDF-VIEWER-5.8).
             if self.find_controls
@@ -1527,7 +1460,7 @@ impl<'a> PdfViewer<'a> {
                 level = find_next_zoom_level(levels, level, steps > 0).unwrap_or(level);
             }
             if steps != 0 && (level - applied).abs() > 1e-9 {
-                self.request_zoom(inner, PdfZoom::Percent(level), out);
+                self.request_zoom(inner, PdfZoom::Percent(level));
             }
         }
         if inner.zoom_requested {
