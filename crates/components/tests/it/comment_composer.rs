@@ -485,3 +485,37 @@ fn the_submit_keys_follow_the_platform() {
         }
     }
 }
+// RC-COMMENT-COMPOSER-1.5: an emptied draft leaves nothing behind, unless the composer starts
+// with a text of its own, which the emptied draft must not bring back.
+#[test]
+fn an_emptied_draft_leaves_nothing_behind() {
+    for (default, kept) in [("", None), ("Hello", Some(String::new()))] {
+        let mut harness = Harness::new_ui_state(
+            move |ui, id: &mut egui::Id| {
+                *id = ui
+                    .make_persistent_id(egui::IdSalt::new("reply"))
+                    .with("draft");
+                CommentComposer::new("reply")
+                    .label("Reply")
+                    .default_value(default)
+                    .show(ui);
+            },
+            egui::Id::NULL,
+        );
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Reply")
+            .focus();
+        harness.run();
+        harness.event(egui::Event::Text("x".to_owned()));
+        harness.run();
+        let id = *harness.state();
+        let stored =
+            |harness: &Harness<'_, egui::Id>| harness.ctx.data(|data| data.get_temp::<String>(id));
+        assert!(stored(&harness).is_some_and(|draft| draft.contains('x')));
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        harness.key_press(Key::Backspace);
+        harness.run();
+        assert_eq!(stored(&harness), kept, "{default:?}");
+    }
+}

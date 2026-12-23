@@ -73,7 +73,8 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
   The arrows recall only while the composer is empty or shows a recalled entry unchanged.
 - **3.6** Draft: with `persist_key`, the uncontrolled draft is kept under that key (persisted
   with the `persistence` feature) and read again when the key changes; an empty draft removes
-  the key. Without it the draft lasts as long as the app and is never written to disk. A
+  the key. The saved drafts are one value, so a long one drops no other, and the 200 changed last
+  are kept. Without it the draft lasts as long as the app and is never written to disk. A
   controlled draft is the host's.
 - **3.7** Emoji: `ComposerControls::emoji` draws the emoji button ("Insert emoji") opening an
   `EmojiPicker` in a popover above it (`MessageComposerEmojiButton`); the chosen emoji replaces

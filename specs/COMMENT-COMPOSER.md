@@ -38,7 +38,8 @@ classes and caller attributes.
   nothing to cancel is left to the surface around.
 - **1.5** Draft: controlled with `value(&mut String)`, which the composer edits and never stores;
   uncontrolled it starts at `default_value` (empty) and lives in egui memory, in persisted memory
-  with `persist(true)` and the `persistence` feature. `changed` and `draft` report each frame.
+  with `persist(true)` and the `persistence` feature: the saved drafts are one value, so a long
+  one drops no other, and the 200 changed last are kept. `changed` and `draft` report each frame.
 - **1.6** Disabled: `enabled(false)` disables the text box and the submit button and drops
   Cancel; Escape leaves the draft as it is.
 - **1.7** Accessibility: the text box is the only labelled control besides the buttons;

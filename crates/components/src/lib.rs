@@ -151,6 +151,8 @@ mod compare_trees;
 #[cfg(feature = "conversation")]
 mod completion;
 mod completion_list;
+#[cfg(feature = "conversation")]
+mod composer_drafts;
 #[cfg(feature = "data-views")]
 mod condition_builder;
 mod content;

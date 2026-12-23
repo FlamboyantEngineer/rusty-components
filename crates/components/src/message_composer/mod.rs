@@ -30,6 +30,7 @@ pub use keys::ComposerShortcuts;
 pub use message::{ComposerMessage, MessageToken, TokenKind, TokenTrigger};
 
 use crate::completion::set_caret;
+use crate::composer_drafts;
 use crate::{
     Announcer, Submission,
     field::{FrameState, ValidationStatus, frame_shapes},
@@ -2096,35 +2097,13 @@ fn wrap_selection(ui: &Ui, control_id: Id, message: &mut ComposerMessage, marker
 /// The stored draft under `key`: in egui's persisted memory only when the host named one
 /// (RC-MESSAGE-COMPOSER-3.6).
 fn load_draft(ui: &Ui, id: Id, key: Option<&str>) -> Option<ComposerMessage> {
-    let persists = key.is_some();
-    let key = id.with(("draft", key));
-    #[cfg(feature = "persistence")]
-    if persists {
-        return ui.data_mut(|d| d.get_persisted::<ComposerMessage>(key));
-    }
-    #[cfg(not(feature = "persistence"))]
-    let _ = persists;
-    ui.data(|d| d.get_temp::<ComposerMessage>(key))
+    composer_drafts::load_draft(ui.ctx(), id.with(("draft", key)), key.is_some())
 }
 
 /// Stores the draft under `key`; an empty draft removes it.
 fn store_draft(ui: &Ui, id: Id, key: Option<&str>, draft: &ComposerMessage) {
-    let persists = key.is_some();
-    let key = id.with(("draft", key));
-    ui.data_mut(|d| {
-        if draft.is_empty() {
-            d.remove::<ComposerMessage>(key);
-            return;
-        }
-        #[cfg(feature = "persistence")]
-        if persists {
-            d.insert_persisted(key, draft.clone());
-            return;
-        }
-        #[cfg(not(feature = "persistence"))]
-        let _ = persists;
-        d.insert_temp(key, draft.clone());
-    });
+    let kept = (!draft.is_empty()).then(|| draft.clone());
+    composer_drafts::store_draft(ui.ctx(), id.with(("draft", key)), key.is_some(), kept);
 }
 
 #[cfg(test)]

@@ -15,6 +15,7 @@ use crate::{
         image_tokens, insert_image_line, pending_ids, rewrite_image, takes_file,
     },
     completion::set_caret,
+    composer_drafts::{load_draft, store_draft},
     field::{FrameState, ValidationStatus},
     picker::{PickerAvatar, PickerOption},
     strings,
@@ -330,7 +331,8 @@ impl<'a> CommentComposer<'a> {
         let mut draft = match self.value.as_deref() {
             Some(value) => value.clone(),
             None => memory.draft.take().unwrap_or_else(|| {
-                load_draft(ui, id, self.persist).unwrap_or_else(|| self.default_value.clone())
+                load_draft(ui.ctx(), id.with("draft"), self.persist)
+                    .unwrap_or_else(|| self.default_value.clone())
             }),
         };
         let draft_loaded = draft.clone();
@@ -811,7 +813,14 @@ impl<'a> CommentComposer<'a> {
             value.clone_from(&draft);
         } else {
             if changed {
-                store_draft(ui, id, self.persist, &draft);
+                // An emptied draft is stored only where a text of the host's would come back.
+                let kept = !draft.is_empty() || !self.default_value.is_empty();
+                store_draft(
+                    ui.ctx(),
+                    id.with("draft"),
+                    self.persist,
+                    kept.then(|| draft.clone()),
+                );
             }
             memory.draft = Some(draft.clone());
         }
@@ -1024,29 +1033,6 @@ fn insert_at_caret(ui: &Ui, control_id: Id, text: &mut String, caret: Option<usi
     let at = caret.unwrap_or(text.len()).min(text.len());
     text.insert_str(at, insert);
     set_caret(ui, control_id, text, at + insert.len());
-}
-
-/// The stored draft of an uncontrolled composer.
-fn load_draft(ui: &Ui, id: Id, persist: bool) -> Option<String> {
-    let key = id.with("draft");
-    #[cfg(feature = "persistence")]
-    if persist {
-        return ui.data_mut(|d| d.get_persisted::<String>(key));
-    }
-    let _ = persist;
-    ui.data(|d| d.get_temp::<String>(key))
-}
-
-/// Stores an uncontrolled composer's draft.
-fn store_draft(ui: &Ui, id: Id, persist: bool, draft: &str) {
-    let key = id.with("draft");
-    #[cfg(feature = "persistence")]
-    if persist {
-        ui.data_mut(|d| d.insert_persisted(key, draft.to_owned()));
-        return;
-    }
-    let _ = persist;
-    ui.data_mut(|d| d.insert_temp(key, draft.to_owned()));
 }
 
 #[cfg(test)]
