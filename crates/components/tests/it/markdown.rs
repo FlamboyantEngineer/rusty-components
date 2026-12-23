@@ -1,6 +1,6 @@
 //! Markdown: the parsed tree and the drawn document (specs/MARKDOWN.md).
 
-use egui::Role;
+use egui::{Key, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -482,4 +482,49 @@ fn rc_markdown_2_18_links_say_where_they_go() {
     harness.key_press(egui::Key::Tab);
     harness.run_steps(5);
     harness.get_by_label(hint);
+}
+
+// RC-MARKDOWN-2.3: a link over two lines is one link and one Tab stop, pressed on either line.
+#[test]
+fn a_wrapped_link_is_one_link() {
+    let text = "Before the [long name of a page about seed trays](https://a.example/trays) and [after](https://a.example/after)";
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(220.0, 300.0))
+        .build_ui_state(
+            move |ui, clicked: &mut Vec<String>| {
+                clicked.extend(Markdown::new("wrap", text).show(ui).clicked_link);
+            },
+            Vec::new(),
+        );
+    harness.run();
+    let name = "long name of a page about seed trays";
+    let first = harness.get_by_role_and_label(Role::Link, name).rect();
+    let after = harness.get_by_role_and_label(Role::Link, "after").rect();
+    assert!(after.top() > first.top() + 1.0, "the link wraps");
+    harness.get_by_role_and_label(Role::Link, name).click();
+    harness.run();
+    // The start of the line below holds the rest of the link.
+    let below = egui::pos2(12.0, first.center().y + first.height());
+    harness.event(egui::Event::PointerMoved(below));
+    harness.run();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: below,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+    }
+    assert_eq!(harness.state().len(), 2, "{:?}", harness.state());
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(harness.get_by_role_and_label(Role::Link, name).is_focused());
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Link, "after")
+            .is_focused()
+    );
 }

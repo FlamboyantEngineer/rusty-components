@@ -52,9 +52,8 @@ transparent wrappers are not ported: an egui `Ui` already gives what they add to
   `items` draws every tool. `ToolbarOverflow::None` keeps one row and leaves overflow to the
   caller.
 - **2.6** A `ToolbarRow` is a `Toolbar` for assistive technology, named by `label`; a `StatusBar`
-  has no role. Each control stays a Tab stop, since egui lets no container take its controls out
-  of the Tab order (UIC-TOOLBAR-ROW-1.1 makes the row one stop): Left and Right move between the
-  controls as egui moves focus, by their places.
+  has no role. The row is one Tab stop whose arrows walk its controls (RC-FOCUS-1.6), stopping at
+  its ends (UIC-TOOLBAR-ROW-1.1); a `StatusBar`'s controls are each a stop.
 - **2.7** The measures a row keeps belong to its place and its salt: `push_id` tells two rows
   with one salt apart. `SplitView`, `DockPanel`, `SplitTabs`, `FloatingToolbar`, `MediaViewer` and
   `ChatMessageActions` take their ids from the salt alone, whatever they stand in, so their

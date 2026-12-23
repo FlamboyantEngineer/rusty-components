@@ -401,19 +401,34 @@ impl Engine {
         now: Duration,
         text: &str,
     ) -> Changed {
+        // A composition stands inside one block: a line break in it shows as a space.
+        let text = &text.replace(['\r', '\n'], " ");
         self.edit(fonts, now, |editor, env| editor.set_composition(text, env))
     }
 
-    /// Ends the composition with `text`.
+    /// Ends the composition with `text`, one paragraph for each of its lines. A line break alone
+    /// is the input method's Enter, which arrives as a key too: it only ends the composition
+    /// (RC-RICH-TEXT-EDITOR-3.7).
     pub(crate) fn commit_composition(
         &mut self,
         fonts: &mut FontsView<'_>,
         now: Duration,
         text: &str,
     ) -> Changed {
-        self.edit(fonts, now, |editor, env| {
-            editor.commit_composition(text, env)
-        })
+        if matches!(text, "\n" | "\r" | "\r\n") {
+            return self.end_composition(fonts, now);
+        }
+        if !text.contains(['\r', '\n']) {
+            return self.edit(fonts, now, |editor, env| {
+                editor.commit_composition(text, env)
+            });
+        }
+        let ended = if self.composing() {
+            self.edit(fonts, now, |editor, env| editor.commit_composition("", env))
+        } else {
+            Changed::default()
+        };
+        ended.or(self.edit(fonts, now, |editor, env| editor.paste_text(text, env)))
     }
 
     /// Drops the composition.

@@ -161,14 +161,6 @@ fn schemes(extra: &[String]) -> Vec<&str> {
         .collect()
 }
 
-/// Whether Download can be offered for `url`: opening it saves a web address's file, but shows
-/// the content of a `data:` or `blob:` one as a page, and one of egui's own means nothing outside
-/// it; those only the host can save (RC-ATTACHMENT-1.8). Outside a web page the platform would take
-/// a relative one for a file of its own (RC-ATTACHMENT-1.6).
-fn offers_download(url: &str, host_downloads: bool) -> bool {
-    host_downloads || crate::safe_url::is_openable_url(url, &["http", "https"])
-}
-
 /// The glyph of a kind; other files take their media family's (RC-ATTACHMENT-1.3).
 fn kind_glyph(kind: AttachmentKind, media_type: &str) -> Glyph {
     match kind {
@@ -543,7 +535,7 @@ impl<'a> Attachment<'a> {
         status == AttachmentStatus::Complete
             && self
                 .safe(self.data.url.as_ref())
-                .is_some_and(|url| offers_download(url, self.host_downloads))
+                .is_some_and(|url| crate::safe_url::offers_download(url, self.host_downloads))
     }
 
     /// Download: a small ghost button that opens the file's address in a new tab, which a
@@ -559,7 +551,7 @@ impl<'a> Attachment<'a> {
             if self.host_downloads {
                 events.downloaded = true;
             } else if let Some(url) = self.safe(self.data.url.as_ref())
-                && offers_download(url, false)
+                && crate::safe_url::offers_download(url, false)
             {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
             }
@@ -897,7 +889,7 @@ fn gallery_item(
         item = item.thumbnail(thumbnail);
     }
     if data.upload_status() == AttachmentStatus::Complete
-        && let Some(url) = url.filter(|url| offers_download(url, host_downloads))
+        && let Some(url) = url.filter(|url| crate::safe_url::offers_download(url, host_downloads))
     {
         item = item.download(url);
     }

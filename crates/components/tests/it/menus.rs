@@ -414,6 +414,86 @@ fn arrows_move_between_the_menus_of_a_bar() {
     assert_eq!(focused(&harness).as_deref(), Some("View inner"));
 }
 
+/// Whether the frame drew `text` as one piece.
+fn drew<S>(harness: &Harness<'_, S>, text: &str) -> bool {
+    harness.output().shapes.iter().any(
+        |shape| matches!(&shape.shape, egui::Shape::Text(drawn) if drawn.galley.text() == text),
+    )
+}
+
+// RC-MENU-2.2, RC-SHORTCUT-1.2: a row's shortcut reads as the platform writes it.
+#[test]
+fn a_rows_shortcut_follows_the_platform() {
+    use egui::os::OperatingSystem;
+    for os in [OperatingSystem::Mac, OperatingSystem::Windows] {
+        let mut harness = harness((), move |ui, ()| {
+            ui.ctx().set_os(os);
+            let _ = DropdownMenu::new("Pick").show(ui, |menu| {
+                let _ = menu.add(MenuItem::new("Undo").shortcut("Ctrl+Z"));
+                let _ = menu.add(MenuItem::new("Rename").shortcut("F2"));
+            });
+        });
+        click(&mut harness, "Pick");
+        let undo = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
+        let undo = harness.ctx.format_shortcut(&undo);
+        assert_eq!(undo.contains("Ctrl"), os == OperatingSystem::Windows);
+        assert!(drew(&harness, &undo), "{undo}");
+        assert!(drew(&harness, "F2"));
+    }
+}
+
+// RC-MENU-5.4: a bar is one Tab stop, at the title that had focus last; Left and Right walk the
+// titles, wrapping, and Home and End go to the first and last.
+#[test]
+fn a_menubar_is_one_tab_stop() {
+    let mut harness = harness((), |ui, ()| {
+        ui.add(Button::new("before"));
+        Menubar::new().show(ui, |bar| {
+            for title in ["File", "Edit", "View"] {
+                bar.menu(title, |menu| {
+                    let _ = menu.item("Row");
+                });
+            }
+        });
+        ui.add(Button::new("after"));
+    });
+    let mut walk = |keys: &[(Modifiers, Key)]| {
+        let mut seen = Vec::new();
+        for (modifiers, key) in keys {
+            harness.key_press_modifiers(*modifiers, *key);
+            harness.run_steps(PASSES);
+            seen.push(focused(&harness).unwrap_or_default());
+        }
+        seen
+    };
+    let key = |key| (Modifiers::NONE, key);
+    let back = (Modifiers::SHIFT, Key::Tab);
+    assert_eq!(
+        walk(&[key(Key::Tab), key(Key::Tab), key(Key::Tab), back]),
+        ["before", "File", "after", "File"]
+    );
+    assert_eq!(
+        walk(&[
+            key(Key::ArrowLeft),
+            key(Key::ArrowRight),
+            key(Key::ArrowRight),
+            key(Key::End),
+            key(Key::Home),
+        ]),
+        ["View", "File", "Edit", "View", "File"]
+    );
+    assert_eq!(
+        walk(&[
+            key(Key::ArrowRight),
+            key(Key::ArrowDown),
+            key(Key::Escape),
+            key(Key::Tab),
+            back
+        ]),
+        ["Edit", "Row", "Edit", "after", "Edit"]
+    );
+}
+
 /// The rows of a menu of four painted lit, by their height on the screen.
 #[expect(
     clippy::wildcard_enum_match_arm,

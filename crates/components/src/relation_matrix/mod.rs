@@ -332,13 +332,13 @@ impl<'a> RelationMatrix<'a> {
 
     /// The width of a column, 32 points by default.
     pub fn column_width(mut self, width: f32) -> Self {
-        self.column_width = crate::common::size_or(width, self.column_width);
+        self.column_width = crate::layout::size_or(width, self.column_width);
         self
     }
 
     /// The height of a row, 32 points by default.
     pub fn row_height(mut self, height: f32) -> Self {
-        self.row_height = crate::common::size_or(height, self.row_height);
+        self.row_height = crate::layout::size_or(height, self.row_height);
         self
     }
 

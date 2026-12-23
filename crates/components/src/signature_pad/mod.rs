@@ -291,12 +291,10 @@ impl<'a> SignaturePad<'a> {
                                             &mut chosen,
                                             modes.iter().map(|mode| (*mode, mode.label())),
                                         )
+                                        .label(strings::SIGNATURE_METHOD)
                                         .size(Size::Sm)
                                         .icon_only(modes.iter().map(|mode| mode.glyph()).collect()),
                                     );
-                                    ui.ctx().accesskit_node_builder(choice.id, |node| {
-                                        node.set_label(strings::SIGNATURE_METHOD);
-                                    });
                                     outcome.focus_within |= ui
                                         .ctx()
                                         .memory(egui::Memory::focused)

@@ -1,7 +1,7 @@
 //! Diagnostics (RC-CODE-EDITOR-3): what a caller reports about the source, the ranges they mark,
 //! their wavy underlines and the order F8 steps through them (`code-ranges.ts`).
 
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range};
 
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2};
 
@@ -208,20 +208,23 @@ pub(crate) fn marks(source: &str, diagnostics: &[CodeDiagnostic], first_line: us
     marks
 }
 
-/// The worst severity reported on each line index of the source (RC-CODE-EDITOR-3.3).
-pub(crate) fn line_severity(
+/// The worst severity reported on each line index of the source that has any (RC-CODE-EDITOR-3.3),
+/// read once a frame, not once a line.
+pub(crate) fn line_severities(
     diagnostics: &[CodeDiagnostic],
     first_line: usize,
-    line: usize,
-) -> Option<Severity> {
-    diagnostics
-        .iter()
-        .filter(|diagnostic| diagnostic.line.checked_sub(first_line) == Some(line))
-        .map(|diagnostic| diagnostic.severity)
-        .min_by_key(|severity| match severity {
-            Severity::Error => 0,
-            Severity::Warning => 1,
-        })
+) -> HashMap<usize, Severity> {
+    let mut lines = HashMap::new();
+    for diagnostic in diagnostics {
+        let Some(line) = diagnostic.line.checked_sub(first_line) else {
+            continue;
+        };
+        let worst = lines.entry(line).or_insert(diagnostic.severity);
+        if diagnostic.severity == Severity::Error {
+            *worst = Severity::Error;
+        }
+    }
+    lines
 }
 
 /// The mark F8 (`forward`) or Shift+F8 selects from a selection starting at `caret`, wrapping.
@@ -263,6 +266,33 @@ pub(crate) fn squiggle(painter: &Painter, rect: Rect, color: Color32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // RC-CODE-EDITOR-3.3: a line takes its worst severity, whichever comes first.
+    #[test]
+    fn a_line_takes_its_worst_severity() {
+        let warning = |line| CodeDiagnostic {
+            severity: Severity::Warning,
+            ..CodeDiagnostic::error(line, "w")
+        };
+        let error = |line| CodeDiagnostic::error(line, "e");
+        let found = [
+            warning(12),
+            error(12),
+            error(13),
+            warning(13),
+            warning(14),
+            error(3),
+        ];
+        let lines = line_severities(&found, 10);
+        assert_eq!(
+            lines,
+            HashMap::from([
+                (2, Severity::Error),
+                (3, Severity::Error),
+                (4, Severity::Warning),
+            ])
+        );
+    }
 
     fn marked(source: &str, diagnostic: CodeDiagnostic) -> String {
         let marks = marks(source, &[diagnostic], 1);

@@ -20,6 +20,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use extents::draw_run;
+pub(crate) use headings::document_plain_text;
 use headings::prefix_heading_ids;
 pub use headings::{list_markdown_headings, markdown_plain_text};
 #[cfg(feature = "math")]

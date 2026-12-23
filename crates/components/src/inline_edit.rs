@@ -214,14 +214,13 @@ impl<'a> InlineEdit<'a> {
         let id = ui.make_persistent_id(salt);
         let memory_id = id.with("state");
         let enabled = self.enabled && ui.is_enabled();
-        let mut memory: Memory =
-            ui.data(|data| data.get_temp(memory_id))
-                .unwrap_or_else(|| Memory {
-                    editing: self.default_editing,
-                    was_editing: self.default_editing,
-                    draft: self.value.to_owned(),
-                    ..Memory::default()
-                });
+        let mut memory: Memory = crate::common::memory::recall_settled(ui.ctx(), memory_id)
+            .unwrap_or_else(|| Memory {
+                editing: self.default_editing,
+                was_editing: self.default_editing,
+                draft: self.value.to_owned(),
+                ..Memory::default()
+            });
         let mut editing = self.editing.as_deref().copied().unwrap_or(memory.editing);
         let mut opened = false;
         // The caller opened or closed it: each opening starts again from the saved value
@@ -276,7 +275,15 @@ impl<'a> InlineEdit<'a> {
         if let Some(controlled) = self.editing.as_deref_mut() {
             *controlled = editing;
         }
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        // Nothing to come back to: it would start closed as well (RC-FIELD-6.6).
+        let settled = !(editing
+            || self.default_editing
+            || memory.focus_within
+            || memory.pressing
+            || memory.composing)
+            && memory.awaiting.is_none()
+            && memory.queued.is_none();
+        crate::common::memory::keep_settled(ui.ctx(), memory_id, memory, settled);
         InlineEditResponse {
             response: outcome
                 .response

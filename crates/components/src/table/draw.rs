@@ -148,6 +148,8 @@ struct Memory {
     refocus: bool,
     resize: Option<Resize>,
     notice_height: f32,
+    /// The error notice's Retry link while it holds focus.
+    retry_focus: Option<Id>,
     trailing_height: f32,
     /// The row Shift extends the selection from, and the row it last extended to.
     anchor: Option<String>,
@@ -1191,6 +1193,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             return;
         }
         let rows = self.body_count();
+        self.take_retry_focus(ui);
         let remembered = self.memory.current.clone().unwrap_or(Current {
             row: if self.notice.is_some() {
                 RowRef::Notice
@@ -1263,6 +1266,29 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         self.refocus = std::mem::take(&mut self.memory.refocus);
         self.end_key_drag(ui);
+    }
+
+    /// Takes the focus back from a Retry link that is going with its notice (RC-TABLE-6.1).
+    fn take_retry_focus(&mut self, ui: &Ui) {
+        let Some(link) = self.memory.retry_focus.take() else {
+            return;
+        };
+        if matches!(self.notice, Some(Notice::Error(_))) && self.table.retry
+            || !ui.memory(|memory| memory.has_focus(link))
+        {
+            return;
+        }
+        self.memory.refocus = true;
+        if let Some(current) = &mut self.memory.current
+            && !matches!(current.row, RowRef::Body(_))
+        {
+            *current = Current {
+                row: RowRef::Notice,
+                lane: None,
+                part: Part::Cell,
+                at: 1,
+            };
+        }
     }
 
     /// Ends a keyboard drag whose handle lost focus (RC-TABLE-5.1).
@@ -2148,6 +2174,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     error = error.retry();
                 }
                 self.out.retry |= error.show(&mut child).retry;
+                // Beside the row itself, the link is all that takes focus here.
+                self.memory.retry_focus =
+                    crate::focus::focused_in(&child, inner).filter(|focused| *focused != id);
             }
             Notice::Loading(message) => {
                 let _ = EmptyState::new("")

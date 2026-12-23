@@ -455,7 +455,7 @@ fn the_table_view_shares_the_selection() {
 // RC-FOCUS-3.1, 3.2
 #[test]
 fn only_the_primary_button_moves_a_bar() {
-    super::drags::only_the_primary_button_drags(
+    super::drags::assert_only_the_primary_button_drags(
         "timeline",
         || timeline(plan()),
         |harness| {

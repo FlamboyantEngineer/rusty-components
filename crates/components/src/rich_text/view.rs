@@ -15,7 +15,7 @@ use super::engine::{
 };
 use super::{BlockDirection, RichTextCommand, RichTextDocument};
 use crate::choice::{CheckMark, paint_checkbox_mark, paint_focus_outline};
-use crate::common::focus_visible;
+use crate::common::{drag, focus_visible};
 
 /// `taskDone`: names a task item's checkbox.
 const TASK_DONE: &str = "Task done";
@@ -291,7 +291,7 @@ fn show_engine(
         Sense::click_and_drag()
     };
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    let response = ui.interact(rect, id, sense);
+    let response = drag::primary(ui.interact(rect, id, sense));
     let mut changed = ran;
     let origin = |scroll: f32| pos2(rect.left() + input.gutter, rect.top() + PAD_Y - scroll);
 
@@ -326,8 +326,7 @@ fn show_engine(
         }
         if let Some(at) = pointer {
             let at = engine::to_document(at, origin(*scroll));
-            let press = ui
-                .input(|input| input.pointer.press_origin())
+            let press = drag::origin(&response)
                 .map_or(at, |press| engine::to_document(press, origin(*scroll)));
             let (triple, double, started, dragged, clicked) = (
                 response.triple_clicked(),

@@ -35,10 +35,45 @@ pub fn info_selected(
     });
 }
 
+/// The widget's role, whether it is enabled and chosen, and its accessible name, for an option, a
+/// tab or a row: `aria-selected`, where [`info_selected`] says that a toggle is pressed.
+pub(crate) fn info_chosen(
+    response: &Response,
+    role: accesskit::Role,
+    enabled: bool,
+    chosen: bool,
+    label: &str,
+) {
+    info_labeled(response, role, enabled, label);
+    accesskit_node(&response.ctx, response.id, &mut |node| {
+        node.set_selected(chosen);
+    });
+}
+
 /// [`Context::accesskit_node_builder`] compiled once: `write` changes the node of `id` while
 /// egui builds the accessibility tree, and does not run otherwise.
 pub fn accesskit_node(ctx: &Context, id: Id, write: &mut dyn FnMut(&mut accesskit::Node)) {
     ctx.accesskit_node_builder(id, |node| write(node));
+}
+
+/// Writes where the widget is on its node. A `Ui` that takes focus enters the tree before its
+/// content is laid out, with a place made of infinities: call this once its size is known, with
+/// its response (RC-FOCUS-2.2).
+#[cfg(any(feature = "canvas", feature = "compare", feature = "conversation"))]
+pub(crate) fn placed(response: &Response) {
+    placed_at(&response.ctx, response.id, response.rect);
+}
+
+/// [`placed`] for the node `id` of a `Ui` whose response is out of reach.
+pub(crate) fn placed_at(ctx: &Context, id: Id, rect: egui::Rect) {
+    accesskit_node(ctx, id, &mut |node| {
+        node.set_bounds(accesskit::Rect {
+            x0: rect.min.x.into(),
+            y0: rect.min.y.into(),
+            x1: rect.max.x.into(),
+            y1: rect.max.y.into(),
+        });
+    });
 }
 
 /// The bounds and the step of a slider or a splitter. Assistive technology reads them with the

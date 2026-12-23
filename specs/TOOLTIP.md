@@ -12,3 +12,5 @@
   and Escape in ui-components).
 - **1.4** One tooltip shows at a time: opening one hides the one that showed, until the pointer and
   the focus have left that one's widget.
+- **1.5** Escape is not taken: it hides the tooltip and goes on, so a dialog or menu around the widget
+  closes on the same press (UIC-TOOLTIP-1.1).

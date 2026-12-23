@@ -5,8 +5,8 @@ pub(crate) mod salts;
 
 use egui::{
     Align, Align2, CornerRadius, CursorIcon, EventFilter, Key, Layout, Modifiers, Rect, Response,
-    Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, Widget, WidgetInfo, WidgetText,
-    accesskit::Action, pos2, scroll_area::ScrollBarVisibility, vec2,
+    Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, Widget, WidgetText, accesskit::Action,
+    pos2, scroll_area::ScrollBarVisibility, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -93,6 +93,7 @@ type IndexMenu<'a> = dyn FnMut(&mut Menu<'_>, usize) + 'a;
 pub struct Tabs<'a, T: PartialEq + Clone> {
     current: &'a mut T,
     items: Vec<(T, WidgetText)>,
+    label: String,
     size: Size,
     icons: Vec<Option<Glyph>>,
     descriptions: Vec<Option<String>>,
@@ -135,6 +136,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
                 .into_iter()
                 .map(|(value, label)| (value, label.into()))
                 .collect(),
+            label: String::new(),
             size: Size::Md,
             icons: Vec::new(),
             descriptions: Vec::new(),
@@ -153,6 +155,12 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
     /// its keys; else [`salts::by_label`] tells them by their labels (RC-TABS-1.9).
     pub(crate) fn salts(mut self, salts: Vec<Salt>) -> Self {
         self.salts = Some(salts);
+        self
+    }
+
+    /// Names the tab list for assistive technology (`TabsList`'s `aria-label`, RC-TABS-1.11).
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
         self
     }
 
@@ -228,6 +236,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         let Self {
             current,
             items,
+            label,
             size,
             icons,
             descriptions,
@@ -243,6 +252,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         let selected = items.iter().position(|(value, _)| value == &*current);
         let labels: Vec<&WidgetText> = items.iter().map(|(_, label)| label).collect();
         let strip = Strip {
+            name: &label,
             labels: &labels,
             size,
             icons: &icons,
@@ -370,6 +380,7 @@ struct StripResponse {
 /// The tab strip's drawing and keys, shared by every tab value type: it works on indices and
 /// the shell maps them back to values.
 struct Strip<'s> {
+    name: &'s str,
     labels: &'s [&'s WidgetText],
     size: Size,
     icons: &'s [Option<Glyph>],
@@ -479,7 +490,7 @@ impl Strip<'_> {
         let width = ui.available_width();
         // `.ui-tabs__list { border-bottom: 1px }` lies under the tabs, outside their height.
         let (list, group) = ui.allocate_exact_size(vec2(width, height + 1.0), Sense::hover());
-        crate::common::access::widget_info(&group, &|| WidgetInfo::new(Role::TabList));
+        crate::common::access::info_labeled(&group, Role::TabList, ui.is_enabled(), self.name);
         ui.painter().hline(
             list.x_range(),
             list.max.y - 0.5,
@@ -533,6 +544,7 @@ impl Strip<'_> {
         let mut strip_ui = ui.new_child(
             UiBuilder::new()
                 .id_salt(group.id.with("strip"))
+                .accessibility_parent(group.id)
                 .max_rect(list)
                 .layout(Layout::left_to_right(Align::Min)),
         );
@@ -591,9 +603,13 @@ impl Strip<'_> {
                     let response = crate::common::press::once(ui.interact(rect, id, sense));
                     let response = crate::common::drag::primary(response);
                     let selected = selected_index == Some(index);
-                    crate::common::access::widget_info(&response, &|| {
-                        WidgetInfo::selected(Role::Tab, enabled, selected, label_text.text())
-                    });
+                    crate::common::access::info_chosen(
+                        &response,
+                        Role::Tab,
+                        enabled,
+                        selected,
+                        label_text.text(),
+                    );
                     let closes = self.closes(index) && enabled;
                     let has_menu = self.has_menu() && enabled;
                     let description = self.descriptions.get(index).and_then(Option::as_ref);
@@ -648,6 +664,7 @@ impl Strip<'_> {
                     }
                     let mut keyed_menu = false;
                     if response.has_focus() && pick.is_none() {
+                        crate::common::rove::keep_arrows(ui.ctx(), id);
                         ui.memory_mut(|memory| {
                             memory.set_focus_lock_filter(
                                 id,

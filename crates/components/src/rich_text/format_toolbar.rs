@@ -8,6 +8,7 @@ use rusty_theme::{Size, Theme};
 use super::command::{FormatItem, block_items, history_items, mark_items, wrap_items};
 use super::{RichTextCommand, RichTextController};
 use crate::button::{Button, ToggleButton, Variant};
+use crate::common::rove;
 use crate::field::LabelLayout;
 use crate::floating_toolbar::FloatingToolbar;
 use crate::glyph::Glyph;
@@ -100,6 +101,8 @@ impl FormatToolbar {
                 name_toolbar(ui, &label);
                 // `.ui-format-toolbar { gap: var(--ui-space-xs) }`: 4 px.
                 ui.spacing_mut().item_spacing.x = 4.0;
+                let id = controller.content().with("format-toolbar");
+                let roves = rove::begin(ui, id, rove::Rove::default());
                 format_buttons(ui, controller, &history_items(), false);
                 toolbar_separator(ui);
                 block_type_select(ui, controller);
@@ -112,6 +115,7 @@ impl FormatToolbar {
                 toolbar_separator(ui);
                 format_buttons(ui, controller, &wrap_items(), false);
                 extra(ui, controller);
+                roves.end(ui);
             },
         );
     }
@@ -132,7 +136,7 @@ fn format_buttons(
             continue;
         }
         let enabled = controller.can(&item.command);
-        let tooltip = item.tooltip();
+        let tooltip = item.platform_tooltip(ui.ctx());
         let configure = |button: Button| {
             button
                 .size(Size::Sm)

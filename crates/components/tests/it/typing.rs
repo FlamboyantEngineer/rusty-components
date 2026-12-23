@@ -4,9 +4,10 @@
 use egui::{Event, ImeEvent, Key, Modifiers, accesskit::Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    Button, CodeEditor, Combobox, Command, CommandEntry, CommandPalette, Decimal, ExpressionField,
-    InlineEdit, InlineTextField, InputGroup, MaskedTextField, NumberField, PickerOption,
-    SearchField, SelectField, TagsInput, TextField, Textarea,
+    Button, CodeEditor, Combobox, Command, CommandEntry, CommandPalette, DateTimeField, Decimal,
+    ExpressionField, InlineEdit, InlineTextField, InputGroup, MaskedTextField, NumberField,
+    PickerOption, RichTextDocument, RichTextEditor, SearchField, SelectField, TagsInput, TextField,
+    Textarea,
 };
 
 /// What two fields of one kind hold and reported.
@@ -488,6 +489,114 @@ fn choosing_another_record_commits_the_draft_to_the_first() {
         let state = harness.state();
         assert_eq!(state.commits, [(0, "alphax".to_owned())], "form {index}");
         assert_eq!(state.texts, ["alphax", "beta"], "form {index}");
+    }
+}
+
+/// Two records of a document and a date, and the commits with the record shown at that time.
+struct Pages {
+    shown: usize,
+    documents: [RichTextDocument; 2],
+    dates: [Option<String>; 2],
+    commits: Vec<(usize, String)>,
+}
+
+fn document(text: &str) -> RichTextDocument {
+    let read = RichTextDocument::from_json(serde_json::json!({
+        "type": "doc",
+        "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": text }] }],
+    }));
+    let document = read.unwrap_or_else(|_| RichTextDocument::empty());
+    assert_eq!(text_of(&document), text, "the schema reads the document");
+    document
+}
+
+fn text_of(document: &RichTextDocument) -> String {
+    let json = document.json();
+    let text = json.pointer("/content/0/content/0/text");
+    text.and_then(|text| text.as_str())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn start(form: impl Fn(&mut egui::Ui, &mut Pages) + 'static) -> Harness<'static, Pages> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, state: &mut Pages| {
+            for (index, name) in ["First", "Second"].into_iter().enumerate() {
+                if ui.add(Button::new(name)).clicked() {
+                    state.shown = index;
+                }
+            }
+            form(ui, state);
+        },
+        Pages {
+            shown: 0,
+            documents: ["alpha", "beta"].map(document),
+            dates: ["2026-03-05", "2026-04-06"].map(|date| Some(date.to_owned())),
+            commits: Vec::new(),
+        },
+    );
+    harness.run();
+    harness
+}
+
+fn choose(harness: &mut Harness<'_, Pages>) {
+    harness
+        .get_by_role_and_label(Role::Button, "Second")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().shown, 1, "the second record shows");
+}
+
+// RC-FIELD-6.4: a document commits to the record it was edited in.
+#[test]
+fn choosing_another_record_commits_the_document_to_the_first() {
+    let mut harness = start(|ui, state| {
+        let shown = state.shown;
+        let edit = RichTextEditor::new("Notes", &mut state.documents[shown]).show(ui);
+        state
+            .commits
+            .extend(edit.committed.map(|document| (shown, text_of(&document))));
+    });
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
+        .focus();
+    harness.run();
+    one_frame(&mut harness, [text_event("x")]);
+    choose(&mut harness);
+    let state = harness.state();
+    let edited = text_of(&state.documents[0]);
+    assert!(edited.contains('x'), "{edited}");
+    assert_eq!(state.commits, [(0, edited)]);
+    assert_eq!(text_of(&state.documents[1]), "beta");
+}
+
+// RC-FIELD-6.4: a date commits to the record it was edited in, with its calendar open or not.
+#[test]
+fn choosing_another_record_commits_the_date_to_the_first() {
+    for open in [false, true] {
+        let mut harness = start(|ui, state| {
+            let shown = state.shown;
+            let edit = DateTimeField::date("Due", &mut state.dates[shown]).show(ui);
+            if edit.committed {
+                let date = state.dates[shown].clone().unwrap_or_default();
+                state.commits.push((shown, date));
+            }
+        });
+        harness
+            .get_by_role_and_label(Role::SpinButton, "Day, Due")
+            .focus();
+        harness.run();
+        one_frame(&mut harness, [press(Key::ArrowUp)]);
+        if open {
+            harness
+                .get_by_role_and_label(Role::Button, "Calendar")
+                .click();
+            harness.run();
+        }
+        choose(&mut harness);
+        let state = harness.state();
+        assert_eq!(state.commits, [(0, "2026-03-06".to_owned())], "open {open}");
+        assert_eq!(state.dates[1].as_deref(), Some("2026-04-06"));
     }
 }
 

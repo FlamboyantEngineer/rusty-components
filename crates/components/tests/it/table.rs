@@ -436,6 +436,49 @@ fn notices_replace_the_rows() {
     harness.get_by_role_and_label(Role::ColumnHeader, "Name");
 }
 
+// RC-TABLE-6.1, RC-TABLE-6.4, RC-FOCUS-1.5: Retry hands its focus to the notice that follows, and that to the
+// row that had it before the failure, else to the first one. From the header it goes there too.
+#[test]
+fn retry_hands_its_focus_on() {
+    let starts = [
+        (None, "Apple"),
+        (Some(Key::ArrowDown), "Banana"),
+        (Some(Key::ArrowUp), "Apple"),
+    ];
+    for (start, row) in starts {
+        for loads in [true, false] {
+            let mut harness = table(desk());
+            harness.run();
+            if let Some(key) = start {
+                // To the second row, or up to the header.
+                harness.get_by_role_and_label(Role::Row, "Apple").focus();
+                harness.run();
+                harness.key_press(key);
+                harness.run();
+            }
+            harness.state_mut().error = true;
+            harness.run_steps(3);
+            harness.get_by_label("Retry").focus();
+            harness.run_steps(2);
+            harness.key_press(Key::Enter);
+            harness.run_steps(3);
+            assert!(harness.state().retried);
+            harness.state_mut().error = false;
+            if loads {
+                harness.state_mut().loading = true;
+                harness.run_steps(4);
+                assert!(focused(&harness, Role::Row, "Loading"), "from {start:?}");
+                harness.state_mut().loading = false;
+            }
+            harness.run_steps(4);
+            assert!(
+                focused(&harness, Role::Row, row),
+                "from {start:?}, loading {loads}"
+            );
+        }
+    }
+}
+
 #[test]
 fn pages_show_a_slice_and_a_sort_returns_to_the_first() {
     // RC-TABLE-10.1, RC-TABLE-10.3
@@ -2233,7 +2276,7 @@ fn assistive_technology_resizes_a_column() {
 // RC-FOCUS-3.1, 3.2
 #[test]
 fn only_the_primary_button_resizes_a_column() {
-    super::drags::only_the_primary_button_drags(
+    super::drags::assert_only_the_primary_button_drags(
         "table",
         || table(desk()),
         |harness| {

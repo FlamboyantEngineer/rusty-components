@@ -579,6 +579,7 @@ impl<'a> RedlineCompare<'a> {
         let rect = Rect::from_min_max(pos2(left, top), pos2(left + width, bottom));
         child.expand_to_include_rect(rect);
         let response = child.response();
+        crate::common::access::placed(&response);
         drop(child);
         ui.allocate_exact_size(rect.size(), Sense::hover());
         // Background: the change's tint, the current change's highlight.

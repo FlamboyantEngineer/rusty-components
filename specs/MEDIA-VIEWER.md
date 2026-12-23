@@ -65,3 +65,5 @@ padding. Thumbnails scroll with the wheel as egui's horizontal scroll areas do.
   opens. An image is named by its `alt`, else its name.
 - **4.2** An item with a `download_url` offers "Download {name}" in the header: it opens the
   address in a new tab, or with `.host_downloads(true)` reports the item in `downloaded`.
+  It opens `http` and `https` addresses only, and in a web page relative ones; for any other it is
+  offered only with `.host_downloads(true)`, as on an attachment (RC-ATTACHMENT-1.8).

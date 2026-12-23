@@ -2,12 +2,12 @@
 //! engine makes room for that size, which ends the application when there is none
 //! (RC-PDF-VIEWER-1.9).
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use hayro::hayro_syntax::content::{TypedIter, ops::TypedInstruction};
 use hayro::hayro_syntax::object::dict::keys;
 use hayro::hayro_syntax::object::{Array, Dict, MaybeRef, Name, Object, ObjectIdentifier, Stream};
-use hayro::hayro_syntax::page::Page;
+use hayro::hayro_syntax::page::{Page, Resources};
 
 /// The most pixels one image may say it has: 16,384 by 16,384.
 const MAX_IMAGE_PIXELS: u64 = 1 << 28;
@@ -15,6 +15,10 @@ const MAX_IMAGE_PIXELS: u64 = 1 << 28;
 const MAX_IMAGE_SAMPLES: u64 = 1 << 30;
 /// The most objects of a page looked through; a page with more is refused.
 const MAX_OBJECTS: usize = 200_000;
+/// The most times a page may draw its forms where it cannot be given up on: seconds of work.
+const MAX_FORM_DRAWS: u64 = 1 << 18;
+/// How deep the engine draws forms within forms.
+const MAX_FORM_DEPTH: usize = 50;
 
 /// Whether an image the page reaches (through its forms, patterns, fonts and annotations, or
 /// written in its content) says it is larger than the engine should make room for.
@@ -96,6 +100,68 @@ pub(crate) fn asks_too_much<'a>(page: &Page<'a>) -> bool {
         }
     }
     false
+}
+
+/// Whether the page's content draws forms too many times, by forms that draw forms: seven of them,
+/// each drawing the next ten times, are ten million drawings in 2 KB. Each form is read once,
+/// whatever it draws.
+pub(crate) fn draws_too_many_forms(page: &Page<'_>) -> bool {
+    let Some(content) = page.page_stream() else {
+        return false;
+    };
+    let mut drawn = 0_u64;
+    let mut read = HashMap::new();
+    let mut level = forms_in(content, page.resources());
+    for _ in 0..MAX_FORM_DEPTH {
+        if level.is_empty() {
+            return false;
+        }
+        let mut next: FormDraws<'_> = BTreeMap::new();
+        for (id, (times, form, resources)) in level {
+            drawn = drawn.saturating_add(times);
+            if drawn > MAX_FORM_DRAWS {
+                return true;
+            }
+            let inside = read.entry(id).or_insert_with(|| {
+                let own = form.dict().get::<Dict<'_>>(keys::RESOURCES);
+                let resources = own.map_or(resources, Resources::new);
+                form.decoded_data().map_or_else(
+                    |_| BTreeMap::new(),
+                    |content| forms_in(&content, &resources),
+                )
+            });
+            for (id, (each, form, resources)) in &*inside {
+                let entry = next
+                    .entry(*id)
+                    .or_insert_with(|| (0, form.clone(), resources.clone()));
+                entry.0 = entry.0.saturating_add(times.saturating_mul(*each));
+            }
+        }
+        level = next;
+    }
+    false
+}
+
+/// The forms a content stream draws: how many times, and the resources it draws them with, which
+/// a form without its own uses.
+type FormDraws<'a> = BTreeMap<ObjectIdentifier, (u64, Stream<'a>, Resources<'a>)>;
+
+fn forms_in<'a>(content: &[u8], resources: &Resources<'a>) -> FormDraws<'a> {
+    let mut forms = BTreeMap::new();
+    let mut instructions = TypedIter::new(content);
+    while let Some(instruction) = instructions.next() {
+        if let TypedInstruction::XObject(drawn) = instruction
+            && let Some(form) = resources.get_x_object(drawn.0)
+            && (form.dict().get::<Name<'_>>(keys::SUBTYPE))
+                .is_some_and(|kind| kind.as_str() == "Form")
+        {
+            let entry = forms
+                .entry(form.obj_id())
+                .or_insert_with(|| (0_u64, form, resources.clone()));
+            entry.0 += 1;
+        }
+    }
+    forms
 }
 
 /// Whether an image's dictionary, written out or abbreviated, says more than the limits.

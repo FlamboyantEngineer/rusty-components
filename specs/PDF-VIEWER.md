@@ -43,7 +43,8 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   over 20 s, or a document that takes over 60 s to open, fails, and the rest goes on with another
   worker. While 8 workers left behind are still busy no other starts: the document fails to open,
   with that reason. A file without pages, such as one cut short, fails to open. On the web, where
-  the engine runs in the frame, there is no time limit.
+  the engine runs in the frame, there is no time limit; a page whose forms draw one another more
+  than 2¹⁸ times is not drawn, nor its text read.
 
 ## RC-PDF-VIEWER-2 Pages
 

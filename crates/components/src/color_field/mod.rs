@@ -258,7 +258,7 @@ impl<'a> ColorField<'a> {
         };
         let mut focus_trigger = false;
         // Locking the field closes the picker; unlocking does not reopen it (RC-COLOR-FIELD-1.3).
-        if !editable && memory.open {
+        if memory.open && (!editable || crate::overlay::left_open(ui.ctx(), memory_id)) {
             memory.open = false;
             outcome.open_changed = Some(false);
         }
@@ -581,6 +581,7 @@ impl<'a> ColorField<'a> {
         });
         outcome.open = memory.open;
         outcome.response = trigger;
+        crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
         (outcome, validation, actual)
     }

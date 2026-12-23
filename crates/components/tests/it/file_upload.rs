@@ -535,3 +535,49 @@ fn a_complete_upload_shows_its_check_without_a_font_for_it() {
     };
     assert_eq!(strokes(&harness), 1);
 }
+
+// RC-FILE-UPLOAD-3.10: a file removed while its handle drags it ends the drag: listed again, it is
+// drawn as any other and shows no place to land.
+#[test]
+fn a_file_removed_during_its_drag_is_not_dragged_when_it_returns() {
+    fn accent_strokes(harness: &Harness<'_, UploadState>) -> usize {
+        let accent = rusty_theme::Theme::of_ctx(&harness.ctx).accent();
+        let shapes = &harness.output().shapes;
+        shapes
+            .iter()
+            .filter(|clipped| {
+                matches!(&clipped.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == accent)
+            })
+            .count()
+    }
+    let files = listed(&["one.pdf", "two.pdf", "three.pdf"]);
+    let mut harness = upload(UploadState {
+        files: files.clone(),
+        ..UploadState::default()
+    });
+    harness.run();
+    let from = harness.get_by_label("Move one.pdf").rect().center();
+    let to = harness.get_by_label("Move three.pdf").rect().center();
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(egui::Event::PointerMoved(from));
+    harness.event(button(from, true));
+    harness.step();
+    harness.event(egui::Event::PointerMoved(to));
+    harness.step();
+    harness.step();
+    assert_eq!(accent_strokes(&harness), 1);
+    harness.state_mut().files = files[1..].to_vec();
+    harness.step();
+    harness.event(button(to, false));
+    harness.step();
+    harness.state_mut().files = files;
+    harness.step();
+    harness.step();
+    assert_eq!(accent_strokes(&harness), 0);
+    assert_eq!(harness.state().moves, []);
+}

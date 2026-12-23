@@ -643,11 +643,9 @@ fn toolbar(
             let mut current = *chosen;
             let choice = ui.add(
                 SegmentedChoice::new(&mut current, views.iter().map(|view| (*view, view.label())))
+                    .label(strings::CALENDAR_VIEWS)
                     .size(Size::Sm),
             );
-            choice.widget_info(|| {
-                WidgetInfo::labeled(Role::RadioGroup, true, strings::CALENDAR_VIEWS)
-            });
             let measured = choice.rect.width();
             ui.data_mut(|data| data.insert_temp(views_key, measured));
             *chosen = current;

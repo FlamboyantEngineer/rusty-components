@@ -226,21 +226,20 @@ impl<'a> ChatQuestion<'a> {
             .stroke(Stroke::new(1.0, theme.border()))
             .corner_radius(rusty_theme::radius(tokens.radius_xl))
             .inner_margin(Margin::symmetric(18, 16));
-        let shown = ui
-            .allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
-                frame.show(ui, |ui| {
-                    ui.set_width((width - 36.0).max(0.0));
-                    ui.spacing_mut().item_spacing.y = 12.0;
-                    match self.data.status {
-                        ChatQuestionStatus::Pending => self.pending(ui, id, &mut kept, &mut out),
-                        ChatQuestionStatus::Answered => {
-                            summary::answered(ui, self.data, self.images);
-                        }
-                        ChatQuestionStatus::Dismissed => summary::dismissed(ui, self.data),
+        let shown = crate::common::column(ui, width, |ui| {
+            frame.show(ui, |ui| {
+                ui.set_width((width - 36.0).max(0.0));
+                ui.spacing_mut().item_spacing.y = 12.0;
+                match self.data.status {
+                    ChatQuestionStatus::Pending => self.pending(ui, id, &mut kept, &mut out),
+                    ChatQuestionStatus::Answered => {
+                        summary::answered(ui, self.data, self.images);
                     }
-                })
+                    ChatQuestionStatus::Dismissed => summary::dismissed(ui, self.data),
+                }
             })
-            .inner;
+        })
+        .inner;
         let rect = shown.response.rect;
         let root = ui.interact(
             rect,
@@ -355,24 +354,20 @@ impl<'a> ChatQuestion<'a> {
         let tabs_width = (width - counter_galley.size().x - 8.0).max(0.0);
         ui.allocate_ui_with_layout(vec2(width, 30.0), Layout::left_to_right(Align::Max), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let tabs = ui
-                .allocate_ui_with_layout(
-                    vec2(tabs_width, 30.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        ui.set_width(tabs_width);
-                        ui.add(
-                            Tabs::new(step, labels)
-                                .size(Size::Sm)
-                                .icons(icons)
-                                .descriptions(descriptions),
-                        )
-                    },
-                )
-                .inner;
-            ui.ctx().accesskit_node_builder(tabs.id, |node| {
-                node.set_label(strings::QUESTION_STEPS);
-            });
+            ui.allocate_ui_with_layout(
+                vec2(tabs_width, 30.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(tabs_width);
+                    ui.add(
+                        Tabs::new(step, labels)
+                            .label(strings::QUESTION_STEPS)
+                            .size(Size::Sm)
+                            .icons(icons)
+                            .descriptions(descriptions),
+                    )
+                },
+            );
             // .ui-chat-question__progress { padding-bottom: 6px; muted; small }
             let (rect, counter_response) =
                 ui.allocate_exact_size(vec2(counter_galley.size().x, 30.0), Sense::hover());

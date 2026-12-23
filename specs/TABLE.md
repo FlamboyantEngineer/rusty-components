@@ -171,7 +171,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **6.3** No rows to show (none given, or none matching the search) shows a small empty state
   reading `empty_text` (`No results` by default).
 - **6.4** `error(message, retry)` shows an inline error with the message and, with `retry`, a
-  Retry link reported in `retry`.
+  Retry link reported in `retry`. When the notice goes while the link has focus, the notice that
+  follows takes it, else the row that had it before the failure, else the first one.
 
 ## RC-TABLE-7 Layout
 

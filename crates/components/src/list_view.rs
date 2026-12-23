@@ -845,13 +845,13 @@ impl ListView {
         let response = crate::common::drag::primary(response);
         let selectable = self.selection_mode != SelectionMode::None;
         crate::common::access::widget_info(&response, &|| {
-            let name = item.content.name();
-            if selectable {
-                WidgetInfo::selected(Role::Row, !disabled, selected, name)
-            } else {
-                WidgetInfo::labeled(Role::Row, !disabled, name)
-            }
+            WidgetInfo::labeled(Role::Row, !disabled, item.content.name())
         });
+        if selectable {
+            crate::common::access::accesskit_node(ui.ctx(), row_id, &mut |node| {
+                node.set_selected(selected);
+            });
+        }
         pass.row_rects.push((&*item.key, rect));
         let asked = ui.input(|input| {
             input.has_accesskit_action_request(row_id, egui::accesskit::Action::Focus)

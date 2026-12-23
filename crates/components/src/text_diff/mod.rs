@@ -26,7 +26,7 @@ pub use rows::{TextDiffChange, TextDiffCounts, TextDiffLine};
 use crate::{
     Button, Glyph, Variant,
     common::{focus_visible, memory::memo, paint_focus_inset},
-    sideways_scroll::scroll_sideways,
+    sideways_scroll::{keep_focus, scroll_sideways},
     strings,
 };
 use rows::{DiffBlock, DiffLine, Row, count_changes, diff_blocks, diff_rows};
@@ -404,6 +404,7 @@ impl<'a> TextDiff<'a> {
                     step
                 });
                 if step != 0.0 {
+                    keep_focus(ui);
                     ui.scroll_with_delta(vec2(0.0, step));
                 }
             }

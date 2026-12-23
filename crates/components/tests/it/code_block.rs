@@ -251,3 +251,43 @@ fn a_sideways_wheel_moves_the_code_before_the_page() {
         assert!(after.y < 0.5, "never down: {after}");
     }
 }
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_drags_the_code_sideways() {
+    super::drags::assert_only_the_primary_button_drags(
+        "code",
+        || {
+            let code = "x".repeat(90);
+            Harness::builder()
+                .with_size(egui::vec2(320.0, 200.0))
+                .build_ui_state(
+                    move |ui, (): &mut ()| {
+                        CodeBlock::new(&code).show(ui);
+                    },
+                    (),
+                )
+        },
+        |harness| {
+            let from = harness
+                .get_by_role_and_label(Role::Label, &"x".repeat(90))
+                .rect()
+                .left_center()
+                + egui::vec2(120.0, 0.0);
+            (from, from - egui::vec2(80.0, 0.0))
+        },
+        |harness| {
+            let shapes = &harness.output().shapes;
+            let left = shapes.iter().find_map(|clipped| {
+                if let egui::Shape::Text(text) = &clipped.shape
+                    && text.galley.text().starts_with("xxx")
+                {
+                    Some(text.pos.x)
+                } else {
+                    None
+                }
+            });
+            format!("{left:?}")
+        },
+    );
+}

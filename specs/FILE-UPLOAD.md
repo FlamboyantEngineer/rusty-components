@@ -98,4 +98,4 @@ egui's loaders read).
   control, reports a `FileUploadMove` (the file, the file it lands beside, before or after) and
   announces `<name> moved to position <n> of <count>`. The owner applies it
   (`FileUploadMove::apply`). While a drag runs, the dragged row dims and an accent line shows
-  where it lands. Escape abandons the drag.
+  where it lands. Escape abandons the drag, and so does removing the dragged file.

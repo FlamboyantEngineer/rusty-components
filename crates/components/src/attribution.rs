@@ -6,6 +6,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::relative_time::Clock;
 use crate::{
     HoverCard, Person, Popover, RelativeTime,
     common::{focus_visible, galley, paint_focus_halo},
@@ -95,7 +96,7 @@ pub struct Attribution<'a> {
     show_avatar: bool,
     card: Option<CardContent<'a>>,
     card_trigger: CardTrigger,
-    utc_offset_minutes: i32,
+    clock: Clock,
     fallback_after_days: u32,
     show_tooltip: bool,
 }
@@ -112,7 +113,7 @@ impl<'a> Attribution<'a> {
             show_avatar: false,
             card: None,
             card_trigger: CardTrigger::Press,
-            utc_offset_minutes: 0,
+            clock: Clock::Fixed(0),
             fallback_after_days: 7,
             show_tooltip: true,
         }
@@ -150,9 +151,18 @@ impl<'a> Attribution<'a> {
         self
     }
 
-    /// The local clock's offset east of UTC, in minutes; UTC by default.
+    /// The local clock's offset east of UTC, in minutes; UTC by default. It is one offset for
+    /// every time: [`Attribution::time_zone`] reads each in its own half of the year.
     pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
-        self.utc_offset_minutes = minutes;
+        self.clock = Clock::Fixed(i64::from(minutes) * 60);
+        self
+    }
+
+    /// The reader's time zone, in place of a fixed offset, such as
+    /// `jiff::tz::TimeZone::system()` (RC-ATTRIBUTION-1.2).
+    #[cfg(any(feature = "conversation", feature = "data-views"))]
+    pub fn time_zone(mut self, time_zone: jiff::tz::TimeZone) -> Self {
+        self.clock = Clock::Zone(time_zone);
         self
     }
 
@@ -179,7 +189,7 @@ impl<'a> Attribution<'a> {
             show_avatar,
             mut card,
             card_trigger,
-            utc_offset_minutes,
+            clock,
             fallback_after_days,
             show_tooltip,
         } = self;
@@ -206,7 +216,7 @@ impl<'a> Attribution<'a> {
                     AttributionSegment::Time => {
                         ui.add(
                             RelativeTime::new(time.as_str(), now)
-                                .utc_offset_minutes(utc_offset_minutes)
+                                .on_clock(clock.clone())
                                 .fallback_after_days(fallback_after_days)
                                 .placeholder(strings::UNKNOWN_TIME)
                                 .capitalize(capitalize)

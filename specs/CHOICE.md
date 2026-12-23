@@ -13,7 +13,8 @@
 
 ## RC-CHOICE-1 Radio
 
-- **1.1** A radio sets the bound value to its own on click; the current one draws a filled dot.
+- **1.1** A radio sets the bound value to its own on click and on Space; the current one draws a
+  filled dot. Enter leaves the value, and submits the form around it (RC-FORM-1.9).
 
 ## RC-SWITCH-1 Switch
 
@@ -34,6 +35,8 @@
 - **1.7** The group is one Tab stop: the focused segment, else the selected one, else the first.
 - **1.5** Icon-only segments (`icon_only`) are squares holding their glyph, named by their
   label, which shows in a tooltip on hover and keyboard focus.
+- **1.8** The group is a radio group named by `.label` (`aria-label`), and its segments are inside
+  it for assistive technology.
 - **1.6** One selected-color thumb slides from the segment selected before to the new one over
   `--ref-duration` (`.ui-segmented-choice__indicator`, [MOTION](MOTION.md)).
 
@@ -68,6 +71,8 @@
   the place of one that went for a rename; `SplitTabs` and `DockPanel` know theirs by their keys.
 - **1.10** Focus roves (UIC-TABS-2.1): the strip is one Tab stop, the focused tab, else the
   selected one, else the first that is not disabled. Assistive technology can focus any tab.
+- **1.11** The tab list is named by `.label` (`TabsList`'s `aria-label`) and holds its tabs for
+  assistive technology, which hears the current one as selected (`aria-selected`).
 
 ## RC-TABS-2 Reordering tabs (UIC-TABS-3.3, 3.4)
 
