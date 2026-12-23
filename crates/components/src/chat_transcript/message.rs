@@ -606,7 +606,6 @@ impl<'a> ChatMessage<'a> {
     }
 
     // One copy of the body for every caller's closure (generic shell).
-    #[allow(clippy::too_many_lines)]
     fn show_content(
         mut self,
         ui: &mut Ui,

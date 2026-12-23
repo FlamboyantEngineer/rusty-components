@@ -235,7 +235,6 @@ impl<'a> ColorField<'a> {
     }
 
     /// The trigger or the typing group, and the open picker.
-    #[allow(clippy::too_many_lines)]
     fn control(
         mut self,
         ui: &mut Ui,

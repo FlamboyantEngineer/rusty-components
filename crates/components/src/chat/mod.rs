@@ -312,10 +312,6 @@ struct Grouped {
 
 /// Which message commands the chat offers (RC-CHAT-2.1).
 #[derive(Clone, Copy, Debug, Default)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "independent switches, as the props are"
-)]
 struct Commands {
     copy: bool,
     ratings: bool,
@@ -333,10 +329,6 @@ struct Commands {
 
 /// How messages show (RC-CHAT-1.4).
 #[derive(Clone, Copy, Debug)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "independent switches, as the props are"
-)]
 struct Display {
     show_avatars: Option<bool>,
     show_author_names: Option<bool>,
@@ -1207,7 +1199,6 @@ impl<'a> Chat<'a> {
     }
 
     /// Shows the chat.
-    #[allow(clippy::too_many_lines)]
     pub fn show(self, ui: &mut Ui) -> ChatResponse {
         crate::common::upright(ui, |ui| self.show_upright(ui))
     }
@@ -1644,7 +1635,6 @@ impl<'a> Chat<'a> {
 
     /// The composer, with the banner of the reply or the edit, the sending options and the
     /// commands in its "+" menu.
-    #[allow(clippy::too_many_lines)]
     fn composer_view(
         &mut self,
         ui: &mut Ui,

@@ -141,10 +141,6 @@ impl Changed {
 /// A key press as the view hands it over: the DOM `KeyboardEvent.key` name and the four
 /// modifiers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "one flag per physical modifier key"
-)]
 pub(crate) struct Keys {
     pub shift: bool,
     pub ctrl: bool,

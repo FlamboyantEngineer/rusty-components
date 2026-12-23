@@ -184,7 +184,6 @@ fn sort_key(value: &CellValue) -> SortKey {
         CellValue::Number(number) => SortKey::Number(*number),
         CellValue::Bool(value) => SortKey::Number(if *value { 1.0 } else { 0.0 }),
         // Days fit an f64 exactly.
-        #[allow(clippy::cast_precision_loss)]
         CellValue::Date(date) => SortKey::Number(date.days() as f64),
     }
 }

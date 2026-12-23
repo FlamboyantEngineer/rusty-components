@@ -195,7 +195,6 @@ impl RailUi<'_> {
         response
     }
 
-    #[allow(clippy::too_many_lines)] // one row: layout, accessibility and painting
     fn entry(
         &mut self,
         id: Id,

@@ -527,7 +527,6 @@ impl<'a> Tree<'a> {
     }
 
     /// [`Tree::show`]'s body, compiled once for every caller's `actions`.
-    #[allow(clippy::too_many_lines)] // one pass: lines, rows, keys and the responses
     fn show_dyn(
         self,
         ui: &mut Ui,
@@ -852,7 +851,7 @@ impl<'a> Tree<'a> {
         }
     }
 
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // one row's anatomy in order
+    #[expect(clippy::too_many_arguments, reason = "one row's anatomy in order")]
     fn row(
         &self,
         ui: &mut Ui,
@@ -1311,7 +1310,6 @@ impl<'a> Tree<'a> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)] // The row and the pass's shared state.
     fn press(
         &self,
         ui: &Ui,
@@ -1425,7 +1423,6 @@ impl<'a> Tree<'a> {
     }
 
     /// Keys on the focused row.
-    #[allow(clippy::too_many_lines)] // one dispatch over the tree's keys
     fn keys(
         &self,
         ui: &Ui,

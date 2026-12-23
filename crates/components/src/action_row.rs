@@ -206,7 +206,6 @@ impl ActionRow {
         self.show_inner(ui, actions, Some(Box::new(lead)))
     }
 
-    #[allow(clippy::too_many_lines)]
     fn show_inner(
         self,
         ui: &mut Ui,

@@ -410,7 +410,6 @@ impl Events {
 
 impl Combobox<'_> {
     /// Draws the combobox and its open list.
-    #[allow(clippy::too_many_lines)]
     pub fn show(self, ui: &mut Ui) -> ComboboxResponse {
         crate::common::upright(ui, |ui| self.show_upright(ui))
     }

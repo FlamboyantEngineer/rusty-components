@@ -67,7 +67,10 @@ fn color_of(states: &States, state: usize, theme: &Theme, channel: Color32) -> C
 }
 
 /// Paints a state channel's window in `painter`'s plot.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 pub(in super::super) fn paint(
     ui: &Ui,
     painter: &Painter,
@@ -265,7 +268,6 @@ fn segments(
 /// Paints a point where `channel` is sampled: at each chosen edge of its clock channel, moved by
 /// its delay, on the level the channel holds there; none on a floating state or a gap
 /// (RC-CHART-17.8).
-#[allow(clippy::too_many_arguments)]
 pub(in super::super) fn sampling(
     ui: &Ui,
     painter: &Painter,

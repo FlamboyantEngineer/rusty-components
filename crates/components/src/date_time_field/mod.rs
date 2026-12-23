@@ -487,7 +487,6 @@ impl DateTimeField<'_> {
     }
 
     /// The segments, step buttons or calendar button, and the open calendar.
-    #[allow(clippy::too_many_lines)]
     fn control(
         mut self,
         ui: &mut Ui,

@@ -145,7 +145,6 @@ type Part<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 
 /// A framed container for a self-contained group of content (RC-CARD-1).
 #[must_use = "show it with `card.show(ui, |ui| ..)`"]
-#[allow(clippy::struct_excessive_bools)] // Each flag is one ui-components prop.
 pub struct Card<'a> {
     id_salt: IdSalt,
     title: String,
@@ -404,7 +403,6 @@ impl<'a> Card<'a> {
     }
 
     /// [`Card::show`]'s body, compiled once for every caller's `body`.
-    #[allow(clippy::too_many_lines)] // The parts in their order.
     fn show_dyn(self, ui: &mut Ui, body: &mut dyn FnMut(&mut Ui)) -> CardResponse<()> {
         crate::common::upright(ui, |ui| self.show_dyn_upright(ui, body))
     }
@@ -740,7 +738,7 @@ impl<'a> Card<'a> {
     }
 
     /// The header row: selection checkbox, leading content, title block, toggle and More.
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // The row's parts in order.
+    #[expect(clippy::too_many_arguments, reason = "The row's parts in order")]
     fn header_row(
         &mut self,
         ui: &mut Ui,
@@ -765,7 +763,6 @@ impl<'a> Card<'a> {
         let show_toggle = self.collapsible && (!toggle_moved || more_open);
         let show_more = self.moved_present(presentation);
         let controls = usize::from(self.collapsible && !toggle_moved) + usize::from(show_more);
-        #[allow(clippy::cast_precision_loss)] // At most two controls.
         let controls_width = controls as f32 * control + if controls > 0 { gap } else { 0.0 };
         let mut x = top.x;
         let mut row_height: f32 = 0.0;

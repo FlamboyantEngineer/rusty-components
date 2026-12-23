@@ -634,7 +634,6 @@ impl<'a> MessageComposer<'a> {
     }
 
     /// Shows the composer.
-    #[allow(clippy::too_many_lines)]
     pub fn show(self, ui: &mut Ui) -> MessageComposerResponse {
         crate::common::upright(ui, |ui| self.show_upright(ui))
     }

@@ -195,7 +195,10 @@ impl ScalarTest {
                     return min.is_none_or(|min| number >= min)
                         && max.is_none_or(|max| number <= max);
                 }
-                #[allow(clippy::float_cmp)]
+                #[expect(
+                    clippy::float_cmp,
+                    reason = "the filter compares a typed value with the bound the reader typed, exactly, as ui-components does"
+                )]
                 match operator {
                     FilterOperator::LessThan => number < *bound,
                     FilterOperator::AtMost => number <= *bound,

@@ -367,7 +367,6 @@ impl<'a> TagsInput<'a> {
         .inner
     }
 
-    #[allow(clippy::too_many_lines)] // One frame of the field, in the order the browser runs it.
     fn control(
         mut self,
         ui: &mut Ui,

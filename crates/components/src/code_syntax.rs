@@ -410,7 +410,10 @@ fn line_quoted() -> String {
     format!("{}|{}", line_string('"'), line_string('\''))
 }
 
-#[allow(clippy::expect_used)]
+#[expect(
+    clippy::expect_used,
+    reason = "the preset patterns are constants; a pattern that does not compile fails every code syntax test"
+)]
 fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("preset patterns compile")
 }

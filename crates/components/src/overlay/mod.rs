@@ -159,7 +159,10 @@ pub(crate) fn panel_frame(theme: &Theme, padding: Margin) -> Frame {
     crate::common::raised_frame(theme, rusty_theme::radius(theme.tokens.radius_lg), padding)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 /// The panel's place against `anchor`: its side, flipped to the opposite one when it does not fit
 /// and `flip` is on and that one fits or has more room; then shifted to keep `padding` inside
 /// `container` (RC-OVERLAY-1.1). A panel taller than its side is cut to it: its content scrolls

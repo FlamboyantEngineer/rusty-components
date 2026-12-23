@@ -547,7 +547,10 @@ impl<'a> TextDiff<'a> {
 
     /// One pane's cell of a line row: its tint, numbers, marker, text and its node; a filler
     /// when the pane has no line. Answers the text's width.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+    )]
     fn line_cell(
         &self,
         ui: &mut Ui,

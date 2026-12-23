@@ -366,7 +366,6 @@ fn landscape() -> ColorImage {
 /// A landscape varied by `seed`: the hills' rhythm, the sun's place and the sky's tint.
 fn scene(seed: u32) -> ColorImage {
     let (width, height) = (320_usize, 180_usize);
-    #[allow(clippy::cast_precision_loss)] // A small seed.
     let shift = seed as f32;
     let tint = [
         (0.0, 0.0, 0.0),

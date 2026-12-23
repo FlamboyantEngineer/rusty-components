@@ -305,7 +305,6 @@ impl Calendar<'_> {
     }
 
     /// `.ui-date-time-field__calendar-grid`: weekday headers and 28 px day cells 1 px apart.
-    #[allow(clippy::too_many_lines)]
     fn grid(&self, ui: &mut Ui, theme: &Theme, shown: &mut Shown) {
         let tokens = theme.tokens;
         let view = shown.view;

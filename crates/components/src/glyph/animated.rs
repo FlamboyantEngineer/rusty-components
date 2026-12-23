@@ -116,7 +116,6 @@ impl AnimatedGlyph {
         }
         let time = ui.input(|input| input.time);
         // The loop's phase, kept in f64 until it is small.
-        #[allow(clippy::cast_possible_truncation)]
         let seconds = time.rem_euclid(f64::from(self.period())) as f32;
         self.paint_at(ui.painter(), rect, color, seconds);
         ui.ctx().request_repaint();
@@ -298,9 +297,7 @@ fn behind_page(points: &[Pos2], page: &[Pos2]) -> Vec<Vec<Pos2>> {
     };
     for pair in points.windows(2) {
         let steps = (pair[0].distance(pair[1]) / 0.2).ceil().max(1.0);
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         for step in 0..steps as usize {
-            #[allow(clippy::cast_precision_loss)]
             keep(pair[0].lerp(pair[1], step as f32 / steps));
         }
     }
@@ -346,13 +343,11 @@ const PIXEL_COLUMNS: usize = 6;
 const PIXEL_ROWS: usize = 7;
 
 /// A repeatable scatter in [0, 1) for the pixel at `index`, different for each `salt`.
-#[allow(clippy::cast_precision_loss)]
 fn scatter(index: usize, salt: usize) -> f32 {
     ((index * 7919 + salt * 104_729) % 97) as f32 / 97.0
 }
 
 /// Whether the document's pixel `index` shows at `t`.
-#[allow(clippy::cast_precision_loss)]
 fn pixel_shows(index: usize, t: f32) -> bool {
     let row = index / PIXEL_COLUMNS;
     let out = 0.45 + scatter(index, 1) * 0.3;
@@ -360,7 +355,6 @@ fn pixel_shows(index: usize, t: f32) -> bool {
     discrete(t, &[0.0, out, back], &[1.0, 0.0, 1.0]) > 0.5
 }
 
-#[allow(clippy::cast_precision_loss)]
 fn file_text(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
     for row in 0..PIXEL_ROWS {
         // Neighbouring pixels that show draw through one clip, which leaves no seam between them.
@@ -568,7 +562,6 @@ struct Leap {
 }
 
 /// Link `index` at `t`, while it is in transit.
-#[allow(clippy::cast_precision_loss)]
 fn leap(index: usize, t: f32) -> Option<Leap> {
     let start = index as f32 * 0.9;
     let times = [0.0, start, start + 0.7, 2.7];
@@ -632,9 +625,7 @@ fn knock_out(points: &[Pos2], leaps: &[Leap]) -> Vec<Vec<Pos2>> {
     };
     for pair in points.windows(2) {
         let steps = (pair[0].distance(pair[1]) / 0.2).ceil().max(1.0);
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         for step in 0..steps as usize {
-            #[allow(clippy::cast_precision_loss)]
             keep(pair[0].lerp(pair[1], step as f32 / steps));
         }
     }
@@ -644,7 +635,6 @@ fn knock_out(points: &[Pos2], leaps: &[Leap]) -> Vec<Vec<Pos2>> {
     runs.into_iter().filter(|run| run.len() > 1).collect()
 }
 
-#[allow(clippy::cast_precision_loss)]
 fn globe(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
     let leaps: Vec<Leap> = (0..LINKS.len())
         .filter_map(|index| leap(index, t))

@@ -168,7 +168,10 @@ fn answer_field(
 
 /// The options of a question with Other and its field, and the preview beside them; answers
 /// whether Enter was pressed in the Other field.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn choices(
     ui: &mut Ui,
     card: Id,
@@ -241,7 +244,10 @@ fn choices(
 /// The option rows (RC-CHAT-QUESTION-1.2, 1.3, 1.5): a single choice is a radio group with one
 /// Tab stop walked by the arrow keys; a multiple choice is a checkbox per row. Answers the option
 /// that has focus.
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn rows(
     ui: &mut Ui,
     card: Id,

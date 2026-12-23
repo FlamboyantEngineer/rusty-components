@@ -15,7 +15,10 @@ use crate::{
 };
 
 /// Draws the message `index` of the chat in its transcript row.
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 pub(super) fn draw(
     chat: &Chat<'_>,
     ui: &mut Ui,

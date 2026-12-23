@@ -304,7 +304,10 @@ impl PdfViewer<'_> {
 
     /// One thumbnail: an option named "Page {n}", selected while it is the reader's page,
     /// holding the page drawn at the screen's pixels and its number.
-    #[allow(clippy::too_many_arguments)] // one option: where it goes and how it draws
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one option: where it goes and how it draws"
+    )]
     fn thumbnail(
         ui: &mut Ui,
         id: Id,

@@ -551,9 +551,7 @@ impl Run<'_, '_> {
     /// and ends at `end` past the pinned header, widened by the overscan.
     fn window(start: f32, end: f32, size: f32, count: usize) -> std::ops::Range<usize> {
         // Whole items, bounded by the item count.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let first = (start / size).floor().max(0.0) as usize;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let last = (end / size).ceil().max(0.0) as usize;
         first.saturating_sub(OVERSCAN)..last.saturating_add(OVERSCAN).min(count)
     }
@@ -569,7 +567,6 @@ impl Run<'_, '_> {
             m.columns.len(),
         );
         // A page is the rows the view shows below the header.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let page = ((viewport.height() - header) / rh).floor().max(1.0) as usize;
         self.page = page;
         let focused_id = ui.memory(egui::Memory::focused);

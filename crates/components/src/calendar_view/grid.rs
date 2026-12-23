@@ -96,7 +96,6 @@ fn paint_note(ui: &Ui, theme: &Theme, note: &str, rect: Rect) {
 
 /// A bar's rectangle: its lane in the columns it covers.
 fn bar_rect(origin: egui::Pos2, column_width: f32, segment: &Segment) -> Rect {
-    #[allow(clippy::cast_precision_loss)] // Seven columns and a few lanes.
     let (column, span, lane) = (
         segment.column as f32,
         segment.span as f32,
@@ -161,7 +160,6 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
             } else {
                 0.0
             };
-            #[allow(clippy::cast_precision_loss)] // A few rows.
             let rows = (shown + usize::from(crowded)) as f32;
             // `.ui-calendar-view__day { min-height: 104px; padding-bottom: 4px }`.
             let height = (NUMBER_ROW + note_height + rows * LANE + 4.0).max(104.0);
@@ -184,7 +182,6 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
     );
     let head_font = theme.font(tokens.font_size_sm, Weight::Strong);
     for (column, day) in weeks[0].iter().enumerate() {
-        #[allow(clippy::cast_precision_loss)] // Seven columns.
         let left = frame.min.x + column as f32 * column_width;
         let rect = Rect::from_min_size(pos2(left, frame.min.y), vec2(column_width, header_height));
         let long = crate::date::WEEKDAY_NAMES[day.weekday() as usize];
@@ -207,7 +204,6 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
         // Cells first, so events sit over them.
         let mut cells = Vec::with_capacity(7);
         for (column, day) in days.iter().enumerate() {
-            #[allow(clippy::cast_precision_loss)] // Seven columns.
             let left = row.min.x + column as f32 * column_width;
             let rect = Rect::from_min_size(pos2(left, row.min.y), vec2(column_width, row.height()));
             let outside = day.month_start(0) != month;
@@ -264,7 +260,6 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
                 if hidden == 0 {
                     continue;
                 }
-                #[allow(clippy::cast_precision_loss)] // A few lanes.
                 let y = events_top.y + *shown as f32 * LANE;
                 let rect = Rect::from_min_size(
                     pos2(cells[column].rect.min.x + 4.0, y),
@@ -365,7 +360,6 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
         layout::week_days(run.focus, run.first_day)
     };
     let width = ui.available_width();
-    #[allow(clippy::cast_precision_loss)] // Seven columns at most.
     let column_width = (width - GUTTER) / days.len() as f32;
     let header_height = 30.0;
     let (segments, lanes) = layout::layout_week(&days, run.events, &run.placed, true);
@@ -376,7 +370,6 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
         0.0
     };
     // `.ui-calendar-view__all-day { min-height: 24px; padding: 2px 0; gap: 2px }`.
-    #[allow(clippy::cast_precision_loss)] // A few lanes.
     let all_day_height = (lanes as f32 * LANE + 2.0).max(24.0) + note_height;
     let total = header_height + all_day_height + TIMED_HEIGHT;
     let frame = grid_frame(ui, run, vec2(width, total), title);
@@ -394,11 +387,7 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
     );
     let all_day_top = header.max.y;
     let timed_top = all_day_top + all_day_height;
-    let column_left = |column: usize| {
-        #[allow(clippy::cast_precision_loss)] // Seven columns at most.
-        let left = frame.min.x + GUTTER + column as f32 * column_width;
-        left
-    };
+    let column_left = |column: usize| frame.min.x + GUTTER + column as f32 * column_width;
     // Column headers: the short weekday and the day of the month, named by the day in full.
     let head_font = theme.font(tokens.font_size_sm, Weight::Strong);
     for (column, day) in days.iter().enumerate() {
@@ -452,7 +441,6 @@ pub(super) fn week(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
     );
     let hour_height = TIMED_HEIGHT / 24.0;
     for hour in 0..24u32 {
-        #[allow(clippy::cast_precision_loss)] // 24 hours.
         let y = timed_top + hour as f32 * hour_height;
         ui.painter().hline(
             frame.min.x + GUTTER..=frame.max.x,

@@ -583,7 +583,10 @@ fn tone_color(content: &ToastContent, theme: &Theme) -> Color32 {
 /// Draws one toast in `rect` (its height from last pass): glyph or spinner, title and
 /// description, action and dismiss button (RC-TOAST-3). Returns the drawn rectangle and whether
 /// focus is inside it.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn draw_toast(
     ui: &mut Ui,
     base: Id,

@@ -45,383 +45,383 @@ pub enum Glyph {
     Outline(&'static str, &'static str),
     /// A bytes URI and an encoded image drawn in its original colors.
     Image(&'static str, &'static [u8]),
-    #[allow(missing_docs)]
+    /// ui-components' `adjustmentsHorizontal`.
     AdjustmentsHorizontal,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowDown`.
     ArrowDown,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowDownTray`.
     ArrowDownTray,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowLeft`.
     ArrowLeft,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowPath`.
     ArrowPath,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowRight`.
     ArrowRight,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowTopRightOnSquare`.
     ArrowTopRightOnSquare,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowTurnUpRight`.
     ArrowTurnUpRight,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowUp`.
     ArrowUp,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowUpTray`.
     ArrowUpTray,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowUturnLeft`.
     ArrowUturnLeft,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowUturnRight`.
     ArrowUturnRight,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowsPointingIn`.
     ArrowsPointingIn,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowsPointingOut`.
     ArrowsPointingOut,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowsRightLeft`.
     ArrowsRightLeft,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowsUpDown`.
     ArrowsUpDown,
-    #[allow(missing_docs)]
+    /// ui-components' `bars3BottomLeft`.
     Bars3BottomLeft,
-    #[allow(missing_docs)]
+    /// ui-components' `mapPin`.
     MapPin,
-    #[allow(missing_docs)]
+    /// ui-components' `bugAnt`.
     BugAnt,
-    #[allow(missing_docs)]
+    /// ui-components' `cog6Tooth`.
     Cog6Tooth,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowRightStartOnRectangle`.
     ArrowRightStartOnRectangle,
-    #[allow(missing_docs)]
+    /// ui-components' `bell`.
     Bell,
-    #[allow(missing_docs)]
+    /// ui-components' `bellSlash`.
     BellSlash,
-    #[allow(missing_docs)]
+    /// ui-components' `bookOpen`.
     BookOpen,
-    #[allow(missing_docs)]
+    /// ui-components' `bold`.
     Bold,
-    #[allow(missing_docs)]
+    /// ui-components' `calendar`.
     Calendar,
-    #[allow(missing_docs)]
+    /// ui-components' `chatBubbleLeft`.
     ChatBubbleLeft,
-    #[allow(missing_docs)]
+    /// ui-components' `chatBubbleBottomCenterText`.
     ChatBubbleBottomCenterText,
-    #[allow(missing_docs)]
+    /// ui-components' `check`.
     Check,
-    #[allow(missing_docs)]
+    /// ui-components' `checkCircle`.
     CheckCircle,
-    #[allow(missing_docs)]
+    /// ui-components' `chevronDoubleLeft`.
     ChevronDoubleLeft,
-    #[allow(missing_docs)]
+    /// ui-components' `chevronDoubleRight`.
     ChevronDoubleRight,
-    #[allow(missing_docs)]
+    /// ui-components' `chevronDown`.
     ChevronDown,
-    #[allow(missing_docs)]
+    /// ui-components' `chevronLeft`.
     ChevronLeft,
-    #[allow(missing_docs)]
+    /// ui-components' `chevronRight`.
     ChevronRight,
-    #[allow(missing_docs)]
+    /// ui-components' `chevronUp`.
     ChevronUp,
-    #[allow(missing_docs)]
+    /// ui-components' `computerDesktop`.
     ComputerDesktop,
-    #[allow(missing_docs)]
+    /// ui-components' `clipboard`.
     Clipboard,
-    #[allow(missing_docs)]
+    /// ui-components' `clipboardDocumentCheck`.
     ClipboardDocumentCheck,
-    #[allow(missing_docs)]
+    /// ui-components' `clock`.
     Clock,
-    #[allow(missing_docs)]
+    /// ui-components' `codeBracket`.
     CodeBracket,
-    #[allow(missing_docs)]
+    /// ui-components' `codeBracketSquare`.
     CodeBracketSquare,
-    #[allow(missing_docs)]
+    /// ui-components' `commandLine`.
     CommandLine,
-    #[allow(missing_docs)]
+    /// ui-components' `document`.
     Document,
-    #[allow(missing_docs)]
+    /// ui-components' `archiveBox`.
     ArchiveBox,
-    #[allow(missing_docs)]
+    /// ui-components' `documentText`.
     DocumentText,
-    #[allow(missing_docs)]
+    /// ui-components' `film`.
     Film,
-    #[allow(missing_docs)]
+    /// ui-components' `speakerWave`.
     SpeakerWave,
-    #[allow(missing_docs)]
+    /// ui-components' `documentDuplicate`.
     DocumentDuplicate,
-    #[allow(missing_docs)]
+    /// ui-components' `bars3`.
     Bars3,
-    #[allow(missing_docs)]
+    /// ui-components' `ellipsisHorizontal`.
     EllipsisHorizontal,
-    #[allow(missing_docs)]
+    /// ui-components' `ellipsisHorizontalCircle`.
     EllipsisHorizontalCircle,
-    #[allow(missing_docs)]
+    /// ui-components' `ellipsisVertical`.
     EllipsisVertical,
-    #[allow(missing_docs)]
+    /// ui-components' `envelope`.
     Envelope,
-    #[allow(missing_docs)]
+    /// ui-components' `envelopeOpen`.
     EnvelopeOpen,
-    #[allow(missing_docs)]
+    /// ui-components' `exclamationCircle`.
     ExclamationCircle,
-    #[allow(missing_docs)]
+    /// ui-components' `eye`.
     Eye,
-    #[allow(missing_docs)]
+    /// ui-components' `eyeDropper`.
     EyeDropper,
-    #[allow(missing_docs)]
+    /// ui-components' `eyeSlash`.
     EyeSlash,
-    #[allow(missing_docs)]
+    /// ui-components' `faceSmile`.
     FaceSmile,
-    #[allow(missing_docs)]
+    /// ui-components' `folder`.
     Folder,
-    #[allow(missing_docs)]
+    /// ui-components' `funnel`.
     Funnel,
-    #[allow(missing_docs)]
+    /// ui-components' `globeAlt`.
     GlobeAlt,
-    #[allow(missing_docs)]
+    /// ui-components' `hashtag`.
     Hashtag,
-    #[allow(missing_docs)]
+    /// ui-components' `h1`.
     H1,
-    #[allow(missing_docs)]
+    /// ui-components' `h2`.
     H2,
-    #[allow(missing_docs)]
+    /// ui-components' `h3`.
     H3,
-    #[allow(missing_docs)]
+    /// ui-components' `handRaised`.
     HandRaised,
-    #[allow(missing_docs)]
+    /// ui-components' `handThumbDown`.
     HandThumbDown,
-    #[allow(missing_docs)]
+    /// ui-components' `handThumbUp`.
     HandThumbUp,
-    #[allow(missing_docs)]
+    /// ui-components' `informationCircle`.
     InformationCircle,
-    #[allow(missing_docs)]
+    /// ui-components' `italic`.
     Italic,
-    #[allow(missing_docs)]
+    /// ui-components' `link`.
     Link,
-    #[allow(missing_docs)]
+    /// ui-components' `linkSlash`.
     LinkSlash,
-    #[allow(missing_docs)]
+    /// ui-components' `listBullet`.
     ListBullet,
-    #[allow(missing_docs)]
+    /// ui-components' `lockClosed`.
     LockClosed,
-    #[allow(missing_docs)]
+    /// ui-components' `magnifyingGlass`.
     MagnifyingGlass,
-    #[allow(missing_docs)]
+    /// ui-components' `minus`.
     Minus,
-    #[allow(missing_docs)]
+    /// ui-components' `minusCircle`.
     MinusCircle,
-    #[allow(missing_docs)]
+    /// ui-components' `moon`.
     Moon,
-    #[allow(missing_docs)]
+    /// ui-components' `musicalNote`.
     MusicalNote,
-    #[allow(missing_docs)]
+    /// ui-components' `noSymbol`.
     NoSymbol,
-    #[allow(missing_docs)]
+    /// ui-components' `numberedList`.
     NumberedList,
-    #[allow(missing_docs)]
+    /// ui-components' `paperAirplane`.
     PaperAirplane,
-    #[allow(missing_docs)]
+    /// ui-components' `paperClip`.
     PaperClip,
-    #[allow(missing_docs)]
+    /// ui-components' `pause`.
     Pause,
-    #[allow(missing_docs)]
+    /// ui-components' `pencilSquare`.
     PencilSquare,
-    #[allow(missing_docs)]
+    /// ui-components' `photo`.
     Photo,
-    #[allow(missing_docs)]
+    /// ui-components' `play`.
     Play,
-    #[allow(missing_docs)]
+    /// ui-components' `plus`.
     Plus,
-    #[allow(missing_docs)]
+    /// ui-components' `questionMarkCircle`.
     QuestionMarkCircle,
-    #[allow(missing_docs)]
+    /// ui-components' `scissors`.
     Scissors,
-    #[allow(missing_docs)]
+    /// ui-components' `signalSlash`.
     SignalSlash,
-    #[allow(missing_docs)]
+    /// ui-components' `sparkles`.
     Sparkles,
-    #[allow(missing_docs)]
+    /// ui-components' `star`.
     Star,
-    #[allow(missing_docs)]
+    /// ui-components' `sun`.
     Sun,
-    #[allow(missing_docs)]
+    /// ui-components' `stop`.
     Stop,
-    #[allow(missing_docs)]
+    /// ui-components' `strikethrough`.
     Strikethrough,
-    #[allow(missing_docs)]
+    /// ui-components' `tableCells`.
     TableCells,
-    #[allow(missing_docs)]
+    /// ui-components' `trash`.
     Trash,
-    #[allow(missing_docs)]
+    /// ui-components' `underline`.
     Underline,
-    #[allow(missing_docs)]
+    /// ui-components' `users`.
     Users,
-    #[allow(missing_docs)]
+    /// ui-components' `viewColumns`.
     ViewColumns,
-    #[allow(missing_docs)]
+    /// ui-components' `wrench`.
     Wrench,
-    #[allow(missing_docs)]
+    /// ui-components' `xCircle`.
     XCircle,
-    #[allow(missing_docs)]
+    /// ui-components' `xMark`.
     XMark,
-    #[allow(missing_docs)]
+    /// ui-components' `function`.
     Function,
-    #[allow(missing_docs)]
+    /// ui-components' `history`.
     History,
-    #[allow(missing_docs)]
+    /// ui-components' `arrowsDiagonal`.
     ArrowsDiagonal,
-    #[allow(missing_docs)]
+    /// ui-components' `bars3Bar`.
     Bars3Bar,
-    #[allow(missing_docs)]
+    /// ui-components' `bars3CenterMiddle`.
     Bars3CenterMiddle,
-    #[allow(missing_docs)]
+    /// ui-components' `chatBubble`.
     ChatBubble,
-    #[allow(missing_docs)]
+    /// ui-components' `chatBubbleLeftPlus`.
     ChatBubbleLeftPlus,
-    #[allow(missing_docs)]
+    /// ui-components' `chatBubbleCheck`.
     ChatBubbleCheck,
-    #[allow(missing_docs)]
+    /// ui-components' `chatBubblePlus`.
     ChatBubblePlus,
-    #[allow(missing_docs)]
+    /// ui-components' `chatBubbleXMark`.
     ChatBubbleXMark,
-    #[allow(missing_docs)]
+    /// ui-components' `disk`.
     Disk,
-    #[allow(missing_docs)]
+    /// ui-components' `gripVertical`.
     GripVertical,
-    #[allow(missing_docs)]
+    /// ui-components' `layoutAddBelow`.
     LayoutAddBelow,
-    #[allow(missing_docs)]
+    /// ui-components' `layoutHalves`.
     LayoutHalves,
-    #[allow(missing_docs)]
+    /// ui-components' `layoutSingle`.
     LayoutSingle,
-    #[allow(missing_docs)]
+    /// ui-components' `layoutThirdTwoThirds`.
     LayoutThirdTwoThirds,
-    #[allow(missing_docs)]
+    /// ui-components' `layoutThirds`.
     LayoutThirds,
-    #[allow(missing_docs)]
+    /// ui-components' `layoutTwoThirdsThird`.
     LayoutTwoThirdsThird,
-    #[allow(missing_docs)]
+    /// ui-components' `library`.
     Library,
-    #[allow(missing_docs)]
+    /// ui-components' `pageFitHeight`.
     PageFitHeight,
-    #[allow(missing_docs)]
+    /// ui-components' `pageFitWidth`.
     PageFitWidth,
-    #[allow(missing_docs)]
+    /// ui-components' `pageLandscape`.
     PageLandscape,
-    #[allow(missing_docs)]
+    /// ui-components' `pagePortrait`.
     PagePortrait,
-    #[allow(missing_docs)]
+    /// ui-components' `subscript`.
     Subscript,
-    #[allow(missing_docs)]
+    /// ui-components' `superscript`.
     Superscript,
-    #[allow(missing_docs)]
+    /// ui-components' `symbol`.
     Symbol,
-    #[allow(missing_docs)]
+    /// ui-components' `tableMerge`.
     TableMerge,
-    #[allow(missing_docs)]
+    /// ui-components' `tableUnmerge`.
     TableUnmerge,
-    #[allow(missing_docs)]
+    /// ui-components' `warningTriangle`.
     WarningTriangle,
-    #[allow(missing_docs)]
+    /// ui-components' `footnote`.
     Footnote,
-    #[allow(missing_docs)]
+    /// ui-components' `crossReference`.
     CrossReference,
-    #[allow(missing_docs)]
+    /// ui-components' `abbreviation`.
     Abbreviation,
-    #[allow(missing_docs)]
+    /// ui-components' `pageBreak`.
     PageBreak,
-    #[allow(missing_docs)]
+    /// ui-components' `tableOfContents`.
     TableOfContents,
-    #[allow(missing_docs)]
+    /// ui-components' `borderAll`.
     BorderAll,
-    #[allow(missing_docs)]
+    /// ui-components' `pan`.
     Pan,
-    #[allow(missing_docs)]
+    /// ui-components' `zoomPerspective`.
     ZoomPerspective,
-    #[allow(missing_docs)]
+    /// ui-components' `documentPdf`.
     DocumentPdf,
-    #[allow(missing_docs)]
+    /// ui-components' `documentData`.
     DocumentData,
-    #[allow(missing_docs)]
+    /// ui-components' `documentGerber`.
     DocumentGerber,
-    #[allow(missing_docs)]
+    /// ui-components' `document3dModel`.
     Document3dModel,
-    #[allow(missing_docs)]
+    /// ui-components' `fileBadgeSpreadsheet`.
     FileBadgeSpreadsheet,
-    #[allow(missing_docs)]
+    /// ui-components' `fileBadgeImage`.
     FileBadgeImage,
-    #[allow(missing_docs)]
+    /// ui-components' `fileBadgeMarkdown`.
     FileBadgeMarkdown,
-    #[allow(missing_docs)]
+    /// ui-components' `textAlignLeft`.
     TextAlignLeft,
-    #[allow(missing_docs)]
+    /// ui-components' `textAlignCenter`.
     TextAlignCenter,
-    #[allow(missing_docs)]
+    /// ui-components' `textAlignRight`.
     TextAlignRight,
-    #[allow(missing_docs)]
+    /// ui-components' `textAlignJustify`.
     TextAlignJustify,
-    #[allow(missing_docs)]
+    /// ui-components' `fontFamily`.
     FontFamily,
-    #[allow(missing_docs)]
+    /// ui-components' `fontSize`.
     FontSize,
-    #[allow(missing_docs)]
+    /// ui-components' `percent`.
     Percent,
-    #[allow(missing_docs)]
+    /// ui-components' `banknote`.
     Banknote,
-    #[allow(missing_docs)]
+    /// ui-components' `scientificNotation`.
     ScientificNotation,
-    #[allow(missing_docs)]
+    /// ui-components' `fraction`.
     Fraction,
-    #[allow(missing_docs)]
+    /// ui-components' `ruler`.
     Ruler,
-    #[allow(missing_docs)]
+    /// ui-components' `increaseDecimals`.
     IncreaseDecimals,
-    #[allow(missing_docs)]
+    /// ui-components' `decreaseDecimals`.
     DecreaseDecimals,
-    #[allow(missing_docs)]
+    /// ui-components' `wrapText`.
     WrapText,
-    #[allow(missing_docs)]
+    /// ui-components' `alignTopLeft`.
     AlignTopLeft,
-    #[allow(missing_docs)]
+    /// ui-components' `alignTopCenter`.
     AlignTopCenter,
-    #[allow(missing_docs)]
+    /// ui-components' `alignTopRight`.
     AlignTopRight,
-    #[allow(missing_docs)]
+    /// ui-components' `alignMiddleLeft`.
     AlignMiddleLeft,
-    #[allow(missing_docs)]
+    /// ui-components' `alignMiddleCenter`.
     AlignMiddleCenter,
-    #[allow(missing_docs)]
+    /// ui-components' `alignMiddleRight`.
     AlignMiddleRight,
-    #[allow(missing_docs)]
+    /// ui-components' `alignBottomLeft`.
     AlignBottomLeft,
-    #[allow(missing_docs)]
+    /// ui-components' `alignBottomCenter`.
     AlignBottomCenter,
-    #[allow(missing_docs)]
+    /// ui-components' `alignBottomRight`.
     AlignBottomRight,
-    #[allow(missing_docs)]
+    /// ui-components' `cellAlignment`.
     CellAlignment,
-    #[allow(missing_docs)]
+    /// ui-components' `fontColor`.
     FontColor,
-    #[allow(missing_docs)]
+    /// ui-components' `backgroundColor`.
     BackgroundColor,
-    #[allow(missing_docs)]
+    /// ui-components' `increaseFontSize`.
     IncreaseFontSize,
-    #[allow(missing_docs)]
+    /// ui-components' `decreaseFontSize`.
     DecreaseFontSize,
-    #[allow(missing_docs)]
+    /// ui-components' `borderNone`.
     BorderNone,
-    #[allow(missing_docs)]
+    /// ui-components' `borderBottom`.
     BorderBottom,
-    #[allow(missing_docs)]
+    /// ui-components' `borderLeft`.
     BorderLeft,
-    #[allow(missing_docs)]
+    /// ui-components' `borderRight`.
     BorderRight,
-    #[allow(missing_docs)]
+    /// ui-components' `borderTop`.
     BorderTop,
-    #[allow(missing_docs)]
+    /// ui-components' `borderOutside`.
     BorderOutside,
-    #[allow(missing_docs)]
+    /// ui-components' `orbit`.
     Orbit,
-    #[allow(missing_docs)]
+    /// ui-components' `circuitBoard`.
     CircuitBoard,
-    #[allow(missing_docs)]
+    /// ui-components' `schematic`.
     Schematic,
-    #[allow(missing_docs)]
+    /// ui-components' `symbolLibrary`.
     SymbolLibrary,
-    #[allow(missing_docs)]
+    /// ui-components' `footprintLibrary`.
     FootprintLibrary,
 }
 

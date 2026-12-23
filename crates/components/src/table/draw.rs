@@ -1387,7 +1387,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let body_top = origin.y + header;
         // A page is the rows the view shows below the header.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let view_rows = ((viewport.height() - header) / self.row_height)
             .floor()
             .max(1.0) as usize;
@@ -2372,7 +2371,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)] // One cell's place, state and drawing hook.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "One cell's place, state and drawing hook"
+    )]
     fn cell_node(
         &self,
         ui: &Ui,
@@ -2412,7 +2414,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         });
     }
 
-    #[allow(clippy::too_many_arguments)] // One cell's place, its row's state and the hook.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "One cell's place, its row's state and the hook"
+    )]
     fn cell_content(
         &self,
         ui: &mut Ui,

@@ -419,7 +419,6 @@ impl<'a> Timeline<'a> {
     }
 
     /// Draws the timeline.
-    #[allow(clippy::too_many_lines)] // The frame, the names, the header, then the body.
     pub fn show(mut self, ui: &mut Ui) -> TimelineResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
@@ -481,7 +480,6 @@ impl<'a> Timeline<'a> {
         let header_height = 48.0;
         // `.ui-timeline__corner, .ui-timeline__list { width: 11rem }`.
         let list_width = 176.0;
-        #[allow(clippy::cast_precision_loss)] // A row count.
         let body_height = shown.len() as f32 * row_height;
         let width = ui.available_width();
         let height = (header_height + body_height + 1.0).min(self.max_height);
@@ -510,7 +508,6 @@ impl<'a> Timeline<'a> {
         let mut list_ui = ui.new_child(UiBuilder::new().id_salt(id.with("names")).max_rect(names));
         list_ui.set_clip_rect(names.intersect(ui.clip_rect()));
         for (index, row) in shown.iter().enumerate() {
-            #[allow(clippy::cast_precision_loss)] // A row index.
             let top = names.min.y + index as f32 * row_height - offset.y;
             let rect = Rect::from_min_size(pos2(names.min.x, top), vec2(list_width, row_height));
             if !rect.intersects(names) {
@@ -520,7 +517,6 @@ impl<'a> Timeline<'a> {
                 .painter()
                 .hline(rect.x_range(), rect.max.y - 0.5, Stroke::new(1.0, border));
             // `padding-inline: calc(4px + (level - 1) * 16px) 8px; gap: 4px`.
-            #[allow(clippy::cast_precision_loss)] // A small depth.
             let indent = 4.0 + (row.depth - 1) as f32 * 16.0;
             let toggle_size = 20.0;
             let toggle_rect = Rect::from_min_size(
@@ -640,7 +636,6 @@ impl<'a> Timeline<'a> {
                     painter.vline(x, canvas.y_range(), Stroke::new(1.0, color));
                 }
                 for index in 0..shown.len() {
-                    #[allow(clippy::cast_precision_loss)] // A row index.
                     let bottom = origin.y + (index + 1) as f32 * row_height - 0.5;
                     painter.hline(canvas.x_range(), bottom, Stroke::new(1.0, soft));
                 }
@@ -658,7 +653,6 @@ impl<'a> Timeline<'a> {
                     if source.1 < first || source.0 > last || !supports(source) {
                         continue;
                     }
-                    #[allow(clippy::cast_precision_loss)] // A row index.
                     let top = origin.y + row as f32 * row_height;
                     let rect = item_rect(item, days, first, self.scale, origin.x, top, row_height);
                     placed.insert(item.id.as_str(), (rect, days));
@@ -833,7 +827,6 @@ impl<'a> Timeline<'a> {
                                 drag.moved = true;
                             }
                             if drag.moved {
-                                #[allow(clippy::cast_possible_truncation)]
                                 // Whole days on screen.
                                 let delta = (travel / pixels).round() as i64;
                                 drag.draft =
@@ -1093,7 +1086,6 @@ fn describe(
 }
 
 /// Draws a bar or a milestone (`.ui-timeline__item`).
-#[allow(clippy::fn_params_excessive_bools)] // Its states.
 fn paint_item(
     ui: &Ui,
     theme: &Theme,

@@ -369,7 +369,6 @@ pub(crate) struct RowParts {
 ///
 /// An option row with the parts a tree row adds: `.ui-tree__item` indents by 20 px a level
 /// (`--ref-indent`) and leads with a 20 px expand button or spacer, 4 px before the rest.
-#[allow(clippy::too_many_lines)]
 pub(crate) fn option_row(
     ui: &mut Ui,
     id: Id,

@@ -305,10 +305,6 @@ enum Step {
 
 impl ChatList<'_> {
     /// Draws the list and reports what the reader did.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one pass over the list's parts, in order"
-    )]
     pub fn show(self, ui: &mut Ui) -> ChatListResponse {
         crate::common::upright(ui, |ui| self.show_upright(ui))
     }
@@ -755,7 +751,7 @@ impl ChatList<'_> {
 
 /// A ghost row-wide button: its glyph, if any, then `text`, start-aligned, as New chat and Load more draw;
 /// pending, a spinner at its end. Returns whether it was pressed.
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "the two rows differ in each of these"
 )]

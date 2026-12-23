@@ -265,7 +265,10 @@ fn linear(value: f64) -> f64 {
 /// sRGB channels from 0 to 255 as OKLCH lightness, chroma and hue in degrees.
 fn to_oklch(red: f64, green: f64, blue: f64) -> [f64; 3] {
     let linear_rgb = [red, green, blue].map(|channel| linear(channel / 255.0));
-    #[allow(clippy::unreadable_literal)]
+    #[expect(
+        clippy::unreadable_literal,
+        reason = "the exact fractions of the sRGB to OKLCH matrices, written as the CSS Color 4 reference gives them"
+    )]
     let to_xyz = [
         506752.0 / 1228815.0,
         87881.0 / 245763.0,
@@ -278,7 +281,10 @@ fn to_oklch(red: f64, green: f64, blue: f64) -> [f64; 3] {
         1001167.0 / 1053270.0,
     ];
     let xyz = multiply(to_xyz, linear_rgb);
-    #[allow(clippy::unreadable_literal)]
+    #[expect(
+        clippy::unreadable_literal,
+        reason = "the exact fractions of the sRGB to OKLCH matrices, written as the CSS Color 4 reference gives them"
+    )]
     let to_lms = [
         0.819022437996703,
         0.3619062600528904,
@@ -290,7 +296,10 @@ fn to_oklch(red: f64, green: f64, blue: f64) -> [f64; 3] {
         0.2642395317527308,
         0.6335478284694309,
     ];
-    #[allow(clippy::unreadable_literal)]
+    #[expect(
+        clippy::unreadable_literal,
+        reason = "the exact fractions of the sRGB to OKLCH matrices, written as the CSS Color 4 reference gives them"
+    )]
     let to_oklab = [
         0.210454268309314,
         0.7936177747023054,

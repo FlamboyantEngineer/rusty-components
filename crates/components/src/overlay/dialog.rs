@@ -532,7 +532,10 @@ impl<'a> Dialog<'a> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+    )]
     fn panel(
         mut self,
         ui: &mut Ui,

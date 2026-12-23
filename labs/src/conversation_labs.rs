@@ -1774,7 +1774,6 @@ fn composer_sections(plan: bool) -> Vec<ComposerMenuSection> {
 }
 
 /// The message composer lab.
-#[allow(clippy::too_many_lines)]
 pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
     let now = ui.input(|input| input.time);
     let samples = state.composers.get_or_insert_with(ComposerSamples::new);

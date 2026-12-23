@@ -327,7 +327,6 @@ impl<'a> SettingsView<'a> {
         self.show_dyn(ui, state, values, &mut control, Some(&mut page))
     }
 
-    #[allow(clippy::too_many_lines)] // one pass: the parts placed by width, then the responses
     fn show_dyn<V>(
         self,
         ui: &mut Ui,

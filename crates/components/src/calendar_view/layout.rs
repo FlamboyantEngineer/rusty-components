@@ -40,7 +40,6 @@ pub(crate) fn time_of(instant: i64) -> CalendarTime {
     CalendarTime {
         date: Date::from_days(instant.div_euclid(DAY)),
         // A minute of the day, below 1440.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         minute: instant.rem_euclid(DAY) as u32,
     }
 }
@@ -299,9 +298,7 @@ fn clip(day: Date, placed: &Placed, min_minutes: f32) -> Option<Block> {
     let start = placed.start.max(from);
     let end = placed.end.min(to);
     // Minutes within a day, at most 1440.
-    #[allow(clippy::cast_precision_loss)]
     let top = (start - from) as f32;
-    #[allow(clippy::cast_precision_loss)]
     let length = (end - start) as f32;
     Some(Block {
         placed: *placed,
@@ -336,10 +333,8 @@ pub(crate) fn layout_day(day: Date, placed: &[Placed], min_minutes: f32) -> Vec<
     let flush =
         |cluster: &mut Vec<(Block, usize)>, column_ends: &mut Vec<f32>, result: &mut Vec<Block>| {
             // A handful of columns.
-            #[allow(clippy::cast_precision_loss)]
             let width = 1.0 / column_ends.len().max(1) as f32;
             for (block, column) in cluster.drain(..) {
-                #[allow(clippy::cast_precision_loss)]
                 let left = column as f32 * width;
                 result.push(Block {
                     left,

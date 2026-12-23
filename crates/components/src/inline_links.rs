@@ -42,7 +42,10 @@ pub(crate) fn interact_links(
 
 /// [`interact_links`], handing each link's response to `each` with its index, so a caller can
 /// name it or attach a card to it.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 pub(crate) fn interact_links_with(
     ui: &mut Ui,
     theme: &Theme,

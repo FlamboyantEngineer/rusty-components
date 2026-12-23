@@ -697,7 +697,6 @@ impl<'a> CommentThread<'a> {
     }
 
     /// Draws the thread.
-    #[allow(clippy::too_many_lines)]
     pub fn show(self, ui: &mut Ui) -> CommentThreadResponse {
         crate::common::upright(ui, |ui| self.show_upright(ui))
     }
@@ -822,7 +821,6 @@ impl<'a> CommentThread<'a> {
 
     /// The header: the author of a new thread, the expand toggle, the quote, the status, resolve,
     /// the host's controls, the menu and close.
-    #[allow(clippy::too_many_lines)]
     fn header(
         &mut self,
         ui: &mut Ui,
@@ -1063,7 +1061,6 @@ impl<'a> CommentThread<'a> {
     }
 
     /// The comments, the activity, the error and the composer.
-    #[allow(clippy::too_many_lines)]
     fn body_ui(
         &mut self,
         ui: &mut Ui,

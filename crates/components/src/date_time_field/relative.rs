@@ -483,7 +483,6 @@ impl<'a> RelativeDateField<'a> {
     }
 
     /// The trigger, the preview, the open presets and calendar.
-    #[allow(clippy::too_many_lines)]
     fn control(
         mut self,
         ui: &mut Ui,

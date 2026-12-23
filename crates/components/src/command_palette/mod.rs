@@ -474,7 +474,6 @@ fn page_row(ui: &mut Ui, theme: &Theme, title: &str) -> bool {
 }
 
 /// `.ui-command-palette__search`: the search glyph and a borderless field over a bottom border.
-#[allow(clippy::too_many_arguments)]
 fn search_row(
     ui: &mut Ui,
     theme: &Theme,
@@ -531,7 +530,10 @@ fn search_row(
 
 /// The palette's rows: sections, separators and commands, the typed text marked in each label.
 /// Returns the command pressed.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn entry_rows(
     menu: &mut Menu<'_>,
     theme: &Theme,

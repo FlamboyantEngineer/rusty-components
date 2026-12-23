@@ -161,7 +161,6 @@ impl ScriptedAgent {
         })
         .clock(move || {
             let seconds = start + time.get();
-            #[allow(clippy::cast_possible_truncation, reason = "milliseconds of 2026 fit")]
             let millis = (seconds * 1000.0) as i64;
             jiff::Timestamp::from_millisecond(millis).unwrap_or(jiff::Timestamp::UNIX_EPOCH)
         })
@@ -200,7 +199,6 @@ impl ScriptedAgent {
                 continue;
             }
             let share = ((now - upload.started) / UPLOAD_TIME).min(1.0);
-            #[allow(clippy::cast_possible_truncation, reason = "a share from 0 to 1")]
             upload.context.progress(share as f32);
             if share >= 1.0 {
                 upload.context.complete(ChatUploadResult {

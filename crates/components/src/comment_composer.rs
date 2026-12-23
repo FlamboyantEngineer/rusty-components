@@ -312,7 +312,6 @@ impl<'a> CommentComposer<'a> {
     }
 
     /// Draws the composer.
-    #[allow(clippy::too_many_lines)]
     pub fn show(mut self, ui: &mut Ui) -> CommentComposerResponse {
         crate::install_color_emoji(ui.ctx());
         let id = ui.make_persistent_id(self.id_salt);

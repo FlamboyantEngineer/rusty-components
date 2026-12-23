@@ -200,7 +200,6 @@ impl<'a> MessageScroller<'a> {
     }
 
     // One copy of the body for every caller's closure (generic shell).
-    #[allow(clippy::too_many_lines)]
     fn show_rows(self, ui: &mut Ui, row: &mut dyn FnMut(&mut Ui, usize)) -> ScrollerResponse {
         crate::common::upright(ui, |ui| self.show_rows_upright(ui, row))
     }

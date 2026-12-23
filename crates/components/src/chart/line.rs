@@ -326,7 +326,6 @@ impl LineChart {
         )
     }
 
-    #[allow(clippy::too_many_lines)]
     fn draw(
         &self,
         ui: &mut Ui,
