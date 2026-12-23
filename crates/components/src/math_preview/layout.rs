@@ -1207,14 +1207,27 @@ fn plain_letter(c: char) -> (char, Option<Variant>) {
         '\u{212c}' => Some(('B', Variant::Italic)),
         '\u{2130}' => Some(('E', Variant::Italic)),
         '\u{2131}' => Some(('F', Variant::Italic)),
-        '\u{210b}' => Some(('H', Variant::Italic)),
-        '\u{2110}' => Some(('I', Variant::Italic)),
+        '\u{210b}' | '\u{210c}' => Some(('H', Variant::Italic)),
+        '\u{2110}' | '\u{2111}' => Some(('I', Variant::Italic)),
         '\u{2112}' => Some(('L', Variant::Italic)),
         '\u{2133}' => Some(('M', Variant::Italic)),
-        '\u{211b}' => Some(('R', Variant::Italic)),
+        '\u{211b}' | '\u{211c}' => Some(('R', Variant::Italic)),
         '\u{212f}' => Some(('e', Variant::Italic)),
         '\u{210a}' => Some(('g', Variant::Italic)),
         '\u{2134}' => Some(('o', Variant::Italic)),
+        // Fraktur; its H, I and R are above.
+        '\u{212d}' => Some(('C', Variant::Italic)),
+        '\u{2128}' => Some(('Z', Variant::Italic)),
+        // Double-struck italic.
+        '\u{2145}' => Some(('D', Variant::BoldItalic)),
+        '\u{2146}' => Some(('d', Variant::BoldItalic)),
+        '\u{2147}' => Some(('e', Variant::BoldItalic)),
+        '\u{2148}' => Some(('i', Variant::BoldItalic)),
+        '\u{2149}' => Some(('j', Variant::BoldItalic)),
+        // `\hbar`: an h with a bar.
+        '\u{210f}' => Some(('\u{127}', Variant::Italic)),
+        '\u{1d6a4}' => Some(('\u{131}', Variant::Italic)),
+        '\u{1d6a5}' => Some(('\u{237}', Variant::Italic)),
         _ => None,
     };
     if let Some((letter, variant)) = letterlike {
@@ -1231,25 +1244,61 @@ fn plain_letter(c: char) -> (char, Option<Variant>) {
             char::from_u32(u32::from(b'a') + index - 26)
         };
         let variant = match alphabet {
-            0 | 4 | 7 | 9 => Variant::Bold,
-            1 | 3 | 5 => Variant::Italic,
-            2 | 10 => Variant::BoldItalic,
+            0 | 4 | 6 | 7 | 9 => Variant::Bold,
+            1 | 3 | 5 | 10 => Variant::Italic,
+            2 | 11 => Variant::BoldItalic,
             12 => Variant::Monospace,
             _ => Variant::Upright,
         };
         return (letter.unwrap_or(c), Some(variant));
     }
+    // Then five Greek alphabets of 58: capitals, nabla, small letters, the partial sign and six
+    // letter variants.
+    if (0x1d6a8..0x1d7ca).contains(&code) {
+        let offset = code - 0x1d6a8;
+        let letter = match offset % 58 {
+            17 => Some('\u{3f4}'),
+            25 => Some('\u{2207}'),
+            51 => Some('\u{2202}'),
+            index @ 0..=50 => char::from_u32(0x391 + index + if index > 25 { 6 } else { 0 }),
+            index => [
+                '\u{3f5}', '\u{3d1}', '\u{3f0}', '\u{3d5}', '\u{3f1}', '\u{3d6}',
+            ]
+            .get(index as usize - 52)
+            .copied(),
+        };
+        let variant = match offset / 58 {
+            0 | 3 => Variant::Bold,
+            1 => Variant::Italic,
+            _ => Variant::BoldItalic,
+        };
+        return (common_form(letter.unwrap_or(c)), Some(variant));
+    }
     if (0x1d7ce..=0x1d7ff).contains(&code) {
         let offset = code - 0x1d7ce;
         let digit = char::from_u32(u32::from(b'0') + offset % 10).unwrap_or(c);
         let variant = match offset / 10 {
-            0 | 3 => Variant::Bold,
+            0 | 1 | 3 => Variant::Bold,
             4 => Variant::Monospace,
             _ => Variant::Upright,
         };
         return (digit, Some(variant));
     }
-    (c, None)
+    (common_form(c), None)
+}
+
+/// A variant of a Greek letter as the letter itself: the fonts lack the variants.
+fn common_form(c: char) -> char {
+    match c {
+        '\u{3f4}' => '\u{398}',
+        '\u{3f5}' => '\u{3b5}',
+        '\u{3d1}' => '\u{3b8}',
+        '\u{3f0}' => '\u{3ba}',
+        '\u{3d5}' => '\u{3c6}',
+        '\u{3f1}' => '\u{3c1}',
+        '\u{3d6}' => '\u{3c0}',
+        c => c,
+    }
 }
 
 /// A token's text as MathML reads it: leading and trailing spaces dropped and runs of space
@@ -1872,6 +1921,29 @@ mod tests {
         assert_eq!(plain_letter('\u{211d}'), ('R', Some(Variant::Bold)));
         assert_eq!(plain_letter('\u{1d7ce}'), ('0', Some(Variant::Bold)));
         assert_eq!(plain_letter('q'), ('q', None));
+        // Fraktur C, and the double-struck and sans-serif alphabets.
+        assert_eq!(plain_letter('\u{212d}'), ('C', Some(Variant::Italic)));
+        assert_eq!(plain_letter('\u{1d53c}'), ('E', Some(Variant::Bold)));
+        assert_eq!(plain_letter('\u{1d608}'), ('A', Some(Variant::Italic)));
+        assert_eq!(plain_letter('\u{1d63c}'), ('A', Some(Variant::BoldItalic)));
+        // The ends and the odd places of the Greek alphabets.
+        for (styled, letter, variant) in [
+            ('\u{1d6a8}', '\u{391}', Variant::Bold),
+            ('\u{1d6b9}', '\u{398}', Variant::Bold),
+            ('\u{1d6ba}', '\u{3a3}', Variant::Bold),
+            ('\u{1d6c0}', '\u{3a9}', Variant::Bold),
+            ('\u{1d6c1}', '\u{2207}', Variant::Bold),
+            ('\u{1d6c2}', '\u{3b1}', Variant::Bold),
+            ('\u{1d6da}', '\u{3c9}', Variant::Bold),
+            ('\u{1d6db}', '\u{2202}', Variant::Bold),
+            ('\u{1d6dc}', '\u{3b5}', Variant::Bold),
+            ('\u{1d6e1}', '\u{3c0}', Variant::Bold),
+            ('\u{1d6e4}', '\u{393}', Variant::Italic),
+            ('\u{1d736}', '\u{3b1}', Variant::BoldItalic),
+            ('\u{1d7c9}', '\u{3c0}', Variant::BoldItalic),
+        ] {
+            assert_eq!(plain_letter(styled), (letter, Some(variant)), "{styled}");
+        }
     }
 
     #[test]

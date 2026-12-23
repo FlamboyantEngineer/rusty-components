@@ -362,3 +362,39 @@ fn colors_in_the_source_draw() {
     assert_eq!(red.replace(' ', ""), "a+b=c");
 }
 
+// RC-MATH-PREVIEW-1.1: every styled letter draws as one the fonts have, never a missing glyph.
+#[test]
+fn styled_letters_have_glyphs() {
+    for source in [
+        r"\mathbf{\Sigma} + \mathbf{\nabla} + \mathbf{\Theta}",
+        r"\boldsymbol{\alpha} + \boldsymbol{\partial} + \boldsymbol{\epsilon}",
+        r"\mathit{\Gamma} + \mathit{\varpi}",
+        r"\mathfrak{CHIRZ} + \mathfrak{ax}",
+        r"\hbar + \imath + \jmath + \nabla + \ell",
+        r"\epsilon + \vartheta + \phi + \varrho + \varpi + \varkappa",
+        r"\mathbb{CHNPQRZ} + \mathbb{EAF1}",
+        r"\mathcal{BEFHILMR}",
+    ] {
+        let mut harness = preview(source, 10_000);
+        harness.run();
+        assert_eq!(harness.state().status, MathStatus::Ready, "{source}");
+        let mut letters = 0;
+        for clipped in &harness.output().shapes {
+            let egui::Shape::Text(text) = &clipped.shape else {
+                continue;
+            };
+            let job = &text.galley.job;
+            for section in &job.sections {
+                letters += 1;
+                assert!(
+                    harness
+                        .ctx
+                        .fonts_mut(|fonts| fonts.has_glyphs(&section.format.font_id, &job.text)),
+                    "{source}: {:?}",
+                    job.text
+                );
+            }
+        }
+        assert!(letters > 2, "{source}");
+    }
+}
