@@ -11,8 +11,9 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::common::{Tone, focus_visible, live_region, paint_focus_halo, size_or, zoom_or_fit};
+use crate::common::{Tone, focus_visible, live_region, paint_focus_halo, zoom_or_fit};
 use crate::image::ImageStatus;
+use crate::layout::size_or;
 use crate::strings;
 use crate::theme::radius;
 use crate::zoom_control::{DEFAULT_ZOOM_LEVELS, ZoomControl};

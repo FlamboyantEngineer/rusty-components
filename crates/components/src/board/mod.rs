@@ -17,9 +17,11 @@ use crate::{
     Button, DragHandle, EmptyState, ExpandToggle, Glyph, Variant,
     common::{
         auto_scroll::{auto_scroll, auto_scroll_around},
-        galley, paint_focus_inset, size_or, touch,
+        galley, paint_focus_inset, touch,
     },
-    focus_visible, strings,
+    focus_visible,
+    layout::size_or,
+    strings,
 };
 
 /// `.ui-board__column, .ui-board__cell { width: 264px }`.

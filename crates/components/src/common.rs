@@ -32,17 +32,7 @@ pub(crate) fn repaint_after_seconds(ctx: &egui::Context, seconds: f64) {
     }
 }
 
-/// `size` where a widget can draw it, finite and above 0, else `default`.
-#[cfg(any(feature = "data-views", feature = "canvas"))]
-pub(crate) fn size_or(size: f32, default: f32) -> f32 {
-    if size.is_finite() && size > 0.0 {
-        size
-    } else {
-        default
-    }
-}
-
-/// [`size_or`] for a zoom in percent, 100 by default.
+/// `zoom` in percent where it can be drawn, finite and above 0, else 100.
 pub(crate) fn zoom_or_fit(zoom: f64) -> f64 {
     if zoom.is_finite() && zoom > 0.0 {
         zoom
