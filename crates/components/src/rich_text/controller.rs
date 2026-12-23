@@ -114,6 +114,11 @@ impl<'a> RichTextController<'a> {
         self.focus_inside
     }
 
+    /// The selection in the document.
+    pub(super) fn selection(&self) -> Option<super::engine::Selection> {
+        self.surface.engine().map(super::engine::Engine::selection)
+    }
+
     /// The selected text's box on screen, as the document last drew it.
     pub(super) fn selection_rect(&self) -> Option<Rect> {
         self.surface.selection_rect()

@@ -22,7 +22,8 @@ use canvist::core::{
 };
 use canvist::extensions::{Heading, HeadingLevel, Link, StarterKit};
 use canvist::layout::{Caret, DisplayOptions, DocumentLayout, LayoutOptions};
-use canvist::model::{Attrs, Document, Point, Selection};
+pub(crate) use canvist::model::Selection;
+use canvist::model::{Attrs, Document, Point};
 use egui::epaint::text::FontsView;
 use egui::{Pos2, Rect, pos2};
 use serde_json::Value;
@@ -624,6 +625,11 @@ impl Engine {
         let can = check(&mut state);
         cache.1.push((slash, command.clone(), can));
         can
+    }
+
+    /// The selection.
+    pub(crate) fn selection(&self) -> Selection {
+        self.editor.state().selection()
     }
 
     /// The document's version, which every edit changes.
