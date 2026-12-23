@@ -370,13 +370,13 @@ impl<'a> Timeline<'a> {
 
     /// Each row's height; 36 by default.
     pub fn row_height(mut self, height: f32) -> Self {
-        self.row_height = height.max(24.0);
+        self.row_height = crate::layout::size_or(height, self.row_height).max(24.0);
         self
     }
 
     /// The tallest the chart grows before it scrolls; 384 by default.
     pub fn max_height(mut self, height: f32) -> Self {
-        self.max_height = height;
+        self.max_height = crate::layout::bound(height).unwrap_or(self.max_height);
         self
     }
 

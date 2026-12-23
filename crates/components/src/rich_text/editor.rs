@@ -174,14 +174,14 @@ impl<'a> RichTextEditor<'a> {
     /// The field's width; 640 pixels by default (`.ui-field.ui-rich-text-editor { width: 640px }`),
     /// never wider than the space it is given.
     pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
+        self.width = crate::layout::bound(width);
         self
     }
 
     /// Bounds the document's height: past it the document scrolls inside the field
     /// (RC-RICH-TEXT-EDITOR-12.1). Without it the field grows with its document.
     pub fn max_height(mut self, max_height: f32) -> Self {
-        self.max_height = Some(max_height);
+        self.max_height = crate::layout::bound(max_height);
         self
     }
 

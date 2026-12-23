@@ -293,7 +293,7 @@ impl<'a> CodeEditor<'a> {
 
     /// The width; the available width, at most 420 points, by default.
     pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
+        self.width = crate::layout::bound(width);
         self
     }
 

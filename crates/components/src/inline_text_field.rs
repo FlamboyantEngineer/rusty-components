@@ -102,7 +102,7 @@ impl<'a> InlineTextField<'a> {
 
     /// The width; the space available by default (`width: 100%`).
     pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
+        self.width = crate::layout::bound(width);
         self
     }
 

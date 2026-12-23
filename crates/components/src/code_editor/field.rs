@@ -323,7 +323,7 @@ impl<'a> CodeField<'a> {
 
     /// The field's width; the room available by default.
     pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
+        self.width = crate::layout::bound(width);
         self
     }
 

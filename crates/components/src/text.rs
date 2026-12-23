@@ -83,7 +83,7 @@ impl Link {
 
     /// The type size; the body size by default.
     pub fn font_size(mut self, size: f32) -> Self {
-        self.size = Some(size);
+        self.size = Some(size).filter(|size| size.is_finite() && *size > 0.0);
         self
     }
 }

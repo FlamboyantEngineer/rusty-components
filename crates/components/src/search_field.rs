@@ -153,7 +153,7 @@ impl<'a> SearchField<'a> {
 
     /// The width; 240 pixels by default (`.ui-search-field { width: 240px }`).
     pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
+        self.width = crate::layout::bound(width);
         self
     }
 

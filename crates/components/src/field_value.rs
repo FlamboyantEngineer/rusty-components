@@ -289,7 +289,7 @@ macro_rules! field_option_setters {
 
         /// The field's width; 280 pixels by default.
         pub fn width(mut self, width: f32) -> Self {
-            self.options.width = Some(width);
+            self.options.width = $crate::layout::bound(width);
             self
         }
 

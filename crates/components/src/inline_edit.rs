@@ -184,7 +184,7 @@ impl<'a> InlineEdit<'a> {
 
     /// The width of the editor; the space available by default.
     pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
+        self.width = crate::layout::bound(width);
         self
     }
 

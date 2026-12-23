@@ -10,13 +10,14 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    BooleanField, Button, Carousel, Choice, ChoiceGroup, Columns, Disclosure, DockPane, DockPanel,
-    DockPosition, DockState, DropPosition, EditorStep, FileField, FileFieldItem, FileUpload,
-    FileUploadItem, FileUploadMove, Grid, GridSize, ListView, ListViewEntry, ListViewItem,
-    LoadMore, NavigationRail, Orientation, PageItem, Pane, PropertyRow, RailItem, RatingField,
-    Ratio, RelativeTime, ResizeHandle, ScrollRegion, ScrollbarMode, Skeleton, SnippetContext,
-    Spinner, SplitState, SplitTabs, SplitTabsNode, SplitView, Step, StepColumn, StepListEditor,
-    Steps, TabMove, Tabs, Textarea, ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion,
+    BooleanField, Button, Carousel, Choice, ChoiceGroup, CodeEditor, Columns, Disclosure, DockPane,
+    DockPanel, DockPosition, DockState, DropPosition, EditorStep, FileField, FileFieldItem,
+    FileUpload, FileUploadItem, FileUploadMove, Grid, GridSize, InlineTextField, InputGroup, Link,
+    ListView, ListViewEntry, ListViewItem, LoadMore, NavigationRail, NumberField, Orientation,
+    PageItem, Pane, PropertyRow, RailItem, RatingField, Ratio, RelativeTime, ResizeHandle,
+    ScrollRegion, ScrollbarMode, SearchField, Skeleton, SnippetContext, Spinner, SplitState,
+    SplitTabs, SplitTabsNode, SplitView, Step, StepColumn, StepListEditor, Steps, TabMove, Tabs,
+    TextField, Textarea, ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion,
     ToolbarRow, ZoomControl, build_search_snippet, describe_relative_time, fixed_split,
     move_grid_size, overview_segments, pagination_items,
 };
@@ -1834,4 +1835,67 @@ fn toolbar_rows_with_one_salt_are_apart_under_push_id() {
         "the long group wraps its row"
     );
     assert!((top("Tool 12") - top("Tool 10")).abs() < 0.5);
+}
+
+// RC-LAYOUT-1.6: the text controls, a link and a timeline keep their size when given one that is no
+// length; a link's type is never 0.
+#[test]
+fn text_controls_keep_their_size_without_a_length() {
+    let sizes = |given: Option<f32>| {
+        let harness = app(
+            900.0,
+            1400.0,
+            Vec::new(),
+            move |ui, rects: &mut Vec<Rect>| {
+                rects.clear();
+                let sized = |size: f32| given.unwrap_or(size);
+                let mut rows = |rect: Rect| rects.push(rect);
+                let link = Link::new("Guide");
+                rows(
+                    ui.add(match given {
+                        Some(size) => link.font_size(size),
+                        None => link,
+                    })
+                    .rect,
+                );
+                let mut number = Some(5.into());
+                let mut texts = [(); 5].map(|()| "text".to_owned());
+                let [field, search, group, code, inline] = &mut texts;
+                let number = NumberField::new("Number", &mut number);
+                let field = TextField::new("Field", field);
+                let search = SearchField::new("Search", search);
+                let group = InputGroup::input(group).label("Group");
+                let code = CodeEditor::new(code).label("Code");
+                let inline = InlineTextField::new("Inline", inline);
+                if given.is_some() {
+                    let width = sized(0.0);
+                    rows(number.width(width).show(ui).response.rect);
+                    rows(field.width(width).show(ui).response.rect);
+                    rows(search.width(width).show(ui).response.rect);
+                    rows(ui.add(group.width(width)).rect);
+                    rows(code.width(width).show(ui).response.rect);
+                    rows(inline.width(width).show(ui).response.rect);
+                } else {
+                    rows(number.show(ui).response.rect);
+                    rows(field.show(ui).response.rect);
+                    rows(search.show(ui).response.rect);
+                    rows(ui.add(group).rect);
+                    rows(code.show(ui).response.rect);
+                    rows(inline.show(ui).response.rect);
+                }
+            },
+        );
+        harness.state().clone()
+    };
+    let default = sizes(None);
+    assert_eq!(default.len(), 7);
+    for bad in [f32::NAN, -5.0, f32::NEG_INFINITY] {
+        assert_eq!(sizes(Some(bad)), default, "{bad}");
+    }
+    let _ = app(400.0, 200.0, (), |ui, ()| {
+        for size in [0.0, f32::INFINITY] {
+            let link = ui.add(Link::new("Guide").font_size(size));
+            assert!(link.rect.is_finite() && link.rect.height() > 1.0);
+        }
+    });
 }

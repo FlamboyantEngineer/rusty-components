@@ -348,7 +348,7 @@ impl Field {
     /// The field's width; 280 pixels by default (`.ui-field { width: 280px }`), never wider than
     /// the space it is given.
     pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
+        self.width = crate::layout::bound(width);
         self
     }
 
