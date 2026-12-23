@@ -159,15 +159,18 @@ impl ChatController {
         if is_request
             && !reply::register_request(
                 &mut self.requests,
-                index.map(|index| &self.messages[index]),
+                index.and_then(|index| self.messages.get(index)),
                 event,
             )
         {
             return Err(());
         }
-        let Some(index) = index else { return Ok(()) };
+        let Some((index, reply)) =
+            index.and_then(|index| Some((index, self.messages.get_mut(index)?)))
+        else {
+            return Ok(());
+        };
         let allowed = self.held_allowed.as_deref().unwrap_or(&self.own_allowed);
-        let reply = &mut self.messages[index];
         if let ChatStreamEvent::ToolCall(call) = event {
             // A host's or the stream's change to a requested call is refused whole.
             let mut next = reply.clone();
@@ -241,11 +244,14 @@ impl ChatController {
     /// After an approval request or a question: hands an automatic approval over, or notes an
     /// awaited request.
     fn note_request(&mut self, index: usize, id: &str, awaits: bool, kind: ResponseKind) {
-        let auto = self.messages[index].parts.iter().any(|part| {
+        let Some(reply) = self.messages.get(index) else {
+            return;
+        };
+        let auto = reply.parts.iter().any(|part| {
             matches!(part, ChatPart::ToolCall(tool) if tool.call.id == id
                 && tool.call.approval.as_ref().is_some_and(|a| a.auto_approved))
         });
-        let reply_id = self.messages[index].id.clone();
+        let reply_id = reply.id.clone();
         let Some(run) = self.run.as_mut() else { return };
         if auto && awaits {
             run.shared.resolve(
@@ -257,7 +263,7 @@ impl ChatController {
                 },
             );
         } else if auto {
-            self.continuations.entry(&reply_id).insert(id.to_owned());
+            self.continuations.insert(&reply_id, id.to_owned());
         } else if awaits {
             run.awaited.insert(id.to_owned(), kind);
         }
@@ -338,9 +344,13 @@ impl ChatController {
         run.shared.end();
         let complete = matches!(outcome, ChatReplyOutcome::Complete);
         let now = self.now_ms();
-        if let Some(index) = self.index_of(&run.reply_id) {
-            let allowed = self.held_allowed.as_deref().unwrap_or(&self.own_allowed);
-            let reply = &mut self.messages[index];
+        let allowed = self.held_allowed.as_deref().unwrap_or(&self.own_allowed);
+        if let Some(reply) = self
+            .messages
+            .iter_mut()
+            .rev()
+            .find(|message| message.id == run.reply_id)
+        {
             with_context(allowed, &run.starts, now, |context| {
                 end_chat_reply(reply, outcome, context);
             });
@@ -430,11 +440,13 @@ impl ChatController {
         continues: bool,
     ) {
         self.drain();
-        let Some(index) = find_awaiting_message(&self.messages, target, &response) else {
+        let Some(message) = find_awaiting_message(&self.messages, target, &response)
+            .and_then(|index| self.messages.get_mut(index))
+        else {
             return;
         };
-        record_response(&mut self.messages[index], &target.part_id, &response);
-        let message_id = self.messages[index].id.clone();
+        record_response(message, &target.part_id, &response);
+        let message_id = message.id.clone();
         let kind = response.kind();
         if let Some(run) = self.run.as_mut()
             && run.reply_id == message_id
@@ -444,8 +456,7 @@ impl ChatController {
             run.shared.resolve(&target.part_id, response);
         } else if continues {
             self.continuations
-                .entry(&message_id)
-                .insert(target.part_id.clone());
+                .insert(&message_id, target.part_id.clone());
             if self.run.is_none() {
                 self.settle(&message_id, true);
             }
@@ -491,10 +502,12 @@ impl ChatController {
             base_parts: Some(base.parts.clone()),
         });
         let mut transcript = self.messages.clone();
-        transcript[index] = ChatMessageData {
-            status: ChatStatus::Streaming,
-            ..base.clone()
-        };
+        if let Some(streaming) = transcript.get_mut(index) {
+            *streaming = ChatMessageData {
+                status: ChatStatus::Streaming,
+                ..base.clone()
+            };
+        }
         let mut conversation = self.messages.get(..index).unwrap_or_default().to_vec();
         let reply_id = base.id.clone();
         conversation.push(base);
@@ -514,7 +527,9 @@ impl ChatController {
         let conversation = self.messages.get(..index).unwrap_or_default().to_vec();
         let mut transcript = self.messages.clone();
         let reply_id = reply.id.clone();
-        transcript[index] = reply;
+        if let Some(failed) = transcript.get_mut(index) {
+            *failed = reply;
+        }
         self.start_run(reply_id, &conversation, transcript);
     }
 
@@ -535,7 +550,7 @@ impl ChatController {
     /// The reply `id` when it can still continue: it waits for the reader, or holds a response
     /// to a scheduled part.
     fn continuation_reply(&self, id: &str, targets: &HashSet<String>) -> Option<ChatMessageData> {
-        let reply = &self.messages[self.index_of(id)?];
+        let reply = self.messages.get(self.index_of(id)?)?;
         if reply::is_closed(reply) {
             return None;
         }
@@ -548,10 +563,10 @@ impl ChatController {
             self.call_starts.remove(&id);
             let targets = self.continuations.get(&id).cloned().unwrap_or_default();
             if self.continuation_reply(&id, &targets).is_some()
-                && let Some(index) = self.index_of(&id)
+                && let Some(reply) = self.message_mut(&id)
             {
                 end_chat_reply(
-                    &mut self.messages[index],
+                    reply,
                     &ChatReplyOutcome::Cancelled,
                     &ChatStreamContext::default(),
                 );
@@ -572,14 +587,16 @@ impl ChatController {
             return;
         }
         let index = self.index_of(reply_id);
-        let waits = index.is_some_and(|i| self.messages[i].parts.iter().any(is_awaiting_reader));
+        let waits = index
+            .and_then(|index| self.messages.get(index))
+            .is_some_and(|message| message.parts.iter().any(is_awaiting_reader));
         if waits && !self.continuations.contains(reply_id) {
-            self.continuations.entry(reply_id);
+            self.continuations.add(reply_id);
         }
         if !self.continuations.contains(reply_id) {
             self.call_starts.remove(reply_id);
-            if let Some(index) = index {
-                cancel_unfinished_calls(&mut self.messages[index]);
+            if let Some(message) = index.and_then(|index| self.messages.get_mut(index)) {
+                cancel_unfinished_calls(message);
             }
         }
         self.resume_next();

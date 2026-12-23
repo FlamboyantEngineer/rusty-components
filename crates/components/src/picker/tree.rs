@@ -56,8 +56,8 @@ impl<'n> TreeIndex<'n> {
         while let Some((node, parent, depth)) = stack.pop() {
             let at = nodes.len();
             by_id.entry(node.id.as_str()).or_insert(at);
-            if let Some(parent) = parent {
-                nodes[parent].children.push(at);
+            if let Some(parent) = parent.and_then(|parent| nodes.get_mut(parent)) {
+                parent.children.push(at);
             }
             nodes.push(Indexed {
                 node,
@@ -75,6 +75,22 @@ impl<'n> TreeIndex<'n> {
         Self { nodes, by_id }
     }
 
+    /// The indexed node `at`.
+    fn at(&self, at: usize) -> Option<&Indexed<'n>> {
+        self.nodes.get(at)
+    }
+
+    /// The id of node `at`.
+    fn id_at(&self, at: usize) -> Option<String> {
+        self.at(at).map(|indexed| indexed.node.id.clone())
+    }
+
+    /// Whether node `at` has no children.
+    fn is_leaf(&self, at: usize) -> bool {
+        self.at(at)
+            .is_none_or(|indexed| indexed.children.is_empty())
+    }
+
     /// The index of the node `id`.
     pub(crate) fn find(&self, id: &str) -> Option<usize> {
         self.by_id.get(id).copied()
@@ -82,18 +98,20 @@ impl<'n> TreeIndex<'n> {
 
     /// The node `id`.
     pub(crate) fn node(&self, id: &str) -> Option<&'n TreeNode> {
-        self.find(id).map(|at| self.nodes[at].node)
+        self.find(id)
+            .and_then(|at| self.at(at))
+            .map(|indexed| indexed.node)
     }
 
     /// Whether `id` names a branch.
     pub(crate) fn is_branch(&self, id: &str) -> bool {
-        self.find(id)
-            .is_some_and(|at| !self.nodes[at].children.is_empty())
+        self.find(id).is_some_and(|at| !self.is_leaf(at))
     }
 
     /// The ancestors of node `at`, nearest first.
     pub(crate) fn ancestors(&self, at: usize) -> impl Iterator<Item = usize> + '_ {
-        std::iter::successors(self.nodes[at].parent, |&parent| self.nodes[parent].parent)
+        let parent_of = |at: usize| self.at(at).and_then(|indexed| indexed.parent);
+        std::iter::successors(parent_of(at), move |&parent| parent_of(parent))
     }
 
     /// Node `at` and every node under it, in reading order.
@@ -102,7 +120,9 @@ impl<'n> TreeIndex<'n> {
         let mut stack = vec![at];
         while let Some(next) = stack.pop() {
             out.push(next);
-            stack.extend(self.nodes[next].children.iter().rev());
+            if let Some(indexed) = self.at(next) {
+                stack.extend(indexed.children.iter().rev());
+            }
         }
         out
     }
@@ -110,13 +130,14 @@ impl<'n> TreeIndex<'n> {
     /// How `id` reads in the trigger and its chip.
     pub(crate) fn display(&self, id: &str, display: ValueDisplay) -> Option<String> {
         let at = self.find(id)?;
-        let label = self.nodes[at].node.label.clone();
+        let label = self.at(at)?.node.label.clone();
         Some(match display {
             ValueDisplay::Label => label,
             ValueDisplay::Path => {
                 let mut parts: Vec<&str> = self
                     .ancestors(at)
-                    .map(|parent| self.nodes[parent].node.label.as_str())
+                    .filter_map(|parent| self.at(parent))
+                    .map(|indexed| indexed.node.label.as_str())
                     .collect();
                 parts.reverse();
                 parts.push(&label);
@@ -138,9 +159,7 @@ impl<'n> TreeIndex<'n> {
         }
         let mut out: Vec<usize> = seen.into_iter().collect();
         out.sort_unstable();
-        out.into_iter()
-            .map(|at| self.nodes[at].node.id.clone())
-            .collect()
+        out.into_iter().filter_map(|at| self.id_at(at)).collect()
     }
 
     /// The rows an open tree shows: every root and the children of expanded branches; while
@@ -168,10 +187,11 @@ impl<'n> TreeIndex<'n> {
                 .rev()
                 .collect();
             while let Some(at) = stack.pop() {
-                let open = expanded.contains(&self.nodes[at].node.id);
+                let Some(indexed) = self.at(at) else { continue };
+                let open = expanded.contains(&indexed.node.id);
                 out.push((at, open));
                 if open {
-                    stack.extend(self.nodes[at].children.iter().rev());
+                    stack.extend(indexed.children.iter().rev());
                 }
             }
             return out;
@@ -184,11 +204,10 @@ impl<'n> TreeIndex<'n> {
         for (at, node) in self.nodes.iter().enumerate() {
             let label = normalize_match_text(&node.node.label, options);
             if words.iter().all(|word| label.contains(word.as_str())) {
-                for inner in self.subtree(at) {
-                    shown[inner] = true;
-                }
-                for parent in self.ancestors(at) {
-                    shown[parent] = true;
+                for inner in self.subtree(at).into_iter().chain(self.ancestors(at)) {
+                    if let Some(flag) = shown.get_mut(inner) {
+                        *flag = true;
+                    }
                 }
             }
         }
@@ -209,7 +228,7 @@ impl<'n> TreeIndex<'n> {
         let mut options = Vec::with_capacity(rows.len());
         let mut looks = HashMap::new();
         for &(at, open) in rows {
-            let indexed = &self.nodes[at];
+            let Some(indexed) = self.at(at) else { continue };
             let node = indexed.node;
             let mut option = PickerOption::new(node.id.clone(), node.label.clone());
             option.icon = node.icon;
@@ -245,8 +264,8 @@ impl<'n> TreeIndex<'n> {
                 chosen.extend(self.subtree(at));
             }
             // Bottom up: a branch is chosen exactly when all its children are.
-            for at in (0..self.nodes.len()).rev() {
-                let children = &self.nodes[at].children;
+            for (at, indexed) in self.nodes.iter().enumerate().rev() {
+                let children = &indexed.children;
                 if !children.is_empty() {
                     if children.iter().all(|child| chosen.contains(child)) {
                         chosen.insert(at);
@@ -267,10 +286,14 @@ impl<'n> TreeIndex<'n> {
         previous: &[String],
         branches: bool,
     ) -> Vec<String> {
-        let mut out: Vec<String> = (0..self.nodes.len())
-            .filter(|at| chosen.contains(at))
-            .filter(|&at| branches || self.nodes[at].children.is_empty())
-            .map(|at| self.nodes[at].node.id.clone())
+        let mut out: Vec<String> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(at, indexed)| {
+                chosen.contains(at) && (branches || indexed.children.is_empty())
+            })
+            .map(|(_, indexed)| indexed.node.id.clone())
             .collect();
         out.extend(
             previous
@@ -296,7 +319,7 @@ impl<'n> TreeIndex<'n> {
             let mut out = value.to_vec();
             if let Some(pos) = out.iter().position(|chosen| chosen == id) {
                 out.remove(pos);
-            } else if branches || self.nodes[at].children.is_empty() {
+            } else if branches || self.is_leaf(at) {
                 out.push(id.to_owned());
             }
             return out;
@@ -313,7 +336,7 @@ impl<'n> TreeIndex<'n> {
             chosen.extend(
                 self.subtree(at)
                     .into_iter()
-                    .filter(|&inner| !self.nodes[inner].node.disabled),
+                    .filter(|&inner| self.at(inner).is_some_and(|indexed| !indexed.node.disabled)),
             );
         }
         let chosen = self.chosen(&self.value_of(&chosen, &[], true), true);
@@ -327,14 +350,17 @@ impl<'n> TreeIndex<'n> {
             return value.to_vec();
         }
         let chosen = self.chosen(value, true);
-        let mut out: Vec<String> = (0..self.nodes.len())
-            .filter(|at| chosen.contains(at))
-            .filter(|&at| {
-                self.nodes[at]
-                    .parent
-                    .is_none_or(|parent| !chosen.contains(&parent))
+        let mut out: Vec<String> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(at, indexed)| {
+                chosen.contains(at)
+                    && indexed
+                        .parent
+                        .is_none_or(|parent| !chosen.contains(&parent))
             })
-            .map(|at| self.nodes[at].node.id.clone())
+            .map(|(_, indexed)| indexed.node.id.clone())
             .collect();
         out.extend(value.iter().filter(|id| self.find(id).is_none()).cloned());
         out

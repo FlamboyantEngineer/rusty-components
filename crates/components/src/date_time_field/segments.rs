@@ -151,11 +151,13 @@ impl Part {
     }
 
     pub(crate) fn get(&self, kind: Kind) -> Option<u32> {
-        self.values[kind.index()]
+        self.values.get(kind.index()).copied().flatten()
     }
 
     pub(crate) fn set(&mut self, kind: Kind, value: Option<u32>) {
-        self.values[kind.index()] = value;
+        if let Some(slot) = self.values.get_mut(kind.index()) {
+            *slot = value;
+        }
     }
 
     /// Writes `time` into the time segments.

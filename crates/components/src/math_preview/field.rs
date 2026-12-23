@@ -362,15 +362,16 @@ fn latex_runs(
     (keyword, punctuation, number): (Color32, Color32, Color32),
 ) -> Vec<(Range<usize>, Color32)> {
     let bytes = source.as_bytes();
+    let is = |at: usize, test: fn(&u8) -> bool| bytes.get(at).is_some_and(test);
     let mut runs = Vec::new();
     let mut at = 0;
-    while at < bytes.len() {
+    while let Some(&byte) = bytes.get(at) {
         let start = at;
-        match bytes[at] {
+        match byte {
             b'\\' => {
                 at += 1;
-                if at < bytes.len() && bytes[at].is_ascii_alphabetic() {
-                    while at < bytes.len() && bytes[at].is_ascii_alphabetic() {
+                if is(at, u8::is_ascii_alphabetic) {
+                    while is(at, u8::is_ascii_alphabetic) {
                         at += 1;
                     }
                 } else if let Some(c) = source.get(at..).unwrap_or_default().chars().next() {
@@ -383,12 +384,12 @@ fn latex_runs(
                 runs.push((start..at, punctuation));
             }
             b'0'..=b'9' => {
-                while at < bytes.len() && bytes[at].is_ascii_digit() {
+                while is(at, u8::is_ascii_digit) {
                     at += 1;
                 }
-                if at + 1 < bytes.len() && bytes[at] == b'.' && bytes[at + 1].is_ascii_digit() {
+                if bytes.get(at) == Some(&b'.') && is(at + 1, u8::is_ascii_digit) {
                     at += 1;
-                    while at < bytes.len() && bytes[at].is_ascii_digit() {
+                    while is(at, u8::is_ascii_digit) {
                         at += 1;
                     }
                 }
