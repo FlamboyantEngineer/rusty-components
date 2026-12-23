@@ -106,8 +106,7 @@ impl<'a> MaskedTextField<'a> {
         let mask = TextMask::parse(&self.pattern, &self.tokens);
         let (_, salt) = self.options.field();
         let memory_id = ui.make_persistent_id(salt).with("mask");
-        let mut memory: Memory =
-            crate::common::memory::recall_settled(ui.ctx(), memory_id).unwrap_or_default();
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let mut raw = mask.read_value(self.value);
         let mut caret = None;
         let mut changed = false;

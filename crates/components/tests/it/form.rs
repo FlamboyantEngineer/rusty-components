@@ -1112,3 +1112,35 @@ fn number_and_rich_text_fields_wait_for_the_submit() {
     assert_eq!(marked(&harness), [true, true]);
     assert_eq!(messages(&harness), 2);
 }
+
+// RC-FORM-1.11: a masked field started over no longer says that a paste was refused.
+#[test]
+fn a_reset_drops_the_refusal_of_a_masked_paste() {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut String| {
+            Form::new("call").show(ui, |ui, form| {
+                let _ = MaskedTextField::new("Phone", value, "(999) 999-9999").show(ui);
+                if ui.add(Button::new("Clear")).clicked() {
+                    value.clear();
+                    form.reset();
+                }
+            });
+        },
+        String::new(),
+    );
+    harness
+        .get_by_role_and_label(Role::TextInput, "Phone")
+        .focus();
+    harness.run();
+    harness.event(egui::Event::Paste("123456789012345678".to_owned()));
+    harness.run();
+    harness.get_by_label("Too long for this format. Nothing was pasted.");
+    harness.get_by_role_and_label(Role::Button, "Clear").click();
+    harness.run();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Too long for this format. Nothing was pasted.")
+            .is_none()
+    );
+}
