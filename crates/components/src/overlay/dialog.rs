@@ -757,7 +757,7 @@ impl<'a> Dialog<'a> {
             CancelSlot::Default => self.primary.is_some() || self.secondary.is_some(),
             CancelSlot::Hidden => false,
         };
-        shown && self.dismiss
+        shown && self.dismissible()
     }
 
     /// Whether the reader may dismiss it now: not refused, and no action pending.

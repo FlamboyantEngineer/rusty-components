@@ -1910,3 +1910,21 @@ fn a_queue_keeps_twenty_passing_toasts() {
         "the others are reported"
     );
 }
+
+// RC-DIALOG-3.1, RC-DIALOG-21.3: Cancel is disabled while an action runs, so a confirmation that
+// opens pending starts at its first stop.
+#[test]
+fn a_confirmation_that_opens_pending_has_focus() {
+    for (pending, expected) in [(false, "Cancel"), (true, "Reason")] {
+        let mut harness = harness(true, move |ui, open| {
+            ConfirmDialog::new("leave", "Leave?")
+                .pending(pending)
+                .content(|ui| {
+                    ui.add(Button::new("Reason"));
+                })
+                .show(ui.ctx(), open);
+        });
+        harness.run_steps(PASSES);
+        assert_eq!(focused(&harness).as_deref(), Some(expected));
+    }
+}
