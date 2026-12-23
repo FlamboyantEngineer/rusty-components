@@ -281,7 +281,7 @@ struct Memory {
     held: Option<(String, usize, usize, usize)>,
     /// A column handle to focus this pass.
     focus_column: Option<String>,
-    /// Where cells, cards and headers were drawn last pass.
+    /// Where cells, cards (while a button is down) and headers were drawn last pass.
     cells: Vec<(Rect, usize, usize)>,
     cards: Vec<(Rect, String, usize, usize)>,
     headers: Vec<(Rect, usize)>,
@@ -476,7 +476,10 @@ impl<T> Board<'_, T> {
             out,
         };
         let mut next_cells = Vec::new();
+        // Only a drag asks where the cards are.
+        let tracked = run.memory.drag.is_some() || ui.input(|input| input.pointer.any_down());
         let mut next_cards = Vec::new();
+        let mut held_drawn = false;
         let mut next_headers = Vec::new();
         let start = ui.cursor().min;
         ScrollArea::horizontal()
@@ -603,7 +606,10 @@ impl<T> Board<'_, T> {
                                     ),
                                 },
                             );
-                            next_cards.push((rect, key.clone(), lane_index, column_index));
+                            if tracked {
+                                next_cards.push((rect, key.clone(), lane_index, column_index));
+                            }
+                            held_drawn |= held.as_ref().is_some_and(|(held, ..)| held == key);
                             cell_ui.add_space(CARD_SPACING);
                         }
                         let open = !is_collapsed;
@@ -719,7 +725,7 @@ impl<T> Board<'_, T> {
         // The focused card went away: its nearest neighbour in the cell takes focus (RC-BOARD-4.1).
         if run.memory.held.is_none()
             && let Some((key, lane, column, position)) = held
-            && !next_cards.iter().any(|(_, drawn, _, _)| *drawn == key)
+            && !held_drawn
             && crate::common::focus_is_free(ui, id.with(("card", key.as_str())))
             && let Some(cell) = cells.get(lane).and_then(|lane| lane.get(column))
             && let Some(next) = cell.get(position).or(cell.last())
@@ -1064,17 +1070,20 @@ impl<T> Board<'_, T> {
             .as_ref()
             .is_some_and(|drag| drag.moved && drag.key == key);
         let radius = rusty_theme::radius(tokens.radius);
-        let mut painter = ui.painter().clone();
-        if dragging {
-            painter.set_opacity(tokens.dragging_opacity);
+        // A card scrolled away draws no frame.
+        if ui.is_rect_visible(rect) {
+            let mut painter = ui.painter().clone();
+            if dragging {
+                painter.set_opacity(tokens.dragging_opacity);
+            }
+            painter.rect_filled(rect, radius, theme.raised());
+            let edge = if response.hovered() {
+                theme.border_strong()
+            } else {
+                theme.border()
+            };
+            painter.rect_stroke(rect, radius, Stroke::new(1.0, edge), StrokeKind::Inside);
         }
-        painter.rect_filled(rect, radius, theme.raised());
-        let edge = if response.hovered() {
-            theme.border_strong()
-        } else {
-            theme.border()
-        };
-        painter.rect_stroke(rect, radius, Stroke::new(1.0, edge), StrokeKind::Inside);
         // `.ui-board__card { padding: 8px; gap: 4px }`; collapsed: `padding: 4px`, the handle above.
         let pad = if place.collapsed { 4.0 } else { 8.0 };
         let mut inner = rect.shrink(pad);
