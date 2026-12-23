@@ -16,7 +16,8 @@ use crate::{
         Density, Field, FieldReport, FrameState, Issue, LabelLayout, Validation, ValidationStatus,
         frame_shapes,
     },
-    input_group::{BareText, bare_edit},
+    field_value::TextCheck,
+    input_group::{BareText, bare_edit, unchanged},
     strings,
 };
 
@@ -348,9 +349,11 @@ impl<'a> SearchField<'a> {
         };
         crate::common::typing::before_edit(ui, control_id, self.value);
         let mut response = if self.read_only {
-            bare_edit(TextEdit::singleline(&mut self.value.as_str()), &look)
-                .return_key(None)
-                .ui(&mut child)
+            unchanged(
+                bare_edit(TextEdit::singleline(&mut self.value.as_str()), &look)
+                    .return_key(None)
+                    .ui(&mut child),
+            )
         } else {
             bare_edit(TextEdit::singleline(self.value), &look)
                 .return_key(None)

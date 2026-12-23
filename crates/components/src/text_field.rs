@@ -328,6 +328,11 @@ fn text_box_upright(
             read,
         )
     };
+    let response = if options.read_only {
+        crate::input_group::unchanged(response)
+    } else {
+        response
+    };
     let used_height = if options.multiline {
         // `min-height: 64px`, or none for a growing area (`.ui-text-field[data-autosize]`).
         let floor = if options.autosize { 0.0 } else { 64.0 };

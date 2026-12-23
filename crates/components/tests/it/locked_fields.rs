@@ -122,3 +122,74 @@ fn a_disabled_text_control_takes_no_set_text() {
         );
     }
 }
+
+// RC-TEXT-FIELD-1.3, RC-SEARCH-FIELD-1.1, RC-CODE-EDITOR-1.6, RC-INPUT-GROUP-1.1,
+// RC-TEXTAREA-1.1, RC-EXPRESSION-FIELD-1.3: keys, pastes and an input method's text in a
+// read-only control change nothing, and it reports no change.
+#[test]
+fn a_read_only_text_control_reports_no_change() {
+    let controls: [(&str, Draw); 10] = [
+        ("TextField", |ui, value, _| {
+            let shown = TextField::new("F", value).read_only(true).show(ui);
+            shown.changed || shown.response.changed()
+        }),
+        ("TextField on several lines", |ui, value, _| {
+            let shown = TextField::new("F", value)
+                .multiline(true)
+                .read_only(true)
+                .show(ui);
+            shown.changed || shown.response.changed()
+        }),
+        ("Input", |ui, value, _| {
+            ui.add(Input::new(value).label("F").read_only(true))
+                .changed()
+        }),
+        ("Textarea", |ui, value, _| {
+            ui.add(Textarea::new(value).label("F").read_only(true))
+                .changed()
+        }),
+        ("InputGroup", |ui, value, _| {
+            ui.add(InputGroup::input(value).label("F").read_only(true))
+                .changed()
+        }),
+        ("InputGroup on several lines", |ui, value, _| {
+            ui.add(InputGroup::textarea(value).label("F").read_only(true))
+                .changed()
+        }),
+        ("SearchField", |ui, value, _| {
+            let shown = SearchField::new("F", value).read_only(true).show(ui);
+            shown.changed || shown.response.changed()
+        }),
+        ("CodeEditor", |ui, value, _| {
+            let shown = CodeEditor::new(value).label("F").read_only(true).show(ui);
+            shown.changed || shown.response.changed()
+        }),
+        ("ExpressionField", |ui, value, _| {
+            let shown = ExpressionField::new("F", value).read_only(true).show(ui);
+            shown.changed || shown.response.changed()
+        }),
+        ("MaskedTextField", |ui, value, _| {
+            let shown = MaskedTextField::new("F", value, "99")
+                .read_only(true)
+                .show(ui);
+            shown.changed || shown.text.changed || shown.text.response.changed()
+        }),
+    ];
+    for (name, draw) in controls {
+        let mut harness = over(draw, true, "5");
+        text_input(&harness).focus();
+        harness.run();
+        for event in [
+            Event::Text("a".to_owned()),
+            Event::Paste("b".to_owned()),
+            Event::Cut,
+            Event::Ime(ImeEvent::Commit("c".to_owned())),
+        ] {
+            harness.event(event);
+            harness.run();
+        }
+        harness.key_press(Key::Backspace);
+        harness.run();
+        assert_eq!(*harness.state(), ("5".to_owned(), false), "{name}");
+    }
+}

@@ -321,6 +321,9 @@ impl InputGroup<'_> {
         }
         .response
         .response;
+        if self.read_only {
+            response = unchanged(response);
+        }
         let used = child.min_rect().height() + if self.multiline { 12.0 } else { 0.0 };
         response.rect = Rect::from_min_size(rect.min, vec2(rect.width(), used.max(rect.height())));
         crate::common::reveal_focus(&response);
@@ -367,6 +370,13 @@ pub(crate) fn bare_edit<'t>(edit: TextEdit<'t>, look: &BareText<'_>) -> TextEdit
         Some(hint) => edit.hint_text(hint.clone()),
         None => edit,
     }
+}
+
+/// The response of a read-only text edit: egui says a refused key changed its text, though nothing
+/// did.
+pub(crate) fn unchanged(mut response: Response) -> Response {
+    response.flags.remove(egui::response::Flags::CHANGED);
+    response
 }
 
 /// Lays the addons of a block edge out as full-width rows from `y`, returning where they end.

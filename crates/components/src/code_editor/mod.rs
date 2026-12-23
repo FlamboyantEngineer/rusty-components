@@ -467,7 +467,7 @@ impl<'a> CodeEditor<'a> {
         );
         let galley = output.galley.clone();
         let galley_pos = output.galley_pos;
-        let mut response = output.response.response.clone();
+        let mut response = self.reported(output.response.response.clone());
         if outcome.changed || search_replaced {
             response.mark_changed();
         }
@@ -660,6 +660,15 @@ impl<'a> CodeEditor<'a> {
         let mut outcome = keys::take_keys(ui, text_id, self.value, &options, memory);
         outcome.changed |= inserted;
         outcome
+    }
+
+    /// The text area's response; read-only text never changes (RC-CODE-EDITOR-1.6).
+    fn reported(&self, response: egui::Response) -> egui::Response {
+        if self.read_only {
+            crate::input_group::unchanged(response)
+        } else {
+            response
+        }
     }
 
     /// RC-CODE-EDITOR-1.7: in a single line, line breaks that arrived another way become spaces in
