@@ -350,7 +350,7 @@ impl<'a> ChatParts<'a> {
     }
 
     /// Draws the parts.
-    pub fn show(self, ui: &mut Ui) -> ChatPartsResponse {
+    pub fn show(mut self, ui: &mut Ui) -> ChatPartsResponse {
         let id = ui.make_persistent_id(("rusty-chat-parts", self.message_id));
         let held = self.expansion.is_some();
         let mut own: ChatPartsExpansion = if held {
@@ -384,33 +384,27 @@ impl<'a> ChatParts<'a> {
             ),
         };
         let items = group_chat_parts(self.parts);
-        let store = match self.expansion {
+        let store = match self.expansion.take() {
             Some(expansion) => expansion,
             None => &mut own,
         };
+        let running_message = self.streaming;
         let mut drawer = Drawer {
-            message_id: self.message_id,
-            text_format: self.text_format,
-            expands_activity: self.expands_activity,
-            animated_tool_glyphs: self.animated_tool_glyphs,
-            approve: self.approve,
-            deny: self.deny,
-            always: self.always,
-            retries: self.retries,
-            apply: self.apply,
-            glyphs: self.glyphs,
-            renderers: self.renderers,
-            render_part: self.render_part,
-            questions: self.questions,
-            references: self.references,
-            group_labels: self.group_labels,
-            math: self.math,
-            images: self.images,
-            #[cfg(feature = "math")]
-            math_renderer: self.math_renderer,
             citations,
             store,
-            out: Outcome::default(),
+            out: ChatPartsResponse {
+                response: ui.response(),
+                approved: None,
+                denied: None,
+                always_allowed: None,
+                retried_attachment: None,
+                applied_code: None,
+                clicked_link: None,
+                expansion_changed: false,
+                answered: None,
+                dismissed_question: None,
+            },
+            view: self,
         };
         let awaiting_id = id.with("awaiting");
         let seen: BTreeSet<String> = ui
@@ -452,7 +446,7 @@ impl<'a> ChatParts<'a> {
                                     awaiting.insert(call);
                                 }
                             }
-                            let running = self.streaming
+                            let running = running_message
                                 && (position + 1 == count
                                     || steps.iter().any(|(_, step)| is_step_active(step)));
                             ui.push_id(("steps", *id), |ui| {
@@ -466,69 +460,27 @@ impl<'a> ChatParts<'a> {
         if awaiting != seen {
             ui.data_mut(|data| data.insert_temp(awaiting_id, awaiting));
         }
-        let out = drawer.out;
+        let mut out = drawer.out;
         if !held {
             ui.data_mut(|data| data.insert_temp(id, own));
         }
-        ChatPartsResponse {
-            response: inner.response,
-            approved: out.approved,
-            denied: out.denied,
-            always_allowed: out.always_allowed,
-            retried_attachment: out.retried_attachment,
-            applied_code: out.applied_code,
-            clicked_link: out.clicked_link,
-            expansion_changed: out.expansion_changed,
-            answered: out.answered,
-            dismissed_question: out.dismissed_question,
-        }
+        out.response = inner.response;
+        out
     }
-}
-
-/// What the parts report, gathered while drawing.
-#[derive(Default)]
-struct Outcome {
-    approved: Option<ChatRequestTarget>,
-    denied: Option<(ChatRequestTarget, Denial)>,
-    always_allowed: Option<ChatRequestTarget>,
-    retried_attachment: Option<String>,
-    applied_code: Option<AppliedCode>,
-    clicked_link: Option<String>,
-    expansion_changed: bool,
-    answered: Option<(ChatRequestTarget, Vec<ChatQuestionAnswer>)>,
-    dismissed_question: Option<ChatRequestTarget>,
 }
 
 /// What every part draws with: the message's options, the choices and what was reported.
 struct Drawer<'d, 'a> {
-    message_id: &'a str,
-    text_format: ChatTextFormat,
-    expands_activity: bool,
-    animated_tool_glyphs: bool,
-    approve: bool,
-    deny: bool,
-    always: bool,
-    retries: bool,
-    apply: Option<String>,
-    glyphs: Vec<(String, Glyph)>,
-    renderers: Vec<(String, ToolReplaces, ToolRenderFn<'a>)>,
-    render_part: Option<RenderPartFn<'a>>,
-    questions: Questions,
-    references: Option<MessageReferenceResolver<'a>>,
-    group_labels: Option<ToolGroupLabelsFn<'a>>,
-    math: bool,
-    images: crate::MarkupImagePolicy,
-    #[cfg(feature = "math")]
-    math_renderer: Option<crate::MathRenderer<'a>>,
+    view: ChatParts<'a>,
     citations: Cow<'d, [ChatSource]>,
     store: &'d mut ChatPartsExpansion,
-    out: Outcome,
+    out: ChatPartsResponse,
 }
 
 impl Drawer<'_, '_> {
     fn target(&self, part_id: &str) -> ChatRequestTarget {
         ChatRequestTarget {
-            message_id: self.message_id.to_owned(),
+            message_id: self.view.message_id.to_owned(),
             part_id: part_id.to_owned(),
         }
     }
@@ -556,6 +508,7 @@ impl Drawer<'_, '_> {
             ChatPart::ToolCall(call) => self.tool_call(ui, call),
             ChatPart::Question(question) => {
                 let request = self
+                    .view
                     .questions
                     .requests
                     .iter()
@@ -563,10 +516,10 @@ impl Drawer<'_, '_> {
                     .map(|(_, request)| request.clone())
                     .unwrap_or_default();
                 let response = ChatQuestion::new(question)
-                    .answerable(self.questions.answerable)
-                    .dismissible(self.questions.dismissible)
-                    .answered_mark(self.questions.mark)
-                    .images(self.images)
+                    .answerable(self.view.questions.answerable)
+                    .dismissible(self.view.questions.dismissible)
+                    .answered_mark(self.view.questions.mark)
+                    .images(self.view.images)
                     .request(request)
                     .show(ui);
                 self.follow(response.clicked_link);
@@ -586,7 +539,7 @@ impl Drawer<'_, '_> {
             ChatPart::Sources(sources) => self.sources(ui, sources, source_start),
             ChatPart::Files(files) => {
                 let response = AttachmentList::new(&files.attachments)
-                    .retries(self.retries)
+                    .retries(self.view.retries)
                     .id_salt("files")
                     .show(ui);
                 if response.retried.is_some() {
@@ -604,7 +557,7 @@ impl Drawer<'_, '_> {
                 if let Some(title) = &code.title {
                     block = block.title(title.clone());
                 }
-                if let Some(label) = &self.apply {
+                if let Some(label) = &self.view.apply {
                     block = block.apply(Some(label));
                 }
                 if let Some(applied) = block.show(ui).applied {
@@ -616,7 +569,7 @@ impl Drawer<'_, '_> {
             }
             ChatPart::Diff(diff) => diff_part(ui, diff),
             ChatPart::Custom(custom) => {
-                if let Some(render) = &mut self.render_part {
+                if let Some(render) = &mut self.view.render_part {
                     render(ui, custom);
                 }
             }
@@ -626,16 +579,16 @@ impl Drawer<'_, '_> {
     /// A text part: Markdown with citations, code blocks and pills, or plain text with its line
     /// breaks and pills (RC-CHAT-PARTS-2).
     fn text(&mut self, ui: &mut Ui, part: &ChatTextPart) {
-        let format = part.format.unwrap_or(self.text_format);
+        let format = part.format.unwrap_or(self.view.text_format);
         let response = match format {
             ChatTextFormat::Plain => {
-                let (response, followed) = plain_text(ui, part, self.references);
+                let (response, followed) = plain_text(ui, part, self.view.references);
                 self.follow(followed);
                 response
             }
             ChatTextFormat::Markdown => {
                 #[cfg(feature = "math")]
-                let found = self.math.then(|| {
+                let found = self.view.math.then(|| {
                     // The math is found once while the text stays as it is.
                     let id = ui.make_persistent_id("text-math");
                     memo(ui.ctx(), id, &(&part.text, &part.tokens), || {
@@ -647,7 +600,7 @@ impl Drawer<'_, '_> {
                 #[cfg(not(feature = "math"))]
                 let tokens: &[MessageToken] = {
                     // Without the `math` feature no text reads math.
-                    let _ = self.math;
+                    let _ = self.view.math;
                     &part.tokens
                 };
                 // Only code blocks read them.
@@ -657,7 +610,7 @@ impl Drawer<'_, '_> {
                         .map(token_label)
                         .collect()
                 });
-                let apply = self.apply.clone();
+                let apply = self.view.apply.clone();
                 let mut applied = None;
                 let mut block_index = 0;
                 let mut render = |ui: &mut Ui, block: &MarkdownBlock| {
@@ -698,16 +651,16 @@ impl Drawer<'_, '_> {
                 };
                 let mut markdown = Markdown::new("text", part.text.as_str())
                     .citations(&self.citations)
-                    .images(self.images)
+                    .images(self.view.images)
                     .tokens(tokens);
                 #[cfg(feature = "math")]
                 if let Some(found) = &found {
                     markdown = markdown.math(crate::markdown::MarkdownMath {
                         tokens: &found.math,
-                        renderer: self.math_renderer,
+                        renderer: self.view.math_renderer,
                     });
                 }
-                if let Some(resolve) = self.references {
+                if let Some(resolve) = self.view.references {
                     markdown = markdown.references(resolve);
                 }
                 let shown = markdown.render_block(&mut render).show(ui);
@@ -732,9 +685,9 @@ impl Drawer<'_, '_> {
             .title(part.title.as_deref())
             .duration_ms(part.duration_ms)
             .format(part.format)
-            .images(self.images)
+            .images(self.view.images)
             .expanded(&mut choice)
-            .expands_automatically(self.expands_activity)
+            .expands_automatically(self.view.expands_activity)
             .show(ui);
         self.choose(&part.id, response.toggled);
         self.follow(response.clicked_link);
@@ -745,6 +698,7 @@ impl Drawer<'_, '_> {
         let call = &part.call;
         let target = self.target(&call.id);
         let renderer = self
+            .view
             .renderers
             .iter_mut()
             .find(|(name, _, _)| *name == call.name);
@@ -761,6 +715,7 @@ impl Drawer<'_, '_> {
                         .unwrap_or(call.status == ToolCallStatus::ApprovalRequested),
                 );
                 let glyph = self
+                    .view
                     .glyphs
                     .iter()
                     .find(|(name, _)| *name == call.name)
@@ -768,11 +723,11 @@ impl Drawer<'_, '_> {
                 let mut view = ChatToolCall::new(call)
                     .variant(ToolCallVariant::Row)
                     .glyph(glyph)
-                    .animates_glyph(self.animated_tool_glyphs)
+                    .animates_glyph(self.view.animated_tool_glyphs)
                     .expanded(&mut choice)
-                    .approvable(self.approve)
-                    .deniable(self.deny)
-                    .always_allowable(self.always);
+                    .approvable(self.view.approve)
+                    .deniable(self.view.deny)
+                    .always_allowable(self.view.always);
                 if let Some((_, _, render)) = renderer {
                     let decided = &mut body_decision;
                     view = view.body(move |ui| *decided = render(ui, call));
@@ -821,7 +776,7 @@ impl Drawer<'_, '_> {
     fn steps(&mut self, ui: &mut Ui, id: &str, steps: &[(usize, &ChatPart)], running: bool) {
         let actions = summarize_steps(steps);
         let group = describe_tool_group(steps, running);
-        let labels = self.group_labels.and_then(|labels| labels(&group));
+        let labels = self.view.group_labels.and_then(|labels| labels(&group));
         // A host-labelled group of one kind is led by that kind's glyph.
         let glyph_kind = labels.as_ref().and_then(|labels| {
             labels.glyph_kind.or(match group.kinds.as_slice() {
@@ -837,14 +792,14 @@ impl Drawer<'_, '_> {
         let response = ChatSteps::new(id)
             .running(running)
             .running_kind(running_kind(steps))
-            .animates_glyph(self.animated_tool_glyphs)
+            .animates_glyph(self.view.animated_tool_glyphs)
             .title(running_label.or(steps_title(steps)))
             .complete_label(complete_label)
             .glyph_kind(glyph_kind)
             .actions(&actions)
             .undone_count(count_undone(steps))
             .expanded(&mut choice)
-            .expands_automatically(self.expands_activity)
+            .expands_automatically(self.view.expands_activity)
             .show(ui, |ui| {
                 for (index, step) in steps {
                     ui.push_id(step.key(*index), |ui| match step {

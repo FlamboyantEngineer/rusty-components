@@ -219,24 +219,12 @@ pub(super) fn draw(
         out.retried = Some(id.clone());
     }
     if let Some(Some(parts)) = shown.inner {
-        if parts.approved.is_some() {
-            out.approved = parts.approved;
-        }
-        if parts.denied.is_some() {
-            out.denied = parts.denied;
-        }
-        if parts.always_allowed.is_some() {
-            out.always_allowed = parts.always_allowed;
-        }
-        if parts.answered.is_some() {
-            out.answered = parts.answered;
-        }
-        if parts.dismissed_question.is_some() {
-            out.dismissed_question = parts.dismissed_question;
-        }
-        if parts.applied_code.is_some() {
-            out.applied_code = parts.applied_code;
-        }
+        out.approved = parts.approved.or(out.approved.take());
+        out.denied = parts.denied.or(out.denied.take());
+        out.always_allowed = parts.always_allowed.or(out.always_allowed.take());
+        out.answered = parts.answered.or(out.answered.take());
+        out.dismissed_question = parts.dismissed_question.or(out.dismissed_question.take());
+        out.applied_code = parts.applied_code.or(out.applied_code.take());
         out.clicked_link = parts.clicked_link.or(out.clicked_link.take());
         if let Some(attachment) = parts.retried_attachment {
             out.retried_attachment = Some((id, attachment));
