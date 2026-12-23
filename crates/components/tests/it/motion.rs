@@ -592,3 +592,57 @@ fn filled_rects_where(
         _ => Vec::new(),
     }
 }
+
+// RC-DRAWER-2.3: a drawer released past a third of its size leaves from where it was let go, and
+// opens in its place again.
+#[test]
+fn a_swiped_drawer_leaves_from_where_it_was_released() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(800.0, 600.0))
+        .with_step_dt(0.02)
+        .build_ui_state(
+            |ui, open: &mut bool| {
+                rusty_components::Drawer::new("d").title("Details").show(
+                    ui.ctx(),
+                    open,
+                    |ui, _| {
+                        ui.label("Body");
+                    },
+                );
+            },
+            true,
+        );
+    set_motion(&harness, true);
+    harness.run_steps(60);
+    let left = |harness: &Harness<'_, bool>| {
+        harness
+            .query_by_label("Body")
+            .map(|body| body.rect().left())
+    };
+    let rest = left(&harness).expect("the drawer is open");
+    for _ in 0..2 {
+        let start = egui::pos2(rest + 40.0, 500.0);
+        harness.drag_at(start);
+        harness.run_steps(2);
+        for step in 1..=4 {
+            harness.hover_at(start + egui::vec2(45.0 * step as f32, 0.0));
+            harness.run_steps(2);
+        }
+        let mut last = left(&harness).expect("it follows the pointer");
+        assert!(last > rest + 120.0, "{last} from {rest}");
+        harness.drop_at(start + egui::vec2(180.0, 0.0));
+        for _ in 0..60 {
+            harness.step();
+            let Some(now) = left(&harness) else {
+                break;
+            };
+            assert!(now >= last - 0.5, "it jumped back from {last} to {now}");
+            last = now;
+        }
+        assert!(!*harness.state(), "it closed");
+        assert_eq!(left(&harness), None);
+        *harness.state_mut() = true;
+        harness.run_steps(60);
+        assert_eq!(left(&harness), Some(rest), "it opens in its place");
+    }
+}
