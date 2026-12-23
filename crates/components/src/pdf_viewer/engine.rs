@@ -20,12 +20,16 @@ use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
 
 use super::geometry::Turns;
-use super::limits::asks_too_much;
+use super::limits::{asks_too_much, draws_too_many_forms};
 use super::navigation::{Navigation, read_navigation};
 use super::text::{PageText, read_page_text};
 
 /// The longest side a page may have, in points: far over the 14,400 of the format's own limit.
 const MAX_PAGE_SIDE: f32 = 1_000_000.0;
+
+/// Whether the engine works inside the frame, where nothing can give up on a page it is on
+/// (RC-PDF-VIEWER-1.9).
+const IN_FRAME: bool = cfg!(target_arch = "wasm32");
 
 /// Why a document did not open.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -297,7 +301,7 @@ fn render(pdf: &Pdf, key: RenderKey) -> Result<ColorImage, String> {
         (key.width, key.height)
     };
     let draw = || {
-        if asks_too_much(page) {
+        if asks_too_much(page) || IN_FRAME && draws_too_many_forms(page) {
             return None;
         }
         let cache = RenderCache::new();
@@ -354,7 +358,8 @@ fn read_text(pdf: &Pdf, index: usize) -> Result<PageText, String> {
         .pages()
         .get(index)
         .ok_or_else(|| format!("the document has no page {}", index + 1))?;
-    guard(|| read_page_text(page))
+    guard(|| (!IN_FRAME || !draws_too_many_forms(page)).then(|| read_page_text(page)))
+        .flatten()
         .ok_or_else(|| format!("the text of page {} could not be read", index + 1))
 }
 
@@ -759,6 +764,18 @@ mod tests {
         }
         file += "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
         Arc::from(file.into_bytes())
+    }
+
+    // RC-PDF-VIEWER-1.9: forms that draw forms are counted without drawing them, so the web can
+    // refuse the page.
+    #[test]
+    fn rc_pdf_viewer_1_9_counts_the_forms_a_page_draws() {
+        for (levels, too_many) in [(1, false), (5, false), (7, true), (40, true)] {
+            let (pdf, _, _) = read_document(form_bomb(levels), None).expect("a document");
+            let refused = draws_too_many_forms(&pdf.pages()[0]);
+            assert_eq!(refused, too_many, "{levels} levels");
+            assert!(!draws_too_many_forms(&pdf.pages()[1]));
+        }
     }
 
     fn key(page: usize) -> RenderKey {
