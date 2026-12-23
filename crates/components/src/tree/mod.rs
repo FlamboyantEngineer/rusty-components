@@ -33,9 +33,6 @@ use model::{
     FilterMatch, Filtered, Visit, filter_shown, indeterminate, preorder, propagate, sections,
 };
 
-/// Seconds within which typed letters search together.
-const TYPEAHEAD_SECONDS: f64 = crate::fit::TYPEAHEAD_PAUSE;
-
 /// A tree holding more items than this virtualizes by itself (RC-TREE-4.5).
 pub const TREE_AUTO_VIRTUALIZE: usize = 100;
 
@@ -753,7 +750,7 @@ impl<'a> Tree<'a> {
         if let Some(stop) = &memory.stop
             && ui.memory(|m| m.has_focus(id.with(("row", stop))))
         {
-            memory.typeahead.hold_space(ui, TYPEAHEAD_SECONDS);
+            memory.typeahead.hold_space(ui, crate::fit::TYPEAHEAD_PAUSE);
         }
         let theme = Theme::of(ui);
         let mut focused_row: Option<usize> = None;
@@ -1258,7 +1255,7 @@ impl<'a> Tree<'a> {
         if (self.menu.is_none() && !pass.has_branches) || node.disabled {
             return;
         }
-        let open_keys = context_menu_shortcut(row, row.has_focus());
+        let open_keys = context_menu_shortcut(&row.ctx, row.has_focus());
         let secondary = row.secondary_clicked();
         let keyed = open_keys
             || (!secondary && egui::Popup::is_id_open(ui.ctx(), keyed_context_menu_id(row)));
@@ -1591,7 +1588,7 @@ impl<'a> Tree<'a> {
             .typeahead
             .step(
                 ui,
-                TYPEAHEAD_SECONDS,
+                crate::fit::TYPEAHEAD_PAUSE,
                 TypeaheadFold::Lowercase,
                 place,
                 rows.len(),
@@ -1627,7 +1624,6 @@ fn paint_mark(painter: &egui::Painter, center: egui::Pos2, caret: bool, color: C
     }
 }
 
-/// What a frame's rows share.
 /// The states a tree row shows.
 #[derive(Clone, Copy)]
 struct RowMarks {
@@ -1636,6 +1632,7 @@ struct RowMarks {
     disabled: bool,
 }
 
+/// What a frame's rows share.
 struct Pass<'p, 'n> {
     id: Id,
     memory: &'p mut TreeMemory,

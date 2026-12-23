@@ -9,6 +9,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Avatar, AvatarGroup, Date, Popover, UserIdentity,
     common::{focus_visible, galley, live_region, paint_focus_halo},
+    fit::one_line,
     relative_time::Clock,
     strings,
 };
@@ -50,24 +51,10 @@ impl ChatQuote {
         // `padding: 4px 8px; border-inline-start: 3px; gap: 1px; font-size: sm`.
         let width = ui.available_width();
         let inner_width = (width - 8.0 - 8.0 - 3.0).max(0.0);
-        let mut name = egui::text::LayoutJob::single_section(
-            author.clone(),
-            egui::TextFormat::simple(
-                theme.font(tokens.font_size_sm, Weight::Strong),
-                theme.text(),
-            ),
-        );
-        name.wrap = egui::text::TextWrapping::truncate_at_width(inner_width);
-        let mut excerpt = egui::text::LayoutJob::single_section(
-            self.excerpt.clone(),
-            egui::TextFormat::simple(
-                theme.font(tokens.font_size_sm, Weight::Regular),
-                theme.muted(),
-            ),
-        );
-        excerpt.wrap = egui::text::TextWrapping::truncate_at_width(inner_width);
-        let name = ui.fonts_mut(|f| f.layout_job(name));
-        let excerpt = ui.fonts_mut(|f| f.layout_job(excerpt));
+        let strong = theme.font(tokens.font_size_sm, Weight::Strong);
+        let regular = theme.font(tokens.font_size_sm, Weight::Regular);
+        let (name, _) = one_line(ui, &author, strong, theme.text(), inner_width);
+        let (excerpt, _) = one_line(ui, &self.excerpt, regular, theme.muted(), inner_width);
         let size = vec2(
             name.size().x.max(excerpt.size().x) + 19.0,
             name.size().y + 1.0 + excerpt.size().y + 8.0,
@@ -78,6 +65,7 @@ impl ChatQuote {
             Sense::hover()
         };
         let (rect, response) = ui.allocate_exact_size(size, sense);
+        let response = crate::common::press::once(response);
         if self.pressable {
             let label = strings::chat_quote_label(&author, &self.excerpt);
             crate::common::access::info_labeled(&response, Role::Button, true, &label);
@@ -306,12 +294,8 @@ impl Widget for ChatTypingIndicator {
             color,
         );
         let x = rect.min.x + 3.0 * 5.0 + 2.0 * 3.0 + 6.0;
-        let mut job = egui::text::LayoutJob::single_section(
-            words,
-            egui::TextFormat::simple(theme.font(tokens.font_size_sm, Weight::Regular), color),
-        );
-        job.wrap = egui::text::TextWrapping::truncate_at_width(rect.max.x - x);
-        let text = ui.fonts_mut(|f| f.layout_job(job));
+        let font = theme.font(tokens.font_size_sm, Weight::Regular);
+        let (text, _) = one_line(ui, &words, font, color, rect.max.x - x);
         ui.painter()
             .galley(pos2(x, rect.center().y - text.size().y / 2.0), text, color);
         response
@@ -355,7 +339,7 @@ impl Widget for ChatReadReceipts {
                 .label(label.clone()),
         );
         let id = ui.make_persistent_id(("chat-read-receipts", &names));
-        let button = ui.interact(group.rect, id, Sense::click());
+        let button = crate::common::press::button(ui, group.rect, id);
         crate::common::access::info_labeled(&button, Role::Button, true, &label);
         if focus_visible(&button) {
             let theme = Theme::of(ui);

@@ -594,7 +594,7 @@ impl<'a> Carousel<'a> {
         for picker in 0..pickers {
             let rect = Rect::from_min_size(pos2(x, row.min.y), size);
             x += size.x + gap;
-            let response = ui.interact(rect, id.with(("picker", picker)), Sense::click());
+            let response = crate::common::press::button(ui, rect, id.with(("picker", picker)));
             let current = picker == *index;
             crate::common::access::widget_info(&response, &|| {
                 WidgetInfo::selected(Role::Button, true, current, format!("Slide {}", picker + 1))

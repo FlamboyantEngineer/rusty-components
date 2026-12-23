@@ -412,3 +412,16 @@ fn narrow_widths_draw() {
         );
     }
 }
+
+// RC-CHAT-LIST-12.1: the menu is named by its conversation.
+#[test]
+fn rc_chat_list_12_1_the_menu_is_named() {
+    let mut harness = harness(host());
+    harness.run_steps(2);
+    let row = harness.get_by_role_and_label(Role::Row, "Trip notes, Has earlier versions");
+    row.click();
+    harness.run_steps(2);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::Menu, "Actions for Trip notes");
+}

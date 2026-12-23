@@ -565,7 +565,6 @@ struct CellLook<'l> {
     enabled: bool,
 }
 
-/// Draws the group and its cells; returns the group's response and the cell a press focused.
 /// Where the cells stand. Reference: `width: calc(control-height + 4px); height:
 /// calc(control-height + 8px)`, a 6 pixel gap and a 10 pixel dash; shadcn: square cells sharing
 /// borders, a 9 pixel dash with 11.5 pixels of margin on each side.
@@ -624,6 +623,7 @@ fn paint_dash(ui: &Ui, theme: &Theme, center: Pos2) {
     ui.painter().rect_filled(rect, CornerRadius::same(1), color);
 }
 
+/// Draws the group and its cells; returns the group's response and the cell a press focused.
 fn draw_cells(
     ui: &mut Ui,
     group_id: Id,

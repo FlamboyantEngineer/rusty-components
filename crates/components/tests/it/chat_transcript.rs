@@ -55,6 +55,7 @@ struct Host {
     first_unread: Option<String>,
     inert: bool,
     actions: bool,
+    conversation: Option<u32>,
 }
 
 fn host(count: usize) -> Host {
@@ -98,7 +99,11 @@ fn harness_stepping(host: Host, step: f32) -> Harness<'static, Host> {
                     .collect();
                 let items = host.items.clone();
                 let actions = host.actions;
-                let out = ChatTranscript::new("chat", &entries)
+                let mut transcript = ChatTranscript::new("chat", &entries);
+                if let Some(conversation) = host.conversation {
+                    transcript = transcript.conversation(conversation);
+                }
+                let out = transcript
                     .virtualized(host.virtualized)
                     .keep(host.kept.as_deref())
                     .highlighted(host.highlighted.as_deref())
@@ -1055,4 +1060,229 @@ fn read_receipts_name_and_list_the_readers() {
         );
     }
     harness.get_by_label("Eli");
+}
+
+// RC-CHAT-TRANSCRIPT-1.6: a run of undrawn rows keeps its whole height below the history line or
+// a kept row, so a slow wheel moves the view as far as it does without them, and then it rests.
+#[test]
+fn a_slow_wheel_moves_a_virtualized_history() {
+    let travel = |has_older: bool, kept: Option<&str>, step: f32| {
+        let mut host = host(60);
+        host.virtualized = true;
+        host.has_older = has_older;
+        host.kept = kept.map(str::to_owned);
+        let mut harness = harness_stepping(host, 1.0 / 60.0);
+        harness.run_steps(10);
+        let from = top_of_note(&harness, 59);
+        for _ in 0..20 {
+            wheel(&harness, step);
+            harness.run_steps(1);
+        }
+        harness.run_steps(60);
+        let moved = top_of_note(&harness, 59) - from;
+        let resting = (0..20).all(|_| {
+            harness.run_steps(1);
+            !repaints(&harness)
+        });
+        (moved, resting)
+    };
+    for step in [8.0, 30.0] {
+        let (plain, _) = travel(false, None, step);
+        assert!(plain > 15.0 * step, "{plain}");
+        for (has_older, kept) in [(true, None), (false, Some("m0"))] {
+            let (moved, resting) = travel(has_older, kept, step);
+            assert!((moved - plain).abs() < 1.0, "{moved} for {plain}, {kept:?}");
+            assert!(resting, "it keeps repainting: {has_older} {kept:?} {step}");
+        }
+    }
+}
+
+/// Whether the last frame asked for another at once.
+fn repaints(harness: &Harness<'_, Host>) -> bool {
+    harness.output().viewport_output[&egui::ViewportId::ROOT]
+        .repaint_delay
+        .is_zero()
+}
+
+/// Where the focused message stands among the messages, from 1.
+fn focused_position(harness: &Harness<'_, Host>) -> Option<usize> {
+    harness
+        .query_all_by_role(Role::Article)
+        .find(|node| node.accesskit_node().is_focused())
+        .and_then(|node| node.accesskit_node().position_in_set())
+}
+
+// RC-CHAT-TRANSCRIPT-3.1: when the message that holds focus leaves, focus moves to the message
+// now in its place, else to the one before it, and the arrows go on from there.
+#[test]
+fn focus_moves_on_when_its_message_leaves() {
+    let mut harness = harness(host(6));
+    harness.run_steps(6);
+    harness.get_by_label("Note 4").click();
+    harness.run_steps(6);
+    assert_eq!(focused_position(&harness), Some(5));
+    harness.state_mut().items.remove(4);
+    harness.run_steps(6);
+    assert_eq!(focused_position(&harness), Some(5));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Cleo"));
+    // Note 5 was the last: its place is empty now.
+    harness.state_mut().items.remove(4);
+    harness.run_steps(6);
+    assert_eq!(focused_position(&harness), Some(4));
+    harness.key_press(Key::ArrowUp);
+    harness.run_steps(4);
+    assert_eq!(focused_position(&harness), Some(3));
+}
+
+// RC-CHAT-TRANSCRIPT-3.1: the same when a control inside the message holds focus.
+#[test]
+fn focus_moves_on_from_a_control_of_a_message_that_leaves() {
+    let mut host = host(6);
+    host.actions = true;
+    let mut harness = harness(host);
+    harness.run_steps(6);
+    harness.get_by_label("Note 2").click();
+    harness.run_steps(6);
+    harness.key_press(Key::Enter);
+    harness.run_steps(4);
+    assert_eq!(focused_position(&harness), None);
+    harness.state_mut().items.remove(2);
+    harness.run_steps(6);
+    assert_eq!(focused_position(&harness), Some(3));
+}
+
+// RC-CHAT-TRANSCRIPT-1.5: when the server's id replaces a sent message's temporary one, it is
+// the same message: the view stays where the reader left it, and nothing glides.
+#[test]
+fn a_sent_message_keeps_its_place_under_its_new_id() {
+    let mut harness = sent_question(12);
+    harness.run_steps(45);
+    for _ in 0..3 {
+        wheel(&harness, 40.0);
+        harness.run_steps(2);
+    }
+    harness.run_steps(30);
+    let left = top_of(&harness, "My question");
+    assert!(left > 100.0, "{left}");
+    if let Some(sent) = harness.state_mut().items.last_mut() {
+        sent.id = "srv".to_owned();
+    }
+    for _ in 0..30 {
+        harness.run_steps(1);
+        let top = top_of(&harness, "My question");
+        assert!((top - left).abs() < 1.0, "{left} -> {top}");
+    }
+}
+
+// RC-CHAT-TRANSCRIPT-1.5: a message held at the top stays held under its new id, and the reply
+// that comes with the id fills in below it.
+#[test]
+fn a_held_message_stays_held_under_its_new_id() {
+    let mut harness = sent_question(12);
+    harness.run_steps(45);
+    let held = top_of(&harness, "My question");
+    assert!(held < 60.0, "{held}");
+    let state = harness.state_mut();
+    if let Some(sent) = state.items.last_mut() {
+        sent.id = "srv".to_owned();
+    }
+    state.items.push(item("reply", "Ben", "On it"));
+    for _ in 0..30 {
+        harness.run_steps(1);
+        let top = top_of(&harness, "My question");
+        assert!((top - held).abs() < 1.0, "{held} -> {top}");
+    }
+}
+
+// RC-CHAT-TRANSCRIPT-1.5, 3.7: the only message under a new id is known again in a named
+// conversation, so what comes with it is an arrival; without a name the conversation starts over.
+#[test]
+fn an_only_message_is_known_again_in_a_named_conversation() {
+    for (conversation, announced) in [(Some(1), true), (None, false)] {
+        let mut host = host(0);
+        host.anchor = true;
+        host.conversation = conversation;
+        let mut harness = harness(host);
+        harness.run_steps(4);
+        let state = harness.state_mut();
+        state.items.push(item("temp", "Ana", "My question"));
+        harness.run_steps(4);
+        let state = harness.state_mut();
+        state.items = vec![
+            item("srv", "Ana", "My question"),
+            item("reply", "Ben", "On it"),
+        ];
+        harness.run_steps(6);
+        assert_eq!(
+            harness
+                .query_by_label_contains("New message from Ben: On it")
+                .is_some(),
+            announced,
+            "{conversation:?}"
+        );
+    }
+}
+
+// RC-CHAT-TRANSCRIPT-1.5: older messages that load during the glide move it along, so the sent
+// message only ever comes closer to the top.
+#[test]
+fn older_messages_move_the_glide_along() {
+    let mut harness = sent_question(20);
+    harness.run_steps(12);
+    let mut last = top_of(&harness, "My question");
+    assert!(last > 100.0, "in mid glide: {last}");
+    let state = harness.state_mut();
+    let older = (0..20).map(|n| item(&format!("old{n}"), "Ben", &format!("Older {n}")));
+    state.items.splice(0..0, older);
+    for _ in 0..40 {
+        harness.run_steps(1);
+        let top = top_of(&harness, "My question");
+        assert!(top <= last + 0.5 && top > 0.0, "{last} -> {top}");
+        last = top;
+    }
+    assert!(last < 60.0, "{last}");
+}
+
+// RC-CHAT-TRANSCRIPT-4.4: a counted message the host takes out again leaves the count.
+#[test]
+fn the_count_of_new_messages_forgets_those_removed() {
+    let mut harness = harness(host(20));
+    harness.run_steps(6);
+    wheel(&harness, 200.0);
+    harness.run_steps(6);
+    for n in 0..3 {
+        let id = format!("new{n}");
+        harness.state_mut().items.push(item(&id, "Ben", "News"));
+    }
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Button, "3 new messages");
+    harness.state_mut().items.truncate(21);
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Button, "1 new message");
+}
+
+// RC-CHAT-TRANSCRIPT-1.5: a press on the log stops the glide where it is, so what the reader
+// presses does not move away; one beside the log does not.
+#[test]
+fn a_press_stops_the_glide() {
+    for (pressed, stops) in [
+        (egui::pos2(300.0, 150.0), true),
+        (egui::pos2(300.0, 450.0), false),
+    ] {
+        let mut harness = sent_question(20);
+        harness.run_steps(9);
+        harness.event(egui::Event::PointerMoved(pressed));
+        harness.event(egui::Event::PointerButton {
+            pos: pressed,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(1);
+        let at = top_of(&harness, "My question");
+        assert!(at > 100.0, "in mid glide: {at}");
+        harness.run_steps(30);
+        let top = top_of(&harness, "My question");
+        assert_eq!((top - at).abs() < 1.0, stops, "{at} -> {top}");
+    }
 }

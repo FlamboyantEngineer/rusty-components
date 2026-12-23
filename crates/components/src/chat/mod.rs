@@ -97,7 +97,8 @@ pub struct ChatResponse {
     pub attachment_retried: Option<String>,
     /// The queued message the reader began editing, or `None` when the edit ended
     /// (`onQueuedEditChange`): a host holds that message back meanwhile, from the queue and
-    /// from Steer (RC-CHAT-4.5).
+    /// from Steer (RC-CHAT-4.5). An edit that another conversation ended is reported in that
+    /// conversation's first frame.
     pub queued_edit_changed: Option<Option<String>>,
     /// A "+" menu item the reader chose.
     pub menu: Option<ComposerMenuEvent>,
@@ -314,7 +315,6 @@ impl State {
         self.editing_queued = None;
     }
 
-    /// Waits for the host's answer to `message`.
     /// The draft to hand the host: when the conversation loads and after each edit, but not an
     /// edit session's text (RC-CHAT-4.11).
     fn draft_to_report(
@@ -424,6 +424,7 @@ impl State {
         out.attachment_retried = list.retried;
     }
 
+    /// Waits for the host's answer to `message`.
     fn await_answer(&mut self, sent: Sent, message: &ComposerMessage) {
         self.awaiting = Some(Awaiting {
             sent,
@@ -1502,14 +1503,18 @@ impl<'a> Chat<'a> {
             .map_or_else(|| id.to_owned(), |p| p.name.clone())
     }
 
-    /// The header's line: who is typing, else the status text of the reply that streams.
-    fn header_status(&self) -> Option<String> {
-        let names: Vec<String> = self
-            .typing
+    /// The names of the others who are typing.
+    fn typing_names(&self) -> Vec<String> {
+        self.typing
             .iter()
             .filter(|id| id.as_str() != self.current_user)
             .map(|id| self.name_of(id))
-            .collect();
+            .collect()
+    }
+
+    /// The header's line: who is typing, else the status text of the reply that streams.
+    fn header_status(&self) -> Option<String> {
+        let names = self.typing_names();
         if !names.is_empty() {
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
             return Some(strings::chat_typing(&names));
@@ -1538,6 +1543,8 @@ impl<'a> Chat<'a> {
         let state_id = id.with("state");
         // Taken out and put back at the end, so its maps are not cloned every frame.
         let mut state: State = ui.data_mut(|d| d.remove_temp(state_id)).unwrap_or_default();
+        // Another conversation ends the edit too, so it is read before the state starts over.
+        let queued_edit_before = state.editing_queued.clone();
         if state.conversation != conversation {
             state = State {
                 conversation,
@@ -1556,7 +1563,6 @@ impl<'a> Chat<'a> {
             self.sends_now = false;
         }
         let now = ui.input(|i| i.time);
-        let queued_edit_before = state.editing_queued.clone();
         self.settle(&mut state, now);
         let assistant = self.is_assistant();
         let total = self.height.unwrap_or_else(|| ui.available_height());
@@ -1655,12 +1661,7 @@ impl<'a> Chat<'a> {
         );
         // The bottom block, measured for the next frame's transcript height.
         let top = column.cursor().min.y;
-        let names: Vec<String> = self
-            .typing
-            .iter()
-            .filter(|id| id.as_str() != self.current_user)
-            .map(|id| self.name_of(id))
-            .collect();
+        let names = self.typing_names();
         // While nobody types the line takes no room (`.ui-chat__typing[data-empty]`).
         if !names.is_empty() {
             column.add(ChatTypingIndicator::new(names));
@@ -1769,7 +1770,8 @@ impl<'a> Chat<'a> {
         // The host reports Pending a frame or so after the chat asks; until it does, or until
         // the line could show, the progress stands.
         if self.submission == Submission::Pending {
-            state.progress_seen = true;
+            // A wait the host began by itself leaves a later send's progress alone.
+            state.progress_seen = state.progress.is_some();
         } else if state
             .progress
             .is_some_and(|(_, since)| state.progress_seen || now - since >= PROGRESS_DELAY)
@@ -1900,13 +1902,14 @@ impl<'a> Chat<'a> {
 
     /// The messages grouped by day and author: last frame's while the ids, authors, times,
     /// deliveries, first unread message and time zone stay the same, as a streaming reply
-    /// keeps them (RC-CHAT-1.7).
+    /// keeps them (RC-CHAT-1.7). Without the messages the chat leaves out (RC-CHAT-1.6).
     fn grouped(&self, state: &mut State) -> Arc<Vec<ChatSequenceItem>> {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.first_unread.hash(&mut hasher);
         self.group_gap.map(f64::to_bits).hash(&mut hasher);
         for m in self.messages {
             (&m.id, m.author_id.as_deref(), &m.created_at, m.delivery).hash(&mut hasher);
+            row::is_shown(self, m).hash(&mut hasher);
         }
         let key = hasher.finish();
         if let Some(grouped) = &state.grouped
@@ -1915,10 +1918,15 @@ impl<'a> Chat<'a> {
         {
             return Arc::clone(&grouped.items);
         }
-        let groupable: Vec<GroupableMessage> = self
+        let shown: Vec<(usize, &ChatMessageData)> = self
             .messages
             .iter()
-            .map(|m| {
+            .enumerate()
+            .filter(|(_, message)| row::is_shown(self, message))
+            .collect();
+        let groupable: Vec<GroupableMessage> = shown
+            .iter()
+            .map(|(_, m)| {
                 let mut g = GroupableMessage::new(&m.id, m.author_id.as_deref(), &m.created_at);
                 g.system = m.author_id.is_none();
                 g.delivery = m.delivery;
@@ -1930,7 +1938,16 @@ impl<'a> Chat<'a> {
         if let Some(gap) = self.group_gap {
             options.max_gap = gap;
         }
-        let items = Arc::new(group_chat_messages(&groupable, &options));
+        let mut items = group_chat_messages(&groupable, &options);
+        // The items count in the messages the host gave.
+        for item in &mut items {
+            if let ChatSequenceItem::Message { index, .. } = item
+                && let Some(&(given, _)) = shown.get(*index)
+            {
+                *index = given;
+            }
+        }
+        let items = Arc::new(items);
         state.grouped = Some(Grouped {
             key,
             time_zone: self.time_zone.clone(),
@@ -2233,7 +2250,6 @@ impl<'a> Chat<'a> {
     }
 }
 
-/// The banner above the composer's input: what is replied to or edited, and Cancel reply.
 /// The edit the composer holds, by its session key: the queued message's, else the sent
 /// message's text while it can be edited.
 fn edit_session<'m>(
@@ -2251,6 +2267,7 @@ fn edit_session<'m>(
     Some((("message", message.id.as_str()), editable_text(message)?))
 }
 
+/// The banner above the composer's input: what is replied to or edited, and Cancel reply.
 fn banner_view(ui: &mut Ui, label: &str, quote: Option<&(String, String)>, cancel: &mut bool) {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;

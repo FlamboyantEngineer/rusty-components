@@ -23,6 +23,7 @@ struct Host {
     typing: Vec<String>,
     submission: Submission,
     events: Vec<String>,
+    queued_edits: Vec<String>,
     title: Option<&'static str>,
     disclaimer: Option<&'static str>,
     queue: Vec<ChatQueuedMessage>,
@@ -75,6 +76,7 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         typing: Vec::new(),
         submission: Submission::Idle,
         events: Vec::new(),
+        queued_edits: Vec::new(),
         title: None,
         disclaimer: None,
         queue: Vec::new(),
@@ -124,6 +126,17 @@ fn record(host: &mut Host, out: &ChatResponse) {
     }
     if let Some((id, edit)) = &out.edited {
         host.events.push(format!("edited {id} {}", edit.text));
+    }
+    if let Some(link) = &out.clicked_link {
+        host.events.push(format!("followed {link}"));
+    }
+    if let Some(edited) = &out.queued_edit_changed {
+        let id = edited.as_deref().unwrap_or("-");
+        host.queued_edits.push(id.to_owned());
+    }
+    if let Some(id) = &out.deleted {
+        host.events.push(format!("deleted {id}"));
+        host.messages.retain(|m| &m.id != id);
     }
     if let Some((id, change)) = &out.reacted {
         host.events
@@ -1840,4 +1853,185 @@ fn rc_chat_1_12_narrow_widths_draw() {
         harness.run_steps(3);
         harness.get_by_role_and_label(Role::MultilineTextInput, INPUT);
     }
+}
+
+// RC-CHAT-TRANSCRIPT-3.1: deleting a message from its own menu moves focus to the message now in
+// its place.
+#[test]
+fn rc_chat_transcript_3_1_focus_after_deleting_from_the_menu() {
+    let at = |n: usize| format!("2026-03-02T10:00:0{n}Z");
+    let messages = (0..4)
+        .map(|n| {
+            let author = if n == 1 { "me" } else { "ana" };
+            message(&format!("m{n}"), Some(author), &at(n), &format!("Note {n}"))
+        })
+        .collect();
+    let mut harness = harness(host(messages, ChatPreset::Standard));
+    harness.run_steps(4);
+    harness.get_by_label("Note 1").click();
+    harness.run_steps(4);
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F10);
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Delete")
+        .click();
+    harness.run_steps(6);
+    // The dialog's button; the message's own bar has one too.
+    let confirm = harness.query_all_by_role_and_label(Role::Button, "Delete");
+    confirm.last().expect("the dialog").click();
+    harness.run_steps(8);
+    assert_eq!(harness.state().events, ["deleted m1"]);
+    let focused = harness
+        .query_all_by_role(Role::Article)
+        .find(egui_kittest::Node::is_focused)
+        .and_then(|node| node.accesskit_node().position_in_set());
+    assert_eq!(focused, Some(2));
+}
+
+// RC-CHAT-PARTS-2.7: the chat reports the link the reader followed in a message.
+#[test]
+fn rc_chat_parts_2_7_a_followed_link_is_reported() {
+    let messages = vec![message(
+        "r1",
+        Some("ana"),
+        "2026-03-02T10:00:00Z",
+        "See [the record](#record).",
+    )];
+    let mut harness = harness(host(messages, ChatPreset::Standard));
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::Link, "the record")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["followed #record"]);
+}
+
+// RC-CHAT-4.5: showing another conversation ends the edit of a queued message, and says so.
+#[test]
+fn rc_chat_4_5_another_conversation_ends_the_queued_edit() {
+    let mut host = host(conversation(), ChatPreset::Assistant);
+    host.queue = queued();
+    host.pending = true;
+    let mut harness = harness(host);
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::ArrowUp);
+    harness.run_steps(2);
+    assert_eq!(harness.state().queued_edits, ["q2"]);
+    harness.state_mut().conversation = "c2";
+    harness.run_steps(3);
+    assert_eq!(harness.state().queued_edits, ["q2", "-"]);
+}
+
+// RC-CHAT-5.5: the history starts on the current conversation, in view, so Enter stays there;
+// typing starts on the first match, and a list without it on its first row.
+#[test]
+fn rc_chat_5_5_history_starts_on_the_current_conversation() {
+    for (current, typed, chosen) in [
+        ("30", "", "open 30"),
+        ("30", "Trip 2", "open 2"),
+        ("elsewhere", "", "open 1"),
+    ] {
+        let mut host = host(conversation(), ChatPreset::Assistant);
+        host.conversation = current;
+        host.recent = Some(
+            (1..=40)
+                .map(|i| ChatConversation::new(i.to_string(), format!("Trip {i}")))
+                .collect(),
+        );
+        let mut h = harness(host);
+        h.run_steps(4);
+        open_history(&mut h);
+        if current == "30" {
+            h.get_by_role_and_label(Role::ListBoxOption, "Trip 30");
+        }
+        if !typed.is_empty() {
+            h.get_by_role(Role::SearchInput).type_text(typed);
+            h.run_steps(3);
+        }
+        h.key_press(egui::Key::Enter);
+        h.run_steps(4);
+        assert_eq!(h.state().events, ["history", chosen], "{current} {typed:?}");
+    }
+}
+
+// RC-CHAT-1.6: a chat between people leaves out a message that holds only an assistant's work,
+// with its day, unless it streams, failed, was deleted, has reactions or shows a status.
+#[test]
+fn rc_chat_1_6_standard_preset_leaves_out_messages_of_assistant_work() {
+    let work = || {
+        let mut reply = message("w1", Some("bot"), "2026-02-20T10:00:00Z", "");
+        reply.parts = vec![ChatPart::ToolCall(rusty_components::ChatToolCallPart {
+            call: ToolCallData::new("c1", "search_notes"),
+            grouping: rusty_components::ToolGrouping::Standalone,
+            default_expanded: None,
+        })];
+        reply
+    };
+    let articles = |reply: ChatMessageData, preset: ChatPreset| {
+        let messages = vec![
+            reply,
+            message("m1", Some("ana"), "2026-03-02T10:00:00Z", "Hello"),
+        ];
+        let mut harness = harness(host(messages, preset));
+        harness.run_steps(4);
+        let days = harness.query_all_by_label_contains("February").count();
+        (harness.query_all_by_role(Role::Article).count(), days > 0)
+    };
+    assert_eq!(articles(work(), ChatPreset::Standard), (1, false));
+    assert_eq!(articles(work(), ChatPreset::Assistant), (2, true));
+    let mut kept = vec![work(); 5];
+    kept[0].status = ChatStatus::Streaming;
+    kept[1].status = ChatStatus::Error;
+    kept[2].deleted = true;
+    kept[3].reactions = vec![rusty_components::ChatReaction::by("\u{1F44D}", ["ana"])];
+    kept[4].status_text = Some("Looking".to_owned());
+    for reply in kept {
+        assert_eq!(articles(reply, ChatPreset::Standard), (2, true));
+    }
+}
+
+// RC-CHAT-4.6: a wait the host began by itself does not take the next send's progress away.
+#[test]
+fn rc_chat_4_6_progress_line_after_the_host_was_busy() {
+    let mut harness = harness(host(conversation(), ChatPreset::Standard));
+    harness.run();
+    harness.state_mut().submission = Submission::Pending;
+    harness.run_steps(2);
+    harness.state_mut().submission = Submission::Idle;
+    harness.run_steps(2);
+    let input = (Role::MultilineTextInput, "Message");
+    harness.get_by_role_and_label(input.0, input.1).click();
+    harness.run();
+    harness
+        .get_by_role_and_label(input.0, input.1)
+        .type_text("Hello");
+    harness.key_press(egui::Key::Enter);
+    // The host reports the wait a frame after it takes the message.
+    harness.step();
+    harness.state_mut().submission = Submission::Pending;
+    harness.run_steps(5);
+    harness.get_by_role_and_label(Role::Status, "Sending\u{2026}");
+}
+
+// RC-CHAT-TRANSCRIPT-2: a message, and a file, that is no longer drawn leaves nothing behind.
+#[test]
+fn rc_chat_transcript_2_messages_shown_before_leave_no_state() {
+    let mut harness = harness(host(conversation(), ChatPreset::Standard));
+    let mut kept = |topic: u32| {
+        harness.state_mut().messages = (0..6)
+            .map(|index| {
+                let id = format!("{topic}-{index}");
+                message(&id, Some("ana"), "2026-03-02T09:40:00Z", "Hello")
+            })
+            .collect();
+        harness.run_steps(4);
+        harness.ctx.data(egui::util::IdTypeMap::len)
+    };
+    let first = (0..3).map(&mut kept).last();
+    let later = (3..9).map(&mut kept).last();
+    assert_eq!(first, later);
 }

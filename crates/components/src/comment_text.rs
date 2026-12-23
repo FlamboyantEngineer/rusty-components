@@ -4,7 +4,7 @@
 use std::{ops::Range, sync::Arc};
 
 use egui::{
-    Id, Rect, Response, Sense, Ui, Vec2, Widget,
+    Id, Rect, Response, Ui, Vec2, Widget,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -518,7 +518,7 @@ fn mention_card(
         return;
     }
     let rect = rect.expand2(vec2(4.0, 0.0));
-    let chip = ui.interact(rect, chip_id, Sense::click());
+    let chip = crate::common::press::button(ui, rect, chip_id);
     crate::common::access::info_labeled(&chip, Role::Button, true, &mention.name);
     let held_id = chip_id.with("held");
     let mut held = ui

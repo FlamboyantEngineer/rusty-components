@@ -17,14 +17,7 @@ use crate::{
 pub fn is_awaiting_reader(part: &ChatPart) -> bool {
     match part {
         ChatPart::Question(question) => question.status == ChatQuestionStatus::Pending,
-        ChatPart::ToolCall(tool) => {
-            tool.call.status == ToolCallStatus::ApprovalRequested
-                && tool
-                    .call
-                    .approval
-                    .as_ref()
-                    .is_none_or(|approval| approval.decision.is_none())
-        }
+        ChatPart::ToolCall(tool) => tool.call.approval_pending(),
         ChatPart::Text(_)
         | ChatPart::Reasoning(_)
         | ChatPart::Plan(_)

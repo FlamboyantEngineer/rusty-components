@@ -479,7 +479,7 @@ impl SelectField<'_> {
                 pos2(frame_rect.right() + 4.0, frame_rect.top() + 4.0),
                 Vec2::splat(clear_side),
             );
-            let response = ui.interact(rect, id.with("clear"), Sense::click());
+            let response = crate::common::press::button(ui, rect, id.with("clear"));
             let name = strings::clear_value(&self.options.label);
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
             response

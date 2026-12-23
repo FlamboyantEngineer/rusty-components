@@ -128,16 +128,21 @@ pub(crate) fn one_line(
     color: egui::Color32,
     max_width: f32,
 ) -> (Arc<Galley>, bool) {
-    let mut job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(font, color));
+    let job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(font, color));
+    let galley = one_line_job(ui, job, max_width);
+    let cut = galley.elided;
+    (galley, cut)
+}
+
+/// `job` on one line, cut with an ellipsis to `max_width`.
+pub(crate) fn one_line_job(ui: &Ui, mut job: LayoutJob, max_width: f32) -> Arc<Galley> {
     job.wrap = TextWrapping {
         max_width: max_width.max(0.0),
         max_rows: 1,
         break_anywhere: true,
         overflow_character: Some('…'),
     };
-    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let cut = galley.elided;
-    (galley, cut)
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
 /// Keeps the arrow keys (and Home and End) with the focused item of a group, which moves focus

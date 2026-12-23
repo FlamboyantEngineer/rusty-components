@@ -4,10 +4,20 @@
 use std::collections::BTreeSet;
 
 use egui::{Event, Key, Modifiers, OutputCommand, Role, Ui, vec2};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+#[cfg(feature = "charts")]
+use rusty_components::{BarChart, BarSeries};
 use rusty_components::{
-    Breadcrumb, Button, Card, Checkbox, Choice, Crumb, Link, ListView, ListViewItem,
-    MultiChoiceGroup, NavigationLink, NavigationMenu, SelectionBehavior, SelectionMode, Switch,
+    BooleanField, BooleanVariant, Breadcrumb, Button, Card, Checkbox, Choice, Crumb, ListView,
+    ListViewItem, MultiChoiceGroup, NavigationLink, NavigationMenu, SelectionBehavior,
+    SelectionMode, Switch,
+};
+#[cfg(feature = "conversation")]
+use rusty_components::{
+    ChatQuote, ChatSource, ChatSources, ChatToolCall, Link, ToolCallData, ToolCallStatus,
 };
 
 /// Presses `key` and holds it for five frames: one press, four repeats, no release.
@@ -387,4 +397,118 @@ fn a_script_address_opens_nothing() {
         let opened = followed(Role::Link, "Guide", Modifiers::NONE, link(url));
         assert_eq!(opened, [(url.to_owned(), true)]);
     }
+}
+
+/// The states assistive technology reads of what is named `label`: pressed or on, and open.
+fn told<S>(
+    harness: &Harness<'_, S>,
+    label: &str,
+) -> Vec<(Option<egui::accesskit::Toggled>, Option<bool>)> {
+    harness
+        .query_all_by_label(label)
+        .map(|node| {
+            let node = node.accesskit_node();
+            (node.data().toggled(), node.data().is_expanded())
+        })
+        .collect()
+}
+
+/// Holds Space on the control named `label`: its state changes with the press and then stays.
+fn expect_one_change(name: &str, label: &str, show: impl Fn(&mut Ui)) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 480.0))
+        .build_ui(show);
+    harness.run_steps(3);
+    if let Some(control) = harness.query_all_by_label(label).next() {
+        control.focus();
+    }
+    harness.run_steps(2);
+    let before = told(&harness, label);
+    let mut states = Vec::new();
+    for step in 0..5 {
+        harness.input_mut().events.push(Event::Key {
+            key: Key::Space,
+            physical_key: None,
+            pressed: true,
+            repeat: step > 0,
+            modifiers: Modifiers::NONE,
+        });
+        harness.step();
+        states.push(told(&harness, label));
+    }
+    let after = &states[1];
+    assert_ne!(*after, before, "{name}: the press changes it");
+    assert!(
+        states[1..].iter().all(|state| state == after),
+        "{name}: {states:?}"
+    );
+}
+
+// RC-FOCUS-1.4: a held Space turns a boolean field's switch once.
+#[test]
+fn a_held_space_turns_a_boolean_switch_once() {
+    let changes = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = std::rc::Rc::clone(&changes);
+    let mut harness = Harness::new_ui_state(
+        move |ui, value: &mut Option<bool>| {
+            let before = *value;
+            let _ = BooleanField::new("Alerts", value)
+                .variant(BooleanVariant::Switch)
+                .show(ui);
+            seen.set(seen.get() + usize::from(*value != before));
+        },
+        Some(false),
+    );
+    harness
+        .get_by_role_and_label(Role::Switch, "Alerts")
+        .focus();
+    harness.run();
+    hold(&mut harness, Key::Space);
+    assert_eq!(changes.get(), 1);
+    assert_eq!(*harness.state(), Some(true));
+}
+
+// RC-FOCUS-1.4: a held Space hides a series, and turns a chart to its table, once.
+#[cfg(feature = "charts")]
+#[test]
+fn a_held_space_turns_a_charts_buttons_once() {
+    let chart = |ui: &mut Ui| {
+        BarChart::new("fruit", "Crates sold")
+            .categories(["Q1", "Q2"])
+            .series(BarSeries::new("apples", "Apples", [42.0, 55.0]))
+            .series(BarSeries::new("pears", "Pears", [24.0, 28.0]))
+            .show(ui);
+    };
+    expect_one_change("legend item", "Apples", chart);
+    expect_one_change("view toggle", "Show as table", chart);
+}
+
+// RC-FOCUS-1.4: a held Space opens a tool call, its sources and who read a message once, and
+// presses a quote once.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_held_space_turns_the_disclosures_of_a_chat_once() {
+    let call = ToolCallData {
+        status: ToolCallStatus::Succeeded,
+        ..ToolCallData::new("c1", "search_recipes")
+    };
+    expect_one_change("tool call", "Search recipes Done", move |ui| {
+        ChatToolCall::new(&call).show(ui);
+    });
+    expect_one_change("sources", "Sources (1)", |ui| {
+        ChatSources::new("sources", &[ChatSource::new("Field guide")]).show(ui);
+    });
+    let mut harness = Harness::new_ui_state(
+        |ui, presses: &mut usize| {
+            let quote = ChatQuote::new("Ana", "See you at noon").pressable(true);
+            *presses += usize::from(quote.show(ui).clicked());
+        },
+        0,
+    );
+    harness
+        .get_by_label("Quote from Ana: See you at noon")
+        .focus();
+    harness.run();
+    hold(&mut harness, Key::Space);
+    assert_eq!(*harness.state(), 1);
 }

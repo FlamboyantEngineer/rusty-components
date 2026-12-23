@@ -692,8 +692,7 @@ fn toggle(
     linked: &mut LinkedMemory,
     theme: &Theme,
 ) -> Response {
-    let response = ui
-        .interact(rect, id.with(("layer", index, layer as u8)), Sense::click())
+    let response = crate::common::press::button(ui, rect, id.with(("layer", index, layer as u8)))
         .on_hover_cursor(CursorIcon::PointingHand);
     let Some(channel) = chart.channel_at(index) else {
         return response;

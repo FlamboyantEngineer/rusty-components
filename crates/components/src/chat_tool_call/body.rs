@@ -4,20 +4,9 @@
 use egui::{Align, Frame, Layout, Margin, RichText, Sense, Stroke, Ui, accesskit::Role, vec2};
 use rusty_theme::{Theme, Weight};
 
-use egui::cache::{ComputerMut, FrameCache};
-
 use super::{ToolCallData, ToolCallStatus, format_tool_value};
+use crate::common::memory::memo;
 use crate::{CopyButton, Glyph, ScrollAxis, ScrollRegion, Size, strings};
-
-/// Formats arguments and results for [`part`]'s frame cache.
-#[derive(Default)]
-struct Formatter;
-
-impl<'a> ComputerMut<&'a str, String> for Formatter {
-    fn compute(&mut self, value: &'a str) -> String {
-        format_tool_value(value)
-    }
-}
 
 /// Draws the body under the trigger.
 pub(super) fn show(ui: &mut Ui, data: &ToolCallData, row: bool, custom: Option<super::BodyFn<'_>>) {
@@ -108,13 +97,8 @@ fn part(ui: &mut Ui, id: &str, value: &str, title: &str, copy: &str, row: bool) 
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     // Formatted once while the part is drawn (RC-CHAT-TOOL-CALL-2.1).
-    let text = ui.ctx().memory_mut(|memory| {
-        memory
-            .caches
-            .cache::<FrameCache<String, Formatter>>()
-            .get(value)
-            .clone()
-    });
+    let text_id = egui::Id::unique(("chat-tool-value", value));
+    let text = memo(ui.ctx(), text_id, value, || format_tool_value(value));
     let card = if row {
         // padding: 6px 4px 8px 12px; radius-xl; background: surface
         Frame::new()

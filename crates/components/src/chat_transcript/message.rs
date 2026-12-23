@@ -12,7 +12,10 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Avatar, Bubble, BubbleVariant, Button, Glyph, MessageAlign, PresenceStatus, RelativeTime,
     Variant,
-    common::galley,
+    common::{
+        galley,
+        memory::{keep_drawn, recall_drawn},
+    },
     relative_time::{RelativeDescription, describe_relative_time},
     strings,
 };
@@ -303,7 +306,6 @@ pub struct ChatMessage<'a> {
 #[derive(Clone, Copy, Debug, Default)]
 struct Memory {
     rect: Option<Rect>,
-    bubble: Option<Rect>,
     /// The actions bar as drawn last frame: it floats outside the message's rect, so the pointer
     /// or focus on it still counts as on the message (RC-CHAT-TRANSCRIPT-2.7).
     actions: Option<Rect>,
@@ -615,7 +617,7 @@ impl<'a> ChatMessage<'a> {
         let tokens = theme.tokens;
         let id = Self::focus_id(self.row, &self.id, ui);
         let memory_id = id.with("memory");
-        let mut memory: Memory = ui.data(|d| d.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = recall_drawn(ui.ctx(), memory_id).unwrap_or_default();
         if std::mem::take(&mut memory.takes_focus) {
             ui.memory_mut(|m| m.request_focus(id));
         }
@@ -816,7 +818,6 @@ impl<'a> ChatMessage<'a> {
                     egui::StrokeKind::Outside,
                 );
             }
-            memory.bubble = Some(bubble_rect);
             retry |= self.footer(&mut body_ui, &theme, open, sent);
             if !self.deleted
                 && let Some(error) = self.error.clone()
@@ -967,7 +968,7 @@ impl<'a> ChatMessage<'a> {
             );
         }
         memory.rect = Some(rect);
-        ui.data_mut(|d| d.insert_temp(memory_id, memory));
+        keep_drawn(ui.ctx(), memory_id, memory);
         ChatMessageResponse {
             response,
             inner,

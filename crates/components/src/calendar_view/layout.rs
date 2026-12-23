@@ -150,7 +150,6 @@ fn compare_events(first: &Placed, second: &Placed, events: &[CalendarEvent]) -> 
         .then_with(|| compare_titles(title_of(events, first), title_of(events, second)))
 }
 
-/// Titles in reading order, ignoring case, as a collator for English does.
 /// The title of a placed event, empty when it is not listed.
 fn title_of<'e>(events: &'e [CalendarEvent], placed: &Placed) -> &'e str {
     events
@@ -158,6 +157,7 @@ fn title_of<'e>(events: &'e [CalendarEvent], placed: &Placed) -> &'e str {
         .map_or("", |event| event.title.as_str())
 }
 
+/// Titles in reading order, ignoring case, as a collator for English does.
 fn compare_titles(first: &str, second: &str) -> std::cmp::Ordering {
     first
         .to_lowercase()

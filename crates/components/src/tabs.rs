@@ -15,7 +15,7 @@ use crate::common::reveal::RevealingScroll as _;
 use crate::{
     DropPosition, Glyph,
     common::{drag_dropped, focus_visible, galley, paint_focus_inset, touch},
-    menu::{Menu, MenuItem, keyed_context_menu},
+    menu::{Menu, MenuItem, context_menu_opened},
     strings,
     text::Badge,
 };
@@ -504,11 +504,7 @@ impl Strip<'_> {
         } else {
             None
         };
-        let menu = has_menu
-            && ui.input_mut(|input| {
-                input.consume_key(Modifiers::SHIFT, Key::F10)
-                    || input.consume_key(Modifiers::NONE, Key::Menu)
-            });
+        let menu = crate::menu::context_menu_shortcut(ui.ctx(), has_menu);
         let usable = |at: &usize| !self.is_disabled(*at);
         let step = ui.input(|input| {
             if input.modifiers.alt {
@@ -761,14 +757,11 @@ impl Strip<'_> {
                             this_closes: closes,
                             others_close: (0..count).any(|at| at != index && self.closes(at)),
                         };
-                        let by_pointer = crate::menu::pointer_context_menu(&response, |menu| {
+                        let chosen = context_menu_opened(&response, keyed_menu, |menu| {
                             tab_menu(menu, &facts, &mut extra, index)
                         });
-                        let by_keys = keyed_context_menu(&response, keyed_menu, |menu| {
-                            tab_menu(menu, &facts, &mut extra, index)
-                        });
-                        menu_open = by_pointer.is_some() || by_keys.is_some();
-                        match by_pointer.flatten().or(by_keys.flatten()) {
+                        menu_open = chosen.is_some();
+                        match chosen.flatten() {
                             Some(MenuAction::Move(position)) => {
                                 moved = self.tab_step(index, position);
                             }

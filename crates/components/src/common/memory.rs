@@ -101,93 +101,25 @@ pub(crate) fn store_kept<T: Kept>(ctx: &Context, id: Id, state: T, persist: bool
     store(ctx, id, state);
 }
 
-/// The memo's entries of one value type: by widget id, the hash of the inputs it was computed
-/// from, the pass it was last asked for in, and the result.
-struct Memos<V> {
-    pass: u32,
-    entries: HashMap<Id, (u64, u32, V)>,
-}
-
-impl<V> Default for Memos<V> {
-    fn default() -> Self {
-        Self {
-            pass: 0,
-            entries: HashMap::new(),
-        }
-    }
-}
-
-impl<V: 'static + Send + Sync> egui::cache::CacheTrait for Memos<V> {
-    /// At the end of each pass, frees the results no widget asked for during it.
-    fn update(&mut self) {
-        let pass = self.pass;
-        self.entries.retain(|_, (_, used, _)| *used == pass);
-        self.pass = self.pass.wrapping_add(1);
-    }
-
-    fn len(&self) -> usize {
-        self.entries.len()
-    }
-}
-
-/// The result `compute` derives from `inputs` for the widget `id`: computed again only when the
-/// inputs' hash changes, and freed after a pass in which the widget did not ask for it (it is
-/// computed again when the widget returns). One result is kept per widget. `compute` runs with the
-/// context unlocked, so it may lay out text. Keep `V` cheap to clone, an `Arc` for anything large.
-pub(crate) fn memo<K, V>(ctx: &Context, id: Id, inputs: &K, compute: impl FnOnce() -> V) -> V
-where
-    K: Hash + ?Sized,
-    V: 'static + Clone + Send + Sync,
-{
-    let key = egui::util::hash(inputs);
-    if let Some(value) = recall(ctx, id, key) {
-        return value;
-    }
-    let value = compute();
-    remember(ctx, id, key, value.clone());
-    value
-}
-
-/// The [`memo`] result under `id` when it was computed from inputs hashing to `key`, kept for
-/// another pass. With [`remember`], for a widget that keeps only some of its results.
-pub(crate) fn recall<V>(ctx: &Context, id: Id, key: u64) -> Option<V>
-where
-    V: 'static + Clone + Send + Sync,
-{
-    ctx.memory_mut(|memory| {
-        let memos = memory.caches.cache::<Memos<V>>();
-        let pass = memos.pass;
-        memos
-            .entries
-            .get_mut(&id)
-            .filter(|(hash, _, _)| *hash == key)
-            .map(|(_, used, value)| {
-                *used = pass;
-                value.clone()
-            })
-    })
-}
-
-/// Keeps `value` as the [`memo`] result under `id`, computed from inputs hashing to `key`.
-pub(crate) fn remember<V>(ctx: &Context, id: Id, key: u64, value: V)
-where
-    V: 'static + Clone + Send + Sync,
-{
-    ctx.memory_mut(|memory| {
-        let memos = memory.caches.cache::<Memos<V>>();
-        let pass = memos.pass;
-        memos.entries.insert(id, (key, pass, value));
-    });
-}
-
-/// How many passes [`recall_drawn`] state outlives the last pass that asked for it: enough for the
-/// passes other windows of the application run in between.
+/// How many passes a [`memo`] result or [`recall_drawn`] state outlives the last pass that asked for
+/// it, at least: enough for the passes other windows of the application run in between.
 const LINGER: u32 = 64;
 
 /// State of parts that are drawn now, by id: the pass it was last asked for in, and the state.
 struct Drawn<V> {
     pass: u32,
     entries: HashMap<Id, (u32, V)>,
+}
+
+impl<V> Drawn<V> {
+    /// The state under `id`, asked for in this pass.
+    fn recall(&mut self, id: Id) -> Option<&V> {
+        let pass = self.pass;
+        self.entries.get_mut(&id).map(|(used, value)| {
+            *used = pass;
+            &*value
+        })
+    }
 }
 
 impl<V> Default for Drawn<V> {
@@ -215,6 +147,48 @@ impl<V: 'static + Send + Sync> egui::cache::CacheTrait for Drawn<V> {
     }
 }
 
+/// The result `compute` derives from `inputs` for the widget `id`: computed again only when the
+/// inputs' hash changes, and freed some passes after the last one that asked for it, as
+/// [`keep_drawn`] state (a widget that returns later computes it again). One result is kept per widget. `compute` runs with the
+/// context unlocked, so it may lay out text. Keep `V` cheap to clone, an `Arc` for anything large.
+pub(crate) fn memo<K, V>(ctx: &Context, id: Id, inputs: &K, compute: impl FnOnce() -> V) -> V
+where
+    K: Hash + ?Sized,
+    V: 'static + Clone + Send + Sync,
+{
+    let key = egui::util::hash(inputs);
+    if let Some(value) = recall(ctx, id, key) {
+        return value;
+    }
+    let value = compute();
+    remember(ctx, id, key, value.clone());
+    value
+}
+
+/// The [`memo`] result under `id` when it was computed from inputs hashing to `key`, kept as long
+/// as it is asked for. With [`remember`], for a widget that keeps only some of its results.
+pub(crate) fn recall<V>(ctx: &Context, id: Id, key: u64) -> Option<V>
+where
+    V: 'static + Clone + Send + Sync,
+{
+    ctx.memory_mut(|memory| {
+        memory
+            .caches
+            .cache::<Drawn<(u64, V)>>()
+            .recall(id)
+            .filter(|(hash, _)| *hash == key)
+            .map(|(_, value)| value.clone())
+    })
+}
+
+/// Keeps `value` as the [`memo`] result under `id`, computed from inputs hashing to `key`.
+pub(crate) fn remember<V>(ctx: &Context, id: Id, key: u64, value: V)
+where
+    V: 'static + Clone + Send + Sync,
+{
+    keep_drawn(ctx, id, (key, value));
+}
+
 /// The state [`keep_drawn`] keeps under `id` while the part it belongs to is drawn: freed some
 /// passes after the last one that asked for it, where [`store`]d state would stay for good (egui
 /// frees none). For what a part that comes back may start afresh, such as a transition.
@@ -222,14 +196,7 @@ pub(crate) fn recall_drawn<V>(ctx: &Context, id: Id) -> Option<V>
 where
     V: 'static + Clone + Send + Sync,
 {
-    ctx.memory_mut(|memory| {
-        let drawn = memory.caches.cache::<Drawn<V>>();
-        let pass = drawn.pass;
-        drawn.entries.get_mut(&id).map(|(used, value)| {
-            *used = pass;
-            value.clone()
-        })
-    })
+    ctx.memory_mut(|memory| memory.caches.cache::<Drawn<V>>().recall(id).cloned())
 }
 
 /// Keeps `value` under `id` for [`recall_drawn`].
@@ -274,7 +241,7 @@ pub(crate) fn forget_settled<V: Temp>(ctx: &Context, id: Id) {
 /// How many [`memo`] results of type `V` are kept.
 #[cfg(test)]
 pub(crate) fn held<V: 'static + Send + Sync>(ctx: &Context) -> usize {
-    ctx.memory_mut(|memory| egui::cache::CacheTrait::len(memory.caches.cache::<Memos<V>>()))
+    ctx.memory_mut(|memory| egui::cache::CacheTrait::len(memory.caches.cache::<Drawn<(u64, V)>>()))
 }
 
 #[cfg(test)]
@@ -331,8 +298,8 @@ mod tests {
         assert_eq!(load_kept::<u8>(&ctx, id), Some(3));
     }
 
-    // The memo computes once per inputs, again when they change, and frees a result after a pass
-    // that did not ask for it.
+    // The memo computes once per inputs, again when they change, and frees a result some passes
+    // after the last one that asked for it.
     #[test]
     fn memo_reuses_recomputes_and_frees() {
         let ctx = Context::default();
@@ -350,13 +317,37 @@ mod tests {
         pass(&ctx, |ctx| assert_eq!(*ask(ctx, "abcd"), 4));
         assert_eq!(computed.get(), 2, "new inputs compute again");
         assert_eq!(held::<Arc<usize>>(&ctx), 1);
-        pass(&ctx, |_| {});
+        for _ in 0..2 * LINGER {
+            pass(&ctx, |_| {});
+        }
         assert_eq!(
             held::<Arc<usize>>(&ctx),
             0,
-            "a pass without the widget frees its result"
+            "the passes without the widget free its result"
         );
         pass(&ctx, |ctx| assert_eq!(*ask(ctx, "abcd"), 4));
         assert_eq!(computed.get(), 3, "a returning widget computes again");
+    }
+
+    // A second window's passes ask for nothing of the first; its results stay all the same.
+    #[test]
+    fn memo_outlives_the_passes_of_another_window() {
+        let ctx = Context::default();
+        let id = Id::unique("memo");
+        let mut computed = 0;
+        let other = egui::ViewportId::from_hash_of("other");
+        for _ in 0..3 {
+            pass(&ctx, |ctx| {
+                memo(ctx, id, "abc", || computed += 1);
+            });
+            let mut input = egui::RawInput {
+                viewport_id: other,
+                ..Default::default()
+            };
+            input.viewports.insert(other, egui::ViewportInfo::default());
+            let mut output = ctx.run_ui(input, |_| {});
+            output.textures_delta.clear();
+        }
+        assert_eq!(computed, 1);
     }
 }

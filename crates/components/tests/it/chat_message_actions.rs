@@ -411,3 +411,18 @@ fn the_actions_of_a_message_are_one_tab_stop() {
     assert_eq!(focus_after(Key::ArrowRight), (Some("Reply"), None));
     assert_eq!(focus_after(Key::Tab), (None, Some("Copy")));
 }
+
+// RC-CHAT-MESSAGE-ACTIONS-4.1: the context menu is named as the bar is.
+#[test]
+fn the_context_menu_is_named() {
+    let mut harness = harness(Host {
+        menu: true,
+        ..Host::default()
+    });
+    harness.run_steps(2);
+    harness.get_by_label("A message to act on").focus();
+    harness.run_steps(2);
+    harness.key_press(Key::Menu);
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Menu, "Message actions");
+}

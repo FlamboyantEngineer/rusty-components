@@ -39,8 +39,6 @@ const ROW_GAP: f32 = 1.0;
 /// Placeholder rows while the conversations load, and while more load.
 const LOADING_ROWS: usize = 6;
 const LOADING_MORE_ROWS: usize = 2;
-/// A pause this long ends the letters typed to find a row.
-const TYPEAHEAD_PAUSE: f64 = 1.0;
 
 type ContextMenuFn<'a> = Box<dyn FnMut(&mut Menu<'_>, &ChatConversation) + 'a>;
 type HasMenuFn<'a> = Box<dyn Fn(&ChatConversation) -> bool + 'a>;
@@ -440,7 +438,7 @@ impl ChatList<'_> {
             });
             let now = list.input(|input| input.time);
             let mut found = None;
-            if now - state.typed_at > TYPEAHEAD_PAUSE {
+            if now - state.typed_at > crate::fit::TYPEAHEAD_PAUSE {
                 state.typed.clear();
             }
             for text in typed {
@@ -482,12 +480,8 @@ impl ChatList<'_> {
                 // egui's own arrow navigation would move focus again.
                 list.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
             }
-            if rows.get(index).is_some_and(|&row| self.has_menu(row))
-                && list.input_mut(|input| {
-                    input.consume_key(Modifiers::SHIFT, Key::F10)
-                        || input.consume_key(Modifiers::NONE, Key::Menu)
-                })
-            {
+            let has_menu = rows.get(index).is_some_and(|&row| self.has_menu(row));
+            if crate::menu::context_menu_shortcut(list.ctx(), has_menu) {
                 keyed_menu = Some(index);
             }
         }
@@ -549,7 +543,7 @@ impl ChatList<'_> {
                         theme.muted(),
                     );
                 }
-                let grid = ui.scope_builder(
+                ui.scope_builder(
                     UiBuilder::new()
                         .id_salt("grid")
                         .accessibility_role(Role::Grid)
@@ -640,21 +634,16 @@ impl ChatList<'_> {
                             if self.has_menu(conversation)
                                 && let Some(menu) = self.context_menu.as_mut()
                             {
-                                let title = conversation.title.as_str();
-                                let by_pointer =
-                                    crate::menu::pointer_context_menu(&response, |m| {
-                                        name_menu(m, title);
-                                        menu(m, conversation);
-                                    });
-                                let by_keys = crate::menu::keyed_context_menu(
+                                let label = strings::conversation_menu(&conversation.title);
+                                menu_open = crate::menu::context_menu_opened(
                                     &response,
                                     keyed_menu == Some(index),
                                     |m| {
-                                        name_menu(m, title);
+                                        crate::menu::name_menu(m, &label);
                                         menu(m, conversation);
                                     },
-                                );
-                                menu_open = by_pointer.is_some() || by_keys.is_some();
+                                )
+                                .is_some();
                             }
                             // `[data-hovered], [data-pressed], [data-menu-open]`: the hover fill;
                             // selected: between hover and pressed.
@@ -691,7 +680,6 @@ impl ChatList<'_> {
                         }
                     },
                 );
-                let _ = grid;
                 if show_load {
                     let (at, _) =
                         ui.allocate_exact_size(vec2(inner_width, MIN_HEIGHT), Sense::hover());
@@ -775,7 +763,7 @@ fn row_button(
 ) -> bool {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
-    let response = ui.interact(rect, id, Sense::click());
+    let response = crate::common::press::button(ui, rect, id);
     let name = if pending {
         strings::LOADING_MORE_CONVERSATIONS
     } else {
@@ -886,15 +874,6 @@ fn skeleton_rows(ui: &mut Ui, theme: &Theme, count: usize, shape: ChatListLoadin
             );
         }
     }
-}
-
-/// Names a conversation's menu by its title.
-fn name_menu(menu: &mut Menu<'_>, title: &str) {
-    let ui = menu.ui();
-    let id = ui.unique_id();
-    let label = strings::conversation_menu(title);
-    ui.ctx()
-        .accesskit_node_builder(id, |node| node.set_label(label));
 }
 
 /// A status that assistive technology reads, drawn nowhere.

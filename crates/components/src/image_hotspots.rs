@@ -378,8 +378,7 @@ fn hotspot_id(id: egui::Id, hotspot: &Hotspot) -> egui::Id {
 /// whether it was pressed (RC-IMAGE-HOTSPOTS-1.4 to 1.6).
 fn hotspot_button(ui: &Ui, id: egui::Id, hotspot: &Hotspot, canvas: Rect, theme: &Theme) -> bool {
     let rect = hotspot.rect.clamped().on(canvas);
-    let response =
-        crate::common::press::once(ui.interact(rect, hotspot_id(id, hotspot), Sense::click()));
+    let response = crate::common::press::button(ui, rect, hotspot_id(id, hotspot));
     if response.gained_focus() {
         zoom_view::reveal(ui.ctx(), id, rect.translate(-canvas.min.to_vec2()));
     }

@@ -57,7 +57,8 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   in any case, or in a web page `//host`, in a new tab), unless it scrolls to a heading. Outside a
   web page nothing resolves a relative address, and the platform would open it as a file or a
   network share, so it is only reported; an address that starts with `\` or holds a control
-  character never opens. A link holds no other link.
+  character never opens. A link holds no other link. A press on a citation reports its source's
+  address in `clicked_link` too, and its card opens it.
 - **2.18** Hovering a link, or focusing it with the keyboard, shows its title, if any, and its
   address in a tooltip, unless the link has no title and its text is the address; a citation
   keeps its card. The address shows at most 200 characters, cut in the middle of its path so its

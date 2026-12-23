@@ -283,7 +283,7 @@ pub(crate) fn picture_button(
     index: usize,
     gallery: &mut Gallery<'_>,
 ) -> Response {
-    let button = ui.interact(rect, id, Sense::click());
+    let button = crate::common::press::button(ui, rect, id);
     crate::common::access::info_labeled(
         &button,
         Role::Button,

@@ -1399,7 +1399,7 @@ impl DropdownMenu {
 /// Opens a menu when `response` is right-clicked, at the pointer, or, while it has focus, by
 /// Shift+F10 or the Context Menu key, below it (RC-MENU-4).
 pub fn context_menu<R>(response: &Response, content: impl FnOnce(&mut Menu<'_>) -> R) -> Option<R> {
-    let open_keys = context_menu_shortcut(response, response.has_focus());
+    let open_keys = context_menu_shortcut(&response.ctx, response.has_focus());
     let keyed = Popup::is_id_open(&response.ctx, keyed_context_menu_id(response));
     if open_keys || (keyed && !response.secondary_clicked()) {
         keyed_context_menu(response, open_keys, content)
@@ -1421,10 +1421,20 @@ pub(crate) fn pointer_context_menu<R>(
     inner
 }
 
+/// Names a menu for assistive technology; called while its rows are drawn.
+pub(crate) fn name_menu(menu: &mut Menu<'_>, label: &str) {
+    let ui = menu.ui();
+    // The menu's own node is the popup's, around the frame and the scroll area its rows are in.
+    if let Some(menu) = ui.stack().iter().find(|ui| ui.kind() == Some(UiKind::Menu)) {
+        ui.ctx()
+            .accesskit_node_builder(menu.unique_id, |node| node.set_label(label));
+    }
+}
+
 /// Consumes either keyboard shortcut for the focused item's context menu.
-pub(crate) fn context_menu_shortcut(response: &Response, focused: bool) -> bool {
+pub(crate) fn context_menu_shortcut(ctx: &egui::Context, focused: bool) -> bool {
     focused
-        && response.ctx.input_mut(|input| {
+        && ctx.input_mut(|input| {
             input.consume_key(Modifiers::SHIFT, Key::F10)
                 || input.consume_key(Modifiers::NONE, Key::Menu)
         })
@@ -1462,15 +1472,24 @@ pub(crate) fn keyed_context_menu<R>(
 /// (RC-MENU-4). While neither menu is open and nothing opens one it returns at once, so `content`
 /// (and the entries it builds) runs only while a menu is shown. Returns what `content` returned
 /// while a menu is open.
-#[cfg(feature = "data-views")]
 pub(crate) fn context_menu_keyed<R>(
     response: &Response,
     focused: bool,
+    content: impl FnMut(&mut Menu<'_>) -> R,
+) -> Option<R> {
+    let open_keys = context_menu_shortcut(&response.ctx, focused);
+    context_menu_opened(response, open_keys, content)
+}
+
+/// [`context_menu_keyed`] for a widget that reads the keys itself: `open_keys` opens the menu
+/// below it.
+pub(crate) fn context_menu_opened<R>(
+    response: &Response,
+    open_keys: bool,
     mut content: impl FnMut(&mut Menu<'_>) -> R,
 ) -> Option<R> {
     let ctx = &response.ctx;
     let keyed_id = keyed_context_menu_id(response);
-    let open_keys = context_menu_shortcut(response, focused);
     let pointer_open = Popup::is_id_open(ctx, Popup::default_response_id(response));
     let keyed_open = Popup::is_id_open(ctx, keyed_id);
     if !(response.secondary_clicked() || open_keys || pointer_open || keyed_open) {

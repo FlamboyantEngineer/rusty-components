@@ -82,7 +82,18 @@ pub(crate) fn group_chat_parts(parts: &[ChatPart]) -> Vec<PartsItem<'_>> {
     items
 }
 
-/// How many tool calls of each kind the steps made, kinds in the order they first appear.
+/// Whether a step is a tool call that did not succeed: refused, failed, stopped or still waiting.
+fn is_undone(step: &ChatPart) -> bool {
+    matches!(step, ChatPart::ToolCall(call) if call.call.status != ToolCallStatus::Succeeded)
+}
+
+/// How many tool calls of the steps did not succeed.
+pub(crate) fn count_undone(steps: &[(usize, &ChatPart)]) -> usize {
+    steps.iter().filter(|(_, step)| is_undone(step)).count()
+}
+
+/// How many tool calls of each kind succeeded, kinds in the order they first appear. A kind whose
+/// calls all failed or were refused keeps its place, with the count 0.
 pub(crate) fn summarize_steps(steps: &[(usize, &ChatPart)]) -> Vec<StepsAction> {
     let mut actions: Vec<StepsAction> = Vec::new();
     for (_, step) in steps {
@@ -90,9 +101,10 @@ pub(crate) fn summarize_steps(steps: &[(usize, &ChatPart)]) -> Vec<StepsAction> 
             continue;
         };
         let kind: ChatToolKind = call.call.kind;
+        let count = usize::from(!is_undone(step));
         match actions.iter_mut().find(|action| action.kind == kind) {
-            Some(action) => action.count += 1,
-            None => actions.push(StepsAction { kind, count: 1 }),
+            Some(action) => action.count += count,
+            None => actions.push(StepsAction { kind, count }),
         }
     }
     actions

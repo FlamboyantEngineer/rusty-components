@@ -1948,6 +1948,16 @@ pub fn chat_steps_action(kind: &str, count: usize) -> &'static str {
     }
 }
 
+/// `chatStepsUndone`: how many tool calls of a group did not succeed (`1 step not done`).
+#[must_use]
+pub fn chat_steps_undone(count: usize) -> String {
+    if count == 1 {
+        "1 step not done".to_owned()
+    } else {
+        format!("{} steps not done", grouped(count))
+    }
+}
+
 /// `chatPlanProgress`: how many of a plan's steps are done.
 #[must_use]
 pub fn chat_plan_progress(done: usize, total: usize) -> String {

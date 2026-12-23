@@ -142,7 +142,7 @@ own at `SequenceContextMenu::anchor`.
 - **5.3** When the selected state, shown and enabled in an earlier pass, is removed or disabled,
   the selection becomes `None` once; likewise the selected transition when its label button goes.
   A key not shown yet is left alone, so the owner may select ahead of its data.
-- **5.4** A secondary click or Shift+F10 on a state reports `context_menu` with
+- **5.4** A secondary click, Shift+F10 or the Context Menu key on a state reports `context_menu` with
   `SequenceMenuTarget::State`, on a label `Transition`, and on the viewport background or the
   empty note `Background`; a request on a state or label never also reaches the background. The
   request carries the `anchor` (the pointer, or the target's bottom left from the keyboard) and

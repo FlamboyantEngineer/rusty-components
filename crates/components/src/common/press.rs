@@ -1,8 +1,8 @@
 //! One press for one key, and what a press on a link opens.
 
 use egui::{
-    Context, Event, InputState, Key, Modifiers, OpenUrl, Response, Ui, accesskit::Action,
-    response::Flags,
+    Context, Event, Id, InputState, Key, Modifiers, OpenUrl, Rect, Response, Sense, Ui,
+    accesskit::Action, response::Flags,
 };
 
 use crate::safe_url::runs_script;
@@ -62,6 +62,12 @@ pub(crate) fn take(input: &mut InputState, modifiers: Modifiers, key: Key) -> bo
         false
     });
     down
+}
+
+/// The response of a button drawn by hand at `rect`: a click, and one press for each time a key
+/// goes down ([`once`]).
+pub(crate) fn button(ui: &Ui, rect: Rect, id: Id) -> Response {
+    once(ui.interact(rect, id, Sense::click()))
 }
 
 /// Opens the `url` of a pressed link as a browser does: in the same tab, or in a new one while

@@ -52,8 +52,10 @@ attributes.
   `.expands_automatically(false)` keeps it closed.
 - **2.3** End of the run: collapsed and labelled by its `actions`, each kind's phrase in the
   singular for one call and the plural for more ("read a file", "read files", "edited a file",
-  "ran a command", "ran a search", "fetched a page", "used a tool"), joined by commas with the
-  first letter in upper case. Without actions, by how long the run took ("Worked for 12 s",
+  "ran a command", "ran a search", "fetched a page", "used a tool"), then the calls that did not
+  succeed, `.undone_count(n)` ("1 step not done", "2 steps not done"), joined by commas with the
+  first letter in upper case. An action with the count 0 has no phrase, though the first one's
+  glyph still leads the line. Without any phrase, by how long the run took ("Worked for 12 s",
   "Worked for a moment").
 - **2.4** Reader's choice: as for reasoning (1.5).
 - **2.6** Labels and lead glyph (`completeLabel`, `glyphKind`): `.complete_label(label)` labels
