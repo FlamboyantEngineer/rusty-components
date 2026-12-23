@@ -369,7 +369,8 @@ pub fn time_ticks(first: Date, last: Date, count: usize) -> (TimeUnit, Vec<Date>
         });
         let steps = [2, 5].into_iter().chain(longer.flatten());
         // A step that is too short by far is not worth counting out.
-        let long = |step: &i32| years / i64::from(*step) <= count as i64 + 1;
+        let most = i64::try_from(count).unwrap_or(i64::MAX).saturating_add(1);
+        let long = |step: &i32| years / i64::from(*step) <= most;
         for step in steps.filter(long) {
             let ticks = boundaries(first, last, TimeUnit::Year(step));
             if !ticks.is_empty() && ticks.len() <= count {

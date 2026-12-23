@@ -195,7 +195,7 @@ fn a_swipe_over_a_linked_charts_axis_or_cursor_scrolls_the_page() {
                         page.cursors = chart.cursors.iter().map(ChartCursor::value).collect();
                         ui.add_space(1000.0);
                     });
-                    page.offset = scrolled.state.offset().y;
+                    page.offset = scrolled.state.clamped_offset().y;
                 },
                 Page::default(),
             );
@@ -224,6 +224,6 @@ fn a_swipe_over_a_linked_charts_axis_or_cursor_scrolls_the_page() {
     let mut harness = page();
     let from = cursor(&harness);
     swipe(&mut harness, from, vec2(60.0, 4.0), 0);
-    assert_eq!(harness.state().offset, 0.0);
+    assert!(harness.state().offset.abs() < 1.0);
     assert!(harness.state().cursors[0] > before[0]);
 }

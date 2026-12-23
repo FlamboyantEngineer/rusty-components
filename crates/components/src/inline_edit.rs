@@ -276,8 +276,11 @@ impl<'a> InlineEdit<'a> {
             *controlled = editing;
         }
         // Nothing to come back to: it would start closed as well (RC-FIELD-6.6).
-        let settled = !(editing || self.default_editing || memory.focus_within || memory.pressing)
-            && !memory.composing
+        let settled = !(editing
+            || self.default_editing
+            || memory.focus_within
+            || memory.pressing
+            || memory.composing)
             && memory.awaiting.is_none()
             && memory.queued.is_none();
         crate::common::memory::keep_settled(ui.ctx(), memory_id, memory, settled);

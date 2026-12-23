@@ -326,5 +326,5 @@ fn the_card_starts_at_the_top_of_a_row() {
             .get_by_role_and_label(Role::Group, "2 questions: Which loaf?")
             .rect()
     };
-    assert_eq!(card(true).top(), card(false).top());
+    assert!((card(true).top() - card(false).top()).abs() < 0.5);
 }

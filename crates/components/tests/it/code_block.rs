@@ -256,7 +256,7 @@ fn only_the_primary_button_drags_the_code_sideways() {
             Harness::builder()
                 .with_size(egui::vec2(320.0, 200.0))
                 .build_ui_state(
-                    move |ui, _: &mut ()| {
+                    move |ui, (): &mut ()| {
                         CodeBlock::new(&code).show(ui);
                     },
                     (),
