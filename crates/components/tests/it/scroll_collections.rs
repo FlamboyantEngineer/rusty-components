@@ -1151,3 +1151,55 @@ fn edge_fades_shade_the_edges_with_more_content() {
     let plain = rows_region(ScrollbarMode::Overlay, false, false);
     assert_eq!(fades(&plain), Vec::<(bool, f32)>::new());
 }
+
+// RC-OUTLINE-1.1, RC-OUTLINE-5.1: with nobody listening, the entries out of view that Tab does not
+// stop at only take their room.
+#[test]
+fn an_outline_draws_the_entries_in_view() {
+    let headings: Vec<OutlineHeading> = (0..200)
+        .map(|n| {
+            OutlineHeading::new(
+                format!("h{n}"),
+                format!("Part {n}"),
+                1 + u8::from(n % 50 > 0),
+            )
+        })
+        .collect();
+    let drawn = |heard: bool| {
+        let ctx = egui::Context::default();
+        if heard {
+            ctx.enable_accesskit();
+        }
+        let mut height = 0.0;
+        for _ in 0..4 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(300.0, 200.0),
+                )),
+                ..egui::RawInput::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                let area = egui::ScrollArea::vertical().show(ui, |ui| {
+                    let _ = Outline::new("outline", &headings).show(ui);
+                });
+                height = area.content_size.y;
+            });
+            out.textures_delta.clear();
+        }
+        let widgets = ctx.viewport(|viewport| {
+            let layers = viewport.prev_pass.widgets.layers();
+            layers.map(|(_, widgets)| widgets.len()).sum::<usize>()
+        });
+        (height, widgets)
+    };
+    let (height, few) = drawn(false);
+    let (full_height, all) = drawn(true);
+    assert!(
+        (height - full_height).abs() < 0.5,
+        "{height} for {full_height}"
+    );
+    assert!(height > 200.0 * 20.0, "{height}");
+    assert!(all > 400, "a reader meets every entry: {all}");
+    assert!(few < all / 4, "{few} of {all} widgets");
+}

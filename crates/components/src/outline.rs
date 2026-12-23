@@ -583,10 +583,28 @@ impl<'a> Outline<'a> {
         let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
         // line-height: 1.4, padding-block: 3px
         let row_height = (theme.tokens.font_size_md * 1.4).round() + 6.0;
+        // The whole row is as high as its toggle, and as any row of controls.
+        let toggle_height = if nested { toggle_size } else { 0.0 };
+        let room_height = row_height
+            .max(toggle_height)
+            .max(ui.spacing().interact_size.y);
+        // Assistive technology reads every row; without it a row out of view that Tab does not
+        // stop at only takes its room.
+        let heard = ui
+            .ctx()
+            .accesskit_node_builder(ui.unique_id(), |_| ())
+            .is_some();
         for index in visible.iter().copied() {
             let (Some(heading), Some(node)) = (headings.get(index), nodes.get(index)) else {
                 continue;
             };
+            if !heard && index != stop && !node.has_children {
+                let room = vec2(ui.available_width(), room_height);
+                if !ui.is_rect_visible(egui::Rect::from_min_size(ui.cursor().min, room)) {
+                    ui.allocate_space(room);
+                    continue;
+                }
+            }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0; // .ui-outline__row gap
                 ui.add_space(node.depth as f32 * 14.0); // nested list padding-inline-start
