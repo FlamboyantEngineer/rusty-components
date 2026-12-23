@@ -135,6 +135,8 @@ mod comment_composer_images;
 mod comment_images;
 #[cfg(all(feature = "conversation", feature = "math"))]
 mod comment_math;
+#[cfg(all(feature = "conversation", feature = "math"))]
+mod comment_math_blocks;
 #[cfg(feature = "conversation")]
 mod comment_mentions;
 #[cfg(feature = "conversation")]

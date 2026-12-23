@@ -127,7 +127,11 @@ caller attributes.
   `$$…$$` as display math before Markdown, as ui-components does (UIC-COMMENT-THREAD-3.7): an
   inline span opens on a `$` followed by a non-space and closes on a `$` after a non-space that no
   digit follows, a `$` after an odd run of backslashes is escaped, and math holds no backtick and
-  no blank line and is not blank, so prices and code spans stay text. Math is on by default;
+  no blank line and is not blank, so prices and code spans stay text. Inline math also ends with
+  its block: it never runs into another list item, heading, quote, fence, table row or table cell
+  (a `|` with white space on both sides). A `$` before a digit opens no math when words follow and
+  no LaTeX command does (`US$5 or CA$`), nor does a `$` before closing punctuation and a space, or
+  before `**` (`**US$**`). Math is on by default;
   `math(false)` (on `CommentText` and the thread) keeps the dollars as text, and plain text never
   reads math. `math_renderer` typesets with the host's renderer instead of `render_latex_math`.
   The text is walked once however many `$` it holds, and again only when it changes. Math is drawn
