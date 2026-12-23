@@ -730,3 +730,89 @@ fn a_held_enter_follows_a_link_in_text_once() {
     assert_eq!(opened, 2);
 }
 
+/// A long document in a scrolling view that counts the blocks it draws.
+struct Counted {
+    source: String,
+    width: f32,
+    drawn: usize,
+}
+
+fn counted(source: String) -> Harness<'static, Counted> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 400.0))
+        .build_ui_state(
+            |ui, state: &mut Counted| {
+                state.drawn = 0;
+                let drawn = &mut state.drawn;
+                let mut count = |_: &mut egui::Ui, _: &MarkdownBlock| {
+                    *drawn += 1;
+                    false
+                };
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.set_max_width(state.width);
+                    let _ = Markdown::new("doc", state.source.as_str())
+                        .render_block(&mut count)
+                        .show(ui);
+                    ui.label("after");
+                });
+            },
+            Counted {
+                source,
+                width: 500.0,
+                drawn: 0,
+            },
+        );
+    harness.run();
+    harness
+}
+
+/// `count` numbered paragraphs, each ending in `words`.
+fn parts(count: usize, words: &str) -> String {
+    let parts: Vec<String> = (0..count)
+        .map(|n| format!("part {n} {words}\n\n"))
+        .collect();
+    parts.concat()
+}
+
+/// Where the text after the document starts.
+fn length(harness: &Harness<'_, Counted>) -> f32 {
+    harness.get_by_label("after").rect().top()
+}
+
+// RC-MARKDOWN-2.17: text added at the end of a long document draws the blocks near the view and
+// the new ones; the others keep their height.
+#[test]
+fn a_growing_document_keeps_the_heights_of_what_stays() {
+    let source = parts(1_000, "");
+    let mut harness = counted(source.clone());
+    let near = harness.state().drawn;
+    assert!((3..100).contains(&near), "{near} blocks near the view");
+    let before = length(&harness);
+    for text in ["one", "one more", "one more\n\nand another"] {
+        harness.state_mut().source = format!("{source}{text}");
+        harness.step();
+        let drawn = harness.state().drawn;
+        assert!(drawn <= near + 2, "{drawn} blocks drawn for {text:?}");
+        harness.run();
+    }
+    let fresh = counted(harness.state().source.clone());
+    assert!(length(&harness) > before);
+    assert!((length(&harness) - length(&fresh)).abs() < 1.0);
+}
+
+// RC-MARKDOWN-2.17: a change at the start of a long document, or of its width, measures the
+// blocks again.
+#[test]
+fn a_document_changed_at_its_start_is_measured_again() {
+    let words = "several words that fill more than one line of a narrow column ".repeat(3);
+    let source = parts(300, &words);
+    let mut harness = counted(source.clone());
+    harness.state_mut().source = format!("# Title\n\n{source}");
+    harness.run();
+    let fresh = counted(harness.state().source.clone());
+    assert!((length(&harness) - length(&fresh)).abs() < 1.0);
+    let wide = length(&harness);
+    harness.state_mut().width = 250.0;
+    harness.run();
+    assert!(length(&harness) > wide * 1.5, "narrow text is longer");
+}

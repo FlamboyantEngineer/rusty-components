@@ -478,7 +478,7 @@ fn draw_blocks(
     draw_run(
         ui,
         context,
-        blocks.len(),
+        (blocks.len(), depth == 0),
         &gap,
         &mut |ui, context, index| {
             if let Some(block) = blocks.get(index) {
@@ -702,7 +702,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
     draw_run(
         &mut list_ui,
         context,
-        list.items.len(),
+        (list.items.len(), false),
         &gap,
         &mut draw_item,
     );
