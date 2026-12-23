@@ -521,7 +521,10 @@ impl egui::load::ImageLoader for Asked {
         uri: &str,
         _size_hint: egui::load::SizeHint,
     ) -> egui::load::ImageLoadResult {
-        self.0.lock().expect("one thread").push(uri.to_owned());
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(uri.to_owned());
         Ok(egui::load::ImagePoll::Pending { size: None })
     }
 
@@ -538,7 +541,7 @@ impl egui::load::ImageLoader for Asked {
 /// tall view at its start or `at_end`.
 fn asked_images(lines: usize, at_end: bool) -> Vec<String> {
     let asked = std::sync::Arc::new(Asked::default());
-    let loader = std::sync::Arc::clone(&asked);
+    let loader: std::sync::Arc<dyn egui::load::ImageLoader + Send + Sync> = asked.clone();
     let text = format!(
         "{}![Seen](https://track.example/x.png?reader=1)",
         "A line.\n\n".repeat(lines)
@@ -547,8 +550,7 @@ fn asked_images(lines: usize, at_end: bool) -> Vec<String> {
         .with_size(egui::vec2(500.0, 300.0))
         .build_ui(move |ui| {
             if !ui.ctx().is_loader_installed("chat-parts-asked-images") {
-                ui.ctx()
-                    .add_image_loader(std::sync::Arc::clone(&loader) as _);
+                ui.ctx().add_image_loader(std::sync::Arc::clone(&loader));
             }
             egui::ScrollArea::vertical()
                 .stick_to_bottom(at_end)
@@ -577,7 +579,7 @@ fn far_images_wait_for_the_view() {
 #[test]
 fn images_from_strangers_are_links() {
     let asked = std::sync::Arc::new(Asked::default());
-    let loader = std::sync::Arc::clone(&asked);
+    let loader: std::sync::Arc<dyn egui::load::ImageLoader + Send + Sync> = asked.clone();
     let image = |name: &str| format!("![{name}](https://track.example/{name}.png)");
     let parts = vec![
         ChatPart::text(image("text")),
@@ -608,8 +610,7 @@ fn images_from_strangers_are_links() {
         .build_ui_state(
             move |ui, policy: &mut MarkupImagePolicy| {
                 if !ui.ctx().is_loader_installed("chat-parts-asked-images") {
-                    ui.ctx()
-                        .add_image_loader(std::sync::Arc::clone(&loader) as _);
+                    ui.ctx().add_image_loader(std::sync::Arc::clone(&loader));
                 }
                 let _ = ChatParts::new("m", &parts)
                     .images(*policy)
