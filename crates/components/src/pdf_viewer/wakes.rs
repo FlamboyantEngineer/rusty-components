@@ -55,7 +55,7 @@ mod tests {
         let ctx = Context::default();
         let wakes = Wakes::of(&ctx);
         let start = Instant::now()
-            .checked_sub(Duration::from_secs(60))
+            .checked_sub(Duration::from_mins(1))
             .expect("a minute ago");
         for _ in 0..10 {
             ctx.request_repaint();

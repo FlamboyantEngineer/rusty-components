@@ -324,7 +324,7 @@ fn tab_reaches_the_folds_out_of_view() {
                 .context(20)
                 .max_height(300.0)
                 .show(ui);
-            let _ = ui.button("after");
+            ui.add(egui::Button::new("after"));
         });
     harness.run();
     let step = |harness: &mut Harness<'_>, modifiers| {

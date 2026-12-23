@@ -343,35 +343,25 @@ impl<'a> TextDiff<'a> {
         );
     }
 
-    /// The rows inside the scrolling body: the panes' groups, lines, folds and widgets.
-    fn body(&mut self, ui: &mut Ui, theme: &Theme, id: Id, diffed: &Diffed, state: &mut State) {
-        let blocks = diffed.blocks.as_slice();
-        let tokens = theme.tokens;
+    /// The panes of the lines in `area`, one or two side by side, each scrolled by its keys.
+    fn panes(
+        &self,
+        ui: &Ui,
+        id: Id,
+        area: Rect,
+        metrics: &Metrics,
+        widths: &[f32],
+    ) -> (Vec<Pane>, Vec<Response>) {
         let split = self.layout == TextDiffLayout::Split;
-        let font = theme.mono(tokens.font_size_sm);
-        let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
-        // `.ui-text-diff__number { min-width: 3ch; padding: 0 8px }`.
-        let digits = diffed.last_number.to_string().len().max(3);
-        let metrics = Metrics {
-            number_width: digits as f32 * char_width + 16.0,
-            font,
-            char_width,
-        };
-        let width = ui.available_width();
-        let top = ui.cursor().min.y;
-        let visible = ui.clip_rect();
-        let left = ui.max_rect().left();
+        let (left, width) = (area.left(), area.width());
         let pane_rects: Vec<Rect> = if split {
             let half = (width / 2.0).floor();
             vec![
-                Rect::from_x_y_ranges(left..=left + half, visible.y_range()),
-                Rect::from_x_y_ranges(left + half + 1.0..=left + width, visible.y_range()),
+                Rect::from_x_y_ranges(left..=left + half, area.y_range()),
+                Rect::from_x_y_ranges(left + half + 1.0..=left + width, area.y_range()),
             ]
         } else {
-            vec![Rect::from_x_y_ranges(
-                left..=left + width,
-                visible.y_range(),
-            )]
+            vec![Rect::from_x_y_ranges(left..=left + width, area.y_range())]
         };
         let names = if split {
             [strings::VALUE_BEFORE, strings::VALUE_AFTER]
@@ -395,26 +385,11 @@ impl<'a> TextDiff<'a> {
             let response = ui.interact(*rect, pane_id, Sense::FOCUSABLE);
             response.widget_info(|| WidgetInfo::labeled(Role::Group, true, name));
             let view = rect.right() - content;
-            let drawn = state.widths.get(index).copied().unwrap_or_default();
+            let drawn = widths.get(index).copied().unwrap_or_default();
             let max_offset = (drawn + 12.0 - view).max(0.0);
             let offset = scroll_sideways(ui, &response, pane_id.with("x"), max_offset);
             if response.has_focus() {
-                let step = ui.input_mut(|input| {
-                    let mut step = 0.0;
-                    if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
-                        step -= ROW_HEIGHT * 2.0;
-                    }
-                    if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
-                        step += ROW_HEIGHT * 2.0;
-                    }
-                    if input.consume_key(Modifiers::NONE, Key::PageDown) {
-                        step -= visible.height();
-                    }
-                    if input.consume_key(Modifiers::NONE, Key::PageUp) {
-                        step += visible.height();
-                    }
-                    step
-                });
+                let step = scroll_step(ui, area.height());
                 if step != 0.0 {
                     keep_focus(ui);
                     ui.scroll_with_delta(vec2(0.0, step));
@@ -430,6 +405,29 @@ impl<'a> TextDiff<'a> {
             });
             pane_responses.push(response);
         }
+        (panes, pane_responses)
+    }
+
+    /// The rows inside the scrolling body: the panes' groups, lines, folds and widgets.
+    fn body(&mut self, ui: &mut Ui, theme: &Theme, id: Id, diffed: &Diffed, state: &mut State) {
+        let blocks = diffed.blocks.as_slice();
+        let tokens = theme.tokens;
+        let split = self.layout == TextDiffLayout::Split;
+        let font = theme.mono(tokens.font_size_sm);
+        let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
+        // `.ui-text-diff__number { min-width: 3ch; padding: 0 8px }`.
+        let digits = diffed.last_number.to_string().len().max(3);
+        let metrics = Metrics {
+            number_width: digits as f32 * char_width + 16.0,
+            font,
+            char_width,
+        };
+        let width = ui.available_width();
+        let top = ui.cursor().min.y;
+        let visible = ui.clip_rect();
+        let left = ui.max_rect().left();
+        let area = Rect::from_x_y_ranges(left..=left + width, visible.y_range());
+        let (panes, pane_responses) = self.panes(ui, id, area, &metrics, &state.widths);
         let expanded = state.expanded.clone();
         let rows = diff_rows(blocks, split, self.context, &expanded);
         let mut widths = [0.0_f32; 2];
@@ -929,4 +927,20 @@ pub(crate) fn change_navigation(
     }
     *width = ui.min_rect().right() - start;
     step
+}
+
+/// How far the arrow and page keys move a pane down its lines, `page` high.
+fn scroll_step(ui: &Ui, page: f32) -> f32 {
+    let keys = [
+        (Key::ArrowDown, -ROW_HEIGHT * 2.0),
+        (Key::ArrowUp, ROW_HEIGHT * 2.0),
+        (Key::PageDown, -page),
+        (Key::PageUp, page),
+    ];
+    ui.input_mut(|input| {
+        keys.into_iter()
+            .filter(|(key, _)| input.consume_key(Modifiers::NONE, *key))
+            .map(|(_, step)| step)
+            .sum()
+    })
 }

@@ -494,9 +494,14 @@ fn rings<S>(harness: &Harness<'_, S>) -> Vec<Rect> {
     let shapes = &harness.output().shapes;
     shapes
         .iter()
-        .filter_map(|shape| match &shape.shape {
-            egui::Shape::Rect(rect) if rect.stroke.color == color => Some(rect.rect),
-            _ => None,
+        .filter_map(|shape| {
+            if let egui::Shape::Rect(rect) = &shape.shape
+                && rect.stroke.color == color
+            {
+                Some(rect.rect)
+            } else {
+                None
+            }
         })
         .collect()
 }

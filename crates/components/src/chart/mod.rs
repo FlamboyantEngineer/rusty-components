@@ -287,8 +287,8 @@ impl Options {
                 .map(|(slot, series)| frame::LegendItem {
                     id: series.id().to_owned(),
                     label: series.label().to_owned(),
-                    color: series_color(theme, slot, series.tone()),
-                    swatch: match (lines, series.tone()) {
+                    color: series_color(theme, slot, series.own_tone()),
+                    swatch: match (lines, series.own_tone()) {
                         (false, _) => frame::Swatch::Square,
                         (true, Some(Tone::Neutral)) => frame::Swatch::Dashed,
                         (true, _) => frame::Swatch::Line,
@@ -303,10 +303,10 @@ impl Options {
 trait Series {
     fn id(&self) -> &str;
     fn label(&self) -> &str;
-    fn tone(&self) -> Option<Tone>;
+    fn own_tone(&self) -> Option<Tone>;
 }
 
-/// Reads [`Series`] from a series' fields of the same names.
+/// Reads [`Series`] from a series' fields `id`, `label` and `tone`.
 macro_rules! series {
     ($series:ty) => {
         impl crate::chart::Series for $series {
@@ -318,7 +318,7 @@ macro_rules! series {
                 &self.label
             }
 
-            fn tone(&self) -> Option<Tone> {
+            fn own_tone(&self) -> Option<Tone> {
                 self.tone
             }
         }
