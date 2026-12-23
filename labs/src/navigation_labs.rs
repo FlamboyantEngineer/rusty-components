@@ -221,9 +221,13 @@ pub fn overflow_list(ui: &mut Ui, state: &mut NavigationState) {
         "The first and selected items have a higher priority, so they stay longest.",
         |ui| {
             boxed(ui, state.list_width, |ui| {
-                let mut priorities = vec![0; fruit.len()];
-                priorities[0] = 2;
-                priorities[4] = 1;
+                let priorities: Vec<_> = (0..fruit.len())
+                    .map(|at| match at {
+                        0 => 2,
+                        4 => 1,
+                        _ => 0,
+                    })
+                    .collect();
                 let _ = OverflowList::new("ranked")
                     .priorities(priorities)
                     .min_visible(1)
@@ -465,8 +469,7 @@ pub fn drag_handle(ui: &mut Ui, state: &mut NavigationState) {
         |ui| {
             let count = state.rows.len();
             let mut drop_at = None;
-            for index in 0..count {
-                let name = state.rows[index];
+            for (index, &name) in state.rows.clone().iter().enumerate() {
                 row(ui, |ui| {
                     let handle =
                         ui.add(DragHandle::new(format!("Drag {name}")).enabled(index + 1 < count));
@@ -604,7 +607,9 @@ pub fn reaction_bar(ui: &mut Ui, state: &mut NavigationState) {
 /// Applies a toggle as a host would: adds or removes the reader, and drops empty reactions.
 fn toggle(reactions: &mut Vec<Reaction>, emoji: &str, on: bool) {
     if let Some(index) = reactions.iter().position(|r| r.emoji() == emoji) {
-        let old = &reactions[index];
+        let Some(old) = reactions.get(index) else {
+            return;
+        };
         let total = old.total();
         let next = if on {
             total + 1
@@ -620,7 +625,10 @@ fn toggle(reactions: &mut Vec<Reaction>, emoji: &str, on: bool) {
                 .filter(|name| *name != "You")
                 .cloned()
                 .collect();
-            reactions[index] = Reaction::new(emoji).count(next).people(names).reacted(on);
+            let next = Reaction::new(emoji).count(next).people(names).reacted(on);
+            if let Some(slot) = reactions.get_mut(index) {
+                *slot = next;
+            }
         }
     } else if on {
         reactions.push(Reaction::new(emoji).count(1).reacted(true));

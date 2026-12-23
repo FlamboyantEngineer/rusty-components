@@ -6,7 +6,7 @@ use rusty_components::{
     TextFieldType, Theme, ValidationMode, Validity, Variant, theme::Weight,
 };
 
-use crate::section::{caption, section};
+use crate::section::{caption, cycled, section};
 
 /// A row of fields, aligned at their tops so their labels line up, wrapping when narrow.
 fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
@@ -201,15 +201,20 @@ fn commit_section(ui: &mut Ui, state: &mut FieldState) {
             row(ui, |ui| {
                 for index in 0..2 {
                     ui.push_id(index, |ui| {
-                        let label = ["First name", "Second name"][index];
-                        let edit = TextField::new(label, &mut state.drafts[index])
-                            .committed(&state.committed[index])
+                        let label = *cycled(&["First name", "Second name"], index);
+                        let (Some(draft), Some(committed)) =
+                            (state.drafts.get_mut(index), state.committed.get_mut(index))
+                        else {
+                            return;
+                        };
+                        let edit = TextField::new(label, draft)
+                            .committed(committed)
                             .show_restore_button(true)
                             .enabled(state.available)
                             .width(240.0)
                             .show(ui);
                         if let Some(value) = &edit.committed {
-                            state.committed[index].clone_from(value);
+                            committed.clone_from(value);
                             state.commits += 1;
                         }
                         state.report(label, &edit, false);

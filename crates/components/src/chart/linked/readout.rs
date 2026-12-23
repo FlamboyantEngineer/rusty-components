@@ -185,7 +185,9 @@ pub(super) fn show(
             .map_or(0.0, |note| galley(ui, note, small.clone()).size().x + 8.0);
         galley(ui, &row.name, strong.clone()).size().x + note + 16.0
     });
-    widths[0] = names.fold(widths[0], f32::max);
+    if let Some(first) = widths.first_mut() {
+        *first = names.fold(*first, f32::max);
+    }
     // The outer borders are centred on the table's edge; keep their outer half in the frame.
     let available = ui.available_width() - 1.0;
     let total: f32 = widths.iter().sum();
@@ -243,7 +245,10 @@ pub(super) fn show(
                     painter.rect_filled(line, CornerRadius::ZERO, theme.surface());
                 }
                 let whole = ui.interact(line, id.with(("reading-row", &row.key)), Sense::CLICK);
-                let name_cell = Rect::from_min_size(line.min, vec2(widths[0], row_height));
+                let name_cell = Rect::from_min_size(
+                    line.min,
+                    vec2(widths.first().copied().unwrap_or_default(), row_height),
+                );
                 let name = ui.interact(
                     name_cell,
                     id.with(("reading-name", &row.key)),

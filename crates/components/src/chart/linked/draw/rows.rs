@@ -50,7 +50,9 @@ fn row_ticks(
     linked: &LinkedMemory,
     plot: Rect,
 ) -> Vec<Tick> {
-    let channel = &chart.channels[index];
+    let Some(channel) = chart.channel_at(index) else {
+        return Vec::new();
+    };
     if channel.states.is_some() {
         return Vec::new();
     }
@@ -162,9 +164,11 @@ pub(in super::super) fn draw(
             );
         }
         let middle = lane.plot.center().y;
-        let text = galley(ui, &names[index], name_font.clone());
-        let at = Align2::LEFT_CENTER.anchor_size(pos2(rect.min.x, middle), text.size());
-        painter.galley(at.min, text, theme.text());
+        if let Some(name) = names.get(index) {
+            let text = galley(ui, name, name_font.clone());
+            let at = Align2::LEFT_CENTER.anchor_size(pos2(rect.min.x, middle), text.size());
+            painter.galley(at.min, text, theme.text());
+        }
         let ticks = row_ticks(chart, index, linked, lane.plot);
         if !ticks.is_empty() {
             let x = lane.plot.min.x;

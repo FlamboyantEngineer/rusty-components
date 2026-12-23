@@ -10,7 +10,7 @@ use rusty_components::{
     fixed_split, theme::Weight,
 };
 
-use crate::section::{caption, row, section};
+use crate::section::{caption, cycled, row, section};
 
 /// What the layout samples keep between frames.
 #[derive(Debug)]
@@ -150,29 +150,21 @@ pub fn layout(ui: &mut Ui, state: &mut LayoutState) {
                 .map(|(i, s)| (i, s.name()))
                 .collect();
             let _ = ui.add(SegmentedChoice::new(&mut index, names).size(Size::Sm));
-            state.space = Space::ALL[index];
+            state.space = Space::ALL.get(index).copied().unwrap_or(state.space);
             ui.add_space(12.0);
-            ui.columns(2, |columns| {
-                caption(
-                    &mut columns[0],
-                    &format!("Stack, space {}", state.space.name()),
-                );
-                Stack::new().space(state.space).show(&mut columns[0], |ui| {
+            ui.columns_const(|[left, right]| {
+                caption(left, &format!("Stack, space {}", state.space.name()));
+                Stack::new().space(state.space).show(left, |ui| {
                     for text in ["First", "Second", "Third"] {
                         tile(ui, text, 32.0);
                     }
                 });
-                caption(
-                    &mut columns[1],
-                    &format!("Cluster, space {}", state.space.name()),
-                );
-                Cluster::new()
-                    .space(state.space)
-                    .show(&mut columns[1], |ui| {
-                        for text in ["One", "Two", "Three", "Four", "Five", "Six"] {
-                            tile(ui, text, 32.0);
-                        }
-                    });
+                caption(right, &format!("Cluster, space {}", state.space.name()));
+                Cluster::new().space(state.space).show(right, |ui| {
+                    for text in ["One", "Two", "Three", "Four", "Five", "Six"] {
+                        tile(ui, text, 32.0);
+                    }
+                });
             });
         },
     );
@@ -650,7 +642,7 @@ fn details_pane(mut pane: DockPaneUi<'_>, state: &mut LayoutState) {
                 for index in 1..=12 {
                     heading(
                         ui,
-                        ["Kenji Watanabe", "Amara Okafor", "Maria Santos"][index % 3],
+                        cycled(&["Kenji Watanabe", "Amara Okafor", "Maria Santos"], index),
                     );
                     muted(
                         ui,

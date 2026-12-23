@@ -13,7 +13,7 @@ use rusty_components::{
     TreeNode, TreeState,
 };
 
-use crate::section::{caption, section};
+use crate::section::{caption, cycled, section};
 
 /// What the scroll samples keep between frames.
 #[derive(Debug)]
@@ -78,7 +78,7 @@ const FRUITS: [&str; 12] = [
 fn list_rows(ui: &mut Ui, count: usize) {
     let theme = Theme::of(ui);
     for index in 0..count {
-        let fruit = FRUITS[index % FRUITS.len()];
+        let fruit = *cycled(&FRUITS, index);
         ui.label(egui::RichText::new(format!("{:>2}. {fruit}", index + 1)).color(theme.text()));
     }
 }
@@ -234,7 +234,8 @@ pub fn outline(ui: &mut Ui, state: &mut ScrollState) {
             } else {
                 ui.data(|data| data.get_temp::<(f32, f32)>(doc_id))
                     .and_then(|(offset, range)| scroll_spy(&state.heading_tops, offset, range, 0.0))
-                    .map(|index| headings[index].id.as_str())
+                    .and_then(|index| headings.get(index))
+                    .map(|heading| heading.id.as_str())
             };
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
@@ -506,11 +507,11 @@ fn slide(ui: &mut Ui, index: usize) {
         ui.add_space(12.0); // figcaption padding: 8px 12px
         ui.vertical(|ui| {
             ui.label(
-                egui::RichText::new(SLIDES[index].0)
+                egui::RichText::new(cycled(&SLIDES, index).0)
                     .strong()
                     .color(theme.text()),
             );
-            ui.label(egui::RichText::new(SLIDES[index].1).color(theme.muted()));
+            ui.label(egui::RichText::new(cycled(&SLIDES, index).1).color(theme.muted()));
         });
     });
     ui.add_space(8.0);

@@ -302,10 +302,10 @@ pub fn find_bar(ui: &mut Ui, state: &mut FormState) {
             if bar.previous && !matches.is_empty() {
                 state.current = (state.current + matches.len() - 1) % matches.len();
             }
-            if let (Some(replacement), Some(index)) = (&bar.replace, current) {
-                state
-                    .passage
-                    .replace_range(matches[index].clone(), replacement);
+            if let (Some(replacement), Some(range)) =
+                (&bar.replace, current.and_then(|index| matches.get(index)))
+            {
+                state.passage.replace_range(range.clone(), replacement);
             }
             if let Some(replacement) = &bar.replace_all {
                 for range in matches.iter().rev() {
@@ -986,10 +986,10 @@ fn property_sections(ui: &mut Ui, state: &mut PropertyState<'_>) {
             .keywords(["X", "Y"])
             .show(ui, |ui| {
                 PropertyStrip::new().show(ui, |ui| {
-                    for (index, axis) in ["X", "Y"].iter().enumerate() {
+                    for (axis, offset) in ["X", "Y"].iter().zip(&mut values.offset) {
                         PropertyStripCell::new(*axis, format!("Offset {axis}")).show(ui, |ui| {
                             ui.add(
-                                Input::new(&mut values.offset[index])
+                                Input::new(offset)
                                     .label(format!("Offset {axis}"))
                                     .size(Size::Sm)
                                     .width(56.0),

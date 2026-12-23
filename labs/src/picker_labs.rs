@@ -311,17 +311,19 @@ pub fn combobox(ui: &mut Ui, state: &mut PickerState) {
                 });
             });
             row(ui, |ui| {
-                for (index, size) in [Size::Xs, Size::Sm, Size::Md, Size::Lg]
+                let fruits = &state.fruits;
+                for ((index, size), single) in [Size::Xs, Size::Sm, Size::Md, Size::Lg]
                     .into_iter()
                     .enumerate()
+                    .zip(state.singles.iter_mut().skip(6))
                 {
                     column(ui, 200.0, &format!("{size:?}").to_lowercase(), |ui| {
-                        Combobox::single(("size", index), &mut state.singles[6 + index])
+                        Combobox::single(("size", index), single)
                             .label("Fruit")
                             .size(size)
                             .width(200.0)
                             .placeholder("Fruit")
-                            .default_items(state.fruits.clone())
+                            .default_items(fruits.clone())
                             .show(ui);
                     });
                 }
@@ -1342,8 +1344,8 @@ pub fn cascader_field(ui: &mut Ui, state: &mut PickerState) {
 }
 
 /// The lab's directory of people and groups.
-fn directory() -> Vec<PickerPerson> {
-    vec![
+fn directory() -> [PickerPerson; 9] {
+    [
         PickerPerson::new("u1", "Ada Park").description("ada@example.com"),
         PickerPerson::new("u2", "Ben Ortiz").description("Design"),
         PickerPerson::new("u3", "Chloe Ng").description("Research"),

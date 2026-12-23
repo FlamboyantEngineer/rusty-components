@@ -61,8 +61,9 @@ fn runs(window: &[Sample], x: &Axis, hold: Option<f64>, bus: bool) -> Vec<Run> {
 
 /// A state's color: its tone's, else the channel's.
 fn color_of(states: &States, state: usize, theme: &Theme, channel: Color32) -> Color32 {
-    states.list[state]
-        .tone
+    states
+        .state(state)
+        .and_then(|state| state.tone)
         .map_or(channel, |tone| series_color(theme, 0, Some(tone)))
 }
 
@@ -99,7 +100,7 @@ fn steps(
     theme: &Theme,
 ) {
     let font = theme.font(theme.tokens.font_size_xs, Weight::Medium);
-    let level = |state: usize| y.map(states.levels[state]);
+    let level = |state: usize| states.level(state).and_then(|level| y.map(level));
     // Edges that land in one pixel column merge into one vertical line from the lowest to the
     // highest level they reach, so a dense trace stays a solid block, not thousands of lines.
     let mut edge: Option<(f32, f32, f32)> = None;
@@ -116,8 +117,11 @@ fn steps(
         let Some(ly) = level(state) else {
             continue;
         };
-        if index > 0
-            && let Some(before) = runs[index - 1].state.and_then(level)
+        if let Some(before) = index
+            .checked_sub(1)
+            .and_then(|before| runs.get(before))
+            .and_then(|before| before.state)
+            .and_then(level)
         {
             let (low, high) = (before.min(ly), before.max(ly));
             edge = match edge {
@@ -137,7 +141,7 @@ fn steps(
         flush(&mut edge);
         let tint = color_of(states, state, theme, color);
         let line = [pos2(run.from, ly), pos2(run.to, ly)];
-        if states.list[state].floating {
+        if states.floating(state) {
             frame::dashed(painter, line, Stroke::new(1.5, tint), (4.0, 3.0));
         } else {
             painter.line_segment(line, Stroke::new(1.5, tint));
@@ -145,7 +149,10 @@ fn steps(
         if !states.names {
             continue;
         }
-        let text = galley(ui, &states.list[state].label, font.clone());
+        let Some(named) = states.state(state) else {
+            continue;
+        };
+        let text = galley(ui, &named.label, font.clone());
         if text.size().x + 8.0 <= width {
             // The name sits just above its level, or below it at the plot's top.
             let above = ly - text.size().y - 2.0;
@@ -191,7 +198,7 @@ fn segments(
         let (tint, floating) = match (run.state, run.value, states.bus) {
             (Some(state), _, _) => (
                 color_of(states, state, theme, color),
-                states.list[state].floating,
+                states.floating(state),
             ),
             (None, Some(_), Some(_)) => (color, false),
             _ => continue,
@@ -231,7 +238,9 @@ fn segments(
         }
         // A bus value writes itself in the radix.
         let label = match (run.state, run.value, states.bus) {
-            (Some(state), _, _) if states.names => Cow::Borrowed(states.list[state].label.as_str()),
+            (Some(state), _, _) if states.names => {
+                Cow::Borrowed(states.state(state).map_or("", |state| state.label.as_str()))
+            }
             (None, Some(value), Some(bus)) => {
                 Cow::Owned(bus.write(value, radix.unwrap_or(bus.radix)))
             }
@@ -296,7 +305,7 @@ pub(in super::super) fn sampling(
             continue;
         };
         let tint = match (reading.state, &channel.states) {
-            (Some(state), Some(states)) if states.list[state].floating => continue,
+            (Some(state), Some(states)) if states.floating(state) => continue,
             _ if sampling.mark.color.is_some() || sampling.mark.tone.is_some() => sampling
                 .mark
                 .color

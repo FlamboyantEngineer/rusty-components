@@ -8,7 +8,7 @@ use rusty_components::{
     Size, Switch, Theme,
 };
 
-use crate::section::{caption, section};
+use crate::section::{caption, cycled, section};
 
 /// The sample's values, which the controls edit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -282,7 +282,7 @@ pub fn settings_dialog(ui: &mut Ui, state: &mut SettingsState) {
         |ui| {
             let theme = Theme::of(ui);
             for (index, (view, values)) in state.views.iter_mut().enumerate() {
-                let (name, _, _) = STATES[index / 2];
+                let (name, _, _) = *cycled(&STATES, index / 2);
                 let (width_name, width) = if index % 2 == 0 {
                     ("narrow", 340.0)
                 } else {

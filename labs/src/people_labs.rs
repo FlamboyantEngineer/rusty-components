@@ -8,7 +8,7 @@ use rusty_components::{
     UserIdentity,
 };
 
-use crate::section::{caption, row, section};
+use crate::section::{caption, cycled, row, section};
 
 /// What the people samples keep between frames.
 #[derive(Debug)]
@@ -97,7 +97,11 @@ pub fn avatar(ui: &mut Ui) {
         |ui| {
             row(ui, |ui| {
                 for (index, status) in PresenceStatus::ALL.into_iter().enumerate() {
-                    ui.add(Avatar::new(PEOPLE[index]).status(status).size(Size::Lg));
+                    ui.add(
+                        Avatar::new(*cycled(&PEOPLE, index))
+                            .status(status)
+                            .size(Size::Lg),
+                    );
                     caption(ui, status.label());
                 }
             });
@@ -135,10 +139,13 @@ pub fn user_identity(ui: &mut Ui) {
         |ui| {
             for (index, size) in Size::ALL.into_iter().enumerate() {
                 ui.add(
-                    UserIdentity::new(Avatar::new(PEOPLE[index]))
+                    UserIdentity::new(Avatar::new(*cycled(&PEOPLE, index)))
                         .description(format!(
                             "{} · {}",
-                            ["Analyst", "Admiral", "Researcher", "Mathematician"][index],
+                            *cycled(
+                                &["Analyst", "Admiral", "Researcher", "Mathematician"],
+                                index
+                            ),
                             size.name()
                         ))
                         .size(size),
@@ -154,7 +161,7 @@ pub fn user_identity(ui: &mut Ui) {
         |ui| {
             for (index, status) in PresenceStatus::ALL.into_iter().enumerate() {
                 ui.add(
-                    UserIdentity::new(Avatar::new(PEOPLE[index + 3]))
+                    UserIdentity::new(Avatar::new(*cycled(&PEOPLE, index + 3)))
                         .description(status.label())
                         .status(status),
                 );

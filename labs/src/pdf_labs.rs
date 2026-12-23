@@ -218,15 +218,15 @@ pub fn pdf_viewer(ui: &mut Ui, state: &mut PdfState) {
         "Bytes still coming keep the viewer loading; bytes that are no document show the error with Retry.",
         |ui| {
             ui.checkbox(&mut state.pending, "The bytes are still coming");
-            ui.columns(2, |columns| {
-                stage(&mut columns[0], 240.0, |ui| {
+            ui.columns_const(|[left, right]| {
+                stage(left, 240.0, |ui| {
                     let source = (!state.pending).then_some(&state.report);
                     let _ = PdfViewer::new("lab-pending", source)
                         .label("Pending report")
                         .default_zoom(PdfZoom::PageFit)
                         .show(ui);
                 });
-                stage(&mut columns[1], 240.0, |ui| {
+                stage(right, 240.0, |ui| {
                     let _ = PdfViewer::new("lab-broken", Some(&state.broken))
                         .label("Broken report")
                         .show(ui);
@@ -285,26 +285,29 @@ fn page_content(number: usize, count: usize) -> String {
 /// A text-only PDF of `count` pages, each 420 by 595 points, built here so the lab keeps no
 /// large file (ui-components' `createLongPdf`).
 pub fn long_pdf(count: usize) -> Vec<u8> {
-    let mut objects: Vec<String> = vec![String::new(); 4 + count * 2];
     let kids = (0..count)
         .map(|index| format!("{} 0 R", 4 + index * 2))
         .collect::<Vec<_>>()
         .join(" ");
-    "<< /Type /Catalog /Pages 2 0 R >>".clone_into(&mut objects[1]);
-    objects[2] = format!("<< /Type /Pages /Kids [{kids}] /Count {count} >>");
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
-        .clone_into(&mut objects[3]);
+    let mut objects: Vec<String> = Vec::with_capacity(4 + count * 2);
+    objects.push(String::new());
+    objects.push("<< /Type /Catalog /Pages 2 0 R >>".to_owned());
+    objects.push(format!("<< /Type /Pages /Kids [{kids}] /Count {count} >>"));
+    objects.push(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+            .to_owned(),
+    );
     for index in 0..count {
         let id = 4 + index * 2;
         let content = page_content(index + 1, count);
-        objects[id] = format!(
+        objects.push(format!(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 595] /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>",
             id + 1
-        );
-        objects[id + 1] = format!(
+        ));
+        objects.push(format!(
             "<< /Length {} >>\nstream\n{content}\nendstream",
             content.len()
-        );
+        ));
     }
     let mut body = String::from("%PDF-1.4\n");
     let mut offsets = Vec::with_capacity(objects.len());

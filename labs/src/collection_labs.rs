@@ -12,7 +12,7 @@ use rusty_components::{
     Switch, TextMatch, TextMatchQuery, Tone, with_text_match,
 };
 
-use crate::section::{caption, row, section};
+use crate::section::{caption, cycled, row, section};
 
 /// What the collection samples keep between frames.
 #[derive(Debug)]
@@ -374,7 +374,8 @@ fn scene(seed: u32) -> ColorImage {
         (80.0, 20.0, -120.0),
         (-60.0, -60.0, -40.0),
         (30.0, 40.0, -60.0),
-    ][seed as usize % 6];
+    ];
+    let tint = *cycled(&tint, seed as usize);
     let mut pixels = Vec::with_capacity(width * height);
     for y in 0..height {
         for x in 0..width {
@@ -411,7 +412,7 @@ fn scene(seed: u32) -> ColorImage {
 /// A small round badge, its hue and mark varied by `seed`: a stand-in for a custom emoji.
 fn badge(seed: u32) -> ColorImage {
     let side = 44_usize;
-    let (ground, mark) = [
+    let badges = [
         (Color32::from_rgb(91, 141, 239), Color32::WHITE),
         (
             Color32::from_rgb(234, 128, 76),
@@ -425,7 +426,8 @@ fn badge(seed: u32) -> ColorImage {
             Color32::from_rgb(162, 110, 214),
             Color32::from_rgb(250, 232, 255),
         ),
-    ][seed as usize % 4];
+    ];
+    let (ground, mark) = *cycled(&badges, seed as usize);
     let center = (side as f32 - 1.0) / 2.0;
     let mut pixels = Vec::with_capacity(side * side);
     for y in 0..side {

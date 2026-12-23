@@ -127,7 +127,7 @@ fn section_dyn(ui: &mut Ui, title: &str, note: &str, content: Box<dyn FnOnce(&mu
         if index == page.stages.len() {
             page.stages.push(None);
         }
-        let previous = page.stages[index].filter(|stage| {
+        let previous = page.stages.get(index).copied().flatten().filter(|stage| {
             !page.draw_all
                 && stage.key == key
                 && !page
@@ -169,10 +169,34 @@ fn section_dyn(ui: &mut Ui, title: &str, note: &str, content: Box<dyn FnOnce(&mu
     ui.data_mut(|data| {
         let page = data.get_temp_mut_or_default::<PageSections>(page_sections_id());
         // Always enter a parent so its children can register their outline entries.
-        page.stages[index] =
-            (page.sections.len() == index + 1).then_some(Stage { key, rect: stage });
+        let entered = page.sections.len() == index + 1;
+        if let Some(slot) = page.stages.get_mut(index) {
+            *slot = entered.then_some(Stage { key, rect: stage });
+        }
         page.depth = page.depth.saturating_sub(1);
     });
+}
+
+/// The first of a pair of samples, or the second when `second`.
+pub const fn either<T>(pair: &[T; 2], second: bool) -> &T {
+    let [first, other] = pair;
+    if second { other } else { first }
+}
+
+/// The first of a pair of samples, or the second when `second`, to change.
+pub const fn either_mut<T>(pair: &mut [T; 2], second: bool) -> &mut T {
+    let [first, other] = pair;
+    if second { other } else { first }
+}
+
+/// The sample at `n`, counting round the list again past its end.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "n % N is below N, and the const block proves N above 0 when it compiles"
+)]
+pub const fn cycled<T, const N: usize>(samples: &[T; N], n: usize) -> &T {
+    const { assert!(N > 0, "a sample list is never empty") };
+    &samples[n % N]
 }
 
 /// A muted caption beside or above a sample.

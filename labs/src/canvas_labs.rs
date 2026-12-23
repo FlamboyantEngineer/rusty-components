@@ -13,7 +13,7 @@ use rusty_components::{
     theme::Weight,
 };
 
-use crate::section::{caption, section};
+use crate::section::{caption, cycled, section};
 
 /// The canvas labs' state.
 #[derive(Debug, Default)]
@@ -578,7 +578,10 @@ pub fn diagram_canvas(ui: &mut Ui, state: &mut CanvasState) {
                                 (nodes, edges)
                             };
                             let mut canvas = DiagramCanvas::new(
-                                ["Sample, selected", "Sample, outline", "Sample, empty"][index],
+                                *cycled(
+                                    &["Sample, selected", "Sample, outline", "Sample, empty"],
+                                    index,
+                                ),
                                 nodes,
                                 edges,
                             )
@@ -946,7 +949,7 @@ pub fn state_machine_view(ui: &mut Ui, state: &mut CanvasState) {
         |ui| {
             for (index, (states, transitions)) in lab.samples.iter_mut().enumerate() {
                 let vertical = index >= 3;
-                let kind = ["resting", "current", "editing"][index % 3];
+                let kind = *cycled(&["resting", "current", "editing"], index);
                 ui.allocate_ui_with_layout(
                     vec2(460.0, 320.0),
                     egui::Layout::top_down(egui::Align::Min),

@@ -19,7 +19,7 @@ use super::{
 use crate::conversation_labs::{
     LAB_EFFORT_INFO, LAB_MORE_MODELS_INFO, approval_options, chat_lab_models, lab_efforts,
 };
-use crate::section::{caption, section};
+use crate::section::{caption, either, either_mut, section};
 
 /// The Host controls demo's host.
 #[derive(Debug)]
@@ -471,7 +471,6 @@ pub(crate) fn draft_files(ui: &mut Ui, lab: &mut ChatLab) {
             {
                 drafts.switch_at = Some(time + 2.0);
             }
-            let index = usize::from(drafts.tower);
             let (title, conversation) = if drafts.tower {
                 ("Tower", "draft-tower")
             } else {
@@ -486,7 +485,7 @@ pub(crate) fn draft_files(ui: &mut Ui, lab: &mut ChatLab) {
                     .label(title)
                     .height(360.0)
                     .accepts_files(true)
-                    .attachments(&drafts.drafts[index])
+                    .attachments(either(&drafts.drafts, drafts.tower))
                     .composer_start_controls(|ui, controls| {
                         controls.attach(ui);
                     })
@@ -494,17 +493,17 @@ pub(crate) fn draft_files(ui: &mut Ui, lab: &mut ChatLab) {
             });
             if out.attach {
                 drafts.attached += 1;
-                drafts.drafts[index].push(AttachmentData::new(
+                either_mut(&mut drafts.drafts, drafts.tower).push(AttachmentData::new(
                     format!("draft-file-{}", drafts.attached),
                     format!("Notes {}.pdf", drafts.attached),
                     "application/pdf",
                 ));
             }
             if let Some(id) = &out.attachment_removed {
-                drafts.drafts[index].retain(|file| &file.id != id);
+                either_mut(&mut drafts.drafts, drafts.tower).retain(|file| &file.id != id);
             }
             if out.sent.is_some() {
-                drafts.drafts[index].clear();
+                either_mut(&mut drafts.drafts, drafts.tower).clear();
             }
         },
     );

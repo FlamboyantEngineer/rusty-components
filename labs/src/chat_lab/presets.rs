@@ -115,7 +115,8 @@ impl History {
         }
     }
 
-    fn show(&mut self, ui: &mut Ui, picker: &'static str, height: f32) -> ChatResponse {
+    /// The open conversation's chat, or `None` while no conversation is open.
+    fn show(&mut self, ui: &mut Ui, picker: &'static str, height: f32) -> Option<ChatResponse> {
         if self.rows.is_empty() {
             self.load(picker);
         }
@@ -128,8 +129,10 @@ impl History {
             }
         }
         let people = assistant_people();
-        let host = &mut self.hosts[self.open];
-        let row = &self.rows[self.open];
+        let (Some(host), Some(row)) = (self.hosts.get_mut(self.open), self.rows.get(self.open))
+        else {
+            return None;
+        };
         let chat = Chat::new((picker, "chat"), &host.messages, &people, READER)
             .composer(true)
             .conversation(&row.id)
@@ -153,7 +156,7 @@ impl History {
         {
             self.open = index;
         }
-        out
+        Some(out)
     }
 }
 
@@ -325,8 +328,10 @@ pub(crate) fn presets(ui: &mut Ui, lab: &mut ChatLab) {
                                 .show(ui);
                         standard.apply(&out, ui);
                     } else {
-                        let out = assistant.show(ui, "lab-preset-assistant-picker", 560.0);
-                        record_header(&mut logs[0], &out);
+                        if let Some(out) = assistant.show(ui, "lab-preset-assistant-picker", 560.0)
+                        {
+                            record_header(&mut logs[0], &out);
+                        }
                         log_line(ui, "Header and /settings", &logs[0]);
                     }
                 },
@@ -339,9 +344,10 @@ pub(crate) fn presets(ui: &mut Ui, lab: &mut ChatLab) {
                     .pane(DockPane::new("assistant", "Assistant").glyph(Glyph::QuestionMarkCircle))
                     .show(ui, |pane| {
                         pane.content(|ui| {
-                            let out =
-                                docked.show(ui, "lab-preset-docked-picker", ui.available_height());
-                            record_header(&mut logs[1], &out);
+                            let height = ui.available_height();
+                            if let Some(out) = docked.show(ui, "lab-preset-docked-picker", height) {
+                                record_header(&mut logs[1], &out);
+                            }
                         });
                     });
                 response.main(ui, |ui| {
@@ -389,7 +395,7 @@ pub(crate) fn header(ui: &mut Ui, _lab: &mut ChatLab) {
                 let title = if name == "several" {
                     "Weekend team".to_owned()
                 } else {
-                    people[0].name.clone()
+                    people.first().map(|p| p.name.clone()).unwrap_or_default()
                 };
                 let avatars = people.iter().map(|p| {
                     let avatar = Avatar::new(p.name.clone()).color_key(p.id.clone());

@@ -11,7 +11,7 @@ use rusty_components::{
     TourTarget, UnsavedChangesGuard, UnsavedEditor, Variant, theme::Weight,
 };
 
-use crate::section::{caption, row, section};
+use crate::section::{caption, cycled, row, section};
 
 /// What the overlay samples keep between frames.
 #[derive(Debug)]
@@ -393,7 +393,7 @@ pub fn dialog(ui: &mut Ui, state: &mut OverlayState) {
             });
         },
     );
-    let size = DialogSize::ALL[state.dialog_size];
+    let size = *cycled(&DialogSize::ALL, state.dialog_size);
     let response = Dialog::new("invite")
         .title("Invite people")
         .description("They get an email with a link to this workspace.")
@@ -605,8 +605,8 @@ pub fn drawer(ui: &mut Ui, state: &mut OverlayState) {
     );
     let response = Drawer::new("details")
         .title("Order details")
-        .side(sides[state.drawer_side])
-        .size(DrawerSize::ALL[state.drawer_size])
+        .side(*cycled(&sides, state.drawer_side))
+        .size(*cycled(&DrawerSize::ALL, state.drawer_size))
         .show_close_button(true)
         .footer(|ui, close| {
             if ui
@@ -730,9 +730,9 @@ pub fn loading_overlay(ui: &mut Ui, state: &mut OverlayState) {
         "Loading card",
         "What is loading, how far it got and what it is doing now.",
         |ui| {
-            ui.columns(2, |columns| {
-                let _ = columns[0].add(LoadingCard::new().label("Loading the workspace"));
-                let _ = columns[1].add(
+            ui.columns_const(|[left, right]| {
+                let _ = left.add(LoadingCard::new().label("Loading the workspace"));
+                let _ = right.add(
                     LoadingCard::new()
                         .label("Importing contacts")
                         .progress(0.64)

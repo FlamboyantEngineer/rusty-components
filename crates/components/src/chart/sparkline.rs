@@ -192,10 +192,12 @@ impl Widget for Sparkline {
         } else {
             rect.min.y + INSET
         };
-        let runs: Vec<Vec<Pos2>> = path::runs(count, |index| self.values[index].is_finite())
+        let runs: Vec<Vec<Pos2>> = path::runs(&self.values, |value| value.is_finite())
             .into_iter()
-            .map(|run| {
-                run.map(|index| pos2(x_at(index), y_of(self.values[index])))
+            .map(|(start, run)| {
+                (start..)
+                    .zip(run)
+                    .map(|(index, value)| pos2(x_at(index), y_of(*value)))
                     .collect()
             })
             .collect();
@@ -208,7 +210,9 @@ impl Widget for Sparkline {
             painter.add(Shape::line(run.clone(), Stroke::new(1.5, color)));
         }
         for run in runs.iter().filter(|run| run.len() == 1) {
-            painter.circle_filled(run[0], 1.5, color);
+            if let Some(&point) = run.first() {
+                painter.circle_filled(point, 1.5, color);
+            }
         }
         let finite: Vec<(usize, f64)> = self.finite().collect();
         let first_by = |better: fn(f64, f64) -> bool| {

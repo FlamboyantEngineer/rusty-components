@@ -195,7 +195,7 @@ impl CalendarHeatmap {
         let mut oldest = 0;
         let (mut most, mut best) = (0, last);
         for (place, day) in days.iter().enumerate() {
-            while days[oldest] < from(*day) {
+            while days.get(oldest).is_some_and(|oldest| *oldest < from(*day)) {
                 oldest += 1;
             }
             if place + 1 - oldest >= most {
@@ -425,16 +425,16 @@ impl CalendarHeatmap {
                 );
             }
         }
-        let describe = |at: usize| {
-            let date = first.add_days(i64::try_from(marks[at].index).unwrap_or_default());
-            let text = Self::day_text(states[at]);
+        let describe = |at: usize, mark: &Mark| {
+            let date = first.add_days(i64::try_from(mark.index).unwrap_or_default());
+            let text = Self::day_text(*states.get(at)?);
             let name = format!("{}: {text}", date.medium());
             let tip = Tip {
                 title: Some(date.medium()),
                 label: String::new(),
                 value: text,
             };
-            (name, tip)
+            Some((name, tip))
         };
         let state = marks::interact(ui, id, memory, &marks, Nav::Calendar, rect, &describe);
         let painter = ui.painter();

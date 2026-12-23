@@ -114,8 +114,9 @@ impl PeopleHost {
             Timer::Answer(replied) => {
                 self.typing.clear();
                 self.update(&replied, |m| m.delivery = Some(ChatDelivery::Read));
-                if let Some((id, replies)) = &self.replier {
-                    let text = replies[self.replies % replies.len()];
+                if let Some((id, replies)) = &self.replier
+                    && let Some(&text) = replies.iter().cycle().nth(self.replies)
+                {
                     self.replies += 1;
                     let reply = ChatMessageData::new(
                         format!("reply-{}", self.replies),

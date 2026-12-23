@@ -3,7 +3,7 @@
 use egui::Ui;
 use rusty_components::{Attribution, Button, Card, CardTrigger, Date, Person, Size, Switch};
 
-use crate::section::{caption, section};
+use crate::section::{caption, cycled, section};
 
 /// Noon, Dec 14, 2026 UTC: the fixed clock of the matrices.
 const NOW: f64 = 1_797_249_600.0;
@@ -120,7 +120,7 @@ pub fn attribution(ui: &mut Ui, state: &mut AttributionState) {
             );
             for (name, template) in TEMPLATES {
                 cells(ui, name, &[230.0, 250.0, 280.0], |ui, column| {
-                    let person = ["name", "avatar", "card"][column];
+                    let person = *cycled(&["name", "avatar", "card"], column);
                     let mut attribution = Attribution::new(TIMES[0].1, NOW)
                         .person(maria())
                         .show_avatar(person == "avatar");

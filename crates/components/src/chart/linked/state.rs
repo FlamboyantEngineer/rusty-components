@@ -233,6 +233,21 @@ pub(crate) struct States {
 }
 
 impl States {
+    /// The state at `at` in the list.
+    pub fn state(&self, at: usize) -> Option<&ChannelState> {
+        self.list.get(at)
+    }
+
+    /// The level of the state at `at` on the y axis.
+    pub fn level(&self, at: usize) -> Option<f64> {
+        self.levels.get(at).copied()
+    }
+
+    /// Whether the state at `at` is floating.
+    pub fn floating(&self, at: usize) -> bool {
+        self.state(at).is_some_and(|state| state.floating)
+    }
+
     pub fn new(list: Vec<ChannelState>) -> Self {
         let solid = list.iter().filter(|state| !state.floating).count();
         let top = solid.saturating_sub(1) as f64;
@@ -285,7 +300,7 @@ impl States {
     /// A solid state's level, whatever the style; `None` for a floating one.
     pub fn solid_level(&self, state: usize) -> Option<f64> {
         let solid = self.list.get(state).is_some_and(|state| !state.floating);
-        solid.then(|| self.levels[state])
+        solid.then(|| self.level(state)).flatten()
     }
 
     /// Where a state draws: its level as steps, the band's middle as segments.

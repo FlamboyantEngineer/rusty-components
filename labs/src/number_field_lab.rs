@@ -194,9 +194,13 @@ fn explicit_apply(ui: &mut Ui, state: &mut NumberFieldState) {
 fn apply_row(ui: &mut Ui, state: &mut NumberFieldState, index: usize) {
     fields(ui, |ui| {
         let available = state.available;
-        let edit = NumberField::new(format!("Level {}", index + 1), &mut state.levels[index])
+        let Some(level) = state.levels.get_mut(index) else {
+            return;
+        };
+        let applied = state.applied.get(index).copied().flatten();
+        let edit = NumberField::new(format!("Level {}", index + 1), level)
             .id_salt(("level", index))
-            .committed_value(state.applied[index])
+            .committed_value(applied)
             .min(10)
             .max(6000)
             .step(10)
@@ -210,7 +214,8 @@ fn apply_row(ui: &mut Ui, state: &mut NumberFieldState, index: usize) {
                 "Unavailable: the source is offline"
             })
             .show(ui);
-        let valid = available && !edit.validation.is_invalid() && state.levels[index].is_some();
+        let level = *level;
+        let valid = available && !edit.validation.is_invalid() && level.is_some();
         // Apply and the applied value on the control's line, under the field's label.
         let label_line = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
         let apply = ui
@@ -222,16 +227,18 @@ fn apply_row(ui: &mut Ui, state: &mut NumberFieldState, index: usize) {
                             .variant(Variant::Primary)
                             .enabled(available),
                     );
-                    caption(ui, &format!("Applied {} mV", text(state.applied[index])));
+                    caption(ui, &format!("Applied {} mV", text(applied)));
                     apply
                 })
                 .inner
             })
             .inner;
         if valid && (apply.clicked() || edit.entered) {
-            state.applied[index] = state.levels[index];
+            if let Some(slot) = state.applied.get_mut(index) {
+                *slot = level;
+            }
             state.submissions += 1;
-            let value = text(state.levels[index]);
+            let value = text(level);
             state.log(format!("Level {} submitted {value} mV", index + 1));
         } else if apply.clicked() || edit.entered {
             state.log(format!("Level {} not submitted: invalid", index + 1));

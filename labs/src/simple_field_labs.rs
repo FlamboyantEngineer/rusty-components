@@ -341,18 +341,23 @@ pub fn inline_text_field(ui: &mut Ui, state: &mut SimpleFieldState) {
         |ui| {
             for (index, label) in ["Photo caption", "Figure caption"].into_iter().enumerate() {
                 let theme = rusty_components::Theme::of(ui);
+                let Some(committed) = state.captions.get(index).cloned() else {
+                    continue;
+                };
                 ui.label(
-                    RichText::new(format!("Committed: {}", state.captions[index]))
+                    RichText::new(format!("Committed: {committed}"))
                         .color(theme.muted())
                         .size(theme.tokens.font_size_sm),
                 );
-                let edit = InlineTextField::new(label, &state.captions[index])
+                let edit = InlineTextField::new(label, &committed)
                     .placeholder("Add a caption")
                     .width(320.0)
                     .show(ui);
                 if let Some(text) = edit.committed {
                     // The host stores the text trimmed, which the field then shows.
-                    text.trim().clone_into(&mut state.captions[index]);
+                    if let Some(slot) = state.captions.get_mut(index) {
+                        text.trim().clone_into(slot);
+                    }
                     state.log(format!("{label} committed {text:?}"));
                 }
                 if edit.cancelled {
@@ -468,15 +473,14 @@ pub fn boolean_field(ui: &mut Ui, state: &mut SimpleFieldState) {
                     ("Dropdown", BooleanVariant::Dropdown),
                     ("Toggle button", BooleanVariant::ToggleButton),
                 ];
-                for (index, (name, variant)) in variants.into_iter().enumerate() {
-                    let response =
-                        BooleanField::new(format!("{name} answer"), &mut state.booleans[index])
-                            .variant(variant)
-                            .true_label("Yes")
-                            .false_label("No")
-                            .description(name)
-                            .width(180.0)
-                            .show(ui);
+                for ((name, variant), value) in variants.into_iter().zip(&mut state.booleans) {
+                    let response = BooleanField::new(format!("{name} answer"), value)
+                        .variant(variant)
+                        .true_label("Yes")
+                        .false_label("No")
+                        .description(name)
+                        .width(180.0)
+                        .show(ui);
                     responses.push((name, response));
                 }
             });
@@ -494,15 +498,14 @@ pub fn boolean_field(ui: &mut Ui, state: &mut SimpleFieldState) {
                     ("Segmented", BooleanVariant::Segmented),
                     ("Toggle button", BooleanVariant::ToggleButton),
                 ];
-                for (index, (name, variant)) in variants.into_iter().enumerate() {
-                    let response = BooleanField::new(
-                        format!("{name} with unset"),
-                        &mut state.booleans[5 + index],
-                    )
-                    .variant(variant)
-                    .allows_unset(true)
-                    .width(200.0)
-                    .show(ui);
+                for ((name, variant), value) in
+                    variants.into_iter().zip(state.booleans.iter_mut().skip(5))
+                {
+                    let response = BooleanField::new(format!("{name} with unset"), value)
+                        .variant(variant)
+                        .allows_unset(true)
+                        .width(200.0)
+                        .show(ui);
                     responses.push((name, response));
                 }
             });

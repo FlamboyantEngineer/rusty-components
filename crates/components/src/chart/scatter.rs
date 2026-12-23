@@ -285,16 +285,15 @@ impl ScatterChart {
         let mut marks = Vec::new();
         for (row, (slot, series)) in shown.iter().enumerate() {
             let color = series_color(&theme, *slot, series.tone);
-            let mut order: Vec<usize> = (0..series.points.len())
-                .filter(|index| series.points[*index].drawn())
+            let mut order: Vec<(usize, &_)> = series
+                .points
+                .iter()
+                .enumerate()
+                .filter(|(_, point)| point.drawn())
                 .collect();
-            order.sort_by(|a, b| {
-                let (a, b) = (&series.points[*a], &series.points[*b]);
-                a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y))
-            });
+            order.sort_by(|(_, a), (_, b)| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
             let mut seen = marks::Places::default();
-            for index in order {
-                let point = &series.points[index];
+            for (index, point) in order {
                 // A labelled observation is itself wherever it moves, another is its coordinates.
                 let place = match &point.label {
                     Some(label) => seen.next(label),
@@ -310,10 +309,9 @@ impl ScatterChart {
                 });
             }
         }
-        let describe = |at: usize| {
-            let mark: &Mark = &marks[at];
-            let series = shown[mark.row].1;
-            let point = &series.points[mark.index];
+        let describe = |_: usize, mark: &Mark| {
+            let series = shown.get(mark.row)?.1;
+            let point = series.points.get(mark.index)?;
             let coordinates = self.coordinates(point);
             let name = match &point.label {
                 Some(label) => format!("{}, {label}: {coordinates}", series.label),
@@ -324,7 +322,7 @@ impl ScatterChart {
                 label: series.label.clone(),
                 value: coordinates,
             };
-            (name, tip)
+            Some((name, tip))
         };
         let state = marks::interact(
             ui,

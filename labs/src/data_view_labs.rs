@@ -20,7 +20,7 @@ use rusty_components::{
 };
 use rusty_theme::Weight;
 
-use crate::section::{caption, section};
+use crate::section::{caption, cycled, section};
 
 fn day(text: &str) -> Date {
     Date::parse(text).unwrap_or_else(|| Date::from_days(0))
@@ -1104,7 +1104,7 @@ fn stock(count: u32) -> Vec<Stock> {
         .map(|n| Stock {
             id: format!("row-{n}"),
             name: format!("Item {n}"),
-            city: CITIES[n as usize % CITIES.len()],
+            city: cycled(&CITIES, n as usize),
             amount: (n * 37) % 1000,
         })
         .collect()
@@ -1469,13 +1469,17 @@ pub fn table(ui: &mut Ui, state: &mut DataViewState) {
     cell_editing(ui, lab);
     let mut summed = stock_columns();
     let stock_columns = stock_columns();
-    summed[0] = TableColumn::new("name", "Name", |row: &Stock| row.name.as_str().into())
-        .sortable(true)
-        .footer(|rows| format!("{} items", rows.len()));
-    summed[2] = TableColumn::new("amount", "Amount", |row: &Stock| row.amount.into())
-        .align(ColumnAlign::End)
-        .sortable(true)
-        .footer(|rows| rows.iter().map(|row| row.amount).sum::<u32>().to_string());
+    if let Some(name) = summed.first_mut() {
+        *name = TableColumn::new("name", "Name", |row: &Stock| row.name.as_str().into())
+            .sortable(true)
+            .footer(|rows| format!("{} items", rows.len()));
+    }
+    if let Some(amount) = summed.get_mut(2) {
+        *amount = TableColumn::new("amount", "Amount", |row: &Stock| row.amount.into())
+            .align(ColumnAlign::End)
+            .sortable(true)
+            .footer(|rows| rows.iter().map(|row| row.amount).sum::<u32>().to_string());
+    }
     section(
         ui,
         "Pages",
