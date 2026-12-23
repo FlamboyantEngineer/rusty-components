@@ -810,3 +810,26 @@ fn a_hover_source_reads_the_edited_text() {
     harness.run();
     assert!(harness.query_by_label("2: éab").is_some());
 }
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_resizes_the_editor() {
+    let editor = |harness: &Harness<'static, Source>| {
+        harness
+            .get_by_role_and_label(Role::TextInput, "Other")
+            .rect()
+            .top()
+    };
+    super::drags::only_the_primary_button_drags(
+        "grip",
+        || harness("one\ntwo", |editor| editor),
+        |harness| {
+            let source = harness
+                .get_by_role_and_label(Role::MultilineTextInput, "Source")
+                .rect();
+            let from = source.max - egui::vec2(6.0, 6.0);
+            (from, from + egui::vec2(0.0, 60.0))
+        },
+        |harness| format!("{:.1}", editor(harness)),
+    );
+}

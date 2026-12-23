@@ -7,7 +7,9 @@ use egui::{
     vec2,
 };
 use egui_kittest::{Harness, kittest::Queryable as _};
-use rusty_components::{DragTrigger, ListView, ListViewItem, Tabs};
+use rusty_components::{
+    ChartCursor, DragTrigger, LinkedChannel, LinkedLineChart, ListView, ListViewItem, Tabs,
+};
 
 /// A finger's events, as eframe sends them: the touch and the pointer it stands for in one pass.
 fn finger<S>(harness: &mut Harness<'_, S>, phase: TouchPhase, pos: Pos2) {
@@ -168,4 +170,60 @@ fn a_swipe_over_tabs_that_reorder_scrolls_the_strip() {
     let scrolled = from.x - middle(&harness, Role::Tab, "Plums").x;
     assert!(scrolled > 70.0, "the strip follows the finger: {scrolled}");
     assert_eq!(*harness.state(), 0, "a swipe moves no tab");
+}
+
+// RC-CHART-14.2: a finger that moves down over a linked chart's axis or cursor scrolls the page; one
+// that moves across carries the cursor.
+#[test]
+fn a_swipe_over_a_linked_charts_axis_or_cursor_scrolls_the_page() {
+    #[derive(Default)]
+    struct Page {
+        offset: f32,
+        cursors: Vec<f64>,
+    }
+    let page = || {
+        let mut harness = Harness::builder()
+            .with_size(vec2(500.0, 300.0))
+            .build_ui_state(
+                |ui, page: &mut Page| {
+                    let scrolled = egui::ScrollArea::vertical().show(ui, |ui| {
+                        let samples = (0..=100).map(|x| (f64::from(x), f64::from(x % 5)));
+                        let chart = LinkedLineChart::new("l", "Capture")
+                            .show_readings(false)
+                            .channel(LinkedChannel::new("a", "Alpha", samples))
+                            .show(ui);
+                        page.cursors = chart.cursors.iter().map(ChartCursor::value).collect();
+                        ui.add_space(1000.0);
+                    });
+                    page.offset = scrolled.state.clamped_offset().y;
+                },
+                Page::default(),
+            );
+        harness.run_steps(3);
+        harness
+    };
+    let axis = |harness: &Harness<'_, Page>| {
+        let plot = harness
+            .get_by_role_and_label(Role::Pane, "Alpha plot")
+            .rect();
+        plot.left_center() - vec2(8.0, 0.0)
+    };
+    let cursor = |harness: &Harness<'_, Page>| middle(harness, Role::Slider, "Cursor A");
+
+    let mut harness = page();
+    let from = axis(&harness);
+    swipe(&mut harness, from, vec2(0.0, -80.0), 0);
+    assert!(harness.state().offset > 60.0, "{}", harness.state().offset);
+
+    let mut harness = page();
+    let (from, before) = (cursor(&harness), harness.state().cursors.clone());
+    swipe(&mut harness, from, vec2(4.0, -80.0), 0);
+    assert!(harness.state().offset > 60.0, "{}", harness.state().offset);
+    assert_eq!(harness.state().cursors, before);
+
+    let mut harness = page();
+    let from = cursor(&harness);
+    swipe(&mut harness, from, vec2(60.0, 4.0), 0);
+    assert!(harness.state().offset.abs() < 1.0);
+    assert!(harness.state().cursors[0] > before[0]);
 }

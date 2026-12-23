@@ -88,6 +88,8 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
 - **3.6** A composition ends with the text it shows, as a browser commits it, when focus leaves the
   document, when the editor turns read-only or disabled, and when a press moves the caret, which
   the input method is told of. The editor then takes typing and keys as before.
+- **3.7** Text an input method commits becomes one paragraph per line, as pasted text does. A line
+  break committed alone ends the composition and adds nothing: the Enter key arrives by itself.
 
 ## RC-RICH-TEXT-EDITOR-4 Field behaviour
 

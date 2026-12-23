@@ -12,7 +12,10 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::{Button, Glyph, Spinner, Tone, Variant, common::focus_visible};
+use crate::{
+    Button, Glyph, Spinner, Tone, Variant,
+    common::{drag, focus_visible},
+};
 
 /// A toast's key in its queue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -603,6 +606,7 @@ fn draw_toast(
     let travel = ui.data(|data| data.get_temp::<f32>(drag_id)).unwrap_or(0.0);
     let rect = rect.translate(vec2(travel.max(0.0), 0.0));
     let card = ui.interact(rect, id, if swipe { Sense::DRAG } else { Sense::hover() });
+    let card = drag::primary(card);
     if swipe && !closing {
         if card.dragged() {
             // `drag_delta` reads the context's input, so it is read before `data_mut` takes the

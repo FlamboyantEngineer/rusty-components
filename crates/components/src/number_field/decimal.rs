@@ -376,20 +376,24 @@ impl FromStr for Decimal {
 impl fmt::Display for Decimal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self { units, scale } = self.normalized();
-        let digits = format!(
-            "{:0>width$}",
-            units.unsigned_abs(),
-            width = scale as usize + 1
-        );
-        let (whole, fraction) = digits.split_at(digits.len() - scale as usize);
+        let digits = units.unsigned_abs().to_string();
+        let scale = scale as usize;
         if units < 0 {
             f.write_str("-")?;
         }
-        f.write_str(whole)?;
-        if !fraction.is_empty() {
-            write!(f, ".{fraction}")?;
+        if scale == 0 {
+            return f.write_str(&digits);
         }
-        Ok(())
+        if let Some(at) = digits.len().checked_sub(scale).filter(|at| *at > 0) {
+            let (whole, fraction) = digits.split_at(at);
+            return write!(f, "{whole}.{fraction}");
+        }
+        // Zeros one by one: a formatter's width holds only 65535 of them.
+        f.write_str("0.")?;
+        for _ in digits.len()..scale {
+            f.write_str("0")?;
+        }
+        f.write_str(&digits)
     }
 }
 
@@ -457,6 +461,17 @@ mod tests {
         assert_eq!(d("1").checked_sub(lowest), None);
         assert_eq!(tiny.checked_add(d("1")), None);
         assert!(lowest < tiny);
+    }
+
+    // RC-NUMBER-FIELD-1.1: a decimal of any scale reads as text.
+    #[test]
+    fn a_long_fraction_is_written_whole() {
+        let text = Decimal::from_scaled(-15, 70_000).to_string();
+        assert_eq!(text.len(), "-0.".len() + 70_000);
+        assert!(text.starts_with("-0.000") && text.ends_with("0015"));
+        assert_eq!(Decimal::from_scaled(15, 2).to_string(), "0.15");
+        assert_eq!(Decimal::from_scaled(-5, 0).to_string(), "-5");
+        assert_eq!(Decimal::ZERO.to_string(), "0");
     }
 
     // RC-NUMBER-FIELD-3.3: rounding modes.

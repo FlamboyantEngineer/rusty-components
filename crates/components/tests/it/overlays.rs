@@ -1045,3 +1045,44 @@ fn a_drawer_closed_during_a_swipe_opens_in_place() {
     harness.run();
     assert_eq!(harness.get_by_label("Order body").rect(), body);
 }
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_swipes_a_toast_or_a_drawer_away() {
+    super::drags::only_the_primary_button_drags(
+        "toast",
+        || {
+            let queue = ToastQueue::new();
+            queue.add(
+                ToastContent::new("Saved"),
+                ToastOptions::default().timeout(0),
+            );
+            spinning(0_usize, move |ui, dismissed| {
+                *dismissed += ToastRegion::new(&queue).show(ui.ctx()).dismissed.len();
+            })
+        },
+        |harness| {
+            let title = harness.get_by_role_and_label(Role::Status, "Saved").rect();
+            let from = Pos2::new(900.0 - 16.0 - 400.0 + 4.0, title.center().y);
+            (from, from + vec2(120.0, 0.0))
+        },
+        |harness| harness.state().to_string(),
+    );
+    super::drags::only_the_primary_button_drags(
+        "drawer",
+        || {
+            harness(true, |ui, open| {
+                Drawer::new("details")
+                    .title("Order details")
+                    .show(ui.ctx(), open, |ui, _| {
+                        ui.label("Order body");
+                    });
+            })
+        },
+        |harness| {
+            let from = harness.get_by_label("Order body").rect().center() + vec2(0.0, 200.0);
+            (from, from + vec2(250.0, 0.0))
+        },
+        |harness| harness.state().to_string(),
+    );
+}

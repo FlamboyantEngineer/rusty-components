@@ -437,6 +437,31 @@ fn donut_slices_are_named_with_their_share() {
     let _ = harness.get_by_label("45 (38%)");
 }
 
+// RC-CHART-7.1: segments whose sum no number holds keep their proportions.
+#[test]
+fn donut_slices_share_a_sum_past_every_number() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 360.0))
+        .build_ui(|ui| {
+            let _ = DonutChart::new("huge", "Huge")
+                .segment(DonutSegment::new("a", "Alpha", f64::MAX))
+                .segment(DonutSegment::new("b", "Beta", f64::MAX / 2.0))
+                .segment(DonutSegment::new("c", "Gamma", f64::MAX / 2.0))
+                .show(ui);
+        });
+    harness.run();
+    for (label, share) in [("Alpha", "50%"), ("Beta", "25%"), ("Gamma", "25%")] {
+        let slice = harness
+            .query_all_by_role(Role::Image)
+            .find(|node| {
+                let name = node.accesskit_node().label().unwrap_or_default();
+                name.starts_with(label) && name.ends_with(share)
+            })
+            .expect("a slice named by its share");
+        assert!(slice.rect().width() > 40.0, "{label}: {:?}", slice.rect());
+    }
+}
+
 // RC-CHART-10.1, RC-CHART-10.2: observations are named by series, label and coordinates;
 // non-finite ones draw nothing.
 #[test]

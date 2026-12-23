@@ -1,7 +1,7 @@
 //! The numeric viewport shared by the linked line chart and the event chart (RC-CHART-14): a
 //! visible x range over the data's extent, panned, zoomed and reset by pointer and keyboard.
 
-use crate::common::access;
+use crate::common::{access, drag};
 use egui::{
     CornerRadius, CursorIcon, EventFilter, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo,
 };
@@ -401,7 +401,8 @@ impl ViewState {
 
     /// Whether the reader holds the view: a drag moving it is under way.
     pub fn is_held(&self, ui: &Ui) -> bool {
-        matches!(self.drag, Some(Drag::Pan { .. })) && ui.input(|input| input.pointer.any_down())
+        matches!(self.drag, Some(Drag::Pan { .. }))
+            && ui.input(|input| input.pointer.primary_down())
     }
 
     /// Whether part of the extent is out of view.
@@ -446,6 +447,7 @@ pub(crate) fn viewport(
     state: &mut ViewState,
 ) -> (Axis, Response) {
     let response = ui.interact(rect, id.with("viewport"), Sense::click_and_drag());
+    let response = drag::primary(response);
     access::widget_info(&response, &|| {
         WidgetInfo::labeled(Role::Pane, true, format!("{label} plot"))
     });
@@ -462,9 +464,7 @@ pub(crate) fn viewport(
     {
         let shift = ui.input(|input| input.modifiers.shift);
         // The drag is noticed only once the pointer moved: it started where the button went down.
-        let pos = ui
-            .input(|input| input.pointer.press_origin())
-            .unwrap_or(pos);
+        let pos = drag::origin(&response).unwrap_or(pos);
         state.drag = if shift {
             Some(Drag::Select { from: pos.x })
         } else if state.is_zoomed(scale, extent) {

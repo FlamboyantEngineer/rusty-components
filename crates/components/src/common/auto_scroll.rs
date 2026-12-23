@@ -1,6 +1,6 @@
 //! Scrolling while a drag is held at the edge of what scrolls (RC-DRAG-HANDLE-1.5).
 
-use egui::{Rect, Ui, Vec2, Vec2b, style::ScrollAnimation, vec2};
+use egui::{Rangef, Rect, Ui, UiKind, Vec2, Vec2b, style::ScrollAnimation, vec2};
 
 /// How near an edge the pointer scrolls, in points.
 const EDGE: f32 = 24.0;
@@ -41,6 +41,54 @@ pub(crate) fn auto_scroll(ui: &Ui, view: Rect, content: Rect, axes: Vec2b) {
     let delta = vec2(-speed.x, -speed.y) * seconds;
     ui.scroll_with_delta_animation(delta, ScrollAnimation::none());
     ui.ctx().request_repaint();
+}
+
+/// Scrolls the host's scroll area around `ui` up or down the same way, until the end of `content`,
+/// what `ui` drew. `owed` carries the points still to scroll from pass to pass. Call it once a
+/// pass, outside every scroll area of the widget's own.
+///
+/// It asks for a place to come into view, which only an area around `ui` answers: a scroll delta
+/// no area around it takes would move the next one drawn.
+pub(crate) fn auto_scroll_around(ui: &Ui, content: Rect, owed: &mut f32) {
+    let hosted = ui
+        .stack()
+        .iter()
+        .take_while(|stack| !stack.is_area_ui())
+        .any(|stack| stack.kind() == Some(UiKind::ScrollArea));
+    let pointer = ui.input(|input| {
+        let pointer = input.pointer.latest_pos();
+        pointer.filter(|_| input.pointer.primary_down())
+    });
+    let view = ui.clip_rect();
+    let speed = pointer
+        .filter(|pointer| hosted && view.expand(EDGE).x_range().contains(pointer.x))
+        .map_or(0.0, |pointer| {
+            axis_speed(
+                pointer.y,
+                [view.top(), view.bottom()],
+                [content.top(), content.bottom()],
+            )
+        });
+    if speed == 0.0 {
+        *owed = 0.0;
+        return;
+    }
+    *owed += speed * ui.input(|input| input.stable_dt).min(0.1);
+    ui.ctx().request_repaint();
+    // egui brings a place into view with the item spacing beyond it, so that is the least step.
+    let spacing = ui.spacing().item_spacing.y;
+    let beyond = owed.abs() - spacing;
+    if beyond <= 0.0 {
+        return;
+    }
+    let y = if *owed > 0.0 {
+        view.bottom() + beyond
+    } else {
+        view.top() - beyond
+    };
+    *owed = 0.0;
+    let place = Rect::from_x_y_ranges(view.x_range(), Rangef::point(y));
+    ui.scroll_to_rect_animation(place, None, ScrollAnimation::none());
 }
 
 /// The speed along one axis: negative towards its start, 0 away from the edges or at the end of

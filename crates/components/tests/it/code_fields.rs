@@ -677,3 +677,37 @@ fn a_grid_size_picker_starts_afresh_when_shown_again() {
             .any(|cell| cell.is_focused())
     );
 }
+
+// RC-MASKED-TEXT-FIELD-2.3: focus leaving a composition the mask refuses commits the value the
+// field keeps, not the text as composed.
+#[test]
+fn leaving_a_refused_composition_commits_the_value() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (value, commits): &mut (String, Vec<String>)| {
+            let edit = MaskedTextField::new("Phone", value, "aaaa-99").show(ui);
+            commits.extend(edit.committed);
+            let _elsewhere = ui.button("Elsewhere");
+        },
+        ("kant".to_owned(), Vec::new()),
+    );
+    harness
+        .get_by_role_and_label(Role::TextInput, "Phone")
+        .focus();
+    harness.run();
+    harness.key_press(Key::End);
+    harness.run();
+    harness.event(Event::Text("7".to_owned()));
+    harness.run();
+    harness.event(Event::Ime(egui::ImeEvent::Preedit {
+        text: "812".to_owned(),
+        active_range_chars: None,
+    }));
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Elsewhere")
+        .focus();
+    harness.run();
+    let (value, commits) = harness.state();
+    assert_eq!(value, "kant7");
+    assert_eq!(commits, &["kant7"]);
+}

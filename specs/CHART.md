@@ -55,7 +55,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   that is not a finite number fixes nothing, here and in every chart that takes bounds.
 - **3.4** An axis draws at most about 500 ticks. One whose ends lie so close together, for the size
   of its values, that a step would not change them draws a single tick at its low end, written as
-  any number is (4.2).
+  any number is (4.2). The steps of a date axis in years grow with its length: 1, 2, 5, 10,
+  20, 25, 50 and so on by tens.
 
 ## RC-CHART-4 Drawn values
 
@@ -129,7 +130,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   around a hole of 60 % of the radius, with a 1 px canvas stroke, 80 % while active, and the
   total in the middle (`<total> total`, `--ref-font-size-md`, strong). The drawing is 160 px
   (`diameter`). Slices are named `<label>: <value>, <share>` and their tooltip reads `<value>
-  (<share>)`; the summary reads `Total <total>, largest <label> at <share>`.
+  (<share>)`; the summary reads `Total <total>, largest <label> at <share>`. Segments whose sum
+  passes every number keep their proportions.
 - **7.2** The table lists every segment under `Category`, `Value` and `Share`.
 
 ## RC-CHART-8 Accessibility
@@ -220,7 +222,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   pointer leaves it), Ctrl+wheel or a pinch zooms around the pointer, over a cursor, a point or an
   event as well. Focused, Left and Right pan a fifth of the view, + and − zoom at its centre by 0.8
   and 1.25, Home resets. Every move works in the displayed scale and stays inside the extent; the
-  plot's menu has Reset view. Zooming in stops at a millionth of the extent, or sooner where the
+  plot's menu has Reset view. A finger that moves down the plot, an axis or a cursor scrolls the
+  page. Zooming in stops at a millionth of the extent, or sooner where the
   values are too large for its ticks to differ; zoomed out to the whole extent, the view shows the
   whole extent as data is added.
 

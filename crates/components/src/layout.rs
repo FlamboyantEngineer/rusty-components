@@ -33,6 +33,16 @@ pub(crate) fn length_or(value: f32, fallback: f32) -> f32 {
     }
 }
 
+/// [`length_or`] for a size a widget divides by or draws, which 0 is not.
+#[cfg(any(feature = "data-views", feature = "canvas"))]
+pub(crate) fn size_or(value: f32, fallback: f32) -> f32 {
+    if value > 0.0 {
+        length_or(value, fallback)
+    } else {
+        fallback
+    }
+}
+
 /// `value` when it can bound a length (0 to infinity), else `None`.
 pub(crate) fn bound(value: f32) -> Option<f32> {
     (value >= 0.0).then_some(value)

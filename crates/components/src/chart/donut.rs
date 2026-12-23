@@ -11,6 +11,7 @@ use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::{Options, finite_length, format, frame_options, series_color};
 use crate::Tone;
 use crate::common::galley;
+use crate::segmented_bar::segment_shares;
 
 /// One segment of a donut: a slice when its value is finite and positive.
 #[derive(Clone, Debug, PartialEq)]
@@ -105,16 +106,17 @@ impl DonutChart {
             .enumerate()
             .filter(|(_, segment)| !memory.is_hidden(&segment.id) && segment.amount() > 0.0)
             .collect();
-        let total: f64 = shown.iter().map(|(_, segment)| segment.amount()).sum();
+        let (total, shares) = shares(shown.iter().map(|(_, segment)| *segment));
         let summary = shown
             .iter()
-            .max_by(|a, b| a.1.amount().total_cmp(&b.1.amount()))
-            .map_or_else(String::new, |(_, largest)| {
+            .zip(&shares)
+            .max_by(|a, b| a.0.1.amount().total_cmp(&b.0.1.amount()))
+            .map_or_else(String::new, |((_, largest), share)| {
                 format!(
                     "Total {}, largest {} at {}",
                     format::number(total),
                     largest.label,
-                    format::percent(largest.amount() / total)
+                    format::percent(*share)
                 )
             });
         let legend = self.options.legend(
@@ -126,7 +128,7 @@ impl DonutChart {
                 .iter()
                 .map(|segment| (segment.id.as_str(), segment.label.as_str(), segment.tone)),
         );
-        let whole: f64 = self.segments.iter().map(DonutSegment::amount).sum();
+        let (_, listed) = self::shares(self.segments.iter());
         let table = |_: &frame::Memory| Table {
             columns: vec![
                 self.category_label.clone(),
@@ -136,16 +138,12 @@ impl DonutChart {
             rows: self
                 .segments
                 .iter()
-                .map(|segment| {
-                    let share = if whole > 0.0 {
-                        segment.amount() / whole
-                    } else {
-                        0.0
-                    };
+                .zip(&listed)
+                .map(|(segment, share)| {
                     vec![
                         segment.label.clone(),
                         format::number(segment.amount()),
-                        format::percent(share),
+                        format::percent(*share),
                     ]
                 })
                 .collect(),
@@ -172,8 +170,7 @@ impl DonutChart {
                 let mut start = 0.0f32;
                 let mut marks = Vec::new();
                 for (row_place, (slot, segment)) in shown.iter().enumerate() {
-                    let share = segment.amount() / total;
-                    let end = (start + share as f32).min(1.0);
+                    let end = (start + shares[row_place] as f32).min(1.0);
                     let color = series_color(&theme, *slot, segment.tone);
                     marks.push(Mark {
                         key: (segment.id.clone(), (0, 0)),
@@ -194,7 +191,7 @@ impl DonutChart {
                 let describe = |at: usize| {
                     let segment = shown[at].1;
                     let value = format::number(segment.amount());
-                    let percent = format::percent(segment.amount() / total);
+                    let percent = format::percent(shares[at]);
                     let name = format!("{}: {value}, {percent}", segment.label);
                     let tip = Tip {
                         title: None,
@@ -242,6 +239,13 @@ impl DonutChart {
             },
         )
     }
+}
+
+/// The sum of the segments and each one's share of it, in proportion also where no number holds
+/// the sum.
+fn shares<'a>(segments: impl Iterator<Item = &'a DonutSegment>) -> (f64, Vec<f64>) {
+    let amounts: Vec<f64> = segments.map(DonutSegment::amount).collect();
+    segment_shares(&amounts, None)
 }
 
 fn arc(centre: Pos2, radius: f32, start: f32, end: f32) -> Vec<Pos2> {

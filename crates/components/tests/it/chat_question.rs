@@ -324,3 +324,26 @@ fn an_option_is_described_without_its_markup() {
         Some("Dense crumb, tangy flavour. Keeps well Caraway Salt Crust Hours Dark 2 bake()")
     );
 }
+
+// RC-CHAT-QUESTION-1.1: in a plain row the card starts at the row's top, like in a column.
+#[test]
+fn the_card_starts_at_the_top_of_a_row() {
+    let data = loaves();
+    let card = |row: bool| {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(700.0, 800.0))
+            .build_ui(|ui| {
+                let show = |ui: &mut egui::Ui| drop(ChatQuestion::new(&data).show(ui));
+                if row {
+                    ui.horizontal(show);
+                } else {
+                    show(ui);
+                }
+            });
+        harness.run_steps(3);
+        harness
+            .get_by_role_and_label(Role::Group, "2 questions: Which loaf?")
+            .rect()
+    };
+    assert!((card(true).top() - card(false).top()).abs() < 0.5);
+}

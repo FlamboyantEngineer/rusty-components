@@ -96,14 +96,12 @@ pub(crate) fn register(ui: &Ui, entry: FormEntry) {
 /// What a field keeps under `id`, unless its form was started over since (RC-FORM-1.11).
 pub(crate) fn kept<M: Clone + Send + Sync + 'static>(ui: &Ui, id: Id) -> Option<M> {
     let generation = scope(ui).map_or(0, |form| form.generation);
-    ui.data_mut(|data| {
-        let seen_id = id.with("form-generation");
-        if generation != data.get_temp::<u64>(seen_id).unwrap_or(0) {
-            data.insert_temp(seen_id, generation);
-            data.remove::<M>(id);
-        }
-        data.get_temp(id)
-    })
+    let seen_id = id.with("form-generation");
+    if generation != crate::common::memory::load::<u64>(ui.ctx(), seen_id).unwrap_or(0) {
+        crate::common::memory::store(ui.ctx(), seen_id, generation);
+        crate::common::memory::forget_settled::<M>(ui.ctx(), id);
+    }
+    crate::common::memory::recall_settled(ui.ctx(), id)
 }
 
 /// Whether a press flips the checkbox or switch, or picks the radio, of `response`: a click or Space. egui presses the

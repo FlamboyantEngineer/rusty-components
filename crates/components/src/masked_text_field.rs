@@ -102,7 +102,8 @@ impl<'a> MaskedTextField<'a> {
         let mask = TextMask::parse(&self.pattern, &self.tokens);
         let (_, salt) = self.options.field();
         let memory_id = ui.make_persistent_id(salt).with("mask");
-        let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory =
+            crate::common::memory::recall_settled(ui.ctx(), memory_id).unwrap_or_default();
         let mut raw = mask.read_value(self.value);
         let mut caret = None;
         let mut changed = false;
@@ -236,12 +237,15 @@ impl<'a> MaskedTextField<'a> {
             set_caret(ui, control, at);
         }
         leave_text(ui.ctx(), control, &mask.format(&raw));
-        ui.data_mut(|data| data.insert_temp(memory_id, memory.clone()));
+        let settled = !memory.refused && memory.composed.is_none();
+        crate::common::memory::keep_settled(ui.ctx(), memory_id, memory.clone(), settled);
 
         if *self.value != raw {
             self.value.clone_from(&raw);
         }
-        let committed = response.committed.as_ref().map(|text| mask.unmask(text));
+        // What the mask kept, which is not the text the field committed when focus left a
+        // composition the mask refuses (RC-MASKED-TEXT-FIELD-2.3).
+        let committed = response.committed.is_some().then(|| raw.clone());
         MaskedTextFieldResponse {
             complete: mask.is_complete(&raw),
             changed,

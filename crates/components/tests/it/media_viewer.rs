@@ -223,6 +223,35 @@ fn downloads_and_closes() {
     assert!(!harness.state().open);
 }
 
+// RC-MEDIA-VIEWER-4.2: Download opens web addresses only; the host may save any other.
+#[test]
+fn download_opens_web_addresses_only() {
+    for (url, opens) in [
+        ("https://example.com/page.html", true),
+        ("http://example.com/page.html", true),
+        // Nothing but a web page resolves a relative address (RC-ATTACHMENT-1.6).
+        ("/files/page.html", cfg!(target_arch = "wasm32")),
+        ("data:text/html,<p>Hello</p>", false),
+        ("blob:https://example.com/1", false),
+        ("bytes://page", false),
+        ("file:///etc/hosts", false),
+    ] {
+        for host_downloads in [false, true] {
+            let mut harness = Harness::new_ui(|ui| {
+                let items = [MediaItem::new("p", "page.pdf", "")
+                    .media_type("application/pdf")
+                    .download(url)];
+                let _ = MediaViewer::new("viewer", &items)
+                    .host_downloads(host_downloads)
+                    .show(ui.ctx(), &mut true);
+            });
+            harness.run();
+            let button = harness.query_by_role_and_label(Role::Button, "Download page.pdf");
+            assert_eq!(button.is_some(), opens || host_downloads, "{url}");
+        }
+    }
+}
+
 // RC-MEDIA-VIEWER-1.4: the focused zoom slider keeps its keys, and presses with a modifier, such
 // as a browser's Alt+Left, move nothing.
 #[test]
