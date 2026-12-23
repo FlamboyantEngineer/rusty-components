@@ -14,7 +14,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, Glyph, Tone, Variant,
-    common::{focus_visible, galley, overlay_frame, paint_focus_inset},
+    common::{focus_visible, galley, overlay_frame, paint_focus_inset, rove},
     fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
     overlay::keeper,
     overlay::{focus_moved_out, out_of_sight},
@@ -189,7 +189,8 @@ impl Widget for MenuItem {
         let end_text = self
             .shortcut
             .as_ref()
-            .or(self.trailing.as_ref())
+            .map(|written| crate::common::chord::chord_text(ui.ctx(), written))
+            .or_else(|| self.trailing.clone())
             .map(|text| {
                 galley(
                     ui,
@@ -1463,6 +1464,7 @@ impl Menubar {
         let bar_id = ui.next_auto_id().with("menubar");
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
+            let roves = rove::begin(ui, bar_id, rove::Rove { wraps: true });
             let mut bar = MenubarUi {
                 ui,
                 bar_id,
@@ -1470,6 +1472,7 @@ impl Menubar {
             };
             let inner = content(&mut bar);
             bar.step();
+            roves.end(ui);
             inner
         })
     }

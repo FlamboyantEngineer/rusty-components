@@ -28,20 +28,30 @@ pub(crate) fn watch(control: &Response, key: Id) {
 
 /// As [`watch`], for whatever control inside `area` holds the focus. Call it after they drew.
 pub(crate) fn watch_area(ui: &Ui, area: Rect, key: Id) {
-    let Some(id) = ui.memory(egui::Memory::focused) else {
-        return;
-    };
-    let rect = ui.ctx().viewport(|viewport| {
+    if let Some(held) = held_in(ui, area) {
+        ui.data_mut(|data| data.insert_temp(key.with("held-focus"), held));
+    }
+}
+
+/// The control inside `area` that holds the focus, for a widget that hands it on by its own rules.
+/// Call it after they drew.
+pub(crate) fn focused_in(ui: &Ui, area: Rect) -> Option<Id> {
+    held_in(ui, area).map(|held| held.id)
+}
+
+fn held_in(ui: &Ui, area: Rect) -> Option<Held> {
+    let id = ui.memory(egui::Memory::focused)?;
+    ui.ctx().viewport(|viewport| {
         let widget = viewport.this_pass.widgets.get(id);
         widget
             .filter(|widget| {
                 widget.layer_id == ui.layer_id() && area.contains(widget.rect.center())
             })
-            .map(|widget| widget.rect)
-    });
-    if let Some(rect) = rect {
-        ui.data_mut(|data| data.insert_temp(key.with("held-focus"), Held { id, rect }));
-    }
+            .map(|widget| Held {
+                id,
+                rect: widget.rect,
+            })
+    })
 }
 
 /// Once the control watched under `key` is gone with its focus, gives the focus to `heir`, else to

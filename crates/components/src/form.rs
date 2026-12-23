@@ -106,7 +106,7 @@ pub(crate) fn kept<M: Clone + Send + Sync + 'static>(ui: &Ui, id: Id) -> Option<
     })
 }
 
-/// Whether a press flips the checkbox or switch of `response`: a click or Space. egui presses the
+/// Whether a press flips the checkbox or switch, or picks the radio, of `response`: a click or Space. egui presses the
 /// focused widget on Enter too, which in a form submits it instead (RC-FORM-1.9).
 pub(crate) fn flips(ui: &Ui, response: &Response) -> bool {
     if !response.clicked() {

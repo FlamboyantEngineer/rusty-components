@@ -1,0 +1,237 @@
+//! Scrolling to what takes focus (RC-FOCUS-1.3), and focus that a widget moves for a key of the
+//! reader ([`focus_by_key`]).
+
+use egui::{Context, Event, FocusDirection, Id, LayerId, Rect, Response, Ui};
+
+use super::memory;
+
+/// How long, in seconds, a press or a key stands behind what takes focus: a menu that fades out
+/// before it hands focus on, or a row that appears a few frames after the press on Add.
+const ACTED_FOR: f64 = 1.0;
+
+/// Scrolls the views around the widget so it shows, once when it takes focus, as a browser does
+/// (RC-FOCUS-1.3). [`super::focus_visible`] and the helpers in [`super::access`] call it, so a
+/// widget needs it only when it uses neither before it knows whether it is on screen.
+pub(crate) fn reveal_focus(response: &Response) {
+    reveal_focus_at(response, response.rect);
+}
+
+/// The widget that took focus without scrolling into view.
+#[derive(Clone, Copy)]
+struct InPlace(Id);
+
+fn in_place_id(ctx: &Context) -> Id {
+    Id::unique(("rusty-components/focus-in-place", ctx.viewport_id()))
+}
+
+/// Gives `id` focus without scrolling to it (`focus({ preventScroll: true })`), for a view that
+/// places its own content.
+#[cfg(feature = "conversation")]
+pub(crate) fn focus_in_place(ctx: &Context, id: Id) {
+    let kept = in_place_id(ctx);
+    ctx.data_mut(|data| data.insert_temp(kept, InPlace(id)));
+    ctx.memory_mut(|memory| memory.request_focus(id));
+}
+
+/// [`reveal_focus`] for a widget drawn in a larger box, such as the frame around a text edit.
+pub(crate) fn reveal_focus_at(response: &Response, rect: Rect) {
+    #[derive(Clone, Copy, PartialEq)]
+    struct Revealed(Id);
+
+    let ctx = &response.ctx;
+    install(ctx);
+    if !response.has_focus() {
+        return;
+    }
+    let key = Id::unique(("rusty-components/revealed-focus", ctx.viewport_id()));
+    let moved_here = memory::store_if_changed(ctx, key, Revealed(response.id));
+    let kept = in_place_id(ctx);
+    match ctx.data(|data| data.get_temp::<InPlace>(kept)) {
+        Some(InPlace(id)) if id == response.id => return,
+        Some(_) if moved_here => ctx.data_mut(|data| data.remove::<InPlace>(kept)),
+        _ => {}
+    }
+    // A press focuses what is under the pointer already: moving it away would be a surprise.
+    let pressed =
+        response.contains_pointer() && response.focused_via() == Some(FocusDirection::None);
+    if !(moved_here || response.gained_focus())
+        || pressed
+        || !rect.is_finite()
+        || took_focus_itself(ctx, response.id)
+    {
+        return;
+    }
+    let animation = if crate::motion::reduced(ctx) {
+        egui::style::ScrollAnimation::none()
+    } else {
+        ctx.global_style().scroll_animation
+    };
+    response
+        .clone()
+        .with_new_rect(rect)
+        .scroll_to_me_animation(None, animation);
+}
+
+/// Who has focus at the end of a pass, and how it got there.
+#[derive(Clone, Copy, Debug, Default)]
+struct Watched {
+    focused: Option<Id>,
+    /// It took focus as it first appeared, with nothing the reader did behind it.
+    itself: bool,
+    /// When the reader last pressed a key, a button or the screen.
+    acted: Option<f64>,
+    /// The widget [`focus_by_key`] moved focus to, until focus or a press goes elsewhere.
+    keyed: Option<Id>,
+    /// Focus that left its layer's last (or first) control by Tab in this pass.
+    turned: Option<(LayerId, Turn)>,
+}
+
+/// The way Tab leaves a layer's controls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Turn {
+    /// Past the last control: on to the first.
+    Forward,
+    /// Before the first control: on to the last.
+    Back,
+}
+
+fn install(ctx: &Context) {
+    if ctx.plugin_opt::<Watcher>().is_none() {
+        ctx.add_plugin(Watcher);
+    }
+}
+
+fn change(ctx: &Context, change: impl FnOnce(&mut Watched)) {
+    install(ctx);
+    let key = watched_id(ctx);
+    ctx.data_mut(|data| change(data.get_temp_mut_or_default::<Watched>(key)));
+}
+
+/// Moves focus to `id` for a key the reader pressed, so it shows its ring (RC-FOCUS-1.1); egui
+/// tells focus asked for by a widget from its own moves by key.
+pub(crate) fn focus_by_key(ctx: &Context, id: Id) {
+    ctx.memory_mut(|memory| {
+        memory.request_focus(id);
+        // Not egui's own move by the same key as well.
+        memory.move_focus(FocusDirection::None);
+    });
+    change(ctx, |watched| watched.keyed = Some(id));
+}
+
+/// Whether [`focus_by_key`] moved focus to the widget that has it.
+pub(super) fn keyed(response: &Response) -> bool {
+    response.has_focus() && keyed_to(&response.ctx, Some(response.id))
+}
+
+/// Whether [`focus_by_key`] moved focus to `focused`, the widget that has it.
+pub(super) fn keyed_to(ctx: &Context, focused: Option<Id>) -> bool {
+    focused.is_some()
+        && memory::load::<Watched>(ctx, watched_id(ctx))
+            .is_some_and(|watched| watched.keyed == focused)
+}
+
+/// Gives focus to the first (or last) control of `layer` at the end of the pass, when nothing took
+/// it until then.
+pub(crate) fn turn(ctx: &Context, layer: LayerId, turn: Turn) {
+    change(ctx, |watched| watched.turned = Some((layer, turn)));
+}
+
+fn watched_id(ctx: &Context) -> Id {
+    Id::unique(("rusty-components/watched-focus", ctx.viewport_id()))
+}
+
+/// Whether `id`, which just took focus, did so by itself as it first appeared: a page that opens
+/// with a focused field stays at its top.
+fn took_focus_itself(ctx: &Context, id: Id) -> bool {
+    let watched = memory::load::<Watched>(ctx, watched_id(ctx)).unwrap_or_default();
+    if watched.focused == Some(id) {
+        watched.itself
+    } else {
+        appeared(ctx, id) && !acted_lately(ctx, acted(ctx, watched.acted))
+    }
+}
+
+/// Whether the last pass did not draw `id`.
+fn appeared(ctx: &Context, id: Id) -> bool {
+    ctx.viewport(|viewport| viewport.prev_pass.widgets.get(id).is_none())
+}
+
+/// When the reader last acted: now, when this pass brought a press or a key, else `before`.
+fn acted(ctx: &Context, before: Option<f64>) -> Option<f64> {
+    ctx.input(|input| {
+        let acts = input.events.iter().any(|event| {
+            matches!(
+                event,
+                Event::Key { pressed: true, .. }
+                    | Event::Text(_)
+                    | Event::Paste(_)
+                    | Event::Cut
+                    | Event::Copy
+                    | Event::Ime(_)
+                    | Event::PointerButton { .. }
+                    | Event::Touch { .. }
+                    | Event::AccessKitActionRequest(_)
+            )
+        });
+        if acts { Some(input.time) } else { before }
+    })
+}
+
+fn acted_lately(ctx: &Context, acted: Option<f64>) -> bool {
+    acted.is_some_and(|acted| ctx.input(|input| input.time) - acted <= ACTED_FOR)
+}
+
+/// The first (or last) control of `layer` that takes focus.
+fn end_of(ctx: &Context, layer: LayerId, turn: Turn) -> Option<Id> {
+    ctx.viewport(|viewport| {
+        let mut controls = viewport
+            .this_pass
+            .widgets
+            .get_layer(layer)
+            .filter(|widget| widget.enabled && widget.sense.is_focusable())
+            .map(|widget| widget.id);
+        match turn {
+            Turn::Forward => controls.next(),
+            Turn::Back => controls.last(),
+        }
+    })
+}
+
+/// Notes at the end of each pass where focus went.
+struct Watcher;
+
+impl egui::Plugin for Watcher {
+    fn debug_name(&self) -> &'static str {
+        "rusty-components focus watcher"
+    }
+
+    fn on_end_pass(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx();
+        let key = watched_id(ctx);
+        let mut before = memory::load::<Watched>(ctx, key).unwrap_or_default();
+        if let Some((layer, turn)) = before.turned
+            && ctx.memory(|memory| memory.focused().is_none())
+            && let Some(next) = end_of(ctx, layer, turn)
+        {
+            ctx.memory_mut(|memory| memory.request_focus(next));
+            before.keyed = Some(next);
+            ctx.request_repaint();
+        }
+        let acted = acted(ctx, before.acted);
+        let focused = ctx.memory(egui::Memory::focused);
+        let pressed = ctx.input(|input| input.pointer.any_pressed());
+        let itself = if focused == before.focused {
+            before.itself
+        } else {
+            focused.is_some_and(|id| appeared(ctx, id)) && !acted_lately(ctx, acted)
+        };
+        let now = Watched {
+            focused,
+            itself,
+            acted,
+            keyed: before.keyed.filter(|id| focused == Some(*id) && !pressed),
+            turned: None,
+        };
+        memory::store(ctx, key, now);
+    }
+}

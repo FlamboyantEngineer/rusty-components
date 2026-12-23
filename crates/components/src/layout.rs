@@ -7,6 +7,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, radius};
 
+use crate::common::rove;
+
 /// The space `ui` has left, for a widget that fills it. A grid cell, a disclosure's body and the
 /// like leave their content's height open (infinite); such an axis takes the window's length, as
 /// what the widget holds has no size of its own to take (RC-LAYOUT-1.5).
@@ -549,16 +551,23 @@ impl ToolbarRow {
                     }
                     let row =
                         Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), height));
-                    if overflow == ToolbarOverflow::Scroll {
-                        return self.scroll_strip(ui, row, content);
-                    }
-                    let mut bar = BarUi {
-                        ui,
-                        id: self.id_salt,
-                        overflow,
-                        row,
+                    let roves = (!self.status)
+                        .then(|| rove::begin(ui, self.id_salt, rove::Rove::default()));
+                    let inner = if overflow == ToolbarOverflow::Scroll {
+                        self.scroll_strip(ui, row, content)
+                    } else {
+                        let mut bar = BarUi {
+                            ui,
+                            id: self.id_salt,
+                            overflow,
+                            row,
+                        };
+                        content(&mut bar)
                     };
-                    content(&mut bar)
+                    if let Some(roves) = roves {
+                        roves.end(ui);
+                    }
+                    inner
                 })
                 .inner
             })

@@ -30,6 +30,8 @@ Not ported: forms (`name`), undo and redo chords, the field menu, right-to-left 
   step to the next or previous rating and pick it.
 - **2.3** A disabled field disables every radio; a read-only one keeps them focusable and refuses
   every pick.
+- **2.4** Space picks the focused radio. Enter leaves the rating, and submits the form around the
+  field (RC-FORM-1.9).
 
 ## RC-RATING-FIELD-3 Field behaviour
 

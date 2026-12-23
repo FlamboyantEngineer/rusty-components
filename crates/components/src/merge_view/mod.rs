@@ -18,7 +18,7 @@ use crate::{
     Button, MergeChunkKind, Textarea, Variant,
     common::{focus_visible, memory::memo, paint_focus_inset},
     merge_three_way,
-    sideways_scroll::scroll_sideways,
+    sideways_scroll::{keep_focus, scroll_sideways},
     strings,
     text_diff::{Step, change_navigation, paint_filler},
 };
@@ -392,6 +392,7 @@ impl<'a> MergeView<'a> {
                         step
                     });
                     if step != 0.0 {
+                        keep_focus(ui);
                         ui.scroll_with_delta(vec2(0.0, step));
                     }
                 }

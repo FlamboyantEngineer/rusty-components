@@ -6,7 +6,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, Dialog, NumberField, PinInput, ScrollRegion, SearchField, TextField,
+    Button, Dialog, Input, NumberField, PinInput, ScrollRegion, SearchField, SegmentedChoice,
+    TextField, Theme, ToolbarRow,
 };
 
 fn focused(harness: &Harness<'_, impl Sized>) -> Option<(String, Rect)> {
@@ -102,6 +103,129 @@ fn a_scroll_region_scrolls_to_what_takes_focus() {
     assert!(count > 70, "{count}");
 }
 
+// RC-FOCUS-1.3: a link in the text of a Markdown document, in a paragraph, a list or at the
+// end of a long text, scrolls into view too, in both directions.
+#[test]
+fn a_page_scrolls_to_the_link_that_takes_focus() {
+    let filler = "Plain words.\n\n".repeat(12);
+    let words = "word ".repeat(60);
+    let text = format!(
+        "[one](https://example.com/1)\n\n{filler}{words}[two](https://example.com/2)\n\n{filler}\
+         - an item\n- [three](https://example.com/3)\n\n{filler}\
+         [four](https://example.com/4)"
+    );
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 300.0))
+        .build_ui(move |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(280.0)
+                .show(ui, |ui| {
+                    let _ = rusty_components::Markdown::new("page", &text).show(ui);
+                });
+        });
+    harness.run();
+    let mut seen = Vec::new();
+    for modifiers in [Modifiers::NONE, Modifiers::SHIFT] {
+        for _ in 0..8 {
+            harness.key_press_modifiers(modifiers, Key::Tab);
+            harness.run();
+            if let Some((label, rect)) = focused(&harness) {
+                assert!(
+                    egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 300.0))
+                        .expand(0.5)
+                        .contains_rect(rect),
+                    "{label} has focus out of view, at {rect:?}"
+                );
+                seen.push(label);
+            }
+        }
+    }
+    for label in ["one", "two", "three", "four"] {
+        assert!(
+            seen.iter().filter(|seen| *seen == label).count() >= 2,
+            "{label} in {seen:?}"
+        );
+    }
+}
+
+#[cfg(feature = "conversation")]
+/// A page whose last field, far below the edge, takes focus as it is first drawn. The state is
+/// whether it is drawn and how often it still asks for focus.
+fn page_with_a_focused_end(asks_after: bool) -> Harness<'static, (bool, u8)> {
+    Harness::builder()
+        .with_size(vec2(400.0, 300.0))
+        .build_ui_state(
+            move |ui, (drawn, asks): &mut (bool, u8)| {
+                egui::ScrollArea::vertical()
+                    .max_height(280.0)
+                    .show(ui, |ui| {
+                        if ui.add(Button::new("Add")).clicked() {
+                            *drawn = true;
+                        }
+                        ui.add_space(900.0);
+                        if !*drawn {
+                            return;
+                        }
+                        let id = egui::Id::unique("end");
+                        // More than once: a clicked button takes focus back as its click ends.
+                        let ask = *asks > 0;
+                        *asks = asks.saturating_sub(1);
+                        if ask && !asks_after {
+                            ui.memory_mut(|memory| memory.request_focus(id));
+                        }
+                        rusty_components::MessageComposer::new("end-composer")
+                            .label("End")
+                            .input_id(id)
+                            .show(ui);
+                        if ask && asks_after {
+                            ui.memory_mut(|memory| memory.request_focus(id));
+                        }
+                    });
+            },
+            (false, 3),
+        )
+}
+
+// RC-FOCUS-1.3: a field that takes focus by itself as the page opens leaves the page at its top,
+// whether it asks before or after it draws; Tab then scrolls as ever.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_page_stays_at_its_top_when_a_field_takes_focus_as_it_opens() {
+    for asks_after in [false, true] {
+        for steps_before in [0, 5] {
+            let mut harness = page_with_a_focused_end(asks_after);
+            harness.run_steps(steps_before);
+            harness.state_mut().0 = true;
+            harness.run_steps(12);
+            let field = harness.get_by_role_and_label(Role::MultilineTextInput, "End");
+            assert!(field.is_focused());
+            assert!(field.rect().top() > 800.0, "{:?}", field.rect());
+            harness.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+            harness.run();
+            harness.key_press(Key::Tab);
+            harness.run();
+            let field = harness.get_by_role_and_label(Role::MultilineTextInput, "End");
+            assert!(field.is_focused());
+            assert!(field.rect().bottom() <= 300.0, "{:?}", field.rect());
+        }
+    }
+}
+
+// RC-FOCUS-1.3: a field that a press adds and focuses scrolls into view.
+#[cfg(feature = "conversation")]
+#[test]
+fn a_field_added_by_a_press_scrolls_into_view() {
+    for asks_after in [false, true] {
+        let mut harness = page_with_a_focused_end(asks_after);
+        harness.run();
+        harness.get_by_label("Add").click();
+        harness.run();
+        let field = harness.get_by_role_and_label(Role::MultilineTextInput, "End");
+        assert!(field.is_focused());
+        assert!(field.rect().bottom() <= 300.0, "{:?}", field.rect());
+    }
+}
+
 // RC-FOCUS-1.3: a press focuses a control that is partly out of view without moving it.
 #[test]
 fn a_press_does_not_move_the_control_it_focuses() {
@@ -143,5 +267,217 @@ fn a_press_does_not_move_the_control_it_focuses() {
             .get_by_role_and_label(Role::TextInput, "Text")
             .rect(),
         before
+    );
+}
+
+/// A toolbar of every kind of control between two buttons.
+fn toolbar() -> Harness<'static, (String, i32)> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 200.0))
+        .build_ui_state(
+            |ui, (text, side): &mut (String, i32)| {
+                ui.add(Button::new("before"));
+                ToolbarRow::new("tools").label("Tools").show(ui, |row| {
+                    row.leading(|ui| {
+                        ui.add(Button::new("Undo"));
+                        ui.add(Button::new("Redo"));
+                        ui.add(Input::new(text).label("Name").width(80.0));
+                        ui.add(SegmentedChoice::new(side, [(0, "Left"), (1, "Right")]));
+                        ui.add(Button::new("Print"));
+                    });
+                    row.trailing(|ui| ui.add(Button::new("Share")));
+                });
+                ui.add(Button::new("after"));
+            },
+            ("ab".to_owned(), 0),
+        );
+    harness.run();
+    harness
+}
+
+/// The names focus is on after each of `keys`.
+fn walk<S>(harness: &mut Harness<'_, S>, keys: &[(Modifiers, Key)]) -> Vec<String> {
+    let mut seen = Vec::new();
+    for (modifiers, key) in keys {
+        harness.key_press_modifiers(*modifiers, *key);
+        harness.run_steps(4);
+        seen.push(focused(harness).map(|(label, _)| label).unwrap_or_default());
+    }
+    seen
+}
+
+const TAB: (Modifiers, Key) = (Modifiers::NONE, Key::Tab);
+const BACK: (Modifiers, Key) = (Modifiers::SHIFT, Key::Tab);
+const RIGHT: (Modifiers, Key) = (Modifiers::NONE, Key::ArrowRight);
+const LEFT: (Modifiers, Key) = (Modifiers::NONE, Key::ArrowLeft);
+
+// RC-FOCUS-1.6, RC-LAYOUT-2.6: a toolbar is one Tab stop, where focus was last; the arrows walk
+// its controls and stop at its ends.
+#[test]
+fn a_toolbar_is_one_tab_stop() {
+    let mut harness = toolbar();
+    assert_eq!(
+        walk(&mut harness, &[TAB, TAB, TAB, BACK, RIGHT, TAB, BACK, BACK]),
+        [
+            "before", "Undo", "after", "Undo", "Redo", "after", "Redo", "before"
+        ]
+    );
+    assert_eq!(
+        walk(&mut harness, &[TAB, LEFT, LEFT]),
+        ["Redo", "Undo", "Undo"]
+    );
+}
+
+// RC-FOCUS-1.1, RC-FOCUS-1.6: a control that an arrow or Tab brought focus to shows its ring.
+#[test]
+fn a_toolbar_shows_the_ring_of_the_control_with_focus() {
+    let mut harness = toolbar();
+    let ring = |harness: &Harness<'_, (String, i32)>, name: &str| {
+        let around = harness.get_by_label(name).rect().expand(6.0);
+        let color = Theme::of_ctx(&harness.ctx).focus();
+        harness.output().shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Rect(rect)
+                if rect.stroke.color == color && around.contains_rect(rect.rect))
+        })
+    };
+    walk(&mut harness, &[TAB, TAB, RIGHT]);
+    assert!(ring(&harness, "Redo"));
+    walk(&mut harness, &[TAB, BACK]);
+    assert!(ring(&harness, "Redo"));
+    assert!(!ring(&harness, "Undo"));
+}
+
+// RC-FOCUS-1.6: a text field and a group of radios keep the arrows; an arrow that points out of
+// the text, and Tab, go on to the next control, so every control is in reach.
+#[test]
+fn a_toolbar_leaves_the_arrows_to_controls_that_use_them() {
+    let mut harness = toolbar();
+    walk(&mut harness, &[TAB, TAB, RIGHT, RIGHT]);
+    assert_eq!(
+        focused(&harness).map(|(label, _)| label).as_deref(),
+        Some("Name")
+    );
+    walk(&mut harness, &[(Modifiers::NONE, Key::End)]);
+    assert_eq!(walk(&mut harness, &[LEFT, LEFT]), ["Name", "Name"]);
+    assert_eq!(walk(&mut harness, &[LEFT]), ["Redo"]);
+    assert_eq!(walk(&mut harness, &[RIGHT, TAB]), ["Name", "Left"]);
+    assert_eq!(walk(&mut harness, &[RIGHT]), ["Right"]);
+    assert_eq!(harness.state().1, 1);
+    assert_eq!(
+        walk(&mut harness, &[TAB, RIGHT, RIGHT, TAB, BACK]),
+        ["Print", "Share", "Share", "after", "Share"]
+    );
+}
+
+// RC-FOCUS-1.6: Tab goes round the page from a toolbar at its end, either way.
+#[test]
+fn tab_goes_round_from_a_toolbar_at_the_edge_of_the_page() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 200.0))
+        .build_ui(|ui| {
+            for name in ["first", "last"] {
+                ToolbarRow::new(name).show(ui, |row| {
+                    row.leading(|ui| {
+                        ui.add(Button::new(format!("{name} a")));
+                        ui.add(Button::new(format!("{name} b")));
+                    });
+                });
+            }
+        });
+    harness.run();
+    assert_eq!(
+        walk(&mut harness, &[TAB, TAB, TAB, BACK, BACK]),
+        ["first a", "last a", "first a", "last a", "first a"]
+    );
+}
+
+/// The scrolling control whose text starts with `name`.
+fn scroller<'t>(harness: &'t Harness<'_>, name: &str, role: Role) -> egui_kittest::Node<'t> {
+    let reads = |node: &egui_kittest::Node<'t>| {
+        let node = node.accesskit_node();
+        let text = node.label().or_else(|| node.value());
+        text.is_some_and(|text| text.starts_with(name))
+    };
+    let mut nodes = harness.query_all_by_role(role);
+    nodes.find(reads).expect("the scroller is there")
+}
+
+/// Whether the control with focus keeps it while `keys` scroll it, with a button on every side.
+fn keeps_focus(show: impl Fn(&mut egui::Ui) + 'static, name: &str, role: Role, keys: &[Key]) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 700.0))
+        .build_ui(move |ui| {
+            ui.add(Button::new("above"));
+            ui.horizontal(|ui| {
+                ui.add(Button::new("left"));
+                ui.allocate_ui(vec2(500.0, 300.0), |ui| ui.vertical(&show));
+                ui.add(Button::new("right"));
+            });
+            ui.add(Button::new("below"));
+        });
+    harness.run();
+    scroller(&harness, name, role).focus();
+    harness.run();
+    assert!(scroller(&harness, name, role).is_focused(), "{name}");
+    for key in keys {
+        harness.key_press(*key);
+        harness.run();
+        let kept = scroller(&harness, name, role).is_focused();
+        assert!(kept, "{name} lost the focus to {key:?}");
+    }
+}
+
+// RC-FOCUS-1.7: the arrows that scroll focused code, math, a diff or a merge side leave the focus
+// on it.
+#[cfg(all(feature = "compare", feature = "math"))]
+#[test]
+fn arrows_that_scroll_leave_the_focus() {
+    let long = "a long line of plain words that goes on ".repeat(12);
+    let sides = [Key::ArrowRight, Key::ArrowLeft];
+    let all = [
+        Key::ArrowRight,
+        Key::ArrowLeft,
+        Key::ArrowDown,
+        Key::ArrowUp,
+    ];
+    let text = long.clone();
+    keeps_focus(
+        move |ui| {
+            let _ = rusty_components::CodeBlock::new(&text).show(ui);
+        },
+        "a long line",
+        Role::Label,
+        &sides,
+    );
+    let source = "x + ".repeat(120) + "x";
+    keeps_focus(
+        move |ui| {
+            let _ = rusty_components::MathPreview::new(&source).show(ui);
+        },
+        "x + x",
+        Role::Math,
+        &sides,
+    );
+    let new = format!("{long}\nmore");
+    let old = long.clone();
+    keeps_focus(
+        move |ui| {
+            let _ = rusty_components::TextDiff::new(&old, &new)
+                .layout(rusty_components::TextDiffLayout::Split)
+                .show(ui);
+        },
+        "Before",
+        Role::Group,
+        &all,
+    );
+    keeps_focus(
+        move |ui| {
+            let ours = format!("{long} ours");
+            let theirs = format!("{long} theirs");
+            let _ = rusty_components::MergeView::new("merge", &long, &ours, &theirs).show(ui);
+        },
+        "Ours",
+        Role::Group,
+        &all,
     );
 }

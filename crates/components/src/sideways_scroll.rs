@@ -1,7 +1,13 @@
 //! Sideways scrolling of content wider than its box, shared by the code block, the math preview,
 //! the text diff and the merge view.
 
-use egui::{Id, Key, Modifiers, Response, Ui};
+use egui::{FocusDirection, Id, Key, Modifiers, Response, Ui};
+
+/// Leaves the focus where it is for the arrow that just scrolled: egui read it before the pass and
+/// would move the focus with it too (RC-FOCUS-1.7).
+pub(crate) fn keep_focus(ui: &Ui) {
+    ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
+}
 
 /// Scrolls overflowing content sideways (RC-CODE-BLOCK-1.3, RC-MATH-PREVIEW-1.1): the arrows,
 /// Home and End while `scroller` has focus, a drag, and the wheel over it. Answers the offset,
@@ -25,6 +31,9 @@ pub(crate) fn scroll_sideways(ui: &Ui, scroller: &Response, scroll_id: Id, max_o
             }
             step
         });
+        if step != 0.0 {
+            keep_focus(ui);
+        }
         offset += step;
     }
     // A finger that goes down the content scrolls the page.

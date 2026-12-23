@@ -168,6 +168,17 @@ impl FormatItem {
         }
     }
 
+    /// [`tooltip`](Self::tooltip) with the shortcut as the platform writes it (RC-SHORTCUT-1.2).
+    pub(crate) fn platform_tooltip(&self, ctx: &egui::Context) -> String {
+        self.shortcut.map_or_else(
+            || self.label.clone(),
+            |keys| {
+                let keys = crate::common::chord::chord_text(ctx, keys);
+                format!("{} ({keys})", self.label)
+            },
+        )
+    }
+
     /// The tooltip: the label and the shortcut.
     pub fn tooltip(&self) -> String {
         self.shortcut.map_or_else(

@@ -42,7 +42,8 @@ press or Enter moves a row, and the chosen side can be reordered. Each side is a
   items moved back leave the value. The moved items become the selection of the side they land
   on. A disabled button stays focusable while the list is enabled.
 - **2.3** A double press on a row, or Enter on the focused row, moves it across; when the row is
-  selected, the whole selection moves with it.
+  selected, the whole selection moves with it. Focus stays in the row's list, on the row that took
+  its place, else the one before, and on the side's filter once the list is empty.
 - **2.4** With `reordering(true)`, the chosen side's rows reorder by drag and drop (by pointer, or
   from each row's drag handle by keyboard), dropped rows landing together in their order, and
   ghost sm "Move up" and "Move down" buttons under the chosen side's header move each selected

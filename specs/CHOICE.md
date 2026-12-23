@@ -13,7 +13,8 @@
 
 ## RC-CHOICE-1 Radio
 
-- **1.1** A radio sets the bound value to its own on click; the current one draws a filled dot.
+- **1.1** A radio sets the bound value to its own on click and on Space; the current one draws a
+  filled dot. Enter leaves the value, and submits the form around it (RC-FORM-1.9).
 
 ## RC-SWITCH-1 Switch
 

@@ -1,21 +1,29 @@
 //! What several widgets share: tones, focus rings, overlay frames and text layout, and the
-//! helpers in its modules: accessibility information compiled once ([`access`]), typed temporary
+//! helpers in its modules: accessibility information compiled once ([`access`]), chords in the
+//! platform's notation ([`chord`]), typed temporary
 //! memory and a keyed memo ([`memory`]), the target of a file drop ([`file_drop`]), a field's
 //! Enter and Escape ([`keys`]), its keys and caret around egui's text edit ([`typing`]), presses
-//! ([`press`]) and drags ([`drag`]).
+//! ([`press`]), drags ([`drag`]) scrolling to what takes focus ([`reveal`]) and bars that
+//! are one Tab stop ([`rove`]).
 
 pub(crate) mod access;
 pub(crate) mod auto_scroll;
+pub(crate) mod chord;
 pub(crate) mod drag;
 pub(crate) mod drop_spot;
 pub(crate) mod file_drop;
 pub(crate) mod keys;
 pub(crate) mod memory;
 pub(crate) mod press;
+mod reveal;
+pub(crate) mod rove;
 pub(crate) mod touch;
 pub(crate) mod typing;
 
 use self::access::accesskit_node;
+#[cfg(feature = "conversation")]
+pub(crate) use self::reveal::focus_in_place;
+pub(crate) use self::reveal::{reveal_focus, reveal_focus_at};
 use std::sync::Arc;
 
 use egui::{
@@ -125,64 +133,7 @@ pub fn focus_visible(response: &Response) -> bool {
     response
         .focused_via()
         .is_some_and(|direction| direction != FocusDirection::None)
-}
-
-/// Scrolls the views around the widget so it shows, once when it takes focus, as a browser does
-/// (RC-FOCUS-1.3). [`focus_visible`] and the helpers in [`access`] call it, so a widget needs it
-/// only when it uses neither before it knows whether it is on screen.
-pub(crate) fn reveal_focus(response: &Response) {
-    reveal_focus_at(response, response.rect);
-}
-
-/// The widget that took focus without scrolling into view.
-#[derive(Clone, Copy)]
-struct InPlace(egui::Id);
-
-fn in_place_id(ctx: &egui::Context) -> egui::Id {
-    egui::Id::unique(("rusty-components/focus-in-place", ctx.viewport_id()))
-}
-
-/// Gives `id` focus without scrolling to it (`focus({ preventScroll: true })`), for a view that
-/// places its own content.
-#[cfg(feature = "conversation")]
-pub(crate) fn focus_in_place(ctx: &egui::Context, id: egui::Id) {
-    let kept = in_place_id(ctx);
-    ctx.data_mut(|data| data.insert_temp(kept, InPlace(id)));
-    ctx.memory_mut(|memory| memory.request_focus(id));
-}
-
-/// [`reveal_focus`] for a widget drawn in a larger box, such as the frame around a text edit.
-pub(crate) fn reveal_focus_at(response: &Response, rect: Rect) {
-    #[derive(Clone, Copy, PartialEq)]
-    struct Revealed(egui::Id);
-
-    let ctx = &response.ctx;
-    if !response.has_focus() {
-        return;
-    }
-    let key = egui::Id::unique(("rusty-components/revealed-focus", ctx.viewport_id()));
-    let moved_here = memory::store_if_changed(ctx, key, Revealed(response.id));
-    let kept = in_place_id(ctx);
-    match ctx.data(|data| data.get_temp::<InPlace>(kept)) {
-        Some(InPlace(id)) if id == response.id => return,
-        Some(_) if moved_here => ctx.data_mut(|data| data.remove::<InPlace>(kept)),
-        _ => {}
-    }
-    // A press focuses what is under the pointer already: moving it away would be a surprise.
-    let pressed =
-        response.contains_pointer() && response.focused_via() == Some(FocusDirection::None);
-    if !(moved_here || response.gained_focus()) || pressed || !rect.is_finite() {
-        return;
-    }
-    let animation = if crate::motion::reduced(ctx) {
-        egui::style::ScrollAnimation::none()
-    } else {
-        ctx.global_style().scroll_animation
-    };
-    response
-        .clone()
-        .with_new_rect(rect)
-        .scroll_to_me_animation(None, animation);
+        || reveal::keyed(response)
 }
 
 /// Takes focus from the text edit of a field whose text commits when focus leaves it, as soon as

@@ -194,7 +194,8 @@ struct Hooks {
     pasted: String,
     selection: Option<std::ops::Range<usize>>,
     draft: String,
-    focus_until: u64,
+    /// The last pass that asks for focus after Write a message.
+    focus_until: Option<u64>,
 }
 
 /// `%` opens the host's neighbourhoods.
@@ -242,7 +243,7 @@ pub(crate) fn composer_hooks(ui: &mut Ui, lab: &mut ChatLab) {
         pasted: "nothing".to_owned(),
         selection: None,
         draft: String::new(),
-        focus_until: 0,
+        focus_until: None,
     });
     section(
         ui,
@@ -255,9 +256,9 @@ pub(crate) fn composer_hooks(ui: &mut Ui, lab: &mut ChatLab) {
                 .clicked()
             {
                 // The button takes focus back as its click ends: ask for two more passes.
-                hooks.focus_until = pass + 2;
+                hooks.focus_until = Some(pass + 2);
             }
-            if pass <= hooks.focus_until {
+            if hooks.focus_until.is_some_and(|until| pass <= until) {
                 ui.memory_mut(|m| m.request_focus(composer_id()));
             }
             let people = assistant_people();
