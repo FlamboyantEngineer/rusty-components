@@ -15,7 +15,7 @@ pub(crate) mod file_drop;
 pub(crate) mod keys;
 pub(crate) mod memory;
 pub(crate) mod press;
-mod reveal;
+pub(crate) mod reveal;
 pub(crate) mod rove;
 pub(crate) mod touch;
 pub(crate) mod typing;

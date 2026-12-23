@@ -10,6 +10,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, Glyph, InlineError, ProgressBar, Variant,
     common::{focus_visible, paint_focus_inset},
@@ -1145,7 +1146,7 @@ pub fn attachment_group<R>(
 ) -> R {
     egui::ScrollArea::horizontal()
         .id_salt(id_salt)
-        .show(ui, |ui| {
+        .show_revealing(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 add(ui)

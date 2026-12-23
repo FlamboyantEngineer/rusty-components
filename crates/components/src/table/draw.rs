@@ -27,6 +27,7 @@ use super::{
     sizing::{ColumnWidth, Track, track_widths},
     tree::{Forest, Node, NodeKind, RowPin, detail_key, lay_out},
 };
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     ColumnAlign, DragTrigger, DropPosition, DropdownMenu, EmptyState, EmptyVariant, Glyph,
     InlineError, Pagination, Placement, PlacementAlign, Popover, SearchField, SelectionBehavior,
@@ -1406,7 +1407,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 .id_salt(self.id.with("scroll"))
                 .max_height(max_height)
                 .auto_shrink([false, true])
-                .show_viewport(ui, |ui, viewport| {
+                .show_viewport_revealing(ui, |ui, viewport| {
                     let origin = ui.max_rect().min;
                     ui.set_min_size(content);
                     self.draw(ui, origin, viewport, cell);

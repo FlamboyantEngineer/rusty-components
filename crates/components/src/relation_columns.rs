@@ -12,6 +12,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::breadcrumb::{Breadcrumb, Crumb};
 use crate::common::access::widget_info;
 use crate::common::galley;
+use crate::common::reveal::RevealingScroll as _;
 use crate::feedback::EmptyState;
 use crate::list_view::{ListView, ListViewEntry, ListViewItem, SelectionBehavior, SelectionMode};
 
@@ -257,7 +258,7 @@ impl<'a> RelationColumns<'a> {
                 ScrollArea::horizontal()
                     .id_salt(id.with("columns"))
                     .auto_shrink([false, true])
-                    .show(ui, |ui| {
+                    .show_revealing(ui, |ui| {
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = GAP;
                             for (index, column) in columns.iter().enumerate() {

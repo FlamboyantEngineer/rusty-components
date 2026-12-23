@@ -19,6 +19,7 @@ use geometry::{
     supported_days, supports,
 };
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Date, ExpandToggle, SelectionMode, Tone,
     common::{dashed_line, drag_dropped, paint_focus_halo},
@@ -650,7 +651,7 @@ impl<'a> Timeline<'a> {
             .auto_shrink([false, false])
             .max_width(body.width())
             .max_height(body.height())
-            .show(&mut body_ui, |ui| {
+            .show_revealing(&mut body_ui, |ui| {
                 let (canvas, _) =
                     ui.allocate_exact_size(vec2(chart_width, body_height), Sense::hover());
                 let origin = canvas.min;

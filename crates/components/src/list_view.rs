@@ -1,6 +1,7 @@
 //! List view: rows to select, act on, reorder, search by typing and scroll through at length
 //! (`specs/LIST-ROW.md`, RC-LIST-ROW-3).
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::fit::{Typeahead, TypeaheadFold};
 use std::{
     borrow::Cow,
@@ -567,14 +568,14 @@ impl ListView {
         let spacing = ui.spacing().item_spacing.y;
         ui.spacing_mut().item_spacing.y = 0.0;
         let output = if lines.is_empty() {
-            area.show(ui, |ui| {
+            area.show_revealing(ui, |ui| {
                 // The end of no rows is where they would start.
                 load_more =
                     ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, vec2(1.0, 1.0)));
                 self.empty_or_loading(ui, &theme);
             })
         } else if virtualized {
-            area.show_rows(
+            area.show_rows_revealing(
                 ui,
                 self.row_height,
                 lines.len() + usize::from(self.loading.is_some()),
@@ -608,7 +609,7 @@ impl ListView {
                 },
             )
         } else {
-            area.show(ui, |ui| {
+            area.show_revealing(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let mut headers = Vec::new();
                 for (index, line) in lines.iter().enumerate() {

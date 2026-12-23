@@ -13,6 +13,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, memory, paint_focus_inset};
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use crate::text_match::{MatchOptions, split_match_terms, text_matches_terms};
@@ -583,7 +584,7 @@ impl<'a> CharacterGrid<'a> {
             .id_salt(grid_id)
             .max_height(max_height)
             .auto_shrink([false, true])
-            .show(ui, |ui| {
+            .show_revealing(ui, |ui| {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let cell_width =
