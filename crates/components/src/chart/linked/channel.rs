@@ -536,7 +536,7 @@ impl LinkedChannel {
     pub(crate) fn write(&self, value: f64) -> String {
         self.format_y
             .as_ref()
-            .map_or_else(|| crate::format::number(value), |format_y| format_y(value))
+            .map_or_else(|| crate::format::reading(value), |format_y| format_y(value))
     }
 
     /// How the y axis writes its ticks: the channel's own format, or `None` for the axis's, whose

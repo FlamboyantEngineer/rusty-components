@@ -220,7 +220,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   draw). `default_visible_range` sets the first view; `visible_range` lets the host hold it, and
   `ViewResponse` reports the range and whether the reader changed it (a live view that follows its
   stream, 18.2, does not count). `format_x` writes ticks,
-  names and tables; `x_label` names the axis under the plot.
+  names and tables, which without it are readings as in 15.2; `x_label` names the axis under the
+  plot.
 - **14.2** The plot is a focusable pane named `<label> plot`. Dragging a zoomed plot pans it,
   Shift+drag zooms to an interval (shaded while it is chosen, and ending at the plot's edge when the
   pointer leaves it, and given up by Escape), Ctrl+wheel or a pinch zooms around the pointer, over a cursor, a point or an
@@ -244,7 +245,9 @@ view, the keyboard's value) and returns a `ChartResponse`.
   The table view lists every sample, reference sample and limit.
 - **15.2** Cursors (`ChartCursor`) are sliders named `Cursor <name>` whose value reads the
   coordinate and every channel's reading, `≈` marking one interpolated along the plotted
-  segment; a reading across a gap or outside the samples is `No data`. Without cursors the chart
+  segment; a reading across a gap or outside the samples is `No data`. Without a format of its own
+  a reading has up to twelve digits (`1.0001`), and a power of ten below a millionth and from 1e15
+  (`2.5E-7`). Without cursors the chart
   has A and B at the ends of the capture, which they follow as it grows until the reader moves, adds
   or deletes one. Drag a cursor, or focus it and press the
   arrows (a hundredth of the view, Shift a tenth) or Home and End (the view's edges); it snaps

@@ -109,7 +109,7 @@ impl Axis {
         let label = |value: f64, linear: &Linear| match format_x {
             Some(format_x) => format_x(value),
             None if self.scale == AxisScale::Linear => linear.label(value),
-            None => format::number(value),
+            None => format::reading(value),
         };
         match self.scale {
             AxisScale::Linear => {
@@ -233,7 +233,7 @@ impl ViewOptions {
     pub fn write(&self, value: f64) -> String {
         self.format_x
             .as_ref()
-            .map_or_else(|| format::number(value), |format_x| format_x(value))
+            .map_or_else(|| format::reading(value), |format_x| format_x(value))
     }
 
     /// The axis's name, `x` by default.
