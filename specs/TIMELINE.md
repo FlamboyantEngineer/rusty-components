@@ -64,8 +64,8 @@ right-to-left axes.
   that end, never past the other. With an explicit range a drag stops where the item would keep no
   day in it. The item shows its new days as it goes, with a shadow, and the release reports one
   change with the item as it was, when the days changed. A drag is given up when the item's days or
-  kind, the scale or the explicit range change under it, the item leaves the chart or editing
-  stops, and Escape abandons it; the next one takes a new press. The release of a drag is not a press.
+  kind, the scale or the explicit range change under it, the item leaves the chart editing
+  stops or the chart is disabled, and Escape abandons it; the next one takes a new press. The release of a drag is not a press.
 - **2.2** Left and Right Arrow on a focused movable item move it one unit of the scale (a day, a
   week, a month or a quarter; months keep their day or the month's last), keeping a bar's length;
   Shift with them moves a bar's last day, never before its first. Shift with arrows does nothing on

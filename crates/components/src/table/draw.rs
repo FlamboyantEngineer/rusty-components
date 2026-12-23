@@ -3307,7 +3307,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             resize.width = resize.start + pointer.x - origin;
         }
         if response.drag_stopped() {
-            self.end_resize(&column_id, min, max, true);
+            self.end_resize(&column_id, min, max, response.enabled());
         }
         let resizing = self
             .memory

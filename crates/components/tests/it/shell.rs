@@ -1878,3 +1878,37 @@ fn controls_that_use_the_arrows_keep_them_on_a_slide() {
         }
     }
 }
+
+// RC-SPLIT-1.3: a separator dragged when its split is disabled keeps the size it had reached and
+// reports no end of the drag.
+#[test]
+fn a_separator_in_a_split_disabled_under_it_reports_no_end() {
+    let mut harness = app(
+        618.0,
+        200.0,
+        (true, 0.0_f32, 0_usize),
+        |ui, (enabled, first, ends)| {
+            ui.add_enabled_ui(*enabled, |ui| {
+                let response = SplitView::new("split")
+                    .pane(Pane::percent("a"))
+                    .pane(Pane::percent("b"))
+                    .show(ui, |ui, id| {
+                        ui.label(id);
+                    });
+                *first = response.state.sizes[0];
+                *ends += usize::from(response.changed_end);
+            });
+        },
+    );
+    let grip = harness.get_by_role(Role::Splitter).rect().center();
+    let end = grip + vec2(60.0, 0.0);
+    hold_along(&mut harness, &[grip, end]);
+    let reached = harness.state().1;
+    assert!(reached > 58.0);
+    harness.state_mut().0 = false;
+    harness.run_steps(2);
+    harness.event(button(end, false));
+    harness.run_steps(2);
+    assert!((harness.state().1 - reached).abs() < 0.5);
+    assert_eq!(harness.state().2, 0);
+}

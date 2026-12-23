@@ -673,3 +673,54 @@ fn a_placeholder_date_does_not_stretch_the_axis() {
         assert!((left(Some(far)) - near).abs() < 0.5, "{far}");
     }
 }
+
+// RC-TIMELINE-2.1: a drag under way when the timeline is disabled is given up: its release
+// reports nothing.
+#[test]
+fn a_drag_in_a_timeline_disabled_under_it_reports_nothing() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1200.0, 600.0))
+        .build_ui_state(
+            |ui, (plan, enabled): &mut (Plan, bool)| {
+                ui.add_enabled_ui(*enabled, |ui| {
+                    let response = Timeline::new("Plan", &plan.rows, &plan.items)
+                        .scale(plan.scale)
+                        .editable(true)
+                        .show(ui);
+                    plan.changes.extend(response.change);
+                });
+            },
+            (plan(), true),
+        );
+    harness.run();
+    let from = harness
+        .get_by_role_and_label(Role::Button, "Sketches")
+        .rect()
+        .center();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    harness.event(button(from, true));
+    harness.run();
+    let to = from + egui::vec2(64.0, 0.0);
+    for at in [from.lerp(to, 0.5), to] {
+        harness.event(Event::PointerMoved(at));
+        harness.run();
+    }
+    harness.state_mut().1 = false;
+    harness.run();
+    harness.event(button(to, false));
+    harness.run();
+    assert_eq!(harness.state().0.changes, []);
+    harness.state_mut().1 = true;
+    harness.run();
+    let after = harness
+        .get_by_role_and_label(Role::Button, "Sketches")
+        .rect();
+    assert!((after.center().x - from.x).abs() < 0.5);
+}

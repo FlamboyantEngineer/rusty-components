@@ -781,7 +781,10 @@ impl<'a> Timeline<'a> {
                         && drag.moved
                     {
                         just_dragged = true;
-                        if drag.draft != drag.source && drag_dropped(&drag_response) {
+                        if drag.draft != drag.source
+                            && drag_response.enabled()
+                            && drag_dropped(&drag_response)
+                        {
                             change = Some(TimelineChange {
                                 next: item.with_days(drag.draft.0, drag.draft.1),
                                 previous: item.clone(),
