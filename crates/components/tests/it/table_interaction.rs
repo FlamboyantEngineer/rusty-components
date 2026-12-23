@@ -889,3 +889,60 @@ fn shift_from_a_row_with_no_anchor_grows_a_range() {
     key(&mut harness, Modifiers::SHIFT, Key::ArrowUp);
     assert_eq!(selected(&harness), ["b", "c"]);
 }
+
+#[test]
+fn a_disabled_table_closes_its_column_filter() {
+    // RC-TABLE-2.8, RC-POPOVER-2.5, RC-OVERLAY-3.6
+    let rows = colors();
+    let columns = [
+        TableColumn::new("name", "Name", |row: &Item| row.id.into()),
+        TableColumn::new("color", "Color", |row: &Item| row.color.into())
+            .filter(ColumnFilter::Text),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 500.0))
+        .build_ui_state(
+            move |ui, (enabled, drawn, state): &mut (bool, bool, TableState)| {
+                if *drawn {
+                    ui.add_enabled_ui(*enabled, |ui| {
+                        let _ = Table::new("Items", &rows, &columns, |row| row.id.to_owned())
+                            .show(ui, state);
+                    });
+                }
+            },
+            (true, true, TableState::default()),
+        );
+    harness.run();
+    let open = |harness: &mut Harness<'_, (bool, bool, TableState)>| {
+        harness
+            .get_by_role_and_label(Role::Button, "Filter Color")
+            .click();
+        harness.run_steps(20);
+    };
+    let shown = |harness: &Harness<'_, (bool, bool, TableState)>| {
+        harness
+            .query_by_role_and_label(Role::Dialog, "Filter Color")
+            .is_some()
+    };
+    open(&mut harness);
+    assert!(shown(&harness));
+    harness.state_mut().0 = false;
+    harness.run_steps(20);
+    assert!(!shown(&harness), "the filter of a disabled table");
+    harness.state_mut().0 = true;
+    harness.run_steps(20);
+    assert!(!shown(&harness), "it stays closed");
+    // A second press on the button closes it again.
+    open(&mut harness);
+    assert!(shown(&harness));
+    open(&mut harness);
+    assert!(!shown(&harness), "pressed twice");
+    // Left open with its page, it comes back closed.
+    open(&mut harness);
+    assert!(shown(&harness));
+    harness.state_mut().1 = false;
+    harness.run_steps(20);
+    harness.state_mut().1 = true;
+    harness.run_steps(20);
+    assert!(!shown(&harness), "the page came back");
+}

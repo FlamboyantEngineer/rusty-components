@@ -3039,7 +3039,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         );
         response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, true, &title));
         let filtered = self.state.filters.contains_key(&column_id);
-        let mut open = self.memory.filter_open.as_deref() == Some(column_id.as_str());
+        // A dialog left open with its page stays behind with it (RC-OVERLAY-3.6).
+        let mut open = self.memory.filter_open.as_deref() == Some(column_id.as_str())
+            && !crate::overlay::left_open(ui.ctx(), id);
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         if response.hovered() || open {
             painter.rect_filled(
@@ -3070,9 +3072,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if self.current != Some(spot) {
                 self.next = Some(spot);
             }
-            open = true;
-        }
-        if !open {
+        } else if !open {
+            self.memory.filter_open.take_if(|known| *known == column_id);
             return;
         }
         let options = match &kind {
@@ -3088,7 +3089,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let shown = Popover::new(self.id.with(("filter", &column_id)))
             .title(title)
             .placement(Placement::BOTTOM.align(PlacementAlign::Start))
-            .show_open(ui.ctx(), &mut open, None, rect, |ui, _close| {
+            .show_open(ui.ctx(), &mut open, Some(&response), rect, |ui, _close| {
                 // `.ui-table__column-filter-dialog { min-width: 240px }`.
                 ui.set_min_width(FILTER_DIALOG_WIDTH);
                 filter_fields(ui, &header, &kind, &options, now, &mut value)
@@ -3105,7 +3106,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             prune(&mut self.state.filters);
             self.out.filter_changed = true;
         }
-        if shown.closed.is_some() {
+        if shown.closed.is_some() && response.enabled() {
             // Focus returns to the button itself, so Enter opens the filter again rather than
             // sorting; egui drops focus on Escape, so the button takes it back.
             self.next = Some(spot);
@@ -3121,6 +3122,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         {
             self.state.layout = layout;
             self.out.layout_changed = true;
+        crate::overlay::note_open(ui.ctx(), id, open);
         }
     }
 

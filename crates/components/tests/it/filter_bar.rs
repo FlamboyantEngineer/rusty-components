@@ -424,3 +424,47 @@ fn the_search_and_the_buttons_share_a_middle() {
     drop(harness);
     assert!(search.top() - top <= 8.0, "{search:?} from {top}");
 }
+
+// RC-OVERLAY-3.6: a condition's editor left open with its page comes back closed.
+#[test]
+fn an_editor_left_with_its_page_comes_back_closed() {
+    let fields = fields();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 500.0))
+        .build_ui_state(
+            move |ui, (drawn, conditions): &mut (bool, Vec<FilterCondition>)| {
+                if *drawn {
+                    let _ = FilterBar::new("filters", &fields, conditions).show(ui);
+                }
+            },
+            (
+                true,
+                vec![condition(
+                    "name",
+                    FilterOperator::Contains,
+                    FilterValue::Text("tea".to_owned()),
+                )],
+            ),
+        );
+    harness.run();
+    let shown = |harness: &Harness<'_, (bool, Vec<FilterCondition>)>| {
+        harness
+            .query_by_role_and_label(Role::Dialog, "Name")
+            .is_some()
+    };
+    harness
+        .get_by(|node| {
+            node.role() == Role::Button
+                && node
+                    .label()
+                    .is_some_and(|label| label.starts_with("Name") && label.contains("tea"))
+        })
+        .click();
+    harness.run_steps(20);
+    assert!(shown(&harness));
+    harness.state_mut().0 = false;
+    harness.run_steps(20);
+    harness.state_mut().0 = true;
+    harness.run_steps(20);
+    assert!(!shown(&harness));
+}

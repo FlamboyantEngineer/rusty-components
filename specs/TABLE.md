@@ -79,7 +79,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   button. With `now`, the clock, a date filter's calendar opens on today's month and offers
   today. Each change filters the rows at once and an emptied filter is dropped. The button is
   reached from its header with the right arrow while the header keeps Enter for sorting; closing
-  the dialog returns focus to the button.
+  the dialog returns focus to the button. A disabled table closes it, and one left open with its
+  page is closed when it comes back.
 - **2.9** `column_filter_matches` matches a cell: `Text` keeps cells whose text contains it,
   ignoring case and accents; `Number` keeps number cells within its bounds, either open; `Date`
   keeps date cells, or text starting with a `YYYY-MM-DD` day, on or between its days, in years 1
