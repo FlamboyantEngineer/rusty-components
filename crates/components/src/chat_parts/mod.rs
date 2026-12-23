@@ -111,7 +111,8 @@ pub struct ChatPartsResponse {
     pub retried_attachment: Option<String>,
     /// Code whose Apply was pressed.
     pub applied_code: Option<AppliedCode>,
-    /// The address of a link in the text, reasoning or a question the reader followed this frame, for the host to follow one of its
+    /// The address of a link in the text, reasoning or a question the reader followed this
+    /// frame, a record reference's and a citation's included, for the host to follow one of its
     /// own, such as `#record`: outside a web page a relative address is only reported.
     pub clicked_link: Option<String>,
     /// The reader's choices changed this frame (`onExpandedPartsChange`).
@@ -627,7 +628,11 @@ impl Drawer<'_, '_> {
     fn text(&mut self, ui: &mut Ui, part: &ChatTextPart) {
         let format = part.format.unwrap_or(self.text_format);
         let response = match format {
-            ChatTextFormat::Plain => plain_text(ui, part, self.references),
+            ChatTextFormat::Plain => {
+                let (response, followed) = plain_text(ui, part, self.references);
+                self.follow(followed);
+                response
+            }
             ChatTextFormat::Markdown => {
                 #[cfg(feature = "math")]
                 let found = self.math.then(|| {
@@ -883,12 +888,12 @@ fn running_kind(steps: &[(usize, &ChatPart)]) -> Option<ChatToolKind> {
 }
 
 /// Plain text with its line breaks and pills: `.ui-chat-parts__text[data-format='plain']
-/// { line-height: 1.5 }`.
+/// { line-height: 1.5 }`; and the address of a reference's link the reader followed.
 fn plain_text(
     ui: &mut Ui,
     part: &ChatTextPart,
     references: Option<MessageReferenceResolver<'_>>,
-) -> Response {
+) -> (Response, Option<String>) {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let size = tokens.font_size;
@@ -936,10 +941,10 @@ fn plain_text(
     let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y), Sense::hover());
     let id = response.id;
     paint_spans(ui, &theme, &galley, rect.min, &chip.spans);
-    interact_chip(ui, &theme, &galley, rect.min, &chip, id);
+    let followed = interact_chip(ui, &theme, &galley, rect.min, &chip, id);
     ui.painter().galley(rect.min, galley, color);
     crate::common::access::info_labeled(&response, Role::Label, true, &read);
-    response
+    (response, followed)
 }
 
 /// A reference token's presentation from the host's lookup, if it is a reference and the host

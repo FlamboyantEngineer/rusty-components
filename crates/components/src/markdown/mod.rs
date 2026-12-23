@@ -109,7 +109,7 @@ pub struct MarkdownResponse {
     /// The parsed document, for an outline ([`list_markdown_headings`]). Its headings' ids carry
     /// the [`Markdown::heading_id_prefix`], so list them with an empty prefix.
     pub document: Arc<MarkdownDocument>,
-    /// The destination of the link clicked this frame. Links to another place open through
+    /// The destination of the link, or the citation's source, clicked this frame. Links to another place open through
     /// egui's `open_url`; a `#fragment` naming one of the document's headings scrolls to it.
     /// Outside a web page a relative address is only reported here, for the host to resolve.
     pub clicked_link: Option<String>,
@@ -819,10 +819,16 @@ fn draw_inlines(
                         }
                     },
                 );
-                if let Some(link) = clicked.and_then(|index| links.get(index))
-                    && citation_number(&link.href).is_none()
-                {
-                    context.clicked = Some(link.href.clone());
+                if let Some(link) = clicked.and_then(|index| links.get(index)) {
+                    if let Some(number) = citation_number(&link.href) {
+                        // Its card opened the source.
+                        let source = number.checked_sub(1).and_then(|at| citations.get(at));
+                        if let Some(url) = source.and_then(crate::ChatSource::safe_url) {
+                            context.followed = Some(url.to_owned());
+                        }
+                    } else {
+                        context.clicked = Some(link.href.clone());
+                    }
                 }
                 let icons_key = context.key();
                 if let Some(href) =

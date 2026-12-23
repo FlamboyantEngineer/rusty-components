@@ -990,3 +990,60 @@ fn a_group_counts_the_calls_not_done_apart() {
         assert_eq!(expanded(&harness, label), Some(false), "{label}");
     }
 }
+
+// RC-CHAT-PARTS-2.7: a link of a record reference in plain text, and a citation, are reported as
+// a link in Markdown is.
+#[test]
+fn plain_references_and_citations_are_reported() {
+    let text = "See #label and #icon here";
+    let token = |name: &str| {
+        let trigger = format!("#{name}");
+        let from = text.find(&trigger).expect("the token's text");
+        let mut token = MessageToken::new(TokenKind::Reference, name, name);
+        token.range = from..from + trigger.len();
+        token
+    };
+    let parts = vec![
+        ChatPart::Text(ChatTextPart {
+            text: text.to_owned(),
+            format: Some(ChatTextFormat::Plain),
+            tokens: vec![token("label"), token("icon")],
+            ..ChatTextPart::default()
+        }),
+        ChatPart::text("Rye likes it cold [1]."),
+        ChatPart::Sources(ChatSourcesPart {
+            id: None,
+            sources: vec![source("Guide", Some("https://a.example/x"))],
+        }),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 500.0))
+        .build_ui_state(
+            move |ui, followed: &mut Vec<String>| {
+                let resolve = |data: &MessageReferenceData| {
+                    let mut shown = MessageReferencePresentation::default();
+                    if data.id == "label" {
+                        shown.href = Some("#record=label".to_owned());
+                    } else {
+                        let open =
+                            MessageReferenceLink::new("Open icon", Glyph::Link, "#open=icon");
+                        shown.links = vec![open];
+                    }
+                    Some(shown)
+                };
+                let response = ChatParts::new("m", &parts).references(&resolve).show(ui);
+                followed.extend(response.clicked_link);
+            },
+            Vec::new(),
+        );
+    harness.run_steps(4);
+    for (name, href) in [
+        ("label", "#record=label"),
+        ("Open icon", "#open=icon"),
+        ("Source 1: Guide", "https://a.example/x"),
+    ] {
+        harness.get_by_role_and_label(Role::Link, name).click();
+        harness.run_steps(3);
+        assert_eq!(std::mem::take(harness.state_mut()), [href], "{name}");
+    }
+}

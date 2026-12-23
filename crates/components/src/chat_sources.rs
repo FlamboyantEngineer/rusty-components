@@ -68,7 +68,7 @@ impl ChatSource {
     }
 
     /// The URL when it is safe to open (RC-CHAT-SOURCES-1.2).
-    fn safe_url(&self) -> Option<&str> {
+    pub(crate) fn safe_url(&self) -> Option<&str> {
         self.url
             .as_deref()
             .filter(|url| !url.is_empty() && is_openable_url(url, &DEFAULT_URL_SCHEMES))

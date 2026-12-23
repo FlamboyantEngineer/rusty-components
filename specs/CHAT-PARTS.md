@@ -58,7 +58,8 @@ glyph on a group, DOM ids, hook classes and caller attributes.
   comes near the view (RC-IMAGE-1.7). `.images(MarkupImagePolicy::Link)` (also on
   `ChatReasoning` and `ChatQuestion`, and `message_images` on `Chat`) loads none: each is a link to
   its address, for writers the reader does not trust. (ui-components' chat has no such option.)
-- **2.7** Links: a link the reader follows in text, reasoning or a question is reported in
+- **2.7** Links: a link the reader follows in text (a link of a record reference in either format
+  and a citation's source included), reasoning or a question is reported in
   `clicked_link` (also on `ChatReasoning`, `ChatQuestion` and `Chat`), as in RC-MARKDOWN-2.3, so a
   host can follow an address of its own, such as `#record`, which outside a web page opens
   nothing.

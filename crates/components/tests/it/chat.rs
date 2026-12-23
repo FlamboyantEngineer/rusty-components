@@ -1887,3 +1887,21 @@ fn rc_chat_transcript_3_1_focus_after_deleting_from_the_menu() {
         .and_then(|node| node.accesskit_node().position_in_set());
     assert_eq!(focused, Some(2));
 }
+
+// RC-CHAT-PARTS-2.7: the chat reports the link the reader followed in a message.
+#[test]
+fn rc_chat_parts_2_7_a_followed_link_is_reported() {
+    let messages = vec![message(
+        "r1",
+        Some("ana"),
+        "2026-03-02T10:00:00Z",
+        "See [the record](#record).",
+    )];
+    let mut harness = harness(host(messages, ChatPreset::Standard));
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::Link, "the record")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().events, ["followed #record"]);
+}
