@@ -203,3 +203,66 @@ fn decides_changes() {
         Some(&RedlineDecision::Rejected)
     );
 }
+
+// RC-REDLINE-COMPARE-2.5: when the compare gets another width or layout, the rows out of view take
+// the heights they have there, so the same scroll shows what it shows in a compare drawn so from
+// the start.
+#[test]
+fn rows_out_of_view_take_their_new_heights() {
+    type Shape = (f32, RedlineCompareLayout);
+    let blocks: Vec<DocumentBlock> = (0..130)
+        .map(|at| {
+            let text = format!("Bed {at} {}", "needs water twice a week ".repeat(6));
+            DocumentBlock::paragraph(text).id(format!("p{at}"))
+        })
+        .collect();
+    let open = |shape: Shape| {
+        let blocks = blocks.clone();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(720.0, 400.0))
+            .build_ui_state(
+                move |ui, (width, layout): &mut Shape| {
+                    ui.set_max_width(*width);
+                    let _ = RedlineCompare::new("compare", &blocks, &blocks)
+                        .layout(*layout)
+                        .max_height(300.0)
+                        .show(ui);
+                },
+                shape,
+            );
+        harness.run_steps(4);
+        harness
+    };
+    // The rows in view after a turn of the wheel, with where they stand.
+    let below = |harness: &mut Harness<'_, Shape>| {
+        harness.event(egui::Event::PointerMoved(egui::pos2(100.0, 200.0)));
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -4000.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(120);
+        harness
+            .query_all_by_role(Role::ListItem)
+            .map(|row| {
+                let label = row.accesskit_node().label().unwrap_or_default();
+                let name: String = label.chars().take(24).collect();
+                (name, row.rect().top().round() as i32)
+            })
+            .collect::<Vec<_>>()
+    };
+    let start = (700.0, RedlineCompareLayout::Inline);
+    for shape in [
+        (300.0, RedlineCompareLayout::Inline),
+        (700.0, RedlineCompareLayout::Split),
+    ] {
+        let expected = below(&mut open(shape));
+        assert!(!expected.is_empty(), "rows in view");
+        let mut resized = open(start);
+        *resized.state_mut() = shape;
+        resized.run_steps(4);
+        assert_eq!(below(&mut resized), expected);
+    }
+}
