@@ -8,8 +8,8 @@ use super::{
 };
 use crate::common::access::accesskit_node;
 use crate::{
-    BooleanField, BooleanVariant, ChipPlacement, DateRange, DateTimeField, Density, LabelLayout,
-    MatchOptions, NumberField, PeoplePicker, PickerOption, PickerPerson, SelectField, TextField,
+    BooleanField, BooleanVariant, ChipPlacement, DateTimeField, Density, LabelLayout, MatchOptions,
+    NumberField, PeoplePicker, PickerOption, PickerPerson, SelectField, TextField,
     normalize_match_text, strings,
 };
 
@@ -81,15 +81,10 @@ fn value_control(
     match value_kind(field.kind, condition.operator) {
         ValueKind::None => {}
         ValueKind::Text => {
-            let mut text = match shown {
-                FilterValue::Text(text) => text,
-                FilterValue::Null
-                | FilterValue::Number(_)
-                | FilterValue::NumberRange(_)
-                | FilterValue::Date(_)
-                | FilterValue::DateRange(_)
-                | FilterValue::List(_)
-                | FilterValue::Boolean(_) => String::new(),
+            let mut text = if let FilterValue::Text(value) = shown {
+                value
+            } else {
+                String::new()
             };
             let before = text.clone();
             let _ = TextField::new(label, &mut text)
@@ -103,15 +98,10 @@ fn value_control(
             }
         }
         ValueKind::Number => {
-            let mut number = match shown {
-                FilterValue::Number(number) => Some(number),
-                FilterValue::Null
-                | FilterValue::Text(_)
-                | FilterValue::NumberRange(_)
-                | FilterValue::Date(_)
-                | FilterValue::DateRange(_)
-                | FilterValue::List(_)
-                | FilterValue::Boolean(_) => None,
+            let mut number = if let FilterValue::Number(value) = shown {
+                Some(value)
+            } else {
+                None
             };
             let before = number;
             let _ = NumberField::new(label, &mut number)
@@ -125,15 +115,10 @@ fn value_control(
             }
         }
         ValueKind::NumberRange => {
-            let mut bounds = match shown {
-                FilterValue::NumberRange(bounds) => bounds,
-                FilterValue::Null
-                | FilterValue::Text(_)
-                | FilterValue::Number(_)
-                | FilterValue::Date(_)
-                | FilterValue::DateRange(_)
-                | FilterValue::List(_)
-                | FilterValue::Boolean(_) => NumberBounds::default(),
+            let mut bounds = if let FilterValue::NumberRange(value) = shown {
+                value
+            } else {
+                NumberBounds::default()
             };
             let before = bounds;
             // `.ui-filter-bar__value[role='group']`: two equal columns, 8 apart (6 in a rule).
@@ -162,66 +147,36 @@ fn value_control(
             }
         }
         ValueKind::Date => {
-            let mut day = match shown {
-                FilterValue::Date(day) if !day.is_empty() => Some(day),
-                FilterValue::Null
-                | FilterValue::Text(_)
-                | FilterValue::Number(_)
-                | FilterValue::NumberRange(_)
-                | FilterValue::Date(_)
-                | FilterValue::DateRange(_)
-                | FilterValue::List(_)
-                | FilterValue::Boolean(_) => None,
+            let mut day = if let FilterValue::Date(value) = shown
+                && !value.is_empty()
+            {
+                Some(value)
+            } else {
+                None
             };
             let before = day.clone();
-            let mut editor = DateTimeField::date(label, &mut day)
-                .id_salt("value")
-                .label_layout(layout.label_layout)
-                .density(layout.density)
-                .width(layout.width);
-            if let Some(now) = layout.now {
-                editor = editor.now(now);
-            }
-            let _ = editor.show(ui);
+            show_date(DateTimeField::date(label, &mut day), ui, layout);
             if day != before {
                 condition.value = day.map_or(FilterValue::Null, FilterValue::Date);
             }
         }
         ValueKind::DateRange => {
-            let mut range: Option<DateRange> = match shown {
-                FilterValue::DateRange(range) => Some(range),
-                FilterValue::Null
-                | FilterValue::Text(_)
-                | FilterValue::Number(_)
-                | FilterValue::NumberRange(_)
-                | FilterValue::Date(_)
-                | FilterValue::List(_)
-                | FilterValue::Boolean(_) => None,
+            let mut range = if let FilterValue::DateRange(value) = shown {
+                Some(value)
+            } else {
+                None
             };
             let before = range.clone();
-            let mut editor = DateTimeField::date_range(label, &mut range)
-                .id_salt("value")
-                .label_layout(layout.label_layout)
-                .density(layout.density)
-                .width(layout.width);
-            if let Some(now) = layout.now {
-                editor = editor.now(now);
-            }
-            let _ = editor.show(ui);
+            show_date(DateTimeField::date_range(label, &mut range), ui, layout);
             if range != before {
                 condition.value = range.map_or(FilterValue::Null, FilterValue::DateRange);
             }
         }
         ValueKind::List => {
-            let mut values = match shown {
-                FilterValue::List(values) => values,
-                FilterValue::Null
-                | FilterValue::Text(_)
-                | FilterValue::Number(_)
-                | FilterValue::NumberRange(_)
-                | FilterValue::Date(_)
-                | FilterValue::DateRange(_)
-                | FilterValue::Boolean(_) => Vec::new(),
+            let mut values = if let FilterValue::List(value) = shown {
+                value
+            } else {
+                Vec::new()
             };
             let before = values.clone();
             if field.kind == FilterFieldType::Person {
@@ -246,15 +201,10 @@ fn value_control(
             }
         }
         ValueKind::Boolean => {
-            let mut value = match shown {
-                FilterValue::Boolean(value) => Some(value),
-                FilterValue::Null
-                | FilterValue::Text(_)
-                | FilterValue::Number(_)
-                | FilterValue::NumberRange(_)
-                | FilterValue::Date(_)
-                | FilterValue::DateRange(_)
-                | FilterValue::List(_) => None,
+            let mut value = if let FilterValue::Boolean(value) = shown {
+                Some(value)
+            } else {
+                None
             };
             let before = value;
             let _ = BooleanField::new(label, &mut value)
@@ -268,6 +218,19 @@ fn value_control(
             }
         }
     }
+}
+
+/// The editor of a date or a range of dates.
+fn show_date(mut editor: DateTimeField<'_>, ui: &mut Ui, layout: EditorLayout) {
+    if let Some(now) = layout.now {
+        editor = editor.now(now);
+    }
+    let _ = editor
+        .id_salt("value")
+        .label_layout(layout.label_layout)
+        .density(layout.density)
+        .width(layout.width)
+        .show(ui);
 }
 
 /// A person's entry from a field option.
