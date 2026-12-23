@@ -48,15 +48,19 @@ impl<T> Run<'_, '_, T> {
     pub(super) fn group_header_row(&mut self, ui: &Ui, at: usize, rect: Rect) {
         let theme = self.theme;
         let tokens = theme.tokens;
-        let Some(head_at) = self.page[at].group else {
+        let Some((head_at, key, level, expanded)) = self
+            .node(at)
+            .and_then(|node| Some((node.group?, node.key.clone(), node.level, node.expanded)))
+        else {
             return;
         };
-        let (key, level, expanded) = {
-            let node = &self.page[at];
-            (node.key.clone(), node.level, node.expanded)
+        let Some((heading, count)) = self
+            .groups
+            .get(head_at)
+            .map(|head| (head.heading.clone(), head.rows.len()))
+        else {
+            return;
         };
-        let heading = self.groups[head_at].heading.clone();
-        let count = self.groups[head_at].rows.len();
         let spot = Spot {
             row: at + 1,
             lane: None,
@@ -96,13 +100,17 @@ impl<T> Run<'_, '_, T> {
             .iter()
             .position(|lane| matches!(lane, Lane::Data(_)));
         let font = theme.font(self.table.size.font_size(tokens), Weight::Strong);
-        let rows = std::mem::take(&mut self.groups[head_at].rows);
+        let rows = self
+            .groups
+            .get_mut(head_at)
+            .map(|head| std::mem::take(&mut head.rows))
+            .unwrap_or_default();
         for lane in self.draw_order() {
             let cell = Rect::from_min_size(
                 pos2(rect.left() + self.lane_left(lane), rect.top()),
-                vec2(self.widths[lane], rect.height() - 1.0),
+                vec2(self.lane_width(lane), rect.height() - 1.0),
             );
-            if self.pins[lane].is_some() {
+            if self.lane_pin(lane).is_some() {
                 let painter = ui.painter();
                 let full = Rect::from_min_max(cell.min, pos2(cell.max.x, rect.max.y));
                 painter.rect_filled(full, self.round(full), theme.surface());
@@ -112,7 +120,7 @@ impl<T> Run<'_, '_, T> {
                     Stroke::new(1.0, theme.border()),
                 );
             }
-            let Lane::Data(column_at) = self.lanes[lane] else {
+            let Some(Lane::Data(column_at)) = self.lane(lane) else {
                 continue;
             };
             if Some(lane) == label_lane {
@@ -134,7 +142,9 @@ impl<T> Run<'_, '_, T> {
                 );
                 continue;
             }
-            let column = &self.columns()[column_at];
+            let Some(column) = self.column(column_at) else {
+                continue;
+            };
             let Some(aggregate) = &column.aggregate else {
                 continue;
             };
@@ -168,7 +178,9 @@ impl<T> Run<'_, '_, T> {
                 .with_clip_rect(inner.intersect(ui.clip_rect()))
                 .galley(pos2(x, y), galley, theme.text());
         }
-        self.groups[head_at].rows = rows;
+        if let Some(head) = self.groups.get_mut(head_at) {
+            head.rows = rows;
+        }
         if is_current {
             self.focus_spot(ui, &response, rect, spot);
             if response.has_focus() {

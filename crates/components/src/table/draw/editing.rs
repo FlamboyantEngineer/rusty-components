@@ -44,18 +44,21 @@ impl<T> Run<'_, '_, T> {
     pub(super) fn can_edit(&self, key: &str, lane: Option<usize>) -> bool {
         matches!(
             lane.and_then(|lane| self.lanes.get(lane)),
-            Some(Lane::Data(at)) if self.columns()[*at].editable
+            Some(Lane::Data(at)) if self.column(*at).is_some_and(|column| column.editable)
         ) && !self.is_disabled(key)
     }
 
     /// Opens the editor of the cell of `key` in `lane`; one cell is edited at a time.
     pub(super) fn open_editor(&mut self, key: &str, lane: usize) {
-        let Lane::Data(at) = self.lanes[lane] else {
+        let Some(column) = self.lane(lane).and_then(|lane| match lane {
+            Lane::Data(at) => self.column(at),
+            Lane::Select | Lane::Actions => None,
+        }) else {
             return;
         };
         self.memory.editing = Some(Editing {
             row: key.to_owned(),
-            column: self.columns()[at].id.clone(),
+            column: column.id.clone(),
             text: String::new(),
             edited: false,
             message: None,
@@ -70,7 +73,10 @@ impl<T> Run<'_, '_, T> {
             return false;
         };
         editing.row == key
-            && matches!(self.lanes[lane], Lane::Data(at) if self.columns()[at].id == editing.column)
+            && matches!(
+                self.lane(lane),
+                Some(Lane::Data(at)) if self.column(at).is_some_and(|column| column.id == editing.column)
+            )
     }
 
     /// Closes an editor whose row left the page, became disabled, or whose column hid or stopped
@@ -86,7 +92,7 @@ impl<T> Run<'_, '_, T> {
             .any(|node| node.kind == NodeKind::Data && node.key == editing.row);
         let column_editable = self.lanes.iter().any(|lane| {
             matches!(lane, Lane::Data(at)
-                if self.columns()[*at].id == editing.column && self.columns()[*at].editable)
+                if self.column(*at).is_some_and(|column| column.id == editing.column && column.editable))
         });
         if row_drawn && column_editable && !self.is_disabled(&editing.row) {
             return;
@@ -115,7 +121,7 @@ impl<T> Run<'_, '_, T> {
         rect: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
-        let Lane::Data(column_at) = self.lanes[lane] else {
+        let Some(Lane::Data(column_at)) = self.lane(lane) else {
             return;
         };
         let spot = Spot {
@@ -123,7 +129,10 @@ impl<T> Run<'_, '_, T> {
             lane: Some(lane),
             part: Part::Cell,
         };
-        if self.columns()[column_at].custom_editor {
+        if self
+            .column(column_at)
+            .is_some_and(|column| column.custom_editor)
+        {
             self.custom_editor(ui, at, column_at, spot, rect, cell);
         } else {
             self.default_editor(ui, at, column_at, spot, rect);
@@ -142,8 +151,10 @@ impl<T> Run<'_, '_, T> {
         let Some(mut editing) = self.memory.editing.clone() else {
             return;
         };
-        let row = self.page[at].row;
-        let column = &self.columns()[column_at];
+        let (Some(node), Some(column)) = (self.node(at), self.column(column_at)) else {
+            return;
+        };
+        let row = node.row;
         let check = |value: &CellValue| {
             column
                 .validate
@@ -202,8 +213,10 @@ impl<T> Run<'_, '_, T> {
             self.close_editor(spot, true);
             return;
         }
-        let row = self.page[at].row;
-        let column = &self.columns()[column_at];
+        let (Some(node), Some(column)) = (self.node(at), self.column(column_at)) else {
+            return;
+        };
+        let row = node.row;
         let held = (column.value)(row);
         let start = editor_text(&held);
         if !editing.edited {

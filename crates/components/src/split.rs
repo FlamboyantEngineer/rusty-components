@@ -449,6 +449,37 @@ pub struct SplitState {
 }
 
 impl SplitState {
+    /// The size of the pane at `at`; 0 past the panes, which [`reconcile`] keeps in step.
+    fn size(&self, at: usize) -> f32 {
+        self.sizes.get(at).copied().unwrap_or_default()
+    }
+
+    fn is_closed(&self, at: usize) -> bool {
+        self.collapsed.get(at).copied().unwrap_or(false)
+    }
+
+    fn reopen_at(&self, at: usize) -> f32 {
+        self.reopen.get(at).copied().unwrap_or_default()
+    }
+
+    fn set_size(&mut self, at: usize, size: f32) {
+        if let Some(kept) = self.sizes.get_mut(at) {
+            *kept = size;
+        }
+    }
+
+    fn set_closed(&mut self, at: usize, closed: bool) {
+        if let Some(kept) = self.collapsed.get_mut(at) {
+            *kept = closed;
+        }
+    }
+
+    fn set_reopen(&mut self, at: usize, size: f32) {
+        if let Some(kept) = self.reopen.get_mut(at) {
+            *kept = size;
+        }
+    }
+
     /// The size of the pane `id`, in its unit.
     pub fn size_of(&self, id: &str) -> Option<f32> {
         let index = self.ids.iter().position(|pane| pane == id)?;
@@ -578,9 +609,14 @@ impl SplitView {
             .data_mut(|data| data.remove_temp::<Vec<(String, bool)>>(self.id.with("commands")))
             .unwrap_or_default();
         for (pane, collapse) in commands {
-            if let Some(index) = self.panes.iter().position(|p| p.id == pane)
-                && self.panes[index].collapsible
-                && state.collapsed[index] != collapse
+            if let Some(index) = self
+                .panes
+                .iter()
+                .position(|p| p.id == pane && p.collapsible)
+                && state
+                    .collapsed
+                    .get(index)
+                    .is_some_and(|&now| now != collapse)
             {
                 toggle_collapse(&mut state, &self.panes, index);
                 changed = true;
@@ -594,30 +630,44 @@ impl SplitView {
         let handles = thickness * count.saturating_sub(1) as f32;
         // What is drawn and dragged; `state` keeps the sizes a larger split takes again.
         let shown = sizes::shown(&state, &self.panes, length - handles);
-        let pixel_total: f32 = (0..count)
-            .filter(|&i| self.panes[i].unit == Unit::Pixel)
-            .map(|i| shown.sizes[i])
+        let pixel_total: f32 = self
+            .panes
+            .iter()
+            .zip(&shown.sizes)
+            .filter(|(pane, _)| pane.unit == Unit::Pixel)
+            .map(|(_, size)| size)
             .sum();
         let percent_space = (length - handles - pixel_total).max(0.0);
-        let last_percent = (0..count)
-            .rev()
-            .find(|&i| self.panes[i].unit == Unit::Percent);
+        let last_percent = self
+            .panes
+            .iter()
+            .rposition(|pane| pane.unit == Unit::Percent);
         // Each pane's length along the axis: the last percent pane takes what the others leave.
-        let mut lengths: Vec<f32> = (0..count)
-            .map(|i| match self.panes[i].unit {
-                Unit::Pixel => shown.sizes[i],
-                Unit::Percent => shown.sizes[i] / 100.0 * percent_space,
+        let mut lengths: Vec<f32> = self
+            .panes
+            .iter()
+            .zip(&shown.sizes)
+            .map(|(pane, &size)| match pane.unit {
+                Unit::Pixel => size,
+                Unit::Percent => size / 100.0 * percent_space,
             })
             .collect();
         if let Some(last) = last_percent {
-            let others: f32 = (0..count).filter(|&i| i != last).map(|i| lengths[i]).sum();
-            lengths[last] = (length - handles - others).max(0.0);
+            let others: f32 = lengths
+                .iter()
+                .enumerate()
+                .filter(|&(i, _)| i != last)
+                .map(|(_, length)| length)
+                .sum();
+            if let Some(last_length) = lengths.get_mut(last) {
+                *last_length = (length - handles - others).max(0.0);
+            }
         }
         let mut cursor = inner.min[axis];
         let mut handle_rects = Vec::new();
-        for (index, pane) in self.panes.iter().enumerate() {
-            let rect = span_rect(inner, axis, cursor, lengths[index]);
-            cursor += lengths[index];
+        for ((index, pane), &pane_length) in self.panes.iter().enumerate().zip(&lengths) {
+            let rect = span_rect(inner, axis, cursor, pane_length);
+            cursor += pane_length;
             let mut child = ui.new_child(
                 UiBuilder::new()
                     .id_salt(("pane", &pane.id))
@@ -625,7 +675,8 @@ impl SplitView {
                     .layout(Layout::top_down(Align::Min)),
             );
             child.set_clip_rect(rect.intersect(ui.clip_rect()));
-            if !(state.collapsed[index] && lengths[index] < 1.0) {
+            let collapsed = state.collapsed.get(index).copied().unwrap_or(false);
+            if !(collapsed && pane_length < 1.0) {
                 content(&mut child, &pane.id);
             }
             if index + 1 < count {
@@ -650,9 +701,11 @@ impl SplitView {
             );
             if let Some(mut next) = edit {
                 // Only what the edit changed is kept.
-                for (at, size) in next.sizes.iter_mut().enumerate() {
-                    if (*size - shown.sizes[at]).abs() < f32::EPSILON {
-                        *size = state.sizes[at];
+                for ((size, &was_shown), &kept) in
+                    next.sizes.iter_mut().zip(&shown.sizes).zip(&state.sizes)
+                {
+                    if (*size - was_shown).abs() < f32::EPSILON {
+                        *size = kept;
                     }
                 }
                 if next != state {
@@ -669,14 +722,11 @@ impl SplitView {
                 ui.data_mut(|data| data.remove::<SplitDrag>(drag_id(self.id)));
             }
             let sized = sized_pane(&self.panes, index);
-            let value = shown.sizes[sized];
+            let value = shown.sizes.get(sized).copied().unwrap_or_default();
             let room = value + percent_space;
             crate::common::access::widget_info(&response, &|| {
-                let label = format!(
-                    "Resize {} and {}",
-                    self.panes[index].id,
-                    self.panes[index + 1].id
-                );
+                let id_at = |at: usize| self.panes.get(at).map_or("", |pane| pane.id.as_str());
+                let label = format!("Resize {} and {}", id_at(index), id_at(index + 1));
                 let mut info = WidgetInfo::labeled(Role::Splitter, true, &label);
                 info.value = Some(f64::from(value));
                 info
@@ -836,7 +886,8 @@ fn reconcile(state: &mut SplitState, panes: &[Pane]) {
 
 /// The pane the separator `index` sizes: a pixel pane on either side, else the one before.
 fn sized_pane(panes: &[Pane], index: usize) -> usize {
-    if panes[index].unit == Unit::Percent && panes[index + 1].unit == Unit::Pixel {
+    let unit = |at: usize| panes.get(at).map(|pane| pane.unit);
+    if unit(index) == Some(Unit::Percent) && unit(index + 1) == Some(Unit::Pixel) {
         index + 1
     } else {
         index
@@ -865,7 +916,12 @@ fn separator_reach(
     Adjustable {
         min: f64::from(lo),
         max: f64::from(hi),
-        step: f64::from(step_extent(&panes[sized_pane(panes, index)], length) * STEP),
+        step: f64::from(
+            panes
+                .get(sized_pane(panes, index))
+                .map_or(100.0, |pane| step_extent(pane, length))
+                * STEP,
+        ),
     }
 }
 
@@ -894,7 +950,10 @@ fn separator_edit(
     }
     let sized = sized_pane(panes, index);
     let sign = if sized == index { 1.0 } else { -1.0 };
-    let units_per_pixel = if panes[sized].unit == Unit::Pixel {
+    let units_per_pixel = if panes
+        .get(sized)
+        .is_some_and(|pane| pane.unit == Unit::Pixel)
+    {
         1.0
     } else if percent_space > 0.0 {
         100.0 / percent_space
@@ -903,18 +962,18 @@ fn separator_edit(
     };
     // What a pixel pane may take: its own size now and what the percent panes hold. The two change
     // together, so the sum holds still while the separator moves.
-    let room = state.sizes[sized] + percent_space;
+    let room = state.size(sized) + percent_space;
     if response.dragged() {
         // Without its start the drag was ended by a change of the panes.
         let start = memory::load::<SplitDrag>(ui.ctx(), drag_id(split))
             .filter(|drag| drag.handle == response.id)?
             .start;
         let travel = crate::common::drag::travel(response)?[axis];
-        let raw = start.sizes[sized] + sign * travel * units_per_pixel;
+        let raw = start.size(sized) + sign * travel * units_per_pixel;
         return Some(apply_size(&start, panes, index, sized, raw, room, true));
     }
     let reach = separator_reach(state, panes, index, room, length);
-    if let Some(asked) = reach.asked(response, f64::from(state.sizes[sized])) {
+    if let Some(asked) = reach.asked(response, f64::from(state.size(sized))) {
         // An end of the range collapses the pane it shuts, as Home and End do.
         let ends = asked <= reach.min || asked >= reach.max;
         let asked = asked as f32;
@@ -923,15 +982,15 @@ fn separator_edit(
     if !response.has_focus() {
         return None;
     }
-    let extent = step_extent(&panes[sized], length);
+    let extent = step_extent(panes.get(sized)?, length);
     let step = key_step(ui, response.id, axis, extent, STEP, 0.01)?;
     let (lo, hi) = separator_range(state, panes, index, room);
     let next = match step {
         KeyStep::By(step) => {
-            let current = if state.collapsed[sized] {
-                state.reopen[sized]
+            let current = if state.is_closed(sized) {
+                state.reopen_at(sized)
             } else {
-                state.sizes[sized]
+                state.size(sized)
             };
             apply_size(
                 state,
@@ -948,7 +1007,7 @@ fn separator_edit(
         KeyStep::Toggle => {
             let target = [sized, index, index + 1]
                 .into_iter()
-                .find(|&i| panes[i].collapsible)?;
+                .find(|&i| panes.get(i).is_some_and(|pane| pane.collapsible))?;
             let mut next = state.clone();
             toggle_collapse(&mut next, panes, target);
             next
@@ -961,15 +1020,20 @@ fn separator_edit(
 /// complement; conflicting bounds collapse to the upper one (RC-SPLIT-2.2). A pixel pane goes up
 /// to `room` pixels at most.
 fn bounds(state: &SplitState, panes: &[Pane], index: usize, sized: usize, room: f32) -> (f32, f32) {
-    let pane = &panes[sized];
+    let Some(pane) = panes.get(sized) else {
+        return (0.0, 0.0);
+    };
     if pane.unit == Unit::Pixel {
         let hi = pane.max_size().min(room).max(pane.min_size());
         return (pane.min_size().min(hi), hi);
     }
     let other = index + 1;
-    let pair = state.sizes[index] + state.sizes[other];
-    let lo = pane.min_size().max(pair - panes[other].max_size());
-    let hi = pane.max_size().min(pair - panes[other].min_size());
+    let Some(partner) = panes.get(other) else {
+        return (pane.min_size(), pane.max_size());
+    };
+    let pair = state.size(index) + state.size(other);
+    let lo = pane.min_size().max(pair - partner.max_size());
+    let hi = pane.max_size().min(pair - partner.min_size());
     if lo > hi { (hi, hi) } else { (lo, hi) }
 }
 
@@ -978,12 +1042,17 @@ fn bounds(state: &SplitState, panes: &[Pane], index: usize, sized: usize, room: 
 fn separator_range(state: &SplitState, panes: &[Pane], index: usize, room: f32) -> (f32, f32) {
     let sized = sized_pane(panes, index);
     let (mut lo, mut hi) = bounds(state, panes, index, sized, room);
-    if panes[sized].collapsible {
-        lo = lo.min(panes[sized].collapsed_size);
+    let Some(pane) = panes.get(sized) else {
+        return (lo, hi);
+    };
+    if pane.collapsible {
+        lo = lo.min(pane.collapsed_size);
     }
-    let other = &panes[index + 1];
-    if panes[sized].unit == Unit::Percent && other.collapsible {
-        let pair = state.sizes[index] + state.sizes[index + 1];
+    if let Some(other) = panes.get(index + 1)
+        && pane.unit == Unit::Percent
+        && other.collapsible
+    {
+        let pair = state.size(index) + state.size(index + 1);
         hi = hi.max(pair - other.collapsed_size);
     }
     (lo, hi)
@@ -1002,64 +1071,70 @@ fn apply_size(
 ) -> SplitState {
     let mut next = start.clone();
     let (lo, hi) = bounds(start, panes, index, sized, room);
-    let pane = &panes[sized];
+    let Some(pane) = panes.get(sized) else {
+        return next;
+    };
     if pane.unit == Unit::Pixel {
         if snapping && pane.collapsible && raw < pane.collapse_threshold() {
             set_collapsed(&mut next, sized, pane.collapsed_size, start);
         } else {
-            next.sizes[sized] = raw.clamp(lo, hi);
-            next.collapsed[sized] = false;
+            next.set_size(sized, raw.clamp(lo, hi));
+            next.set_closed(sized, false);
         }
         return next;
     }
     let other = index + 1;
-    let pair = start.sizes[index] + start.sizes[other];
-    let partner = &panes[other];
+    let pair = start.size(index) + start.size(other);
+    let Some(partner) = panes.get(other) else {
+        return next;
+    };
     let value = if snapping && pane.collapsible && raw < pane.collapse_threshold() {
         set_collapsed(&mut next, index, pane.collapsed_size, start);
-        next.collapsed[other] = false;
+        next.set_closed(other, false);
         pane.collapsed_size
     } else if snapping && partner.collapsible && pair - raw < partner.collapse_threshold() {
         set_collapsed(&mut next, other, partner.collapsed_size, start);
-        next.collapsed[index] = false;
+        next.set_closed(index, false);
         pair - partner.collapsed_size
     } else {
-        next.collapsed[index] = false;
-        next.collapsed[other] = false;
+        next.set_closed(index, false);
+        next.set_closed(other, false);
         raw.clamp(lo, hi)
     };
-    next.sizes[index] = value;
-    next.sizes[other] = pair - value;
+    next.set_size(index, value);
+    next.set_size(other, pair - value);
     next
 }
 
 fn set_collapsed(next: &mut SplitState, index: usize, size: f32, start: &SplitState) {
-    if !start.collapsed[index] {
-        next.reopen[index] = start.sizes[index];
+    if !start.is_closed(index) {
+        next.set_reopen(index, start.size(index));
     }
-    next.collapsed[index] = true;
-    next.sizes[index] = size;
+    next.set_closed(index, true);
+    next.set_size(index, size);
 }
 
 /// Collapses an open pane or reopens a collapsed one at its size before, giving or taking the
 /// difference from the next open percent pane, else the previous one (RC-SPLIT-2.4).
 fn toggle_collapse(state: &mut SplitState, panes: &[Pane], index: usize) {
-    let pane = &panes[index];
-    let target = if state.collapsed[index] {
-        state.reopen[index].max(pane.min_size())
+    let Some(pane) = panes.get(index) else {
+        return;
+    };
+    let target = if state.is_closed(index) {
+        state.reopen_at(index).max(pane.min_size())
     } else {
-        state.reopen[index] = state.sizes[index];
+        state.set_reopen(index, state.size(index));
         pane.collapsed_size
     };
-    let difference = target - state.sizes[index];
-    state.sizes[index] = target;
-    state.collapsed[index] = !state.collapsed[index];
+    let difference = target - state.size(index);
+    state.set_size(index, target);
+    state.set_closed(index, !state.is_closed(index));
     if pane.unit == Unit::Percent {
-        let donor = (index + 1..panes.len())
-            .chain((0..index).rev())
-            .find(|&i| panes[i].unit == Unit::Percent && !state.collapsed[i]);
+        let donor = (index + 1..panes.len()).chain((0..index).rev()).find(|&i| {
+            panes.get(i).is_some_and(|pane| pane.unit == Unit::Percent) && !state.is_closed(i)
+        });
         if let Some(donor) = donor {
-            state.sizes[donor] = (state.sizes[donor] - difference).max(0.0);
+            state.set_size(donor, (state.size(donor) - difference).max(0.0));
         }
     }
 }

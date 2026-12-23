@@ -136,7 +136,7 @@ fn order_afresh<'a, T>(
         forest.sort(|siblings| {
             sort_order(siblings.len(), &state.sort, |at, column| {
                 let column = table.columns.iter().find(|known| known.id == column)?;
-                Some((column.value)(siblings[at]))
+                Some((column.value)(siblings.get(at)?))
             })
         });
     }
@@ -151,8 +151,10 @@ fn pinned_roots<T>(table: &Table<'_, T>, forest: &Forest<'_, T>) -> (Vec<usize>,
         return (Vec::new(), Vec::new());
     }
     let mut by_key: BTreeMap<String, usize> = BTreeMap::new();
-    for at in forest.roots.iter().rev() {
-        by_key.insert((table.key)(forest.rows[*at]), *at);
+    for &at in forest.roots.iter().rev() {
+        if let Some(row) = forest.row(at) {
+            by_key.insert((table.key)(row), at);
+        }
     }
     let mut taken = BTreeSet::new();
     let mut pick = |keys: &[String]| -> Vec<usize> {

@@ -371,8 +371,9 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
             }
             if let Some(key) = &self.focus
                 && let Some(index) = group.tabs.iter().position(|tab| tab == key)
+                && let Some(&id) = out.tab_ids.get(index)
             {
-                view.memory_mut(|memory| memory.request_focus(out.tab_ids[index]));
+                view.memory_mut(|memory| memory.request_focus(id));
                 self.focus = None;
             }
             strip = Some(out.response.rect);

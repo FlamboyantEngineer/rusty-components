@@ -24,7 +24,7 @@ impl Default for ColumnWidth {
 pub(crate) const FLEX_MIN: f32 = 75.0;
 
 /// A column's track: its width, already measured for `content`, and its bounds.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Track {
     pub width: ColumnWidth,
     pub min: Option<f32>,
@@ -70,7 +70,7 @@ pub(crate) fn track_widths(tracks: &[Track], available: f32) -> Vec<f32> {
     let mut widths = vec![0.0; tracks.len()];
     let mut flexible = Vec::new();
     let mut fixed = 0.0;
-    for (at, track) in tracks.iter().enumerate() {
+    for ((at, track), slot) in tracks.iter().enumerate().zip(&mut widths) {
         let (min, max) = track.bounds();
         let width = match track.width {
             ColumnWidth::Points(points) if usable(track.width) => Some(points),
@@ -88,8 +88,8 @@ pub(crate) fn track_widths(tracks: &[Track], available: f32) -> Vec<f32> {
             }
         };
         if let Some(width) = width {
-            widths[at] = width.clamp(min, max);
-            fixed += widths[at];
+            *slot = width.clamp(min, max);
+            fixed += *slot;
         }
     }
     // Shares: a column held at a bound leaves the sharing, and the rest share again.
@@ -102,7 +102,7 @@ pub(crate) fn track_widths(tracks: &[Track], available: f32) -> Vec<f32> {
         }
         let mut held = Vec::new();
         for &(at, weight) in &open {
-            let (min, max) = tracks[at].bounds();
+            let (min, max) = tracks.get(at).map_or((0.0, f32::INFINITY), Track::bounds);
             let share = room * weight / weights;
             if share < min || share > max {
                 held.push((at, share.clamp(min, max)));
@@ -110,12 +110,16 @@ pub(crate) fn track_widths(tracks: &[Track], available: f32) -> Vec<f32> {
         }
         if held.is_empty() {
             for &(at, weight) in &open {
-                widths[at] = room * weight / weights;
+                if let Some(slot) = widths.get_mut(at) {
+                    *slot = room * weight / weights;
+                }
             }
             break;
         }
         for (at, width) in held {
-            widths[at] = width;
+            if let Some(slot) = widths.get_mut(at) {
+                *slot = width;
+            }
             room = (room - width).max(0.0);
             open.retain(|(open_at, _)| *open_at != at);
         }

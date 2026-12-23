@@ -31,16 +31,20 @@ fn other_shares(sizes: &[f32], panes: &[Pane], skip: usize) -> f32 {
 /// others leave of 100. When that breaks the last one's bounds, the nearest open percent panes
 /// before it give or take the difference, and its smallest size wins over theirs.
 pub(super) fn fit(state: &mut SplitState, panes: &[Pane]) {
-    for (index, pane) in panes.iter().enumerate() {
-        if state.collapsed[index] && !pane.collapsible {
+    for ((pane, size), (collapsed, &reopen)) in panes
+        .iter()
+        .zip(&mut state.sizes)
+        .zip(state.collapsed.iter_mut().zip(&state.reopen))
+    {
+        if *collapsed && !pane.collapsible {
             // It can no longer collapse, so it opens.
-            state.collapsed[index] = false;
-            state.sizes[index] = state.reopen[index];
+            *collapsed = false;
+            *size = reopen;
         }
-        state.sizes[index] = if state.collapsed[index] {
+        *size = if *collapsed {
             pane.collapsed_size
         } else {
-            pane.clamp_open(state.sizes[index])
+            pane.clamp_open(*size)
         };
     }
     let Some(last) = panes.iter().rposition(|pane| pane.unit == Unit::Percent) else {
@@ -48,33 +52,37 @@ pub(super) fn fit(state: &mut SplitState, panes: &[Pane]) {
     };
     let givers: Vec<usize> = (0..last)
         .rev()
-        .filter(|&index| panes[index].unit == Unit::Percent)
+        .filter(|&index| {
+            panes
+                .get(index)
+                .is_some_and(|pane| pane.unit == Unit::Percent)
+        })
         .collect();
     let open: Vec<usize> = givers
         .iter()
         .copied()
-        .filter(|&index| !state.collapsed[index])
+        .filter(|&index| !state.is_closed(index))
         .collect();
     let left = 100.0 - other_shares(&state.sizes, panes, last);
-    if state.collapsed[last] {
+    if state.is_closed(last) {
         // It stays shut: the nearest open pane takes what it frees, beyond its largest size if it
         // must, and the open panes give back what they hold too much.
-        let gap = left - state.sizes[last];
+        let gap = left - state.size(last);
         if gap < 0.0 {
             give(&mut state.sizes, panes, &open, -gap);
         } else if let Some(&nearest) = open.first() {
-            state.sizes[nearest] += gap;
+            state.set_size(nearest, state.size(nearest) + gap);
         }
         return;
     }
-    let wanted = panes[last].clamp_open(left);
+    let wanted = panes.get(last).map_or(left, |pane| pane.clamp_open(left));
     let missing = give(&mut state.sizes, panes, &open, wanted - left);
     if missing > 0.0
         && let Some(&nearest) = givers.first()
     {
-        state.sizes[nearest] = (state.sizes[nearest] - missing).max(0.0);
+        state.set_size(nearest, (state.size(nearest) - missing).max(0.0));
     }
-    state.sizes[last] = 100.0 - other_shares(&state.sizes, panes, last);
+    state.set_size(last, 100.0 - other_shares(&state.sizes, panes, last));
 }
 
 /// Takes `excess` percent from (positive) or gives it to (negative) the panes `open`, nearest
@@ -82,13 +90,16 @@ pub(super) fn fit(state: &mut SplitState, panes: &[Pane]) {
 fn give(sizes: &mut [f32], panes: &[Pane], open: &[usize], excess: f32) -> f32 {
     let mut left = excess;
     for &index in open {
-        let (min, max) = panes[index].open_range();
-        let moved = if left > 0.0 {
-            left.min((sizes[index] - min).max(0.0))
-        } else {
-            left.max((sizes[index] - max).min(0.0))
+        let (Some(pane), Some(size)) = (panes.get(index), sizes.get_mut(index)) else {
+            continue;
         };
-        sizes[index] -= moved;
+        let (min, max) = pane.open_range();
+        let moved = if left > 0.0 {
+            left.min((*size - min).max(0.0))
+        } else {
+            left.max((*size - max).min(0.0))
+        };
+        *size -= moved;
         left -= moved;
     }
     left
@@ -99,19 +110,23 @@ fn give(sizes: &mut [f32], panes: &[Pane], open: &[usize], excess: f32) -> f32 {
 /// nothing. The kept state is left alone, so they are wider again once there is room.
 pub(super) fn shown(state: &SplitState, panes: &[Pane], room: f32) -> SplitState {
     let mut shown = state.clone();
-    let pixels = |index: &usize| panes[*index].unit == Unit::Pixel;
-    let taken: f32 = (0..panes.len())
-        .filter(pixels)
-        .map(|i| state.sizes[i])
+    let taken: f32 = panes
+        .iter()
+        .zip(&state.sizes)
+        .filter(|(pane, _)| pane.unit == Unit::Pixel)
+        .map(|(_, size)| size)
         .sum();
     let mut over = taken - room.max(0.0);
     for floor in [Pane::min_size, |_: &Pane| 0.0] {
-        for index in (0..panes.len()).rev().filter(pixels) {
+        for (pane, size) in panes.iter().zip(&mut shown.sizes).rev() {
+            if pane.unit != Unit::Pixel {
+                continue;
+            }
             if over <= 0.0 {
                 return shown;
             }
-            let cut = over.min((shown.sizes[index] - floor(&panes[index])).max(0.0));
-            shown.sizes[index] -= cut;
+            let cut = over.min((*size - floor(pane)).max(0.0));
+            *size -= cut;
             over -= cut;
         }
     }

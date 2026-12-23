@@ -13,10 +13,10 @@ impl<T> Run<'_, '_, T> {
     /// Whether a drawn column has a footer, so the summary row shows; a notice hides it.
     pub(super) fn has_footer(&self) -> bool {
         self.notice.is_none()
-            && self
-                .lanes
-                .iter()
-                .any(|lane| matches!(lane, Lane::Data(at) if self.columns()[*at].footer.is_some()))
+            && self.lanes.iter().any(|lane| {
+                matches!(lane, Lane::Data(at)
+                        if self.column(*at).is_some_and(|column| column.footer.is_some()))
+            })
     }
 
     /// The summary row's place among the grid's rows: after the body rows.
@@ -127,18 +127,20 @@ impl<T> Run<'_, '_, T> {
             _ => BTreeMap::new(),
         };
         for lane in self.draw_order() {
-            let Lane::Data(at) = self.lanes[lane] else {
+            let Some(Lane::Data(at)) = self.lane(lane) else {
                 continue;
             };
-            let column = &self.columns()[at];
+            let Some(column) = self.column(at) else {
+                continue;
+            };
             let Some(footer) = &column.footer else {
                 continue;
             };
             let cell = Rect::from_min_size(
                 pos2(rect.left() + self.lane_left(lane), rect.top()),
-                vec2(self.widths[lane], rect.height()),
+                vec2(self.lane_width(lane), rect.height()),
             );
-            if self.pins[lane].is_some() {
+            if self.lane_pin(lane).is_some() {
                 // `.ui-table__footer-cell[data-pinned] { background-color: var(--ref-surface) }`.
                 let painter = ui.painter();
                 painter.rect_filled(cell, self.round(cell), theme.surface());

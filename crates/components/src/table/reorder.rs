@@ -29,18 +29,20 @@ pub fn apply_table_move<T: Clone>(
     if !keys.contains(&moved.target) || moved.keys.contains(&moved.target) {
         return rows.to_vec();
     }
-    let moving = |at: &usize| moved.keys.contains(&keys[*at]);
-    let taken: Vec<T> = (0..rows.len())
-        .filter(moving)
-        .map(|at| rows[at].clone())
+    let moving = |key: &String| moved.keys.contains(key);
+    let taken: Vec<T> = rows
+        .iter()
+        .zip(&keys)
+        .filter(|(_, key)| moving(key))
+        .map(|(row, _)| row.clone())
         .collect();
     let mut out: Vec<T> = Vec::with_capacity(rows.len());
-    for at in (0..rows.len()).filter(|at| !moving(at)) {
-        let is_target = keys[at] == moved.target;
+    for (row, key) in rows.iter().zip(&keys).filter(|(_, key)| !moving(key)) {
+        let is_target = *key == moved.target;
         if is_target && moved.position == DropPosition::Before {
             out.extend(taken.iter().cloned());
         }
-        out.push(rows[at].clone());
+        out.push(row.clone());
         if is_target && moved.position == DropPosition::After {
             out.extend(taken.iter().cloned());
         }
