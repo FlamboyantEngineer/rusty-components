@@ -40,12 +40,10 @@ pub(crate) struct Token {
 impl Token {
     /// The token `shift` bytes on.
     fn moved(&self, shift: isize) -> Self {
-        let by = |range: &Range<usize>| {
-            range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift)
-        };
+        let shown = self.shown.iter();
         Self {
-            range: by(&self.range),
-            shown: self.shown.iter().map(by).collect(),
+            range: shift_range(&self.range, shift),
+            shown: shown.map(|run| shift_range(run, shift)).collect(),
             ..self.clone()
         }
     }
@@ -60,6 +58,11 @@ impl Token {
                 ordered && text.get(run.clone()).is_some()
             })
     }
+}
+
+/// `range` moved `shift` bytes on.
+pub(crate) fn shift_range(range: &Range<usize>, shift: isize) -> Range<usize> {
+    range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift)
 }
 
 /// The tokens of `old` where they stand in `new`, the text an edit made of it: those before the

@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use crate::completion::spaced;
 use crate::text_mask::MaskEdit;
+use crate::token_text::shift_range;
 
 /// What a pill stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -219,18 +220,8 @@ impl ComposerMessage {
         let edit = MaskEdit::between(&self.text, new_text);
         let from = edit.before.len();
         let to = from + edit.removed.len();
-        let shift = edit.inserted.len().cast_signed() - edit.removed.len().cast_signed();
-        self.tokens.retain_mut(|t| {
-            if t.range.end <= from {
-                true
-            } else if t.range.start >= to {
-                t.range = shift_range(&t.range, shift);
-                true
-            } else {
-                false
-            }
-        });
-        new_text.clone_into(&mut self.text);
+        let end = from + edit.inserted.len();
+        self.replace(from, to, new_text.get(from..end).unwrap_or_default());
     }
 
     /// Gives back the pills an edit from `before` put back in one piece, such as an undo: those
@@ -266,10 +257,6 @@ impl From<String> for ComposerMessage {
     fn from(text: String) -> Self {
         Self::plain(text)
     }
-}
-
-fn shift_range(range: &Range<usize>, shift: isize) -> Range<usize> {
-    range.start.saturating_add_signed(shift)..range.end.saturating_add_signed(shift)
 }
 
 /// A trigger being typed: the byte of its character, the index of its opener in `openers`
