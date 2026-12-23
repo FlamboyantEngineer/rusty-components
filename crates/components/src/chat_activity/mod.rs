@@ -381,6 +381,7 @@ pub struct ChatSteps<'a> {
     title: Option<&'a str>,
     duration_ms: Option<u64>,
     actions: &'a [StepsAction],
+    undone_count: usize,
     running_kind: Option<ChatToolKind>,
     animates_glyph: bool,
     complete_label: Option<&'a str>,
@@ -399,6 +400,7 @@ impl<'a> ChatSteps<'a> {
             title: None,
             duration_ms: None,
             actions: &[],
+            undone_count: 0,
             running_kind: None,
             animates_glyph: true,
             complete_label: None,
@@ -456,9 +458,17 @@ impl<'a> ChatSteps<'a> {
         self
     }
 
-    /// What the run did, by kind of tool call in order.
+    /// What the run did, by kind of tool call in order. A kind with the count 0 is not told; the
+    /// first one's glyph still leads the line.
     pub fn actions(mut self, actions: &'a [StepsAction]) -> Self {
         self.actions = actions;
+        self
+    }
+
+    /// How many tool calls did not succeed, told after the actions (`undoneCount`,
+    /// RC-CHAT-ACTIVITY-2.3).
+    pub fn undone_count(mut self, count: usize) -> Self {
+        self.undone_count = count;
         self
     }
 
@@ -484,9 +494,13 @@ impl<'a> ChatSteps<'a> {
             let phrases: Vec<String> = self
                 .actions
                 .iter()
+                .filter(|action| action.count > 0)
                 .map(|action| {
                     strings::chat_steps_action(action.kind.key(), action.count).to_owned()
                 })
+                .chain(
+                    (self.undone_count > 0).then(|| strings::chat_steps_undone(self.undone_count)),
+                )
                 .collect();
             strings::chat_steps_complete(&phrases, whole_seconds(self.duration_ms))
         };

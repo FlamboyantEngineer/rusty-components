@@ -35,7 +35,8 @@ use crate::{
 pub use grouping::{ChatToolGroup, ChatToolGroupLabels, ToolGroupLabelsFn};
 pub(crate) use grouping::{PartsItem, group_chat_parts};
 use grouping::{
-    describe_tool_group, is_awaiting_approval, is_step_active, steps_title, summarize_steps,
+    count_undone, describe_tool_group, is_awaiting_approval, is_step_active, steps_title,
+    summarize_steps,
 };
 
 /// A question or approval within its conversation: the message and the part.
@@ -836,6 +837,7 @@ impl Drawer<'_, '_> {
             .complete_label(complete_label)
             .glyph_kind(glyph_kind)
             .actions(&actions)
+            .undone_count(count_undone(steps))
             .expanded(&mut choice)
             .expands_automatically(self.expands_activity)
             .show(ui, |ui| {

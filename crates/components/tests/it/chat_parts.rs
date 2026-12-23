@@ -12,7 +12,8 @@ use rusty_components::{
     ChatPart, ChatParts, ChatPartsExpansion, ChatPlanPart, ChatPlanStep, ChatQuestionAnswer,
     ChatQuestionData, ChatQuestionItem, ChatQuestionOption, ChatQuestionStatus, ChatReasoningPart,
     ChatRequestTarget, ChatSource, ChatSourcesPart, ChatTextFormat, ChatTextPart, ChatToolCallPart,
-    ChatToolGroup, ChatToolGroupLabels, ChatToolKind, MarkupImagePolicy, MessageToken,
+    ChatToolGroup, ChatToolGroupLabels, ChatToolKind, Glyph, MarkupImagePolicy,
+    MessageReferenceData, MessageReferenceLink, MessageReferencePresentation, MessageToken,
     PlanStepStatus, QuestionSelection, ReasoningFormat, ReasoningStatus, TokenKind, ToolApproval,
     ToolCallData, ToolCallStatus, ToolGrouping, ToolReplaces,
 };
@@ -179,7 +180,7 @@ fn opens_a_group_for_an_approval() {
         }]
     );
     harness
-        .get_by_role_and_label(Role::Button, "Read a file, edited a file")
+        .get_by_role_and_label(Role::Button, "Read a file, 1 step not done")
         .click();
     harness.run_steps(3);
     assert_eq!(harness.state().expansion.groups.get("c1"), Some(&false));
@@ -955,4 +956,37 @@ fn renderers_and_custom_parts() {
         plain.run_steps(3);
     }
     plain.get_by_label("Chart of c1");
+}
+
+// RC-CHAT-PARTS-5.2: a group tells only what its calls did: those refused, failed or stopped are
+// counted apart, and a kind that did nothing still leads the line with its glyph.
+#[test]
+fn a_group_counts_the_calls_not_done_apart() {
+    let edit = |id: &str, status| call(id, "write_file", ChatToolKind::Edit, status);
+    for (statuses, label) in [
+        (vec![ToolCallStatus::Denied], "1 step not done"),
+        (
+            vec![ToolCallStatus::Succeeded, ToolCallStatus::Failed],
+            "Edited a file, 1 step not done",
+        ),
+        (
+            vec![
+                ToolCallStatus::Denied,
+                ToolCallStatus::Failed,
+                ToolCallStatus::Succeeded,
+                ToolCallStatus::Succeeded,
+            ],
+            "Edited files, 2 steps not done",
+        ),
+    ] {
+        let mut parts: Vec<ChatPart> = statuses
+            .into_iter()
+            .enumerate()
+            .map(|(at, status)| edit(&format!("c{at}"), status))
+            .collect();
+        parts.push(ChatPart::text("That is all."));
+        let mut harness = harness(host(parts));
+        harness.run_steps(3);
+        assert_eq!(expanded(&harness, label), Some(false), "{label}");
+    }
 }
