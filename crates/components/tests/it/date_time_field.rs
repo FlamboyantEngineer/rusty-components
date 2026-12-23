@@ -791,3 +791,40 @@ fn a_long_range_checks_its_ends_and_its_days() {
         );
     }
 }
+
+// RC-DATE-TIME-FIELD-4.6, RC-DATE-TIME-FIELD-5.1: a step button and the wheel drop the digits
+// typed before them: the segment shows the stepped hour, and the next digit starts afresh.
+#[test]
+fn a_step_drops_the_digits_typed_before_it() {
+    for wheel in [false, true] {
+        let mut harness = single(time, |field| field);
+        harness.state_mut().value = Some("05:30".to_owned());
+        harness.run();
+        type_in(&mut harness, "Hour, Due", "1");
+        assert_eq!(harness.state().value.as_deref(), Some("01:30"));
+        if wheel {
+            harness
+                .get_by_role_and_label(Role::SpinButton, "Hour, Due")
+                .hover();
+            harness.run();
+            harness.event(Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, 1.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+                source: egui::MouseWheelSource::Wheel,
+            });
+        } else {
+            harness.get_by_role_and_label(Role::Button, "Later").click();
+        }
+        harness.run();
+        assert_eq!(harness.state().value.as_deref(), Some("02:30"));
+        assert_eq!(segment_text(&harness, "Hour, Due"), "2", "wheel: {wheel}");
+        harness
+            .get_by_role_and_label(Role::SpinButton, "Hour, Due")
+            .type_text("2");
+        harness.run();
+        assert_eq!(harness.state().value.as_deref(), Some("02:30"));
+        assert_eq!(segment_text(&harness, "Hour, Due"), "2", "wheel: {wheel}");
+    }
+}

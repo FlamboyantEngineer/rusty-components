@@ -1195,12 +1195,14 @@ impl Pass {
         }
     }
 
-    /// Steps a segment by `delta`, from the clock's reading when it is empty.
+    /// Steps a segment by `delta`, from the clock's reading when it is empty. The digits typed
+    /// before it no longer count (RC-DATE-TIME-FIELD-5.1).
     fn step(&self, run: &mut Run, (part, kind): (usize, Kind), delta: i64) {
         let fallback = self.now.map_or(0, |now| start_of(kind, now, self.cycle));
         if let Some(shown) = run.memory.parts.get_mut(part) {
             shown.step(kind, delta, self.cycle, fallback);
         }
+        run.memory.typed = None;
         run.edited = true;
     }
 
@@ -1213,7 +1215,6 @@ impl Pass {
         let steps = crate::common::access::asked_steps(response);
         if steps != 0 {
             self.step(run, at, steps);
-            run.memory.typed = None;
         }
     }
 
