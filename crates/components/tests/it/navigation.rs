@@ -644,3 +644,149 @@ fn a_leaving_reaction_hands_focus_to_the_add_button() {
     assert_eq!(harness.state().len(), 1);
     assert_eq!(focused_label(&harness).as_deref(), Some("Add reaction"));
 }
+
+/// A menu of a home link, two items and a disabled one, its open item held by the caller.
+fn site_menu(hover: bool) -> Harness<'static, (Option<String>, u32)> {
+    Harness::builder()
+        .with_size(vec2(700.0, 400.0))
+        .with_step_dt(0.05)
+        .build_ui_state(
+            move |ui, (open, changes): &mut (Option<String>, u32)| {
+                let response =
+                    NavigationMenu::new("Main")
+                        .open_on_hover(hover)
+                        .show_with(ui, open, |nav| {
+                            nav.link(NavigationLink::new("Home").current(true));
+                            nav.item("guides", "Guides", |panel| {
+                                panel.link(NavigationLink::new("Planting"));
+                            });
+                            nav.item("tools", "Tools", |panel| {
+                                panel.link(NavigationLink::new("Planner"));
+                            });
+                            nav.item_enabled("shop", "Shop", false, |panel| {
+                                panel.link(NavigationLink::new("Seeds"));
+                            });
+                        });
+                *changes += u32::from(response.open_changed);
+            },
+            (None, 0),
+        )
+}
+
+// RC-NAVIGATION-MENU-1.1, RC-NAVIGATION-MENU-1.2, RC-NAVIGATION-MENU-2.1, RC-NAVIGATION-MENU-2.5:
+// a named navigation landmark of links and item triggers; the caller holds the open item and
+// hears of each change; a disabled item stays closed; an open id naming no item opens nothing.
+#[test]
+fn navigation_menu_is_a_landmark_whose_open_item_the_caller_holds() {
+    let mut harness = site_menu(false);
+    harness.run();
+    harness.get_by_role_and_label(Role::Navigation, "Main");
+    harness.get_by_role_and_label(Role::Link, "Home");
+    harness
+        .get_by_role_and_label(Role::Button, "Guides")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().0.as_deref(), Some("guides"));
+    assert_eq!(harness.state().1, 1);
+    harness.get_by_role_and_label(Role::Link, "Planting");
+    let shop = harness.get_by_role_and_label(Role::Button, "Shop");
+    assert!(shop.accesskit_node().is_disabled());
+    shop.click();
+    harness.run();
+    assert_eq!(harness.state().0.as_deref(), Some("guides"));
+    assert!(harness.query_by_label("Seeds").is_none());
+    harness.state_mut().0 = Some("tools".to_owned());
+    harness.run();
+    harness.get_by_role_and_label(Role::Link, "Planner");
+    assert!(harness.query_by_label("Planting").is_none());
+    harness.state_mut().0 = Some("nothing".to_owned());
+    harness.run();
+    assert!(harness.query_by_label("Planner").is_none());
+    assert!(harness.query_by_label("Planting").is_none());
+}
+
+// RC-NAVIGATION-MENU-2.3: a resting mouse opens an item after 200 ms; the panel closes 300 ms
+// after the pointer leaves the item and its panel.
+#[test]
+fn navigation_menu_opens_on_a_resting_mouse() {
+    let mut harness = site_menu(true);
+    harness.run_steps(2);
+    let guides = harness.get_by_role_and_label(Role::Button, "Guides").rect();
+    harness.event(egui::Event::PointerMoved(guides.center()));
+    harness.run_steps(2);
+    assert_eq!(harness.state().0, None, "not before 200 ms");
+    harness.run_steps(6);
+    assert_eq!(harness.state().0.as_deref(), Some("guides"));
+    harness.event(egui::Event::PointerMoved(egui::pos2(690.0, 390.0)));
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().0.as_deref(),
+        Some("guides"),
+        "not before 300 ms"
+    );
+    harness.run_steps(8);
+    assert_eq!(harness.state().0, None);
+}
+
+// RC-BREADCRUMB-1.1, RC-BREADCRUMB-2.1, RC-BREADCRUMB-2.3: the crumbs run in order in a landmark
+// named "Breadcrumbs" or by `label`; a disabled trail disables every crumb.
+#[test]
+fn breadcrumb_is_a_named_landmark_in_order() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = Breadcrumb::new(trail()).show(ui);
+        let _ = Breadcrumb::new(vec![Crumb::new("Shed").id("shed"), Crumb::new("Tools")])
+            .label("Shed path")
+            .enabled(false)
+            .show(ui);
+    });
+    harness.run();
+    harness.get_by_role_and_label(Role::Navigation, "Breadcrumbs");
+    harness.get_by_role_and_label(Role::Navigation, "Shed path");
+    let x = |label: &str| harness.get_by_label(label).rect().center().x;
+    assert!(x("Home") < x("Garden") && x("Garden") < x("Orchard") && x("Orchard") < x("Row four"));
+    assert!(harness.get_by_label("Shed").accesskit_node().is_disabled());
+}
+
+// RC-ACTION-ROW-1.1, RC-ACTION-ROW-1.3: the row draws the actions in the caller's order and
+// reports a press by the action's id.
+#[test]
+fn action_row_keeps_the_callers_order() {
+    let mut harness = Harness::new_ui_state(
+        |ui, pressed: &mut Pressed| {
+            let mut row = actions();
+            row.reverse();
+            let response = ActionRow::new("row").show(ui, &row);
+            pressed.pressed.extend(response.pressed);
+        },
+        Pressed::default(),
+    );
+    harness.run();
+    let x = |label: &str| harness.get_by_label(label).rect().center().x;
+    assert!(x("Arrange") < x("Share") && x("Link") < x("Italic") && x("Italic") < x("Bold"));
+    harness.get_by_label("Link").click();
+    harness.run();
+    assert_eq!(harness.state().pressed, vec!["link".to_owned()]);
+}
+
+// RC-ACTION-ROW-1.7: when the focused action leaves the row, focus moves to the next one still
+// there.
+#[test]
+fn action_row_keeps_focus_when_an_action_leaves() {
+    let mut harness = Harness::new_ui_state(
+        |ui, without_italic: &mut bool| {
+            let row: Vec<RowAction> = actions()
+                .into_iter()
+                .filter(|action| !*without_italic || action.id() != "italic")
+                .collect();
+            let _ = ActionRow::new("row").show(ui, &row);
+        },
+        false,
+    );
+    harness.get_by_label("Italic").focus();
+    harness.run();
+    assert_eq!(focused_label(&harness).as_deref(), Some("Italic"));
+    *harness.state_mut() = true;
+    harness.run();
+    harness.run();
+    assert_eq!(focused_label(&harness).as_deref(), Some("Link"));
+}

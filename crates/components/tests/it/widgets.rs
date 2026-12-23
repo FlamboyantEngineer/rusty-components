@@ -822,3 +822,85 @@ fn block_widgets_keep_their_width_in_a_grid() {
         "lines stack in a row"
     );
 }
+
+/// The lines the frame painted.
+fn painted_lines<S>(harness: &Harness<'_, S>) -> Vec<(Vec<egui::Pos2>, egui::Stroke)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            let egui::Shape::Path(path) = &clipped.shape else {
+                return None;
+            };
+            let color = match path.stroke.color {
+                egui::epaint::ColorMode::Solid(color) => color,
+                egui::epaint::ColorMode::UV(_) => egui::Color32::TRANSPARENT,
+            };
+            Some((
+                path.points.clone(),
+                egui::Stroke::new(path.stroke.width, color),
+            ))
+        })
+        .collect()
+}
+
+// RC-PROGRESS-1.2: a spinner takes the spinner size and the text color unless told otherwise,
+// and reads as a progress indicator named "Loading".
+#[test]
+fn spinner_size_color_and_name() {
+    let mut harness = Harness::new_ui_state(
+        |ui, rects: &mut Vec<egui::Rect>| {
+            rects.clear();
+            rects.push(ui.add(rusty_components::Spinner::new().still(true)).rect);
+            rects.push(
+                ui.add(
+                    rusty_components::Spinner::new()
+                        .size(20.0)
+                        .color(egui::Color32::RED)
+                        .still(true),
+                )
+                .rect,
+            );
+        },
+        Vec::new(),
+    );
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let rects = harness.state().clone();
+    assert!(
+        (rects[0].width() - theme.tokens.spinner_size).abs() < 0.01,
+        "{rects:?}"
+    );
+    assert!((rects[1].width() - 20.0).abs() < 0.01, "{rects:?}");
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::ProgressIndicator, "Loading")
+            .count(),
+        2
+    );
+    let colors: Vec<egui::Color32> = painted_lines(&harness)
+        .into_iter()
+        .map(|(_, stroke)| stroke.color)
+        .collect();
+    assert_eq!(colors, [theme.text(), egui::Color32::RED]);
+}
+
+// RC-PROGRESS-2.4: a bar is a progress indicator named by its label whose value is the
+// percentage; an indeterminate bar reports no value.
+#[test]
+fn progress_bar_reports_its_percentage() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(ProgressBar::new(0.25).label("Upload"));
+        ui.add(ProgressBar::indeterminate().label("Sync"));
+    });
+    harness.step();
+    let value = |label: &str| {
+        harness
+            .get_by_role_and_label(Role::ProgressIndicator, label)
+            .accesskit_node()
+            .numeric_value()
+    };
+    assert_eq!(value("Upload"), Some(25.0));
+    assert_eq!(value("Sync"), None);
+}

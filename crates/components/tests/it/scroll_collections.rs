@@ -759,3 +759,108 @@ fn a_press_on_the_track_pages_toward_it() {
         harness.state().offset.y
     );
 }
+
+// RC-OUTLINE-1.2, RC-OUTLINE-1.3: a heading nests under the nearest lower level before it, a
+// skipped level one step deeper; numbered entries start with their number.
+#[test]
+fn outline_nests_and_numbers_its_entries() {
+    let headings = vec![
+        OutlineHeading::new("intro", "Introduction", 2),
+        OutlineHeading::new("deep", "Deep", 4),
+        OutlineHeading::new("next", "Next", 2),
+    ];
+    let mut harness = Harness::new_ui(move |ui| {
+        let _ = Outline::new("numbered", &headings)
+            .numbered(NumberOptions::default())
+            .show(ui);
+    });
+    harness.run();
+    let x = |label: &str| {
+        harness
+            .query_all_by_role(Role::Link)
+            .find(|link| {
+                link.accesskit_node()
+                    .label()
+                    .is_some_and(|name| name.ends_with(label))
+            })
+            .map_or(f32::NAN, |link| link.rect().left())
+    };
+    assert!(
+        x("Deep") > x("Introduction"),
+        "a skipped level nests under the heading before it"
+    );
+    assert!(
+        (x("Next") - x("Introduction")).abs() < 0.5,
+        "both are top entries"
+    );
+    let painted = |text: &str| {
+        harness.output().shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Text(shape) if shape.galley.text() == text)
+        })
+    };
+    assert!(painted("1") && painted("1.1") && painted("2"));
+}
+
+// RC-OUTLINE-1.4: a loading outline is busy; with no headings it shows its loading state, its
+// empty text, or nothing.
+#[test]
+fn outline_loading_and_empty() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (loading, empty): &mut (bool, bool)| {
+            let mut outline = Outline::new("empty", &[]).loading(*loading);
+            if *empty {
+                outline = outline.empty_text("No headings yet");
+            }
+            let _ = outline.show(ui);
+        },
+        (true, true),
+    );
+    harness.run_steps(2);
+    assert!(
+        harness
+            .query_all(egui_kittest::kittest::By::new().predicate(marked_busy))
+            .next()
+            .is_some()
+    );
+    assert!(harness.query_by_label("No headings yet").is_none());
+    *harness.state_mut() = (false, true);
+    harness.run_steps(2);
+    harness.get_by_label("No headings yet");
+    *harness.state_mut() = (false, false);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("No headings yet").is_none());
+}
+
+fn marked_busy(node: &egui_kittest::kittest::AccessKitNode<'_>) -> bool {
+    node.is_busy()
+}
+
+// RC-OUTLINE-4.2: `collapse_below_level` starts those sections collapsed, and a toggle reports
+// every expanded entry.
+#[test]
+fn outline_collapses_below_a_level_and_reports_toggles() {
+    let headings = headings();
+    let mut harness = Harness::new_ui_state(
+        move |ui, expanded: &mut Vec<Vec<String>>| {
+            let response = Outline::new("collapsed", &headings)
+                .collapse_below_level(2)
+                .show(ui);
+            expanded.extend(response.expanded_change);
+        },
+        Vec::new(),
+    );
+    harness.run();
+    let toggle = harness.get_by_role_and_label(Role::Button, "Sections in Model");
+    assert_eq!(toggle.accesskit_node().data().is_expanded(), Some(false));
+    assert!(harness.query_by_label("Views").is_none());
+    toggle.click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Link, "Views");
+    assert_eq!(
+        harness
+            .state()
+            .last()
+            .map(|ids| ids.contains(&"model".to_owned())),
+        Some(true)
+    );
+}

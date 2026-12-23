@@ -115,12 +115,13 @@ impl Date {
     #[must_use]
     pub fn month_start(self, months: i64) -> Self {
         let (year, month, _) = self.ymd();
-        let index = (i64::from(year) * 12 + i64::from(month) - 1).saturating_add(months);
-        let year = index
-            .div_euclid(12)
-            .clamp(i64::from(i32::MIN), i64::from(i32::MAX));
+        // Months since January of year 0, held between January of the first year and December
+        // of the last, so a move past either end stops there.
+        let index = (i64::from(year) * 12 + i64::from(month) - 1)
+            .saturating_add(months)
+            .clamp(i64::from(i32::MIN) * 12, i64::from(i32::MAX) * 12 + 11);
         Self {
-            days: days_from_civil(year, index.rem_euclid(12) + 1, 1),
+            days: days_from_civil(index.div_euclid(12), index.rem_euclid(12) + 1, 1),
         }
     }
 
@@ -253,5 +254,66 @@ mod tests {
         assert_eq!(last.add_days(1), last);
         assert_eq!(last.month_start(i64::MAX).ymd().0, i32::MAX);
         assert_eq!(Date::from_days(0).month_start(i64::MIN).ymd().0, i32::MIN);
+    }
+
+    // RC-DATE-1.1, RC-DATE-1.2: a date exists only for a month from 1 to 12 and a day that month
+    // has; text is exactly four, two and two digits, white space around it aside.
+    #[test]
+    fn only_real_days_are_dates() {
+        assert!(Date::new(2028, 2, 29).is_some());
+        assert_eq!(Date::new(2027, 2, 29), None);
+        assert_eq!(Date::new(2026, 13, 1), None);
+        assert_eq!(Date::new(2026, 4, 31), None);
+        assert_eq!(Date::new(2026, 1, 0), None);
+        assert_eq!(Date::new(-44, 3, 15).map(Date::ymd), Some((-44, 3, 15)));
+        assert_eq!(
+            Date::parse("  2026-03-05\n").map(Date::ymd),
+            Some((2026, 3, 5))
+        );
+        for text in [
+            "2026-03-05T10:00",
+            "20260-03-05",
+            "2026-02-30",
+            "2026-03-05 x",
+        ] {
+            assert_eq!(Date::parse(text), None, "{text}");
+        }
+    }
+
+    // RC-DATE-1.3, RC-DATE-1.5: days count from 1970-01-01, weekdays run from Sunday, dates order
+    // by day and `month_start` moves by months.
+    #[test]
+    fn days_weekdays_order_and_months() {
+        let day = |text: &str| Date::parse(text).unwrap_or_else(|| Date::from_days(0));
+        assert_eq!(day("1969-12-31").days(), -1);
+        assert_eq!(Date::from_days(-1), day("1969-12-31"));
+        assert_eq!(day("1970-01-04").weekday(), 0);
+        assert_eq!(day("1970-01-10").weekday(), 6);
+        assert!(day("2026-01-31") < day("2026-02-01"));
+        assert!(day("1999-12-31") < day("2000-01-01"));
+        assert_eq!(day("2026-01-31").month_start(1), day("2026-02-01"));
+        assert_eq!(day("2026-03-15").month_start(0), day("2026-03-01"));
+    }
+
+    // RC-DATE-1.4: the arithmetic stops at the first and last days an `i32` year counts.
+    #[test]
+    fn arithmetic_stops_at_the_ends() {
+        let first = Date::from_days(i64::MIN);
+        assert_eq!(first.add_days(-1), first);
+        assert_eq!(first.month_start(-1).ymd(), (i32::MIN, 1, 1));
+        assert_eq!(
+            Date::from_days(i64::MAX).add_days(i64::MAX).ymd(),
+            (i32::MAX, 12, 31)
+        );
+    }
+
+    // RC-DATE-2.1: dates read in English.
+    #[test]
+    fn dates_read_in_english() {
+        let date = Date::new(2026, 4, 5).unwrap_or_else(|| Date::from_days(0));
+        assert_eq!(date.medium(), "Apr 5, 2026");
+        assert_eq!(date.month_day(), "Apr 5");
+        assert_eq!(date.month_year(), "Apr 2026");
+        assert_eq!(date.month_name(), "Apr");
     }
 }

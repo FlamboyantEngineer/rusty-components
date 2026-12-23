@@ -649,3 +649,67 @@ fn cluster_centres_children_on_the_tallest() {
     // A row of short children is as tall as they are: the next row starts right under it.
     expect_near(rects[3].top(), rects[1].bottom() + rects[4].height());
 }
+
+/// How many frames reported each change of a dock panel.
+#[derive(Default)]
+struct DockChanges {
+    shown: Option<String>,
+    selection: u32,
+    expanded: u32,
+    size: u32,
+    size_end: u32,
+}
+
+// RC-DOCK-PANEL-2.4, RC-DOCK-PANEL-3.4: in the strip the arrow keys pass a disabled tab and End
+// reaches the last enabled one, selecting it; the response reports each selection, expansion and
+// size change, and the end of a key step on the separator.
+#[test]
+fn dock_panel_keys_and_reported_changes() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 400.0))
+        .build_ui_state(
+            |ui, seen: &mut DockChanges| {
+                let mut shown = None;
+                let response = DockPanel::new("test-changes", "Details")
+                    .pane(DockPane::new("properties", "Properties"))
+                    .pane(DockPane::new("history", "History").disabled(true))
+                    .pane(DockPane::new("comments", "Comments"))
+                    .show(ui, |pane: DockPaneUi<'_>| {
+                        shown = Some(pane.id().to_owned());
+                        pane.content(|ui| {
+                            ui.label("Pane content");
+                        });
+                    });
+                seen.shown = shown;
+                seen.selection += u32::from(response.selection_changed);
+                seen.expanded += u32::from(response.expanded_changed);
+                seen.size += u32::from(response.size_changed);
+                seen.size_end += u32::from(response.size_changed_end);
+            },
+            DockChanges::default(),
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Tab, "Properties")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(harness.state().shown.as_deref(), Some("comments"));
+    harness.key_press(Key::Home);
+    harness.run();
+    assert_eq!(harness.state().shown.as_deref(), Some("properties"));
+    harness.key_press(Key::End);
+    harness.run();
+    assert_eq!(harness.state().shown.as_deref(), Some("comments"));
+    assert_eq!(harness.state().selection, 3);
+    harness
+        .get_by_role_and_label(Role::Splitter, "Resize Details")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    harness.run();
+    assert_eq!((harness.state().size, harness.state().size_end), (1, 1));
+    assert_eq!(harness.state().expanded, 0);
+}
