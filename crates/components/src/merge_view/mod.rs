@@ -391,6 +391,12 @@ impl<'a> MergeView<'a> {
                         if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
                             step += ROW * 2.0;
                         }
+                        if input.consume_key(egui::Modifiers::NONE, egui::Key::PageDown) {
+                            step -= visible.height();
+                        }
+                        if input.consume_key(egui::Modifiers::NONE, egui::Key::PageUp) {
+                            step += visible.height();
+                        }
                         step
                     });
                     if step != 0.0 {

@@ -201,3 +201,40 @@ fn moves_between_conflicts() {
             .is_disabled()
     );
 }
+
+// RC-MERGE-VIEW-1.3: Page Up and Page Down move a focused pane by its height, as they do a text
+// diff's.
+#[test]
+fn page_keys_page_a_pane() {
+    let lines: String = (1..=300).fold(String::new(), |text, n| text + &format!("line {n}\n"));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 500.0))
+        .build_ui(move |ui| {
+            let ours = lines.replacen("line 2\n", "line two\n", 1);
+            let _ = MergeView::new("long", &lines, &ours, &lines).show(ui);
+        });
+    harness.run();
+    let pane = |harness: &Harness<'_>| harness.get_by_role_and_label(Role::Group, "Ours").rect();
+    let seen = |harness: &Harness<'_>, line: usize| {
+        let name = format!("Line {line}");
+        let view = pane(harness);
+        harness
+            .query_all_by_role_and_label(Role::Row, &name)
+            .any(|row| view.intersects(row.rect()))
+    };
+    harness.get_by_role_and_label(Role::Group, "Ours").focus();
+    harness.run();
+    assert!(seen(&harness, 1), "the first line shows");
+    harness.key_press(egui::Key::PageDown);
+    harness.run_steps(60);
+    assert!(!seen(&harness, 1), "a page down leaves the first line");
+    assert!(seen(&harness, 14), "it goes one page, not further");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "Ours")
+            .is_focused()
+    );
+    harness.key_press(egui::Key::PageUp);
+    harness.run_steps(60);
+    assert!(seen(&harness, 1), "a page up comes back");
+}
