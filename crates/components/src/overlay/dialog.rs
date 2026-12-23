@@ -470,7 +470,8 @@ impl<'a> Dialog<'a> {
         let draw = |ui: &mut Ui, control: &mut DialogControl, parts: &mut Parts| {
             ui.set_opacity(opacity);
             let panel = panel_rect(ui.ctx(), id, screen, size, edge, non_modal);
-            ui.interact(panel, id.with("panel"), Sense::CLICK | Sense::DRAG);
+            let filled = drawn_part(ui.ctx(), id, panel);
+            ui.interact(filled, id.with("panel"), Sense::CLICK | Sense::DRAG);
             let mut child = ui.new_child(
                 UiBuilder::new()
                     .id_salt(id.with("panel-ui"))
@@ -571,8 +572,7 @@ impl<'a> Dialog<'a> {
             Theme::mix(theme.border(), self.tone.fill(&theme), tokens.tint_border)
         };
         let shadow = rusty_theme::shadow(&theme);
-        let height = remembered_height(ui.ctx(), self.id).unwrap_or(panel.height());
-        let drawn = Rect::from_min_size(panel.min, vec2(panel.width(), height.min(panel.height())));
+        let drawn = drawn_part(ui.ctx(), self.id, panel);
         ui.painter().add(shadow.as_shape(drawn, corner));
         ui.painter().rect(
             drawn,
@@ -946,7 +946,9 @@ fn action_button(
 }
 
 /// The panel's rectangle: centred within 16 px of the screen at its size's width (RC-DIALOG-1.4),
-/// flush against an edge as a sheet, or at the end corner when non-modal.
+/// flush against an edge as a sheet, or at the end corner when non-modal. Placed for the height it
+/// drew at last pass, it reaches down as far as the content may grow, past the screen for a panel
+/// that stands on its bottom ([`drawn_part`] is what it fills).
 fn panel_rect(
     ctx: &Context,
     id: Id,
@@ -960,16 +962,10 @@ fn panel_rect(
         let width = size.width().min(screen.width());
         return match edge.physical() {
             Edge::Left => Rect::from_min_size(screen.min, vec2(width, screen.height())),
-            Edge::Top => Rect::from_min_size(
-                screen.min,
-                vec2(screen.width(), height.unwrap_or(screen.height() / 2.0)),
-            ),
+            Edge::Top => screen,
             Edge::Bottom => {
                 let h = height.unwrap_or(screen.height() / 2.0).min(screen.height());
-                Rect::from_min_size(
-                    pos2(screen.left(), screen.bottom() - h),
-                    vec2(screen.width(), h),
-                )
+                Rect::from_min_size(pos2(screen.left(), screen.bottom() - h), screen.size())
             }
             Edge::Start | Edge::End | Edge::Right => Rect::from_min_size(
                 pos2(screen.right() - width, screen.top()),
@@ -982,10 +978,11 @@ fn panel_rect(
     if non_modal {
         // `.ui-dialog[data-non-modal]`: 360 px at the end corner.
         let width = 360.0_f32.min(room.width());
-        let h = height.unwrap_or(200.0).min(room.height());
+        let max_height = 800.0_f32.min(room.height());
+        let h = height.unwrap_or(200.0).min(max_height);
         return Rect::from_min_size(
             pos2(room.right() - width, room.bottom() - h),
-            vec2(width, h),
+            vec2(width, max_height),
         );
     }
     let width = size.width().min(room.width());
@@ -1005,6 +1002,12 @@ fn panel_rect(
         pos2(rect.left(), rect.top()),
         pos2(rect.right(), rect.top() + max_height.max(h)).min(room.max),
     )
+}
+
+/// The part of `panel` that the dialog `id` filled in the last pass.
+fn drawn_part(ctx: &Context, id: Id, panel: Rect) -> Rect {
+    let height = remembered_height(ctx, id).unwrap_or(panel.height());
+    Rect::from_min_size(panel.min, vec2(panel.width(), height.min(panel.height())))
 }
 
 fn remembered_height(ctx: &Context, id: Id) -> Option<f32> {

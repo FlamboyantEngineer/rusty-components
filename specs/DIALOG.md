@@ -9,7 +9,8 @@
   8 px 16 px 16 px (4 px on top under a header); the footer pads 12 px 16 px under a border, its
   actions at least 72 px wide and 8 px apart at the end.
 - **1.3** The body scrolls when the dialog would grow past 800 px or the screen, keeping the
-  header and footer in view. `BodyLayout::Column` lays the body out as a column of fields.
+  header and footer in view. A non-modal dialog and a sheet grow with their content up to that limit
+  too (a sheet up to the screen). `BodyLayout::Column` lays the body out as a column of fields.
 - **1.4** Sizes `Sm`, `Md` (the default), `Lg`, `Xl` and `Full` are 400, 560, 800, 1120 px wide
   and the whole screen; a dialog stays 16 px inside the screen and centred.
 

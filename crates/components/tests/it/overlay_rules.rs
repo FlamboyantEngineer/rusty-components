@@ -1706,3 +1706,85 @@ fn every_toast_of_a_pile_is_announced() {
         "only the newest has its buttons"
     );
 }
+
+/// How a dialog stands in the window.
+#[derive(Clone, Copy, Debug)]
+enum Stand {
+    Centred,
+    Beside,
+    Sheet(rusty_components::Edge),
+}
+
+// RC-DIALOG-1.3, 8.1, 8.3: every dialog grows with its content up to its limit, and only then
+// scrolls.
+#[test]
+fn a_dialog_grows_with_its_content_wherever_it_stands() {
+    use rusty_components::Edge;
+    for stand in [
+        Stand::Centred,
+        Stand::Beside,
+        Stand::Sheet(Edge::Top),
+        Stand::Sheet(Edge::Bottom),
+        Stand::Sheet(Edge::Left),
+    ] {
+        let mut harness = sized(vec2(800.0, 600.0), 3, move |ui, rows: &mut usize| {
+            let dialog = Dialog::new("d")
+                .title("Title")
+                .primary_action(DialogAction::new("Save"));
+            let dialog = match stand {
+                Stand::Centred => dialog,
+                Stand::Beside => dialog.non_modal(true),
+                Stand::Sheet(edge) => dialog.sheet(edge),
+            };
+            dialog.show(ui.ctx(), &mut true, |ui, _| {
+                for row in 0..*rows {
+                    ui.label(format!("Row {row}"));
+                }
+            });
+        });
+        let extent = |harness: &Harness<'_, usize>| {
+            let top = harness.get_by_label("Title").rect().top();
+            let save = harness.get_by_role_and_label(Role::Button, "Save").rect();
+            (top, save)
+        };
+        for rows in [3, 14, 60, 14, 3] {
+            *harness.state_mut() = rows;
+            harness.run_steps(PASSES);
+            let (top, save) = extent(&harness);
+            assert!(
+                top >= 0.0 && save.bottom() <= 600.0,
+                "{stand:?} with {rows} rows leaves the window: {top}, {save}"
+            );
+            if rows == 14 {
+                let last = harness.get_by_label("Row 13").rect();
+                assert!(
+                    last.bottom() <= save.top(),
+                    "{stand:?}: the last of 14 rows is cut, {last} under {save}"
+                );
+            }
+        }
+        // Cut to the window, not short of it.
+        *harness.state_mut() = 60;
+        harness.run_steps(PASSES);
+        let (top, save) = extent(&harness);
+        assert!(save.bottom() - top > 480.0, "{stand:?}: {top} to {save}");
+    }
+}
+
+// RC-DIALOG-2.1: the scrim starts where the panel ends, however far the panel could still grow.
+#[test]
+fn a_press_just_below_a_short_dialog_closes_it() {
+    let mut harness = sized(vec2(800.0, 600.0), true, |ui, open: &mut bool| {
+        Dialog::new("d")
+            .title("Title")
+            .primary_action(DialogAction::new("Save"))
+            .show(ui.ctx(), open, |ui, _| {
+                ui.label("Row");
+            });
+    });
+    let save = harness.get_by_role_and_label(Role::Button, "Save").rect();
+    click_at(&mut harness, pos2(400.0, save.bottom() + 8.0));
+    assert!(*harness.state(), "the footer's padding is the panel's");
+    click_at(&mut harness, pos2(400.0, save.bottom() + 40.0));
+    assert!(!*harness.state());
+}
