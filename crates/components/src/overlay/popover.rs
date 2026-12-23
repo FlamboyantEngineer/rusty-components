@@ -7,7 +7,7 @@ use rusty_theme::Theme;
 
 use super::{
     Close, CloseReason, Float, Focus, InitialFocus, Placement, Side, blocking_layer, panel_frame,
-    stack_touch, take_escape, title_row,
+    settle, stack_touch, title_row,
 };
 
 /// `POPOVER_OFFSET`: the gap between the trigger and the panel.
@@ -356,29 +356,20 @@ impl Popover {
             );
             (side, layer_response.response.layer_id, outside)
         };
-        let mut reason = None;
-        if close.is_requested() {
-            reason = Some(CloseReason::Content);
-        } else if close_clicked {
-            reason = Some(CloseReason::CloseButton);
-        } else if self.escape_dismiss && take_escape(ctx, id) {
-            reason = Some(CloseReason::Escape);
-        } else if outside {
-            reason = Some(CloseReason::Outside);
-        } else if self.non_modal && !opened {
+        let mut left = outside.then_some(CloseReason::Outside);
+        if self.non_modal && !opened {
             // Until focus has moved in it is still where it was before the opening.
             if focus.moved(ctx) && focus_left(ctx, layer, trigger)
                 || trigger.is_some_and(super::out_of_sight)
             {
-                reason = Some(CloseReason::Trigger);
+                left = Some(CloseReason::Trigger);
             } else if pressed_outside(ctx, layer, trigger) {
-                reason = Some(CloseReason::Outside);
+                left = Some(CloseReason::Outside);
             }
         }
+        let asked = [close.is_requested(), close_clicked];
+        let reason = settle(ctx, id, &focus, open, asked, self.escape_dismiss, left);
         if let Some(reason) = reason {
-            *open = false;
-            focus.close(ctx);
-            ctx.request_repaint();
             return PopoverResponse {
                 open: false,
                 closed: Some(reason),

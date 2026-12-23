@@ -22,7 +22,8 @@
 ## RC-POPOVER-2 Dismissal
 
 - **2.1** Escape (unless disabled), a press outside, the close button and the content's `Close`
-  close it; focus returns to the trigger (RC-OVERLAY-3.3).
+  close it; focus returns to the trigger (RC-OVERLAY-3.3). An Escape it refuses leaves keyboard
+  focus where it was.
 - **2.2** A modal popover (the default) traps focus and blocks presses beneath it; the press that
   closes it outside goes no further.
 - **2.3** A non-modal popover leaves the page usable: no trap, presses outside go through, and it

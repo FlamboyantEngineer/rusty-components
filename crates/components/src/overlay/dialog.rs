@@ -9,8 +9,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{
-    CloseReason, Edge, Focus, InitialFocus, blocking_layer, fade, muted_text, stack_touch,
-    take_escape,
+    CloseReason, Edge, Focus, InitialFocus, blocking_layer, fade, muted_text, settle, stack_touch,
 };
 use crate::{Button, Glyph, Tone, Variant};
 
@@ -508,21 +507,18 @@ impl<'a> Dialog<'a> {
         if control.run_primary && primary_ready && parts.action.is_none() {
             parts.action = Some(DialogActionKind::Primary);
         }
-        let mut closed = None;
-        if control.close {
-            closed = Some(CloseReason::Content);
-        } else if parts.action == Some(DialogActionKind::Cancel) || parts.close_clicked {
-            closed = Some(CloseReason::CloseButton);
-        } else if dismiss && escape_dismiss && take_escape(ctx, id) {
-            closed = Some(CloseReason::Escape);
-        } else if dismiss && outside_dismiss && outside {
-            closed = Some(CloseReason::Outside);
-        }
+        let cancelled = parts.action == Some(DialogActionKind::Cancel) || parts.close_clicked;
+        let closed = settle(
+            ctx,
+            id,
+            &focus,
+            open,
+            [control.close, cancelled],
+            dismiss && escape_dismiss,
+            (dismiss && outside_dismiss && outside).then_some(CloseReason::Outside),
+        );
         if closed.is_some() {
-            *open = false;
-            focus.close(ctx);
             ctx.data_mut(|data| data.remove_temp::<(u64, InitialFocus)>(opened_id));
-            ctx.request_repaint();
         }
         DialogResponse {
             action: parts.action,

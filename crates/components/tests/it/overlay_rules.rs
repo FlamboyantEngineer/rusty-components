@@ -1421,3 +1421,121 @@ fn a_spent_opener_in_a_dialog_keeps_focus_in_it() {
     click(&mut harness, "Upper");
     assert_eq!(focused(&harness).as_deref(), Some("Lower"));
 }
+
+/// An open overlay of `kind` with a text field, which refuses Escape.
+fn refusing(ui: &mut egui::Ui, kind: &str, open: &mut bool, text: &mut String) {
+    let ctx = ui.ctx().clone();
+    let anchor = ui.add(Button::new("Anchor")).rect;
+    let field = |ui: &mut egui::Ui| {
+        ui.add(Button::new("First"));
+        ui.add(Input::new(text).label("Name"));
+        DropdownMenu::new("Menu").show(ui, |menu| {
+            menu.item("Row");
+        });
+    };
+    let dialog = Dialog::new("host").title("Host");
+    let drawer = Drawer::new("host").title("Host");
+    match kind {
+        "pending" => {
+            dialog
+                .primary_action(DialogAction::new("Save").pending(true))
+                .show(&ctx, open, |ui, _| field(ui));
+        }
+        "escape" => {
+            dialog
+                .escape_dismiss_disabled(true)
+                .show(&ctx, open, |ui, _| field(ui));
+        }
+        "beside" => {
+            dialog
+                .non_modal(true)
+                .dismiss_disabled(true)
+                .show(&ctx, open, |ui, _| field(ui));
+        }
+        "drawer" => {
+            drawer
+                .dismiss_disabled(true)
+                .show(&ctx, open, |ui, _| field(ui));
+        }
+        "drawer escape" => {
+            drawer
+                .escape_dismiss_disabled(true)
+                .show(&ctx, open, |ui, _| field(ui));
+        }
+        _ => {
+            Popover::new("host")
+                .title("Host")
+                .non_modal(kind != "popover")
+                .escape_dismiss_disabled(true)
+                .show_open(&ctx, open, None, anchor, |ui, _| field(ui));
+        }
+    }
+}
+
+// RC-DIALOG-2.5, RC-DRAWER-2.5, RC-POPOVER-2.1: an Escape the overlay refuses leaves the
+// keyboard where it was, each time; one that closes a menu inside it is the menu's.
+#[test]
+fn a_refused_escape_leaves_the_focus_in_the_overlay() {
+    for kind in [
+        "pending",
+        "escape",
+        "beside",
+        "drawer",
+        "drawer escape",
+        "popover",
+        "popover beside",
+    ] {
+        let mut harness = harness((true, String::new()), move |ui, (open, text)| {
+            refusing(ui, kind, open, text);
+        });
+        focus(&mut harness, "Name");
+        for typed in ["x", "xy"] {
+            press(&mut harness, Key::Escape);
+            assert!(harness.state().0, "{kind} stays open");
+            assert_eq!(focused(&harness).as_deref(), Some("Name"), "{kind}");
+            let last = typed.chars().last().map(String::from).unwrap_or_default();
+            harness.event(egui::Event::Text(last));
+            harness.run_steps(PASSES);
+            assert_eq!(harness.state().1, typed, "{kind}");
+        }
+        focus(&mut harness, "Menu");
+        press(&mut harness, Key::Enter);
+        assert!(shown(&harness, "Row"), "{kind}");
+        press(&mut harness, Key::Escape);
+        assert!(!shown(&harness, "Row"), "{kind}");
+        assert_eq!(focused(&harness).as_deref(), Some("Menu"), "{kind}");
+    }
+}
+
+// RC-DIALOG-2.5: with two open, a refused Escape is the upper one's.
+#[test]
+fn a_refused_escape_belongs_to_the_newest_dialog() {
+    let mut harness = harness((true, false), |ui, (first, second)| {
+        let ctx = ui.ctx().clone();
+        Dialog::new("first")
+            .title("First")
+            .escape_dismiss_disabled(true)
+            .show(&ctx, first, |ui, _| {
+                *second |= ui.add(Button::new("More")).clicked();
+            });
+        Dialog::new("second")
+            .title("Second")
+            .escape_dismiss_disabled(true)
+            .show(&ctx, second, |ui, control| {
+                ui.add(Button::new("Upper"));
+                if ui.add(Button::new("Leave")).clicked() {
+                    control.close();
+                }
+            });
+    });
+    for _ in 0..2 {
+        click(&mut harness, "More");
+        focus(&mut harness, "Leave");
+        press(&mut harness, Key::Escape);
+        assert_eq!(focused(&harness).as_deref(), Some("Leave"));
+        click(&mut harness, "Leave");
+        assert_eq!(focused(&harness).as_deref(), Some("More"));
+        press(&mut harness, Key::Escape);
+        assert_eq!(focused(&harness).as_deref(), Some("More"));
+    }
+}

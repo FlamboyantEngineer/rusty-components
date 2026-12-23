@@ -22,6 +22,8 @@
 - **2.3** `dismiss_disabled` refuses every way of dismissing it: Cancel and the close button are
   disabled, Escape and outside presses ignored; actions and the content can still close it.
 - **2.4** A pending action keeps the dialog open against every dismissal.
+- **2.5** An Escape the dialog refuses, because of 2.2, 2.3 or 2.4, leaves keyboard focus where it
+  was.
 
 ## RC-DIALOG-3 Focus
 

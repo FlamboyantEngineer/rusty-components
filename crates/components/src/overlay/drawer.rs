@@ -8,9 +8,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use super::{
-    Close, CloseReason, Edge, Focus, InitialFocus, blocking_layer, stack_touch, take_escape,
-};
+use super::{Close, CloseReason, Edge, Focus, InitialFocus, blocking_layer, settle, stack_touch};
 use crate::{Button, Glyph, Variant};
 
 /// A drawer's size beside its edge (`data-size`).
@@ -283,20 +281,15 @@ impl<'a> Drawer<'a> {
         );
         let mut closed = None;
         if *open {
-            if close.is_requested() {
-                closed = Some(CloseReason::Content);
-            } else if close_clicked {
-                closed = Some(CloseReason::CloseButton);
-            } else if dismiss && escape_dismiss && take_escape(ctx, id) {
-                closed = Some(CloseReason::Escape);
-            } else if dismiss && outside_dismiss && outside || swiped {
-                closed = Some(CloseReason::Outside);
-            }
-            if closed.is_some() {
-                *open = false;
-                focus.close(ctx);
-                ctx.request_repaint();
-            }
+            closed = settle(
+                ctx,
+                id,
+                &focus,
+                open,
+                [close.is_requested(), close_clicked],
+                dismiss && escape_dismiss,
+                (dismiss && outside_dismiss && outside || swiped).then_some(CloseReason::Outside),
+            );
         }
         DrawerResponse {
             closed,

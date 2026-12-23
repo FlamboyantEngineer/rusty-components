@@ -366,16 +366,8 @@ pub(crate) fn stack_touch(ctx: &Context, id: Id) -> bool {
 /// no menu or select of egui is open in it, and no widget drawn before took the key
 /// (RC-OVERLAY-2.1).
 pub(crate) fn take_escape(ctx: &Context, id: Id) -> bool {
-    let top = ctx.data(|data| {
-        data.get_temp::<Stack>(stack_id()).is_some_and(|stack| {
-            stack
-                .entries
-                .iter()
-                .max_by_key(|(_, order, _)| *order)
-                .is_some_and(|(top, _, _)| *top == id)
-        })
-    });
-    top && !egui::Popup::is_any_open(ctx)
+    is_newest(ctx, id)
+        && !egui::Popup::is_any_open(ctx)
         && !ctx.input(|input| {
             input
                 .events
@@ -383,6 +375,50 @@ pub(crate) fn take_escape(ctx: &Context, id: Id) -> bool {
                 .any(|event| matches!(event, egui::Event::Ime(_)))
         })
         && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+}
+
+/// Whether `id` is the newest open overlay.
+fn is_newest(ctx: &Context, id: Id) -> bool {
+    ctx.data(|data| {
+        data.get_temp::<Stack>(stack_id()).is_some_and(|stack| {
+            stack
+                .entries
+                .iter()
+                .max_by_key(|(_, order, _)| *order)
+                .is_some_and(|(top, _, _)| *top == id)
+        })
+    })
+}
+
+/// Closes the overlay `id` at the end of its pass for the first reason that holds: its content
+/// asked, its close button was pressed, Escape where `escape` allows it, or `left`. One that stays
+/// open keeps its focus through an Escape it refused.
+pub(crate) fn settle(
+    ctx: &Context,
+    id: Id,
+    focus: &Focus,
+    open: &mut bool,
+    [content, button]: [bool; 2],
+    escape: bool,
+    left: Option<CloseReason>,
+) -> Option<CloseReason> {
+    let reason = if content {
+        Some(CloseReason::Content)
+    } else if button {
+        Some(CloseReason::CloseButton)
+    } else if escape && take_escape(ctx, id) {
+        Some(CloseReason::Escape)
+    } else {
+        left
+    };
+    if reason.is_some() {
+        *open = false;
+        focus.close(ctx);
+        ctx.request_repaint();
+    } else if is_newest(ctx, id) {
+        focus.keep_through_escape(ctx);
+    }
+    reason
 }
 
 /// What an overlay remembers about focus between opening and closing.
@@ -397,6 +433,9 @@ struct FocusState {
     stage: u8,
     /// The layer the overlay draws on, once it did.
     layer: Option<LayerId>,
+    /// The widget of that layer that had focus as this pass began, or that an Escape of this pass
+    /// took it from.
+    inside: Option<Id>,
     /// The last pass the overlay showed in.
     seen: u64,
 }
@@ -450,6 +489,15 @@ impl Focus {
         let state = ctx.data(|data| data.get_temp::<FocusState>(self.id));
         if let Some(mut state) = state.filter(|state| state.seen + 1 >= pass) {
             state.seen = pass;
+            state.inside = match ctx.memory(egui::Memory::focused) {
+                Some(focused) => Some(focused).filter(|focused| {
+                    ctx.read_response(*focused)
+                        .is_some_and(|response| Some(response.layer_id) == state.layer)
+                }),
+                // egui took focus from its widget before the pass began.
+                None if ctx.input(|input| input.key_pressed(Key::Escape)) => state.inside,
+                None => None,
+            };
             ctx.data_mut(|data| data.insert_temp(self.id, state));
             return false;
         }
@@ -467,11 +515,27 @@ impl Focus {
             by_pointer,
             stage: 0,
             layer: None,
+            inside: None,
             seen: pass,
         };
         ctx.data_mut(|data| data.insert_temp(self.id, state));
         keeper::opened(ctx, self.id);
         true
+    }
+
+    /// Gives focus back to the overlay's widget that an Escape nobody took dropped it from: egui
+    /// lets go of focus on every Escape, where a browser leaves it.
+    fn keep_through_escape(&self, ctx: &Context) {
+        let unused = ctx.input(|input| input.key_pressed(Key::Escape))
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.memory(|memory| memory.focused().is_none());
+        if unused
+            && let Some(inside) = ctx
+                .data(|data| data.get_temp::<FocusState>(self.id))
+                .and_then(|state| state.inside)
+        {
+            ctx.memory_mut(|memory| memory.request_focus(inside));
+        }
     }
 
     /// The overlay's own focus stop, which holds focus while the overlay opens.

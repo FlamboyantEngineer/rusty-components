@@ -22,6 +22,7 @@
   size it leaves, reported as an outside press, otherwise it springs back.
 - **2.4** `dismiss_disabled` refuses Escape, outside presses and swiping, and disables the close
   button; the content can still close it.
+- **2.5** An Escape the drawer refuses leaves keyboard focus where it was.
 
 ## RC-DRAWER-4 Naming
 
