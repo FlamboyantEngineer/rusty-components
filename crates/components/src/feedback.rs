@@ -871,15 +871,8 @@ impl EmptyState {
     }
 }
 
-/// How long a copy's outcome shows, in seconds (`feedbackDuration`, 2000 ms).
+/// How long a copy shows, in seconds (`feedbackDuration`, 2000 ms).
 const COPY_FEEDBACK: f64 = 2.0;
-
-/// The outcome of the last copy and when it happened.
-#[derive(Clone, Copy, Debug)]
-struct CopyMemory {
-    copied: bool,
-    at: f64,
-}
 
 /// What [`CopyButton::show`] reports.
 #[derive(Clone, Debug)]
@@ -890,7 +883,7 @@ pub struct CopyResponse {
     pub copied: bool,
 }
 
-/// An icon button that copies a value to the clipboard, shows a check while the outcome lasts
+/// An icon button that copies a value to the clipboard, shows a check for two seconds after
 /// and reads "Copied" in a status (RC-COPY-BUTTON-1).
 #[must_use = "show it with `copy_button.show(ui)`"]
 #[derive(Clone, Debug)]
@@ -948,8 +941,8 @@ impl<'a> CopyButton<'a> {
         self
     }
 
-    /// Shows the button. egui's clipboard always takes the text, so the failed outcome
-    /// (RC-COPY-BUTTON-1.2) never shows here.
+    /// Shows the button. egui's clipboard always takes the text, so there is no failed outcome
+    /// (RC-COPY-BUTTON-1.2).
     pub fn show(self, ui: &mut Ui) -> CopyResponse {
         let theme = Theme::of(ui);
         let id = match self.id_salt {
@@ -957,26 +950,17 @@ impl<'a> CopyButton<'a> {
             None => ui.next_auto_id().with("copy-button"),
         };
         let now = ui.input(|input| input.time);
-        let memory = ui
-            .data(|data| data.get_temp::<CopyMemory>(id))
-            .filter(|memory| now - memory.at < COPY_FEEDBACK);
-        if let Some(memory) = memory {
+        // When it copied last, while that still shows.
+        let copied_at = ui
+            .data(|data| data.get_temp::<f64>(id))
+            .filter(|at| now - at < COPY_FEEDBACK);
+        let (glyph, color, status) = if let Some(at) = copied_at {
             ui.ctx()
-                .request_repaint_after_secs((COPY_FEEDBACK - (now - memory.at)) as f32);
-        }
-        let (glyph, color) = match memory {
-            Some(CopyMemory { copied: true, .. }) => {
-                (Glyph::Check, Some(theme.tokens.success.color()))
-            }
-            Some(CopyMemory { copied: false, .. }) => {
-                (Glyph::ExclamationCircle, Some(theme.tokens.danger.color()))
-            }
-            None => (Glyph::DocumentDuplicate, None),
-        };
-        let status = match memory {
-            Some(CopyMemory { copied: true, .. }) => "Copied",
-            Some(CopyMemory { copied: false, .. }) => "Copy failed",
-            None => "",
+                .request_repaint_after_secs((COPY_FEEDBACK - (now - at)) as f32);
+            let success = theme.tokens.success.color();
+            (Glyph::Check, Some(success), "Copied")
+        } else {
+            (Glyph::DocumentDuplicate, None, "")
         };
         let inner = row_scope(ui, UiBuilder::new(), Align::Center, |ui| {
             let response = ui.add(
@@ -986,7 +970,7 @@ impl<'a> CopyButton<'a> {
                     .enabled(self.enabled)
                     .glyph_color(color),
             );
-            // The visually hidden status that reads the outcome.
+            // The visually hidden status that says it copied.
             let status_id = id.with("status");
             let status_response = ui.interact(
                 Rect::from_min_size(response.rect.min, Vec2::ZERO),
@@ -1003,15 +987,7 @@ impl<'a> CopyButton<'a> {
         let copied = response.clicked();
         if copied {
             ui.ctx().copy_text(self.value.into_owned());
-            ui.data_mut(|data| {
-                data.insert_temp(
-                    id,
-                    CopyMemory {
-                        copied: true,
-                        at: now,
-                    },
-                )
-            });
+            ui.data_mut(|data| data.insert_temp(id, now));
         }
         CopyResponse { response, copied }
     }
