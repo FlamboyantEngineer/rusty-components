@@ -96,7 +96,7 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   presents, on every page and under closed rows, or clears them. Space toggles the focused row; Ctrl+A selects every
   enabled row. In replace mode a press replaces the selection and Ctrl adds a row. In both modes Shift with a
   press selects a range from the row last pressed, in place of the last such range and beside the
-  other selected rows: the rows
+  other selected rows (with no row pressed yet, from the first row reached): the rows
   between the two as they are drawn, group by group, without the rows of closed rows and groups.
   Shift with Up, Down, Page Up or Page Down, and Ctrl+Shift with Home or End, extend the range to
   the row focus reaches. In replace mode the selection follows focus through the keys that move

@@ -3525,7 +3525,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// Selects the rows from the anchor to `key` in place of the range selected from it last; the
     /// other selected rows stay (RC-TABLE-3.1).
     fn select_range(&mut self, key: &str) {
-        let anchor = self.memory.anchor.clone().unwrap_or(key.to_owned());
+        // With no row pressed yet, the range starts at the first row reached.
+        let anchor = self.memory.anchor.get_or_insert_with(|| key.to_owned());
+        let anchor = anchor.clone();
         let mut keys = self.keys_between(&anchor, key);
         let mut next = self.state.selected.clone();
         if keys.is_empty() {

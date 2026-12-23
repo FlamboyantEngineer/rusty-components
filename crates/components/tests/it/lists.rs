@@ -1162,3 +1162,44 @@ fn header_and_footer_lines() {
         "{footer:?} {primary:?}"
     );
 }
+
+/// A list of `count` rows, `Row 1` first, as `configure` sets it.
+fn numbered(
+    count: usize,
+    configure: fn(ListView) -> ListView,
+) -> Harness<'static, BTreeSet<String>> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui_state(
+            move |ui, selection: &mut BTreeSet<String>| {
+                let entries: Vec<ListViewEntry> = (1..=count)
+                    .map(|n| ListViewItem::new(format!("{n}"), format!("Row {n}")).into())
+                    .collect();
+                configure(ListView::new("numbered")).show(ui, &entries, selection, |_, _| ());
+            },
+            BTreeSet::new(),
+        );
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "Row 1").focus();
+    harness.run();
+    harness
+}
+
+fn chosen(harness: &Harness<'_, BTreeSet<String>>) -> Vec<String> {
+    harness.state().iter().cloned().collect()
+}
+
+// RC-LIST-ROW-3.3: Shift with an arrow and no row pressed yet starts the range at the first row
+// it reaches, and the next arrows extend it.
+#[test]
+fn shift_with_no_anchor_grows_a_range() {
+    let mut harness = numbered(5, |list| {
+        list.selection_mode(SelectionMode::Multiple)
+            .selection_behavior(SelectionBehavior::Replace)
+    });
+    for expected in [&["2"][..], &["2", "3"], &["2", "3", "4"]] {
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+        harness.run();
+        assert_eq!(chosen(&harness), expected);
+    }
+}

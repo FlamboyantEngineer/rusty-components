@@ -873,3 +873,19 @@ fn a_space_in_a_search_leaves_the_selection() {
     key(&mut harness, Modifiers::NONE, Key::Space);
     assert_eq!(selected(&harness), ["Apple", "New York"]);
 }
+
+#[test]
+fn shift_from_a_row_with_no_anchor_grows_a_range() {
+    // RC-TABLE-3.1: the first row reached starts the range, and the next ones extend it.
+    let mut harness = show(sheet(colors(), multiple));
+    press_row(&mut harness, "a", Modifiers::NONE);
+    key(&mut harness, Modifiers::NONE, Key::Escape);
+    assert_eq!(selected(&harness), Vec::<&str>::new());
+    key(&mut harness, Modifiers::SHIFT, Key::ArrowDown);
+    assert_eq!(selected(&harness), ["b"]);
+    key(&mut harness, Modifiers::SHIFT, Key::ArrowDown);
+    key(&mut harness, Modifiers::SHIFT, Key::ArrowDown);
+    assert_eq!(selected(&harness), ["b", "c", "d"]);
+    key(&mut harness, Modifiers::SHIFT, Key::ArrowUp);
+    assert_eq!(selected(&harness), ["b", "c"]);
+}

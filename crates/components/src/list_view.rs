@@ -1227,7 +1227,9 @@ impl ListView {
 
     fn select_range(&self, pass: &mut Pass<'_>, key: &str) {
         let order = pass.memory_items().to_vec();
-        let anchor = pass.memory.anchor.clone().unwrap_or_else(|| key.to_owned());
+        // With no row pressed yet, the range starts at the first row reached.
+        let anchor = pass.memory.anchor.get_or_insert_with(|| key.to_owned());
+        let anchor = anchor.clone();
         let (Some(from), Some(to)) = (
             order.iter().position(|k| *k == anchor),
             order.iter().position(|k| *k == key),
