@@ -1,7 +1,8 @@
 //! Tags input: a field for a list of free-text values (`specs/TAGS-INPUT.md`, after
 //! ui-components' `TagsInput`, `tag-entry.ts` and `labs/reference/tags-input.css`).
 
-use std::collections::BTreeSet;
+use std::borrow::Cow;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 
 use egui::{
@@ -44,25 +45,39 @@ pub(crate) struct TagRules<'a> {
 }
 
 impl TagRules<'_> {
-    fn same(&self, a: &str, b: &str) -> bool {
+    /// What two equal tags share.
+    fn key<'t>(&self, tag: &'t str) -> Cow<'t, str> {
         match self.duplicate_match {
-            DuplicateMatch::Exact => a == b,
-            DuplicateMatch::Similar => fold_base(a) == fold_base(b),
+            DuplicateMatch::Exact => Cow::Borrowed(tag),
+            DuplicateMatch::Similar => Cow::Owned(fold_base(tag)),
         }
+    }
+
+    /// The keys of `value`, while duplicates are refused; none when they are allowed.
+    fn keys<'t>(&self, value: &'t [String]) -> HashSet<Cow<'t, str>> {
+        if self.allows_duplicates {
+            return HashSet::new();
+        }
+        value.iter().map(|tag| self.key(tag)).collect()
     }
 
     /// Why the field refuses `tag` beside `value`: full, a duplicate, or the caller's check
     /// (RC-TAGS-INPUT-1.3).
     pub fn check(&self, tag: &str, value: &[String]) -> Option<Issue> {
+        self.check_among(tag, value.len(), &self.keys(value))
+    }
+
+    /// [`Self::check`] beside `count` tags with these `keys`.
+    fn check_among(&self, tag: &str, count: usize, keys: &HashSet<Cow<'_, str>>) -> Option<Issue> {
         if let Some(max) = self.max_values
-            && value.len() >= max
+            && count >= max
         {
             return Some(
                 Issue::error(strings::too_many_values(max))
                     .with_validity(crate::Validity::RangeOverflow),
             );
         }
-        if !self.allows_duplicates && value.iter().any(|held| self.same(held, tag)) {
+        if !self.allows_duplicates && keys.contains(&self.key(tag)) {
             return Some(Issue::error(strings::duplicate_value(tag)));
         }
         self.validate
@@ -76,17 +91,11 @@ impl TagRules<'_> {
         if self.allows_duplicates {
             return None;
         }
+        let mut keys = HashSet::with_capacity(value.len());
         value
             .iter()
-            .enumerate()
-            .find(|(at, tag)| {
-                value
-                    .get(..*at)
-                    .unwrap_or_default()
-                    .iter()
-                    .any(|earlier| self.same(earlier, tag))
-            })
-            .map(|(_, tag)| Issue::error(strings::duplicate_value(tag)))
+            .find(|tag| !keys.insert(self.key(tag)))
+            .map(|tag| Issue::error(strings::duplicate_value(tag)))
     }
 
     /// Splits text at each delimiter and line break.
@@ -130,7 +139,7 @@ impl TagRules<'_> {
     pub fn resolve(&self, text: &str, keep_last: bool, value: &[String]) -> TagEntry {
         let mut parts = self.split(text);
         let last = if keep_last { parts.pop() } else { None };
-        let mut held: Vec<String> = value.to_vec();
+        let mut keys = self.keys(value);
         let mut added = Vec::new();
         let mut refused = Vec::new();
         for part in parts {
@@ -138,11 +147,14 @@ impl TagRules<'_> {
             if tag.is_empty() {
                 continue;
             }
-            if self.check(tag, &held).is_some() {
+            if self
+                .check_among(tag, value.len() + added.len(), &keys)
+                .is_some()
+            {
                 refused.push(tag.to_owned());
             } else {
                 added.push(tag.to_owned());
-                held.push(tag.to_owned());
+                keys.insert(self.key(tag));
             }
         }
         let mut kept = refused.clone();
@@ -1056,6 +1068,30 @@ mod tests {
         assert_eq!(
             rules().replace(&value, 0, "c"),
             Ok(Some(vec!["c".to_owned(), "b".to_owned()]))
+        );
+    }
+
+    // RC-TAGS-INPUT-1.3: the first repeated tag is reported, and a paste is checked against the
+    // tags it added itself, up to the most values. Each tag is folded once, not once per pair:
+    // 20,000 tags would take minutes.
+    #[test]
+    fn many_tags_are_each_compared_once() {
+        let many: Vec<String> = (0..20_000).map(|at| format!("tag {at}")).collect();
+        assert_eq!(rules().check_given(&many), None);
+        let mut repeated = many;
+        repeated.extend(["TAG 7".to_owned(), "tag 3".to_owned()]);
+        assert_eq!(
+            rules().check_given(&repeated),
+            Some(Issue::error(strings::duplicate_value("TAG 7")))
+        );
+        let entry = rules().resolve(&repeated.join(","), false, &["Tag 0".to_owned()]);
+        assert_eq!(entry.added.len(), 19_999);
+        assert_eq!(entry.input, "tag 0,TAG 7,tag 3");
+        let mut few = rules();
+        few.max_values = Some(3);
+        assert_eq!(
+            few.resolve("b,B,c,d", false, &["a".to_owned()]).added,
+            ["b", "c"]
         );
     }
 }
