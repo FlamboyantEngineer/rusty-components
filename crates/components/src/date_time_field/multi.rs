@@ -179,8 +179,7 @@ impl<'a> MultiDateField<'a> {
             let report = FieldReport {
                 validation,
                 note: None,
-                // The calendar's days are named by themselves; the grid carries the label.
-                control_id: None,
+                control_id: Some(outcome.0.id),
                 read_only,
                 actual,
                 focus_id: Some(stop),
@@ -276,15 +275,10 @@ impl<'a> MultiDateField<'a> {
         let frame = egui::Rect::from_min_max(top_left, inner.rect.max + vec2(9.0, 9.0));
         ui.allocate_rect(frame, Sense::hover());
         let response = ui.interact(frame, id.with("calendar"), Sense::hover());
-        let label = self.options.label.clone();
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_role(Role::Grid);
-            node.set_label(label);
             if disabled {
                 node.set_disabled();
-            }
-            if self.options.read_only {
-                node.set_read_only();
             }
         });
         memory.view = Some(inner.view);

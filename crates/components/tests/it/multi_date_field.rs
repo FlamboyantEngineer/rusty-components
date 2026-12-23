@@ -313,3 +313,22 @@ fn the_calendar_stops_at_the_last_year() {
             .is_disabled()
     );
 }
+
+// RC-FIELD-1.1, RC-FIELD-3.4: the calendar grid carries what every field puts on its control:
+// required, invalid, the description and the message.
+#[test]
+fn the_grid_tells_what_the_field_asks_and_refuses() {
+    let harness = field(&[], |field| {
+        field
+            .required(true)
+            .description("Pick the days you are away.")
+    });
+    let grid = harness.get_by_role_and_label(Role::Grid, "Days off");
+    let node = grid.accesskit_node();
+    assert!(node.is_required());
+    assert!(node.data().invalid().is_some());
+    assert_eq!(
+        node.description().as_deref(),
+        Some("Pick the days you are away. A value is required.")
+    );
+}
