@@ -278,3 +278,153 @@ fn draws_in_a_window_of_any_width() {
         );
     }
 }
+
+/// What a configured palette showed and reported.
+#[derive(Default)]
+struct Configured {
+    notes: String,
+    presses: u32,
+    open: bool,
+    queries: Vec<String>,
+}
+
+/// A palette over [`entries`] with `build` setting its options, opened from the notes field.
+fn configured(
+    build: for<'a> fn(CommandPalette<'a>) -> CommandPalette<'a>,
+) -> Harness<'static, Configured> {
+    let entries = entries();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(800.0, 600.0))
+        .build_ui_state(
+            move |ui, host: &mut Configured| {
+                ui.add(Input::new(&mut host.notes).label("Notes").id_salt("notes"));
+                if ui.button("Count").clicked() {
+                    host.presses += 1;
+                }
+                let response =
+                    build(CommandPalette::new("commands", &entries)).show(ui.ctx(), &mut host.open);
+                host.queries.push(response.query);
+            },
+            Configured::default(),
+        );
+    harness.run();
+    harness.get_by_label("Notes").focus();
+    harness.run();
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
+    harness.run();
+    harness
+}
+
+fn labels_of(harness: &Harness<'_, Configured>) -> Vec<String> {
+    harness
+        .query_all_by_role(Role::MenuItem)
+        .map(|node| node.accesskit_node().label().unwrap_or_default())
+        .collect()
+}
+
+// RC-COMMAND-PALETTE-1.2: while open, Tab keeps focus in the palette and a button on the page
+// beneath takes no press.
+#[test]
+fn the_page_beneath_takes_no_press_or_focus() {
+    let mut harness = configured(|palette| palette);
+    for _ in 0..6 {
+        harness.key_press(Key::Tab);
+        harness.run();
+        assert!(
+            !harness.get_by_label("Notes").accesskit_node().is_focused(),
+            "Tab stays in the palette"
+        );
+    }
+    harness.get_by_role_and_label(Role::Button, "Count").click();
+    harness.run();
+    assert_eq!(
+        harness.state().presses,
+        0,
+        "the button beneath took no press"
+    );
+}
+
+// RC-COMMAND-PALETTE-1.5: `size` sets the panel width and the search field's height.
+#[test]
+fn size_sets_the_panel_and_field() {
+    // The field is centred in its row, which ends where the list starts.
+    let field = |build: for<'a> fn(CommandPalette<'a>) -> CommandPalette<'a>| {
+        let harness = configured(build);
+        let input = harness
+            .get_by_role_and_label(Role::SearchInput, "Search commands")
+            .rect();
+        let first = harness
+            .get_by_role_and_label(Role::MenuItem, "New file")
+            .rect();
+        (input, first.top() - input.center().y)
+    };
+    let small = field(|palette| palette.size(rusty_components::Size::Sm));
+    let medium = field(|palette| palette);
+    let large = field(|palette| palette.size(rusty_components::Size::Lg));
+    assert!(
+        (medium.0.width() - small.0.width() - 80.0).abs() < 1.0,
+        "{small:?} {medium:?}"
+    );
+    assert!(
+        (large.0.width() - medium.0.width() - 80.0).abs() < 1.0,
+        "{medium:?} {large:?}"
+    );
+    // Half of 38, 44 and 50.
+    assert!(
+        (medium.1 - small.1 - 3.0).abs() < 0.5,
+        "{small:?} {medium:?}"
+    );
+    assert!(
+        (large.1 - medium.1 - 3.0).abs() < 0.5,
+        "{medium:?} {large:?}"
+    );
+}
+
+fn starts_with(text: &str, typed: &str) -> bool {
+    text.to_lowercase().starts_with(&typed.to_lowercase())
+}
+
+fn unfiltered(palette: CommandPalette<'_>) -> CommandPalette<'_> {
+    palette.no_filter()
+}
+
+// RC-COMMAND-PALETTE-2.2: a custom filter decides which commands stay; `no_filter` keeps them all.
+#[test]
+fn custom_filters_and_no_filter() {
+    let mut harness = configured(|palette| palette.filter(&starts_with));
+    harness.get_by_role(Role::SearchInput).type_text("o");
+    harness.run();
+    assert_eq!(labels_of(&harness), ["Open file"]);
+    let mut harness = configured(unfiltered);
+    harness.get_by_role(Role::SearchInput).type_text("xyz");
+    harness.run();
+    assert_eq!(labels_of(&harness).len(), 5);
+}
+
+// RC-COMMAND-PALETTE-2.6: a loading palette ends the list with "Loading", alone when nothing
+// matches, and reports the typed text.
+#[test]
+fn loading_shows_a_spinner_and_reports_the_query() {
+    let mut harness = configured(|palette| palette.loading(true));
+    harness.get_by_role(Role::SearchInput).type_text("file");
+    harness.run();
+    assert_eq!(labels_of(&harness), ["New file", "Open file"]);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ProgressIndicator, "Loading")
+            .is_some()
+    );
+    assert_eq!(
+        harness.state().queries.last().map(String::as_str),
+        Some("file")
+    );
+    harness.get_by_role(Role::SearchInput).type_text("xyz");
+    harness.run();
+    assert_eq!(labels_of(&harness), Vec::<String>::new());
+    assert!(
+        harness
+            .query_by_role_and_label(Role::ProgressIndicator, "Loading")
+            .is_some()
+    );
+    assert!(harness.query_by_label("No results").is_none());
+}

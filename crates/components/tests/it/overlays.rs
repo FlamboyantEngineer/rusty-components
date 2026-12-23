@@ -8,9 +8,9 @@ use egui_kittest::{
 };
 use rusty_components::{
     Accordion, Announcer, Button, CloseReason, ConfirmDialog, ConfirmOutcome, Dialog, DialogAction,
-    DialogActionKind, Disclosure, Drawer, LeaveCheck, LeaveDecision, LoadingCard, LoadingRegion,
-    Politeness, Popover, ToastContent, ToastList, ToastOptions, ToastQueue, ToastRegion, Tone,
-    Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
+    DialogActionKind, Disclosure, Drawer, HoverCard, LeaveCheck, LeaveDecision, LoadingCard,
+    LoadingRegion, Politeness, Popover, ToastContent, ToastList, ToastOptions, ToastQueue,
+    ToastRegion, Tone, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
 };
 
 /// The label of the node with keyboard focus.
@@ -1265,4 +1265,272 @@ fn a_confirmation_with_a_third_action_pending_and_failed() {
     harness.run_steps(PASSES);
     assert_eq!(harness.state().1, []);
     assert!(harness.state().0);
+}
+
+/// Where a popover opened against a trigger lands, with `build` setting its placement options.
+fn placed_popover(build: impl Fn(Popover) -> Popover + 'static) -> (egui::Rect, egui::Rect) {
+    let mut harness = harness((), move |ui, ()| {
+        ui.add_space(100.0);
+        ui.horizontal(|ui| {
+            ui.add_space(200.0);
+            let trigger = ui.add(Button::new("Filters for the results"));
+            let _ =
+                build(Popover::new("placed").title("Filter results")).show(&trigger, |ui, _| {
+                    ui.add(Button::new("Apply"));
+                });
+        });
+    });
+    harness
+        .get_by_role_and_label(Role::Button, "Filters for the results")
+        .click();
+    harness.run();
+    (
+        harness
+            .get_by_role_and_label(Role::Button, "Filters for the results")
+            .rect(),
+        harness.get_by_role_and_label(Role::Button, "Apply").rect(),
+    )
+}
+
+// RC-POPOVER-1.3: `offset` moves the popover away from its trigger and `cross_offset` along it.
+#[test]
+fn popover_placement_options() {
+    let (trigger, base) = placed_popover(|popover| popover);
+    assert!(base.top() > trigger.bottom(), "{trigger:?} {base:?}");
+    let (_, far) = placed_popover(|popover| popover.offset(20.0));
+    assert!(
+        (far.top() - base.top() - 12.0).abs() < 1.0,
+        "{base:?} {far:?}"
+    );
+    let (_, shifted) = placed_popover(|popover| popover.cross_offset(30.0));
+    assert!(
+        (shifted.left() - base.left() - 30.0).abs() < 1.0,
+        "{base:?} {shifted:?}"
+    );
+}
+
+// RC-POPOVER-1.2, RC-POPOVER-2.4: a controlled popover shows against any rectangle while `open`;
+// `InitialFocus::First` focuses its first control instead of the panel.
+#[test]
+fn a_controlled_popover_focuses_its_first_control() {
+    let mut harness = harness(false, |ui, open| {
+        let anchor = egui::Rect::from_min_size(egui::pos2(300.0, 200.0), vec2(40.0, 20.0));
+        let _ = Popover::new("anchored")
+            .title("Pick a color")
+            .initial_focus(rusty_components::InitialFocus::First)
+            .show_open(ui.ctx(), open, None, anchor, |ui, _| {
+                ui.add(Button::new("Red"));
+                ui.add(Button::new("Blue"));
+            });
+    });
+    assert!(harness.query_by_label("Pick a color").is_none());
+    *harness.state_mut() = true;
+    harness.run();
+    harness.get_by_role_and_label(Role::Dialog, "Pick a color");
+    let panel = harness.get_by_role_and_label(Role::Button, "Red").rect();
+    assert!(panel.top() >= 220.0, "{panel:?}");
+    assert_eq!(focused(&harness).as_deref(), Some("Red"));
+}
+
+// RC-TOUR-2.5, RC-TOUR-3.1: a step takes focus and closing returns it to the opener; with a
+// persist key, finishing is remembered until reset.
+#[test]
+fn tour_returns_focus_and_remembers_it_was_done() {
+    let mut harness = harness((false, 0_usize), |ui, (open, step)| {
+        if ui.add(Button::new("Show me around")).clicked() {
+            *open = true;
+        }
+        let steps = [TourStep::new("Only step", "That is all.")];
+        let _ = Tour::new("remembered", &steps)
+            .persist_key("intro")
+            .show(ui.ctx(), open, step);
+    });
+    assert!(!Tour::completed(&harness.ctx, "intro"));
+    harness
+        .get_by_role_and_label(Role::Button, "Show me around")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.run();
+    assert_ne!(focused(&harness).as_deref(), Some("Show me around"));
+    harness
+        .get_by_role_and_label(Role::Button, "Finish")
+        .click();
+    harness.run();
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Show me around"));
+    assert!(Tour::completed(&harness.ctx, "intro"));
+    Tour::reset_completed(&harness.ctx, "intro");
+    assert!(!Tour::completed(&harness.ctx, "intro"));
+}
+
+// RC-TOUR-3.2: a non-modal tour leaves the page usable.
+#[test]
+fn a_non_modal_tour_leaves_the_page_usable() {
+    let mut harness = harness((true, 0_usize, 0_u32), |ui, (open, step, presses)| {
+        let target = ui.add(Button::new("Try me"));
+        if target.clicked() {
+            *presses += 1;
+        }
+        let steps =
+            [TourStep::new("Try it", "Press the button.").target(TourTarget::Widget(target.id))];
+        let _ = Tour::new("try", &steps)
+            .non_modal(true)
+            .show(ui.ctx(), open, step);
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Try me")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().2, 1);
+    assert!(harness.state().0);
+}
+
+/// Two people's names, each with a hover card, `step` seconds a frame.
+fn hover_cards(enabled: bool) -> Harness<'static, ()> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 700.0))
+        .with_step_dt(0.05)
+        .build_ui_state(
+            move |ui, ()| {
+                ui.add_space(40.0);
+                for name in ["Ana Lopez", "Ben Okafor"] {
+                    let trigger = ui.add(Button::new(name));
+                    let _ = HoverCard::new(name).enabled(enabled).show(&trigger, |ui| {
+                        ui.label(format!("About {name}"));
+                    });
+                    ui.add_space(120.0);
+                }
+            },
+            (),
+        );
+    harness.run_steps(2);
+    harness
+}
+
+fn rest_on(harness: &Harness<'_, ()>, name: &str) {
+    let at = harness
+        .get_by_role_and_label(Role::Button, name)
+        .rect()
+        .center();
+    harness.event(Event::PointerMoved(at));
+}
+
+// RC-HOVER-CARD-1.1, RC-HOVER-CARD-1.2: the card shows 600 ms after the pointer rests on its
+// trigger and hides 200 ms after it leaves; moving to another trigger soon after shows that card
+// at once, and one card shows at a time.
+#[test]
+fn hover_card_waits_then_shows_and_switches_at_once() {
+    let mut harness = hover_cards(true);
+    rest_on(&harness, "Ana Lopez");
+    harness.run_steps(8);
+    assert!(
+        harness.query_by_label("About Ana Lopez").is_none(),
+        "not before 600 ms"
+    );
+    harness.run_steps(6);
+    harness.get_by_label("About Ana Lopez");
+    rest_on(&harness, "Ben Okafor");
+    harness.run_steps(2);
+    harness.get_by_label("About Ben Okafor");
+    assert!(harness.query_by_label("About Ana Lopez").is_none());
+    harness.event(Event::PointerMoved(Pos2::new(890.0, 690.0)));
+    harness.run_steps(2);
+    harness.get_by_label("About Ben Okafor");
+    harness.run_steps(6);
+    assert!(harness.query_by_label("About Ben Okafor").is_none());
+}
+
+// RC-HOVER-CARD-1.4: a disabled hover card never opens.
+#[test]
+fn a_disabled_hover_card_never_opens() {
+    let mut harness = hover_cards(false);
+    rest_on(&harness, "Ana Lopez");
+    harness.run_steps(20);
+    assert!(harness.query_by_label("About Ana Lopez").is_none());
+}
+
+// RC-DRAWER-2.2, RC-DRAWER-4.2: each dismissal can be refused on its own; the footer follows the
+// body and can close the drawer.
+#[test]
+fn drawer_refusals_and_its_footer() {
+    let drawer = |escape_off: bool, outside_off: bool| {
+        harness(true, move |ui, open| {
+            let mut drawer = Drawer::new("refusing")
+                .title("Order details")
+                .footer(|ui, close| {
+                    if ui.add(Button::new("Done")).clicked() {
+                        close.close();
+                    }
+                });
+            if escape_off {
+                drawer = drawer.escape_dismiss_disabled(true);
+            }
+            if outside_off {
+                drawer = drawer.outside_dismiss_disabled(true);
+            }
+            let _ = drawer.show(ui.ctx(), open, |ui, _| {
+                ui.label("Order body");
+            });
+        })
+    };
+    let mut escape_off = drawer(true, false);
+    escape_off.key_press(Key::Escape);
+    escape_off.run();
+    assert!(*escape_off.state());
+    let body = escape_off.get_by_label("Order body").rect();
+    let done = escape_off
+        .get_by_role_and_label(Role::Button, "Done")
+        .rect();
+    assert!(done.top() > body.bottom());
+    press_at(&mut escape_off, Pos2::new(4.0, 4.0));
+    assert!(!*escape_off.state(), "an outside press closes it");
+    let mut outside_off = drawer(false, true);
+    press_at(&mut outside_off, Pos2::new(4.0, 4.0));
+    assert!(*outside_off.state());
+    outside_off
+        .get_by_role_and_label(Role::Button, "Done")
+        .click();
+    outside_off.run();
+    assert!(!*outside_off.state());
+}
+
+// RC-LOADING-2.1, RC-LOADING-3.2: presses on the cover reach nothing beneath it; loading shorter
+// than the delay never shows the overlay.
+#[test]
+fn the_cover_takes_presses_and_a_short_load_shows_nothing() {
+    let mut harness = spinning((true, 0_u32), |ui, (loading, presses)| {
+        let (pressed, _) = LoadingRegion::new("cover")
+            .loading(*loading)
+            .show(ui, |ui| ui.add(Button::new("Refresh")).clicked());
+        *presses += u32::from(pressed);
+    });
+    let refresh = harness
+        .get_by_role_and_label(Role::Button, "Refresh")
+        .rect();
+    press_at(&mut harness, refresh.center());
+    harness.run_steps(PASSES);
+    assert_eq!(harness.state().1, 0);
+    let mut delayed = Harness::builder()
+        .with_size(vec2(900.0, 700.0))
+        .with_step_dt(0.05)
+        .build_ui_state(
+            |ui, loading: &mut bool| {
+                let _ = LoadingRegion::new("delayed")
+                    .loading(*loading)
+                    .delay(500)
+                    .show(ui, |ui| ui.label("Rows"));
+            },
+            true,
+        );
+    delayed.run_steps(4);
+    assert!(
+        delayed.query_by_role(Role::Status).is_none(),
+        "not within the delay"
+    );
+    *delayed.state_mut() = false;
+    delayed.run_steps(20);
+    assert!(delayed.query_by_role(Role::Status).is_none());
 }

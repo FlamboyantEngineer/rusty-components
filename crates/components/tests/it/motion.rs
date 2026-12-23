@@ -390,3 +390,92 @@ fn transitions_of_parts_gone_leave_nothing_behind() {
     // egui's own state of a row's scope is not the library's.
     assert!(after - before < 24 * 4, "{before} to {after}");
 }
+
+/// The lines the frame painted, with their points.
+fn widgets_painted_lines<S>(harness: &Harness<'_, S>) -> Vec<Vec<egui::Pos2>> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Path(path) = &clipped.shape {
+                Some(path.points.clone())
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-PROGRESS-1.1: a still spinner is a quarter of its ring from the top; a turning one changes
+// its arc from frame to frame.
+#[test]
+fn spinner_arc_turns_unless_still() {
+    let spinner = |still: bool| {
+        Harness::builder().with_step_dt(0.05).build_ui(move |ui| {
+            ui.add(rusty_components::Spinner::new().size(32.0).still(still));
+        })
+    };
+    let mut harness = spinner(true);
+    harness.run();
+    let lines = widgets_painted_lines(&harness);
+    let rect = harness
+        .get_by_role_and_label(Role::ProgressIndicator, "Loading")
+        .rect();
+    let points = lines.first().cloned().unwrap_or_default();
+    let first = points.first().copied().unwrap_or_default();
+    let last = points.last().copied().unwrap_or_default();
+    assert!(
+        (first - (rect.center() - egui::vec2(0.0, 13.0))).length() < 0.1,
+        "{first:?}"
+    );
+    assert!(
+        (last - (rect.center() + egui::vec2(13.0, 0.0))).length() < 0.1,
+        "{last:?}"
+    );
+    let mut harness = spinner(false);
+    set_motion(&harness, true);
+    harness.step();
+    let before = widgets_painted_lines(&harness);
+    for _ in 0..10 {
+        harness.step();
+    }
+    assert_ne!(before, widgets_painted_lines(&harness), "the arc moved");
+}
+
+/// The last filled rectangle the frame painted: a bar's fill.
+fn last_fill<S>(harness: &Harness<'_, S>) -> Option<egui::Rect> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape {
+                Some(rect.rect)
+            } else {
+                None
+            }
+        })
+        .next_back()
+}
+
+// RC-PROGRESS-2.2: an indeterminate bar slides a fill of 40% of the track across it.
+#[test]
+fn indeterminate_bar_slides_its_fill() {
+    let mut harness = Harness::builder().with_step_dt(0.05).build_ui(|ui| {
+        ui.add(rusty_components::ProgressBar::indeterminate().width(200.0));
+    });
+    set_motion(&harness, true);
+    let mut lefts = Vec::new();
+    for _ in 0..40 {
+        harness.step();
+        if let Some(fill) = last_fill(&harness) {
+            assert!(fill.width() <= 80.0 + 0.01, "{fill:?}");
+            lefts.push(fill.left());
+        }
+    }
+    assert!(
+        lefts.windows(2).any(|pair| pair[1] > pair[0] + 1.0),
+        "{lefts:?}"
+    );
+}

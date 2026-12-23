@@ -193,8 +193,13 @@ impl HoverCard {
             Phase::Closed | Phase::Opening(_) | Phase::Closing(_) if self.held => Phase::Open,
             Phase::Dismissed if on_trigger => Phase::Dismissed,
             Phase::Dismissed => Phase::Closed,
+            // Another card is open, or one closed moments ago: this one shows at once
+            // (RC-HOVER-CARD-1.2).
+            Phase::Opening(_) if on_trigger && shared.current.is_some_and(|other| other != id) => {
+                Phase::Open
+            }
             Phase::Closed if on_trigger => {
-                if now < shared.warm_until {
+                if now < shared.warm_until || shared.current.is_some_and(|other| other != id) {
                     Phase::Open
                 } else {
                     Phase::Opening(now)

@@ -10,7 +10,7 @@ use egui_kittest::{
 use rusty_components::{
     AddonAlign, BooleanField, BooleanVariant, Choice, ChoiceGroup, InlineTextField, InputGroup,
     InputGroupText, Issue, MultiChoiceGroup, Rating, RatingField, RatingStep, SearchField,
-    Textarea, ValidationStatus, rating_pick,
+    SearchLabelLayout, Size, Textarea, ValidationStatus, rating_pick,
 };
 
 fn focus_and_type<S>(harness: &mut Harness<'_, S>, role: Role, label: &str, text: &str) {
@@ -231,6 +231,123 @@ fn search_validates_its_query() {
     let mut harness = search_harness("?");
     harness.run();
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
+}
+
+/// Sets a search field's options.
+type BuildSearch = fn(SearchField<'_>) -> SearchField<'_>;
+
+/// A search field holding `query`, built by `build`, and the space it took.
+fn built_search(query: &str, build: BuildSearch) -> Harness<'static, (String, egui::Rect)> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, (query, taken): &mut (String, egui::Rect)| {
+            let top = ui.cursor().min;
+            let _search = build(SearchField::new("Search files", query)).show(ui);
+            *taken = egui::Rect::from_min_max(top, ui.min_rect().max);
+        },
+        (query.to_owned(), egui::Rect::NOTHING),
+    );
+    harness.run();
+    harness
+}
+
+// RC-SEARCH-FIELD-1.1: the box is a named search input, 240 wide; a read-only or disabled box
+// keeps its query, offers no clear button and takes no typing.
+#[test]
+fn search_box_locks_when_read_only_or_disabled() {
+    let harness = built_search("report", |search| search);
+    assert!(
+        (harness.state().1.width() - 240.0).abs() < 1.0,
+        "{:?}",
+        harness.state().1
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Clear search")
+            .is_some()
+    );
+    let locks: [BuildSearch; 2] = [
+        |search| search.read_only(true),
+        |search| search.enabled(false),
+    ];
+    for build in locks {
+        let mut harness = built_search("report", build);
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, "Clear search")
+                .is_none()
+        );
+        let input = harness.get_by_role_and_label(Role::SearchInput, "Search files");
+        input.click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::SearchInput, "Search files")
+            .type_text("s");
+        harness.run();
+        assert_eq!(harness.state().0, "report");
+    }
+}
+
+// RC-SEARCH-FIELD-1.2: `size` sets the box to that size's control height.
+#[test]
+fn search_size_sets_the_box_height() {
+    let cases: [(BuildSearch, Size); 4] = [
+        (|search| search.size(Size::Xs), Size::Xs),
+        (|search| search.size(Size::Sm), Size::Sm),
+        (|search| search, Size::Md),
+        (|search| search.size(Size::Lg), Size::Lg),
+    ];
+    for (build, size) in cases {
+        let harness = built_search("", build);
+        let got = harness.state().1.height();
+        let expected = size.control_height(rusty_components::Theme::of_ctx(&harness.ctx).tokens);
+        assert!((got - expected).abs() < 1.0, "{got} {expected}");
+    }
+}
+
+// RC-SEARCH-FIELD-2.1: the control-only box shows no label of its own; `LabelControl` puts the
+// label above the box and the description below it.
+#[test]
+fn search_label_layout_places_the_label() {
+    let harness = built_search("", |search| search.description("By name or tag"));
+    assert!(harness.query_by_label("By name or tag").is_none());
+    assert!(
+        harness
+            .query_all_by_label("Search files")
+            .all(|node| node.accesskit_node().role() == Role::SearchInput)
+    );
+    let harness = built_search("", |search| {
+        search
+            .label_layout(SearchLabelLayout::LabelControl)
+            .description("By name or tag")
+    });
+    let input = harness
+        .get_by_role_and_label(Role::SearchInput, "Search files")
+        .rect();
+    let label = harness
+        .query_all_by_label("Search files")
+        .find(|node| node.accesskit_node().role() != Role::SearchInput)
+        .map(|node| node.rect());
+    assert!(
+        label.is_some_and(|label| label.bottom() <= input.top()),
+        "{label:?} {input:?}"
+    );
+    assert!(harness.get_by_label("By name or tag").rect().top() >= input.bottom());
+}
+
+// RC-SEARCH-FIELD-2.3: a pending search shows "Loading" and stays editable.
+#[test]
+fn search_pending_shows_loading() {
+    let mut harness = built_search("rep", |search| search.pending(true));
+    assert!(harness.query_by_label("Loading").is_some());
+    harness
+        .get_by_role_and_label(Role::SearchInput, "Search files")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::SearchInput, "Search files")
+        .type_text("ort");
+    harness.run();
+    assert_eq!(harness.state().0, "report");
 }
 
 #[derive(Default)]

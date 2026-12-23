@@ -340,6 +340,10 @@ impl ActionRow {
             .data(|data| data.get_temp(buttons_id))
             .unwrap_or_default();
         let focused_id = id.with("focused");
+        // The actions' order last frame, to place one that is gone (RC-ACTION-ROW-1.7).
+        let order_id = id.with("order");
+        let previous_order: Vec<String> =
+            ui.data(|data| data.get_temp(order_id)).unwrap_or_default();
         let was_focused: Option<String> = ui
             .data(|data| data.get_temp::<Option<String>>(focused_id))
             .flatten();
@@ -492,7 +496,10 @@ impl ActionRow {
         // more button, else the previous one (RC-ACTION-ROW-1.7).
         if focus_now.is_none()
             && let Some(lost) = &was_focused
-            && ui.memory(|memory| memory.focused().is_none())
+            // egui keeps focus on a button that went away until the next frame.
+            && ui
+                .memory(egui::Memory::focused)
+                .is_none_or(|focused| button_ids.get(lost) == Some(&focused))
             && !drawn_ids.contains(&lost.as_str())
         {
             let shown = Shown {
@@ -500,7 +507,7 @@ impl ActionRow {
                 visible: &visible,
                 more: !hidden.is_empty(),
             };
-            if let Some(key) = shown.after_lost(lost)
+            if let Some(key) = shown.after_lost(lost, &previous_order)
                 && let Some(&button) = button_ids.get(&key)
             {
                 ui.memory_mut(|memory| memory.request_focus(button));
@@ -515,6 +522,13 @@ impl ActionRow {
             data.insert_temp(stop_id, stop);
             data.insert_temp(buttons_id, button_ids);
             data.insert_temp(focused_id, focus_now);
+            data.insert_temp(
+                order_id,
+                actions
+                    .iter()
+                    .map(|action| action.id.clone())
+                    .collect::<Vec<_>>(),
+            );
         });
         self.name_toolbar(ui, strip.min_rect(), id);
         ActionRowResponse {
@@ -547,24 +561,38 @@ struct Shown<'s> {
 impl Shown<'_> {
     /// Where focus goes from the action `lost` when it left the buttons: the next one still there,
     /// else the more button, else the previous one (RC-ACTION-ROW-1.7).
-    fn after_lost(&self, lost: &str) -> Option<String> {
+    fn after_lost(&self, lost: &str, previous: &[String]) -> Option<String> {
         if lost == "\u{0}more" {
             return None;
         }
-        let old = self.actions.iter().position(|a| a.id == lost)?;
-        let next = self.visible.iter().find(|&&index| index > old).copied();
-        let previous = self
-            .visible
-            .iter()
-            .rev()
-            .find(|&&index| index < old)
-            .copied();
+        let drawn = |id: &String| {
+            self.visible
+                .iter()
+                .any(|&index| self.actions.get(index).is_some_and(|a| &a.id == id))
+        };
+        let (next, previous) = if let Some(old) = self.actions.iter().position(|a| a.id == lost) {
+            // Still listed, in the more menu now.
+            let at = |index: Option<&usize>| {
+                index.and_then(|&index| self.actions.get(index).map(|action| action.id.clone()))
+            };
+            (
+                at(self.visible.iter().find(|&&index| index > old)),
+                at(self.visible.iter().rev().find(|&&index| index < old)),
+            )
+        } else {
+            // Gone from the list: its neighbours in last frame's order.
+            let old = previous.iter().position(|id| id == lost)?;
+            let after = previous.get(old + 1..).unwrap_or_default();
+            let before = previous.get(..old).unwrap_or_default();
+            (
+                after.iter().find(|id| drawn(id)).cloned(),
+                before.iter().rev().find(|id| drawn(id)).cloned(),
+            )
+        };
         match (next, self.more, previous) {
+            (Some(id), _, _) | (None, false, Some(id)) => Some(id),
             (None, true, _) => Some("\u{0}more".to_owned()),
-            (Some(index), _, _) | (None, false, Some(index)) => {
-                self.actions.get(index).map(|action| action.id.clone())
-            }
-            _ => None,
+            (None, false, None) => None,
         }
     }
 }

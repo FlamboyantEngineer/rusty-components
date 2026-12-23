@@ -664,3 +664,99 @@ fn undo_restores_a_deleted_pill() {
         assert_eq!(harness.state().tokens[0].id, "u1");
     }
 }
+
+/// A composer whose end controls are a select over `options` and a toggle, its value and the
+/// toggle held by the state.
+fn controlled(
+    options: Vec<ComposerOption>,
+    mode: &str,
+    enabled: bool,
+) -> Harness<'static, (String, bool)> {
+    Harness::builder()
+        .with_size(vec2(600.0, 500.0))
+        .build_ui_state(
+            move |ui, (mode, on): &mut (String, bool)| {
+                ui.add_space(260.0);
+                let mut draft = ComposerMessage::default();
+                let _ = MessageComposer::new("controlled")
+                    .value(&mut draft)
+                    .enabled(enabled)
+                    .end_controls(|ui, controls| {
+                        controls.select(ui, ComposerSelect::new("Approval", &options, mode));
+                        controls.toggle(ui, ComposerToggle::new("Search", on));
+                    })
+                    .show(ui);
+            },
+            (mode.to_owned(), false),
+        )
+}
+
+fn approval_options() -> Vec<ComposerOption> {
+    vec![
+        ComposerOption::new("ask", "Ask first").disabled(Some("Not for this chat")),
+        ComposerOption::new("auto", "Auto edit"),
+        ComposerOption::new("plan", "Plan only"),
+    ]
+}
+
+// RC-MESSAGE-COMPOSER-7.1, RC-MESSAGE-COMPOSER-7.2, RC-MESSAGE-COMPOSER-7.3: the select is named by
+// its label and current option, which is the option its value names, else the first enabled; its
+// menu shows a disabled option's reason and refuses it; choosing closes the menu.
+#[test]
+fn the_select_names_its_option_and_refuses_a_disabled_one() {
+    let mut harness = controlled(approval_options(), "gone", true);
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Approval: Auto edit")
+        .click();
+    harness.run_steps(2);
+    let refused = harness.get_by_label_contains("Ask first");
+    assert_eq!(
+        refused.accesskit_node().description().as_deref(),
+        Some("Not for this chat")
+    );
+    assert!(refused.accesskit_node().is_disabled());
+    refused.click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().0, "gone");
+    harness.get_by_label_contains("Plan only").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().0, "plan");
+    assert!(
+        harness.query_by_label_contains("Ask first").is_none(),
+        "the menu closed"
+    );
+    harness.get_by_role_and_label(Role::Button, "Approval: Plan only");
+    let empty = controlled(Vec::new(), "", true);
+    assert!(empty.query_by_label_contains("Approval").is_none());
+}
+
+// RC-MESSAGE-COMPOSER-8.1: the toggle is a toggle button, pressed while on, flipping on press,
+// and disabled with the composer, as is the select.
+#[test]
+fn the_toggle_flips_and_follows_the_composer() {
+    let mut harness = controlled(approval_options(), "auto", true);
+    harness.run_steps(2);
+    let toggled = |harness: &Harness<'_, (String, bool)>| {
+        harness
+            .get_by_role_and_label(Role::Button, "Search")
+            .accesskit_node()
+            .toggled()
+    };
+    assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::False));
+    harness
+        .get_by_role_and_label(Role::Button, "Search")
+        .click();
+    harness.run_steps(2);
+    assert!(harness.state().1);
+    assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::True));
+    let mut off = controlled(approval_options(), "auto", false);
+    off.run_steps(2);
+    for name in ["Search", "Approval: Auto edit"] {
+        let button = off.get_by_role_and_label(Role::Button, name);
+        assert!(button.accesskit_node().is_disabled(), "{name}");
+        button.click();
+        off.run_steps(2);
+    }
+    assert!(!off.state().1);
+}
