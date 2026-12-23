@@ -695,7 +695,7 @@ impl<'a> FileUpload<'a> {
         );
         let rect = shown.response.rect;
         ui.data_mut(|data| data.insert_temp(zone_id, rect));
-        let hovered_zone = enabled && ui.rect_contains_pointer(rect);
+        let hovered_zone = enabled && crate::common::layer::pointer_over(ui, rect);
         let border = if !drop_target && hovered_zone && self.error.is_none() && !self.invalid {
             theme.accent()
         } else {

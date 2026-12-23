@@ -158,6 +158,8 @@ mod rich_text_editor;
 #[cfg(feature = "rich-text")]
 mod rich_text_export;
 mod right_to_left;
+#[cfg(feature = "canvas")]
+mod scaled_canvas;
 mod scroll_collections;
 mod select_field;
 mod settings_dialog;

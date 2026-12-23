@@ -22,7 +22,11 @@ use super::{
 };
 use crate::{
     SelectionMode,
-    common::{drag, focus_visible, paint_focus_halo},
+    common::{
+        drag, focus_visible,
+        layer::{in_layer, pointer_over},
+        paint_focus_halo,
+    },
     strings,
     zoom_control::{DEFAULT_ZOOM_LEVELS, find_next_zoom_level},
 };
@@ -352,7 +356,7 @@ fn paint_dots(ui: &Ui, painter: &Painter, theme: &Theme, rect: Rect) {
 /// The wheel pans, and zooms around the pointer with Ctrl or Command (RC-DIAGRAM-CANVAS-3.1,
 /// 3.2).
 fn wheel(ui: &Ui, state: &mut Pass<'_>, rect: Rect) {
-    if !ui.rect_contains_pointer(rect) {
+    if !pointer_over(ui, rect) {
         return;
     }
     let (zoom_delta, scroll, hover) = ui.input(|input| {
@@ -362,6 +366,7 @@ fn wheel(ui: &Ui, state: &mut Pass<'_>, rect: Rect) {
             input.pointer.hover_pos(),
         )
     });
+    let hover = hover.map(|at| in_layer(ui.ctx(), ui.layer_id(), at));
     if (zoom_delta - 1.0).abs() > f32::EPSILON
         && let Some(at) = hover
     {

@@ -229,7 +229,7 @@ impl<'a> InlineTextField<'a> {
         let dirty = draft.text != self.value;
 
         let rect = response.rect;
-        let hovered = response.hovered() || ui.rect_contains_pointer(rect);
+        let hovered = response.hovered() || crate::common::layer::pointer_over(ui, rect);
         let border = if dirty {
             Some(theme.tokens.dirty.color())
         } else if focus_visible(&response) && response.has_focus() {

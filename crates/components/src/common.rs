@@ -13,6 +13,7 @@ pub(crate) mod drag;
 pub(crate) mod drop_spot;
 pub(crate) mod file_drop;
 pub(crate) mod keys;
+pub(crate) mod layer;
 pub(crate) mod memory;
 pub(crate) mod press;
 mod reveal;
@@ -162,7 +163,7 @@ pub(crate) fn group_left_on_press(ui: &Ui, focused: bool, own: Rect) -> bool {
 
 /// Whether the pointer was pressed outside `own`, a field on `layer`, and not on a floating layer
 /// over it.
-fn pressed_elsewhere(ctx: &egui::Context, layer: egui::LayerId, own: Rect) -> bool {
+fn pressed_elsewhere(ctx: &egui::Context, own_layer: egui::LayerId, own: Rect) -> bool {
     let pressed = ctx.input(|input| {
         let pointer = &input.pointer;
         pointer
@@ -170,12 +171,15 @@ fn pressed_elsewhere(ctx: &egui::Context, layer: egui::LayerId, own: Rect) -> bo
             .then(|| pointer.interact_pos())
             .flatten()
     });
-    pressed.is_some_and(
-        |pos| match ctx.layer_id_at(pos).filter(|other| *other != layer) {
+    pressed.is_some_and(|pos| {
+        match ctx
+            .layer_id_at(pos)
+            .filter(|_| !layer::on_top(ctx, own_layer, pos))
+        {
             Some(other) => other.order < egui::Order::Foreground,
-            None => !own.contains(pos),
-        },
-    )
+            None => !own.contains(layer::in_layer(ctx, own_layer, pos)),
+        }
+    })
 }
 
 /// Whether focus that was on the widget `lost`, no longer drawn, may be placed anew: the window has
@@ -758,7 +762,7 @@ pub(crate) fn hold_strip_wheel<R>(
     axis: usize,
 ) {
     let overflows = strip.content_size[axis] > strip.inner_rect.size()[axis] + 0.5;
-    if overflows && ui.rect_contains_pointer(strip.inner_rect) {
+    if overflows && layer::pointer_over(ui, strip.inner_rect) {
         ui.input_mut(|input| {
             if !(input.modifiers.ctrl || input.modifiers.command) {
                 input.smooth_scroll_delta = egui::Vec2::ZERO;

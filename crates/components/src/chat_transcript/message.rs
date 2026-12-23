@@ -623,7 +623,7 @@ impl<'a> ChatMessage<'a> {
         let hovered = [memory.rect, memory.actions]
             .into_iter()
             .flatten()
-            .any(|rect| ui.rect_contains_pointer(rect));
+            .any(|rect| crate::common::layer::pointer_over(ui, rect));
         let focus_within = focused == Some(id)
             || crate::common::focus_within(ui.ctx(), memory.rect)
             || crate::common::focus_within(ui.ctx(), memory.actions);
@@ -1298,7 +1298,9 @@ fn paint_caret(ui: &Ui, theme: &Theme, at: egui::Pos2, line: f32) {
 /// Whether the reader clicked or tapped inside `rect` without dragging, and no control there
 /// took the click: selectable text takes a pointer, not focus.
 fn pressed_beside_controls(ui: &Ui, rect: Rect) -> bool {
-    if !ui.input(|input| input.pointer.primary_clicked()) || !ui.rect_contains_pointer(rect) {
+    if !ui.input(|input| input.pointer.primary_clicked())
+        || !crate::common::layer::pointer_over(ui, rect)
+    {
         return false;
     }
     let ctx = ui.ctx();

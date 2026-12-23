@@ -1,6 +1,7 @@
 //! Popover (`specs/POPOVER.md`).
 
 use crate::common::access::accesskit_node;
+use crate::common::layer::in_layer;
 use crate::strings;
 use egui::{Color32, Context, Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
 use rusty_theme::Theme;
@@ -420,7 +421,11 @@ fn pressed_outside(ctx: &Context, layer: egui::LayerId, trigger: Option<&Respons
     }) else {
         return false;
     };
-    if trigger.is_some_and(|trigger| trigger.interact_rect.contains(pos)) {
+    if trigger.is_some_and(|trigger| {
+        trigger
+            .interact_rect
+            .contains(in_layer(ctx, trigger.layer_id, pos))
+    }) {
         return false;
     }
     ctx.layer_id_at(pos)

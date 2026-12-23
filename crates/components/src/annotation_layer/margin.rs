@@ -15,7 +15,11 @@ use super::stack::{CardCrowding, CardInput, stack_annotation_cards};
 use super::{AnchoredAnnotation, Annotation, Memory};
 use crate::{
     Glyph,
-    common::{focus_visible, paint_focus_halo},
+    common::{
+        focus_visible,
+        layer::{in_layer, on_top},
+        paint_focus_halo,
+    },
     strings,
 };
 
@@ -416,16 +420,16 @@ impl<'a> AnnotationMargin<'a> {
             });
             // Only the part of an entry a scroll area around the layer leaves in view is pressed.
             let visible = rect.intersect(ui.clip_rect());
-            let on_top = |at: Pos2| ctx.layer_id_at(at) == Some(ui.layer_id());
+            let layer = ui.layer_id();
             if pressed_now
                 && let Some(at) = ui.input(|input| input.pointer.interact_pos())
-                && visible.contains(at)
-                && on_top(at)
+                && visible.contains(in_layer(&ctx, layer, at))
+                && on_top(&ctx, layer, at)
             {
                 memory.pressed_entry = Some(placement.id.clone());
             }
             if let Some(at) = released_at
-                && visible.contains(at)
+                && visible.contains(in_layer(&ctx, layer, at))
                 && memory.pressed_entry.as_deref() == Some(key)
                 && !egui::Popup::is_any_open(&ctx)
             {

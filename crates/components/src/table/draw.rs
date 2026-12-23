@@ -2315,7 +2315,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 node.set_disabled();
             }
         });
-        let hovered = ui.rect_contains_pointer(rect) && !disabled;
+        let hovered = crate::common::layer::pointer_over(ui, rect) && !disabled;
 
         // Fills: the mark's tint, hover and selection over the canvas.
         let fills = RowFills {

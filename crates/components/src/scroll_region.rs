@@ -357,7 +357,7 @@ impl ScrollRegion {
         state.range = range;
         let delay = f64::from(self.hide_delay);
         let scrolling = now - state.last_scroll < delay && state.last_scroll > 0.0;
-        let hovering = ui.rect_contains_pointer(viewport);
+        let hovering = crate::common::layer::pointer_over(ui, viewport);
         if hovering || state.hovered {
             state.hover_left = now;
         }

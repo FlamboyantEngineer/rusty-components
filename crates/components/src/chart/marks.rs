@@ -13,6 +13,7 @@ use rusty_theme::{Theme, Weight};
 
 use super::frame::{Key2, Memory, Place, ValueRef};
 use crate::common::focus_visible;
+use crate::common::layer::{in_layer, pointer_over};
 
 /// Where a drawn value takes the pointer.
 #[derive(Clone, Copy, Debug)]
@@ -302,9 +303,10 @@ pub(crate) fn interact(
             ui.memory_mut(|m| m.request_focus(next_id));
         }
     }
-    let hovered = if ui.rect_contains_pointer(area) {
+    let hovered = if pointer_over(ui, area) {
         ui.ctx()
             .pointer_hover_pos()
+            .map(|pos| in_layer(ui.ctx(), ui.layer_id(), pos))
             .and_then(|pos| marks.iter().rposition(|mark| mark.hit.contains(pos)))
     } else {
         None

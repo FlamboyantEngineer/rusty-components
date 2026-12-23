@@ -1,6 +1,7 @@
 //! The numeric viewport shared by the linked line chart and the event chart (RC-CHART-14): a
 //! visible x range over the data's extent, panned, zoomed and reset by pointer and keyboard.
 
+use crate::common::layer::{in_layer, pointer_over};
 use crate::common::{access, drag};
 use egui::{
     CornerRadius, CursorIcon, EventFilter, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo,
@@ -521,11 +522,12 @@ pub(crate) fn viewport(
         }
     }
     // Ctrl+wheel and pinches arrive as zoom, over the cursors, points and events on the plot too.
-    if ui.rect_contains_pointer(rect) {
+    if pointer_over(ui, rect) {
         let zoom = ui.input(egui::InputState::zoom_delta);
         if (zoom - 1.0).abs() > f32::EPSILON
             && let Some(pos) = ui.ctx().pointer_hover_pos()
         {
+            let pos = in_layer(ui.ctx(), ui.layer_id(), pos);
             let anchor = shown_at(state, pos.x);
             state.zoom(scale, extent, 1.0 / f64::from(zoom), anchor);
         }

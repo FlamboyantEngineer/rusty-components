@@ -18,6 +18,7 @@ pub use path::{
 
 use crate::{
     Button, Glyph, Issue, SegmentedChoice, Validation,
+    common::layer::{in_layer, on_top},
     field::{FrameState, paint_control_frame},
     field_value::{
         FieldOptions, Saved, field_option_setters, restore_button, validation_shown,
@@ -639,9 +640,10 @@ fn finished_strokes(
     memory: &mut Memory,
 ) -> Vec<String> {
     let area = surface.interact_rect;
-    let on_surface = |at: Pos2| {
-        surface.enabled() && area.contains(at) && ui.ctx().layer_id_at(at) == Some(surface.layer_id)
-    };
+    let layer = surface.layer_id;
+    let to_layer = |at: Pos2| in_layer(ui.ctx(), layer, at);
+    let on_surface =
+        |at: Pos2| surface.enabled() && area.contains(to_layer(at)) && on_top(ui.ctx(), layer, at);
     let (events, down) = ui.input(|input| {
         let events: Vec<egui::Event> = input
             .events
@@ -666,14 +668,14 @@ fn finished_strokes(
         match event {
             egui::Event::PointerMoved(at) => {
                 if let Some(live) = &mut memory.stroke {
-                    live.stroke.add(to_space(at));
+                    live.stroke.add(to_space(to_layer(at)));
                 }
             }
             egui::Event::PointerButton {
                 pos, pressed: true, ..
             } if on_surface(pos) => {
                 memory.stroke = Some(LiveStroke {
-                    stroke: SignatureStroke::new(to_space(pos)),
+                    stroke: SignatureStroke::new(to_space(to_layer(pos))),
                     against: None,
                 });
             }
@@ -683,7 +685,7 @@ fn finished_strokes(
                 ..
             } => {
                 if let Some(mut live) = memory.stroke.take() {
-                    live.stroke.add(to_space(pos));
+                    live.stroke.add(to_space(to_layer(pos)));
                     finish(live);
                 }
             }

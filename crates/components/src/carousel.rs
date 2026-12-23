@@ -268,7 +268,7 @@ impl<'a> Carousel<'a> {
         let carousel_rect_last: Rect = ui
             .data(|data| data.get_temp(id.with("rect")))
             .unwrap_or(outer);
-        let hovering = ui.rect_contains_pointer(carousel_rect_last)
+        let hovering = crate::common::layer::pointer_over(ui, carousel_rect_last)
             && ui.input(|input| input.pointer.is_moving() || input.pointer.has_pointer());
         let rotation_id: Option<Id> = ui.data(|data| data.get_temp(id.with("rotation")));
         let focus_inside = ui.memory(egui::Memory::focused).is_some_and(|focused| {
