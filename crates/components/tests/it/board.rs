@@ -523,7 +523,7 @@ fn a_card_held_at_the_edge_scrolls_the_host_around_the_board() {
             .center();
         harness.event(Event::PointerMoved(from));
         harness.step();
-        press(&mut harness, from, true);
+        press(&harness, from, true);
         harness.step();
         let edge = egui::pos2(from.x, 300.0);
         harness.event(Event::PointerMoved(edge));
@@ -536,7 +536,7 @@ fn a_card_held_at_the_edge_scrolls_the_host_around_the_board() {
             continue;
         }
         assert!(*host > 200.0, "the host scrolled: {host}");
-        press(&mut harness, edge, false);
+        press(&harness, edge, false);
         harness.run();
         let moves = &harness.state().2;
         assert_eq!(moves.len(), 1);
@@ -549,7 +549,7 @@ fn a_card_held_at_the_edge_scrolls_the_host_around_the_board() {
             .center();
         harness.event(Event::PointerMoved(from));
         harness.step();
-        press(&mut harness, from, true);
+        press(&harness, from, true);
         harness.step();
         harness.event(Event::PointerMoved(egui::pos2(from.x, 10.0)));
         for _ in 0..200 {
