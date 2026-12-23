@@ -2,7 +2,7 @@
 //! preview of an option (RC-CHAT-QUESTION-1).
 
 use egui::{
-    EventFilter, Frame, Id, Key, Margin, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2,
+    EventFilter, Frame, Id, Key, Margin, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2,
     accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
@@ -52,7 +52,8 @@ pub(super) fn question(
         );
         crate::common::access::info_labeled(&title_response, Role::Heading, true, title);
         if let Some(body) = &split.body {
-            Markdown::new("body", body).images(kept.images).show(ui);
+            let shown = Markdown::new("body", body).images(kept.images).show(ui);
+            kept.follow(shown.clicked_link);
         }
         let focus_answer = std::mem::take(&mut kept.focus_answer);
         match item.selection {
@@ -196,11 +197,12 @@ fn choices(
     };
     let mut enter = false;
     let mut focused_option = None;
-    let preview = |ui: &mut Ui, kept: &Kept, draft: &QuestionDraft| {
+    let preview = |ui: &mut Ui, kept: &mut Kept, draft: &QuestionDraft| {
         if let Some(option) =
             super::model::preview_option(item, draft, kept.focused_option.as_deref())
         {
-            preview_panel(ui, option, kept.images);
+            let link = preview_panel(ui, option, kept.images);
+            kept.follow(link);
         }
     };
     let mut body = |ui: &mut Ui, kept: &mut Kept, draft: &mut QuestionDraft| {
@@ -345,6 +347,7 @@ fn rows(
                                 .images(kept.images)
                                 .show(ui);
                             described = Some(shown.document);
+                            kept.follow(shown.clicked_link);
                         });
                     }
                 });
@@ -531,12 +534,13 @@ fn paint_box(ui: &Ui, rect: Rect, ticked: bool, theme: &Theme) {
 }
 
 /// An option's preview: Markdown on the canvas in a bordered box, at most 240 px tall
-/// (`.ui-chat-question__preview { padding: 8px 10px; max-height: 240px }`).
+/// (`.ui-chat-question__preview { padding: 8px 10px; max-height: 240px }`). Answers the link
+/// followed in it.
 fn preview_panel(
     ui: &mut Ui,
     option: &ChatQuestionOption,
     images: crate::MarkupImagePolicy,
-) -> Response {
+) -> Option<String> {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let name = strings::question_preview(&option.label);
@@ -557,9 +561,11 @@ fn preview_panel(
                         option.preview.as_deref().unwrap_or(""),
                     )
                     .images(images)
-                    .show(ui);
-                });
+                    .show(ui)
+                    .clicked_link
+                })
+                .inner
         });
     crate::common::access::info_labeled(&shown.response, Role::Group, true, &name);
-    shown.response
+    shown.inner
 }

@@ -59,6 +59,9 @@ pub struct ChatQuestionResponse {
     pub submitted: Option<Vec<ChatQuestionAnswer>>,
     /// Dismiss was pressed.
     pub dismissed: bool,
+    /// The address of a link in the card the reader followed this frame, for the host to follow one of its
+    /// own, such as `#record`: outside a web page a relative address is only reported.
+    pub clicked_link: Option<String>,
 }
 
 /// What a card keeps between frames, by its id.
@@ -67,6 +70,8 @@ struct Kept {
     drafts: BTreeMap<String, QuestionDraft>,
     /// The shown question's id.
     step: Option<String>,
+    /// The link followed this frame.
+    clicked_link: Option<String>,
     /// Answer fields that show their validation, by question id.
     asking: BTreeSet<String>,
     /// Move focus into the shown question's answer this frame.
@@ -85,6 +90,15 @@ struct Kept {
     dismissing: bool,
     /// What Markdown images draw, as the host set it this frame.
     images: crate::MarkupImagePolicy,
+}
+
+impl Kept {
+    /// Notes a link the reader followed in the card.
+    fn follow(&mut self, link: Option<String>) {
+        if link.is_some() {
+            self.clicked_link = link;
+        }
+    }
 }
 
 /// The value standing for Other among a question's options.
@@ -206,6 +220,7 @@ impl<'a> ChatQuestion<'a> {
             response: ui.response(),
             submitted: None,
             dismissed: false,
+            clicked_link: None,
         };
         let first = self
             .data
@@ -233,7 +248,7 @@ impl<'a> ChatQuestion<'a> {
                 match self.data.status {
                     ChatQuestionStatus::Pending => self.pending(ui, id, &mut kept, &mut out),
                     ChatQuestionStatus::Answered => {
-                        summary::answered(ui, self.data, self.images);
+                        out.clicked_link = summary::answered(ui, self.data, self.images);
                     }
                     ChatQuestionStatus::Dismissed => summary::dismissed(ui, self.data),
                 }
@@ -295,6 +310,7 @@ impl<'a> ChatQuestion<'a> {
             kept.images = self.images;
             answer::question(ui, id, item, draft, kept, editable)
         });
+        out.clicked_link = kept.clicked_link.take();
         if let QuestionRequest::Failed(message) = &self.request {
             let message = message.clone().unwrap_or_else(|| {
                 if kept.dismissing {

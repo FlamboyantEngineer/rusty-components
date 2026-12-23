@@ -2689,6 +2689,9 @@ fn record_parts(
     if let Some(applied) = &response.applied_code {
         events.push(format!("{message}: apply {:?}", applied.code));
     }
+    if let Some(link) = &response.clicked_link {
+        events.push(format!("{message}: followed {link}"));
+    }
 }
 
 /// A message's parts: text with citations, pills and code, groups of steps, sources, files,

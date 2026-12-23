@@ -81,6 +81,9 @@ pub struct ChatResponse {
     pub dismissed_question: Option<ChatRequestTarget>,
     /// Code whose Apply was pressed (`onApplyCode`).
     pub applied_code: Option<AppliedCode>,
+    /// The address of a link in a message the reader followed this frame, for the host to follow one of its
+    /// own, such as `#record`: outside a web page a relative address is only reported.
+    pub clicked_link: Option<String>,
     /// A failed upload in a message whose Retry was pressed: message id, attachment id.
     pub retried_attachment: Option<(String, String)>,
     /// The attach button, or a menu item, asked for the host's file chooser (`onAttach`).
@@ -165,6 +168,7 @@ impl ChatResponse {
             answered: None,
             dismissed_question: None,
             applied_code: None,
+            clicked_link: None,
             retried_attachment: None,
             attach: false,
             dropped: Vec::new(),

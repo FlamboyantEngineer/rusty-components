@@ -109,6 +109,9 @@ pub struct ActivityResponse {
     pub expanded: bool,
     /// The state the reader asked for this frame, also while the caller holds the choice.
     pub toggled: Option<bool>,
+    /// The address of a link in the reasoning the reader followed this frame, for the host to follow one of its
+    /// own, such as `#record`: outside a web page a relative address is only reported.
+    pub clicked_link: Option<String>,
 }
 
 /// Whether an activity part is open: the caller's or the reader's choice, else open while the
@@ -197,6 +200,7 @@ impl Expansion<'_> {
             trigger: shown.trigger,
             expanded: shown.expanded,
             toggled,
+            clicked_link: None,
         }
     }
 }
@@ -316,36 +320,45 @@ impl<'a> ChatReasoning<'a> {
             .trailing((streaming && self.show_spinner).then_some(TraceIcon::Spinner));
         let id = ui.make_persistent_id(("chat-reasoning", &self.id_salt));
         let (text, format, images) = (self.text, self.format, self.images);
-        Expansion {
+        let mut clicked_link = None;
+        let shown = Expansion {
             id,
             choice: self.choice,
             default_expanded: self.default_expanded,
             automatic: self.automatic,
         }
         .show(ui, line, streaming, &label, streaming, &mut |ui| {
-            reasoning_text(ui, id, text, format, images);
-        })
+            clicked_link = reasoning_text(ui, id, text, format, images);
+        });
+        ActivityResponse {
+            clicked_link,
+            ..shown
+        }
     }
 }
 
-/// The reasoning text in muted small type (`.ui-chat-reasoning__text`).
+/// The reasoning text in muted small type (`.ui-chat-reasoning__text`). Answers the link followed.
 fn reasoning_text(
     ui: &mut Ui,
     id: Id,
     text: &str,
     format: ReasoningFormat,
     images: crate::MarkupImagePolicy,
-) {
+) -> Option<String> {
     let theme = Theme::of(ui);
     let size = theme.tokens.font_size_sm;
     ui.style_mut().override_font_id = Some(theme.font(size, rusty_theme::Weight::Regular));
     ui.visuals_mut().override_text_color = Some(theme.muted());
     match format {
         ReasoningFormat::Markdown => {
-            Markdown::new(id.with("text"), text).images(images).show(ui);
+            Markdown::new(id.with("text"), text)
+                .images(images)
+                .show(ui)
+                .clicked_link
         }
         ReasoningFormat::Plain => {
             ui.add(egui::Label::new(text).wrap());
+            None
         }
     }
 }
