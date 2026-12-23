@@ -4,12 +4,13 @@
 use egui::{
     Align2, Id, ImageSource, Popup, PopupCloseBehavior, Rect, RectAlign, Response, Role, Sense,
     Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
-    epaint::text::{LayoutJob, TextFormat, TextWrapping},
+    epaint::text::{LayoutJob, TextFormat},
     pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::{focus_visible, galley, paint_focus_halo};
+use crate::fit::one_line_job;
 use crate::glyph::Glyph;
 use crate::menu::{Band, Menu, Trigger, show_menu_band, show_menu_band_leaving, show_menu_placed};
 use crate::motion::{self, Ease};
@@ -303,11 +304,14 @@ impl<'a> DockUserMenu<'a> {
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         });
         let description_width = description.as_ref().map_or(0.0, |text| text.size().x + 4.0);
-        let name = elided(
+        let name = one_line_job(
             ui,
-            &self.name,
-            theme.font(tokens.font_size_md, Weight::Regular),
-            (end - start - description_width).max(0.0),
+            LayoutJob::simple_singleline(
+                self.name.clone(),
+                theme.font(tokens.font_size_md, Weight::Regular),
+                ui.visuals().text_color(),
+            ),
+            end - start - description_width,
         );
         painter.galley(
             Align2::LEFT_CENTER
@@ -457,18 +461,6 @@ const FLOATING_WIDTH: f32 = 220.0;
 /// The id of the user menu popup of the panel `panel`.
 fn popup_id(panel: Id) -> Id {
     panel.with("user-menu")
-}
-
-/// `text` on one line of at most `width`, ending in an ellipsis when it is cut.
-fn elided(ui: &Ui, text: &str, font: egui::FontId, width: f32) -> std::sync::Arc<egui::Galley> {
-    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, ui.visuals().text_color());
-    job.wrap = TextWrapping {
-        max_width: width,
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
-    ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
 /// The user menu's appearance row, the title of a menu section: its label at the start and a

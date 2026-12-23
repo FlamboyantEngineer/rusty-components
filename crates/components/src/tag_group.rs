@@ -5,15 +5,14 @@ use std::collections::BTreeSet;
 
 use egui::{
     Color32, CornerRadius, FontId, Id, IdSalt, Key, Modifiers, Rect, Response, Sense, Stroke,
-    StrokeKind, TextEdit, Ui, accesskit, pos2,
-    text::{LayoutJob, TextFormat, TextWrapping},
-    vec2,
+    StrokeKind, TextEdit, Ui, accesskit, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
 use crate::{
     Glyph, SelectionMode, Tone,
     common::{focus_visible, paint_focus_halo},
+    fit::one_line,
     strings,
 };
 
@@ -506,10 +505,10 @@ impl TagsLayout<'_, '_> {
                 pos2(rect.min.x + self.look.pad, rect.min.y),
                 pos2(rect.max.x - end, rect.max.y),
             );
-            let galley = one_line(
+            let (galley, _) = one_line(
                 ui,
                 &tag.text,
-                &self.look.font,
+                self.look.font.clone(),
                 theme.text(),
                 text_rect.width(),
             );
@@ -746,25 +745,6 @@ fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
             .x
     })
     .ceil()
-}
-
-/// One line of `text`, cut with an ellipsis past `width` (`text-overflow: ellipsis`).
-fn one_line(
-    ui: &Ui,
-    text: &str,
-    font: &FontId,
-    color: Color32,
-    width: f32,
-) -> std::sync::Arc<egui::Galley> {
-    let mut job =
-        LayoutJob::single_section(text.to_owned(), TextFormat::simple(font.clone(), color));
-    job.wrap = TextWrapping {
-        max_width: width.max(1.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
-    ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
 /// How one tag's body looks this frame.

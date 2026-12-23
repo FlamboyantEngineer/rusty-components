@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use egui::text::{LayoutJob, TextWrapping};
 use egui::{Color32, CornerRadius, FontId, Galley, Painter, Rect, Ui, UiBuilder, pos2, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use super::model::ChatConversation;
+use crate::fit::one_line_job;
 use crate::people::avatar_side;
 use crate::relative_time::{Clock, describe_on, recase};
 use crate::strings::{self, ConversationLabelParts};
@@ -118,17 +118,6 @@ pub(super) fn row_height(theme: &Theme, conversation: &ChatConversation) -> f32 
         None => 0.0,
     };
     (lines.max(start) + 2.0 * PAD_Y).max(MIN_HEIGHT)
-}
-
-/// `text` on one line at most `width` wide, ending in an ellipsis when cut.
-fn one_line(painter: &Painter, mut job: LayoutJob, width: f32) -> Arc<Galley> {
-    job.wrap = TextWrapping {
-        max_width: width.max(0.0),
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('\u{2026}'),
-    };
-    painter.layout_job(job)
 }
 
 /// What a row paints, beyond its background.
@@ -262,8 +251,8 @@ pub(super) fn paint_row(ui: &mut Ui, rect: Rect, row: &RowPaint<'_>) {
         Glyph::BellSlash.paint(&painter, at, muted_text);
         right = at.min.x - MARK_GAP;
     }
-    let title = one_line(
-        &painter,
+    let title = one_line_job(
+        ui,
         match_job(
             &theme,
             &conversation.title,
@@ -300,8 +289,8 @@ pub(super) fn paint_row(ui: &mut Ui, rect: Rect, row: &RowPaint<'_>) {
         };
         // A last message reads on one line, its line breaks as spaces.
         let flat = message.split_whitespace().collect::<Vec<_>>().join(" ");
-        let preview = one_line(
-            &painter,
+        let preview = one_line_job(
+            ui,
             match_job(&theme, &flat, row.query, small, color),
             end - left,
         );

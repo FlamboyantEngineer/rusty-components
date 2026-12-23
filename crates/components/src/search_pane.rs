@@ -1006,52 +1006,31 @@ fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
     galley(ui, text, font.clone()).size().x
 }
 
-/// The most of `text` from its start that fits `width` with an ellipsis after it, cut
-/// between letters.
-fn fit_end(ui: &Ui, text: &str, font: &FontId, width: f32) -> String {
+/// The most of `text` from its start (from its end with `from_end`) that fits `width` with an
+/// ellipsis where it is cut, between letters.
+fn fit(ui: &Ui, text: &str, font: &FontId, width: f32, from_end: bool) -> String {
     if text_width(ui, text, font) <= width {
         return text.to_owned();
     }
     let letters: Vec<&str> = text.graphemes(true).collect();
+    let cut_to = |count: usize| {
+        if from_end {
+            let kept = letters.get(letters.len() - count..).unwrap_or_default();
+            format!("…{}", kept.concat())
+        } else {
+            letters.get(..count).unwrap_or_default().concat() + "…"
+        }
+    };
     let (mut low, mut high) = (0, letters.len());
     while low < high {
         let mid = (low + high).div_ceil(2);
-        let candidate: String = letters.get(..mid).unwrap_or_default().concat() + "…";
-        if text_width(ui, &candidate, font) <= width {
+        if text_width(ui, &cut_to(mid), font) <= width {
             low = mid;
         } else {
             high = mid - 1;
         }
     }
-    letters.get(..low).unwrap_or_default().concat() + "…"
-}
-
-/// The most of `text` from its end that fits `width` with an ellipsis before it, cut
-/// between letters.
-fn fit_start(ui: &Ui, text: &str, font: &FontId, width: f32) -> String {
-    if text_width(ui, text, font) <= width {
-        return text.to_owned();
-    }
-    let letters: Vec<&str> = text.graphemes(true).collect();
-    let (mut low, mut high) = (0, letters.len());
-    while low < high {
-        let mid = (low + high).div_ceil(2);
-        let candidate = String::from("…")
-            + &letters
-                .get(letters.len() - mid..)
-                .unwrap_or_default()
-                .concat();
-        if text_width(ui, &candidate, font) <= width {
-            low = mid;
-        } else {
-            high = mid - 1;
-        }
-    }
-    String::from("…")
-        + &letters
-            .get(letters.len() - low..)
-            .unwrap_or_default()
-            .concat()
+    cut_to(low)
 }
 
 /// A result's first line: its label, its description and, when it cannot be replaced, a mark.
@@ -1092,7 +1071,7 @@ fn paint_meta(
         .map_or(0.0, |description| text_width(ui, description, font));
     if let Some(label) = &result.label {
         let label_room = (room - description_width - 8.0).max(room * 0.4);
-        let text = fit_end(ui, label, strong, label_room);
+        let text = fit(ui, label, strong, label_room, false);
         let shown = line_galley(ui, &text, strong, theme.text());
         let width = shown.size().x;
         painter.galley(
@@ -1103,7 +1082,7 @@ fn paint_meta(
         x += width + 8.0;
     }
     if let Some(description) = &result.description {
-        let text = fit_end(ui, description, font, (right - x).max(0.0));
+        let text = fit(ui, description, font, (right - x).max(0.0), false);
         let shown = line_galley(ui, &text, font, theme.muted());
         painter.galley(
             pos2(x, rect.center().y - shown.size().y / 2.0),
@@ -1166,14 +1145,14 @@ fn paint_snippet(
         if full <= room {
             text.to_owned()
         } else {
-            fit_start(ui, text.trim_start_matches('…'), font, room)
+            fit(ui, text.trim_start_matches('…'), font, room, true)
         }
     };
     let shorten_end = |text: &str, full: f32, room: f32| {
         if full <= room {
             text.to_owned()
         } else {
-            fit_end(ui, text.trim_end_matches('…'), font, room)
+            fit(ui, text.trim_end_matches('…'), font, room, false)
         }
     };
     let parts = [
@@ -1235,8 +1214,8 @@ mod tests {
             let text = "e\u{301}".repeat(20);
             for width in 10..100 {
                 for cut in [
-                    fit_end(ui, &text, &font, width as f32),
-                    fit_start(ui, &text, &font, width as f32),
+                    fit(ui, &text, &font, width as f32, false),
+                    fit(ui, &text, &font, width as f32, true),
                 ] {
                     let kept = cut.trim_matches('…');
                     assert_eq!(kept.chars().count() % 2, 0, "{cut} in {width}");
