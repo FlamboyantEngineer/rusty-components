@@ -175,3 +175,35 @@ fn an_action_row_makes_room_for_a_longer_label() {
     let label = shown_text(&harness, "Alphabetical order");
     assert!(label.is_some_and(|rect| rect.right() < 392.0), "{label:?}");
 }
+
+// RC-SECTION-HEADER-2.2: two sections of one title open and close each on its own, and a section
+// keeps its state when its title changes.
+#[test]
+fn sections_of_one_title_keep_apart() {
+    let mut harness = Harness::new_ui_state(
+        |ui, title: &mut &'static str| {
+            for body in ["First body", "Second body"] {
+                let _ = Section::new(*title).collapsible(true).show(
+                    ui,
+                    |_| {},
+                    |ui| {
+                        ui.label(body);
+                    },
+                );
+            }
+        },
+        "Details",
+    );
+    harness.run();
+    let first = harness
+        .get_all_by_role_and_label(Role::Button, "Details")
+        .next();
+    first.expect("the first section's trigger").click();
+    harness.run();
+    assert!(harness.query_by_label("First body").is_none());
+    assert!(harness.query_by_label("Second body").is_some());
+    *harness.state_mut() = "Details (2)";
+    harness.run();
+    assert!(harness.query_by_label("First body").is_none());
+    assert!(harness.query_by_label("Second body").is_some());
+}

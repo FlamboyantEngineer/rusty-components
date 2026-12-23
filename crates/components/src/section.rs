@@ -167,7 +167,8 @@ impl SectionHeader {
             .parts
             .heading_level
             .unwrap_or_else(|| heading::next_level(ui));
-        let id = ui.make_persistent_id(("section-header", &self.parts.title));
+        // By its place: two of one title keep apart, and a title may change.
+        let id = ui.next_auto_id().with("section-header");
         header(ui, id, &self.parts, level, None, actions)
     }
 }
@@ -364,7 +365,8 @@ impl Section {
             .parts
             .heading_level
             .unwrap_or_else(|| heading::next_level(ui));
-        let id = ui.make_persistent_id(("section", &self.parts.title));
+        // By its place: two of one title keep apart, and a title may change.
+        let id = ui.next_auto_id().with("section");
         let state_id = id.with("expanded");
         let mut expanded = !self.collapsible
             || ui

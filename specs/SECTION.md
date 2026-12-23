@@ -15,7 +15,9 @@
   section's, down to 6, and 3 outside any; a section publishes its level to its content.
 - **2.2** A collapsible section's title is a button holding a 16 px chevron (end while collapsed,
   down while expanded) and the title, inside the heading, with `expanded` state; pressing it shows
-  or hides the content. The state starts from `default_expanded` and is kept in egui memory.
+  or hides the content. The state starts from `default_expanded` and is kept in egui memory by the
+  section's place, not its title: two sections of one title open and close apart, and a title may
+  change. Sections that come and go above others are wrapped in `push_id`.
 - **2.9** A submit of the form around a collapsed section checks the fields in it, and opens it
   for the first field that blocks (RC-FORM-1.12).
 
