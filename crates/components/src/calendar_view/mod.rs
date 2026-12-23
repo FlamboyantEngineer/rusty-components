@@ -868,9 +868,9 @@ impl Run<'_> {
     /// an event that changes keeps its button and focus (RC-CALENDAR-VIEW-2.2).
     fn event_id(&mut self, drawn: &Drawn) -> Id {
         let kind = match drawn.shape {
-            EventShape::Bar { .. } | EventShape::Block { .. } => "grid",
+            EventShape::Bar | EventShape::Block => "grid",
             EventShape::List => "list",
-            EventShape::Agenda { .. } => "agenda",
+            EventShape::Agenda => "agenda",
         };
         let nth = self
             .drawings
@@ -893,7 +893,7 @@ impl Run<'_> {
         let place = FocusPlace {
             id: response.id,
             part,
-            day: drawn.day(),
+            day: drawn.day,
             tab_stop: drawn.tab_stop,
             grid: drawn.shape.changes(),
         };

@@ -125,7 +125,7 @@ pub(crate) fn month_weeks(day: Date, first_day: u32) -> Vec<Vec<Date>> {
     let mut weeks = Vec::new();
     let mut start = first.week_start(first_day);
     while start < next {
-        weeks.push((0..7).map(|offset| start.add_days(offset)).collect());
+        weeks.push(week_days(start, first_day).to_vec());
         start = start.add_days(7);
     }
     weeks
@@ -297,7 +297,7 @@ pub(crate) struct Block {
 }
 
 /// Clips a timed event to `day`, drawn at least `min_minutes` tall short of the day's end.
-fn clip(day: Date, placed: &Placed, min_minutes: f32) -> Option<Block> {
+pub(crate) fn clip(day: Date, placed: &Placed, min_minutes: f32) -> Option<Block> {
     let from = day.days() * DAY;
     let to = from + DAY;
     let shown = !placed.span && placed.start < to && (placed.end > from || placed.start >= from);
@@ -372,11 +372,6 @@ pub(crate) fn layout_day(day: Date, placed: &[Placed], min_minutes: f32) -> Vec<
     }
     flush(&mut cluster, &mut column_ends, &mut result);
     result
-}
-
-/// A preview block for one day: the day's whole width, packed with nothing.
-pub(crate) fn preview_block(day: Date, placed: &Placed, min_minutes: f32) -> Option<Block> {
-    clip(day, placed, min_minutes)
 }
 
 /// The events covering `day`, all-day ones first, then by start, the shorter first, then by
