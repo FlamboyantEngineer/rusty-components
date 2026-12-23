@@ -30,6 +30,8 @@ Reference: ui-components `specs/BREADCRUMB.md`, `labs/reference/breadcrumb.css`.
   modifier are left alone.
 - **2.3** `enabled(false)` disables every crumb and menu.
 - **2.5** A cut label shows the whole label in a tooltip on hover and keyboard focus.
+- **2.6** Trails with one name and the same crumbs in one place are apart: each has its own links,
+  focus and presses.
 
 Not ported: right-to-left mirroring, the provider's link renderer (links open through egui's
 `open_url`, which a host can intercept).

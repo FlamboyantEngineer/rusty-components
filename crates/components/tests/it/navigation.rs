@@ -78,6 +78,36 @@ fn breadcrumb_arrow_keys_move_between_crumbs() {
     assert_eq!(focused_label(&harness).as_deref(), Some("Home"));
 }
 
+// RC-BREADCRUMB-2.6: two trails with one name and the same crumbs in one place are two sets of
+// links: Tab reaches each, and each reports its own press.
+#[test]
+fn two_breadcrumbs_in_one_place_keep_apart() {
+    let mut harness = Harness::new_ui_state(
+        |ui, pressed: &mut Vec<usize>| {
+            for index in 0..2 {
+                let crumbs = vec![Crumb::new("Home"), Crumb::new("Garden")];
+                if Breadcrumb::new(crumbs).show(ui).action.is_some() {
+                    pressed.push(index);
+                }
+            }
+            ui.add(rusty_components::Button::new("after"));
+        },
+        Vec::new(),
+    );
+    let mut stops = Vec::new();
+    for _ in 0..3 {
+        harness.key_press(Key::Tab);
+        harness.run();
+        stops.push(focused_label(&harness).unwrap_or_default());
+        if stops.len() < 3 {
+            harness.key_press(Key::Enter);
+            harness.run();
+        }
+    }
+    assert_eq!(stops, ["Home", "Home", "after"]);
+    assert_eq!(harness.state(), &vec![0, 1]);
+}
+
 // RC-BREADCRUMB-1.7: a narrow menu trail keeps the first and current crumbs and lists the
 // hidden ones in a menu named by their count.
 #[test]
