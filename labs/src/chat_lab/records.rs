@@ -321,7 +321,7 @@ pub(crate) fn record_references(ui: &mut Ui, lab: &mut ChatLab) {
             let out = narrow(ui, 560.0, |ui| {
                 Chat::new(
                     "lab-references",
-                    either(&state.messages, second),
+                    either(&state.messages, second).as_slice(),
                     &people,
                     READER,
                 )
@@ -432,11 +432,11 @@ pub(crate) fn records_from_sidebar(ui: &mut Ui, lab: &mut ChatLab) {
                 let out = narrow(ui, 520.0, |ui| {
                     Chat::new(
                         "lab-records",
-                        either(&state.messages, second),
+                        either(&state.messages, second).as_slice(),
                         &people,
                         READER,
                     )
-                    .conversation(either(&scopes, second))
+                    .conversation(either::<&str>(&scopes, second))
                     .title("Trip planner")
                     .composer(true)
                     .height(420.0)

@@ -485,7 +485,7 @@ pub(crate) fn draft_files(ui: &mut Ui, lab: &mut ChatLab) {
                     .label(title)
                     .height(360.0)
                     .accepts_files(true)
-                    .attachments(either(&drafts.drafts, drafts.tower))
+                    .attachments(either(&drafts.drafts, drafts.tower).as_slice())
                     .composer_start_controls(|ui, controls| {
                         controls.attach(ui);
                     })

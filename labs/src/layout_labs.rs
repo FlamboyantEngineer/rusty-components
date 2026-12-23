@@ -642,7 +642,10 @@ fn details_pane(mut pane: DockPaneUi<'_>, state: &mut LayoutState) {
                 for index in 1..=12 {
                     heading(
                         ui,
-                        cycled(&["Kenji Watanabe", "Amara Okafor", "Maria Santos"], index),
+                        cycled::<&str, _>(
+                            &["Kenji Watanabe", "Amara Okafor", "Maria Santos"],
+                            index,
+                        ),
                     );
                     muted(
                         ui,

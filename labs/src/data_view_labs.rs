@@ -1104,7 +1104,7 @@ fn stock(count: u32) -> Vec<Stock> {
         .map(|n| Stock {
             id: format!("row-{n}"),
             name: format!("Item {n}"),
-            city: cycled(&CITIES, n as usize),
+            city: cycled::<&str, _>(&CITIES, n as usize),
             amount: (n * 37) % 1000,
         })
         .collect()

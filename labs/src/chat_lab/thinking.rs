@@ -267,7 +267,7 @@ pub(crate) fn thinking_styles(ui: &mut Ui, lab: &mut ChatLab) {
                 style_chat(
                     ui,
                     style,
-                    cycled(&PHASES, *index),
+                    cycled::<&str, _>(&PHASES, *index),
                     &format!("replay-{style}"),
                 );
             });
