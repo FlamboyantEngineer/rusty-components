@@ -38,8 +38,6 @@ const ROW_GAP: f32 = 1.0;
 /// Placeholder rows while the conversations load, and while more load.
 const LOADING_ROWS: usize = 6;
 const LOADING_MORE_ROWS: usize = 2;
-/// A pause this long ends the letters typed to find a row.
-const TYPEAHEAD_PAUSE: f64 = 1.0;
 
 type ContextMenuFn<'a> = Box<dyn FnMut(&mut Menu<'_>, &ChatConversation) + 'a>;
 type HasMenuFn<'a> = Box<dyn Fn(&ChatConversation) -> bool + 'a>;
@@ -439,7 +437,7 @@ impl ChatList<'_> {
             });
             let now = list.input(|input| input.time);
             let mut found = None;
-            if now - state.typed_at > TYPEAHEAD_PAUSE {
+            if now - state.typed_at > crate::fit::TYPEAHEAD_PAUSE {
                 state.typed.clear();
             }
             for text in typed {

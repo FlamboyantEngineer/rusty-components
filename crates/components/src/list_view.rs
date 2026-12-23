@@ -30,10 +30,6 @@ use crate::{
 /// Rows a list view draws when it virtualizes by itself: more than this many (RC-LIST-ROW-3.6).
 pub const AUTO_VIRTUALIZE_ROWS: usize = 100;
 
-/// Typed characters join one search while they come within this many seconds (React Aria's
-/// typeahead).
-const TYPEAHEAD_SECONDS: f64 = crate::fit::TYPEAHEAD_PAUSE;
-
 /// How many rows the reader may select (`selectionMode`, RC-LIST-ROW-3.3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SelectionMode {
@@ -498,7 +494,7 @@ impl ListView {
             .collect();
         let mut memory: ViewMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         if memory.focused.is_some() {
-            memory.typeahead.hold_space(ui, TYPEAHEAD_SECONDS);
+            memory.typeahead.hold_space(ui, crate::fit::TYPEAHEAD_PAUSE);
         }
         if memory.stop.is_none() {
             memory.stop = items
@@ -1261,7 +1257,7 @@ impl ListView {
                     .typeahead
                     .step(
                         ui,
-                        TYPEAHEAD_SECONDS,
+                        crate::fit::TYPEAHEAD_PAUSE,
                         TypeaheadFold::Lowercase,
                         from,
                         keys.len(),

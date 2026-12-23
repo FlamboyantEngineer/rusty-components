@@ -32,9 +32,6 @@ use model::{
     Filtered, Visit, filter_shown, indeterminate, match_ancestors, preorder, propagate, sections,
 };
 
-/// Seconds within which typed letters search together.
-const TYPEAHEAD_SECONDS: f64 = crate::fit::TYPEAHEAD_PAUSE;
-
 /// A tree holding more items than this virtualizes by itself (RC-TREE-4.5).
 pub const TREE_AUTO_VIRTUALIZE: usize = 100;
 
@@ -773,7 +770,7 @@ impl<'a> Tree<'a> {
         if let Some(stop) = &memory.stop
             && ui.memory(|m| m.has_focus(id.with(("row", stop))))
         {
-            memory.typeahead.hold_space(ui, TYPEAHEAD_SECONDS);
+            memory.typeahead.hold_space(ui, crate::fit::TYPEAHEAD_PAUSE);
         }
         let theme = Theme::of(ui);
         let mut focused_row: Option<usize> = None;
@@ -1629,7 +1626,7 @@ impl<'a> Tree<'a> {
             .typeahead
             .step(
                 ui,
-                TYPEAHEAD_SECONDS,
+                crate::fit::TYPEAHEAD_PAUSE,
                 TypeaheadFold::Lowercase,
                 place,
                 rows.len(),
