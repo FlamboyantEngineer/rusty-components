@@ -752,3 +752,19 @@ fn body_and_reactions_draw_for_each_comment() {
     assert!(reactions.top() >= text.bottom());
     harness.get_by_label("Reactions of 2");
 }
+
+// RC-COMMENT-THREAD-1.5: any count of visible replies is safe, "all of them" included.
+#[test]
+fn every_reply_shows_when_the_limit_is_the_largest() {
+    for limit in [usize::MAX, usize::MAX - 1, 5] {
+        let mut harness = harness(Host {
+            comments: (1..=6)
+                .map(|n| comment(&n.to_string(), "Ben Okafor", &format!("Note {n}")))
+                .collect(),
+            visible_replies: Some(limit),
+            ..Host::default()
+        });
+        harness.run();
+        assert_eq!(articles(&harness), 6, "{limit}");
+    }
+}

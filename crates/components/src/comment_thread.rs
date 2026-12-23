@@ -1073,7 +1073,7 @@ impl<'a> CommentThread<'a> {
         // Which replies show: the opener, then the latest `visible_replies`, unless revealed or a
         // hidden reply is being edited, confirmed or highlighted (RC-COMMENT-THREAD-1.5).
         let hidden = match self.visible_replies {
-            Some(limit) if !memory.show_all && comments.len() > limit + 1 => {
+            Some(limit) if !memory.show_all && comments.len().saturating_sub(1) > limit => {
                 let start = 1;
                 let end = comments.len() - limit;
                 let busy = comments
