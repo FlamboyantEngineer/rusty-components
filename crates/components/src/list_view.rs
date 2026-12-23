@@ -21,7 +21,7 @@ use crate::{
     common::{
         auto_scroll::{auto_scroll, auto_scroll_around},
         drag_abandoned,
-        drop_spot::{drop_target, next_spot, spot_allowed},
+        drop_spot::{drop_at, next_spot, spot_allowed},
         focus_is_free, focus_visible, paint_focus_inset, touch,
     },
     fit::{Step, hold_arrows, nearest_remaining_by, one_line, step_pressed_with_modifiers},
@@ -1146,18 +1146,10 @@ impl ListView {
     /// The move a drop of `keys` at `spot` reports: refused where nothing would move, and
     /// without the rows disabled by now.
     fn finish_drop(&self, pass: &Pass<'_>, keys: &[String], spot: usize) -> Option<ListMove> {
-        let order = pass.memory_items();
-        let moved: Vec<String> = order
-            .iter()
-            .filter(|key| keys.iter().any(|dragged| dragged == **key) && !self.is_disabled(key))
-            .map(|key| (*key).to_owned())
-            .collect();
-        if !spot_allowed(order, &moved, spot) {
-            return None;
-        }
-        let (target, position) = drop_target(order, &moved, spot)?;
+        let movable = |key: &str| !self.is_disabled(key);
+        let (keys, target, position) = drop_at(pass.memory_items(), keys, spot, movable)?;
         Some(ListMove {
-            keys: moved,
+            keys,
             target,
             position,
         })

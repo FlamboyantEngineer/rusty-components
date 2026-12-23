@@ -22,7 +22,6 @@ use super::{
     history::Step,
     layout::{ColumnPin, ColumnPosition, arrange_columns, group_runs, move_column, step_column},
     order::{OrderCache, order_rows},
-    reorder,
     rows::next_sort,
     sizing::{ColumnWidth, Track, track_widths},
     tree::{Forest, Node, NodeKind, RowLayout, RowPin, detail_key},
@@ -1877,6 +1876,17 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         indent + size + 4.0
     }
 
+    /// The move a drop of `keys` at `spot` reports.
+    fn drop_at(&self, keys: &[String], spot: usize) -> Option<super::TableMove> {
+        let movable = |key: &str| self.movable(key);
+        let (keys, target, position) = drop_spot::drop_at(&self.order, keys, spot, movable)?;
+        Some(super::TableMove {
+            keys,
+            target,
+            position,
+        })
+    }
+
     /// Whether the row `key` may move: a top-level row of the page, enabled and accepted by
     /// `can_move` (RC-TABLE-5.2).
     fn movable(&self, key: &str) -> bool {
@@ -2003,9 +2013,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if response.clicked() && response.has_focus() && keyed(ui) == Some(Key::Enter) && enabled {
             // Enter starts a keyboard drag at the first spot past the row, and drops it there.
             if let Some(drag) = self.memory.key_drag.take() {
-                self.out.row_move = reorder::drop_at(&self.order, &drag.keys, drag.spot, |known| {
-                    self.movable(known)
-                });
+                self.out.row_move = self.drop_at(&drag.keys, drag.spot);
             } else {
                 let keys = self.drag_keys(&key);
                 let from = self
@@ -2074,8 +2082,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.scroll_at_edges(ui);
             } else {
                 if let Some(spot) = self.memory.row_drop.take() {
-                    self.out.row_move =
-                        reorder::drop_at(&self.order, &keys, spot, |known| self.movable(known));
+                    self.out.row_move = self.drop_at(&keys, spot);
                 }
                 self.memory.row_drag = None;
             }
