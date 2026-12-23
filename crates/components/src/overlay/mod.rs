@@ -1044,6 +1044,19 @@ pub(crate) fn focus_moved_out(ctx: &Context, layers: &[Id], own: &[Id], by_tab: 
         && focused.is_some_and(|focused| !own.contains(&focused))
 }
 
+/// Whether `upper` lies above `lower` on the screen.
+fn over(ctx: &Context, upper: LayerId, lower: LayerId) -> bool {
+    let order: Vec<LayerId> = ctx.memory(|memory| memory.layer_ids().collect());
+    let place = |layer| order.iter().position(|id| *id == layer);
+    place(upper) > place(lower)
+}
+
+/// Whether the focus of a widget on `at` is within the panel on `layer`: a list opened inside may
+/// hold it on its own layer above; a dialog that took it is outside.
+pub(crate) fn within(ctx: &Context, at: LayerId, layer: LayerId) -> bool {
+    at == layer || over(ctx, at, layer) && ctx.memory(egui::Memory::top_modal_layer) != Some(at)
+}
+
 /// Whether `trigger` is drawn wholly outside what its Ui shows, such as scrolled away.
 pub(crate) fn out_of_sight(trigger: &Response) -> bool {
     trigger.rect.is_positive() && !trigger.interact_rect.is_positive()

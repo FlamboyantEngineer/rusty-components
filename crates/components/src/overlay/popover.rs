@@ -6,8 +6,8 @@ use egui::{Color32, Context, Id, Margin, Order, Rect, Response, Ui, accesskit::R
 use rusty_theme::Theme;
 
 use super::{
-    Close, CloseReason, Float, Focus, InitialFocus, Placement, Side, blocking_layer, panel_frame,
-    settle, stack_touch, title_row,
+    Close, CloseReason, Float, Focus, InitialFocus, Placement, Side, blocking_layer, over,
+    panel_frame, settle, stack_touch, title_row, within,
 };
 
 /// `POPOVER_OFFSET`: the gap between the trigger and the panel.
@@ -419,13 +419,6 @@ fn pressed_outside(ctx: &Context, layer: egui::LayerId, trigger: Option<&Respons
         .is_none_or(|at| at != layer && !over(ctx, at, layer))
 }
 
-/// Whether `upper` lies above `lower` on the screen.
-fn over(ctx: &Context, upper: egui::LayerId, lower: egui::LayerId) -> bool {
-    let order: Vec<egui::LayerId> = ctx.memory(|memory| memory.layer_ids().collect());
-    let place = |layer| order.iter().position(|id| *id == layer);
-    place(upper) > place(lower)
-}
-
 /// Whether keyboard focus is on a widget outside the popover's layer and its trigger.
 fn focus_left(ctx: &Context, layer: egui::LayerId, trigger: Option<&Response>) -> bool {
     let Some(focused) = ctx.memory(egui::Memory::focused) else {
@@ -434,10 +427,6 @@ fn focus_left(ctx: &Context, layer: egui::LayerId, trigger: Option<&Response>) -
     if trigger.is_some_and(|trigger| trigger.id == focused) {
         return false;
     }
-    // A list opened inside may hold focus on its own layer above; a dialog that took it is outside.
-    ctx.read_response(focused).is_some_and(|response| {
-        let at = response.layer_id;
-        at != layer
-            && (!over(ctx, at, layer) || ctx.memory(egui::Memory::top_modal_layer) == Some(at))
-    })
+    ctx.read_response(focused)
+        .is_some_and(|response| !within(ctx, response.layer_id, layer))
 }
