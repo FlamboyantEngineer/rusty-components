@@ -1,11 +1,14 @@
 //! Row groups' pure parts: what the rows group by, the groups' keys and order, and the built-in
 //! aggregates (RC-TABLE-13).
 
-use std::{cmp::Ordering, collections::BTreeSet};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeSet, HashMap},
+};
 
 use super::{
-    CellValue, compare_cell_values,
-    rows::{format_number, unsigned_zero},
+    CellValue,
+    rows::{SortKey, compare_keys, format_number, sort_key, unsigned_zero},
 };
 use crate::strings;
 
@@ -64,9 +67,10 @@ pub type AggregateOf<'a, T> = Box<dyn Fn(&[&T]) -> String + 'a>;
 /// Rows by their position, with the row.
 type Placed<'a, T> = Vec<(usize, &'a T)>;
 
-/// Rows of one value: the value, its kind, its key text and the rows.
+/// Rows of one value: the value, its place in the order, its kind, its key text and the rows.
 struct Bucket<'a, T> {
     value: CellValue,
+    order: SortKey,
     kind: Kind,
     text: String,
     rows: Placed<'a, T>,
@@ -106,7 +110,7 @@ pub(super) enum Grouped {
 }
 
 /// The kinds of value that never share a group, in the order equal-looking groups follow.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Kind {
     Text,
     Number,
@@ -198,16 +202,16 @@ pub(super) fn group_rows<'a, T>(
             continue;
         };
         let mut buckets: Vec<Bucket<'a, T>> = Vec::new();
+        let mut known: HashMap<(Kind, String), usize> = HashMap::new();
         for &(at, row) in &rows {
             let value = (grouping.value)(row);
             let kind = kind_of(&value);
             let text = key_text(&value);
-            match buckets
-                .iter_mut()
-                .find(|bucket| bucket.kind == kind && bucket.text == text)
-            {
+            let place = *known.entry((kind, text.clone())).or_insert(buckets.len());
+            match buckets.get_mut(place) {
                 Some(bucket) => bucket.rows.push((at, row)),
                 None => buckets.push(Bucket {
+                    order: sort_key(&value),
                     value,
                     kind,
                     text,
@@ -220,7 +224,7 @@ pub(super) fn group_rows<'a, T>(
             if empty != Ordering::Equal {
                 return empty;
             }
-            let compared = compare_cell_values(&left.value, &right.value);
+            let compared = compare_keys(&left.order, &right.order);
             let compared = if grouping.descending {
                 compared.reverse()
             } else {
@@ -236,6 +240,7 @@ pub(super) fn group_rows<'a, T>(
                 kind,
                 text,
                 rows: members,
+                ..
             } = bucket;
             let marker = match kind {
                 Kind::Text | Kind::Empty => "",

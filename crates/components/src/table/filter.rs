@@ -1,12 +1,12 @@
 //! Column filters: the filter a column offers, the values the reader sets, how a value matches a
 //! cell, and the fields that edit one (RC-TABLE-2.7 to RC-TABLE-2.9).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use egui::Ui;
 use rusty_theme::Size;
 
-use super::rows::{CellValue, compare_cell_values};
+use super::rows::{CellValue, SortKey, compare_keys, sort_key};
 use crate::{
     Button, Choice, DateRange, DateTimeField, Decimal, MatchOptions, MultiChoiceGroup,
     NumberBounds, NumberField, TextField, Variant, normalize_match_text, strings,
@@ -129,17 +129,16 @@ pub(super) fn set_options(
     if !given.is_empty() {
         return given.to_vec();
     }
-    let mut values: Vec<CellValue> = values.collect();
-    values.sort_by(compare_cell_values);
-    let mut options: Vec<String> = Vec::new();
-    for value in &values {
-        if let Some(text) = filter_set_text(value)
-            && !options.contains(&text)
-        {
-            options.push(text);
-        }
-    }
+    let mut options: Vec<(SortKey, String)> = values
+        .filter_map(|value| Some((sort_key(&value), filter_set_text(&value)?)))
+        .collect();
+    options.sort_by(|(left, _), (right, _)| compare_keys(left, right));
+    let mut listed = HashSet::new();
     options
+        .into_iter()
+        .map(|(_, text)| text)
+        .filter(|text| listed.insert(text.clone()))
+        .collect()
 }
 
 /// The width of the filter dialog's fields: `.ui-table__column-filter-dialog { min-width: 240px }`

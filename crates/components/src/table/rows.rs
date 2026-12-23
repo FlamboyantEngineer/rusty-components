@@ -161,7 +161,7 @@ impl SortDescriptor {
 }
 
 /// A value's place in the one order: its kind's rank and its key within the kind.
-enum SortKey {
+pub(super) enum SortKey {
     Empty,
     Text(Vec<Chunk>),
     Number(f64),
@@ -169,13 +169,13 @@ enum SortKey {
 
 /// A run of folded text or of digits, compared naturally.
 #[derive(Debug, PartialEq, Eq)]
-enum Chunk {
+pub(super) enum Chunk {
     Text(String),
     /// Digits without leading zeros.
     Digits(String),
 }
 
-fn sort_key(value: &CellValue) -> SortKey {
+pub(super) fn sort_key(value: &CellValue) -> SortKey {
     match value {
         CellValue::Empty => SortKey::Empty,
         CellValue::Text(text) if text.is_empty() => SortKey::Empty,
@@ -240,7 +240,7 @@ fn compare_chunks(left: &[Chunk], right: &[Chunk]) -> Ordering {
     left.len().cmp(&right.len())
 }
 
-fn compare_keys(left: &SortKey, right: &SortKey) -> Ordering {
+pub(super) fn compare_keys(left: &SortKey, right: &SortKey) -> Ordering {
     let rank = |key: &SortKey| match key {
         SortKey::Empty => 0,
         SortKey::Text(_) => 1,

@@ -2547,3 +2547,54 @@ fn centred_cells_of_controls_stand_in_the_middle() {
         }
     }
 }
+
+#[test]
+fn an_open_set_filter_lists_its_values_once_a_revision() {
+    // RC-TABLE-2.8, RC-TABLE-7.4
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0_usize));
+    let seen = std::rc::Rc::clone(&calls);
+    let rows: Vec<u32> = (0..500).collect();
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 700.0))
+        .build_ui_state(
+            move |ui, (state, revision): &mut (TableState, u64)| {
+                let seen = std::rc::Rc::clone(&seen);
+                let last = 3 + *revision as u32;
+                let columns = [
+                    TableColumn::new("number", "Number", |row: &u32| f64::from(*row).into()),
+                    TableColumn::new("shelf", "Shelf", move |row: &u32| {
+                        seen.set(seen.get() + 1);
+                        format!("Shelf {}", row % last).into()
+                    })
+                    .filter(ColumnFilter::Set(Vec::new())),
+                ];
+                let _ = Table::new("Numbers", &rows, &columns, ToString::to_string)
+                    .max_height(300.0)
+                    .revision(*revision)
+                    .show(ui, state);
+            },
+            (TableState::default(), 0),
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Filter Shelf")
+        .click();
+    harness.run_steps(20);
+    let options = |harness: &Harness<'_, (TableState, u64)>| {
+        harness
+            .query_all_by_role(Role::CheckBox)
+            .filter_map(|choice| choice.accesskit_node().label())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(options(&harness), ["Shelf 0", "Shelf 1", "Shelf 2"]);
+    calls.set(0);
+    harness.step();
+    // Only the drawn cells are read again.
+    assert!(calls.get() < 100, "{} values were read", calls.get());
+    harness.state_mut().1 = 1;
+    harness.run_steps(3);
+    assert_eq!(
+        options(&harness),
+        ["Shelf 0", "Shelf 1", "Shelf 2", "Shelf 3"]
+    );
+}

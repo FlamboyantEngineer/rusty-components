@@ -163,6 +163,8 @@ struct Memory {
     typeahead: Typeahead,
     /// The column whose filter dialog is open.
     filter_open: Option<String>,
+    /// The options of the set filter whose dialog is open, kept while the owner's revision holds.
+    filter_options: Option<(OptionsKey, Vec<String>)>,
     /// The rows a pointer drag moves, and the spot it would drop them at.
     row_drag: Option<Vec<String>>,
     row_drop: Option<usize>,
@@ -185,6 +187,10 @@ struct Memory {
     /// The summary row's texts by column id, worked out under that kept order (RC-TABLE-12.1).
     footers: Option<(Arc<OrderCache>, BTreeMap<String, String>)>,
 }
+
+/// What the options of a set filter are listed from: the owner's revision, the number of rows and
+/// the column.
+type OptionsKey = (u64, usize, String);
 
 #[derive(Debug, Default)]
 struct Outcome {
@@ -3090,11 +3096,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             return;
         }
         let options = match &kind {
-            ColumnFilter::Set(given) => {
-                // Every row given, nested or not, filtered out or not, on any page.
-                let forest = Forest::build(self.table.rows, self.table.child_rows.as_ref());
-                set_options(given, forest.rows.iter().map(|row| (column.value)(row)))
-            }
+            ColumnFilter::Set(given) => self.filter_options(column, given),
             ColumnFilter::Text | ColumnFilter::Number | ColumnFilter::Date => Vec::new(),
         };
         let mut value = self.state.filters.get(&column_id).cloned();
@@ -3593,6 +3595,28 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.clear_selection();
             }
         }
+    }
+
+    /// The options of `column`'s set filter: the `given` ones, else the values of every row given,
+    /// nested or not, filtered out or not, on any page.
+    fn filter_options(&mut self, column: &TableColumn<'_, T>, given: &[String]) -> Vec<String> {
+        if !given.is_empty() {
+            return given.to_vec();
+        }
+        let rows = self.table.rows;
+        let key = self
+            .table
+            .revision
+            .map(|revision| (revision, rows.len(), column.id.clone()));
+        if let Some((of, options)) = &self.memory.filter_options
+            && Some(of) == key.as_ref()
+        {
+            return options.clone();
+        }
+        let forest = Forest::build(rows, self.table.child_rows.as_ref());
+        let options = set_options(&[], forest.rows.iter().map(|row| (column.value)(row)));
+        self.memory.filter_options = key.map(|key| (key, options.clone()));
+        options
     }
 
     /// Takes a space typed during a search from the focused row or cell, which it would press
