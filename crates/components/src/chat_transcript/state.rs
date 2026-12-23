@@ -168,6 +168,16 @@ impl Memory {
             ..Self::default()
         }
     }
+
+    /// The height a row not measured yet is taken for: the measured rows' average, in whole
+    /// points, so that runs of such rows add up to the same place wherever they are cut.
+    pub(crate) fn average_height(&self) -> f32 {
+        if self.heights.is_empty() {
+            48.0
+        } else {
+            (self.heights.values().sum::<f32>() / self.heights.len() as f32).round()
+        }
+    }
 }
 
 #[cfg(test)]

@@ -55,6 +55,7 @@ struct Host {
     first_unread: Option<String>,
     inert: bool,
     actions: bool,
+    conversation: Option<u32>,
 }
 
 fn host(count: usize) -> Host {
@@ -98,7 +99,11 @@ fn harness_stepping(host: Host, step: f32) -> Harness<'static, Host> {
                     .collect();
                 let items = host.items.clone();
                 let actions = host.actions;
-                let out = ChatTranscript::new("chat", &entries)
+                let mut transcript = ChatTranscript::new("chat", &entries);
+                if let Some(conversation) = host.conversation {
+                    transcript = transcript.conversation(conversation);
+                }
+                let out = transcript
                     .virtualized(host.virtualized)
                     .keep(host.kept.as_deref())
                     .highlighted(host.highlighted.as_deref())
@@ -1055,4 +1060,39 @@ fn read_receipts_name_and_list_the_readers() {
         );
     }
     harness.get_by_label("Eli");
+}
+
+// RC-CHAT-TRANSCRIPT-1.6: a run of undrawn rows keeps its whole height below the history line or
+// a kept row, so a slow wheel moves the view as far as it does without them, and then it rests.
+#[test]
+fn a_slow_wheel_moves_a_virtualized_history() {
+    let travel = |has_older: bool, kept: Option<&str>, step: f32| {
+        let mut host = host(60);
+        host.virtualized = true;
+        host.has_older = has_older;
+        host.kept = kept.map(str::to_owned);
+        let mut harness = harness_stepping(host, 1.0 / 60.0);
+        harness.run_steps(10);
+        let from = top_of_note(&harness, 59);
+        for _ in 0..20 {
+            wheel(&harness, step);
+            harness.run_steps(1);
+        }
+        harness.run_steps(60);
+        let moved = top_of_note(&harness, 59) - from;
+        let resting = (0..20).all(|_| {
+            harness.run_steps(1);
+            !repaints(&harness)
+        });
+        (moved, resting)
+    };
+    for step in [8.0, 30.0] {
+        let (plain, _) = travel(false, None, step);
+        assert!(plain > 15.0 * step, "{plain}");
+        for (has_older, kept) in [(true, None), (false, Some("m0"))] {
+            let (moved, resting) = travel(has_older, kept, step);
+            assert!((moved - plain).abs() < 1.0, "{moved} for {plain}, {kept:?}");
+            assert!(resting, "it keeps repainting: {has_older} {kept:?} {step}");
+        }
+    }
 }

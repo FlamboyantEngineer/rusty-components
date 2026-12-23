@@ -595,18 +595,14 @@ impl<'a> ChatTranscript<'a> {
                     let mut index = 0;
                     while let Some(entry) = self.entries.get(index) {
                         if !flag(&shown, index) {
-                            // Only a row or the history line before the run left the layout's
-                            // own gap.
-                            let gap_before = index > 0 || history > 0.0;
                             let mut skip = 0.0;
                             while index < self.entries.len() && !flag(&shown, index) {
                                 skip += height_at(index) + GAP;
                                 index += 1;
                             }
-                            // A run of undrawn rows keeps its room, the last gap being the
-                            // layout's own.
-                            let room = if gap_before { skip - GAP } else { skip };
-                            ui.add_space(room.round());
+                            // A run of undrawn rows keeps its whole room: the cursor stands
+                            // past the gap before it, and `add_space` adds none of its own.
+                            ui.add_space(skip);
                             continue;
                         }
                         let top = ui.cursor().min.y;
@@ -851,11 +847,7 @@ impl<'a> ChatTranscript<'a> {
     /// The layout's estimates: each row's height as measured, else the average, and the tops
     /// they give below the history line.
     fn estimates(&self, memory: &Memory) -> Estimates {
-        let average = if memory.heights.is_empty() {
-            48.0
-        } else {
-            memory.heights.values().sum::<f32>() / memory.heights.len() as f32
-        };
+        let average = memory.average_height();
         let heights: Vec<f32> = self
             .entries
             .iter()
@@ -1314,11 +1306,7 @@ impl<'a> ChatTranscript<'a> {
 
     /// A row's top from last frame's measurements.
     fn top_of(&self, memory: &Memory, index: usize) -> f32 {
-        let average = if memory.heights.is_empty() {
-            48.0
-        } else {
-            memory.heights.values().sum::<f32>() / memory.heights.len() as f32
-        };
+        let average = memory.average_height();
         let history = if self.has_older || self.loading_older {
             HISTORY
         } else {
