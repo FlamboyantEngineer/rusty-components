@@ -9,7 +9,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, Date, Glyph, Placement, Variant,
-    common::{focus_visible, galley, paint_focus_halo},
+    common::{focus_visible, galley, paint_focus_halo, press::pressed_within},
     overlay::Float,
     picker::popup_frame,
     strings,
@@ -112,13 +112,7 @@ impl Calendar<'_> {
                 .show(ui, |ui| self.body(ui, &theme, &mut shown));
         });
         shown.rect = rect;
-        shown.pressed_inside = ctx.input(|input| {
-            input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pos| rect.contains(pos))
-        });
+        shown.pressed_inside = pressed_within(ctx, rect);
         shown
     }
 

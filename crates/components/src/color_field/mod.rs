@@ -17,10 +17,11 @@ use crate::{
     common::{
         focus_visible, galley,
         keys::{CommitRule, commit_keys},
+        press::pressed_within,
     },
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
-    overlay::{Float, abandoned},
+    overlay::{Float, left_popup},
     picker::popup_frame,
     strings,
 };
@@ -487,13 +488,6 @@ impl<'a> ColorField<'a> {
                     memory.changed = true;
                 }
             }
-            let pressed_outside = ui.input(|input| {
-                input.pointer.any_pressed()
-                    && input
-                        .pointer
-                        .interact_pos()
-                        .is_some_and(|pos| !rect.contains(pos) && !opener.rect.contains(pos))
-            });
             if report.cleared {
                 *self.value = None;
                 outcome.changed = true;
@@ -501,14 +495,15 @@ impl<'a> ColorField<'a> {
                 memory.open = false;
                 outcome.open_changed = Some(false);
                 focus_trigger = true;
-            } else if pressed_outside && outcome.open_changed.is_none() {
-                memory.open = false;
-                outcome.open_changed = Some(false);
             } else if outcome.open_changed.is_none()
-                && let Some(refocus) =
-                    abandoned(&opener, &[id.with("popover")], &[opener.id, control_id])
+                && let Some(refocus) = left_popup(
+                    &opener,
+                    (pressed_within(ui.ctx(), rect), &[opener.rect]),
+                    &[id.with("popover")],
+                    &[opener.id, control_id],
+                )
             {
-                // The keyboard went on, or the trigger scrolled away (RC-OVERLAY-1.7).
+                // A press elsewhere, the keyboard went on, or the trigger scrolled away (RC-OVERLAY-1.7).
                 memory.open = false;
                 outcome.open_changed = Some(false);
                 focus_trigger = refocus;

@@ -1483,6 +1483,7 @@ impl<'a> PdfViewer<'a> {
         }
         let hovered = ctx
             .pointer_hover_pos()
+            .map(|pointer| crate::common::press::in_layer(&ctx, ui.layer_id(), pointer))
             .is_some_and(|pointer| rect.contains(pointer));
         if hovered {
             let mut steps = 0_i32;

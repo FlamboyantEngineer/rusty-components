@@ -21,7 +21,7 @@ use crate::{
     describe_relative_time,
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
-    overlay::abandoned,
+    overlay::left_popup,
     picker::{Row, RowKey, list, step_key},
     strings,
 };
@@ -757,22 +757,13 @@ impl<'a> RelativeDateField<'a> {
         } else {
             memory.list = None;
         }
-        // A press outside the trigger and the popovers closes them.
-        let pressed_outside = ui.input(|input| {
-            input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pos| !trigger_rect.contains(pos))
-        });
-        if memory.open && pressed_outside && !pressed_inside && open_changed.is_none() {
-            set_open(&mut memory, false, &mut open_changed);
-        }
-        // So do the keyboard moving on and the trigger scrolling away (RC-OVERLAY-1.7).
+        // A press outside the trigger and the popovers closes them, as do the keyboard moving on
+        // and the trigger scrolling away (RC-OVERLAY-1.7).
         if memory.open
             && open_changed.is_none()
-            && let Some(refocus) = abandoned(
+            && let Some(refocus) = left_popup(
                 &trigger,
+                (pressed_inside, &[trigger_rect]),
                 &[
                     id.with("list").with("popup"),
                     id.with("calendar").with("popover"),

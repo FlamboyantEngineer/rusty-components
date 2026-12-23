@@ -195,3 +195,4 @@ mod tree_compare;
 mod typing;
 mod widgets;
 mod wizard;
+mod zoomed_presses;

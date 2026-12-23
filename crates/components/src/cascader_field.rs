@@ -10,11 +10,11 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, FieldReport, Glyph, Issue, Placement, PlacementAlign, Validation,
-    common::{focus_visible, galley},
+    common::{focus_visible, galley, press::pressed_within},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
     fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
-    overlay::{Float, abandoned, height_left},
+    overlay::{Float, height_left, left_popup},
     picker::popup_frame,
     strings,
 };
@@ -441,16 +441,23 @@ impl<'a> CascaderField<'a> {
         }
 
         if memory.open {
-            let panels_outcome = self.panels(ui, id, trigger_rect, &mut memory, &mut outcome);
-            // The keyboard moving on and the trigger scrolling away close it (RC-OVERLAY-1.7).
-            if outcome.open_changed.is_none()
-                && let Some(refocus) = abandoned(&trigger, &[id.with("popover")], &[trigger_id])
+            let (chosen, inside) = self.panels(ui, id, trigger_rect, &mut memory, &mut outcome);
+            // A press elsewhere, the keyboard moving on and the trigger scrolling away close it
+            // (RC-OVERLAY-1.7).
+            if chosen.is_none()
+                && outcome.open_changed.is_none()
+                && let Some(refocus) = left_popup(
+                    &trigger,
+                    (inside, &[trigger_rect]),
+                    &[id.with("popover")],
+                    &[trigger_id],
+                )
             {
                 memory.open = false;
                 outcome.open_changed = Some(false);
                 focus_trigger = refocus;
             }
-            if let Some(path) = panels_outcome {
+            if let Some(path) = chosen {
                 if self.value.as_ref() != Some(&path) {
                     *self.value = Some(path);
                 }
@@ -597,7 +604,7 @@ impl<'a> CascaderField<'a> {
         anchor: Rect,
         memory: &mut Memory,
         outcome: &mut Outcome,
-    ) -> Option<Vec<String>> {
+    ) -> (Option<Vec<String>>, bool) {
         let theme = Theme::of(ui);
         self.settle_pending(memory, outcome);
         // Branches shown in this opening whose children are missing load (RC-CASCADER-FIELD-3.1).
@@ -765,18 +772,7 @@ impl<'a> CascaderField<'a> {
                 }
             }
         }
-        let pressed_outside = ui.input(|input| {
-            input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pos| !rect.contains(pos) && !anchor.contains(pos))
-        });
-        if chosen.is_none() && pressed_outside && outcome.open_changed.is_none() {
-            memory.open = false;
-            outcome.open_changed = Some(false);
-        }
-        chosen
+        (chosen, pressed_within(ui.ctx(), rect))
     }
 
     /// One level's options (RC-CASCADER-FIELD-1.2, RC-CASCADER-FIELD-2.1).

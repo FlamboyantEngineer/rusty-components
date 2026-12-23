@@ -10,10 +10,10 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Button, Date, FieldReport, Glyph, Issue, Placement, PlacementAlign, Validation, Validity,
     Variant,
-    common::{focus_visible, galley, paint_focus_halo},
+    common::{focus_visible, galley, paint_focus_halo, press::pressed_within},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
-    overlay::{Float, abandoned},
+    overlay::{Float, left_popup},
     picker::popup_frame,
     strings,
 };
@@ -610,13 +610,6 @@ impl<'a> PeriodField<'a> {
                 memory.page = page_of(next);
                 memory.focus_now = true;
             }
-            let pressed_outside = ui.input(|input| {
-                input.pointer.any_pressed()
-                    && input
-                        .pointer
-                        .interact_pos()
-                        .is_some_and(|pos| !rect.contains(pos) && !trigger_rect.contains(pos))
-            });
             if let Some(index) = picked {
                 // A pick commits and closes; a read-only field picks nothing.
                 if editable {
@@ -629,13 +622,15 @@ impl<'a> PeriodField<'a> {
                 memory.open = false;
                 open_changed = Some(false);
                 focus_trigger = true;
-            } else if pressed_outside && open_changed.is_none() {
-                memory.open = false;
-                open_changed = Some(false);
             } else if open_changed.is_none()
-                && let Some(refocus) = abandoned(&trigger, &[id.with("popover")], &[trigger_id])
+                && let Some(refocus) = left_popup(
+                    &trigger,
+                    (pressed_within(ui.ctx(), rect), &[trigger_rect]),
+                    &[id.with("popover")],
+                    &[trigger_id],
+                )
             {
-                // The keyboard went on, or the trigger scrolled away (RC-OVERLAY-1.7).
+                // A press elsewhere, the keyboard went on, or the trigger scrolled away (RC-OVERLAY-1.7).
                 memory.open = false;
                 open_changed = Some(false);
                 focus_trigger = refocus;

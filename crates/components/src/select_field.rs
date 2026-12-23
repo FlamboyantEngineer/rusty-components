@@ -14,7 +14,7 @@ use crate::{
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
-    overlay::abandoned,
+    overlay::left_popup,
     picker::{
         Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key, toggle_id,
         tree::{TreeIndex, ValueDisplay},
@@ -584,7 +584,6 @@ impl SelectField<'_> {
         if memory.open && open_changed.is_none() {
             let popup = id.with("list").with("popup");
             focus_trigger |= close_on_leave(
-                ui,
                 (&mut memory, &mut open_changed),
                 (&trigger, frame_rect, popup),
                 pressed_inside,
@@ -1289,23 +1288,12 @@ fn name_active_row(
 /// and on the trigger scrolling away (RC-OVERLAY-1.7). Tells whether the trigger takes the
 /// focus back.
 fn close_on_leave(
-    ui: &Ui,
     (memory, open_changed): (&mut Memory, &mut Option<bool>),
     (trigger, frame, popup): (&Response, Rect, Id),
     pressed_inside: bool,
 ) -> bool {
-    let pressed_outside = ui.input(|input| {
-        input.pointer.any_pressed()
-            && input
-                .pointer
-                .interact_pos()
-                .is_some_and(|pos| !frame.contains(pos))
-    });
-    if pressed_outside && !pressed_inside {
-        set_open(memory, false, open_changed);
-        return false;
-    }
-    let Some(refocus) = abandoned(trigger, &[popup], &[trigger.id]) else {
+    let Some(refocus) = left_popup(trigger, (pressed_inside, &[frame]), &[popup], &[trigger.id])
+    else {
         return false;
     };
     set_open(memory, false, open_changed);

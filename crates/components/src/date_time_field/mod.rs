@@ -33,7 +33,7 @@ use crate::{
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
-    overlay::abandoned,
+    overlay::left_popup,
     strings,
 };
 
@@ -1303,23 +1303,19 @@ impl Pass {
     /// Closes the calendar on a press outside the field, the keyboard moving on or the button
     /// scrolling away (RC-OVERLAY-1.7).
     fn close_on_leave(&self, ui: &Ui, run: &mut Run, frame_rect: Rect, button: Option<&Response>) {
-        let pressed_outside = ui.input(|input| {
-            input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pos| !frame_rect.contains(pos))
-        });
-        if run.memory.open && pressed_outside && !run.pressed_inside && run.open_changed.is_none() {
-            run.set_open(false);
+        if !run.memory.open || run.open_changed.is_some() {
+            return;
         }
+        // Without a button the mode has no calendar any more.
+        let Some(button) = button else {
+            run.set_open(false);
+            return;
+        };
         let field_focus = run.field_focus;
         let own = ui.memory(|m| m.focused().filter(|_| field_focus));
-        if run.memory.open
-            && run.open_changed.is_none()
-            && let Some(button) = button
-            && let Some(refocus) = abandoned(button, &[self.id.with("popover")], own.as_slice())
-        {
+        let popup = self.id.with("popover");
+        let pressed = (run.pressed_inside, &[frame_rect][..]);
+        if let Some(refocus) = left_popup(button, pressed, &[popup], own.as_slice()) {
             run.set_open(false);
             if refocus {
                 button.request_focus();

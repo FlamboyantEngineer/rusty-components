@@ -14,6 +14,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::{
     Placement, PlacementAlign,
+    common::press::pressed_within,
     overlay::{Float, height_left},
     picker::popup_frame,
     strings,
@@ -319,13 +320,7 @@ impl<'a> CompletionList<'a> {
                 note(ui, &theme, text, f32::INFINITY, across);
             }
         });
-        let pressed_inside = ctx.input(|input| {
-            input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pos| rect.contains(pos))
-        });
+        let pressed_inside = pressed_within(ctx, rect);
         Some(CompletionListResponse {
             rect,
             hovered,
