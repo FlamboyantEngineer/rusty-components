@@ -126,14 +126,16 @@ pub(super) struct CompletionMemory {
 /// The identifier-like word ending at `caret`: the run of letters, digits, `_`, `$` and `.`
 /// before it, from its first letter, `_` or `$`. Answers where it starts.
 pub(super) fn word_start(value: &str, caret: usize) -> usize {
-    let before = &value[..caret];
+    let before = value.get(..caret).unwrap_or_default();
     let run = before
         .char_indices()
         .rev()
         .take_while(|(_, c)| c.is_alphanumeric() || matches!(c, '_' | '$' | '.'))
         .last()
         .map_or(caret, |(at, _)| at);
-    before[run..]
+    before
+        .get(run..)
+        .unwrap_or_default()
         .char_indices()
         .find(|(_, c)| c.is_alphabetic() || matches!(c, '_' | '$'))
         .map_or(caret, |(at, _)| run + at)
@@ -170,7 +172,7 @@ pub(super) fn parse_snippet(snippet: &str) -> (String, Vec<Range<usize>>) {
     }
     if let Some((start, source)) = field {
         text.truncate(start);
-        text.push_str(&snippet[source..]);
+        text.push_str(snippet.get(source..).unwrap_or_default());
     }
     (text, fields)
 }
@@ -184,7 +186,9 @@ pub(super) fn indent_insertion(
     if indentation.is_empty() || !text.contains('\n') {
         return (text, fields);
     }
-    let shift = |offset: usize| offset + indentation.len() * text[..offset].matches('\n').count();
+    let shift = |offset: usize| {
+        offset + indentation.len() * text.get(..offset).unwrap_or_default().matches('\n').count()
+    };
     let fields = fields
         .iter()
         .map(|field| shift(field.start)..shift(field.end))
@@ -203,7 +207,7 @@ impl CodeEditor<'_> {
     fn look_up(&self, caret: usize, explicit: bool, after_edit: bool) -> Option<Open> {
         let value = self.value.as_str();
         let start = word_start(value, caret);
-        let query = &value[start..caret];
+        let query = value.get(start..caret).unwrap_or_default();
         let (from, to, options) = match self.completions {
             Completions::None => return None,
             Completions::Vocabulary(vocabulary) => {
@@ -227,7 +231,7 @@ impl CodeEditor<'_> {
                 let from = value.floor_char_boundary(answer.from.unwrap_or(start).min(caret));
                 let to = answer.to.unwrap_or(caret).clamp(caret, value.len());
                 let to = value.ceil_char_boundary(to);
-                let typed = &value[from..caret];
+                let typed = value.get(from..caret).unwrap_or_default();
                 let options = if !answer.filter {
                     answer.options
                 } else if typed.is_empty() {
@@ -369,8 +373,16 @@ impl CodeEditor<'_> {
             Some(snippet) => parse_snippet(&normalize_line_breaks(snippet)),
             None => (normalize_line_breaks(&completion.label), Vec::new()),
         };
-        let line_start = self.value[..open.from].rfind('\n').map_or(0, |at| at + 1);
-        let indentation: String = self.value[line_start..]
+        let line_start = self
+            .value
+            .get(..open.from)
+            .unwrap_or_default()
+            .rfind('\n')
+            .map_or(0, |at| at + 1);
+        let indentation: String = self
+            .value
+            .get(line_start..)
+            .unwrap_or_default()
             .chars()
             .take_while(|c| *c == ' ' || *c == '\t')
             .collect();
@@ -580,7 +592,7 @@ impl CodeEditor<'_> {
         let shift = |at: usize| at + changed.end - old_end;
         let current = snippet.current;
         snippet.fields[current].end = shift(field.end);
-        for later in &mut snippet.fields[current + 1..] {
+        for later in snippet.fields.get_mut(current + 1..).unwrap_or_default() {
             *later = shift(later.start)..shift(later.end);
         }
         snippet.end = shift(snippet.end);

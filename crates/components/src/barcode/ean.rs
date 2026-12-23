@@ -51,8 +51,12 @@ pub(super) fn ean_modules(digits: &str) -> Vec<bool> {
     let bytes = digits.as_bytes();
     let eight = bytes.len() == 8;
     let half = if eight { 4 } else { 6 };
-    let left = if eight { &bytes[..4] } else { &bytes[1..7] };
-    let right = &bytes[bytes.len() - half..];
+    let left = if eight {
+        bytes.get(..4).unwrap_or_default()
+    } else {
+        bytes.get(1..7).unwrap_or_default()
+    };
+    let right = bytes.get(bytes.len() - half..).unwrap_or_default();
     let sets = if eight {
         "AAAA"
     } else {

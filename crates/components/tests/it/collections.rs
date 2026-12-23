@@ -472,6 +472,10 @@ fn a_long_prose_table_draws_what_is_in_view() {
 
 // RC-IMAGE-1.6: a loaded picture fades in once, not again when it is scrolled back into view.
 #[test]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn a_picture_scrolled_back_into_view_is_there_at_once() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(300.0, 200.0))

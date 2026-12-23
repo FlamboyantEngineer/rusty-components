@@ -112,6 +112,7 @@ unused_result_ok = "warn"
 unwrap_in_result = "warn"
 use_debug = "warn"
 verbose_file_reads = "warn"
+wildcard_enum_match_arm = "warn"
 
 [profile.dev]
 debug = 0

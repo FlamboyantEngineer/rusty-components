@@ -123,20 +123,32 @@ pub(crate) fn complete(
     let value = request.value;
     let caret = request.caret;
     let context = find_context(value, caret)?;
-    let after_colon = !context.at_key && value[..caret].trim_end().ends_with(':');
+    let after_colon = !context.at_key
+        && value
+            .get(..caret)
+            .unwrap_or_default()
+            .trim_end()
+            .ends_with(':');
     if !(request.explicit || context.token.is_some() || after_colon) {
         return None;
     }
     let target = find_subschema(schema, &context.path)?;
     let token = context.token;
     let from = token.map_or(caret, |token| token.start);
-    let line_end = value[caret..]
+    let line_end = value
+        .get(caret..)
+        .unwrap_or_default()
         .find(['\n', '\r'])
         .map_or(value.len(), |at| caret + at);
     let to = token.map_or(caret, |token| token.end).min(line_end);
     let options = if context.at_key {
-        let typing = token.map(|token| unquote(&value[token.start..token.end]));
-        let has_colon = value[to..].trim_start().starts_with(':');
+        let typing =
+            token.map(|token| unquote(value.get(token.start..token.end).unwrap_or_default()));
+        let has_colon = value
+            .get(to..)
+            .unwrap_or_default()
+            .trim_start()
+            .starts_with(':');
         key_options(target, &context, typing.as_deref(), has_colon)
     } else {
         value_options(target)
@@ -154,7 +166,9 @@ pub(crate) fn describe_at(schema: &JsonSchema, source: &str, offset: usize) -> O
     }
     let mut path = context.path;
     if context.at_key {
-        path.push(Step::Key(unquote(&source[token.start..token.end])));
+        path.push(Step::Key(unquote(
+            source.get(token.start..token.end).unwrap_or_default(),
+        )));
     }
     find_subschema(schema, &path)?.about().map(str::to_owned)
 }

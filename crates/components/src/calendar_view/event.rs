@@ -192,7 +192,7 @@ pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
                     .on_hover_cursor(cursor);
             let label = match part {
                 Part::Start => strings::change_event_start(&event.title),
-                _ => strings::change_event_end(&event.title),
+                Part::Body | Part::End => strings::change_event_end(&event.title),
             };
             edge_response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
             if covers_focus && refocus == Some((event.id.clone(), part)) && !run.refocused {
@@ -418,11 +418,17 @@ fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
     let canvas = theme.canvas();
     let tone = match event.tone {
         crate::Tone::Neutral => theme.border_strong(),
-        other => other.color(theme),
+        other @ (crate::Tone::Info
+        | crate::Tone::Success
+        | crate::Tone::Warning
+        | crate::Tone::Danger) => other.color(theme),
     };
     let fill_tone = match event.tone {
         crate::Tone::Neutral => theme.border_strong(),
-        other => other.fill(theme),
+        other @ (crate::Tone::Info
+        | crate::Tone::Success
+        | crate::Tone::Warning
+        | crate::Tone::Danger) => other.fill(theme),
     };
     let mut fill = Theme::mix(canvas, fill_tone, tokens.tint);
     if look.hovered && !preview {

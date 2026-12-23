@@ -487,6 +487,10 @@ impl DateTimeField<'_> {
     }
 
     /// The segments, step buttons or calendar button, and the open calendar.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's input events: this reads only the ones it names, and egui adds more"
+    )]
     fn control(
         mut self,
         ui: &mut Ui,
@@ -835,7 +839,7 @@ impl DateTimeField<'_> {
             .iter()
             .map(|fill| match fill {
                 Fill::Complete(moment) => Some(*moment),
-                _ => None,
+                Fill::Empty | Fill::Partial => None,
             })
             .collect();
         let all_empty = fills.iter().all(|fill| *fill == Fill::Empty);
@@ -915,14 +919,14 @@ impl DateTimeField<'_> {
             let quick = match self.mode {
                 DateTimeMode::Date => Some(strings::TODAY),
                 DateTimeMode::DateTime => Some(strings::NOW),
-                _ => None,
+                DateTimeMode::Time | DateTimeMode::DateRange => None,
             };
             let quick_moment = now.map(|now| match self.mode {
                 DateTimeMode::Date => Moment {
                     date: now.date,
                     time: None,
                 },
-                _ => now,
+                DateTimeMode::Time | DateTimeMode::DateTime | DateTimeMode::DateRange => now,
             });
             if let (Some(label), Some(moment)) = (quick, quick_moment) {
                 actions.push((label.to_owned(), self.refusal(&[moment]).is_none()));
@@ -1183,6 +1187,10 @@ impl Typing<'_> {
     /// moving on as segments fill, and takes them from the input (RC-DATE-TIME-FIELD-5.1,
     /// RC-DATE-TIME-FIELD-5.2). What an input method commits or deletes counts as typed
     /// (RC-DATE-TIME-FIELD-5.4).
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's input events: this reads only the ones it names, and egui adds more"
+    )]
     fn read(&self, ui: &Ui, at: (usize, Kind), memory: &mut Memory) -> Typed {
         let mut events = Vec::new();
         ui.input_mut(|input| {
@@ -1273,6 +1281,10 @@ impl Typing<'_> {
         }
     }
 
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's keys: only the named ones act here, and egui adds more"
+    )]
     fn key(&self, key: Key, memory: &mut Memory, digits: &mut String, out: &mut Typed) {
         let (part, kind) = out.at;
         let part = &mut memory.parts[part];
@@ -1311,7 +1323,7 @@ impl Fill {
     fn moment(self) -> Option<Moment> {
         match self {
             Self::Complete(moment) => Some(moment),
-            _ => None,
+            Self::Empty | Self::Partial => None,
         }
     }
 }

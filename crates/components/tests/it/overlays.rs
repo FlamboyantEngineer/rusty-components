@@ -883,6 +883,10 @@ fn painted(
 
 /// How the text `needle` is painted: `Some(n)` as `n` copies, `None` when it is not painted.
 fn copies_of(shapes: &[egui::epaint::ClippedShape], needle: &str) -> Option<usize> {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an egui enum: only the named variants act here, and egui adds more"
+    )]
     fn count(shape: &egui::Shape, needle: &str) -> usize {
         match shape {
             egui::Shape::Text(text) if text.galley.text() == needle => 1,

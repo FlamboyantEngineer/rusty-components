@@ -138,7 +138,10 @@ pub(super) fn prefix_heading_ids(document: &mut MarkdownDocument, prefix: &str) 
                 MarkdownBlock::List(list) => {
                     stack.extend(list.items.iter_mut().map(|item| &mut item.children));
                 }
-                _ => {}
+                MarkdownBlock::Paragraph(_)
+                | MarkdownBlock::CodeBlock { .. }
+                | MarkdownBlock::Table(_)
+                | MarkdownBlock::ThematicBreak => {}
             }
         }
     }
@@ -175,7 +178,10 @@ pub fn list_markdown_headings(
                     stack.push(item.children.iter());
                 }
             }
-            _ => {}
+            MarkdownBlock::Paragraph(_)
+            | MarkdownBlock::CodeBlock { .. }
+            | MarkdownBlock::Table(_)
+            | MarkdownBlock::ThematicBreak => {}
         }
     }
     headings

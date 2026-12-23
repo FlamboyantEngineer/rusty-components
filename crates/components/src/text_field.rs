@@ -90,13 +90,21 @@ fn highlighted_job(
             continue;
         }
         if range.start > at {
-            job.append(&text[at..range.start], 0.0, format(color));
+            job.append(
+                text.get(at..range.start).unwrap_or_default(),
+                0.0,
+                format(color),
+            );
         }
-        job.append(&text[range.clone()], 0.0, format(*run_color));
+        job.append(
+            text.get(range.clone()).unwrap_or_default(),
+            0.0,
+            format(*run_color),
+        );
         at = range.end;
     }
     if at < text.len() {
-        job.append(&text[at..], 0.0, format(color));
+        job.append(text.get(at..).unwrap_or_default(), 0.0, format(color));
     }
     job.wrap.max_width = wrap_width;
     job
@@ -1131,7 +1139,12 @@ fn type_issue(value: &str, kind: TextFieldType) -> Option<Issue> {
     let message = match kind {
         TextFieldType::Email if !is_email(text) => strings::EMAIL_MISMATCH,
         TextFieldType::Url if !is_absolute_url(text) => strings::URL_MISMATCH,
-        _ => return None,
+        TextFieldType::Text
+        | TextFieldType::Email
+        | TextFieldType::Password
+        | TextFieldType::Search
+        | TextFieldType::Tel
+        | TextFieldType::Url => return None,
     };
     Some(Issue::error(message).with_validity(Validity::TypeMismatch))
 }
@@ -1193,7 +1206,10 @@ fn is_authority(authority: &str) -> bool {
             (None, port)
         }
         None => match host_and_port.find(':') {
-            Some(at) => (Some(&host_and_port[..at]), &host_and_port[at..]),
+            Some(at) => (
+                Some(host_and_port.get(..at).unwrap_or_default()),
+                host_and_port.get(at..).unwrap_or_default(),
+            ),
             None => (Some(host_and_port), ""),
         },
     };
@@ -1254,7 +1270,7 @@ fn address_part(label: &str) -> Option<u64> {
     {
         (hex, 16)
     } else if label.len() > 1 && label.starts_with('0') {
-        (&label[1..], 8)
+        (label.get(1..).unwrap_or_default(), 8)
     } else {
         (label, 10)
     };

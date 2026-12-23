@@ -898,7 +898,7 @@ fn apply_axis(lab: &mut MatrixLab, axis: RelationAxis, key: &str, action: Relati
                 RelationAxis::Column => relation.column != key,
             });
         }
-        _ => {}
+        RelationAxisOperation::MoveBefore | RelationAxisOperation::MoveAfter => {}
     }
 }
 
@@ -958,8 +958,10 @@ pub fn relation_matrix(ui: &mut Ui, state: &mut DataViewState) {
         |ui| {
             let _ = RelationMatrix::new(
                 "Truncated coverage",
-                &lab.rows[..lab.rows.len().min(3)],
-                &lab.columns[..lab.columns.len().min(4)],
+                lab.rows.get(..lab.rows.len().min(3)).unwrap_or_default(),
+                lab.columns
+                    .get(..lab.columns.len().min(4))
+                    .unwrap_or_default(),
                 &lab.relations,
             )
             .kinds(&kinds)
@@ -1114,7 +1116,9 @@ impl Default for TableLab {
             id: id.to_owned(),
             name: {
                 let mut name = id.to_owned();
-                name[..1].make_ascii_uppercase();
+                if let Some(first) = name.get_mut(..1) {
+                    first.make_ascii_uppercase();
+                }
                 name
             },
             color,
@@ -1744,7 +1748,13 @@ fn cell_editing(ui: &mut Ui, lab: &mut TableLab) {
                         {
                             None
                         }
-                        _ => Some("Enter a whole number from 1 to 999.".to_owned()),
+                        CellValue::Empty
+                        | CellValue::Text(_)
+                        | CellValue::Number(_)
+                        | CellValue::Bool(_)
+                        | CellValue::Date(_) => {
+                            Some("Enter a whole number from 1 to 999.".to_owned())
+                        }
                     }),
             ];
             ui.horizontal(|ui| {
@@ -1970,7 +1980,7 @@ fn sale_fields() -> Vec<PivotField<'static>> {
         PivotField::new("year", "Year"),
         PivotField::new("quarter", "Quarter").format_key(|key| match key {
             PivotKey::Number(quarter) => format!("Q{quarter}"),
-            _ => String::new(),
+            PivotKey::Text(_) | PivotKey::Bool(_) | PivotKey::Empty => String::new(),
         }),
         PivotField::new("boxes", "Boxes").aggregate(PivotAggregate::Sum),
         PivotField::new("price", "Price")

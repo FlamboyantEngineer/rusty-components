@@ -1036,6 +1036,10 @@ impl Combobox<'_> {
 
 /// Whether this pass's keys insert text for good (typing, a paste, the end of a composition, not a
 /// deletion nor text still being composed), and whether they end a composition.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's input events: this reads only the ones it names, and egui adds more"
+)]
 fn insertion(ui: &Ui) -> (bool, bool) {
     ui.input(|input| {
         let (mut inserts, mut commits) = (false, false);
@@ -1080,8 +1084,8 @@ fn rest_after<'l>(label: &'l str, prefix: &str) -> Option<&'l str> {
     label
         .char_indices()
         .map(|(start, letter)| start + letter.len_utf8())
-        .find(|end| fold_case(&label[..*end]) == wanted)
-        .map(|end| &label[end..])
+        .find(|end| fold_case(label.get(..*end).unwrap_or_default()) == wanted)
+        .map(|end| label.get(end..).unwrap_or_default())
 }
 
 /// The rows of `entries`, then the add row when there is one.

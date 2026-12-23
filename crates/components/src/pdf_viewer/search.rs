@@ -173,7 +173,9 @@ impl Matcher<'_> {
                     })?
                 }
                 Atom::Space => {
-                    let spaces = hay[at.min(hay.len())..]
+                    let spaces = hay
+                        .get(at.min(hay.len())..)
+                        .unwrap_or_default()
                         .iter()
                         .take_while(|c| c.is_whitespace())
                         .count();

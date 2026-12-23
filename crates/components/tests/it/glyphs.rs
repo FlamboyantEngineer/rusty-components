@@ -39,6 +39,10 @@ impl TextureLoader for Stripe {
 }
 
 #[test]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's shapes: only the named ones change here, and epaint adds more"
+)]
 fn custom_button_and_tree_glyphs_are_decorative() {
     assert_eq!(SYMBOL.name(), "peak");
     assert_eq!(SYMBOL.path(), "M3 19 L12 4 L21 19");

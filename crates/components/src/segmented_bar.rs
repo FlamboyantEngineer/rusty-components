@@ -314,7 +314,9 @@ impl SegmentedBar {
                 Entry {
                     swatch: match segment.tone {
                         Tone::Neutral => theme.border_strong(),
-                        tone => tone.fill(theme),
+                        tone @ (Tone::Info | Tone::Success | Tone::Warning | Tone::Danger) => {
+                            tone.fill(theme)
+                        }
                     },
                     name: format!("{} {value} {share}", segment.label),
                     label: galley(
@@ -410,7 +412,9 @@ impl SegmentedBar {
         let label_size = match self.size {
             BarSize::Xxxl => tokens.font_size_xl,
             _ if figure => tokens.font_size_lg,
-            _ => tokens.font_size_md,
+            BarSize::Sm | BarSize::Md | BarSize::Lg | BarSize::Xl | BarSize::Xxl => {
+                tokens.font_size_md
+            }
         };
         let small = if figure {
             tokens.font_size_md
@@ -515,11 +519,19 @@ impl SegmentedBar {
                         Rect::from_min_size(pos2(x, track.min.y), vec2(w, track.height()));
                     let color = match tone {
                         Tone::Neutral => theme.border_strong(),
-                        tone => tone.fill(&theme),
+                        tone @ (Tone::Info | Tone::Success | Tone::Warning | Tone::Danger) => {
+                            tone.fill(&theme)
+                        }
                     };
                     clip.with_clip_rect(segment.intersect(clip.clip_rect()))
                         .rect_filled(track, corner, color);
-                    if index > 0 && parts[..index].iter().any(|part| part.1 > 0.0) {
+                    if index > 0
+                        && parts
+                            .get(..index)
+                            .unwrap_or_default()
+                            .iter()
+                            .any(|part| part.1 > 0.0)
+                    {
                         // A separator inside the segment, at most a third of it wide.
                         let separator = (track.width() * share / 3.0).min(1.0);
                         clip.with_clip_rect(segment.intersect(clip.clip_rect()))
@@ -563,7 +575,9 @@ impl SegmentedBar {
                     }
                     let color = match tone {
                         Tone::Neutral => theme.border_strong(),
-                        tone => tone.color(&theme),
+                        tone @ (Tone::Info | Tone::Success | Tone::Warning | Tone::Danger) => {
+                            tone.color(&theme)
+                        }
                     };
                     painter.add(arc(
                         ring.center(),

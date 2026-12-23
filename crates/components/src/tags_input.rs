@@ -79,7 +79,13 @@ impl TagRules<'_> {
         value
             .iter()
             .enumerate()
-            .find(|(at, tag)| value[..*at].iter().any(|earlier| self.same(earlier, tag)))
+            .find(|(at, tag)| {
+                value
+                    .get(..*at)
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|earlier| self.same(earlier, tag))
+            })
             .map(|(_, tag)| Issue::error(strings::duplicate_value(tag)))
     }
 
@@ -89,7 +95,7 @@ impl TagRules<'_> {
         let mut start = 0;
         let mut at = 0;
         while at < text.len() {
-            let rest = &text[at..];
+            let rest = text.get(at..).unwrap_or_default();
             let found = if rest.starts_with("\r\n") {
                 Some(2)
             } else if rest.starts_with(['\r', '\n']) {
@@ -102,14 +108,14 @@ impl TagRules<'_> {
                     .map(String::len)
             };
             if let Some(length) = found {
-                parts.push(&text[start..at]);
+                parts.push(text.get(start..at).unwrap_or_default());
                 at += length;
                 start = at;
             } else {
                 at += rest.chars().next().map_or(1, char::len_utf8);
             }
         }
-        parts.push(&text[start..]);
+        parts.push(text.get(start..).unwrap_or_default());
         parts
     }
 
@@ -367,6 +373,10 @@ impl<'a> TagsInput<'a> {
         .inner
     }
 
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's input events: this reads only the ones it names, and egui adds more"
+    )]
     fn control(
         mut self,
         ui: &mut Ui,
@@ -441,7 +451,11 @@ impl<'a> TagsInput<'a> {
                     } if modifiers.is_none() && caret_at_start => to_last_tag = true,
                     Event::Paste(pasted) if self.rules.splits(pasted) => {
                         let (start, end) = selection_bytes(ui, input_id, &text);
-                        enter_text = Some(format!("{}{pasted}{}", &text[..start], &text[end..]));
+                        enter_text = Some(format!(
+                            "{}{pasted}{}",
+                            text.get(..start).unwrap_or_default(),
+                            text.get(end..).unwrap_or_default()
+                        ));
                         drop_paste = true;
                     }
                     _ => {}

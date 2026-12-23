@@ -142,7 +142,7 @@ fn parse_hex(text: &str) -> Option<SwatchColor> {
         digits.to_owned()
     };
     let channel = |at: usize| {
-        u8::from_str_radix(&doubled[at..at + 2], 16)
+        u8::from_str_radix(doubled.get(at..at + 2).unwrap_or_default(), 16)
             .ok()
             .map(f64::from)
     };

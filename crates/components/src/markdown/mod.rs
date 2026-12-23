@@ -366,7 +366,9 @@ impl<'a> Markdown<'a> {
                         // is as the source writes it.
                         let written: Vec<String> = listed
                             .iter()
-                            .map(|token| text[token.range.clone()].to_owned())
+                            .map(|token| {
+                                text.get(token.range.clone()).unwrap_or_default().to_owned()
+                            })
                             .collect();
                         parse_markdown_with(&write_token_source(text, listed), &|literal| {
                             restore_token_labels(literal, &written)
@@ -651,7 +653,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             // `.ui-markdown__task`: a read-only checkbox labelled by the first paragraph.
             let label = match blocks.first() {
                 Some(MarkdownBlock::Paragraph(children)) => {
-                    blocks = &blocks[1..];
+                    blocks = blocks.get(1..).unwrap_or_default();
                     restore_pill_text(markdown_plain_text(children), &context.pills)
                         .replace('\n', " ")
                 }
@@ -1031,8 +1033,13 @@ fn layout_inlines(
                                 }
                                 for section in &chip.job.sections {
                                     job.append(
-                                        &chip.job.text
-                                            [section.byte_range.start.0..section.byte_range.end.0],
+                                        chip.job
+                                            .text
+                                            .get(
+                                                section.byte_range.start.0
+                                                    ..section.byte_range.end.0,
+                                            )
+                                            .unwrap_or_default(),
                                         section.leading_space,
                                         section.format.clone(),
                                     );

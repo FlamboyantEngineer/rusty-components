@@ -310,7 +310,7 @@ impl Calendar<'_> {
         let head_font = theme.font(tokens.font_size_xs, Weight::Medium);
         let (head, _) = ui.allocate_exact_size(vec2(7.0 * 30.0, 24.0), Sense::hover());
         for (at, name) in crate::date::WEEKDAY_NAMES.iter().enumerate() {
-            let short = &name[..2];
+            let short = name.get(..2).unwrap_or_default();
             let text = galley(ui, short, head_font.clone());
             let center = pos2(head.left() + 15.0 + at as f32 * 30.0, head.center().y);
             ui.painter()

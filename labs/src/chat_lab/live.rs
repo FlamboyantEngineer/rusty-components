@@ -118,7 +118,15 @@ fn message_text(message: &ChatMessageData) -> Option<String> {
         .iter()
         .filter_map(|part| match part {
             ChatPart::Text(text) => Some(text.text.as_str()),
-            _ => None,
+            ChatPart::Reasoning(_)
+            | ChatPart::ToolCall(_)
+            | ChatPart::Question(_)
+            | ChatPart::Plan(_)
+            | ChatPart::Sources(_)
+            | ChatPart::Files(_)
+            | ChatPart::Code(_)
+            | ChatPart::Diff(_)
+            | ChatPart::Custom(_) => None,
         })
         .collect();
     (!text.is_empty()).then_some(text)

@@ -126,9 +126,9 @@ pub fn drop_chosen_keys(chosen: &[String], drop: &ListMove) -> Vec<String> {
         DropPosition::Before => target,
         DropPosition::After => target + 1,
     };
-    let mut result = kept[..at].to_vec();
+    let mut result = kept.get(..at).unwrap_or_default().to_vec();
     result.extend(block);
-    result.extend_from_slice(&kept[at..]);
+    result.extend_from_slice(kept.get(at..).unwrap_or_default());
     result
 }
 

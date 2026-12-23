@@ -219,12 +219,17 @@ fn plan_step(ui: &mut Ui, step: &ChatPlanStep) {
                 .color(glyph_color)
                 .paint(ui, icon_rect.shrink(1.0));
         }
-        status => {
+        status @ (PlanStepStatus::Pending
+        | PlanStepStatus::Done
+        | PlanStepStatus::Failed
+        | PlanStepStatus::Skipped) => {
             let glyph = match status {
                 PlanStepStatus::Done => Glyph::CheckCircle,
                 PlanStepStatus::Failed => Glyph::ExclamationCircle,
                 PlanStepStatus::Skipped => Glyph::MinusCircle,
-                _ => Glyph::EllipsisHorizontalCircle,
+                PlanStepStatus::Pending | PlanStepStatus::InProgress => {
+                    Glyph::EllipsisHorizontalCircle
+                }
             };
             glyph.paint(ui.painter(), icon_rect, glyph_color);
         }

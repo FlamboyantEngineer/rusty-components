@@ -384,7 +384,7 @@ impl Panel {
                     if labelled {
                         // `.ui-color-field__channel-label`: the channel's initial.
                         let letter = match channel {
-                            Some(channel) => &channel.name()[..1],
+                            Some(channel) => channel.name().get(..1).unwrap_or_default(),
                             None => "#",
                         };
                         let text = galley(

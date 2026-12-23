@@ -371,6 +371,10 @@ fn in_area(harness: &Harness<'_, PadState>, x: f32, y: f32) -> Pos2 {
 }
 
 /// The points of the last signature stroke painted, in pixels from the area's top left corner.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn painted_stroke(harness: &Harness<'_, PadState>) -> Vec<Pos2> {
     let origin = in_area(harness, 0.0, 0.0);
     harness

@@ -167,7 +167,12 @@ impl<'p> Reader<'p> {
         let page = match items.next::<Object<'_>>()? {
             Object::Dict(dict) => *self.page_ids.get(&dict.obj_id()?)?,
             Object::Number(number) => usize::try_from(number.as_i64()).ok()?,
-            _ => return None,
+            Object::Null(_)
+            | Object::Boolean(_)
+            | Object::String(_)
+            | Object::Name(_)
+            | Object::Array(_)
+            | Object::Stream(_) => return None,
         };
         let transform = *self.transforms.get(page)?;
         let kind = items.next::<Name<'_>>();
@@ -203,7 +208,9 @@ impl<'p> Reader<'p> {
                     return self.named.get(&text_string(name.as_bytes())).copied();
                 }
                 Object::Dict(dict) => dict.get::<Object<'_>>(keys::D)?,
-                _ => return None,
+                Object::Null(_) | Object::Boolean(_) | Object::Number(_) | Object::Stream(_) => {
+                    return None;
+                }
             };
         }
         None

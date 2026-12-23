@@ -201,7 +201,11 @@ impl Inlines {
     fn in_image(&mut self) -> Option<&mut String> {
         self.frames.iter_mut().rev().find_map(|frame| match frame {
             InlineFrame::Image { alt, .. } => Some(alt),
-            _ => None,
+            InlineFrame::Emphasis(_)
+            | InlineFrame::Strong(_)
+            | InlineFrame::Strikethrough(_)
+            | InlineFrame::Link { .. }
+            | InlineFrame::Flat => None,
         })
     }
 
@@ -223,7 +227,12 @@ impl Inlines {
             match &node {
                 MarkdownInline::InlineCode(text) => alt.push_str(text),
                 MarkdownInline::LineBreak => alt.push(' '),
-                _ => {}
+                MarkdownInline::Text(_)
+                | MarkdownInline::Emphasis(_)
+                | MarkdownInline::Strong(_)
+                | MarkdownInline::Strikethrough(_)
+                | MarkdownInline::Link { .. }
+                | MarkdownInline::Image { .. } => {}
             }
             return;
         }
@@ -268,7 +277,13 @@ impl Inlines {
                 for child in children {
                     match child {
                         MarkdownInline::Text(text) => self.push_text(&text),
-                        other => self.push(other),
+                        other @ (MarkdownInline::InlineCode(_)
+                        | MarkdownInline::Emphasis(_)
+                        | MarkdownInline::Strong(_)
+                        | MarkdownInline::Strikethrough(_)
+                        | MarkdownInline::Link { .. }
+                        | MarkdownInline::Image { .. }
+                        | MarkdownInline::LineBreak) => self.push(other),
                     }
                 }
                 return;
@@ -539,7 +554,14 @@ impl<'s> Builder<'s> {
                 title: (!title.is_empty()).then(|| (self.literal)(&title)),
                 alt: String::new(),
             }),
-            _ => {}
+            Tag::FootnoteDefinition(_)
+            | Tag::DefinitionList
+            | Tag::DefinitionListTitle
+            | Tag::DefinitionListDefinition
+            | Tag::TableHead
+            | Tag::Superscript
+            | Tag::Subscript
+            | Tag::MetadataBlock(_) => {}
         }
     }
 
@@ -628,7 +650,13 @@ impl<'s> Builder<'s> {
             | TagEnd::Strikethrough
             | TagEnd::Link
             | TagEnd::Image => self.inlines.close(),
-            _ => {}
+            TagEnd::FootnoteDefinition
+            | TagEnd::DefinitionList
+            | TagEnd::DefinitionListTitle
+            | TagEnd::DefinitionListDefinition
+            | TagEnd::Superscript
+            | TagEnd::Subscript
+            | TagEnd::MetadataBlock(_) => {}
         }
     }
 
@@ -666,7 +694,7 @@ impl<'s> Builder<'s> {
                     *state = Some(checked);
                 }
             }
-            _ => {}
+            Event::InlineMath(_) | Event::DisplayMath(_) | Event::FootnoteReference(_) => {}
         }
     }
 

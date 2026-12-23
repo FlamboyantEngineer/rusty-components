@@ -90,9 +90,9 @@ const PHRASES: [(&str, usize, &str); 4] = [
 ];
 
 fn chars_of(text: &str, phrase: &str) -> Range<usize> {
-    let start = text
-        .find(phrase)
-        .map_or(0, |byte| text[..byte].chars().count());
+    let start = text.find(phrase).map_or(0, |byte| {
+        text.get(..byte).unwrap_or_default().chars().count()
+    });
     start..start + phrase.chars().count()
 }
 

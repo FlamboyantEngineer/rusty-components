@@ -98,7 +98,7 @@ fn tokenize(source: &str) -> Vec<CodeToken> {
             let end = run(&mut chars, |c| c.is_alphanumeric() || c == '_');
             let known = CONSTANTS
                 .iter()
-                .any(|(name, _)| *name == &source[start..end]);
+                .any(|(name, _)| *name == source.get(start..end).unwrap_or_default());
             (end, Some(if known { "variable" } else { "invalid" }))
         } else {
             let end = start + c.len_utf8();
@@ -200,7 +200,7 @@ fn evaluate(source: &str) -> ExpressionResult {
         tokens: tokens
             .iter()
             .filter(|token| token.kind.is_some())
-            .map(|token| &source[token.range.clone()])
+            .map(|token| source.get(token.range.clone()).unwrap_or_default())
             .collect(),
         at: 0,
     };

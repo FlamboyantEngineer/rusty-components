@@ -125,7 +125,10 @@ pub fn motion(ui: &mut Ui, state: &mut MotionState) {
                     state.phase = match state.phase {
                         SavePhase::Dirty => SavePhase::Saving,
                         SavePhase::Saving => SavePhase::Saved,
-                        _ => SavePhase::Dirty,
+                        SavePhase::Idle
+                        | SavePhase::Saved
+                        | SavePhase::Error
+                        | SavePhase::Offline => SavePhase::Dirty,
                     };
                 }
                 let _ = SaveStatus::new("motion", state.phase).show(ui);

@@ -97,7 +97,10 @@ fn template(platform: Platform) -> Result<Arc<EditorTemplate>, RichTextError> {
 pub(crate) fn platform(ctx: &egui::Context) -> Platform {
     match ctx.os() {
         egui::os::OperatingSystem::Mac | egui::os::OperatingSystem::IOS => Platform::Apple,
-        _ => Platform::Other,
+        egui::os::OperatingSystem::Unknown
+        | egui::os::OperatingSystem::Android
+        | egui::os::OperatingSystem::Nix
+        | egui::os::OperatingSystem::Windows => Platform::Other,
     }
 }
 
@@ -557,7 +560,15 @@ impl Engine {
         match command {
             RichTextCommand::Undo => self.edit(fonts, now, Editor::undo),
             RichTextCommand::Redo => self.edit(fonts, now, Editor::redo),
-            command => {
+            command @ (RichTextCommand::ToggleMark { .. }
+            | RichTextCommand::SetBlock { .. }
+            | RichTextCommand::ToggleWrap { .. }
+            | RichTextCommand::InsertText { .. }
+            | RichTextCommand::SetLink { .. }
+            | RichTextCommand::Insert { .. }
+            | RichTextCommand::MoveBlock { .. }
+            | RichTextCommand::DuplicateBlock
+            | RichTextCommand::DeleteBlock) => {
                 let command = command.clone();
                 let bound: Command =
                     canvist::core::command(move |state| commands::apply(state, &command));
@@ -571,7 +582,15 @@ impl Engine {
         match command {
             RichTextCommand::Undo => return self.editor.can_undo(),
             RichTextCommand::Redo => return self.editor.can_redo(),
-            _ => {}
+            RichTextCommand::ToggleMark { .. }
+            | RichTextCommand::SetBlock { .. }
+            | RichTextCommand::ToggleWrap { .. }
+            | RichTextCommand::InsertText { .. }
+            | RichTextCommand::SetLink { .. }
+            | RichTextCommand::Insert { .. }
+            | RichTextCommand::MoveBlock { .. }
+            | RichTextCommand::DuplicateBlock
+            | RichTextCommand::DeleteBlock => {}
         }
         self.cached(false, command, |state| {
             commands::apply(state, command).is_ok_and(|update| update.is_some())
@@ -987,6 +1006,10 @@ fn word_around(text: &str, offset: usize) -> (usize, usize) {
 }
 
 /// Turns an egui key press into its DOM `KeyboardEvent.key` name, which canvist's keymaps use.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's keys: only the named ones act here, and egui adds more"
+)]
 pub(crate) fn key_name(key: egui::Key) -> Option<&'static str> {
     use egui::Key;
     Some(match key {

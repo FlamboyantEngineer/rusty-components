@@ -302,7 +302,7 @@ impl Row<'_> {
         match self {
             Row::Option(option) if !option.disabled => Some(RowKey::Option(option.id.clone())),
             Row::Create(_) => Some(RowKey::Create),
-            _ => None,
+            Row::Header(_) | Row::Option(_) | Row::Message(_) => None,
         }
     }
 }

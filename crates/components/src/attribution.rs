@@ -42,10 +42,10 @@ pub fn parse_attribution_template(template: &str) -> Vec<AttributionSegment<'_>>
             break;
         };
         if at > 0 {
-            segments.push(AttributionSegment::Text(&rest[..at]));
+            segments.push(AttributionSegment::Text(rest.get(..at).unwrap_or_default()));
         }
         segments.push(segment);
-        rest = &rest[at + token.len()..];
+        rest = rest.get(at + token.len()..).unwrap_or_default();
     }
     if !rest.is_empty() {
         segments.push(AttributionSegment::Text(rest));

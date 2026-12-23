@@ -189,7 +189,11 @@ fn read_alt(text: &str, start: usize) -> Option<(String, Option<CommentImageSize
     let mut value = String::new();
     // Where the last unquoted bar sits in `value`.
     let mut bar = None;
-    let mut chars = text[start..].char_indices().peekable();
+    let mut chars = text
+        .get(start..)
+        .unwrap_or_default()
+        .char_indices()
+        .peekable();
     let mut units = 0;
     while let Some((offset, c)) = chars.next() {
         units += 1;
@@ -200,9 +204,13 @@ fn read_alt(text: &str, start: usize) -> Option<(String, Option<CommentImageSize
             ']' => {
                 let end = start + offset + 1;
                 if let Some(bar) = bar {
-                    let word: &str = &value[bar + 1..];
+                    let word: &str = value.get(bar + 1..).unwrap_or_default();
                     if let Some(size) = CommentImageSize::from_word(word.trim()) {
-                        return Some((value[..bar].trim().to_owned(), Some(size), end));
+                        return Some((
+                            value.get(..bar).unwrap_or_default().trim().to_owned(),
+                            Some(size),
+                            end,
+                        ));
                     }
                 }
                 return Some((value, None, end));
@@ -228,7 +236,11 @@ fn read_alt(text: &str, start: usize) -> Option<(String, Option<CommentImageSize
 /// The source from `start` to its closing `)`, and the byte after `)`.
 fn read_source(text: &str, start: usize) -> Option<(String, usize)> {
     let mut value = String::new();
-    let mut chars = text[start..].char_indices().peekable();
+    let mut chars = text
+        .get(start..)
+        .unwrap_or_default()
+        .char_indices()
+        .peekable();
     let mut units = 0;
     while let Some((offset, c)) = chars.next() {
         units += 1;
@@ -274,7 +286,9 @@ fn skip_code_span(text: &str, at: usize) -> usize {
         run_end += 1;
     }
     let run = run_end - at;
-    let line_end = text[run_end..]
+    let line_end = text
+        .get(run_end..)
+        .unwrap_or_default()
         .find('\n')
         .map_or(text.len(), |i| run_end + i);
     let mut i = run_end;
@@ -313,16 +327,23 @@ pub fn parse_comment_images(text: &str) -> Vec<CommentImageSegment> {
         match bytes[at] {
             b'\\' => {
                 // Step over the quoted character whole.
-                at += 1 + text[at + 1..].chars().next().map_or(0, char::len_utf8);
+                at += 1 + text
+                    .get(at + 1..)
+                    .unwrap_or_default()
+                    .chars()
+                    .next()
+                    .map_or(0, char::len_utf8);
             }
             b'`' => at = skip_code_span(text, at),
             b'!' => {
                 if let Some((image, end)) = read_comment_image(text, at) {
                     if at > plain {
-                        segments.push(CommentImageSegment::Text(text[plain..at].to_owned()));
+                        segments.push(CommentImageSegment::Text(
+                            text.get(plain..at).unwrap_or_default().to_owned(),
+                        ));
                     }
                     segments.push(CommentImageSegment::Image {
-                        text: text[at..end].to_owned(),
+                        text: text.get(at..end).unwrap_or_default().to_owned(),
                         image,
                     });
                     at = end;
@@ -335,7 +356,9 @@ pub fn parse_comment_images(text: &str) -> Vec<CommentImageSegment> {
         }
     }
     if plain < text.len() {
-        segments.push(CommentImageSegment::Text(text[plain..].to_owned()));
+        segments.push(CommentImageSegment::Text(
+            text.get(plain..).unwrap_or_default().to_owned(),
+        ));
     }
     segments
 }

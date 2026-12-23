@@ -130,7 +130,9 @@ fn new_tail<'i>(items: &'i [ScrollerItem], known: &HashSet<String>) -> Vec<&'i S
     let last = messages
         .iter()
         .rposition(|i| i.message_id.as_ref().is_some_and(|id| known.contains(id)));
-    last.map_or_else(Vec::new, |last| messages[last + 1..].to_vec())
+    last.map_or_else(Vec::new, |last| {
+        messages.get(last + 1..).unwrap_or_default().to_vec()
+    })
 }
 
 /// A message scroller (RC-MESSAGE-SCROLLER-1): a viewport named by `label` ("Conversation" by

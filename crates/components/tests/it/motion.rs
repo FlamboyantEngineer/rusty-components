@@ -10,6 +10,10 @@ use rusty_theme::Theme;
 
 /// Every filled rectangle drawn this frame, in `color`.
 fn filled_rects(shapes: &[ClippedShape], color: Color32) -> Vec<Rect> {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's shapes: only the named ones change here, and epaint adds more"
+    )]
     fn walk(shape: &Shape, color: Color32, found: &mut Vec<Rect>) {
         match shape {
             Shape::Rect(rect) if rect.fill == color => found.push(rect.rect),

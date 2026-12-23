@@ -310,6 +310,10 @@ impl SelectField<'_> {
     }
 
     /// The select: its trigger, clear button, chips and open list.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an egui enum: only the named variants act here, and egui adds more"
+    )]
     fn control(
         mut self,
         ui: &mut Ui,
@@ -492,7 +496,7 @@ impl SelectField<'_> {
             .iter()
             .filter(|row| match row {
                 Row::Option(option) => !blocked.contains(&option.id),
-                _ => true,
+                Row::Header(_) | Row::Create(_) | Row::Message(_) => true,
             })
             .cloned()
             .collect();

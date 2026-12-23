@@ -160,6 +160,10 @@ fn cursor(harness: &Harness<'_, Linked>, id: &str) -> Option<f64> {
 
 // RC-CHART-15.2: a cursor's name stands at the top of its line, lower where a point's label is.
 #[test]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn a_cursors_name_keeps_clear_of_a_points_label() {
     let mut harness = Harness::builder()
         .with_size(vec2(720.0, 500.0))

@@ -206,7 +206,11 @@ impl<'a> CodeBlock<'a> {
         let mut lines = Vec::new();
         let mut start = 0;
         loop {
-            let end = code[start..].find('\n').map_or(code.len(), |at| start + at);
+            let end = code
+                .get(start..)
+                .unwrap_or_default()
+                .find('\n')
+                .map_or(code.len(), |at| start + at);
             let text_end = if end > start && code.as_bytes()[end - 1] == b'\r' {
                 end - 1
             } else {
@@ -229,7 +233,7 @@ impl<'a> CodeBlock<'a> {
         if self.variant == CodeBlockVariant::Terminal {
             let mut continues = false;
             for line in &mut lines {
-                let text = &code[line.range.clone()];
+                let text = code.get(line.range.clone()).unwrap_or_default();
                 let prompted = text == self.prompt
                     || text
                         .strip_prefix(self.prompt.as_str())
@@ -258,7 +262,7 @@ impl<'a> CodeBlock<'a> {
         let mut parts = Vec::new();
         let mut count = 0;
         for line in lines.iter().filter(|line| line.command == Some(true)) {
-            let text = &self.code[line.range.clone()];
+            let text = self.code.get(line.range.clone()).unwrap_or_default();
             if line.prompted {
                 count += 1;
                 let command = text
@@ -560,7 +564,7 @@ impl<'a> CodeBlock<'a> {
         wrap_width: f32,
     ) -> LayoutJob {
         let tokens_theme = theme.tokens;
-        let text = &self.code[line.range.clone()];
+        let text = self.code.get(line.range.clone()).unwrap_or_default();
         let plain = TextFormat {
             font_id: font.clone(),
             color: theme.text(),
@@ -603,7 +607,9 @@ impl<'a> CodeBlock<'a> {
                     // Tokens of the code of a moment ago may cut a character or leave text out:
                     // the character goes with the later token, the text left out shows plain.
                     let mut at = line.range.start;
-                    for token in tokens[first..]
+                    for token in tokens
+                        .get(first..)
+                        .unwrap_or_default()
                         .iter()
                         .take_while(|token| token.range.start < line.range.end)
                     {
@@ -662,9 +668,13 @@ impl<'a> CodeBlock<'a> {
                 if start >= end {
                     continue;
                 }
-                job.append(&self.code[at..start], 0.0, format.clone());
                 job.append(
-                    &self.code[start..end],
+                    self.code.get(at..start).unwrap_or_default(),
+                    0.0,
+                    format.clone(),
+                );
+                job.append(
+                    self.code.get(start..end).unwrap_or_default(),
                     0.0,
                     TextFormat {
                         background: mark_color(theme, *term),
@@ -673,7 +683,11 @@ impl<'a> CodeBlock<'a> {
                 );
                 at = end;
             }
-            job.append(&self.code[at..range.end], 0.0, format);
+            job.append(
+                self.code.get(at..range.end).unwrap_or_default(),
+                0.0,
+                format,
+            );
         }
         if job.sections.is_empty() {
             job.append("", 0.0, plain);

@@ -186,7 +186,7 @@ pub(crate) fn image_tokens(text: &str, pictures: &Pictures<'_>) -> Vec<Token> {
     draft_images(text)
         .into_iter()
         .map(|draft| {
-            let raw = &text[draft.range.clone()];
+            let raw = text.get(draft.range.clone()).unwrap_or_default();
             let picture = pictures.of(&draft.image);
             Token {
                 shown: alt_runs(raw, draft.range.start, draft.image.size.is_some()),
@@ -244,19 +244,19 @@ pub(crate) fn insert_image_line(
     }
     let caret = caret.min(text.len());
     let mut line = String::new();
-    if caret > 0 && !text[..caret].ends_with('\n') {
+    if caret > 0 && !text.get(..caret).unwrap_or_default().ends_with('\n') {
         line.push('\n');
     }
     line.push_str(&tokens.join(" "));
     let mut after = caret + line.len();
-    if !text[caret..].starts_with('\n') {
+    if !text.get(caret..).unwrap_or_default().starts_with('\n') {
         line.push('\n');
         after += 1;
     }
     let mut out = String::with_capacity(text.len() + line.len());
-    out.push_str(&text[..caret]);
+    out.push_str(text.get(..caret).unwrap_or_default());
     out.push_str(&line);
-    out.push_str(&text[caret..]);
+    out.push_str(text.get(caret..).unwrap_or_default());
     (out, after)
 }
 
@@ -274,10 +274,14 @@ pub(crate) fn rewrite_image(
         None => String::new(),
     };
     let mut end = range.end;
-    if image.is_none() && text[end..].starts_with(' ') {
+    if image.is_none() && text.get(end..).unwrap_or_default().starts_with(' ') {
         end += 1;
     }
-    format!("{}{token}{}", &text[..range.start], &text[end..])
+    format!(
+        "{}{token}{}",
+        text.get(..range.start).unwrap_or_default(),
+        text.get(end..).unwrap_or_default()
+    )
 }
 
 /// What the image list asks of the draft this frame.
@@ -332,7 +336,9 @@ pub(crate) fn image_list(
         ui.push_id(("image", index), |ui| {
             let row = Row {
                 draft,
-                occurrence: images[..index]
+                occurrence: images
+                    .get(..index)
+                    .unwrap_or_default()
                     .iter()
                     .filter(|d| d.image.source == draft.image.source)
                     .count(),
@@ -356,7 +362,7 @@ fn stored_source<'u>(source: &str, uploads: &'u [ImageUpload]) -> Option<&'u str
         .find(|upload| upload.id == id)
         .and_then(|upload| match &upload.status {
             ImageUploadStatus::Stored { source, .. } => Some(source.as_str()),
-            _ => None,
+            ImageUploadStatus::Uploading(_) | ImageUploadStatus::Failed => None,
         })
 }
 
@@ -593,11 +599,15 @@ mod tests {
         };
         let tokens = image_tokens(text, &pictures);
         assert_eq!(tokens.len(), 1);
-        let shown: String = tokens[0].shown.iter().map(|r| &text[r.clone()]).collect();
+        let shown: String = tokens[0]
+            .shown
+            .iter()
+            .map(|r| text.get(r.clone()).unwrap_or_default())
+            .collect();
         assert_eq!(shown, "Pump | curve");
         assert_eq!(tokens[0].picture.as_deref(), Some("bytes://asset:1"));
         assert_eq!(
-            &text[tokens[0].range.clone()],
+            text.get(tokens[0].range.clone()).unwrap_or_default(),
             r"![Pump \| curve | small](asset:1)"
         );
     }

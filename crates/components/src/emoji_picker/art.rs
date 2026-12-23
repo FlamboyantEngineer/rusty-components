@@ -43,7 +43,7 @@ impl EmojiArt {
         match self {
             Self::System if has_system_font() => Self::System,
             Self::System | Self::Twemoji if COLOR_IMAGES => Self::Twemoji,
-            _ => Self::Font,
+            Self::System | Self::Twemoji | Self::Font => Self::Font,
         }
     }
 

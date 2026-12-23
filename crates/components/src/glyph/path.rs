@@ -64,7 +64,7 @@ impl Reader<'_> {
             }
             self.at += 1;
         }
-        std::str::from_utf8(&self.bytes[start..self.at])
+        std::str::from_utf8(self.bytes.get(start..self.at).unwrap_or_default())
             .ok()
             .and_then(|text| text.parse().ok())
             .unwrap_or(0.0)

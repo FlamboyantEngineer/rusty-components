@@ -260,7 +260,11 @@ pub fn tag_group(ui: &mut Ui, state: &mut EditingState) {
                         let _ = TagGroup::new(format!("{name} tags"))
                             .size(size)
                             .tone(Tone::Info)
-                            .show(ui, &state.toned[..3], &mut BTreeSet::new());
+                            .show(
+                                ui,
+                                state.toned.get(..3).unwrap_or_default(),
+                                &mut BTreeSet::new(),
+                            );
                     });
                 }
                 column(ui, 200.0, |ui| {

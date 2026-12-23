@@ -589,8 +589,10 @@ pub fn next_form_layout_place<D: Clone>(
     let places = list_form_layout_places(&rest, types);
     let at = places.iter().position(|place| *place == home)?;
     let candidates: Box<dyn Iterator<Item = &FormLayoutPlace>> = match direction {
-        FormLayoutDirection::Next => Box::new(places[at + 1..].iter()),
-        FormLayoutDirection::Previous => Box::new(places[..at].iter().rev()),
+        FormLayoutDirection::Next => Box::new(places.get(at + 1..).unwrap_or_default().iter()),
+        FormLayoutDirection::Previous => {
+            Box::new(places.get(..at).unwrap_or_default().iter().rev())
+        }
     };
     candidates
         .into_iter()

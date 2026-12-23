@@ -431,13 +431,20 @@ pub(crate) fn split_citation_markers(text: &str, count: usize) -> Vec<CitationPi
     let mut pieces = Vec::new();
     let mut from = 0;
     let mut at = 0;
-    while let Some(open) = text[at..].find('[').map(|offset| at + offset) {
-        match read_marker(&text[open + 1..]) {
+    while let Some(open) = text
+        .get(at..)
+        .unwrap_or_default()
+        .find('[')
+        .map(|offset| at + offset)
+    {
+        match read_marker(text.get(open + 1..).unwrap_or_default()) {
             Some((numbers, length)) => {
                 let end = open + 1 + length;
                 if numbers.iter().all(|number| (1..=count).contains(number)) {
                     if open > from {
-                        pieces.push(CitationPiece::Text(&text[from..open]));
+                        pieces.push(CitationPiece::Text(
+                            text.get(from..open).unwrap_or_default(),
+                        ));
                     }
                     pieces.push(CitationPiece::Marker(numbers));
                     from = end;
@@ -448,7 +455,7 @@ pub(crate) fn split_citation_markers(text: &str, count: usize) -> Vec<CitationPi
         }
     }
     if from < text.len() {
-        pieces.push(CitationPiece::Text(&text[from..]));
+        pieces.push(CitationPiece::Text(text.get(from..).unwrap_or_default()));
     }
     pieces
 }
@@ -467,7 +474,7 @@ fn read_marker(rest: &str) -> Option<(Vec<usize>, usize)> {
         if digits == 0 || digits > 4 {
             return None;
         }
-        numbers.push(rest[start..at].parse().ok()?);
+        numbers.push(rest.get(start..at).unwrap_or_default().parse().ok()?);
         while at < bytes.len() && matches!(bytes[at], b' ' | b'\t') {
             at += 1;
         }

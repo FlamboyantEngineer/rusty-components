@@ -123,7 +123,10 @@ pub(super) fn show(timeline: Timeline<'_>, ui: &mut Ui, id: Id) -> TimelineRespo
                 TableSlot::Cell("end") if entry.item.kind == TimelineItemKind::Bar => {
                     Some(entry.item.days().1)
                 }
-                _ => None,
+                TableSlot::Cell(_)
+                | TableSlot::Actions
+                | TableSlot::Detail
+                | TableSlot::Editor(_) => None,
             };
             if let Some(day) = day {
                 ui.label(RichText::new(day.medium()).font(font.clone()));

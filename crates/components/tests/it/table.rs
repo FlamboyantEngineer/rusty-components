@@ -1278,7 +1278,10 @@ fn editing_table(rows: Vec<Fruit>) -> Harness<'static, Ledger> {
                                 Some("Weight can't be negative.".to_owned())
                             }
                             CellValue::Text(_) => Some("Enter a number.".to_owned()),
-                            _ => None,
+                            CellValue::Empty
+                            | CellValue::Number(_)
+                            | CellValue::Bool(_)
+                            | CellValue::Date(_) => None,
                         }),
                 ];
                 if ui.button("Undo").clicked() {

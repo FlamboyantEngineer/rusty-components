@@ -26,7 +26,7 @@ impl AxisScale {
         match self {
             Self::Linear if value.is_finite() => Some(value),
             Self::Log if value > 0.0 && value.is_finite() => Some(value.log10()),
-            _ => None,
+            Self::Linear | Self::Log => None,
         }
     }
 

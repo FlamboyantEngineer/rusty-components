@@ -42,7 +42,15 @@ fn texts(reply: &ChatMessageData) -> Vec<(String, TextStatus)> {
         .iter()
         .filter_map(|part| match part {
             ChatPart::Text(text) => Some((text.text.clone(), text.status)),
-            _ => None,
+            ChatPart::Reasoning(_)
+            | ChatPart::ToolCall(_)
+            | ChatPart::Question(_)
+            | ChatPart::Plan(_)
+            | ChatPart::Sources(_)
+            | ChatPart::Files(_)
+            | ChatPart::Code(_)
+            | ChatPart::Diff(_)
+            | ChatPart::Custom(_) => None,
         })
         .collect()
 }
@@ -53,7 +61,16 @@ fn tool(reply: &ChatMessageData, id: &str) -> rusty_components::ToolCallData {
         .iter()
         .find_map(|part| match part {
             ChatPart::ToolCall(tool) if tool.call.id == id => Some(tool.call.clone()),
-            _ => None,
+            ChatPart::Text(_)
+            | ChatPart::Reasoning(_)
+            | ChatPart::ToolCall(_)
+            | ChatPart::Question(_)
+            | ChatPart::Plan(_)
+            | ChatPart::Sources(_)
+            | ChatPart::Files(_)
+            | ChatPart::Code(_)
+            | ChatPart::Diff(_)
+            | ChatPart::Custom(_) => None,
         })
         .expect("the call is in the reply")
 }
@@ -147,7 +164,15 @@ fn rc_chat_stream_2_2_reasoning_streams_and_completes() {
         .iter()
         .filter_map(|part| match part {
             ChatPart::Reasoning(part) => Some((part.text.clone(), part.status, part.duration_ms)),
-            _ => None,
+            ChatPart::Text(_)
+            | ChatPart::ToolCall(_)
+            | ChatPart::Question(_)
+            | ChatPart::Plan(_)
+            | ChatPart::Sources(_)
+            | ChatPart::Files(_)
+            | ChatPart::Code(_)
+            | ChatPart::Diff(_)
+            | ChatPart::Custom(_) => None,
         })
         .collect();
     assert_eq!(

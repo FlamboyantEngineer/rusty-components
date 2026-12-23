@@ -29,7 +29,7 @@ fn related(of: &RelationItem, direction: RelationDirection) -> Vec<RelationItem>
         .filter_map(|(from, to)| match direction {
             RelationDirection::Upstream if *to == of.id => Some(item(from)),
             RelationDirection::Downstream if *from == of.id => Some(item(to)),
-            _ => None,
+            RelationDirection::Upstream | RelationDirection::Downstream => None,
         })
         .collect()
 }

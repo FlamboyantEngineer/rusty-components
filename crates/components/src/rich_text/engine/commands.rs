@@ -158,7 +158,14 @@ pub(super) fn is_active(state: &EditorState, command: &RichTextCommand) -> bool 
                 query::around(state, node).is_some()
             }
         }
-        _ => false,
+        RichTextCommand::InsertText { .. }
+        | RichTextCommand::SetLink { .. }
+        | RichTextCommand::Insert { .. }
+        | RichTextCommand::Undo
+        | RichTextCommand::Redo
+        | RichTextCommand::MoveBlock { .. }
+        | RichTextCommand::DuplicateBlock
+        | RichTextCommand::DeleteBlock => false,
     }
 }
 
@@ -171,7 +178,12 @@ pub(super) fn supports(state: &EditorState, command: &RichTextCommand) -> bool {
         RichTextCommand::SetBlock { node, .. }
         | RichTextCommand::ToggleWrap { node }
         | RichTextCommand::Insert { node, .. } => schema.block_type(node).is_some(),
-        _ => true,
+        RichTextCommand::InsertText { .. }
+        | RichTextCommand::Undo
+        | RichTextCommand::Redo
+        | RichTextCommand::MoveBlock { .. }
+        | RichTextCommand::DuplicateBlock
+        | RichTextCommand::DeleteBlock => true,
     }
 }
 

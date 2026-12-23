@@ -1192,7 +1192,7 @@ impl ListView {
                     self.replace(pass, &item.key);
                 }
             }
-            _ => self.act(ui, pass, item),
+            SelectionBehavior::Toggle | SelectionBehavior::Replace => self.act(ui, pass, item),
         }
         pass.memory.stop = Some(item.key.to_string());
         pass.memory.pending_focus = Some(item.key.to_string());
@@ -1265,7 +1265,7 @@ impl ListView {
         };
         let (low, high) = (from.min(to), from.max(to));
         pass.selection.clear();
-        for key in &order[low..=high] {
+        for key in order.get(low..=high).unwrap_or_default() {
             if !self.is_disabled(key) {
                 pass.selection.insert((*key).to_owned());
             }

@@ -442,7 +442,9 @@ fn moves(ui: &mut Ui, state: &mut PdfState) {
             .map(|document| match document.page_text(0) {
                 PdfPageTextRead::Ready(text) => text.lines().next().unwrap_or_default().to_owned(),
                 PdfPageTextRead::Pending => "reading".to_owned(),
-                _ => "unavailable".to_owned(),
+                PdfPageTextRead::NoSuchPage | PdfPageTextRead::Failed | PdfPageTextRead::Closed => {
+                    "unavailable".to_owned()
+                }
             });
         caption(
             ui,

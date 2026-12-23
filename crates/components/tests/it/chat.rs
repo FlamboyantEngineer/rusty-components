@@ -418,6 +418,10 @@ fn rc_chat_5_5_search_recent_chats_and_choose_by_id() {
 }
 
 #[test]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn rc_chat_5_5_truncation_reserves_time_and_preserves_full_title() {
     const TITLE: &str = "Compare the train and ferry schedules for our return journey on Sunday";
     let mut host = host(conversation(), ChatPreset::Assistant);

@@ -98,7 +98,10 @@ pub(crate) fn cut_at_marks(text: &str, block: &DocumentBlock, start: usize) -> V
         .map(|pair| {
             let (from, to) = (pair[0], pair[1]);
             MarkedRun {
-                text: text[from - start..to - start].to_owned(),
+                text: text
+                    .get(from - start..to - start)
+                    .unwrap_or_default()
+                    .to_owned(),
                 marks: pick_run_marks(
                     marks
                         .iter()
@@ -164,7 +167,7 @@ fn place_whole(row: &ComparedBlockRow, side: RedlineSide) -> Vec<Placed<'_>> {
     let change = match row.change {
         BlockChange::Added => WordChange::Added,
         BlockChange::Removed => WordChange::Removed,
-        _ => WordChange::Equal,
+        BlockChange::Unchanged | BlockChange::Changed | BlockChange::Moved => WordChange::Equal,
     };
     vec![Placed {
         change,

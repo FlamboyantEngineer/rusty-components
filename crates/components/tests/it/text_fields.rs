@@ -527,6 +527,10 @@ fn field_label_takes_a_css_line() {
 
 /// Where each run of `text` puts its first glyph's baseline.
 fn baselines(harness: &Harness<'_>, text: &str) -> Vec<f32> {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an egui enum: only the named variants act here, and egui adds more"
+    )]
     fn walk(shape: &egui::Shape, text: &str, found: &mut Vec<f32>) {
         match shape {
             egui::Shape::Text(run) if run.galley.job.text == text => {

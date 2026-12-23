@@ -308,7 +308,16 @@ pub fn reduce_chat_stream(
 fn tool_call<'p>(parts: &'p mut [ChatPart], id: &str) -> Option<&'p mut ToolCallData> {
     parts.iter_mut().find_map(|part| match part {
         ChatPart::ToolCall(tool) if tool.call.id == id => Some(&mut tool.call),
-        _ => None,
+        ChatPart::Text(_)
+        | ChatPart::Reasoning(_)
+        | ChatPart::ToolCall(_)
+        | ChatPart::Question(_)
+        | ChatPart::Plan(_)
+        | ChatPart::Sources(_)
+        | ChatPart::Files(_)
+        | ChatPart::Code(_)
+        | ChatPart::Diff(_)
+        | ChatPart::Custom(_) => None,
     })
 }
 

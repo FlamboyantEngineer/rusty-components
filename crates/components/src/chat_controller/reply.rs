@@ -25,7 +25,14 @@ pub fn is_awaiting_reader(part: &ChatPart) -> bool {
                     .as_ref()
                     .is_none_or(|approval| approval.decision.is_none())
         }
-        _ => false,
+        ChatPart::Text(_)
+        | ChatPart::Reasoning(_)
+        | ChatPart::Plan(_)
+        | ChatPart::Sources(_)
+        | ChatPart::Files(_)
+        | ChatPart::Code(_)
+        | ChatPart::Diff(_)
+        | ChatPart::Custom(_) => false,
     }
 }
 
@@ -87,7 +94,15 @@ pub(super) fn to_dismissal(part: &ChatPart) -> ChatReaderResponse {
             status: ChatQuestionStatus::Dismissed,
             answers: Vec::new(),
         },
-        _ => ChatReaderResponse::Approval {
+        ChatPart::Text(_)
+        | ChatPart::Reasoning(_)
+        | ChatPart::ToolCall(_)
+        | ChatPart::Plan(_)
+        | ChatPart::Sources(_)
+        | ChatPart::Files(_)
+        | ChatPart::Code(_)
+        | ChatPart::Diff(_)
+        | ChatPart::Custom(_) => ChatReaderResponse::Approval {
             decision: ApprovalDecision::Denied,
             reason: None,
             auto_approved: false,
@@ -218,7 +233,15 @@ pub(super) fn remember_requests(requests: &mut Requests, messages: &[ChatMessage
                         Some(CallInputs::of(&tool.call)),
                     );
                 }
-                _ => {}
+                ChatPart::Text(_)
+                | ChatPart::Reasoning(_)
+                | ChatPart::ToolCall(_)
+                | ChatPart::Plan(_)
+                | ChatPart::Sources(_)
+                | ChatPart::Files(_)
+                | ChatPart::Code(_)
+                | ChatPart::Diff(_)
+                | ChatPart::Custom(_) => {}
             }
         }
     }
@@ -239,7 +262,15 @@ pub(super) fn find_changed_approval(
                     .get(&tool.call.id)
                     .and_then(Option::as_ref)
                     .is_some_and(|inputs| !inputs.same_as(&tool.call)),
-                _ => false,
+                ChatPart::Text(_)
+                | ChatPart::Reasoning(_)
+                | ChatPart::Question(_)
+                | ChatPart::Plan(_)
+                | ChatPart::Sources(_)
+                | ChatPart::Files(_)
+                | ChatPart::Code(_)
+                | ChatPart::Diff(_)
+                | ChatPart::Custom(_) => false,
             })
             .then(|| message.id.clone())
     })
@@ -255,7 +286,22 @@ pub(super) fn register_request(
     let (id, awaits, question) = match event {
         ChatStreamEvent::ApprovalRequest { id, awaits, .. } => (id, *awaits, false),
         ChatStreamEvent::Question { id, awaits, .. } => (id, *awaits, true),
-        _ => return true,
+        ChatStreamEvent::TextDelta(_)
+        | ChatStreamEvent::ReasoningDelta { .. }
+        | ChatStreamEvent::ReasoningEnd { .. }
+        | ChatStreamEvent::ToolCall(_)
+        | ChatStreamEvent::ToolResult { .. }
+        | ChatStreamEvent::Plan { .. }
+        | ChatStreamEvent::PlanStep { .. }
+        | ChatStreamEvent::Source(_)
+        | ChatStreamEvent::File(_)
+        | ChatStreamEvent::Code(_)
+        | ChatStreamEvent::Diff(_)
+        | ChatStreamEvent::Custom(_)
+        | ChatStreamEvent::Reaction { .. }
+        | ChatStreamEvent::Status(_)
+        | ChatStreamEvent::Finish
+        | ChatStreamEvent::Error(_) => return true,
     };
     let Some(reply) = reply else {
         return !awaits;
@@ -275,7 +321,16 @@ pub(super) fn register_request(
     }
     let call = reply.parts.iter().find_map(|part| match part {
         ChatPart::ToolCall(tool) if &tool.call.id == id => Some(&tool.call),
-        _ => None,
+        ChatPart::Text(_)
+        | ChatPart::Reasoning(_)
+        | ChatPart::ToolCall(_)
+        | ChatPart::Question(_)
+        | ChatPart::Plan(_)
+        | ChatPart::Sources(_)
+        | ChatPart::Files(_)
+        | ChatPart::Code(_)
+        | ChatPart::Diff(_)
+        | ChatPart::Custom(_) => None,
     });
     let Some(call) = call else {
         return !awaits;
@@ -307,6 +362,13 @@ pub(super) fn has_current_response(message: &ChatMessageData, targets: &HashSet<
                     .as_ref()
                     .is_some_and(|approval| approval.decision.is_some() || approval.auto_approved)
         }
-        _ => false,
+        ChatPart::Text(_)
+        | ChatPart::Reasoning(_)
+        | ChatPart::Plan(_)
+        | ChatPart::Sources(_)
+        | ChatPart::Files(_)
+        | ChatPart::Code(_)
+        | ChatPart::Diff(_)
+        | ChatPart::Custom(_) => false,
     })
 }

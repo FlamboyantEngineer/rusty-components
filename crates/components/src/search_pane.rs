@@ -612,7 +612,7 @@ impl<'a> SearchPane<'a> {
                     .clone()
                     .unwrap_or_else(|| strings::SEARCH_FAILED.to_owned()),
             ),
-            _ => None,
+            SearchPaneState::Idle | SearchPaneState::Pending | SearchPaneState::Results => None,
         };
         if let Some(message) = message {
             let color = if state == SearchPaneState::Error {
@@ -993,14 +993,14 @@ fn fit_end(ui: &Ui, text: &str, font: &FontId, width: f32) -> String {
     let (mut low, mut high) = (0, letters.len());
     while low < high {
         let mid = (low + high).div_ceil(2);
-        let candidate: String = letters[..mid].concat() + "…";
+        let candidate: String = letters.get(..mid).unwrap_or_default().concat() + "…";
         if text_width(ui, &candidate, font) <= width {
             low = mid;
         } else {
             high = mid - 1;
         }
     }
-    letters[..low].concat() + "…"
+    letters.get(..low).unwrap_or_default().concat() + "…"
 }
 
 /// The most of `text` from its end that fits `width` with an ellipsis before it, cut
@@ -1013,14 +1013,22 @@ fn fit_start(ui: &Ui, text: &str, font: &FontId, width: f32) -> String {
     let (mut low, mut high) = (0, letters.len());
     while low < high {
         let mid = (low + high).div_ceil(2);
-        let candidate = String::from("…") + &letters[letters.len() - mid..].concat();
+        let candidate = String::from("…")
+            + &letters
+                .get(letters.len() - mid..)
+                .unwrap_or_default()
+                .concat();
         if text_width(ui, &candidate, font) <= width {
             low = mid;
         } else {
             high = mid - 1;
         }
     }
-    String::from("…") + &letters[letters.len() - low..].concat()
+    String::from("…")
+        + &letters
+            .get(letters.len() - low..)
+            .unwrap_or_default()
+            .concat()
 }
 
 /// A result's first line: its label, its description and, when it cannot be replaced, a mark.

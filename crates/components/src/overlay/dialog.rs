@@ -954,7 +954,7 @@ fn panel_rect(
                     vec2(screen.width(), h),
                 )
             }
-            _ => Rect::from_min_size(
+            Edge::Start | Edge::End | Edge::Right => Rect::from_min_size(
                 pos2(screen.right() - width, screen.top()),
                 vec2(width, screen.height()),
             ),

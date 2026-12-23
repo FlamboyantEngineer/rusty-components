@@ -546,7 +546,7 @@ impl Layout<'_, '_> {
                 .iter()
                 .find_map(|item| match item {
                     Item::Text { galley, .. } => Some(galley.size().x),
-                    _ => None,
+                    Item::Fill { .. } | Item::Line { .. } => None,
                 })
                 .unwrap_or(0.0))
         .max(0.0);
@@ -1689,8 +1689,8 @@ fn length(value: &str, style: &Style) -> Option<f32> {
     let split = value
         .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+')))
         .unwrap_or(value.len());
-    let number: f32 = value[..split].parse().ok()?;
-    let points = match &value[split..] {
+    let number: f32 = value.get(..split).unwrap_or_default().parse().ok()?;
+    let points = match value.get(split..).unwrap_or_default() {
         "em" | "" => number * em,
         "ex" => number * em * X_HEIGHT,
         "px" => number,

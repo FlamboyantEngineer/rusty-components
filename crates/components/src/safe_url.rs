@@ -24,7 +24,7 @@ fn scheme(compact: &str) -> Option<&str> {
     chars
         .find(|(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')))
         .filter(|(_, c)| *c == ':')
-        .map(|(at, _)| &compact[..at])
+        .map(|(at, _)| compact.get(..at).unwrap_or_default())
 }
 
 fn lists(schemes: &[&str], scheme: &str) -> bool {

@@ -310,6 +310,10 @@ impl ChatList<'_> {
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's input events: this reads only the ones it names, and egui adds more"
+    )]
     fn show_upright(mut self, ui: &mut Ui) -> ChatListResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;

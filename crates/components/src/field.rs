@@ -787,7 +787,7 @@ pub(crate) fn frame_shapes(
         ValidationStatus::Warning => tokens.warning.color(),
         _ if state.dirty => tokens.dirty.color(),
         _ if state.focused => theme.focus(),
-        _ => tokens.field_border.color(),
+        ValidationStatus::Valid | ValidationStatus::Pending => tokens.field_border.color(),
     };
     let fade = |color: Color32| {
         if state.disabled {

@@ -70,13 +70,19 @@ fn round_digits(text: &str, shift: usize, decimals: usize) -> String {
     }
     out.extend(digits.iter().map(|digit| char::from(*digit)));
     let point = out.len() - decimals;
-    let leading = out[..point]
+    let leading = out
+        .get(..point)
+        .unwrap_or_default()
         .find(|c| c != '0')
         .unwrap_or(point.saturating_sub(1));
     if decimals == 0 {
-        out[leading..].to_owned()
+        out.get(leading..).unwrap_or_default().to_owned()
     } else {
-        format!("{}.{}", &out[leading..point], &out[point..])
+        format!(
+            "{}.{}",
+            out.get(leading..point).unwrap_or_default(),
+            out.get(point..).unwrap_or_default()
+        )
     }
 }
 

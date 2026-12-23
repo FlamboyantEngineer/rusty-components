@@ -90,7 +90,7 @@ impl Tone {
     pub fn fill(self, theme: &Theme) -> Color32 {
         match self {
             Self::Warning => theme.tokens.warning_fill.color(),
-            _ => self.color(theme),
+            Self::Neutral | Self::Info | Self::Success | Self::Danger => self.color(theme),
         }
     }
 
@@ -98,7 +98,7 @@ impl Tone {
     pub fn on_fill(self, theme: &Theme) -> Color32 {
         match self {
             Self::Warning => theme.tokens.on_warning_fill.color(),
-            _ => theme.canvas(),
+            Self::Neutral | Self::Info | Self::Success | Self::Danger => theme.canvas(),
         }
     }
 
@@ -277,7 +277,7 @@ pub(crate) fn whole_prefix(text: &str, limit: usize) -> &str {
         }
         end = start + cluster.len();
     }
-    &text[..end]
+    text.get(..end).unwrap_or_default()
 }
 
 /// Whether the focused widget lies inside `rect` (as drawn last pass).
@@ -612,7 +612,7 @@ fn upright_rect(ui: &Ui, size: Option<egui::Vec2>) -> Rect {
     let (across, down) = match layout.main_dir() {
         egui::Direction::RightToLeft => (egui::Align::Max, layout.vertical_align()),
         egui::Direction::BottomUp => (layout.horizontal_align(), egui::Align::Max),
-        _ => return room,
+        egui::Direction::LeftToRight | egui::Direction::TopDown => return room,
     };
     let shift = |align: egui::Align, free: f32| {
         let part = match align {

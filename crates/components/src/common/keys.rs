@@ -62,6 +62,10 @@ pub(crate) fn commit_keys(
     ui.input(|input| read_commit_keys(&input.events, composing, rule))
 }
 
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's input events: this reads only the ones it names, and egui adds more"
+)]
 fn read_commit_keys(events: &[Event], composing: &mut bool, rule: CommitRule) -> CommitKeys {
     let mut keys = CommitKeys::default();
     for event in events {

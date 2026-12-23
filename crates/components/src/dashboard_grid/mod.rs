@@ -622,7 +622,7 @@ impl Run<'_> {
         let cursor = match kind {
             DashboardTileAction::Move if handle.dragged() => CursorIcon::Grabbing,
             DashboardTileAction::Move => CursorIcon::Grab,
-            _ => CursorIcon::ResizeNwSe,
+            DashboardTileAction::Resize | DashboardTileAction::Remove => CursorIcon::ResizeNwSe,
         };
         if handle.hovered() || handle.dragged() {
             ui.ctx().set_cursor_icon(cursor);

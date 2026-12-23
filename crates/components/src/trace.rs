@@ -143,7 +143,7 @@ impl TraceLine {
         let base = match self.status {
             TraceStatus::Error => tokens.danger.color(),
             _ if hovered => theme.text(),
-            _ => theme.muted(),
+            TraceStatus::Done | TraceStatus::Running | TraceStatus::Pending => theme.muted(),
         };
         let title_color = if self.status == TraceStatus::Running {
             theme.text()

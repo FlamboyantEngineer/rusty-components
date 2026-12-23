@@ -269,15 +269,20 @@ fn diff_tokens<T: Clone + Eq + Hash>(
 ) {
     work.remaining -= to_i64(a.len() + b.len());
     let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
-    let suffix = a[prefix..]
+    let suffix = a
+        .get(prefix..)
+        .unwrap_or_default()
         .iter()
         .rev()
-        .zip(b[prefix..].iter().rev())
+        .zip(b.get(prefix..).unwrap_or_default().iter().rev())
         .take_while(|(x, y)| x == y)
         .count();
-    let old_middle = &a[prefix..a.len() - suffix];
-    let new_middle = &b[prefix..b.len() - suffix];
-    edits.push((DiffKind::Equal, a[..prefix].to_vec()));
+    let old_middle = a.get(prefix..a.len() - suffix).unwrap_or_default();
+    let new_middle = b.get(prefix..b.len() - suffix).unwrap_or_default();
+    edits.push((
+        DiffKind::Equal,
+        a.get(..prefix).unwrap_or_default().to_vec(),
+    ));
     let split =
         if old_middle.is_empty() || new_middle.is_empty() || is_disjoint(old_middle, new_middle) {
             None
@@ -285,13 +290,26 @@ fn diff_tokens<T: Clone + Eq + Hash>(
             find_split(old_middle, new_middle, work)
         };
     if let Some((x, y)) = split {
-        diff_tokens(&old_middle[..x], &new_middle[..y], edits, work);
-        diff_tokens(&old_middle[x..], &new_middle[y..], edits, work);
+        diff_tokens(
+            old_middle.get(..x).unwrap_or_default(),
+            new_middle.get(..y).unwrap_or_default(),
+            edits,
+            work,
+        );
+        diff_tokens(
+            old_middle.get(x..).unwrap_or_default(),
+            new_middle.get(y..).unwrap_or_default(),
+            edits,
+            work,
+        );
     } else {
         edits.push((DiffKind::Delete, old_middle.to_vec()));
         edits.push((DiffKind::Insert, new_middle.to_vec()));
     }
-    edits.push((DiffKind::Equal, a[a.len() - suffix..].to_vec()));
+    edits.push((
+        DiffKind::Equal,
+        a.get(a.len() - suffix..).unwrap_or_default().to_vec(),
+    ));
 }
 
 /// Merges edits into hunks: empty edits go, neighbours of one kind join, and each run of changes
@@ -341,9 +359,13 @@ pub fn split_lines(text: &str) -> Vec<String> {
     let mut lines = Vec::new();
     let mut rest = text;
     while let Some(at) = rest.find(['\r', '\n']) {
-        lines.push(rest[..at].to_owned());
-        let skip = if rest[at..].starts_with("\r\n") { 2 } else { 1 };
-        rest = &rest[at + skip..];
+        lines.push(rest.get(..at).unwrap_or_default().to_owned());
+        let skip = if rest.get(at..).unwrap_or_default().starts_with("\r\n") {
+            2
+        } else {
+            1
+        };
+        rest = rest.get(at + skip..).unwrap_or_default();
     }
     lines.push(rest.to_owned());
     if lines.last().is_some_and(String::is_empty) {
@@ -411,7 +433,10 @@ pub fn split_words(text: &str) -> Vec<&str> {
         } else if character.is_whitespace() {
             char::is_whitespace
         } else {
-            tokens.push(&text[start..start + character.len_utf8()]);
+            tokens.push(
+                text.get(start..start + character.len_utf8())
+                    .unwrap_or_default(),
+            );
             continue;
         };
         let mut end = start + character.len_utf8();
@@ -422,7 +447,7 @@ pub fn split_words(text: &str) -> Vec<&str> {
             end = at + next.len_utf8();
             chars.next();
         }
-        tokens.push(&text[start..end]);
+        tokens.push(text.get(start..end).unwrap_or_default());
     }
     tokens
 }

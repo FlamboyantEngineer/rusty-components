@@ -579,7 +579,7 @@ fn card_colors(content: &ToastContent, theme: &Theme) -> (Color32, Color32) {
 fn tone_color(content: &ToastContent, theme: &Theme) -> Color32 {
     match content.tone {
         Tone::Neutral | Tone::Info => theme.tokens.info.color(),
-        tone => tone.color(theme),
+        tone @ (Tone::Success | Tone::Warning | Tone::Danger) => tone.color(theme),
     }
 }
 

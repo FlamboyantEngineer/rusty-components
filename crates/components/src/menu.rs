@@ -1208,7 +1208,9 @@ fn menu_config(theme: Theme) -> MenuConfig {
 fn outside(close: PopupCloseBehavior) -> PopupCloseBehavior {
     match close {
         PopupCloseBehavior::CloseOnClick => PopupCloseBehavior::CloseOnClickOutside,
-        other => other,
+        other @ (PopupCloseBehavior::CloseOnClickOutside | PopupCloseBehavior::IgnoreClicks) => {
+            other
+        }
     }
 }
 

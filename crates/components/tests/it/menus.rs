@@ -495,6 +495,10 @@ fn a_menubar_is_one_tab_stop() {
 }
 
 /// The rows of a menu of four painted lit, by their height on the screen.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn lit<S>(harness: &Harness<'_, S>) -> Vec<String> {
     let hover = rusty_components::Theme::of_ctx(&harness.ctx).hover();
     let filled: Vec<Rect> = harness

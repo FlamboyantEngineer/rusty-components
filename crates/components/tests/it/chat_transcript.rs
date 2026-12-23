@@ -590,6 +590,10 @@ fn a_steer_stays_and_a_queued_message_glides() {
 // RC-CHAT-TRANSCRIPT-2.13: the caret of a streaming message is painted, so it needs no font that holds
 // one; the harness panics for a character without a glyph.
 #[test]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn a_streaming_caret_needs_no_font_for_it() {
     let mut harness = Harness::new_ui(|ui| {
         let _ = ChatMessage::new("text")

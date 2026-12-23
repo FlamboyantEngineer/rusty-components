@@ -640,7 +640,9 @@ fn copied(harness: &mut Harness<'static, Host>) -> Option<String> {
         .iter()
         .find_map(|command| match command {
             egui::OutputCommand::CopyText(text) => Some(text.clone()),
-            _ => None,
+            egui::OutputCommand::TextSelectionSettled(_)
+            | egui::OutputCommand::CopyImage(_)
+            | egui::OutputCommand::OpenUrl(_) => None,
         })
 }
 

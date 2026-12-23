@@ -168,7 +168,9 @@ impl<'a> FilterBar<'a> {
                     }
                     let occurrences: Vec<usize> = (0..conditions.len())
                         .map(|index| {
-                            conditions[..index]
+                            conditions
+                                .get(..index)
+                                .unwrap_or_default()
                                 .iter()
                                 .filter(|other| other.field == conditions[index].field)
                                 .count()

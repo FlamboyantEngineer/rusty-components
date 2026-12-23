@@ -167,9 +167,13 @@ pub(super) fn value_label(value: &PivotValue, fields: &[PivotField<'_>]) -> Stri
         return label.clone();
     }
     let field = field_label(fields, &value.field);
-    match value.aggregate {
+    match &value.aggregate {
         PivotAggregate::Custom(_) => field.to_owned(),
-        ref aggregate => {
+        aggregate @ (PivotAggregate::Sum
+        | PivotAggregate::Count
+        | PivotAggregate::Min
+        | PivotAggregate::Max
+        | PivotAggregate::Average) => {
             strings::pivot_value_label(strings::pivot_aggregate(aggregate.name()), field)
         }
     }
@@ -329,7 +333,13 @@ impl<'r> PivotColumns<'r> {
             && has_columns
             && self.columns.len() > first
         {
-            let ids: Vec<&str> = self.columns[first..].iter().map(TableColumn::id).collect();
+            let ids: Vec<&str> = self
+                .columns
+                .get(first..)
+                .unwrap_or_default()
+                .iter()
+                .map(TableColumn::id)
+                .collect();
             self.groups
                 .push(ColumnGroup::new("value", only.label.clone(), &ids));
         }

@@ -526,6 +526,10 @@ fn task_boxes(
 }
 
 /// Keys, typed text, the input method and the clipboard, while the content has focus.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's input events: this reads only the ones it names, and egui adds more"
+)]
 fn handle_input(
     ui: &Ui,
     engine: &mut Engine,

@@ -205,12 +205,12 @@ impl HoverCard {
             Phase::Open if !interested => Phase::Closing(now),
             Phase::Closing(_) if interested => Phase::Open,
             Phase::Closing(at) if now - at >= close_delay => Phase::Closed,
-            other => other,
+            other @ (Phase::Closed | Phase::Opening(_) | Phase::Open | Phase::Closing(_)) => other,
         };
         match phase {
             Phase::Opening(at) => ctx.request_repaint_after(secs(at + delay - now)),
             Phase::Closing(at) => ctx.request_repaint_after(secs(at + close_delay - now)),
-            _ => {}
+            Phase::Closed | Phase::Open | Phase::Dismissed => {}
         }
         let mut open = matches!(phase, Phase::Open | Phase::Closing(_));
         if open {

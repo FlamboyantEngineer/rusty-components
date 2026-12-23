@@ -424,7 +424,9 @@ impl Steps {
                 pos2(text_rect.center().x, text_rect.min.y + text_height / 2.0),
                 vec2(text_width, text_height),
             ),
-            _ => Rect::from_min_size(text_rect.min, vec2(text_width, text_height)),
+            Align::Min | Align::Max => {
+                Rect::from_min_size(text_rect.min, vec2(text_width, text_height))
+            }
         };
         let step_rect = marker.union(text_box).expand(2.0);
         let can_press = self.pressable && status.settled() && current != Some(index);
@@ -538,7 +540,7 @@ impl Steps {
         for (line, galley) in lines.into_iter().enumerate() {
             let x = match align {
                 Align::Center => text_rect.center().x,
-                _ => text_rect.min.x,
+                Align::Min | Align::Max => text_rect.min.x,
             };
             let size = galley.size();
             if line == 0 && hovered {

@@ -202,7 +202,7 @@ impl<'a> Drawer<'a> {
             Edge::Left => vec2(-1.0, 0.0),
             Edge::Top => vec2(0.0, -1.0),
             Edge::Bottom => vec2(0.0, 1.0),
-            _ => vec2(1.0, 0.0),
+            Edge::Start | Edge::End | Edge::Right => vec2(1.0, 0.0),
         };
         let panel = rest.translate(outward * hidden);
         let scrim = theme.tokens.scrim.color().gamma_multiply(shown);
@@ -246,7 +246,7 @@ impl<'a> Drawer<'a> {
                         ne: corner,
                         ..CornerRadius::ZERO
                     },
-                    _ => CornerRadius::ZERO,
+                    Edge::Start | Edge::End | Edge::Left | Edge::Right => CornerRadius::ZERO,
                 };
                 let painter = ui.painter();
                 painter.add(rusty_theme::shadow(&theme).as_shape(panel, radius));
@@ -257,7 +257,9 @@ impl<'a> Drawer<'a> {
                     Edge::Left => painter.vline(panel.right(), panel.y_range(), stroke),
                     Edge::Top => painter.hline(panel.x_range(), panel.bottom(), stroke),
                     Edge::Bottom => painter.hline(panel.x_range(), panel.top(), stroke),
-                    _ => painter.vline(panel.left(), panel.y_range(), stroke),
+                    Edge::Start | Edge::End | Edge::Right => {
+                        painter.vline(panel.left(), panel.y_range(), stroke)
+                    }
                 };
                 let mut child = ui.new_child(
                     UiBuilder::new()

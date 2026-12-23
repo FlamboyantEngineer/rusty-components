@@ -59,13 +59,15 @@ pub(crate) fn split_text_tokens<'t>(
     let mut from = 0;
     for (index, token) in listed.iter().enumerate() {
         if token.range.start > from {
-            pieces.push(TokenPiece::Text(&text[from..token.range.start]));
+            pieces.push(TokenPiece::Text(
+                text.get(from..token.range.start).unwrap_or_default(),
+            ));
         }
         pieces.push(TokenPiece::Token(index));
         from = token.range.end;
     }
     if from < text.len() {
-        pieces.push(TokenPiece::Text(&text[from..]));
+        pieces.push(TokenPiece::Text(text.get(from..).unwrap_or_default()));
     }
     pieces
 }
@@ -80,7 +82,7 @@ fn without_markers(run: &str) -> String {
         // Checked as each code closes, so what is left around one spells no other.
         if c == ';'
             && let Some(at) = kept.rfind("&#")
-            && character_code(&kept[at..]).is_some_and(marker)
+            && character_code(kept.get(at..).unwrap_or_default()).is_some_and(marker)
         {
             kept.truncate(at);
         }
@@ -121,17 +123,28 @@ pub(crate) fn split_token_markers(text: &str, count: usize) -> Vec<TokenPiece<'_
     let mut pieces = Vec::new();
     let mut from = 0;
     let mut at = 0;
-    while let Some(start) = text[at..].find(&opening).map(|offset| at + offset) {
+    while let Some(start) = text
+        .get(at..)
+        .unwrap_or_default()
+        .find(&opening)
+        .map(|offset| at + offset)
+    {
         let digits_start = start + opening.len();
-        let digits = text[digits_start..]
+        let digits = text
+            .get(digits_start..)
+            .unwrap_or_default()
             .find(|c: char| !c.is_ascii_digit())
             .map_or(text.len(), |offset| digits_start + offset);
-        let closed = text[digits..].starts_with(END);
-        let index = text[digits_start..digits].parse::<usize>().ok();
+        let closed = text.get(digits..).unwrap_or_default().starts_with(END);
+        let index = text
+            .get(digits_start..digits)
+            .unwrap_or_default()
+            .parse::<usize>()
+            .ok();
         match index {
             Some(index) if closed && index < count => {
                 if start > from {
-                    pieces.push(TokenPiece::Text(&text[from..start]));
+                    pieces.push(TokenPiece::Text(text.get(from..start).unwrap_or_default()));
                 }
                 pieces.push(TokenPiece::Token(index));
                 from = digits + END.len_utf8();
@@ -141,7 +154,7 @@ pub(crate) fn split_token_markers(text: &str, count: usize) -> Vec<TokenPiece<'_
         }
     }
     if from < text.len() {
-        pieces.push(TokenPiece::Text(&text[from..]));
+        pieces.push(TokenPiece::Text(text.get(from..).unwrap_or_default()));
     }
     pieces
 }

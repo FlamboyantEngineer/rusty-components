@@ -64,7 +64,10 @@ impl SettingsViewState {
             return;
         };
         let page_path = section_path(sections, &page.id);
-        for branch in &page_path[..page_path.len().saturating_sub(1)] {
+        for branch in page_path
+            .get(..page_path.len().saturating_sub(1))
+            .unwrap_or_default()
+        {
             self.tree.expanded.insert(branch.id.clone());
         }
         self.current = Some(page.id.clone());

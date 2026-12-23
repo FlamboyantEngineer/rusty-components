@@ -204,7 +204,14 @@ pub(crate) fn message_text_blocks(message: &ChatMessageData) -> impl Iterator<It
     message.parts.iter().filter_map(|part| match part {
         ChatPart::Text(text) => Some(text.text.as_str()),
         ChatPart::Code(code) => Some(code.code.as_str()),
-        _ => None,
+        ChatPart::Reasoning(_)
+        | ChatPart::ToolCall(_)
+        | ChatPart::Question(_)
+        | ChatPart::Plan(_)
+        | ChatPart::Sources(_)
+        | ChatPart::Files(_)
+        | ChatPart::Diff(_)
+        | ChatPart::Custom(_) => None,
     })
 }
 
@@ -253,7 +260,15 @@ pub(crate) fn editable_text(message: &ChatMessageData) -> Option<ComposerMessage
             text: text.text.clone(),
             tokens: text.tokens.clone(),
         }),
-        _ => None,
+        ChatPart::Reasoning(_)
+        | ChatPart::ToolCall(_)
+        | ChatPart::Question(_)
+        | ChatPart::Plan(_)
+        | ChatPart::Sources(_)
+        | ChatPart::Files(_)
+        | ChatPart::Code(_)
+        | ChatPart::Diff(_)
+        | ChatPart::Custom(_) => None,
     })
 }
 
@@ -304,7 +319,14 @@ pub(crate) fn awaits_reader(message: &ChatMessageData) -> bool {
                     .is_none_or(|approval| approval.decision.is_none())
         }
         ChatPart::Question(question) => question.status == crate::ChatQuestionStatus::Pending,
-        _ => false,
+        ChatPart::Text(_)
+        | ChatPart::Reasoning(_)
+        | ChatPart::Plan(_)
+        | ChatPart::Sources(_)
+        | ChatPart::Files(_)
+        | ChatPart::Code(_)
+        | ChatPart::Diff(_)
+        | ChatPart::Custom(_) => false,
     })
 }
 

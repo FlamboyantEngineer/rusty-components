@@ -521,7 +521,7 @@ impl Widget for AvatarGroup {
                 avatar.ring = !self.strip;
                 ui.add(avatar);
             }
-            let hidden = &names[visible..];
+            let hidden = names.get(visible..).unwrap_or_default();
             if !hidden.is_empty() {
                 let count = galley(
                     ui,

@@ -489,6 +489,10 @@ impl Edit<'_> {
 /// One input event on the focused cell `index`. Ctrl or Cmd with A selects the whole code; on
 /// that selection Backspace or Delete empties it, typing or a paste replaces it from the first
 /// cell, and copy and cut take the whole code (RC-PIN-INPUT-2.9).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's keys: only the named ones act here, and egui adds more"
+)]
 fn cell_event(ui: &Ui, event: &Event, index: usize, edit: &mut Edit<'_>, whole: &mut bool) {
     let active = active_cell(edit.value, edit.shape.length);
     match event {

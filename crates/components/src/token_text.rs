@@ -145,10 +145,14 @@ pub(crate) fn token_job(
         if token.range.start < at || !token.fits(text) {
             continue;
         }
-        job.append(&text[at..token.range.start], 0.0, plain.clone());
+        job.append(
+            text.get(at..token.range.start).unwrap_or_default(),
+            0.0,
+            plain.clone(),
+        );
         let mut inner = token.range.start;
         for (index, run) in token.shown.iter().enumerate() {
-            let before = &text[inner..run.start];
+            let before = text.get(inner..run.start).unwrap_or_default();
             if index == 0 {
                 let lead = token
                     .picture
@@ -158,7 +162,11 @@ pub(crate) fn token_job(
             } else {
                 job.append(before, 0.0, hidden.clone());
             }
-            job.append(&text[run.clone()], 0.0, shown.clone());
+            job.append(
+                text.get(run.clone()).unwrap_or_default(),
+                0.0,
+                shown.clone(),
+            );
             inner = run.end;
         }
         if token.shown.is_empty() {
@@ -167,20 +175,35 @@ pub(crate) fn token_job(
                 .picture
                 .as_ref()
                 .map_or(0.0, |_| picture_side(look.font.size));
-            let last = text[..token.range.end].chars().next_back();
+            let last = text
+                .get(..token.range.end)
+                .unwrap_or_default()
+                .chars()
+                .next_back();
             let end = token.range.end - last.map_or(0, char::len_utf8);
-            pad_run(&mut job, &text[inner..end], look, measure, &hidden, lead);
+            pad_run(
+                &mut job,
+                text.get(inner..end).unwrap_or_default(),
+                look,
+                measure,
+                &hidden,
+                lead,
+            );
             inner = end;
         }
-        let rest = &text[inner..token.range.end];
+        let rest = text.get(inner..token.range.end).unwrap_or_default();
         // The last character pads the pill's end; the rest before it is hidden.
         if let Some((last, c)) = rest.char_indices().last() {
-            job.append(&rest[..last], 0.0, hidden.clone());
-            job.append(&rest[last..], 0.0, spacer(look, measure, c, PILL_PAD));
+            job.append(rest.get(..last).unwrap_or_default(), 0.0, hidden.clone());
+            job.append(
+                rest.get(last..).unwrap_or_default(),
+                0.0,
+                spacer(look, measure, c, PILL_PAD),
+            );
         }
         at = token.range.end;
     }
-    job.append(&text[at..], 0.0, plain);
+    job.append(text.get(at..).unwrap_or_default(), 0.0, plain);
     job
 }
 
@@ -204,20 +227,24 @@ fn pad_run(
         // the box's face so the row keeps its height: egui adds a section's letter spacing
         // before each of its characters, so the room lands between the two, inside the pill.
         let split = at + second.len_utf8();
-        job.append(&run[..at], 0.0, spacer(look, measure, first, PILL_PAD));
+        job.append(
+            run.get(..at).unwrap_or_default(),
+            0.0,
+            spacer(look, measure, first, PILL_PAD),
+        );
         let mut format = TextFormat::simple(look.font.clone(), Color32::TRANSPARENT);
         format.extra_letter_spacing = (lead - measure(&look.font, second)).max(0.0);
-        job.append(&run[at..split], 0.0, format);
-        job.append(&run[split..], 0.0, hidden.clone());
+        job.append(run.get(at..split).unwrap_or_default(), 0.0, format);
+        job.append(run.get(split..).unwrap_or_default(), 0.0, hidden.clone());
         return;
     }
     let split = first.len_utf8();
     job.append(
-        &run[..split],
+        run.get(..split).unwrap_or_default(),
         0.0,
         spacer(look, measure, first, PILL_PAD + lead),
     );
-    job.append(&run[split..], 0.0, hidden.clone());
+    job.append(run.get(split..).unwrap_or_default(), 0.0, hidden.clone());
 }
 
 /// A transparent character sized so its advance is `advance`: the pill's padding, and its
@@ -383,9 +410,9 @@ pub(crate) fn repair_edit(
         return None;
     }
     let mut text = String::with_capacity(old.len());
-    text.push_str(&old[..start]);
+    text.push_str(old.get(..start).unwrap_or_default());
     text.push_str(edit.inserted);
-    text.push_str(&old[end..]);
+    text.push_str(old.get(end..).unwrap_or_default());
     Some((text, start + edit.inserted.len(), removed))
 }
 
@@ -434,7 +461,7 @@ mod tests {
         Token {
             range: start..start + raw.len(),
             shown: std::iter::once(start + 2..start + raw.find(']').unwrap()).collect(),
-            label: raw[2..raw.find(']').unwrap()].to_owned(),
+            label: raw.get(2..raw.find(']').unwrap()).unwrap().to_owned(),
             picture: None,
         }
     }

@@ -506,6 +506,10 @@ fn a_dropped_folder_passes_over_links_it_cannot_follow() {
 /// RC-FILE-UPLOAD-3.1: the check of a complete upload is the library's glyph, so it needs no font
 /// that holds one; the harness panics for a character without a glyph.
 #[test]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn a_complete_upload_shows_its_check_without_a_font_for_it() {
     let files = [FileUploadItem::new("1", "a.pdf").progress(100.0)];
     let mut harness = Harness::new_ui(|ui| {

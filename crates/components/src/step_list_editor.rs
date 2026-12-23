@@ -744,7 +744,11 @@ fn apply_action(
         StepAction::InsertAbove | StepAction::InsertBelow | StepAction::Duplicate => {
             let mut step = match asked {
                 StepAction::Duplicate => steps[index].clone(),
-                _ => EditorStep::default(),
+                StepAction::InsertAbove
+                | StepAction::InsertBelow
+                | StepAction::Move(_)
+                | StepAction::Delete
+                | StepAction::Drop(_) => EditorStep::default(),
             };
             step.id = new_step_id(steps, memory);
             memory.focus = Some(FocusTarget::Field(step.id.clone()));
