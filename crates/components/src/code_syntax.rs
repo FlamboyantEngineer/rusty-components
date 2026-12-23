@@ -244,22 +244,12 @@ impl CodeSyntax {
         tokenize_with(Reader::Syntax(self), source)
     }
 
-    /// The token at `offset`: its end and its type, `None` for plain text.
-    fn step(&self, source: &str, offset: usize) -> (usize, Option<&str>) {
+    /// The token at `offset`: its end and its type, `None` for plain text. `line` is the end of the
+    /// line an earlier token was on.
+    fn step(&self, source: &str, offset: usize, line: &mut LineEnd) -> (usize, Option<&str>) {
         // At a line's start, or past a comment or string that ended on it: no line break near.
-        let near = source
-            .as_bytes()
-            .get(offset..)
-            .unwrap_or_default()
-            .iter()
-            .take(MAX_HIGHLIGHTED_LINE + 1);
-        if source.len() - offset > MAX_HIGHLIGHTED_LINE && !near.clone().any(|byte| *byte == b'\n')
-        {
-            let end = source
-                .get(offset..)
-                .unwrap_or_default()
-                .find('\n')
-                .map_or(source.len(), |at| offset + at);
+        let end = line.after(source, offset);
+        if end - offset > MAX_HIGHLIGHTED_LINE {
             return (end, None);
         }
         if let Some((end, kind)) = self.match_at(source, offset) {
@@ -293,6 +283,23 @@ impl CodeSyntax {
     }
 }
 
+/// The end of the line that was read last, so that the tokens of one line search for it once.
+#[derive(Default)]
+struct LineEnd(Option<usize>);
+
+impl LineEnd {
+    /// The next line break at or after `offset`, or the end of `source`; offsets only grow.
+    fn after(&mut self, source: &str, offset: usize) -> usize {
+        if let Some(end) = self.0.filter(|end| *end >= offset) {
+            return end;
+        }
+        let rest = source.get(offset..).unwrap_or_default();
+        let end = rest.find('\n').map_or(source.len(), |at| offset + at);
+        self.0 = Some(end);
+        end
+    }
+}
+
 /// What reads code one token at a time: a set of syntax rules, or JSON's reader.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Reader<'a> {
@@ -310,9 +317,9 @@ impl<'a> Reader<'a> {
         preset_syntax(language).map(Reader::Syntax)
     }
 
-    fn step(self, source: &str, offset: usize) -> (usize, Option<&'a str>) {
+    fn step(self, source: &str, offset: usize, line: &mut LineEnd) -> (usize, Option<&'a str>) {
         match self {
-            Reader::Syntax(syntax) => syntax.step(source, offset),
+            Reader::Syntax(syntax) => syntax.step(source, offset, line),
             Reader::Json => json_step(source, offset),
         }
     }
@@ -358,8 +365,9 @@ fn push(tokens: &mut Vec<CodeToken>, range: Range<usize>, kind: Option<&str>, jo
 pub(crate) fn tokenize_with(reader: Reader<'_>, source: &str) -> Vec<CodeToken> {
     let mut tokens = Vec::new();
     let mut offset = 0;
+    let mut line = LineEnd::default();
     while offset < source.len() {
-        let (end, kind) = reader.step(source, offset);
+        let (end, kind) = reader.step(source, offset, &mut line);
         let end = end.max(offset + 1).min(source.len());
         push(&mut tokens, offset..end, kind, reader.joins_plain());
         offset = end;
@@ -406,6 +414,7 @@ pub(crate) fn retokenize(
     tokens.retain(|token| !token.range.is_empty());
     let join = reader.joins_plain();
     let mut offset = restart;
+    let mut line = LineEnd::default();
     while offset < source.len() {
         if offset > changed.end {
             let old_at = offset - changed.end + old_end;
@@ -424,7 +433,7 @@ pub(crate) fn retokenize(
                 return tokens;
             }
         }
-        let (end, kind) = reader.step(source, offset);
+        let (end, kind) = reader.step(source, offset, &mut line);
         let end = end.max(offset + 1).min(source.len());
         push(&mut tokens, offset..end, kind, join);
         offset = end;
@@ -1000,5 +1009,16 @@ mod tests {
         let tokens = tokenize_code("python", code).expect("python");
         assert_eq!(kinds(code, &tokens)[0].0, "\"open");
         CodeSyntax::new([("bad", "(")]).expect_err("an unclosed group is refused");
+    }
+
+    // RC-CODE-BLOCK-1.4: the tokens of a line look for its end once.
+    #[test]
+    fn a_line_s_end_is_searched_once() {
+        let mut line = LineEnd::default();
+        assert_eq!(line.after("one two\nthree", 0), 7);
+        // Another text shows that nothing is read until the line is over.
+        assert_eq!(line.after("", 4), 7);
+        assert_eq!(line.after("", 7), 7);
+        assert_eq!(line.after("one two\nthree", 8), 13);
     }
 }
