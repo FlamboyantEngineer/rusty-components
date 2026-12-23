@@ -145,10 +145,11 @@ impl UnsavedChangesGuard {
     pub fn register(&self, ctx: &Context, key: impl Into<String>, editor: UnsavedEditor) {
         let key = key.into();
         let pass = ctx.cumulative_pass_nr();
-        let mut state = self.state(ctx);
-        state.editors.retain(|(seen, _, _)| *seen != key);
-        state.editors.push((key, editor, pass));
-        self.store(ctx, state);
+        ctx.data_mut(|data| {
+            let editors = &mut data.get_temp_mut_or_default::<State>(self.id).editors;
+            editors.retain(|(seen, _, at)| *seen != key && *at + 1 >= pass);
+            editors.push((key, editor, pass));
+        });
     }
 
     fn dirty(&self, ctx: &Context) -> Vec<(String, UnsavedEditor)> {
@@ -321,5 +322,29 @@ impl UnsavedChangesGuard {
         };
         self.store(ctx, state);
         decision
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RC-UNSAVED-1.1: an editor that stops registering leaves the guard's memory too, so a page
+    // that keys its editors by ever new rows keeps only those it draws.
+    #[test]
+    fn the_guard_forgets_editors_that_stopped_registering() {
+        let ctx = Context::default();
+        let guard = UnsavedChangesGuard::new("guard");
+        for row in 0..50 {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                guard.register(ui.ctx(), "page", UnsavedEditor::new(false, "Page"));
+                let key = format!("row {row}");
+                guard.register(ui.ctx(), key, UnsavedEditor::new(true, "Row"));
+            });
+            output.textures_delta.clear();
+        }
+        let kept = guard.state(&ctx).editors.len();
+        assert!(kept <= 3, "it keeps {kept} editors");
+        assert!(guard.is_dirty(&ctx));
     }
 }
