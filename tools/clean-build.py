@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """One cold Cargo invocation or one bounded sequence of dependent steps."""
 import contextlib
+import functools
 import hashlib
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -42,14 +44,27 @@ CONTROL = {".rustc_info.json", "CACHEDIR.TAG", ".rustdoc_fingerprint.json"}
 FILES = {".o", ".obj", ".rlib", ".rmeta", ".d", ".pdb", ".exe", ".a", ".dll", ".lib",
          ".exp", ".so", ".dylib", ".wasm", ".bc", ".dwp", ".dwo", ".s", ".ll",
          ".ilk", ".dep", ".def", ".mir", ".rsp"}
-GENERATED = {"egl_bindings.rs", "wgl_bindings.rs", "wgl_extra_bindings.rs", "webgl_exts.rs",
-             "glx_bindings.rs", "gl_bindings.rs", "private.rs", "private_test.rs", "category.rs",
-             "version.expr", "linker-arguments", "linker-arguments.rsp"}
+GENERATED = {"version.expr", "linker-arguments", "linker-arguments.rsp", "output", "root-output",
+             "stdout", "stderr", "invoked.timestamp"}
+GENERATORS = {
+    "config.rs": {"x11-dl"},
+    "category.rs": {"unicode-general-category"},
+    "private.rs": {"serde", "serde_core", "serde_json", "thiserror"},
+    "private_test.rs": {"serde_json"},
+    "egl_bindings.rs": {"glutin_egl_sys"},
+    "glx_bindings.rs": {"glutin_glx_sys"},
+    "glx_extra_bindings.rs": {"glutin_glx_sys"},
+    "wgl_bindings.rs": {"glutin_wgl_sys"},
+    "wgl_extra_bindings.rs": {"glutin_wgl_sys"},
+    "gl_bindings.rs": {"gl"},
+    "webgl_exts.rs": {"khronos_api"},
+}
 PROTECTED = {".git", ".hg", ".svn", ".cargo", ".rustup", "node_modules", "fixtures",
              "baselines", "snapshots", "reference", "dist", "specs", "registry", "checkouts",
              "cargo.toml", "cargo.lock", "rust-toolchain", "rust-toolchain.toml"}
 TOOLS = {"wasm-bindgen", "wasm-bindgen.exe", "rustup", "rustup.exe", "rustc", "rustc.exe",
          "cargo", "cargo.exe"}
+GIB = 1 << 30
 
 
 class Unsafe(RuntimeError):
@@ -59,6 +74,46 @@ class Unsafe(RuntimeError):
 def require(ok, message):
     if not ok:
         raise Unsafe(message)
+
+
+def gib_setting(name, default):
+    value = float(os.environ.get(name, default))
+    require(math.isfinite(value) and value > 0, f"{name} must be positive and finite")
+    return value
+
+
+def capacity(required=0):
+    free = shutil.disk_usage(ROOT).free
+    if free < 20 * GIB:
+        print(f"Warning: only {free / GIB:.2f} GiB free on {ROOT.anchor} (below 20 GiB)",
+              file=sys.stderr, flush=True)
+    require(free >= required * GIB,
+            f"insufficient space for next stage: {free / GIB:.2f} GiB available, "
+            f"{required:g} GiB required; free space or choose a smaller operation")
+    return free
+
+
+def report_size(size, label):
+    budget = gib_setting("RC_BUILD_BUDGET_GIB", 8)
+    print(f"{label}: {size:,} logical bytes ({size / GIB:.3f} GiB, "
+          f"soft budget {budget:g} GiB)", flush=True)
+    if size > budget * GIB:
+        print("Warning: over budget; retain active stages and clean at the next cold start "
+              "or use --clean when finished", file=sys.stderr, flush=True)
+
+
+def working_size():
+    """Sample between stages only. Never evict a build's active dependencies."""
+    size = 0
+    todo = [OUT, WORK]
+    while todo:
+        path = todo.pop()
+        info = inspect(path)
+        if info and stat.S_ISDIR(info.st_mode):
+            todo.extend(path.iterdir())
+        elif info:
+            size += info.st_size
+    return size
 
 
 def inspect(path):
@@ -156,24 +211,36 @@ def exclusive():
             marker.unlink()
 
 
+@functools.cache
+def win_create_file():
+    """Bind CreateFileW once even while scanning thousands of artifacts."""
+    import ctypes
+    from ctypes import wintypes
+    create = ctypes.WinDLL("kernel32", use_last_error=True).CreateFileW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                       ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create.restype = wintypes.HANDLE
+    return create
+
+
+def windows_open(path, access):
+    import ctypes
+    import msvcrt
+    # Share DELETE so the verified directory can be renamed with this lock held.
+    handle = win_create_file()(str(path), access, 7, None, 3, 0, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return msvcrt.open_osfhandle(handle, os.O_RDWR)
+
+
 @contextlib.contextmanager
 def native_lock(path):
     """Probe and retain existing Cargo locks through inspection and handoff."""
     acquired = False
     try:
         if os.name == "nt":
-            import ctypes
             import msvcrt
-            from ctypes import wintypes
-            create = ctypes.WinDLL("kernel32", use_last_error=True).CreateFileW
-            create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
-                               ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
-            create.restype = wintypes.HANDLE
-            # Share DELETE so the verified directory can be renamed with this lock held.
-            handle = create(str(path), 0xc0000000, 7, None, 3, 0, None)
-            if handle == ctypes.c_void_p(-1).value:
-                raise ctypes.WinError(ctypes.get_last_error())
-            stream = os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDWR), "r+b")
+            stream = os.fdopen(windows_open(path, 0xc0000000), "r+b")
         else:
             import fcntl
             stream = path.open("r+b")
@@ -196,7 +263,7 @@ def generated(parts, path):
     name = parts[-1]
     ext = Path(name).suffix
     if len(parts) == 1:
-        return name in CONTROL or REPORT.fullmatch(name)
+        return name in CONTROL
     if TRIPLE.fullmatch(parts[0]) and not SCRATCH.fullmatch(parts[0]):
         parts = parts[1:]
     if len(parts) == 1:
@@ -204,7 +271,7 @@ def generated(parts, path):
     root = parts[0]
     if SCRATCH.fullmatch(root):
         return len(parts) == 2 and (name in {
-            "preview.exe", "preview.pdb", "build.log", "args.txt", "light.log", "dark.log"
+            "preview.exe", "preview.pdb"
         } or re.fullmatch(r"preview\.[\w.-]+\.rcgu\.o", name))
     if root == "doc":
         if "static.files" in parts and re.fullmatch(
@@ -230,22 +297,27 @@ def generated(parts, path):
             return name == "invoked.timestamp"
         return re.fullmatch(
             r"(?:dep-|output-)?(?:run-|test-|doc-)?(?:build-script|lib|bin|example|bench|test)-[\w.-]+", name)
-    # Limit Linux glue code to its generator's hashed OUT_DIR. The X11 file
-    # has a common name, so also verify the prefix written by its build.rs.
-    if name in {"glx_extra_bindings.rs", "config.rs"}:
-        unit = "x11-dl" if name == "config.rs" else "glutin_glx_sys"
+    # Only known generators can own a Rust source in their hashed OUT_DIR.
+    if name in GENERATORS:
         if parts[1] != "build" or parts[-2] != "out":
             return False
-        split = (len(parts) == 6 and parts[2] == unit and re.fullmatch(r"[a-f0-9]{16}", parts[3]))
-        legacy = len(parts) == 5 and re.fullmatch(rf"{unit}-[a-f0-9]{{16}}", parts[2])
-        if not (split or legacy):
+        if len(parts) == 6:
+            unit, digest = parts[2:4]
+        elif len(parts) == 5:
+            unit, _, digest = parts[2].rpartition("-")
+        else:
             return False
-        if unit == "x11-dl":
-            prefix = b"pub mod config { pub mod libdir {"
+        if unit not in GENERATORS[name] or not re.fullmatch(r"[a-f0-9]{16}", digest):
+            return False
+        prefix = {"config.rs": b"pub mod config { pub mod libdir {",
+                  "private.rs": b"#[doc(hidden)]\npub mod __private",
+                  "private_test.rs": b"#[allow(unused_imports)]\nuse serde_json::__private",
+                  "category.rs": b"use crate::GeneralCategory;"}.get(name)
+        if prefix:
             with path.open("rb") as stream:
-                return stream.read(len(prefix)) == prefix
+                return stream.read(128).replace(b"\r\n", b"\n").startswith(prefix)
         return True
-    if "build" in parts and name in GENERATED | {"output", "root-output", "stdout", "stderr", "invoked.timestamp"}:
+    if "build" in parts and name in GENERATED:
         return True
     # rustc writes a long type it shortened in a diagnostic beside the unit's output.
     if (len(parts) == 6 and parts[1] == "build" and parts[4] == "out"
@@ -292,7 +364,7 @@ def candidates(base):
         yield item
 
 
-def scan(base, stack, preview, archives, lock_dirs):
+def scan(base, stack, archives, lock_dirs):
     """Validate every entry before moving anything, even for a failed previous clean."""
     total = 0
     device = ROOT.stat().st_dev
@@ -322,10 +394,16 @@ def scan(base, stack, preview, archives, lock_dirs):
                 continue
             require(current.name.casefold() not in TOOLS, f"installed tool: {current}")
             if current.name in NATIVE_LOCKS:
-                if not preview:
-                    stack.enter_context(native_lock(current))
-                    lock_dirs.update(current.parents)
-            elif os.name == "posix" and not preview:
+                stack.enter_context(native_lock(current))
+                lock_dirs.update(current.parents)
+            elif os.name == "nt":
+                # Request DELETE access without deleting. Detect incompatible
+                # handles before detaching even the first sibling directory.
+                try:
+                    os.close(windows_open(current, 0x10000))
+                except OSError as error:
+                    raise Unsafe(f"busy artifact {current}: {error}") from error
+            elif os.name == "posix":
                 # Unix lets clean unlink an in-use inode. Respect advisory locks.
                 import fcntl
                 try:
@@ -335,8 +413,10 @@ def scan(base, stack, preview, archives, lock_dirs):
                 except OSError as error:
                     raise Unsafe(f"busy artifact {current}: {error}") from error
             if (base == LEGACY and ((len(rel) == 2 and SCRATCH.fullmatch(rel[0]) and
-                                   current.name in {"example.rs", "light.png", "dark.png"})
-                                   or (len(rel) == 1 and PICTURE.fullmatch(current.name)))):
+                                   current.name in {"example.rs", "light.png", "dark.png",
+                                                    "build.log", "light.log", "dark.log", "args.txt"})
+                                   or (len(rel) == 1 and (PICTURE.fullmatch(current.name)
+                                                         or REPORT.fullmatch(current.name))))):
                 dest = EVIDENCE.joinpath(*rel)
                 safe_chain(dest)
                 require(not inspect(dest), f"preview preservation conflict: {dest}")
@@ -352,13 +432,16 @@ def cargo_env(target, work):
             "CARGO_BUILD_BUILD_DIR": str(work), "CARGO_CACHE_RUSTC_INFO": "0"}
 
 
-def cargo(args, target=OUT, work=WORK, **kwargs):
+def cargo(args, target=OUT, work=WORK, *, compact=False, **kwargs):
     # Config overrides win even if the caller inherited shared CI/Cargo output paths.
     config = []
     for key, path in (("target-dir", target), ("build-dir", work)):
         config.extend(["--config", f"build.{key}={json.dumps(path.as_posix(), ensure_ascii=False)}"])
-    return subprocess.run(["cargo", *config, *args], check=True,
-                          env=cargo_env(target, work), **kwargs)
+    env = cargo_env(target, work)
+    if compact:
+        # Each isolated feature combination is visited just once in lint.
+        env.setdefault("CARGO_PROFILE_DEV_INCREMENTAL", "false")
+    return subprocess.run(["cargo", *config, *args], check=True, env=env, **kwargs)
 
 
 def verify_paths(target, work):
@@ -387,12 +470,16 @@ def detach(source, destination, lock_dirs):
         source.rename(destination)
 
 
-def pending_size(held, preview):
+def pending_size(held):
     total = 0
     if inspect(TRASH):
+        tag = TRASH / "CACHEDIR.TAG"
+        # A crash can leave an empty staging root. A name alone is never
+        # sufficient proof that a nonempty tree belongs to this wrapper.
+        if any(TRASH.iterdir()):
+            require(inspect(tag) and tag.read_bytes() == TAG, "unrecognized staging tag")
         for child in TRASH.iterdir():
             if child.name == "CACHEDIR.TAG":
-                require(inspect(child) and child.read_bytes() == TAG, "unrecognized staging tag")
                 continue
             require(inspect(child) and child.is_dir() and re.fullmatch(r"old-[a-f0-9]{32}", child.name),
                     f"foreign content in pending cleanup: {child}")
@@ -404,27 +491,29 @@ def pending_size(held, preview):
                 if name.startswith("\\\\"):
                     name = "UNC\\" + name[2:]
                 child = Path("\\\\?\\" + name)
-            _, size = scan(child, held, preview, [], set())
+            _, size = scan(child, held, [], set())
             total += size
     return total
 
 
 def clean(preview=False):
     start = time.monotonic()
+    before = capacity()
     total = 0
     pending_work = STATE / "pending-work"
     require(not inspect(pending_work), f"unexpected pending workspace: {pending_work}")
     moves, archives, lock_dirs = [], [], set()
     with contextlib.ExitStack() as held:
-        total += pending_size(held, preview)
+        total += pending_size(held)
         for base in (LEGACY, OUT, WORK):
-            entries, size = scan(base, held, preview, archives, lock_dirs)
+            entries, size = scan(base, held, archives, lock_dirs)
             total += size
             if entries:
                 moves.append((base, entries))
         for source, dest in archives:
             print(f"Preserve {source} as {dest}", flush=True)
         print(f"{'Would clean' if preview else 'Cleaning'} {OUT} and {WORK}", flush=True)
+        report_size(total, "Disposable output")
         for base, entries in moves:
             if base == LEGACY:
                 print("Legacy generated outputs:", ", ".join(
@@ -446,7 +535,7 @@ def clean(preview=False):
                 storage = TRASH / f"old-{uuid.uuid4().hex}"
                 storage.mkdir()
                 for item in entries:
-                    if base == LEGACY and PICTURE.fullmatch(item.name):
+                    if base == LEGACY and (PICTURE.fullmatch(item.name) or REPORT.fullmatch(item.name)):
                         continue
                     require(inspect(item), f"output disappeared: {item}")
                     detach(item, storage / item.name, lock_dirs)
@@ -458,7 +547,7 @@ def clean(preview=False):
         # file added during handoff must never be handed to Cargo's recursive clean.
         reject_mounts()
         with contextlib.ExitStack() as held:
-            require(pending_size(held, False) == total, "output changed during handoff")
+            require(pending_size(held) == total, "output changed during handoff")
         require(not inspect(pending_work), f"unexpected build directory: {pending_work}")
         cargo(["clean", "--manifest-path", ROOT / "Cargo.toml", "--target-dir", TRASH],
               TRASH, pending_work, cwd=ROOT)
@@ -468,8 +557,21 @@ def clean(preview=False):
                 path.rmdir()
         require(not list(candidates(LEGACY)), "new unmanaged output appeared during cleanup; stop the writer")
         verify_paths(OUT, WORK)
+        print(f"Volume free-space change during cleanup: {shutil.disk_usage(ROOT).free - before:+,} bytes",
+              flush=True)
     action = "Eligible" if preview else "Cleaned"
     print(f"{action} {total:,} bytes in {time.monotonic() - start:.2f}s", flush=True)
+
+
+@functools.cache
+def built_in_targets():
+    return set(subprocess.check_output(
+        ["rustc", "--print", "target-list"], cwd=ROOT, text=True, timeout=20).splitlines())
+
+
+def validate_target(value):
+    require(TRIPLE.fullmatch(value) and value in built_in_targets(),
+            f"expected a built-in Rust target triple, got {value!r}")
 
 
 def validate(args):
@@ -479,24 +581,42 @@ def validate(args):
         arg = args[i]
         if arg == "--" and args[0] not in {"rustc", "rustdoc"}:
             break
-        key, _, value = arg.partition("=")
+        key, separator, value = arg.partition("=")
         require(key not in {"--config", "--target-dir", "--build-dir", "--artifact-dir",
                             "--out-dir", "--workspace-path", "--lockfile-path", "-Z"}
                 and not arg.startswith(("-Z", "@")), f"unsupported path/config override: {arg}")
-        if key in {"--manifest-path", "-m"}:
-            if not value:
+        if key in {"--manifest-path", "-m", "--target", "--profile"}:
+            if not separator:
                 i += 1
-                require(i < len(args), "missing manifest path")
+                require(i < len(args), f"missing value for {key}")
                 value = args[i]
-            require(Path(value).resolve() in MANIFESTS, f"manifest outside workspace: {value}")
+            require(value, f"missing value for {key}")
+            if key == "--target":
+                validate_target(value)
+            elif key == "--profile":
+                require(value in {"dev", "release", "bench", "test", "web"},
+                        f"unsupported workspace profile: {value}")
+            else:
+                require(".." not in Path(value).parts and Path(value).resolve() in MANIFESTS,
+                        f"unsafe workspace manifest: {value}")
+        elif args[0] in {"rustc", "rustdoc"} and (
+                key in {"--emit", "--output", "--persist-doctests"}
+                or arg.startswith(("-Cincremental=", "incremental=", "--codegen=incremental="))):
+            raise Unsafe(f"unsafe compiler output argument: {arg}")
         elif arg.startswith("-m") or (args[0] in {"rustc", "rustdoc"} and arg.startswith("-o")):
             raise Unsafe(f"unsafe path argument: {arg}")
         i += 1
 
 
 def stage(args, **kwargs):
+    # Independent of the soft limit. Recheck after cleanup and between
+    # stages in case another workspace has consumed the free space.
+    capacity(gib_setting("RC_BUILD_MIN_FREE_GIB", 2 if args[0] in {"check", "clippy"} else 4))
     print("+ cargo", *args, flush=True)
+    start = time.monotonic()
     cargo(args, **kwargs)
+    print(f"Stage elapsed {time.monotonic() - start:.2f}s", flush=True)
+    report_size(working_size(), "Active output")
 
 
 def web(args, proof=False):
@@ -515,9 +635,14 @@ def web(args, proof=False):
     safe_chain(dest)
     stage(["rustc", "--locked", "--manifest-path", ROOT / "Cargo.toml", "-p", "rusty-labs", "--lib",
            "--profile", profile, "--target", triple, "--crate-type", "cdylib"], cwd=ROOT)
+    capacity(1)
     dest.mkdir(parents=True, exist_ok=True)
     for name in ("rusty_labs.js", "rusty_labs_bg.wasm", "index.html"):
-        safe_chain(dest / name)
+        output = dest / name
+        safe_chain(output)
+        info = inspect(output)
+        require(not info or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1),
+                f"unsafe web destination: {output}")
     strip = [] if "--debug" in args else ["--remove-name-section", "--remove-producers-section"]
     subprocess.run([bindgen, "--target", "web", "--no-typescript", "--out-dir", dest, "--out-name",
                     "rusty_labs", *strip, OUT / triple / profile / "rusty_labs.wasm"], check=True)
@@ -540,17 +665,21 @@ def anti_slop(options):
     lints = [arg for lint in sorted(check.CLIPPY_RATCHET) for arg in ("-W", lint)]
     args = ["clippy", "--locked", "--workspace", "--all-targets", "--features",
             "rusty-components/full", "--message-format=json", "--", *lints]
-    print("+ cargo", *args[:-len(lints)], "-W <the ratcheted lints>", flush=True)
     with tempfile.TemporaryDirectory(prefix="rc-anti-slop-") as scratch:
         report = Path(scratch) / "clippy.json"
         with report.open("w", encoding="utf-8") as out:
-            cargo(args, cwd=ROOT, stdout=out)
+            stage(args, cwd=ROOT, compact=True, stdout=out)
         subprocess.run([sys.executable, "-B", str(script), "--clippy", str(report), *options],
                        check=True, cwd=ROOT)
 
 
 def batch(name):
     wasm = ["--target", "wasm32-unknown-unknown"]
+    if name == "smoke":
+        return [["check", "--locked", "-p", "rusty-components", "-p", "rusty-theme",
+                 "--no-default-features"],
+                ["check", "--locked", "--workspace"],
+                ["check", "--locked", "-p", "rusty-labs", "--lib", *wasm]]
     deny = ["--", "-D", "warnings"]
     # The defaults are the text fonts only: the tests need every widget family.
     full = ["--features", "rusty-components/full"]
@@ -580,14 +709,22 @@ def batch(name):
 
 def main(args):
     if args in (["-h"], ["--help"]) or not args:
-        print("Usage: python tools/clean-build.py --preview | web [--debug] [--wasm-opt] | "
-              "verify [--reduced] [--web] | lint | anti-slop [--update | --accept] | <build|check|clippy|test|bench|doc|run|rustc|rustdoc> [Cargo args...]")
+        print("Usage: python tools/clean-build.py --preview | --clean | smoke | web [--debug] [--wasm-opt] | "
+              "verify [--reduced] [--web] | lint | anti-slop [--update | --accept] | "
+              "<build|check|clippy|test|bench|doc|run|rustc|rustdoc> [Cargo args...]")
         return 0 if args else 2
     preflight()
     if args == ["--preview"]:
         require(not inspect(STATE / "active"), "managed build is active; retry later")
         clean(preview=True)
         return 0
+    if args == ["--clean"]:
+        with exclusive():
+            clean()
+        return 0
+    if "CARGO_BUILD_TARGET" in os.environ:
+        validate_target(os.environ["CARGO_BUILD_TARGET"])
+    gib_setting("RC_BUILD_MIN_FREE_GIB", 2)  # Reject malformed settings before cleanup.
     stages = batch(args[0])
     if stages:
         options = set(args[1:])
@@ -616,7 +753,7 @@ def main(args):
                     elif command == ["anti-slop"]:
                         anti_slop(args[1:] if args[0] == "anti-slop" else [])
                     else:
-                        stage(command, cwd=ROOT)
+                        stage(command, cwd=ROOT, compact=args[0] == "lint")
             elif args[0] == "web":
                 web(args[1:])
             else:
@@ -631,6 +768,7 @@ def main(args):
                 stage(args)
         finally:
             print(f"Build elapsed {time.monotonic() - begin:.2f}s", flush=True)
+        capacity()
     return 0
 
 
