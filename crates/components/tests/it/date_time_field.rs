@@ -873,3 +873,53 @@ fn a_changed_hour_cycle_keeps_the_time() {
     assert_eq!(segment(&harness, "AM/PM, Due"), "PM");
     assert_eq!(step_minutes(&mut harness).as_deref(), Some("21:07"));
 }
+
+/// The days of March 2026 the open calendar announces as chosen.
+fn chosen_days<S>(harness: &Harness<'_, S>) -> Vec<String> {
+    harness
+        .query_all_by_role(Role::Button)
+        .filter(|node| node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True))
+        .filter_map(|node| node.accesskit_node().label())
+        .filter_map(|name| {
+            let day = name.split_once("March ")?.1.strip_suffix(", 2026")?;
+            Some(day.to_owned())
+        })
+        .collect()
+}
+
+// RC-DATE-TIME-FIELD-4.3: while a range's last day is chosen, every day from the first to the one
+// pointed at, or the one the keys moved to, is marked.
+#[test]
+fn the_days_of_a_range_being_chosen_are_marked() {
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut State| {
+            let response = DateTimeField::date_range("Trip", &mut state.range)
+                .now(now())
+                .show(ui);
+            record(state, &response);
+        },
+        State::default(),
+    );
+    open_calendar(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Monday, March 9, 2026")
+        .click();
+    harness.run();
+    assert_eq!(chosen_days(&harness), ["9"]);
+    harness
+        .get_by_role_and_label(Role::Button, "Friday, March 13, 2026")
+        .hover();
+    harness.run();
+    harness.run();
+    assert_eq!(chosen_days(&harness), ["9", "10", "11", "12", "13"]);
+    // The keys go on from the day pointed at, though the pointer rests on it.
+    press(&mut harness, Key::ArrowLeft);
+    assert_eq!(chosen_days(&harness), ["9", "10", "11", "12"]);
+    press(&mut harness, Key::ArrowUp);
+    assert_eq!(chosen_days(&harness), ["5", "6", "7", "8", "9"]);
+    press(&mut harness, Key::Enter);
+    assert_eq!(
+        harness.state().range,
+        Some(DateRange::new("2026-03-05", "2026-03-09"))
+    );
+}

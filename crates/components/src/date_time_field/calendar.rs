@@ -79,7 +79,6 @@ pub(crate) struct Calendar<'a> {
 pub(crate) struct Shown {
     pub rect: Rect,
     pub picked: Option<Date>,
-    pub hovered: Option<Date>,
     pub preset: Option<usize>,
     pub action: Option<usize>,
     pub view: Date,
@@ -154,7 +153,6 @@ impl Calendar<'_> {
         Shown {
             rect: Rect::NOTHING,
             picked: None,
-            hovered: None,
             preset: None,
             action: None,
             view: if focus == self.focus {
@@ -315,8 +313,14 @@ impl Calendar<'_> {
         let start = first.add_days(-offset);
         let font = theme.control_font(Size::Md, Weight::Regular);
         let strong = theme.control_font(Size::Md, Weight::Strong);
-        let mut moved = None;
+        let (mut moved, mut pointed) = (None, None);
         let (first_day, last_day) = self.limits();
+        // The marked days: the chosen ones, or while a range is being chosen those from its first
+        // to the focused one (RC-DATE-TIME-FIELD-4.3).
+        let marked = self.picking.map_or(self.selected, |(anchor, _, _)| {
+            Some((anchor.min(shown.focus), anchor.max(shown.focus)))
+        });
+        let pointing = ui.input(|input| input.pointer.delta() != Vec2::ZERO);
         for index in 0..weeks * 7 {
             let date = start.add_days(index);
             let row = (index / 7) as f32;
@@ -340,21 +344,16 @@ impl Calendar<'_> {
                 (false, false) => Sense::hover(),
             };
             let response = ui.interact(rect, id, sense);
-            let (low, high) = match (self.picking, shown.hovered, self.selected) {
-                (Some((anchor, _, _)), _, _) => {
-                    let other = if response.hovered() { date } else { anchor };
-                    (anchor.min(other), anchor.max(other))
-                }
-                (None, _, Some((low, high))) => (low, high),
-                _ => (Date::from_days(i64::MAX / 4), Date::from_days(i64::MIN / 4)),
-            };
-            let selected = (low <= date && date <= high) || self.set.contains(&date);
-            let end = date == low || date == high;
+            let within = marked.is_some_and(|(low, high)| low <= date && date <= high);
+            let end = marked.is_some_and(|(low, high)| date == low || date == high);
+            let selected = within || self.set.contains(&date);
             let name = day_name(date);
             crate::common::reveal_focus(&response);
             response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, &name));
-            if response.hovered() && enabled {
-                shown.hovered = Some(date);
+            // Pointing at a day while a range is being chosen focuses it, as it does in
+            // ui-components.
+            if self.picking.is_some() && pointing && response.hovered() && enabled {
+                pointed = Some(date);
             }
             if response.has_focus() {
                 shown.has_focus = true;
@@ -365,6 +364,8 @@ impl Calendar<'_> {
             if response.clicked() && enabled {
                 shown.picked = Some(date);
                 shown.focus = date;
+                // The keys go on from a range's first day.
+                shown.focus_next = self.range && self.picking.is_none();
             }
             if response.has_focus() {
                 let step = ui.input_mut(|input| {
@@ -432,6 +433,11 @@ impl Calendar<'_> {
             if focus_visible(&response) && response.has_focus() {
                 paint_focus_halo(painter, rect, corner, theme);
             }
+        }
+        if let Some(next) = pointed.filter(|next| moved.is_none() && *next != shown.focus) {
+            shown.focus = next;
+            shown.focus_next = shown.has_focus;
+            ui.ctx().request_repaint();
         }
         if let Some(next) = moved.map(|next| self.reachable(next)) {
             ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
