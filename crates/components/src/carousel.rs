@@ -78,8 +78,11 @@ pub struct CarouselResponse {
 }
 
 /// What the carousel keeps between frames.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 struct CarouselState {
+    /// Where the carousel was last drawn, and its rotation button.
+    rect: Option<Rect>,
+    rotation: Option<Id>,
     index: usize,
     height: f32,
     rotating: Option<bool>,
@@ -236,21 +239,19 @@ impl<'a> Carousel<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let now = ui.input(|input| input.time);
-        let mut state: CarouselState = ui.data(|data| data.get_temp(id)).unwrap_or(CarouselState {
-            index: 0,
-            height: 0.0,
-            rotating: None,
-            shown_at: now,
-            paused: false,
-            visited: Vec::new(),
-            focus_slide: None,
-            swipe: None,
-            swiping: Swiping::Undecided,
-        });
+        let mut state: CarouselState =
+            ui.data(|data| data.get_temp(id))
+                .unwrap_or_else(|| CarouselState {
+                    shown_at: now,
+                    ..CarouselState::default()
+                });
         let count = self.count;
         let per_page = self.per_page.min(count.max(1));
         let per_move = self.per_move.unwrap_or(per_page);
         let last = count.saturating_sub(per_page);
+        let looping = self.looping;
+        let step =
+            |index, forward| carousel_step(index, forward, per_move, count, per_page, looping);
         let mut index = self
             .index
             .as_deref()
@@ -265,14 +266,11 @@ impl<'a> Carousel<'a> {
         let max_width = 120.0 + 240.0 * per_page as f32; // max-width: calc(120px + 240px * per-page)
         let width = ui.available_width().min(max_width);
         let outer = Rect::from_min_size(ui.cursor().min, vec2(width, 0.0));
-        let carousel_rect_last: Rect = ui
-            .data(|data| data.get_temp(id.with("rect")))
-            .unwrap_or(outer);
+        let carousel_rect_last = state.rect.unwrap_or(outer);
         let hovering = ui.rect_contains_pointer(carousel_rect_last)
             && ui.input(|input| input.pointer.is_moving() || input.pointer.has_pointer());
-        let rotation_id: Option<Id> = ui.data(|data| data.get_temp(id.with("rotation")));
         let focus_inside = ui.memory(egui::Memory::focused).is_some_and(|focused| {
-            Some(focused) != rotation_id
+            Some(focused) != state.rotation
                 && ui
                     .ctx()
                     .read_response(focused)
@@ -287,229 +285,189 @@ impl<'a> Carousel<'a> {
         state.paused = paused;
         let mut changed = false;
         let layout = egui::Layout::top_down(egui::Align::Min);
-        let response = ui
-            .scope_builder(
-                UiBuilder::new()
-                    .max_rect(outer.with_max_y(ui.max_rect().max.y))
-                    .layout(layout),
-                |ui| {
-                    ui.set_max_width(width);
-                    ui.spacing_mut().item_spacing.y = 8.0; // .ui-carousel gap: 8px
-                    // Controls: rotation at the start, previous and next at the end (RC-CAROUSEL-1.2).
-                    if several {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0; // .ui-carousel__controls gap: 4px
-                            if self.autoplay {
-                                let (glyph, label) = if rotating_wanted {
-                                    (Glyph::Pause, "Stop automatic slide show")
-                                } else {
-                                    (Glyph::Play, "Start automatic slide show")
-                                };
-                                let button = ui.push_id("rotation", |ui| {
-                                    ui.add(Button::icon(glyph, label).size(Size::Sm))
-                                });
-                                let button = tooltip(button.inner, label);
-                                if button.clicked() {
-                                    state.rotating = Some(!rotating_wanted);
-                                    state.shown_at = now;
-                                }
-                                ui.data_mut(|data| {
-                                    data.insert_temp(id.with("rotation"), button.id)
-                                });
+        let scope = ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(outer.with_max_y(ui.max_rect().max.y))
+                .layout(layout),
+            |ui| {
+                ui.set_max_width(width);
+                ui.spacing_mut().item_spacing.y = 8.0; // .ui-carousel gap: 8px
+                // Controls: rotation at the start, previous and next at the end (RC-CAROUSEL-1.2).
+                if several {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0; // .ui-carousel__controls gap: 4px
+                        if self.autoplay {
+                            let (glyph, label) = if rotating_wanted {
+                                (Glyph::Pause, "Stop automatic slide show")
+                            } else {
+                                (Glyph::Play, "Start automatic slide show")
+                            };
+                            let button = ui.push_id("rotation", |ui| {
+                                ui.add(Button::icon(glyph, label).size(Size::Sm))
+                            });
+                            let button = tooltip(button.inner, label);
+                            if button.clicked() {
+                                state.rotating = Some(!rotating_wanted);
+                                state.shown_at = now;
                             }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let wanted = step_buttons(ui, self.looping, index, last);
-                                    if let Some(forward) = wanted {
-                                        index = carousel_step(
-                                            index,
-                                            forward,
-                                            per_move,
-                                            count,
-                                            per_page,
-                                            self.looping,
-                                        );
-                                    }
-                                },
-                            );
+                            state.rotation = Some(button.id);
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let wanted = step_buttons(ui, self.looping, index, last);
+                            if let Some(forward) = wanted {
+                                index = step(index, forward);
+                            }
                         });
+                    });
+                }
+                // Rotation (RC-CAROUSEL-3.1, 3.2).
+                if rotating && !paused && now >= state.shown_at + self.interval {
+                    index = if index >= last {
+                        0
+                    } else {
+                        carousel_step(index, true, per_move, count, per_page, false)
+                    };
+                }
+                // Viewport.
+                let viewport_height = state.height.max(1.0) + 2.0;
+                let (viewport, _) =
+                    ui.allocate_exact_size(vec2(width, viewport_height), Sense::hover());
+                let swipe_response = ui.interact(
+                    viewport,
+                    id.with("swipe"),
+                    if self.swiping && several {
+                        Sense::CLICK | Sense::DRAG
+                    } else {
+                        Sense::hover()
+                    },
+                );
+                let swipe_response = crate::common::drag::primary(swipe_response);
+                if self.swiping
+                    && several
+                    && let Some(forward) = state.swipe(ui, viewport, &swipe_response)
+                {
+                    index = step(index, forward);
+                }
+                let corner = CornerRadius::from(tokens.radius);
+                ui.painter().rect_filled(viewport, corner, theme.surface());
+                let inner = viewport.shrink(1.0);
+                // `column-gap: 1px`; a panel dragged closed leaves less than the gaps.
+                let column = ((inner.width() - (per_page - 1) as f32) / per_page as f32).max(0.0);
+                let offset = state.swipe.unwrap_or(0.0);
+                if state.visited.len() != count {
+                    state.visited.resize(count, false);
+                }
+                let mut tallest: f32 = 0.0;
+                let slot_rect = |slot: usize| {
+                    Rect::from_min_size(
+                        pos2(
+                            inner.min.x + slot as f32 * (column + 1.0) + offset,
+                            inner.min.y,
+                        ),
+                        vec2(column, f32::INFINITY),
+                    )
+                };
+                for (slide_index, visited) in state.visited.iter_mut().enumerate().take(count) {
+                    let shown = slide_index >= index && slide_index < index + per_page;
+                    if shown {
+                        *visited = true;
                     }
-                    // Rotation (RC-CAROUSEL-3.1, 3.2).
-                    if rotating && !paused && now >= state.shown_at + self.interval {
-                        index = if index >= last {
-                            0
-                        } else {
-                            carousel_step(index, true, per_move, count, per_page, false)
-                        };
+                    let mounted = self.mount == MountSlides::All || *visited;
+                    let slot = if shown { slide_index - index } else { 0 };
+                    let rect = slot_rect(slot);
+                    let slide_id = id.with(("slide", slide_index));
+                    let mut builder = UiBuilder::new()
+                        .max_rect(rect)
+                        .id_salt(("slide", slide_index));
+                    if !shown {
+                        builder = builder.invisible();
                     }
-                    // Viewport.
-                    let viewport_height = state.height.max(1.0) + 2.0;
-                    let (viewport, _) =
-                        ui.allocate_exact_size(vec2(width, viewport_height), Sense::hover());
-                    let swipe_response = ui.interact(
-                        viewport,
-                        id.with("swipe"),
-                        if self.swiping && several {
-                            Sense::CLICK | Sense::DRAG
+                    // A child that takes no room: the viewport already did.
+                    let mut child =
+                        ui.new_child(builder.layout(egui::Layout::top_down(egui::Align::Min)));
+                    child.set_clip_rect(inner.intersect(child.clip_rect()));
+                    child.set_width(column);
+                    if mounted {
+                        slide(&mut child, slide_index);
+                    }
+                    let used = child.min_rect().height();
+                    tallest = tallest.max(used);
+                    if shown {
+                        let group_rect =
+                            Rect::from_min_size(rect.min, vec2(column, state.height.max(1.0)));
+                        let sense = if state.focus_slide == Some(slide_index) {
+                            Sense::FOCUSABLE
                         } else {
                             Sense::hover()
-                        },
-                    );
-                    let swipe_response = crate::common::drag::primary(swipe_response);
-                    if self.swiping
-                        && several
-                        && let Some(forward) = state.swipe(ui, viewport, &swipe_response)
-                    {
-                        index =
-                            carousel_step(index, forward, per_move, count, per_page, self.looping);
-                    }
-                    let corner = CornerRadius::from(tokens.radius);
-                    ui.painter().rect_filled(viewport, corner, theme.surface());
-                    let inner = viewport.shrink(1.0);
-                    // `column-gap: 1px`; a panel dragged closed leaves less than the gaps.
-                    let column =
-                        ((inner.width() - (per_page - 1) as f32) / per_page as f32).max(0.0);
-                    let offset = state.swipe.unwrap_or(0.0);
-                    if state.visited.len() != count {
-                        state.visited.resize(count, false);
-                    }
-                    let mut tallest: f32 = 0.0;
-                    let slot_rect = |slot: usize| {
-                        Rect::from_min_size(
-                            pos2(
-                                inner.min.x + slot as f32 * (column + 1.0) + offset,
-                                inner.min.y,
-                            ),
-                            vec2(column, f32::INFINITY),
-                        )
-                    };
-                    for (slide_index, visited) in state.visited.iter_mut().enumerate().take(count) {
-                        let shown = slide_index >= index && slide_index < index + per_page;
-                        if shown {
-                            *visited = true;
-                        }
-                        let mounted = self.mount == MountSlides::All || *visited;
-                        let slot = if shown { slide_index - index } else { 0 };
-                        let rect = slot_rect(slot);
-                        let slide_id = id.with(("slide", slide_index));
-                        let mut builder = UiBuilder::new()
-                            .max_rect(rect)
-                            .id_salt(("slide", slide_index));
-                        if !shown {
-                            builder = builder.invisible();
-                        }
-                        // A child that takes no room: the viewport already did.
-                        let mut child =
-                            ui.new_child(builder.layout(egui::Layout::top_down(egui::Align::Min)));
-                        child.set_clip_rect(inner.intersect(child.clip_rect()));
-                        child.set_width(column);
-                        if mounted {
-                            slide(&mut child, slide_index);
-                        }
-                        let used = child.min_rect().height();
-                        tallest = tallest.max(used);
-                        if shown {
-                            let group_rect =
-                                Rect::from_min_size(rect.min, vec2(column, state.height.max(1.0)));
-                            let sense = if state.focus_slide == Some(slide_index) {
-                                Sense::FOCUSABLE
-                            } else {
-                                Sense::hover()
-                            };
-                            let group = ui.interact(group_rect, slide_id, sense);
-                            crate::common::access::widget_info(&group, &|| {
-                                WidgetInfo::labeled(
-                                    Role::Group,
-                                    true,
-                                    format!("{} of {count}", slide_index + 1),
-                                )
-                            });
-                            crate::common::access::accesskit_node(
-                                ui.ctx(),
-                                group.id,
-                                &mut |node| {
-                                    node.set_role_description("slide");
-                                },
-                            );
-                            if focus_visible(&group) {
-                                paint_focus_inset(
-                                    ui.painter(),
-                                    group_rect,
-                                    CornerRadius::ZERO,
-                                    &theme,
-                                );
-                            }
-                            if slot > 0 {
-                                ui.painter().vline(
-                                    group_rect.min.x - 0.5,
-                                    inner.y_range(),
-                                    Stroke::new(1.0, theme.border()),
-                                );
-                            }
-                        }
-                    }
-                    // Arrow keys with focus inside, unless a control on the slide uses them itself
-                    // (RC-CAROUSEL-2.1).
-                    if focus_inside && several && !crate::common::rove::uses_arrows(ui.ctx()) {
-                        let pressed = |key| {
-                            ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
                         };
-                        if pressed(Key::ArrowRight) {
-                            index =
-                                carousel_step(index, true, per_move, count, per_page, self.looping);
-                        } else if pressed(Key::ArrowLeft) {
-                            index = carousel_step(
-                                index,
-                                false,
-                                per_move,
-                                count,
-                                per_page,
-                                self.looping,
+                        let group = ui.interact(group_rect, slide_id, sense);
+                        crate::common::access::widget_info(&group, &|| {
+                            WidgetInfo::labeled(
+                                Role::Group,
+                                true,
+                                format!("{} of {count}", slide_index + 1),
+                            )
+                        });
+                        crate::common::access::accesskit_node(ui.ctx(), group.id, &mut |node| {
+                            node.set_role_description("slide");
+                        });
+                        if focus_visible(&group) {
+                            paint_focus_inset(ui.painter(), group_rect, CornerRadius::ZERO, &theme);
+                        }
+                        if slot > 0 {
+                            ui.painter().vline(
+                                group_rect.min.x - 0.5,
+                                inner.y_range(),
+                                Stroke::new(1.0, theme.border()),
                             );
                         }
                     }
-                    let known = state.height;
-                    state.height = tallest.ceil();
-                    if (state.height - known).abs() > 0.5 {
-                        let reason = "a carousel's height";
-                        crate::common::lay_out_again(ui.ctx(), known <= 0.0, reason);
+                }
+                // Arrow keys with focus inside, unless a control on the slide uses them itself
+                // (RC-CAROUSEL-2.1).
+                if focus_inside && several && !crate::common::rove::uses_arrows(ui.ctx()) {
+                    let pressed =
+                        |key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
+                    if pressed(Key::ArrowRight) {
+                        index = step(index, true);
+                    } else if pressed(Key::ArrowLeft) {
+                        index = step(index, false);
                     }
-                    ui.data_mut(|data| data.insert_temp(id.with("viewport"), viewport));
-                    ui.painter().rect_stroke(
-                        viewport,
-                        corner,
-                        Stroke::new(1.0, theme.border()),
-                        StrokeKind::Inside,
-                    );
-                    let live = if rotating && !paused {
-                        egui::accesskit::Live::Off
-                    } else {
-                        egui::accesskit::Live::Polite
-                    };
-                    crate::common::access::accesskit_node(
-                        ui.ctx(),
-                        swipe_response.id,
-                        &mut |node| {
-                            node.set_role(Role::Group);
-                            node.set_live(live);
-                        },
-                    );
-                    // Pickers (RC-CAROUSEL-1.3).
-                    if several && self.pagination != CarouselPagination::None {
-                        self.pickers(ui, id, count, per_page, &mut index, &theme);
-                    }
-                },
-            )
-            .response;
+                }
+                let known = state.height;
+                state.height = tallest.ceil();
+                if (state.height - known).abs() > 0.5 {
+                    let reason = "a carousel's height";
+                    crate::common::lay_out_again(ui.ctx(), known <= 0.0, reason);
+                }
+                ui.painter().rect_stroke(
+                    viewport,
+                    corner,
+                    Stroke::new(1.0, theme.border()),
+                    StrokeKind::Inside,
+                );
+                let live = if rotating && !paused {
+                    egui::accesskit::Live::Off
+                } else {
+                    egui::accesskit::Live::Polite
+                };
+                crate::common::access::accesskit_node(ui.ctx(), swipe_response.id, &mut |node| {
+                    node.set_role(Role::Group);
+                    node.set_live(live);
+                });
+                // Pickers (RC-CAROUSEL-1.3).
+                if several && self.pagination != CarouselPagination::None {
+                    self.pickers(ui, id, count, per_page, &mut index, &theme);
+                }
+                viewport
+            },
+        );
+        let (viewport, response) = (scope.inner, scope.response);
         // Focus follows a hidden slide (RC-CAROUSEL-2.2).
         if index != before {
             changed = true;
             state.shown_at = now;
             ui.ctx().request_repaint();
-            let viewport: Rect = ui
-                .data(|data| data.get_temp(id.with("viewport")))
-                .unwrap_or(Rect::NOTHING);
             let focus_was_in_slides = ui.memory(egui::Memory::focused).is_some_and(|focused| {
                 ui.ctx()
                     .read_response(focused)
@@ -539,10 +497,8 @@ impl<'a> Carousel<'a> {
             // One frame when the next page is due.
             crate::common::repaint_after_seconds(ui.ctx(), state.shown_at + self.interval - now);
         }
-        ui.data_mut(|data| {
-            data.insert_temp(id.with("rect"), response.rect);
-            data.insert_temp(id, state);
-        });
+        state.rect = Some(response.rect);
+        ui.data_mut(|data| data.insert_temp(id, state));
         CarouselResponse {
             response,
             changed: changed.then_some(index),
