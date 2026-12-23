@@ -823,3 +823,88 @@ fn rc_diagram_canvas_1_1_draws_only_the_dots_that_show() {
         assert!((100..=20 * 31).contains(&dots), "{height}: {dots} dots");
     }
 }
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_drags_on_the_canvas() {
+    let center = |harness: &Harness<'static, Owner>, role, label: &str| {
+        harness.get_by_role_and_label(role, label).rect().center()
+    };
+    let drags =
+        |name: &str, editing: bool, spots: &dyn Fn(&Harness<'static, Owner>) -> (Pos2, Pos2)| {
+            super::drags::only_the_primary_button_drags(
+                name,
+                || canvas(editing),
+                spots,
+                |harness| {
+                    let owner = harness.state();
+                    format!(
+                        "{:?} {:?} {:?} {:?}",
+                        owner.viewport,
+                        owner.nodes.iter().map(|n| (n.x, n.y)).collect::<Vec<_>>(),
+                        owner.connected,
+                        owner.added
+                    )
+                },
+            );
+        };
+    drags("background", false, &|_| {
+        (pos2(500.0, 400.0), pos2(540.0, 370.0))
+    });
+    drags("node", true, &|harness| {
+        let from = center(harness, Role::Group, "Outlet");
+        (from, from + vec2(60.0, 40.0))
+    });
+    drags("port", true, &|harness| {
+        let port = harness
+            .get_all_by_role(Role::Button)
+            .find(|node| {
+                let label = node.accesskit_node().label().unwrap_or_default();
+                label.starts_with("Inlet")
+            })
+            .expect("a port of the inlet");
+        (
+            port.rect().center(),
+            center(harness, Role::Group, "Outlet") + vec2(20.0, 12.0),
+        )
+    });
+    drags("palette", true, &|harness| {
+        (center(harness, Role::Button, "Tank"), pos2(500.0, 400.0))
+    });
+}
+
+// RC-FOCUS-3.1: the minimap follows the primary button alone, from its press on.
+#[test]
+fn only_the_primary_button_moves_the_minimap() {
+    super::drags::only_the_primary_button_drags(
+        "minimap",
+        || {
+            Harness::builder()
+                .with_size(vec2(700.0, 520.0))
+                .build_ui_state(
+                    |ui, (viewport, bottom): &mut (DiagramViewport, f32)| {
+                        let (mut nodes, mut edges) = flow();
+                        let shown = DiagramCanvas::new("Plant", &mut nodes, &mut edges)
+                            .viewport(viewport)
+                            .show(ui);
+                        drop(shown);
+                        *bottom = ui.cursor().min.y;
+                    },
+                    (
+                        DiagramViewport {
+                            x: 100.0,
+                            y: 120.0,
+                            zoom: 100.0,
+                        },
+                        0.0,
+                    ),
+                )
+        },
+        |harness| {
+            // The map stands in the canvas's bottom right corner.
+            let at = pos2(692.0 - 60.0, harness.state().1 - 40.0);
+            (at, at - vec2(30.0, 20.0))
+        },
+        |harness| format!("{:?}", harness.state().0),
+    );
+}

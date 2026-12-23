@@ -639,3 +639,27 @@ fn an_axis_over_one_event_names_its_place() {
         );
     }
 }
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_drags_on_a_plot() {
+    let read = |harness: &Harness<'static, Host>| {
+        let host = harness.state();
+        format!("{:.3?} {:.3?}", host.visible, host.cursors)
+    };
+    let make = || {
+        linked(Host::new(wave(100)), |channel, _| {
+            bare(channel)
+                .default_visible_range(40.0, 60.0)
+                .default_cursors(vec![ChartCursor::new("A", 58.0)])
+        })
+    };
+    let at = |harness: &Harness<'static, Host>, t: f32| {
+        let plot = plot(harness);
+        pos2(plot.min.x + plot.width() * t, plot.center().y)
+    };
+    let pan = |harness: &Harness<'static, Host>| (at(harness, 0.5), at(harness, 0.3));
+    super::drags::only_the_primary_button_drags("pan", make, pan, read);
+    let cursor = |harness: &Harness<'static, Host>| (at(harness, 0.9), at(harness, 0.6));
+    super::drags::only_the_primary_button_drags("cursor", make, cursor, read);
+}

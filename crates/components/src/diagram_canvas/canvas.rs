@@ -22,7 +22,7 @@ use super::{
 };
 use crate::{
     SelectionMode,
-    common::{focus_visible, paint_focus_halo},
+    common::{drag, focus_visible, paint_focus_halo},
     strings,
     zoom_control::{DEFAULT_ZOOM_LEVELS, find_next_zoom_level},
 };
@@ -105,7 +105,7 @@ pub(super) fn palette(ui: &mut Ui, state: &mut Pass<'_>, items: &[DiagramPalette
                     button = button.start_glyph(icon);
                 }
                 let response = ui.add(button);
-                let dragged = response.interact(Sense::DRAG);
+                let dragged = drag::primary(response.interact(Sense::DRAG));
                 if !state.editing {
                     continue;
                 }
@@ -211,8 +211,8 @@ pub(super) fn show(
         fit(state, nodes);
     }
     let viewport_id = state.id.with("viewport");
-    let background = ui
-        .interact(rect, viewport_id, Sense::CLICK | Sense::DRAG)
+    // Only the primary button pans, draws a marquee, moves and connects (RC-FOCUS-3.1).
+    let background = drag::primary(ui.interact(rect, viewport_id, Sense::CLICK | Sense::DRAG))
         .on_hover_cursor(CursorIcon::Grab);
     let painter = ui.painter_at(rect);
     let radius = rusty_theme::radius(theme.tokens.radius);
@@ -387,7 +387,7 @@ pub(super) fn show(
         });
     }
     if background.drag_started() {
-        let origin = ui.input(|input| input.pointer.press_origin());
+        let origin = drag::origin(&background);
         if modifiers.shift && state.mode == SelectionMode::Multiple {
             let start = origin.unwrap_or(rect.min) - rect.min.to_vec2();
             state.memory.marquee = Some((start, start));
@@ -514,7 +514,7 @@ pub(super) fn show(
             let at = pos2(inner.left(), inner.center().y - galley.size().y / 2.0);
             child.painter().galley(at, galley, theme.text());
         }
-        let response = child.response();
+        let response = drag::primary(child.response());
         // Gives the group node its bounds in the accessibility tree.
         access::widget_info(&response, &|| {
             WidgetInfo::labeled(Role::Group, true, &node.label)
@@ -629,6 +629,7 @@ pub(super) fn show(
                     Sense::FOCUSABLE | Sense::CLICK | Sense::DRAG,
                 )
                 .on_hover_cursor(CursorIcon::Crosshair);
+            let response = drag::primary(response);
             let name = strings::diagram_port_label(&node.label, &port.label);
             access::widget_info(&response, &|| {
                 WidgetInfo::labeled(Role::Button, true, &name)
@@ -774,7 +775,7 @@ pub(super) fn show(
                 StrokeKind::Inside,
             );
         }
-        if ui.input(|input| input.pointer.any_released()) {
+        if ui.input(|input| input.pointer.primary_released()) {
             if over && let Some(at) = latest {
                 let point = viewport.to_diagram(at - rect.min.to_vec2());
                 state.node_add = Some(add_request(&kind, point, state.grid));
@@ -1165,9 +1166,10 @@ fn minimap(
     let response = ui
         .interact(area, state.id.with("minimap"), Sense::CLICK | Sense::DRAG)
         .on_hover_cursor(CursorIcon::PointingHand);
-    if (response.is_pointer_button_down_on() || response.dragged())
-        && let Some(pointer) = response.interact_pointer_pos()
-    {
+    // The map fits itself to the view it moves, so a pointer held still asks for nothing more.
+    let moved =
+        ui.input(|input| input.pointer.primary_pressed() || input.pointer.delta() != Vec2::ZERO);
+    if let Some(pointer) = drag::held(&response).filter(|_| moved) {
         let point = offset_inverse(pointer, offset, fit);
         let factor = viewport.zoom / 100.0;
         state.viewport.x = view.width() / 2.0 - point.x * factor;

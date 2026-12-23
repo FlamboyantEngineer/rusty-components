@@ -1,6 +1,6 @@
 //! Drawing a linked chart's plots, legends, cursors and menus (RC-CHART-15).
 
-use crate::common::access;
+use crate::common::{access, drag};
 use egui::{
     Align2, Color32, CornerRadius, CursorIcon, EventFilter, Id, Key, Pos2, Rect, Response, Role,
     Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2,
@@ -273,6 +273,7 @@ fn gutters(
             id.with(("gutter", index)),
             Sense::CLICK | Sense::DRAG,
         );
+        let response = drag::primary(response);
         if chart.allows_y_zoom && response.hovered() {
             let zoom = ui.input(egui::InputState::zoom_delta);
             if (zoom - 1.0).abs() > f32::EPSILON
@@ -302,7 +303,7 @@ fn gutters(
                 && let Some(pos) = response.interact_pointer_pos()
             {
                 // Where the button went down, not where the drag was noticed.
-                let pressed = ui.input(|input| input.pointer.press_origin());
+                let pressed = drag::origin(&response);
                 linked.y_drag = Some(YDrag {
                     channel: channel.id.clone(),
                     start: current,
@@ -1258,8 +1259,7 @@ pub(super) fn lines(
             } else {
                 Sense::CLICK | Sense::DRAG
             };
-            let response = ui
-                .interact(strip, handle, sense)
+            let response = drag::primary(ui.interact(strip, handle, sense))
                 .on_hover_cursor(CursorIcon::ResizeHorizontal);
             if place == 0 {
                 let span = (scale.forward(axis.domain.1).unwrap_or(1.0)

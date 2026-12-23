@@ -186,7 +186,7 @@ impl<'a> Drawer<'a> {
             .unwrap_or(0.0);
         // A swipe the host closed the drawer under never reports that it stopped.
         if drag > 0.0
-            && !ctx.input(|input| input.pointer.any_down() || input.pointer.any_released())
+            && !ctx.input(|input| input.pointer.primary_down() || input.pointer.primary_released())
         {
             drag = 0.0;
             ctx.data_mut(|data| data.insert_temp(drag_id, drag));
@@ -222,6 +222,7 @@ impl<'a> Drawer<'a> {
             interactive,
             |ui, _| {
                 let swipe = ui.interact(panel, id.with("panel"), Sense::CLICK | Sense::DRAG);
+                let swipe = crate::common::drag::primary(swipe);
                 if interactive && dismiss {
                     if swipe.dragged() {
                         let delta = swipe.drag_delta().dot(outward);

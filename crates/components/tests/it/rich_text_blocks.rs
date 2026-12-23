@@ -39,6 +39,10 @@ fn harness_with(content: Value, grip: bool) -> Harness<'static, Page> {
                     .chrome(move |ui, editor| {
                         InsertMenu::new().show(ui, editor);
                         BlockHandle::new().grip(grip).show(ui, editor);
+                        let selected = !editor.is_selection_empty();
+                        ui.data_mut(|data| {
+                            data.insert_temp(egui::Id::unique("selected"), selected)
+                        });
                     })
                     .show(ui);
             },
@@ -46,6 +50,15 @@ fn harness_with(content: Value, grip: bool) -> Harness<'static, Page> {
         );
     harness.run();
     harness
+}
+
+/// Whether text was selected in the last frame.
+fn selected(harness: &Harness<'_, Page>) -> bool {
+    let id = egui::Id::unique("selected");
+    harness
+        .ctx
+        .data(|data| data.get_temp(id))
+        .unwrap_or_default()
 }
 
 fn paragraph(text: &str) -> Value {
@@ -410,4 +423,51 @@ fn a_handle_without_its_grip_keeps_the_menu() {
         egui::pos2(menu.left() + 40.0, below),
     );
     assert_eq!(texts(&harness), ["One", "Two"]);
+}
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_drags_a_block_or_selects_text() {
+    let make = || {
+        let mut harness = harness(json!([
+            paragraph("One"),
+            paragraph("Two"),
+            paragraph("Three")
+        ]));
+        focus(&mut harness);
+        press(&mut harness, Modifiers::COMMAND, Key::Home);
+        harness
+    };
+    super::drags::only_the_primary_button_drags(
+        "block",
+        make,
+        |harness| {
+            let menu = harness
+                .get_by_role_and_label(Role::Button, "Block actions")
+                .rect();
+            let page = harness
+                .get_by_role_and_label(Role::MultilineTextInput, "Notes")
+                .rect();
+            let grip = egui::pos2(menu.left() - 7.0, menu.center().y);
+            (grip, egui::pos2(grip.x + 40.0, page.bottom() - 4.0))
+        },
+        |harness| texts(harness).join(" "),
+    );
+    super::drags::only_the_primary_button_drags(
+        "text",
+        make,
+        |harness| {
+            let page = harness
+                .get_by_role_and_label(Role::MultilineTextInput, "Notes")
+                .rect();
+            let menu = harness
+                .get_by_role_and_label(Role::Button, "Block actions")
+                .rect();
+            (
+                egui::pos2(page.right() - 30.0, menu.center().y),
+                egui::pos2(page.right() - 30.0, page.bottom() - 8.0),
+            )
+        },
+        |harness| selected(harness).to_string(),
+    );
 }

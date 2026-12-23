@@ -662,6 +662,7 @@ impl<'a> CodeEditor<'a> {
         if self.multiline && self.resize != CodeResize::None {
             let grip = Rect::from_min_size(surface.max - vec2(12.0, 12.0), vec2(12.0, 12.0));
             let handle = ui.interact(grip, id.with("grip"), Sense::DRAG);
+            let handle = crate::common::drag::primary(handle);
             let icon = if self.resize == CodeResize::Both {
                 CursorIcon::ResizeNwSe
             } else {

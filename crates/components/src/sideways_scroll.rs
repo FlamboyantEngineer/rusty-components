@@ -29,7 +29,8 @@ pub(crate) fn scroll_sideways(ui: &Ui, scroller: &Response, scroll_id: Id, max_o
     }
     // A finger that goes down the content scrolls the page.
     let room = [max_offset > 0.0, false];
-    if let Some(drag) = crate::finger::drag(ui, scroller, room) {
+    let dragged = crate::common::drag::primary(scroller.clone());
+    if let Some(drag) = crate::finger::drag(ui, &dragged, room) {
         offset -= drag.x;
     }
     if scroller.hovered() {
