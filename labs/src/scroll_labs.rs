@@ -742,13 +742,23 @@ fn rename_node(nodes: &mut [TreeNode], id: &str, name: &str) {
 
 /// Trees: files with actions, renaming and a filter; checkbox selection with propagation;
 /// children loaded on demand; marks and sections; a large virtualized tree.
+/// The expanded rows, for the lab's event log.
+fn expanded_list(state: &TreeState) -> String {
+    let ids: Vec<&str> = state.expanded.iter().map(String::as_str).collect();
+    if ids.is_empty() {
+        "none".to_owned()
+    } else {
+        ids.join(", ")
+    }
+}
+
 pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
     let state = &mut scroll.tree;
     let events = &mut scroll.events;
     section(
         ui,
         "Files",
-        "Icons, metadata, a new mark, a current row, row actions and menus, F2 to rename, and a filter that keeps ancestors open (try \"cafe\").",
+        "Icons, metadata, a new mark, a current row, row actions and menus that end with Expand all and Collapse all, F2 to rename, and a filter that keeps ancestors open (try \"cafe\").",
         |ui| {
             let _ = SearchField::new("Filter", &mut state.query)
                 .width(240.0)
@@ -798,6 +808,9 @@ pub fn tree(ui: &mut Ui, scroll: &mut ScrollState) {
                 }
                 if let Some((id, entry)) = response.menu_action {
                     events.push(format!("Menu {entry} on {id}"));
+                }
+                if response.expanded_changed {
+                    events.push(format!("Expanded: {}", expanded_list(&state.files_state)));
                 }
             });
         },
