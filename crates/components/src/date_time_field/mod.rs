@@ -122,8 +122,9 @@ struct Memory {
     typed: Option<(usize, Kind, String)>,
     /// The segment that had focus last pass.
     focused: Option<(usize, Kind)>,
-    /// The value the segments show.
+    /// The value the segments show, and the clock they show it by.
     synced: Option<String>,
+    cycle: HourCycle,
     unreadable: bool,
     committed: Option<String>,
     shown: bool,
@@ -614,9 +615,10 @@ impl DateTimeField<'_> {
         }
     }
 
-    /// Shows `key` in the segments when the value changed outside them (RC-DATE-TIME-FIELD-1.2).
+    /// Shows `key` in the segments when the value changed outside them (RC-DATE-TIME-FIELD-1.2),
+    /// or the clock that reads its hours did.
     fn sync(&self, memory: &mut Memory, key: &str, cycle: HourCycle) {
-        if memory.synced.as_deref() == Some(key) {
+        if memory.synced.as_deref() == Some(key) && memory.cycle == cycle {
             return;
         }
         let moments = self.moments_of(key);
@@ -627,6 +629,7 @@ impl DateTimeField<'_> {
         }
         memory.typed = None;
         memory.synced = Some(key.to_owned());
+        memory.cycle = cycle;
     }
 
     /// Lays out and draws the segments and literals of each part.

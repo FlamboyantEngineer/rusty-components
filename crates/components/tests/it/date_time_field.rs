@@ -828,3 +828,48 @@ fn a_step_drops_the_digits_typed_before_it() {
         assert_eq!(segment_text(&harness, "Hour, Due"), "2", "wheel: {wheel}");
     }
 }
+
+// RC-DATE-TIME-FIELD-1.2, RC-DATE-TIME-FIELD-4.1: the segments are read again when the clock
+// changes between 12 and 24 hours, so an edit keeps the half of the day.
+#[test]
+fn a_changed_hour_cycle_keeps_the_time() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (state, cycle): &mut (State, HourCycle)| {
+            let response = time(&mut state.value).hour_cycle(*cycle).show(ui);
+            record(state, &response);
+        },
+        (
+            State {
+                value: Some("21:05".to_owned()),
+                ..State::default()
+            },
+            HourCycle::H12,
+        ),
+    );
+    harness.run();
+    let segment = |harness: &Harness<'_, (State, HourCycle)>, name: &str| {
+        harness
+            .get_by_role_and_label(Role::SpinButton, name)
+            .accesskit_node()
+            .value()
+            .unwrap_or_default()
+    };
+    let step_minutes = |harness: &mut Harness<'_, (State, HourCycle)>| {
+        harness
+            .get_by_role_and_label(Role::SpinButton, "Minute, Due")
+            .focus();
+        harness.run();
+        harness.key_press(Key::ArrowUp);
+        harness.run();
+        harness.state().0.value.clone()
+    };
+    harness.state_mut().1 = HourCycle::H24;
+    harness.run();
+    assert_eq!(segment(&harness, "Hour, Due"), "21");
+    assert_eq!(step_minutes(&mut harness).as_deref(), Some("21:06"));
+    harness.state_mut().1 = HourCycle::H12;
+    harness.run();
+    assert_eq!(segment(&harness, "Hour, Due"), "9");
+    assert_eq!(segment(&harness, "AM/PM, Due"), "PM");
+    assert_eq!(step_minutes(&mut harness).as_deref(), Some("21:07"));
+}
