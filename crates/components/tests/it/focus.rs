@@ -103,6 +103,51 @@ fn a_scroll_region_scrolls_to_what_takes_focus() {
     assert!(count > 70, "{count}");
 }
 
+// RC-FOCUS-1.3: a link in the text of a Markdown document, in a paragraph, a list or at the
+// end of a long text, scrolls into view too, in both directions.
+#[test]
+fn a_page_scrolls_to_the_link_that_takes_focus() {
+    let filler = "Plain words.\n\n".repeat(12);
+    let words = "word ".repeat(60);
+    let text = format!(
+        "[one](https://example.com/1)\n\n{filler}{words}[two](https://example.com/2)\n\n{filler}\
+         - an item\n- [three](https://example.com/3)\n\n{filler}\
+         [four](https://example.com/4)"
+    );
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 300.0))
+        .build_ui(move |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(280.0)
+                .show(ui, |ui| {
+                    let _ = rusty_components::Markdown::new("page", &text).show(ui);
+                });
+        });
+    harness.run();
+    let mut seen = Vec::new();
+    for modifiers in [Modifiers::NONE, Modifiers::SHIFT] {
+        for _ in 0..8 {
+            harness.key_press_modifiers(modifiers, Key::Tab);
+            harness.run();
+            if let Some((label, rect)) = focused(&harness) {
+                assert!(
+                    egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 300.0))
+                        .expand(0.5)
+                        .contains_rect(rect),
+                    "{label} has focus out of view, at {rect:?}"
+                );
+                seen.push(label);
+            }
+        }
+    }
+    for label in ["one", "two", "three", "four"] {
+        assert!(
+            seen.iter().filter(|seen| *seen == label).count() >= 2,
+            "{label} in {seen:?}"
+        );
+    }
+}
+
 #[cfg(feature = "conversation")]
 /// A page whose last field, far below the edge, takes focus as it is first drawn. The state is
 /// whether it is drawn and how often it still asks for focus.
