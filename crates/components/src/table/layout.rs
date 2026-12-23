@@ -1,7 +1,7 @@
 //! The column layout: the order and hidden columns the reader set, pinned groups, moves and the
 //! runs of column groups (RC-TABLE-8).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// Which edge a column sticks to while the table scrolls sideways (`pin`, RC-TABLE-8.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -108,13 +108,51 @@ pub fn move_column<S: AsRef<str>>(
         ColumnPosition::After => at + 1,
     };
     order.insert(at, from);
-    (order != before).then(|| ColumnLayout {
-        order: order
+    (order != before).then(|| {
+        let order = order
             .iter()
             .filter_map(|at| ids.get(*at).map(|id| id.as_ref().to_owned()))
-            .collect(),
-        hidden: layout.hidden.clone(),
+            .collect();
+        ColumnLayout {
+            order: with_absent(order, ids, &layout.order),
+            hidden: layout.hidden.clone(),
+        }
     })
+}
+
+/// How many ids of columns the table does not have now an order keeps, the last ones, so removed
+/// columns do not pile up.
+const ABSENT_LIMIT: usize = 200;
+
+/// `order` with the ids of `stored` that no given column has put back, each after the id it
+/// followed: a column that is away for a while comes back where the reader left it
+/// (RC-TABLE-8.2).
+fn with_absent<S: AsRef<str>>(mut order: Vec<String>, ids: &[S], stored: &[String]) -> Vec<String> {
+    let known: HashSet<&str> = ids.iter().map(AsRef::as_ref).collect();
+    let mut seen = HashSet::new();
+    let stored: Vec<&String> = stored
+        .iter()
+        .filter(|id| seen.insert(id.as_str()))
+        .collect();
+    let absent = |id: &str| !known.contains(id);
+    let mut over = stored
+        .iter()
+        .filter(|id| absent(id))
+        .count()
+        .saturating_sub(ABSENT_LIMIT);
+    let mut previous: Option<&String> = None;
+    for id in stored {
+        if absent(id) {
+            if over > 0 {
+                over -= 1;
+                continue;
+            }
+            let after = previous.and_then(|previous| order.iter().position(|id| id == previous));
+            order.insert(after.map_or(0, |at| at + 1), id.clone());
+        }
+        previous = Some(id);
+    }
+    order
 }
 
 /// The layout with `column` moved one drawn column along (`step` -1 or 1) within its pinned
@@ -273,6 +311,33 @@ mod tests {
             stepped.map(|layout| layout.order[..2].to_vec()),
             Some(vec!["b".into(), "a".into()])
         );
+    }
+
+    // RC-TABLE-8.2: a move keeps the columns that are away, each after the one it followed.
+    #[test]
+    fn a_move_keeps_the_place_of_columns_that_are_away() {
+        let ids = ["a", "b", "c"];
+        let moved = |order: &[&str]| {
+            let layout = layout(order, &["y"]);
+            move_column(&ids, &[None; 3], &layout, "b", "c", ColumnPosition::Before)
+        };
+        assert_eq!(
+            moved(&["c", "x", "y", "a", "b"]),
+            Some(layout(&["b", "c", "x", "y", "a"], &["y"]))
+        );
+        assert_eq!(
+            moved(&["x", "c", "a", "b", "z"]),
+            Some(layout(&["x", "b", "z", "c", "a"], &["y"]))
+        );
+        let gone: Vec<String> = (0..300).map(|at| format!("x{at}")).collect();
+        let order: Vec<&str> = gone
+            .iter()
+            .map(String::as_str)
+            .chain(["c", "a", "b"])
+            .collect();
+        let kept = moved(&order).map(|layout| layout.order).unwrap_or_default();
+        assert_eq!(kept.len(), 203);
+        assert_eq!(kept.first().map(String::as_str), Some("x100"));
     }
 
     #[test]

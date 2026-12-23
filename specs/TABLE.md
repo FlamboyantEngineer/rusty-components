@@ -200,7 +200,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   column hidden the table draws no rows, notice, checkbox column or actions column.
 - **8.2** The layout the reader sets is `TableState::layout` (`ColumnLayout`: the column order and
   the hidden ids), reported in `layout_changed`. Columns the order does not list follow in their
-  declared order; unknown ids are ignored. A column that is no longer drawn loses its open filter
+  declared order; the id of a column that is away keeps its place in the order when another column
+  moves, up to 200 of them, so the column comes back where it was. A column that is no longer drawn loses its open filter
   dialog, and the resize or drag of it ends without a change.
 - **8.4** A `reorderable` column's header drags: while dragging, an accent line marks where it
   would land and the header follows the pointer; dropping it before or after another column of
