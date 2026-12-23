@@ -153,7 +153,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   does) and tints it with the warning fill at the tint amount on the canvas, with
   the large radius.
 - **4.4** Messages from others arriving while the reader is away are counted on the jump button
-  ("3 new messages"); reaching the bottom, jumping or sending clears the count.
+  ("3 new messages"); one that is removed again leaves the count, and reaching the bottom,
+  jumping or sending clears it.
 - **4.5** While `first_unread` is wholly above the view, a raised pill bar centred 8 px below the
   log's top reads "N unread" (the messages from it to the end) with a ghost "Jump" button
   (arrow-up glyph) that brings the first unread message, with the part before it, to the top and

@@ -666,7 +666,7 @@ impl<'a> ChatTranscript<'a> {
             follow_reader(&mut memory, at_bottom);
         }
         if at_bottom {
-            memory.unseen = 0;
+            memory.unseen.clear();
         }
         let mut next = scrolled_to;
         // Settle this frame's position against what the rows measured.
@@ -730,12 +730,13 @@ impl<'a> ChatTranscript<'a> {
             self.unread_bar(ui, &mut memory, log_rect, &measured, next, &message_keys);
             let at_bottom = next >= limit - 2.0;
             if !at_bottom && memory.glide.is_none() && !self.entries.is_empty() {
-                let label = if memory.unseen > 0 {
-                    strings::new_message_count(memory.unseen)
+                let unseen = memory.unseen.len();
+                let label = if unseen > 0 {
+                    strings::new_message_count(unseen)
                 } else {
                     strings::JUMP_TO_LATEST.to_owned()
                 };
-                let button = if memory.unseen > 0 {
+                let button = if unseen > 0 {
                     Button::new(label).start_glyph(Glyph::ArrowDown)
                 } else {
                     Button::icon(Glyph::ArrowDown, label)
@@ -757,7 +758,7 @@ impl<'a> ChatTranscript<'a> {
                 {
                     memory.following = true;
                     memory.anchor = None;
-                    memory.unseen = 0;
+                    memory.unseen.clear();
                     memory.pending_focus = message_keys.last().and_then(|&i| self.key_owned(i));
                     ctx.request_repaint();
                 }
@@ -1187,7 +1188,7 @@ impl<'a> ChatTranscript<'a> {
             if message.origin == ChatOrigin::Sent {
                 memory.sent = Some(entry.key.to_string());
                 memory.following = true;
-                memory.unseen = 0;
+                memory.unseen.clear();
                 // A steer keeps the view, and any anchor, where they are.
                 if self.scroll_mode == ScrollMode::Anchor && !self.steers(memory, index) {
                     memory.anchor = Some(entry.key.to_string());
@@ -1199,7 +1200,7 @@ impl<'a> ChatTranscript<'a> {
                 continue;
             }
             if !(at_bottom && memory.following) && memory.anchor.is_none() {
-                memory.unseen += 1;
+                memory.unseen.insert(entry.key.to_string());
             }
             if let Some(error) = message.error.as_deref().filter(|e| !e.is_empty()) {
                 memory.notices.push(Notice::Status(error.to_owned()));
@@ -1255,6 +1256,8 @@ impl<'a> ChatTranscript<'a> {
             .enumerate()
             .map(|(place, e)| (e.key.to_string(), place))
             .collect();
+        let Memory { unseen, known, .. } = memory;
+        unseen.retain(|key| known.contains_key(key));
     }
 
     /// The row drawn last frame that holds the focused control, if any; not one an overlay over

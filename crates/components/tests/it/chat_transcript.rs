@@ -1242,3 +1242,21 @@ fn older_messages_move_the_glide_along() {
     }
     assert!(last < 60.0, "{last}");
 }
+
+// RC-CHAT-TRANSCRIPT-4.4: a counted message the host takes out again leaves the count.
+#[test]
+fn the_count_of_new_messages_forgets_those_removed() {
+    let mut harness = harness(host(20));
+    harness.run_steps(6);
+    wheel(&harness, 200.0);
+    harness.run_steps(6);
+    for n in 0..3 {
+        let id = format!("new{n}");
+        harness.state_mut().items.push(item(&id, "Ben", "News"));
+    }
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Button, "3 new messages");
+    harness.state_mut().items.truncate(21);
+    harness.run_steps(4);
+    harness.get_by_role_and_label(Role::Button, "1 new message");
+}

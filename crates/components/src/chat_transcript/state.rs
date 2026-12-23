@@ -218,7 +218,8 @@ pub(crate) struct Memory {
     pub(crate) place: Option<(String, f32)>,
     pub(crate) viewport: f32,
     pub(crate) content: f32,
-    pub(crate) unseen: usize,
+    /// The messages from others that arrived while the reader was away.
+    pub(crate) unseen: HashSet<String>,
     /// The message holding the tab stop while focus is in the feed.
     pub(crate) focus_key: Option<String>,
     pub(crate) pending_focus: Option<String>,
