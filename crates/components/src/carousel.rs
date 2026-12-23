@@ -653,7 +653,9 @@ impl CarouselState {
             self.swiping = Swiping::Undecided;
         }
         let drag = crate::finger::drag(ui, response, [true, false]);
-        let travel = crate::common::drag::travel(response).unwrap_or_default();
+        // Outside the window nothing tells the pointer's place: the slides stay where they are.
+        let travel = crate::common::drag::travel(response)
+            .unwrap_or_else(|| vec2(self.swipe.unwrap_or(0.0), 0.0));
         if response.dragged() && self.swiping == Swiping::Undecided && travel.length() >= 10.0 {
             let across = crate::finger::main_axis(travel) == 0
                 && drag.is_some()

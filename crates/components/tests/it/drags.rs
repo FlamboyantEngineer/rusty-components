@@ -315,3 +315,34 @@ fn only_the_primary_button_turns_a_carousel() {
         |harness| harness.state().to_string(),
     );
 }
+
+// RC-CAROUSEL-2.3: a swipe whose pointer leaves the window stays where it was, and letting go out
+// there turns the page as it does inside.
+#[test]
+fn a_swipe_let_go_outside_the_window_turns_the_page() {
+    let mut harness = page(0_usize, |ui, index| {
+        Carousel::new("carousel", "Pictures", 3)
+            .index(index)
+            .swiping(true)
+            .show(ui, |ui, index| {
+                ui.label(format!("Slide {index}"));
+                ui.allocate_space(vec2(100.0, 100.0));
+            });
+    });
+    harness.run_steps(4);
+    let at_rest = harness.get_by_label("Slide 0").rect().left();
+    let from = harness.get_by_label("Slide 0").rect().left_top() + vec2(300.0, 60.0);
+    send(&mut harness, Event::PointerMoved(from));
+    button(&mut harness, from, PointerButton::Primary, true);
+    let to = from - vec2(200.0, 0.0);
+    for at in [from.lerp(to, 0.5), to] {
+        send(&mut harness, Event::PointerMoved(at));
+    }
+    send(&mut harness, Event::PointerGone);
+    harness.run_steps(2);
+    let held = harness.get_by_label("Slide 0").rect().left();
+    assert!((held - (at_rest - 200.0)).abs() < 1.0, "held at {held}");
+    button(&mut harness, to, PointerButton::Primary, false);
+    harness.run_steps(2);
+    assert_eq!(*harness.state(), 1);
+}
