@@ -94,7 +94,7 @@ pub(crate) fn suggestions(
         query: None,
         header: None,
         checkboxes: false,
-        blocked: &[],
+        full: None,
         tree: None,
     }
     .show(ui.ctx(), &mut highlight, keys.step != 0);

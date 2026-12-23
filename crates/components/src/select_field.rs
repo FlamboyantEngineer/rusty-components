@@ -409,11 +409,11 @@ impl SelectField<'_> {
         let mut rows = entry_rows(&filtered);
         let mut activate = None;
         let mut focus_trigger = false;
-        let blocked = self.blocked(&ids, &entries);
+        let full = self.is_full(&ids);
         let navigable: Vec<Row<'_>> = rows
             .iter()
             .filter(|row| match row {
-                Row::Option(option) => !blocked.contains(&option.id),
+                Row::Option(option) => !full || ids.contains(&option.id),
                 Row::Header(_) | Row::Create(_) | Row::Message(_) => true,
             })
             .cloned()
@@ -528,7 +528,7 @@ impl SelectField<'_> {
                 id,
                 anchor: frame_rect,
                 rows: &rows,
-                blocked: &blocked,
+                full,
                 tree: (index.as_ref(), tree_looks.as_ref()),
                 ids: &ids,
                 font: &font,
@@ -574,7 +574,7 @@ impl SelectField<'_> {
             && find(&picked).is_some_and(|option| !option.disabled)
         {
             let (picked_changed, picked_focus) =
-                self.pick(picked, (&mut memory, &mut open_changed), &blocked);
+                self.pick(picked, (&mut memory, &mut open_changed));
             changed |= picked_changed;
             focus_trigger |= picked_focus;
         }
@@ -731,15 +731,10 @@ impl SelectField<'_> {
         }
     }
 
-    /// The options that cannot be chosen once the most values are.
-    fn blocked(&self, ids: &[String], entries: &[PickerEntry]) -> Vec<String> {
-        match (self.max_values, &self.value) {
-            (Some(max), SelectValue::Multiple(_)) if ids.len() >= max => picker_options(entries)
-                .filter(|option| !ids.contains(&option.id))
-                .map(|option| option.id.clone())
-                .collect(),
-            _ => Vec::new(),
-        }
+    /// Whether the most values are chosen, which blocks every other option.
+    fn is_full(&self, ids: &[String]) -> bool {
+        matches!(&self.value, SelectValue::Multiple(_))
+            && self.max_values.is_some_and(|max| ids.len() >= max)
     }
 
     /// The options with the empty option first, for a single value that has one.
@@ -875,7 +870,7 @@ impl SelectField<'_> {
             query: None,
             header,
             checkboxes: multiple,
-            blocked: parts.blocked,
+            full: parts.full.then_some(parts.ids),
             tree: looks,
         }
         .show(ui.ctx(), &mut memory.highlight, memory.scroll);
@@ -1012,8 +1007,8 @@ impl SelectField<'_> {
         &mut self,
         picked: String,
         (memory, open_changed): (&mut Memory, &mut Option<bool>),
-        blocked: &[String],
     ) -> (bool, bool) {
+        let full = self.is_full(&self.value.ids());
         match &mut self.value {
             SelectValue::Single(value) => {
                 let new = (picked != EMPTY_ID).then_some(picked);
@@ -1025,7 +1020,7 @@ impl SelectField<'_> {
                 (changed, true)
             }
             SelectValue::Multiple(values) => {
-                let changed = !blocked.contains(&picked);
+                let changed = !full || values.contains(&picked);
                 if changed {
                     toggle_id(values, &picked);
                 }
@@ -1182,13 +1177,13 @@ fn tree_fit(
         .fold(0.0, f32::max)
 }
 
-/// What the open list shows: its rows, those blocked, a tree and its row looks, the chosen ids
+/// What the open list shows: its rows, whether the most are chosen, a tree and its row looks, the chosen ids
 /// and the font a tree's rows measure in, under the frame at `anchor`.
 struct OpenList<'l> {
     id: Id,
     anchor: Rect,
     rows: &'l [Row<'l>],
-    blocked: &'l [String],
+    full: bool,
     tree: (
         Option<&'l TreeIndex<'l>>,
         Option<&'l std::collections::HashMap<String, crate::picker::tree::TreeLook>>,

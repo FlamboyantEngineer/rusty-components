@@ -703,7 +703,7 @@ impl<'a> RelativeDateField<'a> {
                 query: None,
                 header: None,
                 checkboxes: false,
-                blocked: &[],
+                full: None,
                 tree: None,
             }
             .show(ui.ctx(), &mut memory.highlight, false);

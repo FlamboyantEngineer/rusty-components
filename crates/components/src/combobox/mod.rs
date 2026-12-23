@@ -919,7 +919,7 @@ impl Combobox<'_> {
             query,
             header,
             checkboxes: false,
-            blocked: &[],
+            full: None,
             tree: None,
         };
         let shown = listed.show(ui.ctx(), &mut memory.highlight, memory.scroll_to_highlight);
