@@ -232,7 +232,7 @@ egui's included; features share crates, and `full` comes to 170.
 | `codes` | QR code, barcode |  | 0 |  |
 | `rich-text` | the rich text editor | canvist, serde_json | 46 |  |
 | `math` | the math preview | pulldown-latex | 2 |  |
-| `code` | code block, code editor, JSON editing, expression field | regex-automata, alumina-code, serde_json | 8 |  |
+| `code` | code block, code editor, JSON editing, expression field | regex-automata, serde_json | 7 |  |
 | `conversation` | Markdown, chat, comments, composers, message scroller (with `code` and `compare`) | pulldown-cmark, jiff | 12 | Markdown alone 1.0 MB |
 | `time-zones` | the IANA time zone database on every platform, for `data-views` and `conversation` | jiff's bundle | 0 | 0.2 MB once zones are read |
 | `pdf` | the PDF viewer | hayro | 39 |  |

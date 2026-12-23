@@ -1,10 +1,10 @@
 //! The edits a code editor makes for its keys (RC-CODE-EDITOR-6): line breaks, Tab, Shift+Tab and
-//! Backspace come from alumina-code; bracket and quote pairs are ui-components' own
-//! (`code-editing.ts`). Every edit works on byte offsets of LF text.
+//! Backspace are in `indent.rs`, brought in from alumina-code; bracket and quote pairs are
+//! ui-components' own (`code-editing.ts`). Every edit works on byte offsets of LF text.
 
 use std::ops::Range;
 
-use alumina_code::{Edit, Indent};
+use super::indent::{Edit, Indent};
 
 /// The pairs an opener starts.
 fn partner(opener: char) -> Option<char> {
@@ -28,7 +28,7 @@ pub(crate) fn is_closer(c: char) -> bool {
 
 /// The indentation unit: `size` spaces (`indent`, 2 by default).
 pub(crate) fn unit(size: usize) -> Indent {
-    Indent::Spaces(size.clamp(1, 10) as u8)
+    Indent(size.clamp(1, 10) as u8)
 }
 
 /// An edit that replaces `range` with `text`, then selects `selection`.

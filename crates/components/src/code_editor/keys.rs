@@ -1,11 +1,11 @@
 //! The keys a focused, editable code editor takes before its text area sees them
 //! (RC-CODE-EDITOR-1.9, 6.1 to 6.4), in the order typed: the editor acts on its keys up to the
 //! first event left for egui that edits the text or moves the caret, and leaves the rest to egui so
-//! the text comes out in the order typed (after alumina-code's editor).
+//! the text comes out in the order typed (after the editor of alumina-code, `indent.rs`).
 
 use std::ops::Range;
 
-use alumina_code::{Edit, backspace, close, indent, newline, outdent};
+use super::indent::{Edit, Indent, backspace, close, indent, newline, outdent};
 use egui::{Event, FocusDirection, Id, ImeEvent, Key, Modifiers, Ui, text_edit::TextEditState};
 
 use super::{Memory, apply_edit, char_to_byte, edit};
@@ -278,7 +278,7 @@ fn typed(
     c: char,
     options: &Options,
     memory: &Memory,
-    unit: alumina_code::Indent,
+    unit: Indent,
 ) -> Option<Edit> {
     if options.auto_close_brackets && sel.is_empty() {
         let at = text.len() - sel.start;

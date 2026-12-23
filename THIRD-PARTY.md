@@ -14,6 +14,20 @@ material ends up in an application's binary.
 | Glyph paths of the outline icons | `crates/components/src/glyph/generated.rs` | [Heroicons 2.2.0](https://github.com/tailwindlabs/heroicons), Copyright (c) Tailwind Labs, Inc. | MIT, text in the file |
 | Emoji names, tags and shortcodes | `crates/components/src/emoji_picker/generated.txt` | [Emojibase](https://emojibase.dev), through ui-components, Copyright (c) 2017-2019 Miles Johnson | MIT, text below |
 
+## Code brought in from a crate
+
+Where a small part of a crate was all this library used, that part lives here and the crate is no
+longer a dependency. Each row names the crate, its version and the files and lines, so that a
+correction made there can be carried over; the file's own comments repeat the lines item by item.
+
+| Our code | What it does | Source | What was changed | License of the source |
+| --- | --- | --- | --- | --- |
+| `crates/components/src/code_editor/indent.rs` | The code editor's Enter, Tab, Shift+Tab, Backspace and closing-bracket edits | `alumina-code` 0.1.1, `src/indent.rs`: lines 1-396 (code), 398-583 (tests) | Copied, then: byte ranges read through `get` where the crate slices, the tab unit and the serde support left out, `Edit::apply` leaves a text it does not fit untouched | MIT OR Apache-2.0 (its `Cargo.toml`; the published crate holds no license file and names no author). Repository: <https://github.com/sapphire-turtle/alumina> |
+
+To bring such code up to date: get the listed version and the newer one of the crate (crates.io
+keeps every version), compare the file and lines named above, carry over what changed, then move
+the version here and in the header of our file.
+
 The sample documents, `labs/samples/*.pdf`, were written for the labs and use PDF's standard fonts
 without embedding any. The pictures in `docs/images/` are screenshots of the labs.
 

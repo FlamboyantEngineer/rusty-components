@@ -5,8 +5,9 @@ ui-components' numbering, so `RC-CODE-EDITOR-6.4` is `UIC-CODE-EDITOR-6.4` there
 
 The editor is an egui `TextEdit` whose layout is coloured by the code editor presets
 (`code_syntax.rs`, shared with the code block), with a gutter, frame and decorations drawn around
-it. Enter, Tab, Shift+Tab, Backspace and closing brackets take their edits from the crate
-alumina-code (MIT or Apache-2.0); bracket and quote pairs follow ui-components' own rules.
+it. Enter, Tab, Shift+Tab, Backspace and closing brackets take their edits from
+`code_editor/indent.rs`, brought in from the crate alumina-code 0.1.1 (MIT or Apache-2.0,
+[THIRD-PARTY.md](../THIRD-PARTY.md)); bracket and quote pairs follow ui-components' own rules.
 
 Not ported: bold keywords (egui's monospace face has one weight), right-to-left pages (egui lays
 code out left to right already), hook classes and caller attributes, and redrawing only the
