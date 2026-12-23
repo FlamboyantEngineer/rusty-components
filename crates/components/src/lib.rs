@@ -296,6 +296,7 @@ mod text_diff;
 mod text_field;
 mod text_mask;
 mod text_match;
+mod text_runs;
 mod textarea;
 #[cfg(feature = "compare")]
 mod three_way_merge;

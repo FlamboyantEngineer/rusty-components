@@ -15,7 +15,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, CodeToken, CopyButton, TextMatchQuery, Variant,
-    code_syntax::{Reader, retokenize},
+    code_syntax::{Reader, TokenColors, retokenize},
     common::{
         focus_visible,
         memory::{recall, remember},
@@ -574,14 +574,9 @@ impl<'a> CodeBlock<'a> {
         query: Option<&TextMatchQuery>,
         wrap_width: f32,
     ) -> LayoutJob {
-        let tokens_theme = theme.tokens;
         let text = self.code.get(line.range.clone()).unwrap_or_default();
-        let plain = TextFormat {
-            font_id: font.clone(),
-            color: theme.text(),
-            line_height: Some(line_height),
-            ..TextFormat::default()
-        };
+        let colors = TokenColors::in_block(theme);
+        let plain = colors.format(None, font, line_height);
         let mut job = LayoutJob::default();
         job.wrap.max_width = wrap_width;
         job.wrap.break_anywhere = true;
@@ -612,47 +607,24 @@ impl<'a> CodeBlock<'a> {
             )),
             None => match tokens {
                 Some(tokens) => {
-                    // Tokens are in order and do not overlap: start at the first that reaches
-                    // the line and stop at the first past it.
+                    // Tokens are in order: from the first that reaches the line to the first past it.
                     let first = tokens.partition_point(|token| token.range.end <= line.range.start);
-                    // Tokens of the code of a moment ago may cut a character or leave text out:
-                    // the character goes with the later token, the text left out shows plain.
-                    let mut at = line.range.start;
-                    for token in tokens
+                    let runs = tokens
                         .get(first..)
                         .unwrap_or_default()
                         .iter()
                         .take_while(|token| token.range.start < line.range.end)
-                    {
-                        let start = self.code.floor_char_boundary(token.range.start).max(at);
-                        let end = self.code.floor_char_boundary(token.range.end);
-                        let end = end.min(line.range.end);
-                        if start >= end {
-                            continue;
-                        }
-                        if start > at {
-                            pieces.push((at..start, plain.clone()));
-                        }
-                        at = end;
-                        let color = match token.kind.as_deref() {
-                            Some("keyword") => theme.accent_ink(),
-                            Some("string" | "key") => tokens_theme.success.color(),
-                            Some("number" | "literal") => tokens_theme.warning.color(),
-                            Some("comment" | "punctuation") => theme.muted(),
-                            _ => theme.text(),
-                        };
-                        pieces.push((
-                            start..end,
-                            TextFormat {
-                                color,
-                                italics: token.kind.as_deref() == Some("comment"),
-                                ..plain.clone()
-                            },
-                        ));
-                    }
-                    if at < line.range.end {
-                        pieces.push((at..line.range.end, plain.clone()));
-                    }
+                        .map(|token| {
+                            let format = colors.format(token.kind.as_deref(), font, line_height);
+                            (token.range.clone(), format)
+                        });
+                    let start = line.range.start;
+                    let cut = crate::text_runs::pieces(text, start, runs, &plain);
+                    pieces.extend(
+                        cut.into_iter().map(|(range, format)| {
+                            (start + range.start..start + range.end, format)
+                        }),
+                    );
                 }
                 None => pieces.push((line.range.clone(), plain.clone())),
             },

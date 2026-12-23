@@ -4,7 +4,9 @@
 
 use std::{ops::Range, sync::OnceLock};
 
+use egui::{Color32, FontId, Stroke, text::TextFormat};
 use regex_automata::{Anchored, Input, meta::Regex};
+use rusty_theme::Theme;
 
 /// A piece of code: its byte range and, for highlighted text, its type (`keyword`, `string`,
 /// `key`, `number`, `literal`, `comment`, `punctuation`, `link` or a custom rule's).
@@ -14,6 +16,72 @@ pub struct CodeToken {
     pub range: Range<usize>,
     /// The token's type; `None` for plain text.
     pub kind: Option<String>,
+}
+
+/// The colours of the token types, which differ between the two style sheets
+/// (`labs/reference/code-block.css` and `code-editor.css`).
+#[derive(Clone, Copy)]
+pub(crate) struct TokenColors {
+    text: Color32,
+    keyword: Color32,
+    key: Color32,
+    link: Color32,
+    string: Color32,
+    number: Color32,
+    muted: Color32,
+    /// Invalid text, underlined; only an editor marks it.
+    invalid: Option<Color32>,
+}
+
+impl TokenColors {
+    /// A code block's: keys as green as strings.
+    pub(crate) fn in_block(theme: &Theme) -> Self {
+        let tokens = theme.tokens;
+        Self {
+            text: theme.text(),
+            keyword: theme.accent_ink(),
+            key: tokens.success.color(),
+            link: theme.text(),
+            string: tokens.success.color(),
+            number: tokens.warning.color(),
+            muted: theme.muted(),
+            invalid: None,
+        }
+    }
+
+    /// An editor's, whose plain text is `text`: keys and links in the accent ink.
+    pub(crate) fn in_editor(theme: &Theme, text: Color32) -> Self {
+        Self {
+            text,
+            key: theme.accent_ink(),
+            link: theme.accent_ink(),
+            invalid: Some(theme.tokens.danger.color()),
+            ..Self::in_block(theme)
+        }
+    }
+
+    /// The format of a token of type `kind`, `line` tall: numbers and literals in the warning
+    /// tone, comments (italic) and punctuation muted.
+    pub(crate) fn format(&self, kind: Option<&str>, font: &FontId, line: f32) -> TextFormat {
+        let invalid = self.invalid.filter(|_| kind == Some("invalid"));
+        let color = match kind {
+            Some("keyword") => self.keyword,
+            Some("key") => self.key,
+            Some("link") => self.link,
+            Some("string") => self.string,
+            Some("number" | "literal") => self.number,
+            Some("comment" | "punctuation") => self.muted,
+            _ => invalid.unwrap_or(self.text),
+        };
+        TextFormat {
+            font_id: font.clone(),
+            color,
+            line_height: Some(line),
+            italics: kind == Some("comment"),
+            underline: invalid.map_or(Stroke::NONE, |color| Stroke::new(1.0, color)),
+            ..TextFormat::default()
+        }
+    }
 }
 
 /// What must hold just before a rule's match.

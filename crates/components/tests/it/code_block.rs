@@ -579,5 +579,5 @@ fn a_long_line_out_of_sight_counts_for_the_width() {
     assert!(!takes_focus(&mut harness));
     harness.state_mut().push_str(&"r".repeat(100));
     harness.run();
-    assert!(focusable(&harness));
+    assert!(takes_focus(&mut harness));
 }

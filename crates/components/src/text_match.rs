@@ -465,28 +465,16 @@ pub(crate) fn match_job(
     font: FontId,
     color: Color32,
 ) -> LayoutJob {
-    let ranges = query.map(|query| query.ranges(text)).unwrap_or_default();
+    let hits = query.map(|query| query.ranges(text)).unwrap_or_default();
     let plain = TextFormat::simple(font, color);
-    let mut job = LayoutJob::default();
-    let mut at = 0;
-    for hit in &ranges {
-        job.append(
-            text.get(at..hit.range.start).unwrap_or_default(),
-            0.0,
-            plain.clone(),
-        );
-        job.append(
-            text.get(hit.range.clone()).unwrap_or_default(),
-            0.0,
-            TextFormat {
-                background: mark_color(theme, hit.term),
-                ..plain.clone()
-            },
-        );
-        at = hit.range.end;
-    }
-    job.append(text.get(at..).unwrap_or_default(), 0.0, plain);
-    job
+    let marks = hits.into_iter().map(|hit| {
+        let mark = TextFormat {
+            background: mark_color(theme, hit.term),
+            ..plain.clone()
+        };
+        (hit.range, mark)
+    });
+    crate::text_runs::job(text, marks, &plain)
 }
 
 impl Widget for TextMatch {

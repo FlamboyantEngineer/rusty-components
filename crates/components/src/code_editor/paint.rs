@@ -3,65 +3,11 @@
 
 use std::ops::Range;
 
-use egui::{
-    Align2, Color32, FontId, Galley, Pos2, Rect, Stroke, Ui, pos2,
-    text::{LayoutJob, TextFormat},
-    vec2,
-};
+use egui::{Align2, Color32, FontId, Galley, Pos2, Rect, Stroke, Ui, pos2, text::LayoutJob, vec2};
 use rusty_theme::Theme;
 
 use super::{Metrics, diagnostics::Mark};
-use crate::{CodeToken, Severity};
-
-/// The colours of the token types (`.ui-code-editor__token[data-token]`).
-#[derive(Clone, Copy)]
-pub(crate) struct TokenColors {
-    text: Color32,
-    keyword: Color32,
-    string: Color32,
-    number: Color32,
-    muted: Color32,
-    danger: Color32,
-}
-
-impl TokenColors {
-    pub(crate) fn of(theme: &Theme, text: Color32) -> Self {
-        let tokens = theme.tokens;
-        Self {
-            text,
-            keyword: theme.accent_ink(),
-            string: tokens.success.color(),
-            number: tokens.warning.color(),
-            muted: theme.muted(),
-            danger: tokens.danger.color(),
-        }
-    }
-
-    fn format(&self, kind: Option<&str>, font: &FontId, line: f32) -> TextFormat {
-        let color = match kind {
-            // Keywords, keys and links in the accent ink; strings green; numbers and literals in
-            // the warning tone; comments and punctuation muted; invalid text red, underlined.
-            Some("keyword" | "key" | "link") => self.keyword,
-            Some("string") => self.string,
-            Some("number" | "literal") => self.number,
-            Some("comment" | "punctuation") => self.muted,
-            Some("invalid") => self.danger,
-            _ => self.text,
-        };
-        TextFormat {
-            font_id: font.clone(),
-            color,
-            line_height: Some(line),
-            italics: kind == Some("comment"),
-            underline: if kind == Some("invalid") {
-                Stroke::new(1.0, self.danger)
-            } else {
-                Stroke::NONE
-            },
-            ..TextFormat::default()
-        }
-    }
-}
+use crate::{CodeToken, Severity, code_syntax::TokenColors};
 
 /// The layout of `source`: each token in `window` (all of them without one) in its type's colour,
 /// the rest plain, wrapped at `wrap_width`.
@@ -74,9 +20,6 @@ pub(crate) fn job(
     colors: &TokenColors,
     wrap_width: f32,
 ) -> LayoutJob {
-    let mut job = LayoutJob::default();
-    job.wrap.max_width = wrap_width;
-    let mut at = 0;
     let tokens = match window {
         Some(window) => {
             let first = tokens.partition_point(|token| token.range.end <= window.start);
@@ -85,34 +28,13 @@ pub(crate) fn job(
         }
         None => tokens,
     };
-    for token in tokens {
-        let start = token.range.start.max(at);
-        let end = token.range.end.min(source.len());
-        if start >= end || !source.is_char_boundary(start) || !source.is_char_boundary(end) {
-            continue;
-        }
-        if start > at {
-            job.append(
-                source.get(at..start).unwrap_or_default(),
-                0.0,
-                colors.format(None, font, line),
-            );
-        }
-        job.append(
-            source.get(start..end).unwrap_or_default(),
-            0.0,
-            colors.format(token.kind.as_deref(), font, line),
-        );
-        at = end;
-    }
-    if at < source.len() || job.sections.is_empty() {
-        // An empty source still has a section, for its row height.
-        job.append(
-            source.get(at..).unwrap_or_default(),
-            0.0,
-            colors.format(None, font, line),
-        );
-    }
+    let plain = colors.format(None, font, line);
+    let runs = tokens.iter().map(|token| {
+        let format = colors.format(token.kind.as_deref(), font, line);
+        (token.range.clone(), format)
+    });
+    let mut job = crate::text_runs::job(source, runs, &plain);
+    job.wrap.max_width = wrap_width;
     job
 }
 

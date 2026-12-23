@@ -30,7 +30,7 @@ use rusty_theme::{Size, Theme};
 
 use crate::{
     CodeSyntax, CodeToken, Completion, Severity,
-    code_syntax::{Reader, retokenize, tokenize_with},
+    code_syntax::{Reader, TokenColors, retokenize, tokenize_with},
     field::{FrameState, ValidationStatus, control_frame_shapes},
 };
 
@@ -816,7 +816,7 @@ impl<'a> CodeEditor<'a> {
         } else {
             theme.disabled(theme.text())
         };
-        let colors = paint::TokenColors::of(theme, color);
+        let colors = TokenColors::in_editor(theme, color);
         let wrap = self.multiline && self.wrap == CodeWrap::Soft;
         let line = metrics.line;
         let tokens = tokens.clone();

@@ -82,33 +82,14 @@ fn highlighted_job(
     text: &str,
     font: &egui::FontId,
     color: egui::Color32,
-    runs: &[(std::ops::Range<usize>, egui::Color32)],
+    runs: Vec<(std::ops::Range<usize>, egui::Color32)>,
     wrap_width: f32,
 ) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::default();
     let format = |color| egui::TextFormat::simple(font.clone(), color);
-    let mut at = 0;
-    for (range, run_color) in runs {
-        if range.start < at || range.end > text.len() || range.start > range.end {
-            continue;
-        }
-        if range.start > at {
-            job.append(
-                text.get(at..range.start).unwrap_or_default(),
-                0.0,
-                format(color),
-            );
-        }
-        job.append(
-            text.get(range.clone()).unwrap_or_default(),
-            0.0,
-            format(*run_color),
-        );
-        at = range.end;
-    }
-    if at < text.len() {
-        job.append(text.get(at..).unwrap_or_default(), 0.0, format(color));
-    }
+    let runs = runs
+        .into_iter()
+        .map(|(range, color)| (range, format(color)));
+    let mut job = crate::text_runs::job(text, runs, &format(color));
     job.wrap.max_width = wrap_width;
     job
 }
@@ -256,7 +237,7 @@ fn text_box_upright(
         let font = font.clone();
         move |ui: &Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
             let text = text.as_str();
-            let job = highlighted_job(text, &font, text_color, &highlight(text), wrap_width);
+            let job = highlighted_job(text, &font, text_color, highlight(text), wrap_width);
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         }
     });
