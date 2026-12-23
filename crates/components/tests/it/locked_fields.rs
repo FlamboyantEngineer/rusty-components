@@ -193,3 +193,27 @@ fn a_read_only_text_control_reports_no_change() {
         assert_eq!(*harness.state(), ("5".to_owned(), false), "{name}");
     }
 }
+
+// RC-SEARCH-FIELD-1.4: Enter submits no query while the box is read-only.
+#[test]
+fn a_read_only_search_field_submits_nothing() {
+    for (read_only, submitted) in [(false, true), (true, false)] {
+        let mut harness = Harness::new_ui_state(
+            move |ui, seen: &mut bool| {
+                *seen |= SearchField::new("Find", &mut "rye".to_owned())
+                    .read_only(read_only)
+                    .show(ui)
+                    .submitted
+                    .is_some();
+            },
+            false,
+        );
+        harness
+            .get_by_role_and_label(Role::SearchInput, "Find")
+            .focus();
+        harness.run();
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(*harness.state(), submitted, "read-only: {read_only}");
+    }
+}

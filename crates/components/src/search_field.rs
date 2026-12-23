@@ -404,7 +404,7 @@ impl<'a> SearchField<'a> {
         }
         ui.allocate_rect(rect, Sense::hover());
 
-        let submitted = (enter && had_focus && !cleared).then(|| self.value.clone());
+        let submitted = (enter && had_focus && editable && !cleared).then(|| self.value.clone());
         let issues = self
             .validate
             .as_ref()
