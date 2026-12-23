@@ -49,6 +49,7 @@ pub(crate) fn auto_scroll(ui: &Ui, view: Rect, content: Rect, axes: Vec2b) {
 ///
 /// It asks for a place to come into view, which only an area around `ui` answers: a scroll delta
 /// no area around it takes would move the next one drawn.
+#[cfg(feature = "data-views")]
 pub(crate) fn auto_scroll_around(ui: &Ui, content: Rect, owed: &mut f32) {
     let hosted = ui
         .stack()
