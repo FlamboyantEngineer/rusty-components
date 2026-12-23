@@ -321,13 +321,14 @@ impl ScrollRegion {
             });
         area = self.bounded(area);
         let kinetic = ui.spacing().scroll.kinetic;
-        if let Some(offset) = self.jump.or(state.pending.take()) {
-            let offset = jump_offset(offset, state.offset.unwrap_or_default());
+        if let Some(asked) = self.jump.or(state.pending.take()) {
+            let offset = jump_offset(asked, state.offset.unwrap_or_default());
             land_jump(ui);
             area = area.scroll_offset(offset);
             // egui keeps a region that sticks at its end until its own bar, the wheel or a finger
-            // moves it, so a jump elsewhere lets go; it sticks again once it is back at the end.
-            if offset.y < state.range.y - 1.0 {
+            // moves it, so a jump to a place lets go, wherever last frame's end was; the region
+            // sticks again once it rests at the end. A jump to infinity goes back to the end.
+            if asked.y.is_finite() {
                 area = area.stick_to_bottom(false);
             }
         }

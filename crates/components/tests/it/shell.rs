@@ -1835,3 +1835,53 @@ fn toolbar_rows_with_one_salt_are_apart_under_push_id() {
     );
     assert!((top("Tool 12") - top("Tool 10")).abs() < 0.5);
 }
+
+// RC-SCROLL-REGION-4.4: a jump in a region's first frame, such as a restored position, holds in a
+// region that sticks to its end, and one past the end of the frame before lands where it asks.
+#[test]
+fn a_jump_in_the_first_frame_holds_in_a_region_that_sticks() {
+    let mut harness = app(
+        400.0,
+        400.0,
+        Log {
+            lines: 80,
+            offset: 0.0,
+            range: 0.0,
+            jump: Some(50.0),
+        },
+        |ui, log: &mut Log| {
+            let mut region = ScrollRegion::new("log")
+                .max_height(300.0)
+                .stick_to_bottom(true);
+            if let Some(jump) = log.jump {
+                region = region.scroll_to(vec2(0.0, jump));
+            }
+            let shown = region.show(ui, |ui| {
+                for line in 0..log.lines {
+                    ui.label(format!("line {line}"));
+                }
+            });
+            // A first frame may be laid out twice: the jump is the whole frame's.
+            if !ui.ctx().will_discard() {
+                log.jump = None;
+            }
+            log.offset = shown.offset.y;
+            log.range = shown.content_size.y - shown.viewport.height();
+        },
+    );
+    harness.run_steps(4);
+    assert!((harness.state().offset - 50.0).abs() < 1.0);
+
+    let end = harness.state().range;
+    harness.state_mut().lines = 200;
+    harness.state_mut().jump = Some(end + 100.0);
+    harness.run_steps(4);
+    let offset = harness.state().offset;
+    assert!((offset - end - 100.0).abs() < 1.0, "{offset} for {end}");
+
+    harness.state_mut().jump = Some(f32::INFINITY);
+    harness.run_steps(4);
+    harness.state_mut().lines = 220;
+    harness.run_steps(4);
+    assert!((harness.state().offset - harness.state().range).abs() < 1.0);
+}
