@@ -14,7 +14,7 @@ use super::model::{
     prune_sections, search_settings, section_path,
 };
 use crate::common::access::accesskit_node;
-use crate::common::{live_region, row_with_trail};
+use crate::common::{focus_by_key, focus_visible, live_region, paint_focus_halo, row_with_trail};
 use crate::text_match::match_job;
 use crate::{
     Button, EmptyState, Glyph, SearchField, Size, TextMatchQuery, Tree, TreeNode, TreeState,
@@ -38,6 +38,13 @@ pub enum SettingsPane {
     Page,
 }
 
+/// Whether focus a widget is given shows its ring: a press moves it without one (RC-FOCUS-1.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FocusRing {
+    Shown,
+    Hidden,
+}
+
 /// What a settings view keeps between frames: the owner holds it, so it can open a section,
 /// set the query or persist the tree's expansion.
 #[derive(Clone, Debug, Default)]
@@ -55,6 +62,8 @@ pub struct SettingsViewState {
     started: bool,
     focus_current: bool,
     focus_search: bool,
+    /// The page's heading takes the focus next, with its ring or without.
+    focus_title: Option<FocusRing>,
 }
 
 impl SettingsViewState {
@@ -497,7 +506,8 @@ impl<'a> SettingsView<'a> {
             // Another page, or a search that starts or ends, shows from its top
             // (RC-SETTINGS-DIALOG-1.2).
             let shown = (page.map(|page| page.id.clone()), searching);
-            if state.shown.as_ref() != Some(&shown) {
+            let focus_title = std::mem::take(&mut state.focus_title);
+            if focus_title.is_some() || state.shown.as_ref() != Some(&shown) {
                 scroll = scroll.vertical_scroll_offset(0.0);
                 state.shown = Some(shown);
             }
@@ -515,7 +525,7 @@ impl<'a> SettingsView<'a> {
                         if searching {
                             results(ui, &search, &mut rows, self.empty_text.as_deref(), state);
                         } else if let Some(page) = page {
-                            if page_header(ui, page, !wide) {
+                            if page_header(ui, page, !wide, focus_title) {
                                 state.back();
                             }
                             match page_fn.filter(|_| page.custom_page) {
@@ -536,6 +546,14 @@ impl<'a> SettingsView<'a> {
                 state.query.clear();
             }
             state.open(self.sections, &key);
+            // The page takes the place of the tree and of its focused row (RC-SETTINGS-DIALOG-5.1).
+            state.focus_title = (!wide && state.pane == SettingsPane::Page).then(|| {
+                if ui.input(|input| input.pointer.any_click()) {
+                    FocusRing::Hidden
+                } else {
+                    FocusRing::Shown
+                }
+            });
         }
         let response = ui.allocate_rect(rect, Sense::hover());
         SettingsViewResponse {
@@ -565,8 +583,14 @@ fn tree_nodes(sections: &[SettingsSection]) -> Vec<TreeNode> {
 }
 
 /// The page header: Back in a narrow view, the title and the description
-/// (`.ui-settings-view__page-header`, RC-SETTINGS-DIALOG-1.3, 5.1). Reports a press of Back.
-fn page_header(ui: &mut Ui, section: &SettingsSection, narrow: bool) -> bool {
+/// (`.ui-settings-view__page-header`, RC-SETTINGS-DIALOG-1.3, 5.1). `focus` gives the title the
+/// keyboard. Reports a press of Back.
+fn page_header(
+    ui: &mut Ui,
+    section: &SettingsSection,
+    narrow: bool,
+    focus: Option<FocusRing>,
+) -> bool {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let mut back = false;
@@ -595,6 +619,19 @@ fn page_header(ui: &mut Ui, section: &SettingsSection, narrow: bool) -> bool {
             egui::WidgetInfo::labeled(egui::Role::Heading, true, &section.label)
         });
         accesskit_node(ui.ctx(), title.id, &mut |node| node.set_level(2));
+        // `tabindex={-1}`: a focus stop only while it has the focus it was given.
+        match focus {
+            Some(FocusRing::Shown) => focus_by_key(ui.ctx(), title.id),
+            Some(FocusRing::Hidden) => title.request_focus(),
+            None => {}
+        }
+        if focus.is_some() || title.has_focus() {
+            let title = title.interact(Sense::FOCUSABLE);
+            if focus_visible(&title) {
+                let corner = rusty_theme::radius(tokens.radius_sm);
+                paint_focus_halo(ui.painter(), title.rect, corner, &theme);
+            }
+        }
         if let Some(description) = &section.description {
             ui.add(
                 Label::new(

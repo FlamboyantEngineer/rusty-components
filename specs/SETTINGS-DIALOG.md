@@ -89,6 +89,8 @@ marked `custom_page` instead of a callback per section.
   1 pixel border; the page scrolls with 20 pixels of padding (4 on top). Below it, the search
   box spans the view and one part shows under it, as `state.pane` names: `Nav` until the reader
   opens a section, then `Page`, whose header leads with a ghost Back button (the chevron-left
-  glyph) that returns to `Nav` and focuses the current tree row. While the query is not blank
+  glyph) that returns to `Nav` and focuses the current tree row. Opening a section there moves
+  focus from the row, which goes with the tree, to the page's heading, which is no Tab stop
+  otherwise; beside the page the tree keeps it. While the query is not blank
   the page shows. The view takes `height`, else the ui's available height (480 pixels when that
   is unbounded).

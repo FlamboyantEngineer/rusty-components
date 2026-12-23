@@ -21,7 +21,9 @@ pub(crate) mod touch;
 pub(crate) mod typing;
 
 use self::access::accesskit_node;
-pub(crate) use self::reveal::{focus_in_place, focused_in_place, reveal_focus, reveal_focus_at};
+pub(crate) use self::reveal::{
+    focus_by_key, focus_in_place, focused_in_place, reveal_focus, reveal_focus_at,
+};
 use std::sync::Arc;
 
 use egui::{

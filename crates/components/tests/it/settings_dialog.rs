@@ -2,7 +2,10 @@
 //! would.
 
 use egui::{Response, Role, Ui, pos2, vec2};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use rusty_components::{
     Button, SettingsApplyMode, SettingsDialog, SettingsDialogState, SettingsItem, SettingsPage,
     SettingsPane, SettingsSection, SettingsView, SettingsViewState, Switch,
@@ -367,5 +370,37 @@ fn a_page_and_a_search_show_from_their_top() {
         harness.run();
         assert_near_the_top(&harness, first);
         scroll_page(&mut harness);
+    }
+}
+
+// RC-SETTINGS-DIALOG-5.1: opening a section in a narrow view hides the tree and its focused row:
+// the page's heading takes focus, and Tab goes on into the page. Beside the page the tree keeps it.
+#[test]
+fn a_page_that_replaces_the_tree_takes_focus_on_its_heading() {
+    for (width, role, label, next) in [
+        (400.0, Role::Heading, "Network", Some("Wi-Fi")),
+        (800.0, Role::TreeItem, "Network", None),
+    ] {
+        let mut harness = view_harness(width, |_| {});
+        harness
+            .get_by_role_and_label(Role::TreeItem, "Network")
+            .focus();
+        harness.run();
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+        harness.run();
+        assert!(
+            harness.get_by_role_and_label(role, label).is_focused(),
+            "at {width}"
+        );
+        if let Some(next) = next {
+            harness.key_press(egui::Key::Tab);
+            harness.run();
+            assert!(
+                harness
+                    .get_by_role_and_label(Role::Switch, next)
+                    .is_focused()
+            );
+        }
     }
 }
