@@ -1,15 +1,16 @@
 //! Drawer (`specs/DRAWER.md`).
 
 use crate::heading::{Heading, with_section_level};
-use crate::strings;
 use egui::{
     Context, CornerRadius, Id, Margin, Order, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder,
     accesskit::Role, pos2, vec2,
 };
-use rusty_theme::{Size, Theme};
+use rusty_theme::Theme;
 
-use super::{Close, CloseReason, Edge, Focus, InitialFocus, blocking_layer, settle, stack_touch};
-use crate::{Button, Glyph, Variant};
+use super::{
+    Close, CloseReason, Edge, Focus, InitialFocus, blocking_layer, close_button, settle,
+    stack_touch,
+};
 
 /// A drawer's size beside its edge (`data-size`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -341,14 +342,7 @@ impl<'a> Drawer<'a> {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    *close_clicked = ui
-                                        .add(
-                                            Button::icon(Glyph::XMark, strings::CLOSE)
-                                                .variant(Variant::Ghost)
-                                                .size(Size::Sm)
-                                                .enabled(self.dismiss),
-                                        )
-                                        .clicked();
+                                    *close_clicked = close_button(ui, self.dismiss);
                                 },
                             );
                         }

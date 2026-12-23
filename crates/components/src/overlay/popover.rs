@@ -2,7 +2,6 @@
 
 use crate::common::access::accesskit_node;
 use crate::heading::with_section_level;
-use crate::strings;
 use egui::{Color32, Context, Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
 use rusty_theme::Theme;
 
@@ -314,8 +313,7 @@ impl Popover {
                             ui,
                             title.as_deref().unwrap_or(""),
                             theme.tokens.font_size,
-                            close_button.then_some((strings::CLOSE, true)),
-                            None,
+                            close_button,
                         );
                     });
             }

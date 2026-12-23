@@ -87,12 +87,9 @@ impl ToastContent {
     }
 
     fn glyph(&self) -> Glyph {
-        self.icon.unwrap_or(match self.tone {
-            Tone::Success => Glyph::CheckCircle,
-            Tone::Warning => Glyph::WarningTriangle,
-            Tone::Danger => Glyph::ExclamationCircle,
-            Tone::Info | Tone::Neutral => Glyph::InformationCircle,
-        })
+        self.icon
+            .or(self.tone.glyph())
+            .unwrap_or(Glyph::InformationCircle)
     }
 
     fn is_urgent(&self) -> bool {

@@ -338,6 +338,14 @@ struct Stack {
     next: u64,
 }
 
+impl Stack {
+    /// Whether `id` is the newest open overlay.
+    fn is_top(&self, id: Id) -> bool {
+        let newest = self.entries.iter().max_by_key(|(_, order, _)| *order);
+        newest.is_some_and(|(top, _, _)| *top == id)
+    }
+}
+
 fn stack_id() -> Id {
     Id::unique("rusty-components/overlay-stack")
 }
@@ -354,11 +362,7 @@ pub(crate) fn stack_touch(ctx: &Context, id: Id) -> bool {
             stack.next += 1;
             stack.entries.push((id, stack.next, pass));
         }
-        stack
-            .entries
-            .iter()
-            .max_by_key(|(_, order, _)| *order)
-            .is_some_and(|(top, _, _)| *top == id)
+        stack.is_top(id)
     })
 }
 
@@ -380,13 +384,8 @@ pub(crate) fn take_escape(ctx: &Context, id: Id) -> bool {
 /// Whether `id` is the newest open overlay.
 fn is_newest(ctx: &Context, id: Id) -> bool {
     ctx.data(|data| {
-        data.get_temp::<Stack>(stack_id()).is_some_and(|stack| {
-            stack
-                .entries
-                .iter()
-                .max_by_key(|(_, order, _)| *order)
-                .is_some_and(|(top, _, _)| *top == id)
-        })
+        data.get_temp::<Stack>(stack_id())
+            .is_some_and(|stack| stack.is_top(id))
     })
 }
 
@@ -1080,21 +1079,26 @@ pub(crate) fn abandoned(trigger: &Response, layers: &[Id], own: &[Id]) -> Option
     })
 }
 
+/// The close button of a panel's header; returns whether it was clicked.
+pub(crate) fn close_button(ui: &mut Ui, enabled: bool) -> bool {
+    ui.add(
+        crate::Button::icon(crate::Glyph::XMark, crate::strings::CLOSE)
+            .variant(crate::Variant::Ghost)
+            .size(rusty_theme::Size::Sm)
+            .enabled(enabled),
+    )
+    .clicked()
+}
+
 /// Paints the panel's title row: strong text at `font_size`, an optional close button at the end.
 /// Returns whether the close button was clicked.
-pub(crate) fn title_row(
-    ui: &mut Ui,
-    title: &str,
-    font_size: f32,
-    close: Option<(&str, bool)>,
-    actions: Option<&mut dyn FnMut(&mut Ui)>,
-) -> bool {
+pub(crate) fn title_row(ui: &mut Ui, title: &str, font_size: f32, close: bool) -> bool {
     let theme = Theme::of(ui);
     let mut clicked = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         let font = theme.font(font_size, rusty_theme::Weight::Strong);
-        let reserve = if close.is_some() { 32.0 } else { 0.0 };
+        let reserve = if close { 32.0 } else { 0.0 };
         ui.allocate_ui_with_layout(
             vec2((ui.available_width() - reserve).max(40.0), 0.0),
             egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
@@ -1103,19 +1107,7 @@ pub(crate) fn title_row(
             },
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if let Some((name, enabled)) = close {
-                clicked = ui
-                    .add(
-                        crate::Button::icon(crate::Glyph::XMark, name)
-                            .variant(crate::Variant::Ghost)
-                            .size(rusty_theme::Size::Sm)
-                            .enabled(enabled),
-                    )
-                    .clicked();
-            }
-            if let Some(actions) = actions {
-                actions(ui);
-            }
+            clicked = close && close_button(ui, true);
         });
     });
     clicked

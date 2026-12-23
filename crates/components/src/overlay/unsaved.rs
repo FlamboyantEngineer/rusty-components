@@ -253,10 +253,10 @@ impl UnsavedChangesGuard {
             return Some(LeaveDecision::Leave);
         }
         let can_save = question.covered.iter().all(|(_, editor)| editor.can_save);
-        let labels: Vec<&str> = question
+        let labels: Vec<String> = question
             .covered
             .iter()
-            .filter_map(|(_, editor)| editor.label.as_deref())
+            .filter_map(|(_, editor)| editor.label.clone())
             .collect();
         let message = self.message.clone().unwrap_or_else(|| {
             if can_save {
@@ -265,7 +265,6 @@ impl UnsavedChangesGuard {
                 "Do you want to discard your changes and leave?".to_owned()
             }
         });
-        let list = labels.join("\n");
         let mut open = true;
         let mut dialog = ConfirmDialog::new(self.id.with("dialog"), self.title.clone())
             .message(message)
@@ -279,10 +278,10 @@ impl UnsavedChangesGuard {
         } else {
             dialog.confirm_label(strings::DISCARD).tone(Tone::Danger)
         };
-        if !list.is_empty() {
+        if !labels.is_empty() {
             dialog = dialog.content(move |ui| {
                 let theme = Theme::of(ui);
-                for label in list.lines() {
+                for label in &labels {
                     ui.label(
                         egui::RichText::new(format!("• {label}"))
                             .font(theme.font(theme.tokens.font_size, rusty_theme::Weight::Regular))

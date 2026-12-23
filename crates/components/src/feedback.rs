@@ -15,14 +15,16 @@ use crate::{
     heading::{self, Heading},
 };
 
-/// The built-in glyph of a tone: `info`, `success`, `warning` or `error`; none for neutral.
-fn tone_glyph(tone: Tone) -> Option<Glyph> {
-    match tone {
-        Tone::Neutral => None,
-        Tone::Info => Some(Glyph::InformationCircle),
-        Tone::Success => Some(Glyph::CheckCircle),
-        Tone::Warning => Some(Glyph::WarningTriangle),
-        Tone::Danger => Some(Glyph::ExclamationCircle),
+impl Tone {
+    /// Its built-in glyph; none for neutral.
+    pub(crate) fn glyph(self) -> Option<Glyph> {
+        match self {
+            Self::Neutral => None,
+            Self::Info => Some(Glyph::InformationCircle),
+            Self::Success => Some(Glyph::CheckCircle),
+            Self::Warning => Some(Glyph::WarningTriangle),
+            Self::Danger => Some(Glyph::ExclamationCircle),
+        }
     }
 }
 
@@ -211,7 +213,7 @@ impl InlineError {
             );
             if self.pending {
                 Spinner::new().size(glyph).color(color).paint(ui, at);
-            } else if let Some(shape) = tone_glyph(self.tone) {
+            } else if let Some(shape) = self.tone.glyph() {
                 shape.paint(ui.painter(), at, color);
             }
         });
@@ -327,7 +329,7 @@ impl Banner {
         let tokens = theme.tokens;
         let glyph = self
             .glyph
-            .or_else(|| self.tone_glyph.then(|| tone_glyph(self.tone)).flatten());
+            .or_else(|| self.tone_glyph.then(|| self.tone.glyph()).flatten());
         let icon = tokens.icon_size_md;
         let (fill, border) = if self.inline {
             (Color32::TRANSPARENT, Color32::TRANSPARENT)

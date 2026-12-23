@@ -123,18 +123,15 @@ impl<'a> Tour<'a> {
     pub fn show(self, ctx: &Context, open: &mut bool, step: &mut usize) -> TourResponse {
         let mut response = TourResponse::default();
         let focus = Focus::new(self.id);
-        if !*open || self.steps.is_empty() {
-            focus.close(ctx);
-            return response;
-        }
-        focus.open(ctx);
-        stack_touch(ctx, self.id);
         let count = self.steps.len();
-        *step = (*step).min(count - 1);
-        let Some(current) = self.steps.get(*step) else {
+        let at = (*step).min(count.saturating_sub(1));
+        let Some(current) = self.steps.get(at).filter(|_| *open) else {
             focus.close(ctx);
             return response;
         };
+        *step = at;
+        focus.open(ctx);
+        stack_touch(ctx, self.id);
         let target = match current.target {
             TourTarget::Widget(id) => ctx
                 .read_response(id)

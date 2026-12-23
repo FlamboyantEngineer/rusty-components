@@ -1,12 +1,12 @@
 //! Dialog, sheet and confirmation dialog (`specs/DIALOG.md`).
 
 use crate::common::access::{accesskit_node, info_labeled};
-use crate::common::muted_text;
+use crate::common::{live_region, muted_text};
 use crate::heading::{Heading, with_section_level};
 use crate::strings;
 use egui::{
     Align2, Area, Color32, Context, Id, Key, Margin, Modifiers, Order, Rect, Response, ScrollArea,
-    Sense, Stroke, Ui, UiBuilder, accesskit::Role, pos2, vec2,
+    Sense, Stroke, Ui, UiBuilder, accesskit::Live, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -675,12 +675,7 @@ impl<'a> Dialog<'a> {
         let icon = if self.icon_set {
             self.icon
         } else {
-            match self.tone {
-                Tone::Info => Some(Glyph::InformationCircle),
-                Tone::Success => Some(Glyph::CheckCircle),
-                Tone::Warning => Some(Glyph::WarningTriangle),
-                Tone::Neutral | Tone::Danger => None,
-            }
+            self.tone.glyph().filter(|_| self.tone != Tone::Danger)
         };
         let tone = self.tone;
         let title = self.title.clone();
@@ -722,14 +717,7 @@ impl<'a> Dialog<'a> {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 if close_button {
-                    parts.close_clicked = ui
-                        .add(
-                            Button::icon(Glyph::XMark, strings::CLOSE)
-                                .variant(Variant::Ghost)
-                                .size(Size::Sm)
-                                .enabled(dismiss),
-                        )
-                        .clicked();
+                    parts.close_clicked = super::close_button(ui, dismiss);
                 }
                 if let Some(actions) = actions {
                     actions(ui);
@@ -833,18 +821,13 @@ impl<'a> Dialog<'a> {
                             theme.font(tokens.font_size_md, Weight::Regular),
                             color,
                         );
-                        let live = if *alert {
-                            egui::accesskit::Live::Assertive
+                        let (role, live) = if *alert {
+                            (Role::Alert, Live::Assertive)
                         } else {
-                            egui::accesskit::Live::Polite
+                            (Role::Status, Live::Polite)
                         };
-                        let role = if *alert { Role::Alert } else { Role::Status };
-                        let text = text.clone();
-                        info_labeled(&response, role, true, &text);
-                        accesskit_node(ui.ctx(), response.id, &mut |node| {
-                            node.set_live(live);
-                            node.set_live_atomic();
-                        });
+                        info_labeled(&response, role, true, text);
+                        live_region(ui, response.id, role, live);
                     }
                     // The actions sit at the end but take focus in reading order (Cancel,
                     // secondary, primary), so they are laid out from the start after a space as
