@@ -201,6 +201,8 @@ impl Widget for ProgressBar {
             Size::Lg => 8.0,
         };
         let value_text = self.value.filter(|_| self.show_value).map(|value| {
+            // 100% only once the work is done, so 299 of 300 reads 99%.
+            let value = if value < 1.0 { value.min(0.99) } else { value };
             crate::common::galley(
                 ui,
                 // By the digits of the caller's number, not of its nearest f64.

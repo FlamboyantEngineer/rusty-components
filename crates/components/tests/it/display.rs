@@ -951,3 +951,41 @@ fn section_header_heading_level() {
         Some(5)
     );
 }
+
+// RC-PROGRESS-2.1: the percentage reads 100% only once the work is done.
+#[test]
+fn a_progress_bar_reads_100_only_when_done() {
+    for (value, text) in [
+        (299.0 / 300.0, "99%"),
+        (0.985, "99%"),
+        (0.5, "50%"),
+        (1.0, "100%"),
+    ] {
+        let harness = Harness::new_ui(move |ui| {
+            ui.add(rusty_components::ProgressBar::new(value).label("Copy"));
+        });
+        assert_eq!(painted_percentages(&harness), [text], "{value}");
+    }
+}
+
+/// The texts that end in a percent sign, as painted.
+fn painted_percentages(harness: &Harness<'_>) -> Vec<String> {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's shapes: only the named ones hold text, and epaint adds more"
+    )]
+    fn walk(shape: &egui::Shape, found: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Text(text) if text.galley.text().ends_with('%') => {
+                found.push(text.galley.text().to_owned());
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, found)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        walk(&clipped.shape, &mut found);
+    }
+    found
+}
