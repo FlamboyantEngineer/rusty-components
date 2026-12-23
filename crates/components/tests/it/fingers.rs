@@ -7,9 +7,9 @@ use egui::{
     vec2,
 };
 use egui_kittest::{Harness, kittest::Queryable as _};
-use rusty_components::{
-    ChartCursor, DragTrigger, LinkedChannel, LinkedLineChart, ListView, ListViewItem, Tabs,
-};
+#[cfg(feature = "charts")]
+use rusty_components::{ChartCursor, LinkedChannel, LinkedLineChart};
+use rusty_components::{DragTrigger, ListView, ListViewItem, Tabs};
 
 /// A finger's events, as eframe sends them: the touch and the pointer it stands for in one pass.
 fn finger<S>(harness: &mut Harness<'_, S>, phase: TouchPhase, pos: Pos2) {
@@ -174,6 +174,7 @@ fn a_swipe_over_tabs_that_reorder_scrolls_the_strip() {
 
 // RC-CHART-14.2: a finger that moves down over a linked chart's axis or cursor scrolls the page; one
 // that moves across carries the cursor.
+#[cfg(feature = "charts")]
 #[test]
 fn a_swipe_over_a_linked_charts_axis_or_cursor_scrolls_the_page() {
     #[derive(Default)]

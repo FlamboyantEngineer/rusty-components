@@ -1,6 +1,8 @@
 //! Scrolling while a drag is held at the edge of what scrolls (RC-DRAG-HANDLE-1.5).
 
-use egui::{Rangef, Rect, Ui, UiKind, Vec2, Vec2b, style::ScrollAnimation, vec2};
+#[cfg(feature = "data-views")]
+use egui::{Rangef, UiKind};
+use egui::{Rect, Ui, Vec2, Vec2b, style::ScrollAnimation, vec2};
 
 /// How near an edge the pointer scrolls, in points.
 const EDGE: f32 = 24.0;

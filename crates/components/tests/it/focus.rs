@@ -105,6 +105,7 @@ fn a_scroll_region_scrolls_to_what_takes_focus() {
 
 // RC-FOCUS-1.3: a link in the text of a Markdown document, in a paragraph, a list or at the
 // end of a long text, scrolls into view too, in both directions.
+#[cfg(feature = "conversation")]
 #[test]
 fn a_page_scrolls_to_the_link_that_takes_focus() {
     let filler = "Plain words.\n\n".repeat(12);
@@ -392,6 +393,7 @@ fn tab_goes_round_from_a_toolbar_at_the_edge_of_the_page() {
 }
 
 /// The scrolling control whose text starts with `name`.
+#[cfg(all(feature = "compare", feature = "math"))]
 fn scroller<'t>(harness: &'t Harness<'_>, name: &str, role: Role) -> egui_kittest::Node<'t> {
     let reads = |node: &egui_kittest::Node<'t>| {
         let node = node.accesskit_node();
@@ -403,6 +405,7 @@ fn scroller<'t>(harness: &'t Harness<'_>, name: &str, role: Role) -> egui_kittes
 }
 
 /// Whether the control with focus keeps it while `keys` scroll it, with a button on every side.
+#[cfg(all(feature = "compare", feature = "math"))]
 fn assert_keeps_focus(
     show: impl Fn(&mut egui::Ui) + 'static,
     name: &str,
