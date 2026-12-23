@@ -14,7 +14,11 @@ pub use layout::{SplitTabsDrop, SplitTabsGroup, SplitTabsMove, SplitTabsNode, Sp
 
 use crate::{
     DropPosition, Orientation, Pane, SplitView, Tabs,
-    common::galley,
+    common::{
+        access, focus_visible, galley,
+        layer::{in_layer, on_screen},
+        memory, paint_focus_inset,
+    },
     layout::finite_area,
     menu::MenuItem,
     strings,
@@ -455,12 +459,13 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
     fn drop_target(&self, ui: &Ui, layout: &SplitTabsNode<T>) -> Option<SplitTabsDrop<T>> {
         let (source, key, _) = self.dragging.as_ref()?;
         // Also where a finger lifted, in the frame that ends the pointer.
-        let pointer = ui.input(|input| input.pointer.interact_pos())?;
+        let screen = ui.input(|input| input.pointer.interact_pos())?;
+        let pointer = in_layer(ui.ctx(), ui.layer_id(), screen);
         let theme = Theme::of(ui);
         let layer = ui
             .ctx()
             .layer_painter(LayerId::new(Order::Foreground, self.root.with("drop")));
-        paint_ghost(ui, &layer, pointer, (self.tab_label)(key));
+        paint_ghost(ui, &layer, screen, (self.tab_label)(key));
         let (drop, mark) = self.placed.iter().find_map(|view| {
             if let Some(strip) = view.strip
                 && strip.contains(pointer)
@@ -482,7 +487,7 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
         }
         // .ui-split-tabs__drop-indicator { border: 2px solid accent; background: accent 14% }
         layer.rect(
-            mark,
+            on_screen(ui.ctx(), ui.layer_id(), mark),
             rusty_theme::radius(theme.tokens.radius_sm),
             theme.accent().gamma_multiply(0.14),
             Stroke::new(2.0, theme.accent()),

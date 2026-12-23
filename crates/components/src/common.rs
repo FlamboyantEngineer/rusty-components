@@ -13,6 +13,7 @@ pub(crate) mod drag;
 pub(crate) mod drop_spot;
 pub(crate) mod file_drop;
 pub(crate) mod keys;
+pub(crate) mod layer;
 pub(crate) mod memory;
 pub(crate) mod press;
 mod reveal;

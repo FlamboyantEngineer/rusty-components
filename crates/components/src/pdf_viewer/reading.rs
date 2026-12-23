@@ -6,6 +6,7 @@ use rusty_theme::Theme;
 
 use super::geometry::Column;
 use super::{Inner, PdfViewer, Report, strings as text};
+use crate::common::layer::in_layer;
 
 /// A spot on a page: the page, zero-based, a point in page coordinates (points from the top-left
 /// corner of the page as displayed) and the zoom's scale, in screen points per page point
@@ -197,6 +198,7 @@ impl PdfViewer<'_> {
         if scroller.drag_started()
             && let Some(press) = scroller.ctx.input(|input| input.pointer.press_origin())
         {
+            let press = in_layer(&scroller.ctx, scroller.layer_id, press);
             inner.selection = Self::caret_at(inner, origin, press).map(|caret| super::Selection {
                 anchor: caret,
                 focus: caret,

@@ -301,7 +301,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
             *self.selected = None;
         }
         let selected_before = self.selected.clone();
-        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let pointer = crate::common::layer::interact_pos(ui);
         let mark = match (&memory.drag, pointer) {
             (Some(item), Some(pointer)) => self.drop_target(&memory, item, pointer),
             _ => None,

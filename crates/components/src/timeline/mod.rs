@@ -987,7 +987,7 @@ fn follow_drag(
     (pixels, range): (f32, Option<(Date, Date)>),
 ) {
     let press = crate::common::drag::origin(response);
-    let now = ui.input(|input| input.pointer.interact_pos());
+    let now = crate::common::layer::interact_pos(ui);
     let (Some(press), Some(now)) = (press, now) else {
         return;
     };

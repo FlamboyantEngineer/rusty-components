@@ -9,7 +9,10 @@ use rusty_theme::{Size, Theme};
 use super::engine::BlockId;
 use super::{BlockDirection, RichTextCommand, RichTextController, block_items, wrap_items};
 use crate::button::Button;
-use crate::common::drag;
+use crate::common::{
+    drag,
+    layer::{in_layer, latest_pos},
+};
 use crate::glyph::Glyph;
 use crate::menu::{DropdownMenu, MenuItem};
 
@@ -187,6 +190,7 @@ fn target(
         return memory.block;
     }
     let pointer = ui.ctx().pointer_hover_pos();
+    let pointer = pointer.map(|at| in_layer(ui.ctx(), ui.layer_id(), at));
     if let (Some(at), Some(rect)) = (pointer, memory.rect)
         && rect.contains(at)
         && memory.block.is_some()
@@ -282,7 +286,7 @@ fn grip(
         drag.cancelled = true;
     }
     let current = drag.version == controller.version() && !drag.cancelled;
-    let latest = ui.ctx().pointer_latest_pos();
+    let latest = latest_pos(ui);
     let gap = latest
         .filter(|at| surface.contains(*at) && current)
         .and_then(|at| gap_at(controller, blocks, at.y));

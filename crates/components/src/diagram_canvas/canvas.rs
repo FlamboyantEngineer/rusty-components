@@ -1,7 +1,6 @@
 //! The canvas view: the viewport with its edges, nodes, ports, marquee and minimap, and the
 //! palette above it (RC-DIAGRAM-CANVAS-1 to 5).
 
-use crate::common::access;
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{
@@ -22,7 +21,11 @@ use super::{
 };
 use crate::{
     SelectionMode,
-    common::{drag, focus_visible, paint_focus_halo},
+    common::{
+        access, drag, focus_visible,
+        layer::{in_layer, latest_pos},
+        paint_focus_halo,
+    },
     strings,
     zoom_control::{DEFAULT_ZOOM_LEVELS, find_next_zoom_level},
 };
@@ -365,6 +368,7 @@ fn wheel(ui: &Ui, state: &mut Pass<'_>, rect: Rect) {
     if (zoom_delta - 1.0).abs() > f32::EPSILON
         && let Some(at) = hover
     {
+        let at = in_layer(ui.ctx(), ui.layer_id(), at);
         let zoom = (state.viewport.zoom * zoom_delta).clamp(MIN_ZOOM, MAX_ZOOM);
         *state.viewport = state.viewport.zoomed(zoom, at - rect.min.to_vec2());
     } else if scroll != Vec2::ZERO {
@@ -905,9 +909,7 @@ fn draw_port(
         connecting.pointer = Some(view.to_diagram(pointer));
     }
     if response.drag_stopped() {
-        found.port_release = response
-            .interact_pointer_pos()
-            .or_else(|| ui.ctx().pointer_latest_pos());
+        found.port_release = response.interact_pointer_pos().or_else(|| latest_pos(ui));
     }
 }
 
@@ -1031,7 +1033,7 @@ fn palette_drop(ui: &Ui, state: &mut Pass<'_>, view: &View) {
         return;
     };
     let theme = state.theme;
-    let latest = ui.ctx().pointer_latest_pos();
+    let latest = latest_pos(ui);
     let over = latest.is_some_and(|at| view.rect.contains(at));
     if over {
         view.painter.rect_stroke(

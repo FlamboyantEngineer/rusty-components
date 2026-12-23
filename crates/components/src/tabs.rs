@@ -852,8 +852,7 @@ impl Strip<'_> {
                     });
                     // A lifted finger ends the pointer in the frame it drops the tab, which clears
                     // the latest position but not the one interacted at.
-                    let spot = ui
-                        .input(|input| input.pointer.interact_pos())
+                    let spot = crate::common::layer::interact_pos(ui)
                         .filter(|pointer| list.expand2(vec2(0.0, height / 2.0)).contains(*pointer))
                         .and_then(|pointer| {
                             let (target, hit) = rects

@@ -393,7 +393,7 @@ fn drag_feedback(
     rows: &[Rect],
     memory: &mut Memory,
 ) -> Option<FileUploadMove> {
-    let pointer = ui.input(|input| input.pointer.interact_pos());
+    let pointer = crate::common::layer::interact_pos(ui);
     let target = pointer.and_then(|pointer| {
         rows.iter()
             .position(|rect| rect.y_range().contains(pointer.y))

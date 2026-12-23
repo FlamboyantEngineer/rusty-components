@@ -373,3 +373,164 @@ fn a_long_marker_wraps_in_its_room() {
         }
     }
 }
+
+/// The layer of the zoomed canvases below: 150%, moved off the corner.
+fn zoomed() -> TSTransform {
+    TSTransform::new(vec2(150.0, 75.0), 1.5)
+}
+
+/// `content` on a canvas at [`zoomed`]. Nodes keep their layer's rectangles; pointer events are on
+/// the screen.
+fn canvas<S: Default + 'static>(
+    mut content: impl FnMut(&mut Ui, &mut S) + 'static,
+) -> Harness<'static, S> {
+    Harness::builder()
+        .with_size(vec2(900.0, 600.0))
+        .build_ui_state(
+            move |ui, state: &mut S| {
+                let view = ui.available_rect_before_wrap();
+                let mut scene = zoomed().inverse() * view;
+                Scene::new()
+                    .zoom_range(0.1..=4.0)
+                    .sense(Sense::hover())
+                    .max_inner_size(vec2(480.0, 380.0))
+                    .show(ui, &mut scene, |ui| content(ui, state));
+            },
+            S::default(),
+        )
+}
+
+/// Drags the pointer over the screen from `from` to `to` in steps.
+fn drag_over(harness: &mut Harness<'_, impl Sized>, from: Pos2, to: Pos2) {
+    harness.event(Event::PointerMoved(from));
+    harness.run_steps(1);
+    harness.event(button(from, true));
+    harness.run_steps(1);
+    for step in 1..=6 {
+        harness.event(Event::PointerMoved(from.lerp(to, step as f32 / 6.0)));
+        harness.run_steps(1);
+    }
+    harness.event(button(to, false));
+    harness.run_steps(2);
+}
+
+/// Where the canvas put its layer: its transform from the layer to the screen.
+fn on_canvas(harness: &Harness<'_, impl Sized>, at: Pos2) -> Pos2 {
+    let layers = harness.ctx.memory(|memory| memory.to_global.clone());
+    assert_eq!(layers.len(), 1, "one canvas");
+    let transform = layers.values().next().copied().unwrap_or_default();
+    assert!((transform.scaling - 1.5).abs() < 0.01, "{transform:?}");
+    transform * at
+}
+
+/// RC-LAYOUT-5.1: on a zoomed canvas a separator stays under the pointer.
+#[test]
+fn a_separator_on_a_zoomed_canvas_follows_the_pointer() {
+    let mut harness = canvas(|ui, (): &mut ()| {
+        ui.set_max_size(vec2(400.0, 200.0));
+        SplitView::new("panes")
+            .pane(Pane::pixel("a").default_size(100.0))
+            .pane(Pane::percent("b"))
+            .show(ui, |ui, _| {
+                ui.label("Text");
+            });
+    });
+    harness.run_steps(2);
+    let before = harness.get_by_role(Role::Splitter).rect().center();
+    let from = on_canvas(&harness, before);
+    drag_over(&mut harness, from, from + vec2(60.0, 0.0));
+    let moved = harness.get_by_role(Role::Splitter).rect().center().x - before.x;
+    assert!((moved - 40.0).abs() < 1.0, "moved by {moved}");
+}
+
+/// RC-LAYOUT-5.1: on a zoomed canvas a tab lands where it is dropped.
+#[test]
+fn a_tab_on_a_zoomed_canvas_lands_under_the_pointer() {
+    let mut harness = canvas(|ui, order: &mut Vec<String>| {
+        ui.set_max_size(vec2(400.0, 200.0));
+        let mut current = "One";
+        let names = ["One", "Two", "Three"].map(|name| (name, name));
+        let shown = Tabs::new(&mut current, names).reorder(true).show(ui);
+        if let Some(moved) = shown.moved {
+            order.push(format!(
+                "{} {:?} {}",
+                moved.key, moved.position, moved.target
+            ));
+        }
+    });
+    harness.run_steps(2);
+    let from = on_canvas(&harness, harness.get_by_label("One").rect().center());
+    let last = harness.get_by_label("Three").rect();
+    let to = on_canvas(&harness, last.center() + vec2(last.width() / 4.0, 0.0));
+    drag_over(&mut harness, from, to);
+    assert_eq!(harness.state(), &["One After Three"]);
+}
+
+/// RC-LAYOUT-5.1: on a zoomed canvas a row lands where it is dropped.
+#[test]
+fn a_row_on_a_zoomed_canvas_lands_under_the_pointer() {
+    let mut harness = canvas(|ui, order: &mut Vec<String>| {
+        ui.set_max_size(vec2(400.0, 300.0));
+        let rows: [ListViewEntry; 3] =
+            ["Apples", "Pears", "Plums"].map(|name| ListViewItem::new(name, name).into());
+        let shown = ListView::new("fruit").reorder(Some(DragTrigger::Row)).show(
+            ui,
+            &rows,
+            &mut BTreeSet::new(),
+            |_, _| (),
+        );
+        if let Some(moved) = shown.moved {
+            order.push(format!(
+                "{:?} {:?} {}",
+                moved.keys, moved.position, moved.target
+            ));
+        }
+    });
+    harness.run_steps(2);
+    let from = harness.get_by_role_and_label(Role::Row, "Plums").rect();
+    let from = on_canvas(&harness, from.center());
+    let first = harness.get_by_role_and_label(Role::Row, "Apples").rect();
+    let to = on_canvas(&harness, first.center() - vec2(0.0, first.height() / 4.0));
+    drag_over(&mut harness, from, to);
+    assert_eq!(harness.state(), &[r#"["Plums"] Before Apples"#]);
+}
+
+/// RC-LAYOUT-5.1: on a zoomed canvas a tab dropped on another view lands where it is dropped.
+#[test]
+fn a_tab_on_a_zoomed_canvas_changes_views_under_the_pointer() {
+    struct Views(SplitTabsNode<&'static str>);
+    impl Default for Views {
+        fn default() -> Self {
+            Self(SplitTabsNode::split(
+                "root",
+                Orientation::Horizontal,
+                vec![
+                    SplitTabsNode::group("left", vec!["One", "Two"]),
+                    SplitTabsNode::group("right", vec!["Three"]),
+                ],
+            ))
+        }
+    }
+    let mut harness = canvas(|ui, views: &mut Views| {
+        ui.set_max_size(vec2(400.0, 200.0));
+        SplitTabs::new("views", &mut views.0).show(
+            ui,
+            |tab| (*tab).into(),
+            |ui, tab| {
+                ui.label(format!("Panel {tab}"));
+            },
+        );
+    });
+    harness.run_steps(2);
+    let from = harness.get_by_role_and_label(Role::Tab, "Three").rect();
+    let from = on_canvas(&harness, from.center());
+    let two = harness.get_by_role_and_label(Role::Tab, "Two").rect();
+    let to = on_canvas(&harness, two.center() - vec2(two.width() / 4.0, 0.0));
+    drag_over(&mut harness, from, to);
+    let groups = harness.state().0.groups();
+    assert_eq!(groups.len(), 1, "the emptied view closed");
+    assert_eq!(
+        groups.first().map(|group| group.tabs.as_slice()),
+        Some(["One", "Three", "Two"].as_slice())
+    );
+}

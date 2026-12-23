@@ -73,3 +73,9 @@ transparent wrappers are not ported: an egui `Ui` already gives what they add to
   and a section's actions, list and tree rows' trailing controls, cards, a board's cells, a table's
   details and pagination, an empty state, a wizard's buttons and a dialog. The frame that measures
   it is laid out twice; a size that changes later takes effect in the next frame.
+
+## RC-LAYOUT-5 A zoomed canvas
+
+- **5.1** In a layer that is scaled or moved, such as an `egui::Scene`, the pointer's place counts in
+  the layer: a separator, a tab, a row, a card or a block that is dragged stays under the pointer
+  and lands where it is dropped, and the content scrolls and swipes by the pointer's own travel.
