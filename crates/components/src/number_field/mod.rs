@@ -625,7 +625,10 @@ impl<'a> NumberField<'a> {
         ui.painter().set(frame_slot, egui::Shape::Vec(frame));
         draft.shown = Some((*self.value, self.write(*self.value)));
         draft.focused = focused;
-        ui.data_mut(|data| data.insert_temp(draft_id, draft));
+        // Nothing to come back to: the field would start the same (RC-FIELD-6.6).
+        let settled =
+            !draft.edited && !focused && draft.own_committed == Committed::Is(*self.value);
+        crate::common::memory::keep_settled(ui.ctx(), draft_id, draft, settled);
         if changed {
             response.mark_changed();
         }

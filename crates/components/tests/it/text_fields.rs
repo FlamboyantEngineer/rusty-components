@@ -7,9 +7,9 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, ColorField, Decimal, InlineTextField, Input, InputGroup, Issue, NumberField,
-    SearchField, TextField, TextFieldType, Textarea, Validation, ValidationMode, ValidationStatus,
-    Validity,
+    Button, ColorField, Decimal, InlineEdit, InlineTextField, Input, InputGroup, Issue,
+    MaskedTextField, NumberField, SearchField, TextField, TextFieldType, Textarea, Validation,
+    ValidationMode, ValidationStatus, Validity,
 };
 
 #[derive(Default)]
@@ -818,4 +818,136 @@ fn url_fields_read_links_as_the_standard_does() {
     ] {
         assert_eq!(status(text), ValidationStatus::Invalid, "{text}");
     }
+}
+
+/// Growth of egui's memory for each new page of one field, over `pages` pages of ever new ids.
+fn growth(mut field: impl FnMut(&mut egui::Ui) + 'static) -> usize {
+    let mut harness = Harness::new_ui_state(
+        move |ui, page: &mut usize| {
+            ui.push_id(*page, |ui| field(ui));
+        },
+        0_usize,
+    );
+    let mut kept = |pages: usize| {
+        for _ in 0..pages {
+            *harness.state_mut() += 1;
+            harness.step();
+        }
+        harness.ctx.data(egui::util::IdTypeMap::len)
+    };
+    let before = kept(200);
+    let after = kept(200);
+    (after - before) / 200
+}
+
+// RC-FIELD-6.6: fields under ever new ids, as rows that come and go have, leave nothing of theirs
+// behind.
+#[test]
+fn fields_that_only_showed_a_value_leave_no_state() {
+    // egui itself keeps the caret of every text edit.
+    let one = |ui: &mut egui::Ui| {
+        let label = ui.label("Host").id;
+        ui.text_edit_singleline(&mut "1".to_owned())
+            .labelled_by(label);
+    };
+    assert_eq!(growth(one), 1);
+    let text = || "1".to_owned();
+    assert_eq!(
+        growth(move |ui| {
+            let _ = TextField::new("Host", &mut text()).show(ui);
+        }),
+        1
+    );
+    assert_eq!(
+        growth(|ui| {
+            let _ = NumberField::new("Host", &mut Some(Decimal::from(1))).show(ui);
+        }),
+        1
+    );
+    assert_eq!(
+        growth(move |ui| {
+            let _ = MaskedTextField::new("Host", &mut text(), "99").show(ui);
+        }),
+        1
+    );
+    assert_eq!(
+        growth(|ui| {
+            let _ = InlineTextField::new("Host", "1").show(ui);
+        }),
+        1
+    );
+    assert_eq!(
+        growth(move |ui| {
+            let _ = ui.add(Textarea::new(&mut text()).label("Host"));
+        }),
+        // And where every scroll area stands.
+        2
+    );
+    assert_eq!(
+        growth(|ui| {
+            let _ = InlineEdit::new("Host", "1").show(ui);
+        }),
+        0
+    );
+}
+
+// RC-FIELD-6.6: what the reader left in a field out of view is there when it comes back.
+#[test]
+fn a_field_out_of_view_keeps_an_unread_draft_and_its_message() {
+    struct Page {
+        shown: bool,
+        number: Option<Decimal>,
+        text: String,
+        message: Option<String>,
+    }
+    let mut harness = Harness::new_ui_state(
+        |ui, page: &mut Page| {
+            if page.shown {
+                let _ = NumberField::new("Count", &mut page.number).show(ui);
+                let edit = TextField::new("Name", &mut page.text)
+                    .required(true)
+                    .show(ui);
+                page.message = edit.validation.message;
+            }
+        },
+        Page {
+            shown: true,
+            number: None,
+            text: "a".to_owned(),
+            message: None,
+        },
+    );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Name")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Backspace);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Count")
+        .focus();
+    harness.run();
+    harness.event(Event::Text("12x".to_owned()));
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Name")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    let message = harness.state().message.clone();
+    assert!(message.is_some(), "the empty name shows its message");
+    harness.state_mut().shown = false;
+    harness.run_steps(200);
+    harness.state_mut().shown = true;
+    harness.run();
+    assert_eq!(harness.state().message, message);
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Count")
+            .value()
+            .as_deref(),
+        Some("12x")
+    );
 }
