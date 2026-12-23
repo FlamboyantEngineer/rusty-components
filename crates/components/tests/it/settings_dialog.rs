@@ -404,3 +404,25 @@ fn a_page_that_replaces_the_tree_takes_focus_on_its_heading() {
         }
     }
 }
+
+// RC-SETTINGS-DIALOG-1.2: the branches of sections that load later start open too, and those above
+// a section the host makes current open; a branch the reader closed stays closed until then.
+#[test]
+fn branches_that_load_later_start_open() {
+    let mut harness = view_harness(800.0, |lab| lab.sections.truncate(1));
+    harness.state_mut().sections = sections();
+    harness.run();
+    harness.get_by_role_and_label(Role::TreeItem, "Display");
+    harness.state_mut().state.tree.expanded.remove("device");
+    harness.run();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TreeItem, "Display")
+            .is_none(),
+        "the reader's closing stands"
+    );
+    harness.state_mut().state.current = Some("display".to_owned());
+    harness.run();
+    harness.get_by_role_and_label(Role::TreeItem, "Display");
+}

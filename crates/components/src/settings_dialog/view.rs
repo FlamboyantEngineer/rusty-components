@@ -59,7 +59,10 @@ pub struct SettingsViewState {
     pub pane: SettingsPane,
     /// The page last drawn and whether a search stood in its place: another one starts at its top.
     shown: Option<(Option<String>, bool)>,
-    started: bool,
+    /// The branches seen so far: each opens once, when it first comes.
+    branches: BTreeSet<String>,
+    /// The page whose branches were opened last.
+    revealed: Option<String>,
     focus_current: bool,
     focus_search: bool,
     /// The page's heading takes the focus next, with its ring or without.
@@ -74,15 +77,35 @@ impl SettingsViewState {
         let Some(page) = path.last().and_then(|section| section.page_section()) else {
             return;
         };
-        let page_path = section_path(sections, &page.id);
-        for branch in page_path
-            .get(..page_path.len().saturating_sub(1))
-            .unwrap_or_default()
-        {
-            self.tree.expanded.insert(branch.id.clone());
-        }
+        self.reveal(sections, &page.id);
         self.current = Some(page.id.clone());
         self.pane = SettingsPane::Page;
+    }
+
+    /// Expands the branches above section `id`.
+    fn reveal(&mut self, sections: &[SettingsSection], id: &str) {
+        let path = section_path(sections, id);
+        let above = path.iter().take(path.len().saturating_sub(1));
+        self.tree
+            .expanded
+            .extend(above.map(|branch| branch.id.clone()));
+    }
+
+    /// Expands the branches that came since the last pass, and those above `page` when another one
+    /// is current, by the reader or the host (RC-SETTINGS-DIALOG-1.2).
+    fn expand_new(&mut self, sections: &[SettingsSection], page: Option<&str>) {
+        for id in branch_ids(sections) {
+            if !self.branches.contains(&id) {
+                self.tree.expanded.insert(id.clone());
+                self.branches.insert(id);
+            }
+        }
+        if self.revealed.as_deref() != page {
+            self.revealed = page.map(str::to_owned);
+            if let Some(page) = page {
+                self.reveal(sections, page);
+            }
+        }
     }
 
     /// Returns a narrow view to the tree and focuses the current section's row.
@@ -369,11 +392,6 @@ impl<'a> SettingsView<'a> {
             .label
             .clone()
             .unwrap_or_else(|| strings::SETTINGS.to_owned());
-        if !state.started {
-            // Branches start expanded (RC-SETTINGS-DIALOG-1.2).
-            state.started = true;
-            state.tree.expanded.extend(branch_ids(self.sections));
-        }
         let before = state.current.clone();
         let page = state
             .current
@@ -381,6 +399,7 @@ impl<'a> SettingsView<'a> {
             .and_then(|current| section_path(self.sections, current).last().copied())
             .and_then(SettingsSection::page_section)
             .or_else(|| first_page_section(self.sections));
+        state.expand_new(self.sections, page.map(|page| page.id.as_str()));
         let searching = !state.query.trim().is_empty();
         let search = search_settings(self.sections, &state.query);
         let width = ui.available_width();

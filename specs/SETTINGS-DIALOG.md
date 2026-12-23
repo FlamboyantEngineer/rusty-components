@@ -25,8 +25,9 @@ marked `custom_page` instead of a callback per section.
 - **1.2** The page shown is `state.current`'s, else the first section with a page; a section has
   a page when it has settings or `custom_page`. Activating a tree row opens its section
   (`SettingsViewState::open`); a section without a page opens its first descendant with one.
-  The current row carries the tree's current mark and the branches above it expand. Branches
-  start expanded and the reader may collapse them. `current_changed` reports a new section.
+  The current row carries the tree's current mark and the branches above it expand, also when the
+  host sets `state.current`. Branches start expanded, those of sections that load later too, and
+  the reader may collapse them. `current_changed` reports a new section.
   Opening another section, or starting or ending a search, shows the page or the results from
   their top.
 - **1.3** A page starts with a header: the section's label as a level 2 heading in the large
