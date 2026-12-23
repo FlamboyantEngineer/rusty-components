@@ -1471,3 +1471,32 @@ fn rc_pdf_viewer_10_2_a_thumbnail_that_fails_is_not_drawn_again_and_again() {
     wait(&mut harness, |host| host.page_errors.len() == 2);
     assert_comes_to_rest(&mut harness, "a failed thumbnail tried again");
 }
+
+// RC-PDF-VIEWER-5.10: a find held for a document that is locked or does not open waits without
+// drawing, and one over many pages finishes on what the worker answers alone.
+#[test]
+fn rc_pdf_viewer_5_10_a_find_that_cannot_run_lets_the_viewer_rest() {
+    let searched = |source: Arc<[u8]>, query: &str| {
+        let mut host = Host::new(Some(source));
+        host.controls_search = true;
+        query.clone_into(&mut host.query);
+        harness(host, vec2(800.0, 600.0))
+    };
+    let mut locked = searched(Arc::from(LOCKED), "harvest");
+    wait(&mut locked, |host| host.status == PdfStatus::Locked);
+    assert_comes_to_rest(&mut locked, "a locked document");
+    assert_eq!(locked.state().search.status, PdfSearchStatus::Loading);
+
+    let broken: Arc<[u8]> = Arc::from(&b"%PDF-1.4\nnot a document"[..]);
+    let mut failed = searched(broken, "harvest");
+    wait(&mut failed, |host| {
+        matches!(host.status, PdfStatus::Failed(_))
+    });
+    assert_comes_to_rest(&mut failed, "a document that failed");
+    assert_eq!(failed.state().search.status, PdfSearchStatus::Error);
+
+    let mut long = searched(long_pdf(60), "Page");
+    wait(&mut long, |host| host.search.total == 60);
+    assert_eq!(long.state().search.status, PdfSearchStatus::Ready);
+    assert_comes_to_rest(&mut long, "a finished find");
+}

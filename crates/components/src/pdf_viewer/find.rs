@@ -275,6 +275,11 @@ impl PdfViewer<'_> {
     pub(super) fn update_search(&self, inner: &mut Inner, near: &[usize], out: &mut Report) {
         let open = inner.phase == Phase::Open;
         let blank = inner.find.query.trim().is_empty();
+        let new_query = inner.find.restart();
+        if new_query {
+            // A new query asks again for the texts that failed (RC-PDF-VIEWER-5.10).
+            inner.text_failed.clear();
+        }
         if open {
             let wanted: Vec<usize> = if blank {
                 near.to_vec()
@@ -300,11 +305,6 @@ impl PdfViewer<'_> {
                 }));
         let find = &mut inner.find;
         find.pending = pending && !blank;
-        let new_query = find.restart();
-        if new_query {
-            // A new query asks again for the texts that failed (RC-PDF-VIEWER-5.10).
-            inner.text_failed.clear();
-        }
         if !blank {
             find.search_new(&inner.texts);
         }

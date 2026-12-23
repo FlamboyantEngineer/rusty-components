@@ -645,6 +645,7 @@ impl<'a> PdfViewer<'a> {
         } else if inner.released {
             inner.resume(ui.ctx());
         }
+        let searching = inner.find.pending;
         self.receive(ui, id, &mut inner, &mut out);
         self.take_search(&mut inner);
         self.take_destination(&mut inner);
@@ -699,7 +700,10 @@ impl<'a> PdfViewer<'a> {
         };
         let zoom_percent = inner.applied.unwrap_or(100.0);
         self.give_search(&mut inner);
-        if inner.find.reveal || inner.find.pending {
+        // The worker asks for a frame with each answer; on the web, where it shares the
+        // application's thread, the pages' texts are read between frames.
+        let reading = cfg!(target_arch = "wasm32") && ready && inner.find.pending;
+        if inner.find.reveal || inner.find.pending != searching || reading {
             ui.ctx().request_repaint();
         }
         let search = self.search_report(&inner);
