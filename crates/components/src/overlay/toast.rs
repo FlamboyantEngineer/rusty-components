@@ -510,9 +510,10 @@ impl<'q> ToastRegion<'q> {
                     focus_inside |= drawn.1;
                     new_heights.push((*key, drawn.0.height()));
                     bounds = bounds.union(drawn.0);
-                } else if index < 3 {
-                    // Piled behind the newest: 10 px higher and 5% narrower per step.
-                    let step = index as f32;
+                } else {
+                    // Piled behind the newest: 10 px higher and 5% narrower per step, those past
+                    // the second out of sight behind it.
+                    let step = index.min(2) as f32;
                     let front = keys.first().map_or(0.0, |&first| height_of(first));
                     let narrow = width * (1.0 - 0.05 * step);
                     let rect = Rect::from_min_size(
@@ -522,9 +523,12 @@ impl<'q> ToastRegion<'q> {
                         ),
                         vec2(narrow, front),
                     );
-                    paint_card(ui, rect, &content, &theme, ui.layer_id(), 1.0 - 0.25 * step);
-                    bounds = bounds.union(rect);
-                    new_heights.push((*key, height));
+                    if index < 3 {
+                        paint_card(ui, rect, &content, &theme, ui.layer_id(), 1.0 - 0.25 * step);
+                        bounds = bounds.union(rect);
+                        new_heights.push((*key, height));
+                    }
+                    announce(ui, self.id.with(key.0), rect, &content);
                 }
             }
         });
@@ -750,26 +754,7 @@ fn draw_toast(
                             tone_color(content, &theme),
                         );
                     }
-                    // The content is an atomic live region: polite for info and success, assertive for
-                    // warning and danger (RC-TOAST-2.2).
-                    let live = ui.interact(text, id.with("content"), Sense::hover());
-                    let (role, politeness) = if content.is_urgent() {
-                        (Role::Alert, Live::Assertive)
-                    } else {
-                        (Role::Status, Live::Polite)
-                    };
-                    let name = match &content.description {
-                        Some(description) => format!("{} {description}", content.title),
-                        None => content.title.clone(),
-                    };
-                    info_labeled(&live, role, true, &name);
-                    accesskit_node(ui.ctx(), live.id, &mut |node| {
-                        node.set_live(politeness);
-                        node.set_live_atomic();
-                        if content.pending {
-                            node.set_busy();
-                        }
-                    });
+                    announce(ui, id, text, content);
                     let bottom = (inner.top() + row).max(text.bottom());
                     ui.advance_cursor_after_rect(Rect::from_min_max(
                         inner.min,
@@ -783,6 +768,26 @@ fn draw_toast(
         crate::common::paint_focus_halo(ui.painter(), drawn.rect, corner, &theme);
     }
     (drawn.rect, focused)
+}
+
+/// The toast `id`'s content at `rect` as an atomic live region: polite for info and success,
+/// assertive for warning and danger (RC-TOAST-2.2).
+fn announce(ui: &Ui, id: Id, rect: Rect, content: &ToastContent) {
+    let live = ui.interact(rect, id.with("content"), Sense::hover());
+    let (role, politeness) = if content.is_urgent() {
+        (Role::Alert, Live::Assertive)
+    } else {
+        (Role::Status, Live::Polite)
+    };
+    let name = match &content.description {
+        Some(description) => format!("{} {description}", content.title),
+        None => content.title.clone(),
+    };
+    info_labeled(&live, role, true, &name);
+    crate::common::live_region(ui, live.id, role, politeness);
+    if content.pending {
+        accesskit_node(ui.ctx(), live.id, &mut egui::accesskit::Node::set_busy);
+    }
 }
 
 /// The title and, under it, the description.

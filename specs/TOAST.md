@@ -23,7 +23,8 @@
   the bottom end of the screen, min(400 px, screen − 32 px) wide. It is a landmark named by its
   label.
 - **2.2** Each toast is an atomic live region: a polite status for info and success, an
-  assertive alert for warning and danger, busy while pending.
+  assertive alert for warning and danger, busy while pending. A toast in the pile behind the
+  newest is one too, with its whole text and without its buttons.
 - **2.3** Piled, the newest toast shows whole and up to two older ones peek out behind it, each
   10 px higher and 5 % narrower. Hovering or focusing the region spreads them, newest at the
   bottom, 8 px apart. A `ToastList` draws a queue in place, newest first, for previews.

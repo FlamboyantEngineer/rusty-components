@@ -1675,3 +1675,34 @@ fn a_floating_panel_opens_at_its_anchor_in_a_zoomed_layer() {
         );
     }
 }
+
+// RC-TOAST-2.2: every toast is a live region with its whole text, those piled behind the newest and
+// those past the pile too.
+#[test]
+fn every_toast_of_a_pile_is_announced() {
+    let queue = ToastQueue::new();
+    for title in ["One", "Two", "Three", "Four"] {
+        queue.add(
+            ToastContent::new(title)
+                .description("Saved")
+                .tone(rusty_components::Tone::Danger),
+            ToastOptions::default().timeout(0),
+        );
+    }
+    let mut harness = harness((), move |ui, ()| {
+        ToastRegion::new(&queue).show(ui.ctx());
+    });
+    harness.run_steps(PASSES);
+    for title in ["One", "Two", "Three", "Four"] {
+        let node = harness.get_by_role_and_label(Role::Alert, &format!("{title} Saved"));
+        let node = node.accesskit_node();
+        assert_eq!(node.live(), egui::accesskit::Live::Assertive, "{title}");
+    }
+    assert_eq!(
+        harness
+            .query_all_by_role_and_label(Role::Button, "Dismiss")
+            .count(),
+        1,
+        "only the newest has its buttons"
+    );
+}
