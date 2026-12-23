@@ -9,7 +9,7 @@ mod layout;
 
 use std::collections::HashMap;
 
-use egui::{Id, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, accesskit::Live, vec2};
+use egui::{Id, Pos2, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, accesskit::Live, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
@@ -711,7 +711,7 @@ struct Drag {
     part: Part,
     /// When the event happened as the drag began.
     source: CalendarWhen,
-    /// Where the press began, and the day under it.
+    /// Where the press began, from the start of the day cells, and the day under it.
     origin: Pos2,
     origin_day: Option<Date>,
     /// Began on a time grid: moves by minutes too.
@@ -796,6 +796,14 @@ impl Run<'_> {
             .iter()
             .find(|(rect, _)| rect.contains(pos))
             .map(|(_, date)| *date)
+    }
+
+    /// Where the day cells began last pass.
+    fn cells_origin(&self) -> Vec2 {
+        self.memory
+            .cells
+            .first()
+            .map_or(Vec2::ZERO, |(rect, _)| rect.min.to_vec2())
     }
 
     /// The day `date`'s note, if the owner gives one.

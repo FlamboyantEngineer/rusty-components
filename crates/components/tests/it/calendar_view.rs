@@ -907,3 +907,81 @@ fn dashed_shapes(output: &egui::FullOutput) -> usize {
         .filter(|clipped| matches!(clipped.shape, egui::Shape::LineSegment { .. }))
         .count()
 }
+
+// RC-CALENDAR-VIEW-6.2: an event dragged on the time grid takes the minute under the pointer, also
+// while the wheel scrolls the page under it.
+#[test]
+fn an_event_dragged_over_a_scrolling_grid_takes_the_time_under_the_pointer() {
+    let mut book = book(CalendarViewKind::Week);
+    book.events = vec![CalendarEvent::timed(
+        "early",
+        "Early",
+        at("2026-03-11", 6, 0),
+        at("2026-03-11", 7, 0),
+    )];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1100.0, 600.0))
+        .build_ui_state(
+            |ui, book: &mut Book| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let response = CalendarView::new("Team", &book.events, &mut book.state)
+                        .editable(true)
+                        .show(ui);
+                    book.changes.extend(response.change);
+                });
+            },
+            book,
+        );
+    harness.run();
+    let event = |harness: &Harness<'_, Book>| {
+        harness
+            .query_all_by_role(Role::Button)
+            .find(|node| {
+                let label = node.accesskit_node().label().unwrap_or_default();
+                label.starts_with("Early")
+            })
+            .expect("the event")
+            .rect()
+    };
+    let before = event(&harness);
+    let grab = before.center();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(Event::PointerMoved(grab));
+    harness.run();
+    harness.event(button(grab, true));
+    harness.run();
+    for by in [4.0, 10.0] {
+        harness.event(Event::PointerMoved(grab + egui::vec2(0.0, by)));
+        harness.run();
+    }
+    harness.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -200.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    harness.run_steps(30);
+    let to = grab + egui::vec2(0.0, 10.0);
+    harness.event(button(to, false));
+    harness.run();
+    // 210 pixels down the grid at 40 an hour: 5 hours and a quarter.
+    let changes: Vec<CalendarWhen> = harness
+        .state()
+        .changes
+        .iter()
+        .map(|change| change.next.when)
+        .collect();
+    let landed = CalendarEvent::timed(
+        "early",
+        "Early",
+        at("2026-03-11", 11, 15),
+        at("2026-03-11", 12, 15),
+    );
+    assert_eq!(changes, [landed.when]);
+}

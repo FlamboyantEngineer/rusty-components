@@ -520,7 +520,7 @@ fn follow_drag(
             event: event.id.clone(),
             part,
             source: event.when,
-            origin,
+            origin: origin - run.cells_origin(),
             origin_day: run.day_at(origin),
             timed: vertical,
             moved: false,
@@ -532,7 +532,8 @@ fn follow_drag(
         && let Some(now) = ui.input(|input| input.pointer.interact_pos())
         && let Some(drag) = run.memory.drag.as_ref().filter(|drag| ours(drag))
     {
-        let travel = now - drag.origin;
+        // From the grid as it stands now: a page scrolled under the pointer moves the event too.
+        let travel = now - run.cells_origin() - drag.origin;
         // `UIC-CALENDAR-VIEW-6.2`: a drag once the press travels 4 pixels.
         let moved = drag.moved || travel.length() >= 4.0;
         let day = run.day_at(now);
