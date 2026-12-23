@@ -945,8 +945,8 @@ fn is_selected(harness: &Harness<'static, Host>, role: Role, label: &str) -> boo
     harness
         .get_by_role_and_label(role, label)
         .accesskit_node()
-        .toggled()
-        == Some(egui::accesskit::Toggled::True)
+        .is_selected()
+        == Some(true)
 }
 
 #[test]

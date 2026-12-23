@@ -780,3 +780,31 @@ fn rc_diagram_canvas_3_4_a_node_moved_from_the_keyboard_stays_in_view() {
     }
     assert_eq!(origins(&harness)[1], pos2(900.0, 80.0));
 }
+
+// RC-FOCUS-2.2.
+#[test]
+fn rc_diagram_canvas_6_4_an_outline_entry_says_where_it_is() {
+    let mut harness = canvas(true);
+    harness.run();
+    harness.get_by_label("Outline").click();
+    harness.run();
+    let rect = harness
+        .get_by_role_and_label(Role::ListItem, "Filter")
+        .rect();
+    assert!(rect.is_finite() && rect.is_positive(), "{rect:?}");
+    // The corner is the entry's own: its links lie further in.
+    click(
+        &mut harness,
+        rect.min + egui::Vec2::splat(4.0),
+        Modifiers::NONE,
+    );
+    assert_eq!(
+        harness
+            .state()
+            .selection
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["b"]
+    );
+}

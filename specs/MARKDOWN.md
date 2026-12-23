@@ -51,7 +51,8 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   the host parsed itself, `list_markdown_headings` puts the same prefix before them. A link to
   `#slug` of one of the document's headings, or to its prefixed id (as written or percent-decoded
   once), scrolls to it.
-- **2.3** Links draw in the accent ink, underlined, as link nodes named by their text. A click
+- **2.3** Links draw in the accent ink, underlined, as link nodes named by their text. A link
+  over several lines is one link and one Tab stop, with its ring on each line. A click
   reports the destination in `clicked_link` and opens it through egui (an `http` or `https` URL,
   in any case, or in a web page `//host`, in a new tab), unless it scrolls to a heading. Outside a
   web page nothing resolves a relative address, and the platform would open it as a file or a

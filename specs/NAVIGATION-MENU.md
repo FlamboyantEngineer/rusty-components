@@ -17,6 +17,8 @@ Reference: ui-components `specs/NAVIGATION-MENU.md`, `labs/reference/navigation-
 - **1.5** One panel box eases its width and height to the open panel's size over
   `--ref-duration`, so moving between items resizes it; its content is clipped to the box while
   it moves. A panel opening first takes its size at once.
+- **1.6** For assistive technology a trigger says whether its panel is open, the panel is a group
+  named by its trigger, and a `current` link is the current page (`aria-current="page"`).
 
 ## RC-NAVIGATION-MENU-2 Opening and closing
 

@@ -356,24 +356,20 @@ impl<'a> ChatQuestion<'a> {
         let tabs_width = (width - counter_galley.size().x - 8.0).max(0.0);
         ui.allocate_ui_with_layout(vec2(width, 30.0), Layout::left_to_right(Align::Max), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let tabs = ui
-                .allocate_ui_with_layout(
-                    vec2(tabs_width, 30.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        ui.set_width(tabs_width);
-                        ui.add(
-                            Tabs::new(step, labels)
-                                .size(Size::Sm)
-                                .icons(icons)
-                                .descriptions(descriptions),
-                        )
-                    },
-                )
-                .inner;
-            ui.ctx().accesskit_node_builder(tabs.id, |node| {
-                node.set_label(strings::QUESTION_STEPS);
-            });
+            ui.allocate_ui_with_layout(
+                vec2(tabs_width, 30.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(tabs_width);
+                    ui.add(
+                        Tabs::new(step, labels)
+                            .label(strings::QUESTION_STEPS)
+                            .size(Size::Sm)
+                            .icons(icons)
+                            .descriptions(descriptions),
+                    )
+                },
+            );
             // .ui-chat-question__progress { padding-bottom: 6px; muted; small }
             let (rect, counter_response) =
                 ui.allocate_exact_size(vec2(counter_galley.size().x, 30.0), Sense::hover());

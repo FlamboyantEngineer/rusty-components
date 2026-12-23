@@ -946,6 +946,7 @@ impl<'a> ChatMessage<'a> {
         });
         let (rect, inner) = scope.inner;
         let response = scope.response;
+        crate::common::access::placed(&response);
         // A click or tap on it focuses it, as a control inside it would take focus itself: on a
         // touch screen its actions show so (RC-CHAT-TRANSCRIPT-3.8). From the next frame on, as
         // egui takes focus from what a click did not press while that click lasts.

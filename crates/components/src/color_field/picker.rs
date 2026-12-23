@@ -65,16 +65,14 @@ impl Panel {
         // The format choice, with two formats or more (RC-COLOR-FIELD-3.2).
         if self.formats.len() >= 2 {
             let mut format = self.format;
-            let response = ui.add(
+            ui.add(
                 SegmentedChoice::new(
                     &mut format,
                     self.formats.iter().map(|format| (*format, format.name())),
                 )
+                .label(strings::COLOR_FORMAT)
                 .size(Size::Sm),
             );
-            ui.ctx().accesskit_node_builder(response.id, |node| {
-                node.set_label(strings::COLOR_FORMAT);
-            });
             if format != self.format {
                 report.format = Some(format);
             }

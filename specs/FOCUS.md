@@ -25,6 +25,8 @@
   slider, a color's area (its saturation) and tracks, a column's resizer, a split's, a dock panel's
   and a resize handle's bar. A date or time segment offers Increment and Decrement. Each acts as the
   arrow keys do, with or without keyboard focus.
+- **2.2** A group of controls that takes focus itself (a message, a margin card, an outline entry, a
+  compared row, a conversation) tells assistive technology its place once it is laid out.
 
 ## RC-FOCUS-3 Drags
 

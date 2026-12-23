@@ -194,8 +194,8 @@ fn toggled_selection_uses_checkboxes_and_space() {
         harness
             .get_by_role_and_label(Role::Row, "Pears")
             .accesskit_node()
-            .toggled(),
-        Some(Toggled::True)
+            .is_selected(),
+        Some(true)
     );
 }
 

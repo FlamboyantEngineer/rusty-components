@@ -778,3 +778,19 @@ fn a_day_separator_moves_on_at_midnight() {
     assert_eq!(wait("2026-12-17").as_secs(), 5);
     assert!(wait("2026-12-10").as_secs() > 86_400);
 }
+
+// RC-FOCUS-2.2: a message tells assistive technology where it is.
+#[test]
+fn a_message_says_where_it_is() {
+    let mut harness = harness(host(2));
+    harness.run_steps(4);
+    let rects: Vec<_> = harness
+        .query_all_by_role(Role::Article)
+        .map(|node| node.rect())
+        .collect();
+    assert_eq!(rects.len(), 2);
+    for rect in &rects {
+        assert!(rect.is_finite() && rect.is_positive(), "{rect:?}");
+    }
+    assert!(rects[0].bottom() <= rects[1].top());
+}

@@ -24,7 +24,7 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
 - **1.2** `size` sets the frame height and the type of the field and of the list's rows; the
   default width is 240 px (`width` changes it).
 - **1.3** Disabled or read-only, the list never opens; read-only draws the dashed inactive frame,
-  disabled the inactive fill and muted text. `invalid` draws the danger border; `loading` a
+  disabled the inactive fill and muted text; assistive technology hears the one that holds. `invalid` draws the danger border; `loading` a
   muted spinner.
 - **1.4** While the input holds text and the combobox is editable, a clear button empties the
   input and, for a single combobox, the value; focus stays in the input.

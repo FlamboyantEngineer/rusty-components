@@ -154,6 +154,7 @@ pub(super) fn show(
                 let rect = inner.response.rect;
                 entry.expand_to_include_rect(rect);
                 let response = entry.response();
+                access::placed(&response);
                 if let Some(text) = &node.description {
                     access::accesskit_node(ui.ctx(), id, &mut |builder| {
                         builder.set_description(text.clone());

@@ -72,7 +72,7 @@ acts on, reorders, searches by typing or scrolls through at length.
   and presses nothing; a character that matches no row ends the search.
 - **3.3** `selection_mode` `Single` or `Multiple` selects rows into the caller's set, reporting
   `selection_changed`; selected rows fill with the selected color and report themselves
-  selected. With `Toggle` (the default) each row draws a checkbox named `Select <title>` before
+  selected (`aria-selected`, not a pressed toggle). With `Toggle` (the default) each row draws a checkbox named `Select <title>` before
   its text, a press or Space toggles the row, and with `actions(true)` a press acts while the
   checkbox selects. With `Replace` a press selects only that row, Ctrl adds or removes a row,
   Shift selects the range from the last pressed row, the arrow keys move the selection with

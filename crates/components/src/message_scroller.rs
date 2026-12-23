@@ -441,6 +441,7 @@ impl<'a> MessageScroller<'a> {
         });
         let scroll = scope.inner;
         let response = scope.response;
+        crate::common::access::placed(&response);
         // The region's bounds come only from its widget info.
         crate::common::access::info_labeled(&response, Role::Region, true, &label);
         let content = scroll.content_size.y;

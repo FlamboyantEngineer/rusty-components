@@ -966,9 +966,7 @@ fn option_row(
     let response = ui.interact(rect, id, sense);
     let name = option.label.clone();
     let branch = option.is_branch();
-    response.widget_info(|| {
-        WidgetInfo::selected(Role::ListBoxOption, !option.disabled, selected, &name)
-    });
+    response.widget_info(|| WidgetInfo::labeled(Role::ListBoxOption, !option.disabled, &name));
     let description_text = option.description.clone();
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_selected(selected);

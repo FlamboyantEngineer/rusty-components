@@ -524,12 +524,7 @@ impl<'a> PeriodField<'a> {
                                 let selected = chosen == Some(index);
                                 let name = granularity.full_name(index);
                                 response.widget_info(|| {
-                                    WidgetInfo::selected(
-                                        Role::ListBoxOption,
-                                        enabled,
-                                        selected,
-                                        &name,
-                                    )
+                                    WidgetInfo::labeled(Role::ListBoxOption, enabled, &name)
                                 });
                                 ui.ctx().accesskit_node_builder(response.id, |node| {
                                     node.set_selected(selected);

@@ -12,7 +12,7 @@ use rusty_theme::{Size, Theme, Weight};
 use super::engine::RenderKey;
 use super::navigation::{PdfLinkTarget, PdfOutlineItem};
 use super::{Inner, PageTexture, PdfViewer, Report, Target, bitmap_size, strings};
-use crate::common::{focus_visible, paint_focus_inset};
+use crate::common::{access::info_chosen, focus_visible, paint_focus_inset};
 use crate::split::{Orientation, ResizeHandle};
 use crate::theme::radius;
 use crate::{Tabs, Tree, TreeNode, TreeState};
@@ -170,7 +170,11 @@ impl PdfViewer<'_> {
             tabs.push((SidebarTab::Outline, strings::OUTLINE));
         }
         let before = tab;
-        child.add(Tabs::new(&mut tab, tabs).size(Size::Sm));
+        child.add(
+            Tabs::new(&mut tab, tabs)
+                .label(strings::SIDEBAR)
+                .size(Size::Sm),
+        );
         if tab != before {
             inner.sidebar.tab = Some(tab);
         }
@@ -326,8 +330,7 @@ impl PdfViewer<'_> {
         };
         let response = ui.interact(rect, id.with(("thumbnail", index)), sense);
         let name = strings::page_number(index + 1);
-        response
-            .widget_info(|| WidgetInfo::selected(egui::Role::ListBoxOption, true, selected, &name));
+        info_chosen(&response, egui::Role::ListBoxOption, true, selected, &name);
         let corner = radius(theme.tokens.radius);
         if selected {
             ui.painter().rect_filled(rect, corner, theme.selected());
