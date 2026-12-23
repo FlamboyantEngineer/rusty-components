@@ -59,9 +59,10 @@ impl LoadingCard {
     }
 
     /// Measured progress from 0 to 1: the bar fills and the header shows the whole percentage
-    /// (RC-LOADING-1.2). Without it the bar is indeterminate.
+    /// (RC-LOADING-1.2). Without it, or with a value that is no number (0 of 0), the bar is
+    /// indeterminate.
     pub fn progress(mut self, value: f32) -> Self {
-        self.progress = Some(value.clamp(0.0, 1.0));
+        self.progress = value.is_finite().then_some(value.clamp(0.0, 1.0));
         self
     }
 

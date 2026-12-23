@@ -1957,3 +1957,16 @@ fn a_hover_card_does_not_come_back_with_its_trigger() {
     harness.run_steps(PASSES);
     assert!(shown(&harness, "About"), "it still opens");
 }
+
+// RC-LOADING-1.2: progress that is no number, as of 0 of 0 items, is no measured progress.
+#[test]
+fn a_loading_card_without_a_measure_shows_no_percentage() {
+    for value in [f32::NAN, f32::INFINITY] {
+        let harness = harness((), move |ui, ()| {
+            ui.add(LoadingCard::new().label("Reading").progress(value));
+        });
+        assert!(harness.query_by_label_contains("%").is_none(), "{value}");
+        let bar = harness.get_by_role_and_label(Role::ProgressIndicator, "Reading");
+        assert_eq!(bar.accesskit_node().numeric_value(), None, "{value}");
+    }
+}
