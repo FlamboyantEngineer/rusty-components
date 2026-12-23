@@ -602,7 +602,7 @@ impl<'a> Carousel<'a> {
                         .max_rect(rect)
                         .layout(egui::Layout::top_down(egui::Align::Min)),
                 );
-                child.set_clip_rect(rect);
+                child.set_clip_rect(rect.intersect(ui.clip_rect()));
                 child.multiply_opacity(opacity);
                 if let Some(thumbnail) = &self.thumbnail {
                     thumbnail(&mut child, picker);

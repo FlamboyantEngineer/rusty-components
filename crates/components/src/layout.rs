@@ -567,11 +567,13 @@ impl ToolbarRow {
                         self.scroll_strip(ui, row, content)
                     } else {
                         let mut bar = BarUi {
+                        let clip = ui.clip_rect();
                             ui,
                             id: self.id_salt,
                             overflow,
                             row,
                         };
+                            clip,
                         content(&mut bar)
                     };
                     if let Some(roves) = roves {
@@ -604,6 +606,7 @@ impl ToolbarRow {
         let page_id = strip_id.with("page");
         let page: Option<f32> = ui.data_mut(|data| data.remove_temp(page_id));
         let mut area = egui::ScrollArea::horizontal();
+        let clip = ui.clip_rect();
         if let Some(page) = page {
             area = area.horizontal_scroll_offset(page);
         }
@@ -621,6 +624,7 @@ impl ToolbarRow {
                         overflow: ToolbarOverflow::Scroll,
                         row,
                     };
+                        clip,
                     content(&mut bar)
                 })
                 .inner
@@ -710,6 +714,8 @@ pub struct BarUi<'a> {
     /// The row's first line, which the trailing group sits against.
     row: Rect,
 }
+    /// What the row itself may draw in, outside the strip its leading controls scroll in.
+    clip: Rect,
 
 impl BarUi<'_> {
     /// Adds controls after the ones before, from the start of the row. In a [`ToolbarRow`],
@@ -846,7 +852,7 @@ impl BarUi<'_> {
                 .layout(Layout::left_to_right(Align::Center)),
         );
         // A scrolling strip clips its content; the trailing group sits outside it.
-        child.set_clip_rect(rect.expand(4.0).intersect(self.ui.ctx().content_rect()));
+        child.set_clip_rect(rect.expand(4.0).intersect(self.clip));
         child.spacing_mut().item_spacing.x = item;
         (child, width)
     }
