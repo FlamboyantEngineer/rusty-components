@@ -54,14 +54,9 @@ impl CommentAuthor {
     }
 
     fn avatar(&self, size: Size) -> Avatar {
-        let mut avatar = Avatar::new(self.name.clone()).size(size).decorative(true);
-        if let Some(initials) = &self.initials {
-            avatar = avatar.initials(initials.clone());
-        }
-        if let Some(key) = &self.color_key {
-            avatar = avatar.color_key(key.clone());
-        }
-        avatar
+        Avatar::of(&self.name, self.initials.as_ref(), self.color_key.as_ref())
+            .size(size)
+            .decorative(true)
     }
 }
 

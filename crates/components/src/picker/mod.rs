@@ -47,19 +47,14 @@ pub(crate) struct PickerAvatar {
 impl PickerAvatar {
     /// The decorative avatar of `size`.
     pub fn avatar(&self, size: Size) -> crate::Avatar {
-        let mut avatar = crate::Avatar::new(self.name.clone())
+        let avatar = crate::Avatar::of(&self.name, self.initials.as_ref(), self.color_key.as_ref())
             .size(size)
             .decorative(true);
-        if let Some(initials) = &self.initials {
-            avatar = avatar.initials(initials.clone());
-        }
-        if let Some(key) = &self.color_key {
-            avatar = avatar.color_key(key.clone());
-        }
         if self.group {
-            avatar = avatar.kind(crate::AvatarKind::Group);
+            avatar.kind(crate::AvatarKind::Group)
+        } else {
+            avatar
         }
-        avatar
     }
 }
 

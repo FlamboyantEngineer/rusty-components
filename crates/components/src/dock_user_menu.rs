@@ -239,18 +239,12 @@ impl<'a> DockUserMenu<'a> {
             pos2(rect.min.x, rect.center().y - side / 2.0),
             Vec2::splat(side),
         );
-        let mut avatar = Avatar::new(self.name.clone())
+        let mut avatar = Avatar::of(&self.name, self.initials.as_ref(), self.color_key.as_ref())
             .size(if compact { Size::Md } else { Size::Sm })
             .variant(AvatarVariant::Outlined)
             .decorative(true);
-        if let Some(initials) = &self.initials {
-            avatar = avatar.initials(initials.clone());
-        }
         if let Some(image) = &self.image {
             avatar = avatar.image(image.clone());
-        }
-        if let Some(key) = &self.color_key {
-            avatar = avatar.color_key(key.clone());
         }
         avatar.paint(ui, avatar_rect);
         if compact {

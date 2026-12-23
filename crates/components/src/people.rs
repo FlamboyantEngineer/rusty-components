@@ -202,6 +202,15 @@ impl Avatar {
         }
     }
 
+    /// The avatar of `name`, with the initials and the color key its owner may give.
+    pub(crate) fn of(name: &str, initials: Option<&String>, color_key: Option<&String>) -> Self {
+        Self {
+            initials: initials.cloned(),
+            color_key: color_key.cloned(),
+            ..Self::new(name)
+        }
+    }
+
     /// Its accessible name, in place of the person's name.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
