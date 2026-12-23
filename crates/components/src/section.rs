@@ -394,7 +394,7 @@ impl Section {
                     if expanded {
                         ui.scope_builder(body, draw);
                     } else if crate::form::collapsed(ui) {
-                        // A submit looks into the section (RC-SECTION-HEADER-1.4).
+                        // A submit looks into the section (RC-SECTION-HEADER-2.9).
                         expanded = crate::form::unseen(ui, body, &mut draw);
                     }
                     inner

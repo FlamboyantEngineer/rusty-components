@@ -232,7 +232,10 @@ fn sums_up_answers() {
 // RC-LAYOUT-4.1
 #[test]
 fn stands_in_its_place_from_the_first_frame() {
-    super::first_frame::stands_from_its_first_frame("ChatQuestion", &mut harness(loaves(), true));
+    super::first_frame::assert_stands_from_its_first_frame(
+        "ChatQuestion",
+        &mut harness(loaves(), true),
+    );
 }
 
 fn type_answer(harness: &mut Harness<'_, Host>, name: &str, text: &str) {
@@ -302,6 +305,13 @@ fn narrow_widths_draw() {
             let mut harness = harness(data, true);
             harness.set_size(egui::vec2(width + 16.0, 800.0));
             harness.run_steps(3);
+            assert!(
+                harness
+                    .query_all_by_label_contains("Which loaf?")
+                    .next()
+                    .is_some(),
+                "the question still reads at {width}"
+            );
         }
     }
 }

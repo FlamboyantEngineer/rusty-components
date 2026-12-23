@@ -178,7 +178,7 @@ fn colours_tokens_by_type() {
 // RC-LAYOUT-4.1
 #[test]
 fn stands_in_its_place_from_the_first_frame() {
-    super::first_frame::stands_from_its_first_frame(
+    super::first_frame::assert_stands_from_its_first_frame(
         "CodeBlock",
         &mut harness(|code| CodeBlock::new(code).language("rust"), "fn a() {}"),
     );

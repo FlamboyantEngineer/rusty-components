@@ -3,7 +3,10 @@
 //! on its own thread, so the tests step frames until it has answered.
 
 use std::fmt::Write as _;
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    mpsc::{Receiver, RecvTimeoutError, channel},
+};
 use std::time::{Duration, Instant};
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2, vec2};
@@ -260,15 +263,46 @@ fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
     )
 }
 
+/// The requests to repaint a harness's context, as the viewer's worker makes one when it finishes
+/// a job, so that a test waits on the worker rather than guessing how long it takes. Each says
+/// how long the repaint may wait.
+struct Wakes(Receiver<Duration>, Instant);
+
+impl Wakes {
+    fn of<S>(harness: &Harness<'_, S>) -> Self {
+        let (wake, wakes) = channel();
+        harness.ctx.set_repaint_observer(move |info| {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the test that waited may have finished: its wakes then go nowhere"
+            )]
+            let _: Result<(), _> = wake.send(info.delay);
+        });
+        Self(wakes, Instant::now())
+    }
+
+    /// Waits for the next request to repaint, and for as long as it asks to wait unless another
+    /// comes first; fails with `what` once 30 s have passed since watching.
+    #[track_caller]
+    fn next(&self, what: &str) {
+        let left = || Duration::from_secs(30).saturating_sub(self.1.elapsed());
+        let delay = self.0.recv_timeout(left());
+        assert!(delay.is_ok(), "{what}");
+        if let Ok(delay) = delay
+            && !delay.is_zero()
+        {
+            let woken = self.0.recv_timeout(delay.min(left()));
+            assert!(woken != Err(RecvTimeoutError::Disconnected), "{what}");
+        }
+    }
+}
+
 /// Steps frames until `done` holds, as the engine answers from its thread.
 fn wait(harness: &mut Harness<'static, Host>, done: impl Fn(&Host) -> bool) {
-    let start = Instant::now();
+    let wakes = Wakes::of(harness);
+    harness.step();
     while !done(harness.state()) {
-        assert!(
-            start.elapsed() < Duration::from_secs(30),
-            "the viewer did not settle"
-        );
-        std::thread::sleep(Duration::from_millis(5));
+        wakes.next("the viewer did not settle");
         harness.step();
     }
     harness.run_steps(2);
@@ -407,16 +441,13 @@ fn rc_pdf_viewer_1_6_asks_for_the_password() {
     harness.get_by_role_and_label(Role::Button, "Open").click();
     harness.run_steps(2);
     wait(&mut harness, |_| true);
-    let start = Instant::now();
+    let wakes = Wakes::of(&harness);
+    harness.step();
     while harness
         .query_by_label("The password is incorrect. Try again.")
         .is_none()
     {
-        assert!(
-            start.elapsed() < Duration::from_secs(30),
-            "no refusal shown"
-        );
-        std::thread::sleep(Duration::from_millis(5));
+        wakes.next("no refusal shown");
         harness.step();
     }
     assert_eq!(harness.state().status, PdfStatus::Locked);
@@ -921,13 +952,12 @@ fn rc_pdf_viewer_10_3_11_1_reads_the_outline_and_page_text() {
     let document = harness.state().document.clone().expect("an open document");
     assert_eq!(document.page_count(), 3);
     assert_eq!(document.page_text(9), PdfPageTextRead::NoSuchPage);
-    let start = Instant::now();
+    let wakes = Wakes::of(&harness);
     let text = loop {
         if let PdfPageTextRead::Ready(text) = document.page_text(2) {
             break text;
         }
-        assert!(start.elapsed() < Duration::from_secs(30));
-        std::thread::sleep(Duration::from_millis(5));
+        wakes.next("the page's text was not read");
         harness.step();
     };
     assert!(

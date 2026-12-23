@@ -376,16 +376,7 @@ impl<'a> NumberField<'a> {
             (Committed::Own, Committed::Own) => None,
         };
         let committed = committed_of(&draft);
-        // A value set from outside the input replaces the text (RC-NUMBER-FIELD-2.4).
-        let formatted = self.write(*self.value);
-        if draft.shown.as_ref() != Some(&(*self.value, formatted.clone())) {
-            if draft.text != formatted {
-                caret_to_end(ui, control_id, &formatted);
-            }
-            draft.text.clone_from(&formatted);
-            draft.edited = false;
-            draft.shown = Some((*self.value, formatted));
-        }
+        self.follow_value(ui, control_id, &mut draft);
 
         let height = self.size.control_height(tokens);
         let (group, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
@@ -414,26 +405,16 @@ impl<'a> NumberField<'a> {
                     })
             });
 
-        // The keys the field takes before the input sees them.
-        let mut enter = false;
-        let mut submit = false;
-        let mut escape = false;
-        let mut step_key = None;
-        if focused_before && editable {
-            ui.input_mut(|input| {
-                enter = input.consume_key(Modifiers::NONE, Key::Enter);
-                // Control+Enter submits what holds the field: read the draft first, and leave
-                // the key to the submit (RC-NUMBER-FIELD-2.1).
-                submit = input.modifiers.command && input.key_pressed(Key::Enter);
-                // With no draft to put back, the key goes on to what holds the field.
-                escape = draft.edited && input.consume_key(Modifiers::NONE, Key::Escape);
-                if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
-                    step_key = Some(true);
-                } else if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
-                    step_key = Some(false);
-                }
-            });
-        }
+        let FieldKeys {
+            enter,
+            submit,
+            escape,
+            step_key,
+        } = if focused_before && editable {
+            FieldKeys::take(ui, draft.edited)
+        } else {
+            FieldKeys::default()
+        };
 
         // The adornments, in the number's type (`margin-inline: 8px`).
         let font = theme.control_font(self.size, Weight::Regular);
@@ -546,13 +527,7 @@ impl<'a> NumberField<'a> {
             && let Ok(typed) = parsed
         {
             if draft.edited {
-                let next = typed.map(|value| self.rules.settle(value, self.behavior));
-                if next != *self.value {
-                    *self.value = next;
-                    changed = true;
-                }
-                draft.text = self.write(next);
-                draft.edited = false;
+                changed |= self.settle_draft(&mut draft, typed);
             }
             commit(*self.value, &mut draft, &mut out_committed);
         }
@@ -641,6 +616,30 @@ impl<'a> NumberField<'a> {
         }
     }
 
+    /// A value set from outside the input replaces the text (RC-NUMBER-FIELD-2.4).
+    fn follow_value(&self, ui: &Ui, control_id: Id, draft: &mut Draft) {
+        let formatted = self.write(*self.value);
+        if draft.shown.as_ref() != Some(&(*self.value, formatted.clone())) {
+            if draft.text != formatted {
+                caret_to_end(ui, control_id, &formatted);
+            }
+            draft.text.clone_from(&formatted);
+            draft.edited = false;
+            draft.shown = Some((*self.value, formatted));
+        }
+    }
+
+    /// Takes the typed value, settled by the rules, and writes it back: says whether the value
+    /// changed.
+    fn settle_draft(&mut self, draft: &mut Draft, typed: Option<Decimal>) -> bool {
+        let next = typed.map(|value| self.rules.settle(value, self.behavior));
+        let changed = next != *self.value;
+        *self.value = next;
+        draft.text = self.write(next);
+        draft.edited = false;
+        changed
+    }
+
     /// The draft's issue, then the value's breach of the rules, then the caller's issues
     /// (RC-NUMBER-FIELD-3.4).
     fn validate(&self, draft: &Draft, parsed: Result<Option<Decimal>, DecimalError>) -> Validation {
@@ -666,6 +665,39 @@ impl<'a> NumberField<'a> {
         issues.extend(self.issues.iter().cloned());
         let empty = self.value.is_none() && draft.text.trim().is_empty();
         Validation::decide(self.required, empty, issues, false)
+    }
+}
+
+/// The keys the field takes before the input sees them.
+#[derive(Default)]
+struct FieldKeys {
+    enter: bool,
+    submit: bool,
+    escape: bool,
+    /// Arrow Up (`true`) or Arrow Down.
+    step_key: Option<bool>,
+}
+
+impl FieldKeys {
+    fn take(ui: &Ui, edited: bool) -> Self {
+        ui.input_mut(|input| {
+            let enter = input.consume_key(Modifiers::NONE, Key::Enter);
+            Self {
+                enter,
+                // Control+Enter submits what holds the field: read the draft first, and leave
+                // the key to the submit (RC-NUMBER-FIELD-2.1).
+                submit: input.modifiers.command && input.key_pressed(Key::Enter),
+                // With no draft to put back, the key goes on to what holds the field.
+                escape: edited && input.consume_key(Modifiers::NONE, Key::Escape),
+                step_key: if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
+                    Some(true)
+                } else if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
+                    Some(false)
+                } else {
+                    None
+                },
+            }
+        })
     }
 }
 

@@ -421,7 +421,7 @@ fn only_the_primary_button_moves_a_card() {
 // RC-LAYOUT-4.1
 #[test]
 fn stands_in_its_place_from_the_first_frame() {
-    super::first_frame::stands_from_its_first_frame("Board", &mut board(desk()));
+    super::first_frame::assert_stands_from_its_first_frame("Board", &mut board(desk()));
 }
 
 #[test]

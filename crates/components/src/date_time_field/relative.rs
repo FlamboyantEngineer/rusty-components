@@ -228,6 +228,29 @@ struct Memory {
     shown: bool,
 }
 
+impl Memory {
+    /// Keys on the trigger: Down and Up open the list, and in the open list move; Enter or Space
+    /// there picks. Gives the row picked, and whether to open the list.
+    fn trigger_keys(&mut self, ui: &Ui, navigable: &[Row<'_>]) -> (Option<RowKey>, bool) {
+        let open = self.open;
+        let (down, up, pick) = ui.input_mut(|input| {
+            (
+                input.consume_key(Modifiers::NONE, Key::ArrowDown),
+                input.consume_key(Modifiers::NONE, Key::ArrowUp),
+                open && (input.consume_key(Modifiers::NONE, Key::Enter)
+                    | input.consume_key(Modifiers::NONE, Key::Space)),
+            )
+        });
+        if open && (down || up) {
+            let step = if down { 1 } else { -1 };
+            self.highlight =
+                step_key(navigable, self.highlight.as_ref(), step).or(self.highlight.take());
+        }
+        let picked = if pick { self.highlight.clone() } else { None };
+        (picked, !open && (down || up))
+    }
+}
+
 /// A field that sets a date, a date and time or a range of dates from presets read relative to
 /// now, and optionally from a calendar beside them (RC-RELATIVE-DATE-FIELD-1,
 /// RC-RELATIVE-DATE-FIELD-2).
@@ -484,6 +507,28 @@ impl<'a> RelativeDateField<'a> {
         }
     }
 
+    /// A day picked on the calendar commits a date, that day at the current time, or a range's
+    /// end; a range's first day waits for the second (RC-RELATIVE-DATE-FIELD-2.1).
+    fn day_picked(&self, memory: &mut Memory, day: Date) -> Option<PresetValue> {
+        match (self.mode, memory.anchor.take()) {
+            (DateTimeMode::DateRange, None) => {
+                memory.anchor = Some(day);
+                None
+            }
+            (DateTimeMode::DateRange, Some(anchor)) => Some(PresetValue::Range(DateRange::new(
+                anchor.min(day).to_string(),
+                anchor.max(day).to_string(),
+            ))),
+            (DateTimeMode::DateTime, _) => Some(PresetValue::Single(with_time_of(
+                day,
+                self.now.unwrap_or_default(),
+            ))),
+            (DateTimeMode::Date | DateTimeMode::Time, _) => {
+                Some(PresetValue::Single(day.to_string()))
+            }
+        }
+    }
+
     /// The trigger, the preview, the open presets and calendar.
     fn control(
         mut self,
@@ -576,25 +621,10 @@ impl<'a> RelativeDateField<'a> {
         let mut activate = None;
         let mut focus_trigger = false;
         if editable && trigger_focused {
-            let (down, up, enter, space) = ui.input_mut(|input| {
-                (
-                    input.consume_key(Modifiers::NONE, Key::ArrowDown),
-                    input.consume_key(Modifiers::NONE, Key::ArrowUp),
-                    memory.open && input.consume_key(Modifiers::NONE, Key::Enter),
-                    memory.open && input.consume_key(Modifiers::NONE, Key::Space),
-                )
-            });
-            if down || up {
-                if memory.open {
-                    let step = if down { 1 } else { -1 };
-                    memory.highlight = step_key(&navigable, memory.highlight.as_ref(), step)
-                        .or(memory.highlight.take());
-                } else {
-                    set_open(&mut memory, true, &mut open_changed);
-                }
-            }
-            if enter || space {
-                activate.clone_from(&memory.highlight);
+            let (pick, open) = memory.trigger_keys(ui, &navigable);
+            activate = pick;
+            if open {
+                set_open(&mut memory, true, &mut open_changed);
             }
         }
         if editable && memory.open && ui.input(|input| input.key_pressed(Key::Escape)) {
@@ -617,15 +647,8 @@ impl<'a> RelativeDateField<'a> {
         let top_left = ui.cursor().min;
         let trigger_rect = Rect::from_min_size(top_left, vec2(trigger_width, height));
         let frame_shape = ui.painter().add(Shape::Noop);
-        let trigger = ui.interact(
-            trigger_rect,
-            trigger_id,
-            if disabled {
-                Sense::hover()
-            } else {
-                Sense::click()
-            },
-        );
+        let sense = crate::common::press_sense(disabled);
+        let trigger = ui.interact(trigger_rect, trigger_id, sense);
         let label = self.options.label.clone();
         let named = format!("{shown} {label}");
         trigger.widget_info(|| {
@@ -707,11 +730,7 @@ impl<'a> RelativeDateField<'a> {
                     view: memory.view.unwrap_or(Date::from_days(0)),
                     focus: memory.focus_day.unwrap_or(Date::from_days(0)),
                     focus_now: std::mem::take(&mut memory.focus_day_now),
-                    selected: if memory.anchor.is_some() {
-                        None
-                    } else {
-                        selected
-                    },
+                    selected: selected.filter(|_| memory.anchor.is_none()),
                     range,
                     today: self.now.map(clock_date),
                     bounds: (min, max),
@@ -725,36 +744,14 @@ impl<'a> RelativeDateField<'a> {
                 .show(ui.ctx());
                 memory.view = Some(shown_calendar.view);
                 memory.focus_day = Some(shown_calendar.focus);
-                if shown_calendar.focus_next {
-                    memory.focus_day_now = true;
-                }
+                memory.focus_day_now |= shown_calendar.focus_next;
                 pressed_inside |= shown_calendar.pressed_inside;
-                if let Some(day) = shown_calendar.picked {
-                    // A day commits a date, that day at the current time, or a range's end
-                    // (RC-RELATIVE-DATE-FIELD-2.1).
-                    let picked = match (range, memory.anchor.take()) {
-                        (true, None) => {
-                            memory.anchor = Some(day);
-                            None
-                        }
-                        (true, Some(anchor)) => Some(PresetValue::Range(DateRange::new(
-                            anchor.min(day).to_string(),
-                            anchor.max(day).to_string(),
-                        ))),
-                        (false, _) => Some(PresetValue::Single(match self.mode {
-                            DateTimeMode::DateTime => {
-                                with_time_of(day, self.now.unwrap_or_default())
-                            }
-                            DateTimeMode::Date | DateTimeMode::Time | DateTimeMode::DateRange => {
-                                day.to_string()
-                            }
-                        })),
-                    };
-                    if let Some(value) = picked {
-                        changed |= self.set(value);
-                        set_open(&mut memory, false, &mut open_changed);
-                        focus_trigger = true;
-                    }
+                if let Some(day) = shown_calendar.picked
+                    && let Some(value) = self.day_picked(&mut memory, day)
+                {
+                    changed |= self.set(value);
+                    set_open(&mut memory, false, &mut open_changed);
+                    focus_trigger = true;
                 }
             }
         } else {

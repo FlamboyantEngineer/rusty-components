@@ -693,7 +693,7 @@ fn records_harness(texts: [&str; 2], field: RecordField) -> Harness<'static, Rec
 }
 
 /// Shows the second record, then focuses the field, presses Escape and leaves it.
-fn visit_second(texts: [&str; 2], field: RecordField) {
+fn assert_another_record_commits(texts: [&str; 2], field: RecordField) {
     let mut harness = records_harness(texts, field);
     harness.run();
     harness
@@ -721,7 +721,7 @@ fn visit_second(texts: [&str; 2], field: RecordField) {
 // one from then on, so Escape and leaving never bring back another record's text.
 #[test]
 fn another_records_value_is_the_committed_one() {
-    visit_second(["alpha", "beta"], |ui, text| {
+    assert_another_record_commits(["alpha", "beta"], |ui, text| {
         let edit = TextField::new("Field", text).show(ui);
         (edit.committed, edit.dirty)
     });
@@ -730,7 +730,7 @@ fn another_records_value_is_the_committed_one() {
 // RC-MASKED-TEXT-FIELD-1.1: the same through a mask.
 #[test]
 fn another_records_masked_value_is_the_committed_one() {
-    visit_second(["12", "34"], |ui, text| {
+    assert_another_record_commits(["12", "34"], |ui, text| {
         let edit = rusty_components::MaskedTextField::new("Field", text, "99").show(ui);
         (edit.committed, edit.text.dirty)
     });

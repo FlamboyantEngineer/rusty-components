@@ -498,6 +498,120 @@ impl<'a> Tree<'a> {
         self
     }
 
+    /// Paints a row's surface: the current row's tint, the selected row's fill, else the press
+    /// and hover fills.
+    fn paint_surface(
+        &self,
+        painter: &egui::Painter,
+        row: &Response,
+        theme: &Theme,
+        marks: RowMarks,
+    ) {
+        let tokens = theme.tokens;
+        let rect = row.rect;
+        let corner = CornerRadius::from(tokens.radius);
+        if marks.current && self.current_mark == CurrentMark::Tint {
+            painter.rect_filled(rect, corner, theme.tint(theme.accent(), tokens.tint));
+            painter.rect_stroke(
+                rect,
+                corner,
+                Stroke::new(
+                    1.0,
+                    Theme::mix(Color32::TRANSPARENT, theme.accent(), tokens.tint_border),
+                ),
+                StrokeKind::Inside,
+            );
+        } else if marks.selected && self.selected_mark == SelectedMark::Tint {
+            painter.rect_filled(rect, corner, theme.selected());
+        } else if row.is_pointer_button_down_on() && !marks.disabled {
+            painter.rect_filled(rect, corner, theme.pressed());
+        } else if row.hovered() && !marks.disabled {
+            painter.rect_filled(rect, corner, theme.hover());
+        }
+    }
+
+    /// The expand button of an expandable row, 20 px, in `rect`: a press opens or closes the row
+    /// and makes it the tab stop.
+    fn expand_control(
+        &self,
+        ui: &Ui,
+        pass: &mut Pass<'_, '_>,
+        node: &TreeNode,
+        (rect, expanded): (Rect, bool),
+        painter: &egui::Painter,
+    ) {
+        let theme = Theme::of(ui);
+        let id = pass.id.with(("row", &node.id)).with("expand");
+        let sense = if node.disabled {
+            Sense::hover()
+        } else {
+            Sense::CLICK
+        };
+        let expand = ui.interact(rect, id, sense);
+        let verb = if expanded { "Collapse" } else { "Expand" };
+        let name = node.text();
+        crate::common::access::widget_info(&expand, &|| {
+            WidgetInfo::labeled(Role::Button, !node.disabled, format!("{verb} {name}"))
+        });
+        if expand.hovered() && !node.disabled {
+            painter.rect_filled(
+                rect,
+                CornerRadius::from(theme.tokens.radius_sm),
+                theme.hover(),
+            );
+        }
+        let glyph = match (self.expand_glyph, expanded) {
+            (ExpandGlyph::Chevron, false) => Glyph::ChevronRight,
+            (ExpandGlyph::Chevron, true) => Glyph::ChevronDown,
+            (ExpandGlyph::PlusMinus, false) => Glyph::Plus,
+            (ExpandGlyph::PlusMinus, true) => Glyph::Minus,
+        };
+        glyph.paint(painter, rect.shrink(3.0), theme.muted());
+        if expand.clicked() {
+            pass.toggle_expanded(&node.id, !expanded);
+            // The press took focus from the row that had it, maybe one it hides.
+            pass.memory.stop = Some(node.id.clone());
+            pass.memory.pending_focus = Some(node.id.clone());
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// Paints the state marks a row reserves room for at `at` (RC-TREE-3.7): the current first,
+    /// then the selected. Gives the width they take.
+    fn paint_state_marks(
+        &self,
+        painter: &egui::Painter,
+        at: egui::Pos2,
+        theme: &Theme,
+        (current, selected): (bool, bool),
+    ) -> f32 {
+        let marks = [
+            (
+                matches!(self.current_mark, CurrentMark::Dot | CurrentMark::Caret),
+                current,
+                self.current_mark == CurrentMark::Caret,
+                theme.accent(),
+            ),
+            (
+                matches!(self.selected_mark, SelectedMark::Dot | SelectedMark::Caret),
+                selected,
+                self.selected_mark == SelectedMark::Caret,
+                theme.muted(),
+            ),
+        ];
+        let mut x = at.x;
+        for (reserved, on, caret, color) in marks {
+            if !reserved {
+                continue;
+            }
+            if on {
+                paint_mark(painter, pos2(x + 3.0, at.y), caret, color);
+            }
+            x += 6.0 + 2.0; // 6 px mark, 2 px gap
+        }
+        if x > at.x { x - at.x + 2.0 } else { 0.0 }
+    }
+
     fn indent_of(&self, theme: &Theme) -> f32 {
         self.indent.unwrap_or(theme.tokens.indent)
     }
@@ -906,25 +1020,7 @@ impl<'a> Tree<'a> {
             Sense::CLICK
         };
         let row = ui.interact(rect, row_id, sense);
-        if pass.memory.pending_focus.as_deref() == Some(node.id.as_str()) && is_stop {
-            ui.memory_mut(|m| m.request_focus(row_id));
-        }
-        // Assistive technology may focus any row: it becomes the tab stop.
-        if !node.disabled
-            && ui.input(|input| {
-                input.has_accesskit_action_request(row_id, egui::accesskit::Action::Focus)
-            })
-        {
-            pass.memory.stop = Some(node.id.clone());
-            pass.memory.pending_focus = Some(node.id.clone());
-            ui.ctx().request_repaint();
-        }
-        if row.has_focus() {
-            *pass.focused = Some(index);
-            if pass.memory.pending_focus.as_deref() == Some(node.id.as_str()) {
-                pass.memory.pending_focus = None;
-            }
-        }
+        pass.follow_row_focus(ui, &row, node, is_stop, index);
         let selected = pass.state.selected.contains(&node.id);
         let current = self.current.as_deref() == Some(node.id.as_str());
         let expandable = node.expandable();
@@ -958,28 +1054,17 @@ impl<'a> Tree<'a> {
         // Paint the row's surface.
         let corner = CornerRadius::from(tokens.radius);
         let painter = ui.painter().clone();
-        let mut opacity = 1.0;
-        if node.disabled && self.picker {
-            opacity = tokens.disabled_opacity;
-        }
-        if current && self.current_mark == CurrentMark::Tint {
-            painter.rect_filled(rect, corner, theme.tint(theme.accent(), tokens.tint));
-            painter.rect_stroke(
-                rect,
-                corner,
-                Stroke::new(
-                    1.0,
-                    Theme::mix(Color32::TRANSPARENT, theme.accent(), tokens.tint_border),
-                ),
-                StrokeKind::Inside,
-            );
-        } else if selected && self.selected_mark == SelectedMark::Tint {
-            painter.rect_filled(rect, corner, theme.selected());
-        } else if row.is_pointer_button_down_on() && !node.disabled {
-            painter.rect_filled(rect, corner, theme.pressed());
-        } else if row.hovered() && !node.disabled {
-            painter.rect_filled(rect, corner, theme.hover());
-        }
+        let opacity = if node.disabled && self.picker {
+            tokens.disabled_opacity
+        } else {
+            1.0
+        };
+        let marks = RowMarks {
+            current,
+            selected,
+            disabled: node.disabled,
+        };
+        self.paint_surface(&painter, &row, theme, marks);
         // Anatomy, start to end (RC-TREE-1.2).
         let mut x = rect.min.x + (level as f32 - 1.0) * self.indent_of(theme); // padding-inline-start
         let custom = self.label_painter.borrow_mut().as_mut().map(|paint| {
@@ -1003,40 +1088,7 @@ impl<'a> Tree<'a> {
         // Expand button or spacer, 20 px.
         let expand_rect = Rect::from_min_size(pos2(x, center - 10.0), vec2(20.0, 20.0));
         if expandable {
-            let expand = ui.interact(
-                expand_rect,
-                row_id.with("expand"),
-                if node.disabled {
-                    Sense::hover()
-                } else {
-                    Sense::CLICK
-                },
-            );
-            let verb = if expanded { "Collapse" } else { "Expand" };
-            crate::common::access::widget_info(&expand, &|| {
-                WidgetInfo::labeled(Role::Button, !node.disabled, format!("{verb} {name}"))
-            });
-            if expand.hovered() && !node.disabled {
-                painter.rect_filled(
-                    expand_rect,
-                    CornerRadius::from(tokens.radius_sm),
-                    theme.hover(),
-                );
-            }
-            let glyph = match (self.expand_glyph, expanded) {
-                (ExpandGlyph::Chevron, false) => Glyph::ChevronRight,
-                (ExpandGlyph::Chevron, true) => Glyph::ChevronDown,
-                (ExpandGlyph::PlusMinus, false) => Glyph::Plus,
-                (ExpandGlyph::PlusMinus, true) => Glyph::Minus,
-            };
-            glyph.paint(&painter, expand_rect.shrink(3.0), theme.muted());
-            if expand.clicked() {
-                pass.toggle_expanded(&node.id, !expanded);
-                // The press took focus from the row that had it, maybe one it hides.
-                pass.memory.stop = Some(node.id.clone());
-                pass.memory.pending_focus = Some(node.id.clone());
-                ui.ctx().request_repaint();
-            }
+            self.expand_control(ui, pass, node, (expand_rect, expanded), &painter);
         }
         x += 20.0 + 4.0; // .ui-tree__item gap: 4px
         // Checkbox (RC-TREE-5.1).
@@ -1078,33 +1130,7 @@ impl<'a> Tree<'a> {
             );
             x += side + 4.0;
         }
-        // State marks (RC-TREE-3.7): the current first, then the selected.
-        let marks = [
-            (
-                matches!(self.current_mark, CurrentMark::Dot | CurrentMark::Caret),
-                current,
-                self.current_mark == CurrentMark::Caret,
-                theme.accent(),
-            ),
-            (
-                matches!(self.selected_mark, SelectedMark::Dot | SelectedMark::Caret),
-                selected,
-                self.selected_mark == SelectedMark::Caret,
-                theme.muted(),
-            ),
-        ];
-        if marks.iter().any(|(reserved, ..)| *reserved) {
-            for (reserved, on, caret, color) in marks {
-                if !reserved {
-                    continue;
-                }
-                if on {
-                    paint_mark(&painter, pos2(x + 3.0, center), caret, color);
-                }
-                x += 6.0 + 2.0; // 6 px mark, 2 px gap
-            }
-            x += 2.0;
-        }
+        x += self.paint_state_marks(&painter, pos2(x, center), theme, (current, selected));
         if let Some(icon) = node.icon
             && custom.is_none()
         {
@@ -1617,6 +1643,14 @@ fn paint_mark(painter: &egui::Painter, center: egui::Pos2, caret: bool, color: C
 }
 
 /// What a frame's rows share.
+/// The states a tree row shows.
+#[derive(Clone, Copy)]
+struct RowMarks {
+    current: bool,
+    selected: bool,
+    disabled: bool,
+}
+
 struct Pass<'p, 'n> {
     id: Id,
     memory: &'p mut TreeMemory,
@@ -1715,6 +1749,37 @@ impl TreeMemory {
 }
 
 impl Pass<'_, '_> {
+    /// Follows focus to and from a row: a row whose focus was asked for takes it once it is the
+    /// tab stop, and assistive technology may focus any row, which becomes the tab stop.
+    fn follow_row_focus(
+        &mut self,
+        ui: &Ui,
+        row: &Response,
+        node: &TreeNode,
+        is_stop: bool,
+        index: usize,
+    ) {
+        let pending = self.memory.pending_focus.as_deref() == Some(node.id.as_str());
+        if pending && is_stop {
+            ui.memory_mut(|m| m.request_focus(row.id));
+        }
+        if !node.disabled
+            && ui.input(|input| {
+                input.has_accesskit_action_request(row.id, egui::accesskit::Action::Focus)
+            })
+        {
+            self.memory.stop = Some(node.id.clone());
+            self.memory.pending_focus = Some(node.id.clone());
+            ui.ctx().request_repaint();
+        }
+        if row.has_focus() {
+            *self.focused = Some(index);
+            if self.memory.pending_focus.as_deref() == Some(node.id.as_str()) {
+                self.memory.pending_focus = None;
+            }
+        }
+    }
+
     fn expanded_set(&self) -> &BTreeSet<String> {
         if self.shown.is_some() {
             &self.memory.filter_expanded

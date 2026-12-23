@@ -31,13 +31,13 @@ pub use message::{ComposerMessage, MessageToken, TokenKind, TokenTrigger};
 
 use crate::completion::set_caret;
 use crate::{
-    Announcer, Politeness, Submission,
+    Announcer, Submission,
     field::{FrameState, ValidationStatus, frame_shapes},
     picker::{PickerAvatar, PickerOption},
     strings,
     token_text::{
-        Token, TokenLook, byte_index, char_index, follow_tokens, pill_shapes, repair_edit,
-        snap_range, token_job,
+        Token, TokenLook, byte_index, char_index, follow_tokens, pill_shapes, repair_announced,
+        snap_caret, token_job,
     },
 };
 use controls::{ActionState, ControlEvents};
@@ -1048,16 +1048,10 @@ impl<'a> MessageComposer<'a> {
         // An edit that cut into a pill takes the whole pill, announced (RC-MESSAGE-COMPOSER-4.3);
         // the pills follow the edit.
         if text != text_before {
-            if let Some((repaired, caret, removed)) = repair_edit(&text_before, &text, &pills) {
-                text = repaired;
+            if let Some(caret) =
+                repair_announced(ui.ctx(), &text_before, &mut text, &pills, announcer)
+            {
                 set_caret(ui, control_id, &text, caret);
-                for name in removed {
-                    announcer.announce(
-                        ui.ctx(),
-                        strings::removed_from_message(&name),
-                        Politeness::Polite,
-                    );
-                }
             }
             if !message.tokens.is_empty() {
                 let pilled = Arc::make_mut(&mut memory.pilled);
@@ -1075,15 +1069,13 @@ impl<'a> MessageComposer<'a> {
         } else {
             pill_tokens(&message)
         };
-        let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
-        if let Some(range) = state.cursor.char_range() {
-            let snapped = snap_range(&message.text, &pills, range, memory.selection);
-            if snapped != range {
-                state.cursor.set_char_range(Some(snapped));
-                state.clone().store(ui.ctx(), control_id);
-            }
-        }
-        let selection = state.cursor.char_range();
+        let selection = snap_caret(
+            ui.ctx(),
+            control_id,
+            &message.text,
+            &pills,
+            memory.selection,
+        );
         memory.selection = selection;
         let selection_changed = selection
             .map(|range| {

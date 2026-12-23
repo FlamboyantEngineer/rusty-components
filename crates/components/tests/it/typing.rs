@@ -132,8 +132,15 @@ fn a_composition_cut_off_ends_in_every_field() {
 /// Texts egui lays out with more glyphs than characters.
 const MISCOUNTED: [&str; 4] = ["שלום abc", "مرحبا", "\u{301}abc", "\u{fe0f}abc"];
 
-/// Presses End and then `key` with `modifiers`, in one frame or in two, in the only text box.
-fn end_then(harness: &mut Harness<'_, String>, modifiers: Modifiers, key: Key, one_frame: bool) {
+/// Presses End and then `key` with `modifiers`, in one frame or in two, in the only text box,
+/// and checks that what is left is the start of the text: a word key at the end can take only the
+/// last word.
+fn assert_end_then_keeps_the_start(
+    harness: &mut Harness<'_, String>,
+    modifiers: Modifiers,
+    key: Key,
+    one_frame: bool,
+) {
     harness.run();
     harness
         .get_by(|node| node.is_text_input() && node.raw_bounds().is_some())
@@ -155,6 +162,11 @@ fn end_then(harness: &mut Harness<'_, String>, modifiers: Modifiers, key: Key, o
                 harness.run();
             }
         }
+        let left = harness.state();
+        assert!(
+            text.starts_with(left.as_str()),
+            "{key:?} on {text:?} left {left:?}"
+        );
     }
 }
 
@@ -188,7 +200,7 @@ fn word_keys_at_the_end_of_right_to_left_text_are_safe() {
                     .ctx
                     .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
                 rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
-                end_then(&mut harness, modifiers, key, one_frame);
+                assert_end_then_keeps_the_start(&mut harness, modifiers, key, one_frame);
             }
         }
     }

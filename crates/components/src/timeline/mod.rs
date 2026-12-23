@@ -408,6 +408,39 @@ impl<'a> Timeline<'a> {
         self
     }
 
+    /// The days an arrow key moves a focused item to, a unit each, or with Shift its end
+    /// (RC-TIMELINE-2.2), while they stay within the chart's days.
+    fn key_days(
+        &self,
+        ui: &Ui,
+        item: &TimelineItem,
+        (movable, resizable): (bool, bool),
+    ) -> Option<(Date, Date)> {
+        let (direction, shift) = ui.input(|input| {
+            let plain = !input.modifiers.alt && !input.modifiers.command && !input.modifiers.ctrl;
+            let direction = i64::from(input.key_pressed(Key::ArrowRight))
+                - i64::from(input.key_pressed(Key::ArrowLeft));
+            (plain && direction != 0).then_some((direction, input.modifiers.shift))
+        })?;
+        let (start, end) = item.days();
+        let next = if shift {
+            resizable.then(|| (start, step(end, self.scale, direction).max(start)))
+        } else if movable {
+            let length = end.days() - start.days();
+            let moved = step(start, self.scale, direction);
+            Some((moved, moved.add_days(length)))
+        } else {
+            None
+        };
+        let inside = |days: (Date, Date)| {
+            supports(days)
+                && self
+                    .range
+                    .is_none_or(|(low, high)| days.1 >= low && days.0 <= high)
+        };
+        next.filter(|next| *next != (start, end) && inside(*next))
+    }
+
     fn may(&self, item: &TimelineItem, change: TimelineChangeKind) -> bool {
         self.editable
             && !item.read_only
@@ -658,65 +691,13 @@ impl<'a> Timeline<'a> {
                     placed.insert(item.id.as_str(), (rect, days));
                 }
                 // Connectors behind the items (RC-TIMELINE-1.7).
-                let mut conflicts: BTreeSet<&str> = BTreeSet::new();
-                let milestones: HashSet<&str> = self
-                    .items
-                    .iter()
-                    .filter(|item| item.kind == TimelineItemKind::Milestone)
-                    .map(|item| item.id.as_str())
-                    .collect();
-                for dependency in self.dependencies {
-                    let (Some((from_rect, from_days)), Some((to_rect, to_days))) = (
-                        placed.get(dependency.from.as_str()),
-                        placed.get(dependency.to.as_str()),
-                    ) else {
-                        continue;
-                    };
-                    let conflict = to_days.0 < from_days.1;
-                    if conflict {
-                        conflicts.insert(dependency.to.as_str());
-                    }
-                    let is_milestone = |key: &str| milestones.contains(key);
-                    let from_x = if is_milestone(&dependency.from) {
-                        from_rect.center().x
-                    } else {
-                        from_rect.max.x
-                    };
-                    let to_x = if is_milestone(&dependency.to) {
-                        to_rect.center().x
-                    } else {
-                        to_rect.min.x
-                    };
-                    let to_row_top = origin.y
-                        + ((to_rect.center().y - origin.y) / row_height).floor() * row_height;
-                    let path = connector(
-                        pos2(from_x, from_rect.center().y),
-                        pos2(to_x, to_rect.center().y),
-                        to_row_top,
-                    );
-                    let (color, dashed) = if conflict {
-                        (tokens.danger.color(), true)
-                    } else {
-                        (theme.border_strong(), false)
-                    };
-                    let stroke = Stroke::new(1.5, color);
-                    if dashed {
-                        painter.extend(dashed_line(ui.clip_rect(), &path, stroke, 4.0, 3.0));
-                    } else {
-                        painter.add(Shape::line(path, stroke));
-                    }
-                    let tip = to_x;
-                    let y = to_rect.center().y;
-                    painter.add(Shape::convex_polygon(
-                        vec![
-                            pos2(tip, y),
-                            pos2(tip - 5.0, y - 3.5),
-                            pos2(tip - 5.0, y + 3.5),
-                        ],
-                        color,
-                        Stroke::NONE,
-                    ));
-                }
+                let conflicts = paint_connectors(
+                    &painter,
+                    &theme,
+                    (self.items, self.dependencies),
+                    &placed,
+                    (origin.y, row_height),
+                );
                 // Items.
                 let selecting = self.selection_mode != SelectionMode::None;
                 for item in self.items {
@@ -758,45 +739,16 @@ impl<'a> Timeline<'a> {
                         ));
                     });
                     // Handles over the bar's ends.
-                    let mut edge_drag = None;
-                    if resizable && item.kind == TimelineItemKind::Bar {
-                        // `.ui-timeline__handle { width: 6px }`.
-                        for (edge, handle) in [
-                            (
-                                Edge::Start,
-                                Rect::from_min_size(rect.min, vec2(6.0, rect.height())),
-                            ),
-                            (
-                                Edge::End,
-                                Rect::from_min_size(
-                                    pos2(rect.max.x - 6.0, rect.min.y),
-                                    vec2(6.0, rect.height()),
-                                ),
-                            ),
-                        ] {
-                            let handle_response =
-                                ui.interact(handle, item_id.with(edge as u8), Sense::DRAG);
-                            let handle_response = crate::common::drag::primary(handle_response)
-                                .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-                            if response.hovered() || handle_response.hovered() {
-                                painter.rect_filled(
-                                    handle,
-                                    CornerRadius::ZERO,
-                                    Theme::mix(
-                                        Color32::TRANSPARENT,
-                                        item.tone.fill(&theme),
-                                        tokens.tint_border,
-                                    ),
-                                );
-                            }
-                            if handle_response.drag_started()
-                                || handle_response.dragged()
-                                || handle_response.drag_stopped()
-                            {
-                                edge_drag = Some((edge, handle_response));
-                            }
-                        }
-                    }
+                    let edge_drag = (resizable && item.kind == TimelineItemKind::Bar)
+                        .then(|| {
+                            let fill = Theme::mix(
+                                Color32::TRANSPARENT,
+                                item.tone.fill(&theme),
+                                tokens.tint_border,
+                            );
+                            edge_handles(ui, &painter, item_id, &response, fill)
+                        })
+                        .flatten();
                     let (edge, drag_response) = match edge_drag {
                         Some((edge, handle)) => (edge, handle),
                         None => (Edge::Body, response.clone()),
@@ -819,20 +771,7 @@ impl<'a> Timeline<'a> {
                         && let Some(drag) = &mut memory.drag
                         && drag.item == item.id
                     {
-                        let press = crate::common::drag::origin(&drag_response);
-                        let now = ui.input(|input| input.pointer.interact_pos());
-                        if let (Some(press), Some(now)) = (press, now) {
-                            let travel = now.x - press.x;
-                            if travel.abs() >= 3.0 {
-                                drag.moved = true;
-                            }
-                            if drag.moved {
-                                // Whole days on screen.
-                                let delta = (travel / pixels).round() as i64;
-                                drag.draft =
-                                    dragged_days(drag.source, drag.edge, delta, self.range);
-                            }
-                        }
+                        follow_drag(ui, drag, &drag_response, (pixels, self.range));
                     }
                     // The release of a drag is not a press, and Escape abandons it.
                     let mut just_dragged = false;
@@ -856,40 +795,11 @@ impl<'a> Timeline<'a> {
                     // Keys (RC-TIMELINE-2.2).
                     if response.has_focus() && (movable || resizable) {
                         hold_arrows(ui, &response);
-                        let keys = ui.input(|input| {
-                            let plain = !input.modifiers.alt
-                                && !input.modifiers.command
-                                && !input.modifiers.ctrl;
-                            let direction = i64::from(input.key_pressed(Key::ArrowRight))
-                                - i64::from(input.key_pressed(Key::ArrowLeft));
-                            (plain && direction != 0).then_some((direction, input.modifiers.shift))
-                        });
-                        if let Some((direction, shift)) = keys {
-                            let (start, end) = item.days();
-                            let next = if shift {
-                                resizable
-                                    .then(|| (start, step(end, self.scale, direction).max(start)))
-                            } else if movable {
-                                let length = end.days() - start.days();
-                                let moved = step(start, self.scale, direction);
-                                Some((moved, moved.add_days(length)))
-                            } else {
-                                None
-                            };
-                            let inside = |days: (Date, Date)| {
-                                supports(days)
-                                    && self
-                                        .range
-                                        .is_none_or(|(low, high)| days.1 >= low && days.0 <= high)
-                            };
-                            if let Some(next) =
-                                next.filter(|next| *next != (start, end) && inside(*next))
-                            {
-                                change = Some(TimelineChange {
-                                    next: item.with_days(next.0, next.1),
-                                    previous: item.clone(),
-                                });
-                            }
+                        if let Some(next) = self.key_days(ui, item, (movable, resizable)) {
+                            change = Some(TimelineChange {
+                                next: item.with_days(next.0, next.1),
+                                previous: item.clone(),
+                            });
                         }
                     }
                     // Presses focus the item, so its keys work at once, and select it
@@ -901,25 +811,8 @@ impl<'a> Timeline<'a> {
                         && !just_dragged
                         && let Some(selection) = self.selection.as_deref_mut()
                     {
-                        {
-                            match self.selection_mode {
-                                SelectionMode::None => {}
-                                SelectionMode::Single => {
-                                    let was = selection.contains(&item.id);
-                                    selection.clear();
-                                    if !was {
-                                        selection.insert(item.id.clone());
-                                    }
-                                    selection_changed = true;
-                                }
-                                SelectionMode::Multiple => {
-                                    if !selection.remove(&item.id) {
-                                        selection.insert(item.id.clone());
-                                    }
-                                    selection_changed = true;
-                                }
-                            }
-                        }
+                        selection_changed |=
+                            toggle_selection(self.selection_mode, selection, &item.id);
                     }
                     let selected = self
                         .selection
@@ -977,6 +870,155 @@ impl<'a> Timeline<'a> {
             response,
             change,
             selection_changed,
+        }
+    }
+}
+
+/// Draws the connectors behind the items (RC-TIMELINE-1.7), from a bar's end or a milestone's
+/// centre to the next item's start, dashed in the danger color where that item starts before its
+/// dependency ends. Gives the items that do.
+fn paint_connectors<'i>(
+    painter: &egui::Painter,
+    theme: &Theme,
+    (items, dependencies): (&[TimelineItem], &'i [TimelineDependency]),
+    placed: &HashMap<&str, (Rect, (Date, Date))>,
+    (top, row_height): (f32, f32),
+) -> BTreeSet<&'i str> {
+    let mut conflicts = BTreeSet::new();
+    let milestones: HashSet<&str> = items
+        .iter()
+        .filter(|item| item.kind == TimelineItemKind::Milestone)
+        .map(|item| item.id.as_str())
+        .collect();
+    for dependency in dependencies {
+        let (Some((from_rect, from_days)), Some((to_rect, to_days))) = (
+            placed.get(dependency.from.as_str()),
+            placed.get(dependency.to.as_str()),
+        ) else {
+            continue;
+        };
+        let conflict = to_days.0 < from_days.1;
+        if conflict {
+            conflicts.insert(dependency.to.as_str());
+        }
+        let from_x = if milestones.contains(dependency.from.as_str()) {
+            from_rect.center().x
+        } else {
+            from_rect.max.x
+        };
+        let to_x = if milestones.contains(dependency.to.as_str()) {
+            to_rect.center().x
+        } else {
+            to_rect.min.x
+        };
+        let to_row_top = top + ((to_rect.center().y - top) / row_height).floor() * row_height;
+        let path = connector(
+            pos2(from_x, from_rect.center().y),
+            pos2(to_x, to_rect.center().y),
+            to_row_top,
+        );
+        let color = if conflict {
+            theme.tokens.danger.color()
+        } else {
+            theme.border_strong()
+        };
+        let stroke = Stroke::new(1.5, color);
+        if conflict {
+            painter.extend(dashed_line(painter.clip_rect(), &path, stroke, 4.0, 3.0));
+        } else {
+            painter.add(Shape::line(path, stroke));
+        }
+        let y = to_rect.center().y;
+        painter.add(Shape::convex_polygon(
+            vec![
+                pos2(to_x, y),
+                pos2(to_x - 5.0, y - 3.5),
+                pos2(to_x - 5.0, y + 3.5),
+            ],
+            color,
+            Stroke::NONE,
+        ));
+    }
+    conflicts
+}
+
+/// The resize handles over a bar's ends, filled with `fill` while the bar or a handle is hovered
+/// (`.ui-timeline__handle { width: 6px }`). Gives the edge a handle drags.
+fn edge_handles(
+    ui: &Ui,
+    painter: &egui::Painter,
+    item_id: egui::Id,
+    body: &Response,
+    fill: Color32,
+) -> Option<(Edge, Response)> {
+    let rect = body.rect;
+    let mut edge_drag = None;
+    for (edge, handle) in [
+        (
+            Edge::Start,
+            Rect::from_min_size(rect.min, vec2(6.0, rect.height())),
+        ),
+        (
+            Edge::End,
+            Rect::from_min_size(pos2(rect.max.x - 6.0, rect.min.y), vec2(6.0, rect.height())),
+        ),
+    ] {
+        let handle_response = ui.interact(handle, item_id.with(edge as u8), Sense::DRAG);
+        let handle_response = crate::common::drag::primary(handle_response)
+            .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+        if body.hovered() || handle_response.hovered() {
+            painter.rect_filled(handle, CornerRadius::ZERO, fill);
+        }
+        if handle_response.drag_started()
+            || handle_response.dragged()
+            || handle_response.drag_stopped()
+        {
+            edge_drag = Some((edge, handle_response));
+        }
+    }
+    edge_drag
+}
+
+/// Follows a held drag: past 3 pixels of travel it moves, by whole days on screen.
+fn follow_drag(
+    ui: &Ui,
+    drag: &mut Drag,
+    response: &Response,
+    (pixels, range): (f32, Option<(Date, Date)>),
+) {
+    let press = crate::common::drag::origin(response);
+    let now = ui.input(|input| input.pointer.interact_pos());
+    let (Some(press), Some(now)) = (press, now) else {
+        return;
+    };
+    let travel = now.x - press.x;
+    if travel.abs() >= 3.0 {
+        drag.moved = true;
+    }
+    if drag.moved {
+        let delta = (travel / pixels).round() as i64;
+        drag.draft = dragged_days(drag.source, drag.edge, delta, range);
+    }
+}
+
+/// Selects or deselects an item a press picked by the selection mode. Tells whether the
+/// selection changed.
+fn toggle_selection(mode: SelectionMode, selection: &mut BTreeSet<String>, id: &str) -> bool {
+    match mode {
+        SelectionMode::None => false,
+        SelectionMode::Single => {
+            let was = selection.contains(id);
+            selection.clear();
+            if !was {
+                selection.insert(id.to_owned());
+            }
+            true
+        }
+        SelectionMode::Multiple => {
+            if !selection.remove(id) {
+                selection.insert(id.to_owned());
+            }
+            true
         }
     }
 }

@@ -84,6 +84,36 @@ struct Memory {
     shown: bool,
 }
 
+impl Memory {
+    /// Opens the picker on the value, `readable` (an empty value opens on a starting color), or
+    /// closes it: says whether it is open now.
+    fn toggle(&mut self, readable: Option<Hsba>, allows_transparency: bool) -> bool {
+        if self.open {
+            self.open = false;
+            return false;
+        }
+        self.open = true;
+        self.picked = Some(readable.unwrap_or(EMPTY_PICKER_COLOR));
+        self.opacity = allows_transparency || readable.is_some_and(|color| color.alpha < 1.0);
+        self.focus_now = true;
+        self.changed = false;
+        self.draft = None;
+        self.hex_issue = false;
+        true
+    }
+
+    /// Forgets what the closed picker held: says whether it changed the value.
+    fn closed(&mut self) -> bool {
+        let changed = self.changed;
+        self.changed = false;
+        self.draft = None;
+        self.hex_issue = false;
+        self.picked = None;
+        self.opacity = false;
+        changed
+    }
+}
+
 /// A field for a color value, stored as lowercase `#rrggbb` text (`#rrggbbaa` with alpha, or
 /// text in the chosen `value_format`) or nothing (RC-COLOR-FIELD-1).
 ///
@@ -234,6 +264,79 @@ impl<'a> ColorField<'a> {
         true
     }
 
+    /// A value replaced from outside moves the open picker to it; a translucent color offers
+    /// opacity.
+    fn follow_value(&self, memory: &mut Memory, readable: Option<Hsba>) {
+        let picked = memory.picked.unwrap_or(EMPTY_PICKER_COLOR);
+        let written = write_color(
+            picked,
+            self.value_format,
+            self.allows_transparency,
+            Writing::Stored,
+        );
+        if self.value.is_some()
+            && self.value.as_deref() != Some(written.as_str())
+            && let Some(color) = readable
+        {
+            memory.picked = Some(color);
+        }
+        memory.opacity |= memory.picked.is_some_and(|color| color.alpha < 1.0);
+    }
+
+    /// The trigger without typing: a button showing the swatch, `side` wide, and the value's
+    /// text, else the placeholder. A read-only trigger stays focusable (RC-COLOR-FIELD-1.2).
+    fn plain_trigger(
+        &self,
+        ui: &Ui,
+        control_id: Id,
+        (text, placeholder): (&str, String),
+        side: f32,
+        disabled: bool,
+    ) -> (Response, Rect) {
+        let theme = Theme::of(ui);
+        let tokens = theme.tokens;
+        let height = self.options.size.control_height(tokens);
+        let empty = text.is_empty();
+        let (shown, font) = if empty {
+            (
+                placeholder.as_str(),
+                theme.control_font(self.options.size, Weight::Regular),
+            )
+        } else {
+            (text, theme.mono(tokens.font_size_sm))
+        };
+        let shown_galley = galley(ui, shown, font);
+        let width = (9.0 + side + 6.0 + shown_galley.size().x + 9.0).min(ui.available_width());
+        let rect = Rect::from_min_size(ui.cursor().min, vec2(width, height));
+        let sense = if disabled {
+            Sense::hover()
+        } else {
+            Sense::click()
+        };
+        let trigger = ui.interact(rect, control_id, sense);
+        let label = self.options.label.clone();
+        let current = shown.to_owned();
+        trigger.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::Button, !disabled, &label);
+            info.current_text_value = Some(current.clone());
+            info
+        });
+        let color = if empty || disabled {
+            theme.muted()
+        } else {
+            theme.text()
+        };
+        ui.painter().with_clip_rect(rect).galley(
+            pos2(
+                rect.left() + 9.0 + side + 6.0,
+                rect.center().y - shown_galley.size().y / 2.0,
+            ),
+            shown_galley,
+            color,
+        );
+        (trigger, rect)
+    }
+
     /// The trigger or the typing group, and the open picker.
     fn control(
         mut self,
@@ -278,66 +381,16 @@ impl<'a> ColorField<'a> {
         };
         // `.ui-color-field__swatch { width: calc(var(--ref-control-height) - 10px) }`.
         let side = height - 10.0;
-        let value_font = theme.mono(tokens.font_size_sm);
-        let control_font = theme.control_font(self.options.size, Weight::Regular);
         let placeholder = self
             .placeholder
             .clone()
             .unwrap_or_else(|| strings::NO_COLOR.to_owned());
-        let top_left = ui.cursor().min;
         let frame_shape = ui.painter().add(Shape::Noop);
         let (trigger, frame_rect, opener) = if self.allows_typing {
             self.typing_group(ui, &mut memory, &mut outcome, (id, control_id), format)
         } else {
-            let shown = galley(
-                ui,
-                if text.is_empty() {
-                    placeholder.as_str()
-                } else {
-                    text.as_str()
-                },
-                if text.is_empty() {
-                    control_font
-                } else {
-                    value_font
-                },
-            );
-            let width = (9.0 + side + 6.0 + shown.size().x + 9.0).min(ui.available_width());
-            let rect = Rect::from_min_size(top_left, vec2(width, height));
-            // A read-only trigger stays focusable (RC-COLOR-FIELD-1.2).
-            let trigger = ui.interact(
-                rect,
-                control_id,
-                if disabled {
-                    Sense::hover()
-                } else {
-                    Sense::click()
-                },
-            );
-            let label = self.options.label.clone();
-            let current = if text.is_empty() {
-                placeholder
-            } else {
-                text.clone()
-            };
-            trigger.widget_info(|| {
-                let mut info = WidgetInfo::labeled(Role::Button, !disabled, &label);
-                info.current_text_value = Some(current.clone());
-                info
-            });
-            let color = if text.is_empty() || disabled {
-                theme.muted()
-            } else {
-                theme.text()
-            };
-            ui.painter().with_clip_rect(rect).galley(
-                pos2(
-                    rect.left() + 9.0 + side + 6.0,
-                    rect.center().y - shown.size().y / 2.0,
-                ),
-                shown,
-                color,
-            );
+            let (trigger, rect) =
+                self.plain_trigger(ui, control_id, (&text, placeholder), side, disabled);
             (trigger.clone(), rect, trigger)
         };
         let swatch_rect = Rect::from_min_size(
@@ -364,20 +417,7 @@ impl<'a> ColorField<'a> {
 
         // Opening, and the clearing keys on the trigger (RC-COLOR-FIELD-1.3, RC-COLOR-FIELD-2.2).
         if opener.clicked() && editable {
-            if memory.open {
-                memory.open = false;
-                outcome.open_changed = Some(false);
-            } else {
-                memory.open = true;
-                memory.picked = Some(readable.unwrap_or(EMPTY_PICKER_COLOR));
-                memory.opacity =
-                    self.allows_transparency || readable.is_some_and(|color| color.alpha < 1.0);
-                memory.focus_now = true;
-                memory.changed = false;
-                memory.draft = None;
-                memory.hex_issue = false;
-                outcome.open_changed = Some(true);
-            }
+            outcome.open_changed = Some(memory.toggle(readable, self.allows_transparency));
         }
         if !self.allows_typing && trigger.has_focus() && !memory.open {
             let clear = ui.input_mut(|input| {
@@ -398,23 +438,7 @@ impl<'a> ColorField<'a> {
 
         // The picker.
         if memory.open {
-            // A value replaced from outside moves the picker to it.
-            let picked = memory.picked.unwrap_or(EMPTY_PICKER_COLOR);
-            let written = write_color(
-                picked,
-                self.value_format,
-                self.allows_transparency,
-                Writing::Stored,
-            );
-            if self.value.is_some()
-                && self.value.as_deref() != Some(written.as_str())
-                && let Some(color) = readable
-            {
-                memory.picked = Some(color);
-            }
-            if memory.picked.is_some_and(|color| color.alpha < 1.0) {
-                memory.opacity = true;
-            }
+            self.follow_value(&mut memory, readable);
             let float = Float {
                 anchor: Some(frame_rect),
                 placement: Placement::BOTTOM.align(PlacementAlign::Start),
@@ -492,14 +516,7 @@ impl<'a> ColorField<'a> {
         }
         if outcome.open_changed == Some(false) {
             // Closing commits what the picker set (RC-COLOR-FIELD-2.1).
-            if memory.changed {
-                outcome.committed = true;
-            }
-            memory.changed = false;
-            memory.draft = None;
-            memory.hex_issue = false;
-            memory.picked = None;
-            memory.opacity = false;
+            outcome.committed |= memory.closed();
         }
         if focus_trigger {
             ui.memory_mut(|m| m.request_focus(opener.id));

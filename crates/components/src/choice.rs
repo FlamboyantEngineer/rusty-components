@@ -537,6 +537,47 @@ impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
     }
 }
 
+/// The labels of segments laid out in one font, `padding` from each side of their segment.
+struct Segments<'l> {
+    labels: &'l [&'l WidgetText],
+    font: &'l egui::FontId,
+    padding: f32,
+}
+
+impl Segments<'_> {
+    /// Fits the segments in a column's `room`: `.ui-segmented-choice[data-sizing='equal']
+    /// { display: grid }` takes its block's whole width, in shares of `minmax(0, 1fr)`; others
+    /// shrink to it. A label longer than its share ends in an ellipsis; its name stays whole.
+    fn fit(
+        &self,
+        ui: &Ui,
+        room: f32,
+        equal: bool,
+        widths: &mut [f32],
+        galleys: &mut [std::sync::Arc<egui::Galley>],
+    ) {
+        let sum: f32 = widths.iter().sum();
+        if equal {
+            let share = room / widths.len() as f32;
+            widths.fill(share);
+        } else if sum > room {
+            for width in widths.iter_mut() {
+                *width *= room / sum;
+            }
+        }
+        for ((galley, label), width) in galleys.iter_mut().zip(self.labels).zip(&*widths) {
+            if galley.size().x + self.padding * 2.0 > width + 0.5 {
+                *galley = (*label).clone().into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Truncate),
+                    (width - self.padding * 2.0).max(0.0),
+                    egui::FontSelection::FontId(self.font.clone()),
+                );
+            }
+        }
+    }
+}
+
 /// The segments' drawing and keys, shared by every value type: reports the group's response and
 /// the index picked this frame.
 fn segmented_core(
@@ -577,30 +618,14 @@ fn segmented_core(
             }
         })
         .collect();
-    // `.ui-segmented-choice[data-sizing='equal'] { display: grid }` takes its block's whole
-    // width in a column, in shares of `minmax(0, 1fr)`; in a row it sizes to its content.
     if icons.is_none() && !widths.is_empty() && ui.layout().is_vertical() && !ui.is_sizing_pass() {
         let room = (ui.available_width() - 2.0).max(0.0);
-        let sum: f32 = widths.iter().sum();
-        if equal {
-            let share = room / widths.len() as f32;
-            widths.fill(share);
-        } else if sum > room {
-            for width in &mut widths {
-                *width *= room / sum;
-            }
-        }
-        // A label longer than its share ends in an ellipsis; its name stays whole.
-        for ((galley, label), width) in galleys.iter_mut().zip(labels).zip(&widths) {
-            if own(galley.size().x) > width + 0.5 {
-                *galley = (*label).clone().into_galley(
-                    ui,
-                    Some(egui::TextWrapMode::Truncate),
-                    (width - padding * 2.0).max(0.0),
-                    egui::FontSelection::FontId(font.clone()),
-                );
-            }
-        }
+        let segments = Segments {
+            labels,
+            font: &font,
+            padding,
+        };
+        segments.fit(ui, room, equal, &mut widths, &mut galleys);
     }
     let total: f32 = widths.iter().sum::<f32>() + 2.0;
     let (frame, group) = ui.allocate_exact_size(vec2(total, height), Sense::hover());

@@ -701,6 +701,7 @@ impl Engine {
 mod tests {
 
     use super::*;
+    use crate::pdf_viewer::wakes::Wakes;
 
     /// Polls until the engine answers an open.
     fn opened(engine: &mut Engine, ctx: &Context) -> Result<usize, OpenError> {
@@ -712,13 +713,12 @@ mod tests {
 
     /// Polls until the engine gives the answer `wanted` takes.
     fn answered<T>(engine: &mut Engine, ctx: &Context, wanted: impl Fn(Done) -> Option<T>) -> T {
-        let start = Instant::now();
+        let (start, wakes) = (Instant::now(), Wakes::of(ctx));
         loop {
             if let Some(answer) = engine.poll(ctx).into_iter().find_map(&wanted) {
                 return answer;
             }
-            assert!(start.elapsed().as_secs() < 30, "the engine did not answer");
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            wakes.next(start, "the engine did not answer");
         }
     }
 
@@ -843,7 +843,20 @@ mod tests {
         engine.open(&ctx, 1, form_bomb(8), None);
         assert_eq!(opened(&mut engine, &ctx), Ok(2));
         engine.render(1, key(0));
-        std::thread::sleep(Duration::from_millis(100));
+        let start = Instant::now();
+        let on_the_page = |engine: &Engine| {
+            engine.thread.as_ref().is_some_and(|thread| {
+                matches!(lock(&thread.status).current, Some((_, Work::Render(_))))
+            })
+        };
+        // The worker tells nothing when it takes a job; it takes the page at once.
+        while !on_the_page(&engine) {
+            assert!(
+                start.elapsed().as_secs() < 30,
+                "the worker did not take the page"
+            );
+            std::thread::yield_now();
+        }
         engine.open(&ctx, 2, form_bomb(1), None);
         assert_eq!(opened(&mut engine, &ctx), Ok(2));
     }

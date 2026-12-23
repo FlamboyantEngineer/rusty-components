@@ -9,7 +9,8 @@ use rusty_theme::{Theme, Weight};
 
 use super::layout::{self, DAY, Part, Placed, STEP_MINUTES};
 use super::{
-    CalendarChangeKind, CalendarDragMode, CalendarEventChange, CalendarMenuAction, Drag, Run,
+    CalendarChangeKind, CalendarDragMode, CalendarEvent, CalendarEventChange, CalendarMenuAction,
+    Drag, Run,
 };
 use crate::{
     Date,
@@ -123,7 +124,8 @@ fn takes_focus(ui: &Ui, id: egui::Id) -> bool {
 /// Draws one event and handles its press, menu, drags and keys.
 pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     let id = run.event_id(drawn);
-    let Some(event) = run.events.get(drawn.placed.index) else {
+    let events = run.events;
+    let Some(event) = events.get(drawn.placed.index) else {
         return ui.interact(drawn.rect, id, Sense::hover());
     };
     let changes = drawn.shape.changes();
@@ -156,54 +158,13 @@ pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
         run.refocused = true;
     }
 
-    // Edges: invisible targets over the event's ends, never meeting (RC-CALENDAR-VIEW-6.1).
-    let (before, after) = drawn.shape.ends();
     let vertical = matches!(drawn.shape, EventShape::Block { .. });
-    let mut edges = Vec::new();
-    if resizable {
-        let rect = drawn.rect;
-        let reach = if vertical {
-            (rect.height() * 0.25).min(6.0)
-        } else {
-            (rect.width() * 0.25).min(6.0)
-        };
-        let start_edge = run.drag_mode == CalendarDragMode::Resize && !before;
-        for (part, wanted) in [(Part::Start, start_edge), (Part::End, !after)] {
-            if !wanted {
-                continue;
-            }
-            let edge = match (vertical, part) {
-                (true, Part::Start) => Rect::from_min_size(rect.min, vec2(rect.width(), reach)),
-                (true, _) => Rect::from_min_max(pos2(rect.min.x, rect.max.y - reach), rect.max),
-                (false, Part::Start) => Rect::from_min_size(rect.min, vec2(reach, rect.height())),
-                (false, _) => Rect::from_min_max(pos2(rect.max.x - reach, rect.min.y), rect.max),
-            };
-            let edge_id = id.with(part);
-            let edge_sense = if drawn.tab_stop || takes_focus(ui, edge_id) {
-                Sense::FOCUSABLE | Sense::DRAG
-            } else {
-                Sense::DRAG
-            };
-            let cursor = if vertical {
-                egui::CursorIcon::ResizeVertical
-            } else {
-                egui::CursorIcon::ResizeHorizontal
-            };
-            let edge_response =
-                crate::common::drag::primary(ui.interact(edge, edge_id, edge_sense))
-                    .on_hover_cursor(cursor);
-            let label = match part {
-                Part::Start => strings::change_event_start(&event.title),
-                Part::Body | Part::End => strings::change_event_end(&event.title),
-            };
-            edge_response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
-            if covers_focus && refocus == Some((event.id.clone(), part)) && !run.refocused {
-                edge_response.request_focus();
-                run.refocused = true;
-            }
-            edges.push((part, edge_response));
-        }
-    }
+    let edges = if resizable {
+        let refocus = refocus.as_ref().filter(|_| covers_focus);
+        edge_handles(ui, run, drawn, (id, event), refocus)
+    } else {
+        Vec::new()
+    };
 
     // Drags of the body or an edge (RC-CALENDAR-VIEW-6.2).
     let mut just_dragged = false;
@@ -213,62 +174,7 @@ pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
         handles.push((Part::Body, &response));
     }
     for (part, handle) in handles {
-        if handle.drag_started() && !run.memory.abandoned {
-            let origin = crate::common::drag::origin(handle).unwrap_or(handle.rect.center());
-            run.memory.drag = Some(Drag {
-                event: event.id.clone(),
-                part,
-                source: event.when,
-                origin,
-                origin_day: run.day_at(origin),
-                timed: vertical,
-                moved: false,
-                draft: event.when,
-            });
-        }
-        let ours = |drag: &Drag| drag.event == event.id && drag.part == part;
-        if handle.dragged()
-            && let Some(now) = ui.input(|input| input.pointer.interact_pos())
-            && let Some(drag) = run.memory.drag.as_ref().filter(|drag| ours(drag))
-        {
-            let travel = now - drag.origin;
-            // `UIC-CALENDAR-VIEW-6.2`: a drag once the press travels 4 pixels.
-            let moved = drag.moved || travel.length() >= 4.0;
-            let day = run.day_at(now);
-            let days = match (day, drag.origin_day) {
-                (Some(day), Some(origin)) => Some(day.days() - origin.days()),
-                _ => None,
-            };
-            let minutes = if drag.timed {
-                // 40 pixels an hour: 10 pixels a step of 15 minutes.
-                let steps = (travel.y / 10.0).round() as i64;
-                steps * STEP_MINUTES
-            } else {
-                0
-            };
-            let draft = days.map(|days| layout::shifted(event, part, days, minutes));
-            if let Some(drag) = run.memory.drag.as_mut() {
-                drag.moved = moved;
-                if moved && let Some(draft) = draft {
-                    drag.draft = draft;
-                }
-            }
-        }
-        if handle.drag_stopped()
-            && let Some(drag) = run.memory.drag.take_if(|drag| ours(drag))
-            && drag.moved
-        {
-            just_dragged = true;
-            if drag.draft != drag.source {
-                run.out.change = Some(CalendarEventChange {
-                    next: super::CalendarEvent {
-                        when: drag.draft,
-                        ..event.clone()
-                    },
-                    previous: event.clone(),
-                });
-            }
-        }
+        just_dragged |= follow_drag(ui, run, event, (part, handle), vertical);
     }
     if run.memory.abandoned && response.drag_stopped() {
         just_dragged = true;
@@ -297,23 +203,7 @@ pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
         }
     }
     if let Some((part, days, minutes)) = stepped {
-        let when = layout::shifted(event, part, days, minutes);
-        if when != event.when {
-            let next = super::CalendarEvent {
-                when,
-                ..event.clone()
-            };
-            // The focused day follows once the owner applies the step (RC-CALENDAR-VIEW-6.3).
-            run.memory.step = Some(super::KeyStep {
-                event: event.id.clone(),
-                part,
-                source: event.when,
-            });
-            run.out.change = Some(CalendarEventChange {
-                next,
-                previous: event.clone(),
-            });
-        }
+        step(run, event, part, (days, minutes));
     }
 
     // A press, Enter or Space; a press gives the event focus (RC-CALENDAR-VIEW-2.2, 4.2).
@@ -558,3 +448,148 @@ fn wrapped(
 
 /// Minutes in a day, as drawn on a time grid.
 pub(super) const DAY_MINUTES: f32 = DAY as f32;
+
+/// The invisible targets over an event's ends that resize it, never meeting
+/// (RC-CALENDAR-VIEW-6.1); the one `refocus` names takes focus.
+fn edge_handles(
+    ui: &Ui,
+    run: &mut Run<'_>,
+    drawn: &Drawn,
+    (id, event): (egui::Id, &CalendarEvent),
+    refocus: Option<&(String, Part)>,
+) -> Vec<(Part, Response)> {
+    let (before, after) = drawn.shape.ends();
+    let vertical = matches!(drawn.shape, EventShape::Block { .. });
+    let rect = drawn.rect;
+    let reach = if vertical {
+        (rect.height() * 0.25).min(6.0)
+    } else {
+        (rect.width() * 0.25).min(6.0)
+    };
+    let start_edge = run.drag_mode == CalendarDragMode::Resize && !before;
+    let mut edges = Vec::new();
+    for (part, wanted) in [(Part::Start, start_edge), (Part::End, !after)] {
+        if !wanted {
+            continue;
+        }
+        let edge = match (vertical, part) {
+            (true, Part::Start) => Rect::from_min_size(rect.min, vec2(rect.width(), reach)),
+            (true, _) => Rect::from_min_max(pos2(rect.min.x, rect.max.y - reach), rect.max),
+            (false, Part::Start) => Rect::from_min_size(rect.min, vec2(reach, rect.height())),
+            (false, _) => Rect::from_min_max(pos2(rect.max.x - reach, rect.min.y), rect.max),
+        };
+        let edge_id = id.with(part);
+        let edge_sense = if drawn.tab_stop || takes_focus(ui, edge_id) {
+            Sense::FOCUSABLE | Sense::DRAG
+        } else {
+            Sense::DRAG
+        };
+        let cursor = if vertical {
+            egui::CursorIcon::ResizeVertical
+        } else {
+            egui::CursorIcon::ResizeHorizontal
+        };
+        let edge_response = crate::common::drag::primary(ui.interact(edge, edge_id, edge_sense))
+            .on_hover_cursor(cursor);
+        let label = match part {
+            Part::Start => strings::change_event_start(&event.title),
+            Part::Body | Part::End => strings::change_event_end(&event.title),
+        };
+        edge_response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+        if refocus == Some(&(event.id.clone(), part)) && !run.refocused {
+            edge_response.request_focus();
+            run.refocused = true;
+        }
+        edges.push((part, edge_response));
+    }
+    edges
+}
+
+/// Follows a drag of an event's body or edge (RC-CALENDAR-VIEW-6.2): says whether one ended
+/// that moved.
+fn follow_drag(
+    ui: &Ui,
+    run: &mut Run<'_>,
+    event: &CalendarEvent,
+    (part, handle): (Part, &Response),
+    vertical: bool,
+) -> bool {
+    if handle.drag_started() && !run.memory.abandoned {
+        let origin = crate::common::drag::origin(handle).unwrap_or(handle.rect.center());
+        run.memory.drag = Some(Drag {
+            event: event.id.clone(),
+            part,
+            source: event.when,
+            origin,
+            origin_day: run.day_at(origin),
+            timed: vertical,
+            moved: false,
+            draft: event.when,
+        });
+    }
+    let ours = |drag: &Drag| drag.event == event.id && drag.part == part;
+    if handle.dragged()
+        && let Some(now) = ui.input(|input| input.pointer.interact_pos())
+        && let Some(drag) = run.memory.drag.as_ref().filter(|drag| ours(drag))
+    {
+        let travel = now - drag.origin;
+        // `UIC-CALENDAR-VIEW-6.2`: a drag once the press travels 4 pixels.
+        let moved = drag.moved || travel.length() >= 4.0;
+        let day = run.day_at(now);
+        let days = match (day, drag.origin_day) {
+            (Some(day), Some(origin)) => Some(day.days() - origin.days()),
+            _ => None,
+        };
+        let minutes = if drag.timed {
+            // 40 pixels an hour: 10 pixels a step of 15 minutes.
+            let steps = (travel.y / 10.0).round() as i64;
+            steps * STEP_MINUTES
+        } else {
+            0
+        };
+        let draft = days.map(|days| layout::shifted(event, part, days, minutes));
+        if let Some(drag) = run.memory.drag.as_mut() {
+            drag.moved = moved;
+            if moved && let Some(draft) = draft {
+                drag.draft = draft;
+            }
+        }
+    }
+    if handle.drag_stopped()
+        && let Some(drag) = run.memory.drag.take_if(|drag| ours(drag))
+        && drag.moved
+    {
+        if drag.draft != drag.source {
+            run.out.change = Some(CalendarEventChange {
+                next: CalendarEvent {
+                    when: drag.draft,
+                    ..event.clone()
+                },
+                previous: event.clone(),
+            });
+        }
+        return true;
+    }
+    false
+}
+
+/// Applies a key step of an event's part by `days` and `minutes`: the focused day follows once the
+/// owner applies it (RC-CALENDAR-VIEW-6.3).
+fn step(run: &mut Run<'_>, event: &CalendarEvent, part: Part, (days, minutes): (i64, i64)) {
+    let when = layout::shifted(event, part, days, minutes);
+    if when != event.when {
+        let next = CalendarEvent {
+            when,
+            ..event.clone()
+        };
+        run.memory.step = Some(super::KeyStep {
+            event: event.id.clone(),
+            part,
+            source: event.when,
+        });
+        run.out.change = Some(CalendarEventChange {
+            next,
+            previous: event.clone(),
+        });
+    }
+}

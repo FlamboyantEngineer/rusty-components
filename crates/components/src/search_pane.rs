@@ -417,6 +417,36 @@ impl<'a> SearchPane<'a> {
         .inner
     }
 
+    /// Keys anywhere in the pane (RC-SEARCH-PANE-1.3): Ctrl+F focuses the query, Ctrl+H the
+    /// replacement, and Escape closes the pane or keeps the query from emptying. Gives the part
+    /// to focus and whether to close.
+    fn pane_keys(
+        &self,
+        ui: &Ui,
+        memory: &PaneMemory,
+        can_replace: bool,
+    ) -> (Option<FindFocus>, bool) {
+        let focus = ui.input_mut(|input| {
+            let query = input.consume_key(Modifiers::COMMAND, Key::F);
+            if can_replace && input.consume_key(Modifiers::COMMAND, Key::H) {
+                Some(FindFocus::Replacement)
+            } else {
+                query.then_some(FindFocus::Query)
+            }
+        });
+        let escape = !Popup::is_any_open(ui.ctx())
+            && (self.closable || memory.query_focused)
+            && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+        if escape
+            && !self.closable
+            && let Some(query_id) = memory.query_id
+        {
+            // egui drops focus on Escape; the query keeps it and its text.
+            ui.memory_mut(|memory| memory.request_focus(query_id));
+        }
+        (focus, escape && self.closable)
+    }
+
     fn show_inside(mut self, ui: &mut Ui) -> SearchPaneResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
@@ -432,33 +462,15 @@ impl<'a> SearchPane<'a> {
 
         // Keys anywhere in the pane (RC-SEARCH-PANE-1.3): Ctrl+F focuses the query, Ctrl+H the
         // replacement, and Escape closes the pane or keeps the query from emptying.
-        let mut focus = self.focus;
-        let mut close = false;
+        let (keyed, mut close) = if memory.focus_within {
+            self.pane_keys(ui, &memory, can_replace)
+        } else {
+            (None, false)
+        };
+        let focus = keyed
+            .or(self.focus)
+            .filter(|focus| *focus != FindFocus::Replacement || can_replace);
         let mut expanded_changed = false;
-        if memory.focus_within {
-            ui.input_mut(|input| {
-                if input.consume_key(Modifiers::COMMAND, Key::F) {
-                    focus = Some(FindFocus::Query);
-                }
-                if can_replace && input.consume_key(Modifiers::COMMAND, Key::H) {
-                    focus = Some(FindFocus::Replacement);
-                }
-            });
-            if !Popup::is_any_open(ui.ctx())
-                && (self.closable || memory.query_focused)
-                && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
-            {
-                if self.closable {
-                    close = true;
-                } else if let Some(query_id) = memory.query_id {
-                    // egui drops focus on Escape; the query keeps it and its text.
-                    ui.memory_mut(|memory| memory.request_focus(query_id));
-                }
-            }
-        }
-        if focus == Some(FindFocus::Replacement) && !can_replace {
-            focus = None;
-        }
         let mut expanded = match self.replace_mode {
             ReplaceMode::None => false,
             ReplaceMode::Shown => true,

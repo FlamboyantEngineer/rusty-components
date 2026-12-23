@@ -2,10 +2,8 @@
 //! optional `@` mentions (`specs/COMMENT-COMPOSER.md`, after ui-components' `CommentComposer`).
 
 use egui::{
-    Event, Id, IdSalt, ImeEvent, Key, Layout, Modifiers, Rect, Ui, UiBuilder,
-    text::{CCursor, CCursorRange},
-    text_edit::TextEditState,
-    vec2,
+    Event, Id, IdSalt, ImeEvent, Key, Layout, Modifiers, Rect, Ui, UiBuilder, text::CCursorRange,
+    text_edit::TextEditState, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -21,7 +19,7 @@ use crate::{
     picker::{PickerAvatar, PickerOption},
     strings,
     text_field::{TextBox, TokenBox, text_box},
-    token_text::{Token, TokenLook, byte_index, char_index, repair_edit, snap_range},
+    token_text::{Token, TokenLook, byte_index, repair_announced, snap_caret},
 };
 
 /// Where a submitted comment or message stands, as the host reports it the frames after
@@ -531,42 +529,18 @@ impl<'a> CommentComposer<'a> {
                 let field_rect = field.response.rect;
 
                 // An edit that cut into a pill takes the whole pill (RC-COMMENT-COMPOSER-2.2).
-                let mut caret_to = None;
-                if draft != draft_before {
-                    memory.failed = false;
-                    if tokens_on
-                        && let Some((text, caret, removed)) =
-                            repair_edit(&draft_before, &draft, &tokens)
-                    {
-                        draft = text;
-                        caret_to = Some(caret);
-                        for label in removed {
-                            announcer.announce(
-                                ui.ctx(),
-                                strings::removed_from_message(&label),
-                                crate::Politeness::Polite,
-                            );
-                        }
-                    }
+                let edited = draft != draft_before;
+                memory.failed &= !edited;
+                if edited
+                    && tokens_on
+                    && let Some(caret) =
+                        repair_announced(ui.ctx(), &draft_before, &mut draft, &tokens, announcer)
+                {
+                    set_caret(ui, control_id, &draft, caret);
                 }
                 let tokens = draft_tokens(&draft, mentions_on, pictures);
-                let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
-                if let Some(at) = caret_to {
-                    state
-                        .cursor
-                        .set_char_range(Some(CCursorRange::one(CCursor::new(char_index(
-                            &draft, at,
-                        )))));
-                }
                 // The caret steps over pills whole.
-                if let Some(range) = state.cursor.char_range() {
-                    let snapped = snap_range(&draft, &tokens, range, memory.selection);
-                    if snapped != range {
-                        state.cursor.set_char_range(Some(snapped));
-                    }
-                }
-                let selection = state.cursor.char_range();
-                state.clone().store(ui.ctx(), control_id);
+                let selection = snap_caret(ui.ctx(), control_id, &draft, &tokens, memory.selection);
                 memory.selection = selection;
                 let text_focused = response.has_focus() || ui.memory(|m| m.has_focus(control_id));
 

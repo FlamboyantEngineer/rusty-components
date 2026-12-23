@@ -13,6 +13,8 @@ mod release;
 mod search;
 mod sidebar;
 mod text;
+#[cfg(test)]
+mod wakes;
 mod zoom;
 
 use std::collections::{HashMap, HashSet};

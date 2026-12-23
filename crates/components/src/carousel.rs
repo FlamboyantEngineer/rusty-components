@@ -320,34 +320,11 @@ impl<'a> Carousel<'a> {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    let next_enabled = self.looping || index < last;
-                                    let next = ui.add(
-                                        Button::icon(Glyph::ChevronRight, "Next slide")
-                                            .size(Size::Sm)
-                                            .enabled(next_enabled)
-                                            .focusable_when_disabled(true),
-                                    );
-                                    let previous_enabled = self.looping || index > 0;
-                                    let previous = ui.add(
-                                        Button::icon(Glyph::ChevronLeft, "Previous slide")
-                                            .size(Size::Sm)
-                                            .enabled(previous_enabled)
-                                            .focusable_when_disabled(true),
-                                    );
-                                    if tooltip(next, "Next slide").clicked() {
+                                    let wanted = step_buttons(ui, self.looping, index, last);
+                                    if let Some(forward) = wanted {
                                         index = carousel_step(
                                             index,
-                                            true,
-                                            per_move,
-                                            count,
-                                            per_page,
-                                            self.looping,
-                                        );
-                                    }
-                                    if tooltip(previous, "Previous slide").clicked() {
-                                        index = carousel_step(
-                                            index,
-                                            false,
+                                            forward,
                                             per_move,
                                             count,
                                             per_page,
@@ -399,43 +376,12 @@ impl<'a> Carousel<'a> {
                         },
                     );
                     let swipe_response = crate::common::drag::primary(swipe_response);
-                    if self.swiping && several {
-                        if swipe_response.drag_started() {
-                            state.swiping = Swiping::Undecided;
-                        }
-                        let drag = crate::finger::drag(ui, &swipe_response, [true, false]);
-                        let travel =
-                            crate::common::drag::travel(&swipe_response).unwrap_or_default();
-                        // A drag is a swipe once it went 10 px, mostly across the slides, unless
-                        // it started on a control of a slide.
-                        if swipe_response.dragged()
-                            && state.swiping == Swiping::Undecided
-                            && travel.length() >= 10.0
-                        {
-                            let own = swipe_response.id;
-                            let across = crate::finger::main_axis(travel) == 0
-                                && drag.is_some()
-                                && !crate::finger::pressed_a_control(ui, viewport, own);
-                            state.swiping = if across { Swiping::Yes } else { Swiping::No };
-                        }
-                        if swipe_response.dragged() && state.swiping == Swiping::Yes {
-                            state.swipe = Some(travel.x);
-                        }
-                        if swipe_response.drag_stopped() {
-                            let travel = state.swipe.take().unwrap_or(0.0);
-                            let threshold = (viewport.width() / 5.0).min(48.0);
-                            if travel.abs() >= threshold.max(10.0) {
-                                let forward = travel < 0.0;
-                                index = carousel_step(
-                                    index,
-                                    forward,
-                                    per_move,
-                                    count,
-                                    per_page,
-                                    self.looping,
-                                );
-                            }
-                        }
+                    if self.swiping
+                        && several
+                        && let Some(forward) = state.swipe(ui, viewport, &swipe_response)
+                    {
+                        index =
+                            carousel_step(index, forward, per_move, count, per_page, self.looping);
                     }
                     let corner = CornerRadius::from(tokens.radius);
                     ui.painter().rect_filled(viewport, corner, theme.surface());
@@ -693,5 +639,59 @@ impl<'a> Carousel<'a> {
                 }
             }
         }
+    }
+}
+
+impl CarouselState {
+    /// Follows a drag over the slides in `viewport`: a drag is a swipe once it went 10 px, mostly
+    /// across the slides, unless it started on a control of a slide. Gives the way to step when a
+    /// swipe ends far enough: `true` forward.
+    fn swipe(&mut self, ui: &Ui, viewport: Rect, response: &Response) -> Option<bool> {
+        if response.drag_started() {
+            self.swiping = Swiping::Undecided;
+        }
+        let drag = crate::finger::drag(ui, response, [true, false]);
+        let travel = crate::common::drag::travel(response).unwrap_or_default();
+        if response.dragged() && self.swiping == Swiping::Undecided && travel.length() >= 10.0 {
+            let across = crate::finger::main_axis(travel) == 0
+                && drag.is_some()
+                && !crate::finger::pressed_a_control(ui, viewport, response.id);
+            self.swiping = if across { Swiping::Yes } else { Swiping::No };
+        }
+        if response.dragged() && self.swiping == Swiping::Yes {
+            self.swipe = Some(travel.x);
+        }
+        if !response.drag_stopped() {
+            return None;
+        }
+        let travel = self.swipe.take().unwrap_or(0.0);
+        let threshold = (viewport.width() / 5.0).min(48.0);
+        (travel.abs() >= threshold.max(10.0)).then_some(travel < 0.0)
+    }
+}
+
+/// Draws the next and previous buttons, right to left, and says which was pressed: `true` for
+/// next.
+fn step_buttons(ui: &mut Ui, looping: bool, index: usize, last: usize) -> Option<bool> {
+    let next = ui.add(
+        Button::icon(Glyph::ChevronRight, "Next slide")
+            .size(Size::Sm)
+            .enabled(looping || index < last)
+            .focusable_when_disabled(true),
+    );
+    let previous = ui.add(
+        Button::icon(Glyph::ChevronLeft, "Previous slide")
+            .size(Size::Sm)
+            .enabled(looping || index > 0)
+            .focusable_when_disabled(true),
+    );
+    let next = tooltip(next, "Next slide").clicked();
+    let previous = tooltip(previous, "Previous slide").clicked();
+    if next {
+        Some(true)
+    } else if previous {
+        Some(false)
+    } else {
+        None
     }
 }

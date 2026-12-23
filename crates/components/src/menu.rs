@@ -169,6 +169,53 @@ impl MenuItem {
 
 impl Widget for MenuItem {
     fn ui(self, ui: &mut Ui) -> Response {
+        self.show(ui)
+    }
+}
+
+/// A submenu's 14 px arrow and the row's 8 px gap.
+const ARROW: f32 = 14.0 + 8.0;
+/// A check at the end: 16 px and the row's 8 px gap.
+const END_CHECK: f32 = 16.0 + 8.0;
+
+impl MenuItem {
+    /// The room before the label: a checkable row with a glyph keeps both, the check then the
+    /// glyph (RC-MENU-2.4); an inset row keeps one's room.
+    fn lead_width(&self) -> f32 {
+        let lead_check = self.checked.is_some() && !self.check_at_end;
+        if self.glyph.is_some() && lead_check {
+            LEAD * 2.0
+        } else if self.glyph.is_some() || lead_check || self.inset {
+            LEAD
+        } else {
+            0.0
+        }
+    }
+
+    /// The room after the end text for a submenu's arrow and a check at the end
+    /// (`.ui-menu-item__check { order: 1 }`: a 16 px check and the row's 8 px gap).
+    fn end_marks_width(&self) -> f32 {
+        let arrow = if self.submenu { ARROW } else { 0.0 };
+        let check = if self.checked.is_some() && self.check_at_end {
+            END_CHECK
+        } else {
+            0.0
+        };
+        arrow + check
+    }
+
+    /// A disabled row takes focus only when it says so.
+    fn sense(&self, enabled: bool) -> Sense {
+        if enabled {
+            Sense::click()
+        } else if self.focusable_disabled {
+            Sense::FOCUSABLE | Sense::HOVER
+        } else {
+            Sense::hover()
+        }
+    }
+
+    fn show(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let enabled = self.enabled && ui.is_enabled();
@@ -201,13 +248,7 @@ impl Widget for MenuItem {
         // A checkable row with a glyph keeps both: the check, then the glyph (RC-MENU-2.4).
         let lead_check = self.checked.is_some() && !self.check_at_end;
         let both = self.glyph.is_some() && lead_check;
-        let lead = if both {
-            LEAD * 2.0
-        } else if self.glyph.is_some() || lead_check || self.inset {
-            LEAD
-        } else {
-            0.0
-        };
+        let lead = self.lead_width();
         // `<Badge size="sm">` chips after the label, each after a space.
         let chip_sizes: Vec<Vec2> = self
             .chips
@@ -215,13 +256,6 @@ impl Widget for MenuItem {
             .map(|chip| chip.desired_size(ui))
             .collect();
         let badge_width: f32 = chip_sizes.iter().map(|size| size.x + 6.0).sum();
-        let arrow = if self.submenu { 14.0 + 8.0 } else { 0.0 };
-        // `.ui-menu-item__check { order: 1 }`: a 16 px check and the row's 8 px gap.
-        let end_check = if self.checked.is_some() && self.check_at_end {
-            16.0 + 8.0
-        } else {
-            0.0
-        };
         let end_badge_size = self.end_badge.as_ref().map(|badge| badge.desired_size(ui));
         let end_width = end_text.as_ref().map_or(0.0, |text| text.size().x + 24.0)
             + end_badge_size.map_or(0.0, |size| size.x + 24.0);
@@ -239,16 +273,9 @@ impl Widget for MenuItem {
                     .as_ref()
                     .map_or(0.0, |description| description.size().x),
             ) + end_width
-                + arrow
-                + end_check;
+                + self.end_marks_width();
         let width = content_width + padding_x * 2.0;
-        let sense = if enabled {
-            Sense::click()
-        } else if self.focusable_disabled {
-            Sense::FOCUSABLE | Sense::HOVER
-        } else {
-            Sense::hover()
-        };
+        let sense = self.sense(enabled);
         // A justified menu layout stretches the row to the menu's width.
         let response = crate::common::press::once(ui.allocate_response(vec2(width, height), sense));
         let rect = response.rect;
@@ -351,19 +378,19 @@ impl Widget for MenuItem {
             );
         }
         let mut end = rect.max.x - padding_x;
-        if end_check > 0.0 {
+        if self.checked.is_some() && self.check_at_end {
             if self.checked == Some(true) {
                 let check =
                     Rect::from_center_size(pos2(end - 8.0, label_center_y), Vec2::splat(16.0));
                 Glyph::Check.paint(painter, check, fade(theme.accent_ink()));
             }
-            end -= end_check;
+            end -= END_CHECK;
         }
         if self.submenu {
             let glyph_rect =
                 Rect::from_center_size(pos2(end - 7.0, label_center_y), Vec2::splat(14.0));
             Glyph::ChevronRight.paint(painter, glyph_rect, fade(theme.muted()));
-            end -= arrow;
+            end -= ARROW;
         }
         if let (Some(badge), Some(size)) = (self.end_badge, end_badge_size) {
             let badge_rect =

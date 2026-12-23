@@ -41,20 +41,9 @@ pub(super) fn draw(
     let written = has_written_text(message);
     let show_avatars = display.show_avatars.unwrap_or(!assistant_preset(chat));
     let show_names = display.show_author_names.unwrap_or(!assistant_preset(chat));
-    let placement = if written || message.deleted {
-        display.time_placement
-    } else {
-        display
-            .activity_time_placement
-            .unwrap_or(display.time_placement)
-    };
     // A time shows only on the last message of a group, unless every time shows (RC-CHAT-1.4).
     let last_of_group = matches!(position, GroupPosition::Single | GroupPosition::Last);
-    let placement = if last_of_group || display.shows_every_time {
-        placement
-    } else {
-        TimePlacement::None
-    };
+    let placement = time_placement(display, written || message.deleted, last_of_group);
     let (variant, width) = message_look(chat, origin);
     let caret = display.streaming_caret
         && chat.preset != super::ChatPreset::Standard
@@ -107,48 +96,17 @@ pub(super) fn draw(
         .time_placement(placement)
         .collapse_footer_time(display.collapse_footer_time)
         .streaming_caret(caret);
-    if let Some(width) = width {
-        view = view.width(width);
-    }
-    if let Some(author) = message.author_id.as_deref()
-        && !system
-    {
-        view = view.author(
-            chat.participant(author)
-                .map_or_else(|| ChatAuthor::new(author), super::ChatParticipant::author),
-        );
-    }
-    if let Some(delivery) = message.delivery {
-        view = view.delivery(delivery);
-    }
+    view = framed(view, chat, message, (system, width));
     let failed =
         message.status == ChatStatus::Error || message.delivery == Some(ChatDelivery::Failed);
     let retries = chat.can_retry.as_ref().is_none_or(|check| check(message));
     view = view.retry(chat.commands.retry && failed && retries);
-    if let Some(quoted) = message
-        .reply_to
-        .as_deref()
-        .and_then(|id| chat.messages.iter().find(|m| m.id == id))
-    {
-        let author = quoted
-            .author_id
-            .as_deref()
-            .map(|id| chat.name_of(id))
-            .unwrap_or_default();
-        view = view.quote(
-            ChatQuoteData::new(author, to_excerpt(&read_message_text(quoted)))
-                .message_id(quoted.id.clone()),
-        );
+    if let Some(quote) = quote_of(chat, message) {
+        view = view.quote(quote);
     }
 
     let held = actions.has_commands() && actions.is_open(ui.ctx());
-    if held {
-        if state.actions_open.as_deref() != Some(message.id.as_str()) {
-            state.actions_open = Some(message.id.clone());
-        }
-    } else if state.actions_open.as_deref() == Some(message.id.as_str()) {
-        state.actions_open = None;
-    }
+    state.hold_actions(&message.id, held);
     if actions.has_commands() {
         view = view
             .actions_held(held)
@@ -450,4 +408,57 @@ fn thinking(
             },
         )),
     }
+}
+
+/// Where a message's time shows: an activity line may place it apart from written messages, and
+/// only the last message of a group shows it, unless every time shows (RC-CHAT-1.4).
+fn time_placement(display: &super::Display, written: bool, last_of_group: bool) -> TimePlacement {
+    if !last_of_group && !display.shows_every_time {
+        TimePlacement::None
+    } else if written {
+        display.time_placement
+    } else {
+        display
+            .activity_time_placement
+            .unwrap_or(display.time_placement)
+    }
+}
+
+/// A message's width, its author, unless the system wrote it, and its delivery.
+fn framed<'m>(
+    mut view: ChatMessage<'m>,
+    chat: &Chat<'_>,
+    message: &ChatMessageData,
+    (system, width): (bool, Option<ChatWidth>),
+) -> ChatMessage<'m> {
+    if let Some(width) = width {
+        view = view.width(width);
+    }
+    if let Some(author) = message.author_id.as_deref()
+        && !system
+    {
+        view = view.author(
+            chat.participant(author)
+                .map_or_else(|| ChatAuthor::new(author), super::ChatParticipant::author),
+        );
+    }
+    if let Some(delivery) = message.delivery {
+        view = view.delivery(delivery);
+    }
+    view
+}
+
+/// The message a message replies to, quoted.
+fn quote_of(chat: &Chat<'_>, message: &ChatMessageData) -> Option<ChatQuoteData> {
+    let id = message.reply_to.as_deref()?;
+    let quoted = chat.messages.iter().find(|m| m.id == id)?;
+    let author = quoted
+        .author_id
+        .as_deref()
+        .map(|id| chat.name_of(id))
+        .unwrap_or_default();
+    Some(
+        ChatQuoteData::new(author, to_excerpt(&read_message_text(quoted)))
+            .message_id(quoted.id.clone()),
+    )
 }

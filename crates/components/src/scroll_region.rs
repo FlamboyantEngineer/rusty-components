@@ -287,6 +287,17 @@ impl ScrollRegion {
         }
     }
 
+    /// The area held to the region's greatest height and width.
+    fn bounded(&self, mut area: egui::ScrollArea) -> egui::ScrollArea {
+        if let Some(height) = self.max_height {
+            area = area.max_height(height);
+        }
+        if let Some(width) = self.max_width {
+            area = area.max_width(width);
+        }
+        area
+    }
+
     /// [`ScrollRegion::show`]'s body, compiled once for every caller's `content`.
     #[expect(
         clippy::too_many_lines,
@@ -308,12 +319,7 @@ impl ScrollRegion {
             } else {
                 EguiVisibility::AlwaysHidden
             });
-        if let Some(height) = self.max_height {
-            area = area.max_height(height);
-        }
-        if let Some(width) = self.max_width {
-            area = area.max_width(width);
-        }
+        area = self.bounded(area);
         let kinetic = ui.spacing().scroll.kinetic;
         if let Some(offset) = self.jump.or(state.pending.take()) {
             let offset = jump_offset(offset, state.offset.unwrap_or_default());
@@ -332,21 +338,7 @@ impl ScrollRegion {
         let offset = output.state.clamped_offset();
         let range = (content_size - viewport.size()).max(Vec2::ZERO);
         let overflow = [enabled[0] && range.x > 0.5, enabled[1] && range.y > 0.5];
-        let capped = |value: f32| value.clamp(0.0, EDGE_DISTANCE_CAP).round() as u8;
-        let edges = EdgeDistances {
-            top: if enabled[1] { capped(offset.y) } else { 0 },
-            bottom: if enabled[1] {
-                capped(range.y - offset.y)
-            } else {
-                0
-            },
-            start: if enabled[0] { capped(offset.x) } else { 0 },
-            end: if enabled[0] {
-                capped(range.x - offset.x)
-            } else {
-                0
-            },
-        };
+        let edges = EdgeDistances::of(enabled, offset, range);
         let moved = state
             .offset
             .is_some_and(|last| (last - offset).length() > 0.1);
@@ -371,13 +363,7 @@ impl ScrollRegion {
         }
         state.hovered = hovering;
         // One frame when the bars are due to hide; a resting pointer asks for none.
-        let mut hides_in = f64::INFINITY;
-        if scrolling {
-            hides_in = state.last_scroll + delay - now;
-        }
-        if !hovering && now - state.hover_left < delay {
-            hides_in = hides_in.min(state.hover_left + delay - now);
-        }
+        let hides_in = state.hides_in(now, delay, scrolling, hovering);
         crate::common::repaint_after_seconds(ui.ctx(), hides_in);
 
         // RC-SCROLL-REGION-4.6: fades over the edges the content reaches past.
@@ -432,63 +418,13 @@ impl ScrollRegion {
                 if !shown(axis, focused) {
                     continue;
                 }
-                // .ui-scroll-region__track: 8px wide, 2px from the edges; 12px clear of the
-                // other track when both overflow.
-                let track = if axis == 1 {
-                    Rect::from_min_max(
-                        pos2(viewport.right() - 10.0, viewport.top() + 2.0),
-                        pos2(
-                            viewport.right() - 2.0,
-                            viewport.bottom() - if overflow[0] { 12.0 } else { 2.0 },
-                        ),
-                    )
-                } else {
-                    Rect::from_min_max(
-                        pos2(viewport.left() + 2.0, viewport.bottom() - 10.0),
-                        pos2(
-                            viewport.right() - if overflow[1] { 12.0 } else { 2.0 },
-                            viewport.bottom() - 2.0,
-                        ),
-                    )
-                };
-                let length = if axis == 1 {
-                    track.height()
-                } else {
-                    track.width()
-                };
-                let visible = if axis == 1 {
-                    viewport.height()
-                } else {
-                    viewport.width()
-                };
-                let total = if axis == 1 {
-                    content_size.y
-                } else {
-                    content_size.x
-                };
-                let scroll_range = range[axis];
-                let thumb_length = if scroll_range <= 0.0 || length <= 0.0 {
-                    length.max(0.0)
-                } else {
-                    (length * visible / total.max(1.0)).clamp(24.0_f32.min(length), length)
-                };
-                let free = (length - thumb_length).max(0.0);
-                let at = if scroll_range > 0.0 {
-                    free * offset[axis] / scroll_range
-                } else {
-                    0.0
-                };
-                let thumb = if axis == 1 {
-                    Rect::from_min_size(
-                        pos2(track.left(), track.top() + at),
-                        vec2(8.0, thumb_length),
-                    )
-                } else {
-                    Rect::from_min_size(
-                        pos2(track.left() + at, track.top()),
-                        vec2(thumb_length, 8.0),
-                    )
-                };
+                let Bar {
+                    track,
+                    thumb,
+                    visible,
+                    range: scroll_range,
+                    free,
+                } = Bar::of(axis, viewport, (content_size, range, offset), overflow);
                 let mut target = None;
                 // RC-SCROLL-REGION-2.9: a press beside the thumb pages toward the pointer.
                 let track_response = ui.interact(track, id.with(("track", axis)), Sense::CLICK);
@@ -770,4 +706,107 @@ pub fn scroll_spy(
     }
     let line = scroll_offset + spy_offset;
     Some(tops.iter().rposition(|top| *top <= line + 0.5).unwrap_or(0))
+}
+
+impl EdgeDistances {
+    /// How far the content reaches past each edge along the axes that scroll, capped.
+    fn of(enabled: [bool; 2], offset: Vec2, range: Vec2) -> Self {
+        let capped = |value: f32| value.clamp(0.0, EDGE_DISTANCE_CAP).round() as u8;
+        let [across, down] = enabled;
+        let along = |on: bool, value: f32| if on { capped(value) } else { 0 };
+        Self {
+            top: along(down, offset.y),
+            bottom: along(down, range.y - offset.y),
+            start: along(across, offset.x),
+            end: along(across, range.x - offset.x),
+        }
+    }
+}
+
+impl RegionState {
+    /// The seconds until the overlay bars are due to hide, once scrolling or the pointer left;
+    /// a resting pointer asks for no frame.
+    fn hides_in(&self, now: f64, delay: f64, scrolling: bool, hovering: bool) -> f64 {
+        let after_scroll = if scrolling {
+            self.last_scroll + delay - now
+        } else {
+            f64::INFINITY
+        };
+        if !hovering && now - self.hover_left < delay {
+            after_scroll.min(self.hover_left + delay - now)
+        } else {
+            after_scroll
+        }
+    }
+}
+
+/// Where an overlay scrollbar's track and thumb stand on one axis.
+struct Bar {
+    track: Rect,
+    thumb: Rect,
+    /// The viewport's length along the axis.
+    visible: f32,
+    /// How far the content scrolls along the axis.
+    range: f32,
+    /// How far the thumb travels.
+    free: f32,
+}
+
+impl Bar {
+    /// The bar of `axis` (1 is vertical) over `viewport`, for content of `size` that scrolls
+    /// `range` and stands at `offset`. `.ui-scroll-region__track`: 8px wide, 2px from the edges;
+    /// 12px clear of the other track when both overflow.
+    fn of(
+        axis: usize,
+        viewport: Rect,
+        (size, range, offset): (Vec2, Vec2, Vec2),
+        overflow: [bool; 2],
+    ) -> Self {
+        let vertical = axis == 1;
+        let clear = |other: bool| if other { 12.0 } else { 2.0 };
+        let [across, down] = overflow;
+        let track = if vertical {
+            Rect::from_min_max(
+                pos2(viewport.right() - 10.0, viewport.top() + 2.0),
+                pos2(viewport.right() - 2.0, viewport.bottom() - clear(across)),
+            )
+        } else {
+            Rect::from_min_max(
+                pos2(viewport.left() + 2.0, viewport.bottom() - 10.0),
+                pos2(viewport.right() - clear(down), viewport.bottom() - 2.0),
+            )
+        };
+        let pick = |v: Vec2| if vertical { v.y } else { v.x };
+        let (length, visible, total) = (pick(track.size()), pick(viewport.size()), pick(size));
+        let range = pick(range);
+        let thumb_length = if range <= 0.0 || length <= 0.0 {
+            length.max(0.0)
+        } else {
+            (length * visible / total.max(1.0)).clamp(24.0_f32.min(length), length)
+        };
+        let free = (length - thumb_length).max(0.0);
+        let at = if range > 0.0 {
+            free * pick(offset) / range
+        } else {
+            0.0
+        };
+        let thumb = if vertical {
+            Rect::from_min_size(
+                pos2(track.left(), track.top() + at),
+                vec2(8.0, thumb_length),
+            )
+        } else {
+            Rect::from_min_size(
+                pos2(track.left() + at, track.top()),
+                vec2(thumb_length, 8.0),
+            )
+        };
+        Self {
+            track,
+            thumb,
+            visible,
+            range,
+            free,
+        }
+    }
 }

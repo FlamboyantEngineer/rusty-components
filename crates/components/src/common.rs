@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use egui::{
     Color32, CornerRadius, FocusDirection, FontId, Frame, Galley, Margin, Painter, Rect, Response,
-    RichText, Stroke, StrokeKind, Ui, WidgetText,
+    RichText, Sense, Stroke, StrokeKind, Ui, WidgetText,
 };
 use rusty_theme::Theme;
 
@@ -35,6 +35,16 @@ use rusty_theme::Theme;
 pub(crate) fn repaint_after_seconds(ctx: &egui::Context, seconds: f64) {
     if let Ok(wait) = std::time::Duration::try_from_secs_f64(seconds.max(0.0)) {
         ctx.request_repaint_after(wait);
+    }
+}
+
+/// How a control that presses takes the pointer: a disabled one only shows it, and takes no
+/// focus.
+pub(crate) fn press_sense(disabled: bool) -> Sense {
+    if disabled {
+        Sense::hover()
+    } else {
+        Sense::click()
     }
 }
 

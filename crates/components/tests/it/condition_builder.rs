@@ -324,7 +324,10 @@ fn rules_show_their_messages() {
 // RC-LAYOUT-4.1
 #[test]
 fn stands_in_its_place_from_the_first_frame() {
-    super::first_frame::stands_from_its_first_frame("ConditionBuilder", &mut builder(tree()));
+    super::first_frame::assert_stands_from_its_first_frame(
+        "ConditionBuilder",
+        &mut builder(tree()),
+    );
 }
 
 // RC-CONDITION-BUILDER-1.3: with the clock, an empty date opens its calendar on today's month.

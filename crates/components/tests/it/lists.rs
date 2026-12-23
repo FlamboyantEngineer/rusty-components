@@ -374,10 +374,10 @@ fn empty_lists_show_their_empty_state() {
 // RC-LIST-ROW-1.2: a list with no row to stop at (empty, or every row disabled) is at rest.
 #[test]
 fn a_list_with_no_enabled_row_is_at_rest() {
-    Harness::new_ui(|ui| {
+    let mut empty = Harness::new_ui(|ui| {
         List::new("empty").show(ui, |_| {});
-    })
-    .run();
+    });
+    assert!(empty.try_run().is_ok(), "an empty list rests");
     let mut harness = Harness::new_ui_state(
         |ui, enabled: &mut bool| {
             List::new("disabled").show(ui, |list| {
@@ -388,7 +388,13 @@ fn a_list_with_no_enabled_row_is_at_rest() {
     );
     harness.run();
     *harness.state_mut() = false;
-    harness.run();
+    assert!(harness.try_run().is_ok(), "a list of disabled rows rests");
+    harness.key_press(egui::Key::Tab);
+    assert_eq!(
+        focused_label(&harness),
+        None,
+        "a list of disabled rows has no tab stop"
+    );
 }
 
 // RC-LIST-ROW-3.3: with replaced selection, Shift with an arrow extends the range from the last

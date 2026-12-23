@@ -289,6 +289,47 @@ struct Memory {
     column_drag: Option<Drag>,
 }
 
+impl Memory {
+    /// Keeps a card's new height, `grown` from the one it was drawn at, and forgets the heights of
+    /// cards the board no longer holds, so the map stays bounded.
+    fn remember_height(&mut self, key: &str, grown: f32, height: f32, keys: &[String]) {
+        self.heights.insert(key.to_owned(), height);
+        self.grown += grown;
+        if self.heights.len() > keys.len() {
+            let kept: std::collections::HashSet<&str> = keys.iter().map(String::as_str).collect();
+            self.heights.retain(|key, _| kept.contains(key.as_str()));
+        }
+    }
+
+    /// Follows focus to and from the card `response` draws: a card that is not its cell's tab
+    /// stop still takes focus asked for by assistive technology, becoming the tab stop.
+    fn follow_focus<T>(&mut self, ui: &Ui, response: &Response, place: &CardPlace<'_, T>) {
+        let key = place.key;
+        let cell = (place.lane, place.column);
+        if !place.current
+            && ui.input(|input| {
+                input.has_accesskit_action_request(response.id, egui::accesskit::Action::Focus)
+            })
+        {
+            self.focus = Some(key.to_owned());
+            self.current.insert(cell, key.to_owned());
+            ui.ctx().request_repaint();
+        }
+        let name = place.text.to_owned();
+        response.widget_info(|| WidgetInfo::labeled(Role::Row, true, &name));
+        if self.focus.as_deref() == Some(key) {
+            response.request_focus();
+            self.focus = None;
+        }
+        if response.has_focus() {
+            self.held = Some((key.to_owned(), place.lane, place.column, place.position));
+        }
+        if response.has_focus() || response.clicked() {
+            self.current.insert(cell, key.to_owned());
+        }
+    }
+}
+
 /// A pointer drag of a card or a column.
 #[derive(Clone, Debug)]
 struct Drag {
@@ -1025,33 +1066,7 @@ impl<T> Board<'_, T> {
             sense |= touch::drag_sense(ui);
         }
         let response = crate::common::drag::primary(ui.interact(rect, card_id, sense));
-        // A card that is not its cell's tab stop still takes focus asked for by assistive
-        // technology, becoming the tab stop.
-        if !place.current
-            && ui.input(|input| {
-                input.has_accesskit_action_request(card_id, egui::accesskit::Action::Focus)
-            })
-        {
-            memory.focus = Some(key.to_owned());
-            memory
-                .current
-                .insert((place.lane, place.column), key.to_owned());
-            ui.ctx().request_repaint();
-        }
-        let name = place.text.to_owned();
-        response.widget_info(|| WidgetInfo::labeled(Role::Row, true, &name));
-        if memory.focus.as_deref() == Some(key) {
-            response.request_focus();
-            memory.focus = None;
-        }
-        if response.has_focus() {
-            memory.held = Some((key.to_owned(), place.lane, place.column, place.position));
-        }
-        if response.has_focus() || response.clicked() {
-            memory
-                .current
-                .insert((place.lane, place.column), key.to_owned());
-        }
+        memory.follow_focus(ui, &response, place);
         let dragging = memory
             .drag
             .as_ref()
@@ -1110,20 +1125,9 @@ impl<T> Board<'_, T> {
         }
         content(&mut content_ui, place.item, place.collapsed);
         let used = content_ui.min_rect().height();
-        let measured = if place.collapsed {
-            used + handle_height + 4.0 + pad * 2.0
-        } else {
-            used.max(handle_height) + pad * 2.0
-        };
+        let measured = card_height(used, handle_height, pad, place.collapsed);
         if (measured - height).abs() > 0.5 {
-            memory.heights.insert(key.to_owned(), measured);
-            memory.grown += measured - height;
-            // Forget the heights of cards the board no longer holds, so the map stays bounded.
-            if memory.heights.len() > place.keys.len() {
-                let kept: std::collections::HashSet<&str> =
-                    place.keys.iter().map(String::as_str).collect();
-                memory.heights.retain(|key, _| kept.contains(key.as_str()));
-            }
+            memory.remember_height(key, measured - height, measured, place.keys);
             crate::common::lay_out_again(ui.ctx(), known.is_none(), "a board card's height");
         }
         if focus_visible(&response) {
@@ -1150,15 +1154,8 @@ impl<T> Board<'_, T> {
                 *dragged_now = true;
             }
         }
-        if self.reorder {
-            let cursor = if dragging {
-                egui::CursorIcon::Grabbing
-            } else {
-                egui::CursorIcon::Grab
-            };
-            if response.hovered() {
-                ui.ctx().set_cursor_icon(cursor);
-            }
+        if self.reorder && response.hovered() {
+            ui.ctx().set_cursor_icon(grab_cursor(dragging));
         }
 
         // Keys: the arrows move between the cell's cards; Alt moves the card (RC-BOARD-2.3, 4.1).
@@ -1373,4 +1370,23 @@ fn count_pill(ui: &mut Ui, theme: &Theme, text: &str, name: &str, over: bool) {
         .galley(rect.center() - text.size() / 2.0, text, color);
     let name = name.to_owned();
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
+}
+
+/// The pointer over a card that moves: grabbing while dragged.
+const fn grab_cursor(dragging: bool) -> egui::CursorIcon {
+    if dragging {
+        egui::CursorIcon::Grabbing
+    } else {
+        egui::CursorIcon::Grab
+    }
+}
+
+/// A card's height from its content's, `pad` around: collapsed, the handle is above the content,
+/// 4 px from it; else beside it.
+fn card_height(content: f32, handle: f32, pad: f32, collapsed: bool) -> f32 {
+    if collapsed {
+        content + handle + 4.0 + pad * 2.0
+    } else {
+        content.max(handle) + pad * 2.0
+    }
 }
