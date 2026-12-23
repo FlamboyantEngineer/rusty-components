@@ -244,7 +244,9 @@ impl<'a> MaskedTextField<'a> {
         let settled = !memory.refused && memory.composed.is_none();
         crate::common::memory::keep_settled(ui.ctx(), memory_id, memory.clone(), settled);
 
-        if *self.value != raw {
+        // Only an edit or a commit writes: showing a value never changes it, though the mask reads
+        // less than the value holds (RC-MASKED-TEXT-FIELD-1.2).
+        if (changed || response.committed.is_some()) && *self.value != raw {
             self.value.clone_from(&raw);
         }
         // What the mask kept, which is not the text the field committed when focus left a
