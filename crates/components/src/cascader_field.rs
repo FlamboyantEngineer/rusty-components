@@ -629,13 +629,8 @@ impl<'a> CascaderField<'a> {
         let mut retry = None;
         let focus_now = memory.focus_now;
         memory.focus_now = false;
-        let dialog_id = id.with("dialog");
-        let label = self.options.label.clone();
         let ((), rect, _, _) = float.show(ui.ctx(), id.with("popover"), Order::Foreground, |ui| {
-            ui.ctx().accesskit_node_builder(dialog_id, |node| {
-                node.set_role(Role::Dialog);
-                node.set_label(label.clone());
-            });
+            crate::overlay::describe(ui, Role::Dialog, &self.options.label);
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             egui::ScrollArea::horizontal()
                 .id_salt(id.with("row"))

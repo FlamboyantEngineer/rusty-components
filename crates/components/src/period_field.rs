@@ -429,6 +429,7 @@ impl<'a> PeriodField<'a> {
             let page_before = memory.page;
             let ((), rect, _, _) =
                 float.show(ui.ctx(), id.with("popover"), Order::Foreground, |ui| {
+                    crate::overlay::describe(ui, Role::Dialog, &self.options.label);
                     // `.ui-period-field__dialog { padding: 8px }`, `.ui-period-field__picker
                     // { gap: 8px }`.
                     egui::Frame::new()

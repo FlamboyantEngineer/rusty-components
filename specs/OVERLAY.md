@@ -58,6 +58,9 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
 - **3.6** The list, calendar, picker or panel a field or a navigation menu keeps open goes with it:
   one that is not drawn any more (its page changed) is closed when it comes back, and a field reports
   it closed. An item a caller holds open (`NavigationMenu::show_with`) stays the caller's.
+- **3.7** What a field opens beside its options is one dialog, named by the field, that holds its
+  controls: a date's calendar, a period's page, a color's picker and a cascader's panels. The emoji
+  picker is one, too, in place or in its trigger's popover.
 
 Differences from ui-components: egui has no DOM order, so the stops of an overlay follow the order
 in which it draws them, and the overlay's own node, which takes focus on open, is a Tab stop too.

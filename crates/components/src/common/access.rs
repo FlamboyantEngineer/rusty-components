@@ -61,8 +61,12 @@ pub fn accesskit_node(ctx: &Context, id: Id, write: &mut dyn FnMut(&mut accesski
 /// its response (RC-FOCUS-2.2).
 #[cfg(any(feature = "canvas", feature = "compare", feature = "conversation"))]
 pub(crate) fn placed(response: &Response) {
-    let rect = response.rect;
-    accesskit_node(&response.ctx, response.id, &mut |node| {
+    placed_at(&response.ctx, response.id, response.rect);
+}
+
+/// [`placed`] for the node `id` of a `Ui` whose response is out of reach.
+pub(crate) fn placed_at(ctx: &Context, id: Id, rect: egui::Rect) {
+    accesskit_node(ctx, id, &mut |node| {
         node.set_bounds(accesskit::Rect {
             x0: rect.min.x.into(),
             y0: rect.min.y.into(),

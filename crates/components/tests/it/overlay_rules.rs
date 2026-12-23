@@ -9,10 +9,11 @@ use egui_kittest::{
 use rusty_components::{
     Button, CascaderField, CascaderOption, ColorField, Combobox, Command, CommandPalette,
     ConfirmDialog, ConfirmOutcome, Date, DateTimeField, Dialog, DialogAction, DialogFocus,
-    Disclosure, Drawer, DropdownMenu, Input, LeaveDecision, LoadingCard, LoadingRegion,
-    NavigationLink, NavigationMenu, PeoplePicker, PeriodField, PickerOption, PickerPerson, Popover,
-    RelativeDateField, Select, SelectField, ToastContent, ToastOptions, ToastQueue, ToastRegion,
-    TooltipExt as _, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor, context_menu,
+    Disclosure, Drawer, DropdownMenu, EmojiPicker, Input, LeaveDecision, LoadingCard,
+    LoadingRegion, NavigationLink, NavigationMenu, PeoplePicker, PeriodField, PickerOption,
+    PickerPerson, Placement, Popover, RelativeDateField, Select, SelectField, ToastContent,
+    ToastOptions, ToastQueue, ToastRegion, TooltipExt as _, Tour, TourStep, TourTarget,
+    UnsavedChangesGuard, UnsavedEditor, context_menu,
 };
 
 /// Passes an overlay takes to open, close or settle at most.
@@ -1118,6 +1119,50 @@ fn a_field_left_open_reports_that_it_closed() {
             harness.run_steps(PASSES);
         }
         assert_eq!(harness.state().1[index], [true, false], "{label}");
+    }
+}
+
+// RC-OVERLAY-3.7: the calendar, the periods, the colors, the options and the emoji a widget opens
+// are one dialog, named as the field, that holds its controls.
+#[test]
+fn a_picker_is_one_dialog_around_its_controls() {
+    for (picker, role, inside) in [
+        (Picker::Date, Role::Button, "Next"),
+        (Picker::Period, Role::Button, "Next"),
+        (Picker::Color, Role::Slider, "Hue"),
+        (Picker::Cascader, Role::ListBoxOption, "Beta"),
+    ] {
+        let mut harness = harness(None, move |ui, value| picker.show(ui, value));
+        picker.open(&mut harness);
+        assert_eq!(harness.query_all_by_role(Role::Dialog).count(), 1);
+        let dialog = harness.get_by_role_and_label(Role::Dialog, "Pick");
+        assert!(
+            dialog.query_by_role_and_label(role, inside).is_some(),
+            "{picker:?} holds {inside}"
+        );
+    }
+    for popover in [false, true] {
+        let mut harness = harness((), move |ui, ()| {
+            let picker = EmojiPicker::new("emoji");
+            if popover {
+                let trigger = ui.add(Button::new("Pick"));
+                picker.popover(&trigger, Placement::BOTTOM);
+            } else {
+                picker.show(ui);
+            }
+        });
+        if popover {
+            click(&mut harness, "Pick");
+        }
+        let dialog = harness.get_by_role(Role::Dialog);
+        assert_eq!(
+            dialog.accesskit_node().label().as_deref(),
+            Some("Emoji picker")
+        );
+        assert!(
+            dialog.query_all_by_role(Role::Tab).count() > 1,
+            "it holds its categories, popover: {popover}"
+        );
     }
 }
 
