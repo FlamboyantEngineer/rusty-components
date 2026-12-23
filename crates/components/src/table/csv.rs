@@ -1,7 +1,7 @@
 //! Comma-separated values by RFC 4180 (RC-TABLE-16): Windows line breaks between rows, and a cell
 //! holding the delimiter, a quote or a line break wrapped in quotes with its quotes doubled.
 
-use super::{CellValue, TableColumn, rows::unsigned_zero};
+use super::{CellValue, TableColumn, edit::is_plain_decimal, rows::unsigned_zero};
 
 /// The byte order mark that tells spreadsheet applications a file is UTF-8
 /// (`CSV_BYTE_ORDER_MARK`). [`format_csv`] never writes it; a file may start with it.
@@ -42,20 +42,9 @@ impl std::fmt::Display for InvalidDelimiter {
 
 impl std::error::Error for InvalidDelimiter {}
 
-/// Plain decimal text: a sign, digits and a fraction (`^[+-]?(?:\d+\.?\d*|\.\d+)$`).
-fn is_plain_number(text: &str) -> bool {
-    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
-    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
-    let all_digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
-    (!whole.is_empty() || !fraction.is_empty())
-        && all_digits(whole)
-        && all_digits(fraction)
-        && (!whole.is_empty() || digits.starts_with('.'))
-}
-
 fn guard_formula(text: &str) -> String {
     let formula = text.starts_with(['=', '+', '-', '@', '\t', '\r']);
-    if formula && !is_plain_number(text) {
+    if formula && !is_plain_decimal(text) {
         format!("'{text}")
     } else {
         text.to_owned()
