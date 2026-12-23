@@ -50,3 +50,6 @@
   go.
 - **3.2** Another button pressed or let go during a drag neither moves the drag's start nor ends
   it; the drag lasts until the primary button is up or Escape.
+- **3.3** A drag let go while its widget is not drawn (the page shows something else for a moment)
+  is over: when the widget draws again nothing moves, nothing is dropped and nothing is left drawn
+  where the drag had taken it.

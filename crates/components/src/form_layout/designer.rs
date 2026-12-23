@@ -291,7 +291,8 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let editable = !self.read_only && self.enabled;
-        if !editable {
+        // A drag let go while no designer drew is over (RC-FOCUS-3.3).
+        if !editable || crate::common::drag::over(ui.ctx()) {
             memory.drag = None;
         }
         // Forget a selection whose node is gone.
@@ -356,7 +357,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
             let (released, escape) = ui.input(|input| {
                 (
-                    input.pointer.primary_released() || !input.pointer.primary_down(),
+                    input.pointer.primary_released(),
                     input.key_pressed(Key::Escape),
                 )
             });

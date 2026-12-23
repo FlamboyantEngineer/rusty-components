@@ -9,7 +9,10 @@ use rusty_theme::{Theme, Weight};
 
 use crate::{
     Glyph,
-    common::{focus_visible, galley, paint_focus_halo},
+    common::{
+        focus_visible, galley, paint_focus_halo,
+        press::{in_layer, pressed_on, pressed_within},
+    },
     overlay::{stack_touch, take_escape},
 };
 
@@ -189,13 +192,11 @@ impl NavigationMenu {
         // An open key naming no item leaves every panel closed; the key stays the caller's.
         let shown = state.open.clone().filter(|key| items.contains(key));
         if shown.is_some() {
-            let inside = |pos: egui::Pos2| {
-                list_rect.contains(pos) || state.panel_rect.is_some_and(|rect| rect.contains(pos))
-            };
-            let pressed_outside = ui.input(|input| {
-                input.pointer.any_pressed()
-                    && input.pointer.interact_pos().is_some_and(|pos| !inside(pos))
-            });
+            let on_panel = state
+                .panel_rect
+                .is_some_and(|rect| pressed_within(ui.ctx(), rect));
+            let pressed_outside =
+                !on_panel && pressed_on(ui.ctx(), ui.layer_id(), &[list_rect]) == Some(false);
             if pressed_outside || followed.is_some() {
                 state.open = None;
             }
@@ -480,13 +481,12 @@ impl NavigationMenuUi<'_> {
         }
         if is_open && state.by_pointer && !state.pinned {
             let over = response.hovered()
-                || self.ui.input(|input| {
-                    input.pointer.hover_pos().is_some_and(|pos| {
-                        state
-                            .panel_rect
-                            .is_some_and(|rect| rect.expand(8.0).contains(pos))
-                            || response.rect.contains(pos)
-                    })
+                || self.ui.ctx().pointer_hover_pos().is_some_and(|pos| {
+                    let at = in_layer(self.ui.ctx(), response.layer_id, pos);
+                    state
+                        .panel_rect
+                        .is_some_and(|rect| rect.expand(8.0).contains(pos))
+                        || response.rect.contains(at)
                 });
             if over {
                 state.left_at = None;

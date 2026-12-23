@@ -15,7 +15,7 @@ pub use field::{ComboboxField, ComboboxFieldResponse};
 
 use crate::{
     Glyph, PickerEntry, PickerOption, Spinner, TextMatchQuery,
-    common::focus_visible,
+    common::{focus_visible, press::pressed_on},
     field::{FrameState, ValidationStatus, control_frame_shapes},
     overlay::out_of_sight,
     picker::{
@@ -917,12 +917,10 @@ impl Combobox<'_> {
         }
 
         // Keeping focus in the input through presses on the list and the buttons.
-        let parts = [
-            run.memory.popup,
-            Some(toggle_rect),
-            clear.as_ref().map(|clear| clear.rect),
-        ];
-        let held = keep_focus || focused_before && pressed_on(ui, &parts);
+        let clear_rect = clear.as_ref().map_or(toggle_rect, |clear| clear.rect);
+        let on_a_button =
+            || pressed_on(ui.ctx(), ui.layer_id(), &[toggle_rect, clear_rect]) == Some(true);
+        let held = keep_focus || focused_before && on_a_button();
         if editable && held {
             ui.memory_mut(|m| m.request_focus(input_id));
         }
@@ -1107,17 +1105,6 @@ impl Combobox<'_> {
 fn creatable(text: &str, all: &[PickerEntry]) -> bool {
     let wanted = fold_case(text);
     !text.is_empty() && !picker_options(all).any(|option| fold_case(&option.label) == wanted)
-}
-
-/// Whether a press this pass landed on one of the shown `parts`.
-fn pressed_on(ui: &Ui, parts: &[Option<Rect>]) -> bool {
-    ui.input(|input| {
-        input.pointer.any_pressed()
-            && input
-                .pointer
-                .interact_pos()
-                .is_some_and(|pos| parts.iter().flatten().any(|part| part.contains(pos)))
-    })
 }
 
 /// Whether the input takes keys: it has focus, or Escape just took it, which egui drops before

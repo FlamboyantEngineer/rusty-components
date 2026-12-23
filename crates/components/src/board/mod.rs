@@ -282,7 +282,7 @@ struct Memory {
     held: Option<(String, usize, usize, usize)>,
     /// A column handle to focus this pass.
     focus_column: Option<String>,
-    /// Where cells, cards and headers were drawn last pass.
+    /// Where cells, cards (while a button is down) and headers were drawn last pass.
     cells: Vec<(Rect, usize, usize)>,
     cards: Vec<(Rect, String, usize, usize)>,
     headers: Vec<(Rect, usize)>,
@@ -441,8 +441,9 @@ impl<T> Board<'_, T> {
         }
         let total_width = (x - GAP).max(0.0);
 
-        // Escape abandons a drag; a release ends it.
-        if ui.input(|input| input.key_pressed(Key::Escape)) {
+        // Escape abandons a drag; a release ends it, also one while the board was not drawn
+        // (RC-FOCUS-3.3).
+        if ui.input(|input| input.key_pressed(Key::Escape)) || crate::common::drag::over(ui.ctx()) {
             memory.drag = None;
             memory.column_drag = None;
         }
@@ -461,7 +462,7 @@ impl<T> Board<'_, T> {
         let landing = Self::landing(&memory, pointer);
         let column_landing = self.column_landing(&memory, pointer);
 
-        let mut out = BoardResponse {
+        let out = BoardResponse {
             response: ui.interact(Rect::NOTHING, id, Sense::hover()),
             action: None,
             moved: None,
@@ -469,12 +470,20 @@ impl<T> Board<'_, T> {
             add_card: None,
             collapsed_changed: false,
         };
+        let mut run = Run {
+            id,
+            theme,
+            memory,
+            out,
+        };
         let mut next_cells = Vec::new();
+        // Only a drag asks where the cards are.
+        let tracked = run.memory.drag.is_some() || ui.input(|input| input.pointer.any_down());
         let mut next_cards = Vec::new();
+        let mut held_drawn = false;
         let mut next_headers = Vec::new();
-        let mut dragged_now = false;
         let start = ui.cursor().min;
-        let scroll = ScrollArea::horizontal()
+        ScrollArea::horizontal()
             .id_salt(id.with("viewport"))
             .auto_shrink([false, true])
             .show_revealing(ui, |ui| {
@@ -484,7 +493,7 @@ impl<T> Board<'_, T> {
                     ui.allocate_exact_size(vec2(total_width, HEADER_HEIGHT), Sense::hover());
                 let origin = header_row.min;
                 // Column headers (RC-BOARD-1.1, 1.2, 1.4, 1.9, 1.10, 3).
-                for (index, column) in self.columns.iter().enumerate() {
+                for index in 0..self.columns.len() {
                     let (Some(&left), Some(&width), Some(&count)) =
                         (lefts.get(index), widths.get(index), counts.get(index))
                     else {
@@ -495,40 +504,22 @@ impl<T> Board<'_, T> {
                         vec2(width, HEADER_HEIGHT),
                     );
                     next_headers.push((rect, index));
-                    self.header(
-                        ui,
-                        id,
-                        &theme,
-                        &mut memory,
-                        &mut out,
-                        rect,
-                        index,
-                        count,
-                        column_landing.as_ref(),
-                    );
-                    let _ = column;
+                    self.header(ui, &mut run, rect, index, count, column_landing.as_ref());
                 }
                 for (lane_index, lane_cells) in cells.iter().enumerate() {
                     let lane = self.lanes.get(lane_index);
                     let lane_top = ui.cursor().min.y;
                     let lane_collapsed =
-                        lane.is_some_and(|lane| memory.collapsed_lanes.contains(&lane.id));
+                        lane.is_some_and(|lane| run.memory.collapsed_lanes.contains(&lane.id));
                     if let Some(lane) = lane {
                         let count: usize = lane_cells.iter().map(Vec::len).sum();
-                        Self::lane_header(
-                            ui,
-                            &theme,
-                            &mut memory,
-                            &mut out,
-                            lane,
-                            count,
-                            total_width,
-                        );
+                        Self::lane_header(ui, &mut run, lane, count, total_width);
                     }
                     if lane_collapsed {
                         continue;
                     }
-                    let height = memory
+                    let height = run
+                        .memory
                         .rows
                         .get(&lane_index)
                         .copied()
@@ -562,8 +553,8 @@ impl<T> Board<'_, T> {
                         cell_response.widget_info(|| WidgetInfo::labeled(Role::Grid, true, &name));
                         ui.painter().rect_filled(
                             rect,
-                            rusty_theme::radius(theme.tokens.radius),
-                            theme.canvas(),
+                            rusty_theme::radius(run.theme.tokens.radius),
+                            run.theme.canvas(),
                         );
                         let mut cell_ui = ui.new_child(
                             UiBuilder::new()
@@ -576,13 +567,14 @@ impl<T> Board<'_, T> {
                         );
                         cell_ui.spacing_mut().item_spacing.y = 0.0;
                         cell_ui.add_space(4.0);
-                        let current = memory
+                        let current = run
+                            .memory
                             .current
                             .get(&(lane_index, column_index))
                             .filter(|key| cell.iter().any(|index| keys.get(*index) == Some(*key)))
                             .cloned()
                             .or_else(|| cell.first().and_then(|index| keys.get(*index)).cloned());
-                        memory.grown = 0.0;
+                        run.memory.grown = 0.0;
                         for (position, item_index) in cell.iter().enumerate() {
                             let (Some(key), Some(item), Some(text)) = (
                                 keys.get(*item_index),
@@ -593,10 +585,7 @@ impl<T> Board<'_, T> {
                             };
                             let rect = self.card(
                                 &mut cell_ui,
-                                id,
-                                &theme,
-                                &mut memory,
-                                &mut out,
+                                &mut run,
                                 &mut card,
                                 &CardPlace {
                                     item,
@@ -617,9 +606,11 @@ impl<T> Board<'_, T> {
                                         lane_cells.get(column_index + 1).map(Vec::as_slice),
                                     ),
                                 },
-                                &mut dragged_now,
                             );
-                            next_cards.push((rect, key.clone(), lane_index, column_index));
+                            if tracked {
+                                next_cards.push((rect, key.clone(), lane_index, column_index));
+                            }
+                            held_drawn |= held.as_ref().is_some_and(|(held, ..)| held == key);
                             cell_ui.add_space(CARD_SPACING);
                         }
                         let open = !is_collapsed;
@@ -639,7 +630,7 @@ impl<T> Board<'_, T> {
                                     .full_width(true),
                             );
                             if added.clicked() {
-                                out.add_card = Some(BoardCell {
+                                run.out.add_card = Some(BoardCell {
                                     column: column.id.clone(),
                                     lane: lane.map(|lane| lane.id.clone()),
                                 });
@@ -647,17 +638,17 @@ impl<T> Board<'_, T> {
                         }
                         cell_ui.add_space(4.0);
                         // By the heights the cards measured this pass, not the ones drawn.
-                        tallest = tallest.max(cell_ui.min_rect().height() + memory.grown);
+                        tallest = tallest.max(cell_ui.min_rect().height() + run.memory.grown);
                         // Where a dragged card would land (RC-BOARD-2.2).
                         if let Some(landing) = &landing
                             && landing.lane == lane_index
                             && landing.column == column_index
                         {
-                            let accent = theme.accent();
+                            let accent = run.theme.accent();
                             if landing.line.is_nan() {
                                 ui.painter().rect_stroke(
                                     rect,
-                                    rusty_theme::radius(theme.tokens.radius),
+                                    rusty_theme::radius(run.theme.tokens.radius),
                                     Stroke::new(2.0, accent),
                                     StrokeKind::Inside,
                                 );
@@ -674,7 +665,7 @@ impl<T> Board<'_, T> {
                         }
                     }
                     if (tallest - height).abs() > 0.5 {
-                        let first = memory.rows.insert(lane_index, tallest).is_none();
+                        let first = run.memory.rows.insert(lane_index, tallest).is_none();
                         crate::common::lay_out_again(ui.ctx(), first, "a board lane's height");
                     }
                     if let Some(lane) = lane {
@@ -689,14 +680,13 @@ impl<T> Board<'_, T> {
                             .widget_info(|| WidgetInfo::labeled(Role::Group, true, &title));
                     }
                 }
-                let drags = [&memory.drag, &memory.column_drag];
+                let drags = [&run.memory.drag, &run.memory.column_drag];
                 if drags.into_iter().flatten().any(|drag| drag.moved) {
                     let across = egui::Vec2b::new(true, false);
                     auto_scroll(ui, ui.clip_rect(), ui.min_rect(), across);
                 }
             });
-        let _ = scroll;
-        let drags = [&mut memory.drag, &mut memory.column_drag];
+        let drags = [&mut run.memory.drag, &mut run.memory.column_drag];
         if let Some(drag) = drags.into_iter().flatten().find(|drag| drag.moved) {
             let drawn = Rect::from_min_max(start, ui.min_rect().max);
             auto_scroll_around(ui, drawn, &mut drag.owed);
@@ -704,61 +694,75 @@ impl<T> Board<'_, T> {
 
         // Drops (RC-BOARD-2.2, 3.1).
         if released {
-            if let Some(drag) = memory.drag.take()
+            if let Some(drag) = run.memory.drag.take()
                 && drag.moved
                 && let Some(landing) = landing
-                && let Some(column) = self.columns.get(landing.column)
+                && let Some(moved) = self.move_to(
+                    &drag.key,
+                    (landing.lane, landing.column),
+                    landing.target,
+                    landing.position,
+                )
             {
-                out.moved = Some(BoardMove {
-                    key: drag.key.clone(),
-                    column: column.id.clone(),
-                    lane: self.lanes.get(landing.lane).map(|lane| lane.id.clone()),
-                    target: landing.target,
-                    position: landing.position,
-                });
-                memory
+                run.out.moved = Some(moved);
+                run.memory
                     .current
                     .insert((landing.lane, landing.column), drag.key.clone());
-                memory.focus = Some(drag.key);
+                run.memory.focus = Some(drag.key);
                 ui.ctx().request_repaint();
             }
-            if let Some(drag) = memory.column_drag.take()
+            if let Some(drag) = run.memory.column_drag.take()
                 && drag.moved
                 && let Some((target, position)) = column_landing
                 && let Some(target) = self.columns.get(target)
             {
-                out.column_moved = Some(BoardColumnMove {
+                run.out.column_moved = Some(BoardColumnMove {
                     key: drag.key,
                     target: target.id.clone(),
                     position,
                 });
             }
         }
-        let _ = dragged_now;
         // The focused card went away: its nearest neighbour in the cell takes focus (RC-BOARD-4.1).
-        if memory.held.is_none()
+        if run.memory.held.is_none()
             && let Some((key, lane, column, position)) = held
-            && !next_cards.iter().any(|(_, drawn, _, _)| *drawn == key)
+            && !held_drawn
             && crate::common::focus_is_free(ui, id.with(("card", key.as_str())))
             && let Some(cell) = cells.get(lane).and_then(|lane| lane.get(column))
             && let Some(next) = cell.get(position).or(cell.last())
             && let Some(next) = keys.get(*next)
         {
-            memory.current.insert((lane, column), next.clone());
-            memory.focus = Some(next.clone());
+            run.memory.current.insert((lane, column), next.clone());
+            run.memory.focus = Some(next.clone());
             ui.ctx().request_repaint();
         }
-        memory.cells = next_cells;
-        memory.cards = next_cards;
-        memory.headers = next_headers;
+        run.memory.cells = next_cells;
+        run.memory.cards = next_cards;
+        run.memory.headers = next_headers;
         let rect = Rect::from_min_max(start, ui.min_rect().max);
         let response = ui.interact(rect, id, Sense::hover());
         let label = self.label.clone();
         response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
-        out.response = response;
-        crate::common::memory::put_state(ui.ctx(), id, memory);
-        self.column_actions = None;
-        out
+        run.out.response = response;
+        crate::common::memory::put_state(ui.ctx(), id, run.memory);
+        run.out
+    }
+
+    /// The move of the card `key` to a column of a lane, before or after `target`.
+    fn move_to(
+        &self,
+        key: &str,
+        (lane, column): (usize, usize),
+        target: Option<String>,
+        position: BoardPosition,
+    ) -> Option<BoardMove> {
+        Some(BoardMove {
+            key: key.to_owned(),
+            column: self.columns.get(column)?.id.clone(),
+            lane: self.lanes.get(lane).map(|lane| lane.id.clone()),
+            target,
+            position,
+        })
     }
 
     /// Where the dragged card would land under the pointer, from last pass's layout.
@@ -815,19 +819,18 @@ impl<T> Board<'_, T> {
     }
 
     /// One column header.
-    #[expect(clippy::too_many_arguments, reason = "The pass's shared state")]
     fn header(
         &mut self,
         ui: &mut Ui,
-        id: Id,
-        theme: &Theme,
-        memory: &mut Memory,
-        out: &mut BoardResponse,
+        run: &mut Run,
         rect: Rect,
         index: usize,
         count: usize,
         landing: Option<&(usize, BoardPosition)>,
     ) {
+        let Run {
+            theme, memory, out, ..
+        } = run;
         let tokens = theme.tokens;
         let Some(column) = self.columns.get(index) else {
             return;
@@ -973,19 +976,13 @@ impl<T> Board<'_, T> {
             };
             ui.painter().rect_filled(bar, CornerRadius::ZERO, accent);
         }
-        let _ = id;
     }
 
     /// A lane's header: its toggle, icon, title and count (RC-BOARD-1.3).
-    fn lane_header(
-        ui: &mut Ui,
-        theme: &Theme,
-        memory: &mut Memory,
-        out: &mut BoardResponse,
-        lane: &BoardLane,
-        count: usize,
-        width: f32,
-    ) {
+    fn lane_header(ui: &mut Ui, run: &mut Run, lane: &BoardLane, count: usize, width: f32) {
+        let Run {
+            theme, memory, out, ..
+        } = run;
         let tokens = theme.tokens;
         let (rect, _) =
             ui.allocate_exact_size(vec2(width.min(400.0), LANE_HEADER_HEIGHT), Sense::hover());
@@ -1039,18 +1036,19 @@ impl<T> Board<'_, T> {
     }
 
     /// One card: its row, handle and content, its press, keys and drag.
-    #[expect(clippy::too_many_arguments, reason = "The pass's shared state")]
     fn card(
         &self,
         ui: &mut Ui,
-        id: Id,
-        theme: &Theme,
-        memory: &mut Memory,
-        out: &mut BoardResponse,
+        run: &mut Run,
         content: &mut impl FnMut(&mut Ui, &T, bool),
         place: &CardPlace<'_, T>,
-        dragged_now: &mut bool,
     ) -> Rect {
+        let Run {
+            id,
+            theme,
+            memory,
+            out,
+        } = run;
         let tokens = theme.tokens;
         let key = place.key;
         let width = ui.available_width();
@@ -1075,17 +1073,20 @@ impl<T> Board<'_, T> {
             .as_ref()
             .is_some_and(|drag| drag.moved && drag.key == key);
         let radius = rusty_theme::radius(tokens.radius);
-        let mut painter = ui.painter().clone();
-        if dragging {
-            painter.set_opacity(tokens.dragging_opacity);
+        // A card scrolled away draws no frame.
+        if ui.is_rect_visible(rect) {
+            let mut painter = ui.painter().clone();
+            if dragging {
+                painter.set_opacity(tokens.dragging_opacity);
+            }
+            painter.rect_filled(rect, radius, theme.raised());
+            let edge = if response.hovered() {
+                theme.border_strong()
+            } else {
+                theme.border()
+            };
+            painter.rect_stroke(rect, radius, Stroke::new(1.0, edge), StrokeKind::Inside);
         }
-        painter.rect_filled(rect, radius, theme.raised());
-        let edge = if response.hovered() {
-            theme.border_strong()
-        } else {
-            theme.border()
-        };
-        painter.rect_stroke(rect, radius, Stroke::new(1.0, edge), StrokeKind::Inside);
         // `.ui-board__card { padding: 8px; gap: 4px }`; collapsed: `padding: 4px`, the handle above.
         let pad = if place.collapsed { 4.0 } else { 8.0 };
         let mut inner = rect.shrink(pad);
@@ -1154,7 +1155,6 @@ impl<T> Board<'_, T> {
                     moved: false,
                     owed: 0.0,
                 });
-                *dragged_now = true;
             }
         }
         if self.reorder && response.hovered() {
@@ -1208,27 +1208,14 @@ impl<T> Board<'_, T> {
                     ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
                 }
                 (None, Some(step)) if self.reorder => {
-                    let lane = self.lanes.get(place.lane).map(|lane| lane.id.clone());
                     let within = |target: Option<&String>, position| {
-                        let column = self.columns.get(place.column)?;
-                        target.map(|target| BoardMove {
-                            key: key.to_owned(),
-                            column: column.id.clone(),
-                            lane: lane.clone(),
-                            target: Some(target.clone()),
-                            position,
-                        })
+                        let cell = (place.lane, place.column);
+                        self.move_to(key, cell, Some(target?.clone()), position)
                     };
                     let across = |column: usize, cards: &[usize]| {
                         let (target, position) =
                             moves::same_place(&keys_of(cards, place.keys), position);
-                        self.columns.get(column).map(|column| BoardMove {
-                            key: key.to_owned(),
-                            column: column.id.clone(),
-                            lane: lane.clone(),
-                            target,
-                            position,
-                        })
+                        self.move_to(key, (place.lane, column), target, position)
                     };
                     let chosen = match step {
                         Step::Previous => within(
@@ -1271,6 +1258,14 @@ impl<T> Board<'_, T> {
         }
         rect
     }
+}
+
+/// One pass of a board: what its parts draw with and report to.
+struct Run {
+    id: Id,
+    theme: Theme,
+    memory: Memory,
+    out: BoardResponse,
 }
 
 /// The keys of the items at `indices`.

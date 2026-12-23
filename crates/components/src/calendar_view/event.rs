@@ -7,7 +7,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use super::layout::{self, DAY, Part, Placed, STEP_MINUTES};
+use super::layout::{self, DAY, Part, Placed, STEP_MINUTES, Segment};
 use super::{
     CalendarChangeKind, CalendarDragMode, CalendarEvent, CalendarEventChange, CalendarMenuAction,
     Drag, Run,
@@ -23,43 +23,19 @@ use crate::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum EventShape {
     /// A bar across days, in a month cell or a week's all-day area.
-    Bar {
-        /// Started before the week.
-        before: bool,
-        /// Goes on after the week.
-        after: bool,
-    },
+    Bar,
     /// A block on a time grid.
-    Block {
-        /// Started on an earlier day.
-        before: bool,
-        /// Goes on into a later day.
-        after: bool,
-    },
+    Block,
     /// A row of a crowded day's list.
     List,
     /// A row of an agenda day.
-    Agenda {
-        /// Started on an earlier day.
-        before: bool,
-        /// Goes on into a later day.
-        after: bool,
-    },
+    Agenda,
 }
 
 impl EventShape {
-    fn ends(self) -> (bool, bool) {
-        match self {
-            Self::Bar { before, after }
-            | Self::Block { before, after }
-            | Self::Agenda { before, after } => (before, after),
-            Self::List => (false, false),
-        }
-    }
-
     /// Changes by drag and key: on the grids only, never in a list or the agenda.
     pub fn changes(self) -> bool {
-        matches!(self, Self::Bar { .. } | Self::Block { .. })
+        matches!(self, Self::Bar | Self::Block)
     }
 }
 
@@ -81,17 +57,34 @@ pub(super) struct Drawn {
     pub placed: Placed,
     pub rect: Rect,
     pub shape: EventShape,
+    /// Goes on before what is drawn, and after it.
+    pub ends: (bool, bool),
     pub time: TimeText,
     /// In the Tab sequence: the focused day's events, and every listed one.
     pub tab_stop: bool,
-    /// Tells this drawing from the event's others (a week, a day, a list).
-    pub key: (u8, i64),
+    /// The first day it is drawn on, in its week, day or list.
+    pub day: Date,
 }
 
 impl Drawn {
-    /// The first day it is drawn on, in its week, day or list.
-    pub fn day(&self) -> Date {
-        Date::from_days(self.key.1)
+    /// A bar of `segment` over the run of `days`, at `rect`.
+    pub fn bar(
+        segment: &Segment,
+        days: &[Date],
+        rect: Rect,
+        time: TimeText,
+        tab_stop: bool,
+    ) -> Self {
+        let first = days.get(segment.column).copied();
+        Self {
+            placed: segment.placed,
+            rect,
+            shape: EventShape::Bar,
+            ends: (segment.before, segment.after),
+            time,
+            tab_stop,
+            day: first.unwrap_or(segment.placed.start_day),
+        }
     }
 }
 
@@ -160,7 +153,7 @@ pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
         run.refocused = true;
     }
 
-    let vertical = matches!(drawn.shape, EventShape::Block { .. });
+    let vertical = drawn.shape == EventShape::Block;
     let edges = if resizable {
         let refocus = refocus.as_ref().filter(|_| covers_focus);
         edge_handles(ui, run, drawn, (id, event), refocus)
@@ -198,7 +191,7 @@ pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
             if let Some((days, minutes)) = step_keys(ui, vertical) {
                 stepped = Some((part, days, minutes));
             }
-        } else if (changes || matches!(drawn.shape, EventShape::List))
+        } else if (changes || drawn.shape == EventShape::List)
             && let Some(next) = run.day_key(ui)
         {
             run.move_focus(ui, next);
@@ -291,7 +284,6 @@ pub(super) fn paint_preview(ui: &Ui, run: &Run<'_>, drawn: &Drawn) {
     paint(ui, run, drawn, Look::default(), true);
 }
 
-/// Draws an event (`.ui-calendar-view__event`).
 /// The states an event is drawn in.
 #[derive(Clone, Copy, Debug, Default)]
 struct Look {
@@ -300,6 +292,7 @@ struct Look {
     dragging: bool,
 }
 
+/// Draws an event (`.ui-calendar-view__event`).
 fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
     let theme = &run.theme;
     let tokens = theme.tokens;
@@ -331,7 +324,7 @@ fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
         // `[data-hovered] { filter: brightness(0.96) }`.
         fill = Theme::mix(fill, Color32::BLACK, 0.04);
     }
-    let (before, after) = drawn.shape.ends();
+    let (before, after) = drawn.ends;
     let radius = rusty_theme::radius(tokens.radius_sm);
     let corner = CornerRadius {
         nw: if before { 0 } else { radius.nw },
@@ -339,7 +332,7 @@ fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
         ne: if after { 0 } else { radius.ne },
         se: if after { 0 } else { radius.se },
     };
-    let block = matches!(drawn.shape, EventShape::Block { .. });
+    let block = drawn.shape == EventShape::Block;
     painter.rect_filled(rect, corner, fill);
     if block {
         // `border: 1px solid var(--ref-canvas)`.
@@ -347,7 +340,7 @@ fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
     }
     // `border-inline-start: 3px solid var(--ref-tone)`, none on a bar that started earlier.
     let mut text_left = rect.min.x;
-    if !before || block || matches!(drawn.shape, EventShape::Agenda { .. }) {
+    if !before || block || drawn.shape == EventShape::Agenda {
         let stripe = Rect::from_min_size(rect.min, vec2(3.0, rect.height()));
         painter.rect_filled(
             stripe,
@@ -365,7 +358,7 @@ fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
     let muted = theme.muted();
     let text = theme.text();
     match drawn.shape {
-        EventShape::Block { .. } => {
+        EventShape::Block => {
             // `padding: 1px 4px; font-size: xs; line-height: 1rem`, time above the title.
             let font = theme.font(tokens.font_size_xs, Weight::Regular);
             let width = rect.max.x - text_left - 8.0;
@@ -379,7 +372,7 @@ fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
                 top += height;
             }
         }
-        EventShape::Agenda { .. } => {
+        EventShape::Agenda => {
             // `grid-template-columns: minmax(0, 11rem) 1fr; gap: 12px; padding: 4px 8px`.
             let font = theme.font(tokens.font_size_sm, Weight::Regular);
             let time_width = (rect.width() * 0.4).min(176.0);
@@ -392,11 +385,11 @@ fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
             let galley = wrapped(ui, &event.title, font, text, rect.max.x - 8.0 - title_left);
             painter.galley(pos2(title_left, rect.min.y + 4.0), galley, text);
         }
-        EventShape::Bar { .. } | EventShape::List => {
+        EventShape::Bar | EventShape::List => {
             // `padding: 0 6px; gap: 4px; font-size: sm`, one line cut at the end.
             let font = theme.font(tokens.font_size_sm, Weight::Regular);
             let mut left = text_left + 6.0;
-            let clip = ui.painter_at(rect.shrink2(vec2(0.0, 0.0)));
+            let clip = ui.painter_at(rect);
             if let Some(time) = time {
                 let galley = crate::common::galley(ui, &time, font.clone());
                 let width = galley.size().x;
@@ -460,8 +453,8 @@ fn edge_handles(
     (id, event): (egui::Id, &CalendarEvent),
     refocus: Option<&(String, Part)>,
 ) -> Vec<(Part, Response)> {
-    let (before, after) = drawn.shape.ends();
-    let vertical = matches!(drawn.shape, EventShape::Block { .. });
+    let (before, after) = drawn.ends;
+    let vertical = drawn.shape == EventShape::Block;
     let rect = drawn.rect;
     let reach = if vertical {
         (rect.height() * 0.25).min(6.0)
@@ -522,7 +515,7 @@ fn follow_drag(
             event: event.id.clone(),
             part,
             source: event.when,
-            origin,
+            origin: origin - run.cells_origin(),
             origin_day: run.day_at(origin),
             timed: vertical,
             moved: false,
@@ -534,7 +527,8 @@ fn follow_drag(
         && let Some(now) = ui.input(|input| input.pointer.interact_pos())
         && let Some(drag) = run.memory.drag.as_ref().filter(|drag| ours(drag))
     {
-        let travel = now - drag.origin;
+        // From the grid as it stands now: a page scrolled under the pointer moves the event too.
+        let travel = now - run.cells_origin() - drag.origin;
         // `UIC-CALENDAR-VIEW-6.2`: a drag once the press travels 4 pixels.
         let moved = drag.moved || travel.length() >= 4.0;
         let day = run.day_at(now);

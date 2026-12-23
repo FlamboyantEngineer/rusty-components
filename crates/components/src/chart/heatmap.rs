@@ -185,31 +185,13 @@ impl CalendarHeatmap {
         if last.days() - first.days() < MOST_DAYS {
             return Some((first, last));
         }
-        let from = |last: Date| last.add_days(1 - MOST_DAYS);
         if self.end.is_some() {
-            return Some((from(last), last));
+            return Some((last.add_days(1 - MOST_DAYS), last));
         }
         if let Some(start) = self.start {
             return Some((start, start.add_days(MOST_DAYS - 1)));
         }
-        let days: Vec<Date> = self.days.keys().copied().collect();
-        let mut oldest = 0;
-        let (mut most, mut best) = (0, last);
-        for (place, day) in days.iter().enumerate() {
-            while days.get(oldest).is_some_and(|oldest| *oldest < from(*day)) {
-                oldest += 1;
-            }
-            if place + 1 - oldest >= most {
-                (most, best) = (place + 1 - oldest, *day);
-            }
-        }
-        // The first given day of those ten years starts them.
-        let first = self
-            .days
-            .range(from(best)..)
-            .next()
-            .map_or(best, |day| *day.0);
-        Some((first, best))
+        crate::date::densest_span(self.days.keys().copied().collect(), MOST_DAYS - 1)
     }
 
     fn state(&self, date: Date) -> DayState {

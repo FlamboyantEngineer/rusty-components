@@ -64,9 +64,6 @@ pub(super) fn show(
     let row_font = theme.font(tokens.font_size_sm, Weight::Regular);
     let mut first = true;
     for (day, events) in &listed {
-        if events.is_empty() && !empty_days {
-            continue;
-        }
         if !first {
             let y = ui.cursor().min.y;
             ui.painter()
@@ -127,13 +124,11 @@ pub(super) fn show(
             let drawn = Drawn {
                 placed: *placed,
                 rect,
-                shape: EventShape::Agenda {
-                    before: placed.start_day < *day,
-                    after: placed.end_day > *day,
-                },
+                shape: EventShape::Agenda,
+                ends: (placed.start_day < *day, placed.end_day > *day),
                 time: TimeText::Agenda,
                 tab_stop: true,
-                key: (4, day.days()),
+                day: *day,
             };
             event::show(ui, run, &drawn);
         }

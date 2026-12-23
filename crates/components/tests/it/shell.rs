@@ -1899,3 +1899,80 @@ fn text_controls_keep_their_size_without_a_length() {
         }
     });
 }
+
+// RC-CAROUSEL-2.1: a text field or a slider on a slide keeps the arrow keys; a button leaves them
+// to the carousel.
+#[test]
+fn controls_that_use_the_arrows_keep_them_on_a_slide() {
+    let slides = || {
+        app(
+            500.0,
+            300.0,
+            (0_usize, "word".to_owned(), 5.0_f32),
+            |ui, (index, text, level)| {
+                Carousel::new("slides", "Slides", 3)
+                    .index(index)
+                    .show(ui, |ui, slide| {
+                        ui.push_id(slide, |ui| {
+                            let name = ui.label("Note").id;
+                            ui.text_edit_singleline(text).labelled_by(name);
+                            ui.add(egui::Slider::new(level, 0.0..=10.0).text("Level"));
+                            ui.add(Button::new("Open"));
+                        });
+                    });
+            },
+        )
+    };
+    for (role, page) in [(Role::TextInput, 0), (Role::Slider, 0), (Role::Button, 1)] {
+        let mut harness = slides();
+        let control = harness
+            .query_all_by_role(role)
+            .find(|node| {
+                let label = node.accesskit_node().label().unwrap_or_default();
+                role != Role::Button || label == "Open"
+            })
+            .expect("a control on the slide");
+        control.focus();
+        harness.run_steps(3);
+        harness.key_press(Key::ArrowRight);
+        harness.run_steps(3);
+        assert_eq!(harness.state().0, page, "{role:?}");
+        if role == Role::Slider {
+            assert!(harness.state().2 > 5.0, "the slider steps");
+        }
+    }
+}
+
+// RC-SPLIT-1.3: a separator dragged when its split is disabled keeps the size it had reached and
+// reports no end of the drag.
+#[test]
+fn a_separator_in_a_split_disabled_under_it_reports_no_end() {
+    let mut harness = app(
+        618.0,
+        200.0,
+        (true, 0.0_f32, 0_usize),
+        |ui, (enabled, first, ends)| {
+            ui.add_enabled_ui(*enabled, |ui| {
+                let response = SplitView::new("split")
+                    .pane(Pane::percent("a"))
+                    .pane(Pane::percent("b"))
+                    .show(ui, |ui, id| {
+                        ui.label(id);
+                    });
+                *first = response.state.sizes[0];
+                *ends += usize::from(response.changed_end);
+            });
+        },
+    );
+    let grip = harness.get_by_role(Role::Splitter).rect().center();
+    let end = grip + vec2(60.0, 0.0);
+    hold_along(&mut harness, &[grip, end]);
+    let reached = harness.state().1;
+    assert!(reached > 58.0);
+    harness.state_mut().0 = false;
+    harness.run_steps(2);
+    harness.event(button(end, false));
+    harness.run_steps(2);
+    assert!((harness.state().1 - reached).abs() < 0.5);
+    assert_eq!(harness.state().2, 0);
+}

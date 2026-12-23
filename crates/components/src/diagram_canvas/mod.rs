@@ -397,6 +397,15 @@ impl<'a> DiagramCanvas<'a> {
         {
             announcements.push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
         }
+        // A drag let go while no canvas drew is over; a connection a press began goes on
+        // (RC-FOCUS-3.3).
+        if crate::common::drag::over(ui.ctx()) {
+            memory.moving = None;
+            memory.palette_drag = None;
+            memory
+                .connecting
+                .take_if(|connecting| connecting.pointer.is_some());
+        }
         if let Some(connecting) = &memory.connecting {
             let drawn = self.nodes.iter().any(|node| {
                 node.id == connecting.node

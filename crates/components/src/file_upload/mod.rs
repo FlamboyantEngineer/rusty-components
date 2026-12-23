@@ -400,6 +400,10 @@ impl<'a> FileUpload<'a> {
         let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let enabled = self.enabled && ui.is_enabled();
         let locked = !enabled || self.read_only;
+        // A drag let go while no list drew is over (RC-FOCUS-3.3).
+        if crate::common::drag::over(ui.ctx()) {
+            memory.drag = None;
+        }
         // A new list is the owner's answer: the files handed on count again from it.
         let key = list_key(self.files);
         if key != memory.list_key {

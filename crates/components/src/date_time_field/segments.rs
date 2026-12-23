@@ -3,7 +3,7 @@
 //! RC-DATE-TIME-FIELD-5).
 
 use super::value::{DateTimeMode, Granularity, HourCycle, Moment, Time};
-use crate::Date;
+use crate::{Date, date::days_in_month};
 
 /// One editable part of a value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -218,7 +218,7 @@ impl Part {
             let day = self
                 .get(Kind::Day)
                 .unwrap_or(1)
-                .min(month_days(year, month));
+                .min(days_in_month(year, month));
             Date::new(year, month, day)
         });
         let date = match date {
@@ -261,7 +261,7 @@ impl Part {
                 .unwrap_or(2000);
             return self
                 .get(Kind::Month)
-                .map_or(31, |month| month_days(year, month));
+                .map_or(31, |month| days_in_month(year, month));
         }
         kind.range(cycle).1
     }
@@ -345,11 +345,6 @@ impl Part {
             }
         }
     }
-}
-
-fn month_days(year: i32, month: u32) -> u32 {
-    let next = Date::new(year, month, 1).map(|first| first.month_start(1).add_days(-1));
-    next.map_or(31, |last| last.ymd().2)
 }
 
 #[cfg(test)]

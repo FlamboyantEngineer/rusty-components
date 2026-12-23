@@ -14,7 +14,7 @@ use super::{
 use crate::{
     Date, FieldReport, Issue, Tag, TagGroup, Validation, Validity,
     field::{FrameState, control_frame_shapes},
-    field_value::{FieldOptions, field_option_setters},
+    field_value::{self, FieldOptions, field_option_setters},
     strings,
 };
 
@@ -133,24 +133,9 @@ impl<'a> MultiDateField<'a> {
         if unreadable {
             return Some(Issue::error(strings::DATE_UNREADABLE).with_validity(Validity::BadInput));
         }
-        let (min, max) = (self.bound(false), self.bound(true));
-        for date in dates {
-            if let Some(min) = min
-                && *date < min
-            {
-                return Some(
-                    Issue::error(strings::date_too_early(&display_date(min)))
-                        .with_validity(Validity::RangeUnderflow),
-                );
-            }
-            if let Some(max) = max
-                && *date > max
-            {
-                return Some(
-                    Issue::error(strings::date_too_late(&display_date(max)))
-                        .with_validity(Validity::RangeOverflow),
-                );
-            }
+        let bounds = (self.bound(false), self.bound(true));
+        if let Some(issue) = field_value::bound_issue(dates, bounds, display_date) {
+            return Some(issue);
         }
         if let Some(refuse) = &self.unavailable
             && dates.iter().any(|date| refuse(*date))
@@ -179,8 +164,7 @@ impl<'a> MultiDateField<'a> {
             let report = FieldReport {
                 validation,
                 note: None,
-                // The calendar's days are named by themselves; the grid carries the label.
-                control_id: None,
+                control_id: Some(outcome.0.id),
                 read_only,
                 actual,
                 focus_id: Some(stop),
@@ -276,15 +260,10 @@ impl<'a> MultiDateField<'a> {
         let frame = egui::Rect::from_min_max(top_left, inner.rect.max + vec2(9.0, 9.0));
         ui.allocate_rect(frame, Sense::hover());
         let response = ui.interact(frame, id.with("calendar"), Sense::hover());
-        let label = self.options.label.clone();
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_role(Role::Grid);
-            node.set_label(label);
             if disabled {
                 node.set_disabled();
-            }
-            if self.options.read_only {
-                node.set_read_only();
             }
         });
         memory.view = Some(inner.view);
@@ -335,22 +314,16 @@ impl<'a> MultiDateField<'a> {
         let has_focus = inner.has_focus || ui.memory(|m| m.focused().is_some_and(|f| f == id));
         let left = memory.had_focus && !has_focus;
         memory.had_focus = has_focus;
-        let mode = crate::form::field_mode(ui, self.options.validation_mode);
-        if crate::form::starts_showing(mode, changed, left) {
-            memory.shown = true;
-        }
         let current: Vec<Date> = if changed { next } else { dates };
         let unreadable = unreadable && !changed;
-        let mut issues: Vec<Issue> = self.issue(&current, unreadable).into_iter().collect();
-        issues.extend(self.error.iter().map(Issue::error));
-        let (validation, actual) = crate::form::split(
-            crate::form::shows(ui, mode, memory.shown),
-            Validation::decide(
-                self.options.required,
-                current.is_empty() && !unreadable,
-                issues,
-                false,
-            ),
+        let (validation, actual) = field_value::settle(
+            ui,
+            &self.options,
+            &mut memory.shown,
+            (changed, left),
+            current.is_empty() && !unreadable,
+            self.issue(&current, unreadable).into_iter().collect(),
+            self.error.as_ref(),
         );
         ui.painter().set(
             frame_slot,

@@ -11,6 +11,7 @@ use super::{
 };
 use crate::{
     Placement, PlacementAlign, TextMatchQuery,
+    common::press::pressed_within,
     overlay::{Float, height_left},
     strings,
 };
@@ -207,13 +208,7 @@ impl List<'_, '_> {
             });
             ui.interact(list_rect, id, Sense::hover());
         });
-        let pressed_inside = ctx.input(|input| {
-            input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pos| rect.contains(pos))
-        });
+        let pressed_inside = pressed_within(ctx, rect);
         Shown {
             rect,
             activated,

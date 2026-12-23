@@ -448,12 +448,11 @@ impl<'a> InlineEdit<'a> {
         }
 
         // A press inside the editor decides for itself once released (RC-INLINE-EDIT-1.4).
-        let (pressed_now, down) =
-            ui.input(|input| (input.pointer.any_pressed(), input.pointer.any_down()));
-        if pressed_now {
-            let inside = ui
-                .input(|input| input.pointer.interact_pos())
-                .is_some_and(|pos| memory.editor_rect.is_some_and(|rect| rect.contains(pos)));
+        let down = ui.input(|input| input.pointer.any_down());
+        let editor = memory.editor_rect;
+        if let Some(inside) =
+            crate::common::press::pressed_on(ui.ctx(), ui.layer_id(), editor.as_slice())
+        {
             memory.pressing = inside;
         }
 

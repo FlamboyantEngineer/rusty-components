@@ -791,3 +791,156 @@ fn a_long_range_checks_its_ends_and_its_days() {
         );
     }
 }
+
+// RC-DATE-TIME-FIELD-4.6, RC-DATE-TIME-FIELD-5.1: a step button and the wheel drop the digits
+// typed before them: the segment shows the stepped hour, and the next digit starts afresh.
+#[test]
+fn a_step_drops_the_digits_typed_before_it() {
+    for wheel in [false, true] {
+        let mut harness = single(time, |field| field);
+        harness.state_mut().value = Some("05:30".to_owned());
+        harness.run();
+        type_in(&mut harness, "Hour, Due", "1");
+        assert_eq!(harness.state().value.as_deref(), Some("01:30"));
+        if wheel {
+            harness
+                .get_by_role_and_label(Role::SpinButton, "Hour, Due")
+                .hover();
+            harness.run();
+            harness.event(Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, 1.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+                source: egui::MouseWheelSource::Wheel,
+            });
+        } else {
+            harness.get_by_role_and_label(Role::Button, "Later").click();
+        }
+        harness.run();
+        assert_eq!(harness.state().value.as_deref(), Some("02:30"));
+        assert_eq!(segment_text(&harness, "Hour, Due"), "2", "wheel: {wheel}");
+        harness
+            .get_by_role_and_label(Role::SpinButton, "Hour, Due")
+            .type_text("2");
+        harness.run();
+        assert_eq!(harness.state().value.as_deref(), Some("02:30"));
+        assert_eq!(segment_text(&harness, "Hour, Due"), "2", "wheel: {wheel}");
+    }
+}
+
+// RC-DATE-TIME-FIELD-1.2, RC-DATE-TIME-FIELD-4.1: the segments are read again when the clock
+// changes between 12 and 24 hours, so an edit keeps the half of the day.
+#[test]
+fn a_changed_hour_cycle_keeps_the_time() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (state, cycle): &mut (State, HourCycle)| {
+            let response = time(&mut state.value).hour_cycle(*cycle).show(ui);
+            record(state, &response);
+        },
+        (
+            State {
+                value: Some("21:05".to_owned()),
+                ..State::default()
+            },
+            HourCycle::H12,
+        ),
+    );
+    harness.run();
+    let segment = |harness: &Harness<'_, (State, HourCycle)>, name: &str| {
+        harness
+            .get_by_role_and_label(Role::SpinButton, name)
+            .accesskit_node()
+            .value()
+            .unwrap_or_default()
+    };
+    let step_minutes = |harness: &mut Harness<'_, (State, HourCycle)>| {
+        harness
+            .get_by_role_and_label(Role::SpinButton, "Minute, Due")
+            .focus();
+        harness.run();
+        harness.key_press(Key::ArrowUp);
+        harness.run();
+        harness.state().0.value.clone()
+    };
+    harness.state_mut().1 = HourCycle::H24;
+    harness.run();
+    assert_eq!(segment(&harness, "Hour, Due"), "21");
+    assert_eq!(step_minutes(&mut harness).as_deref(), Some("21:06"));
+    harness.state_mut().1 = HourCycle::H12;
+    harness.run();
+    assert_eq!(segment(&harness, "Hour, Due"), "9");
+    assert_eq!(segment(&harness, "AM/PM, Due"), "PM");
+    assert_eq!(step_minutes(&mut harness).as_deref(), Some("21:07"));
+}
+
+/// The days of March 2026 the open calendar announces as chosen.
+fn chosen_days<S>(harness: &Harness<'_, S>) -> Vec<String> {
+    harness
+        .query_all_by_role(Role::Button)
+        .filter(|node| node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True))
+        .filter_map(|node| node.accesskit_node().label())
+        .filter_map(|name| {
+            let day = name.split_once("March ")?.1.strip_suffix(", 2026")?;
+            Some(day.to_owned())
+        })
+        .collect()
+}
+
+// RC-DATE-TIME-FIELD-4.3: while a range's last day is chosen, every day from the first to the one
+// pointed at, or the one the keys moved to, is marked.
+#[test]
+fn the_days_of_a_range_being_chosen_are_marked() {
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut State| {
+            let response = DateTimeField::date_range("Trip", &mut state.range)
+                .now(now())
+                .show(ui);
+            record(state, &response);
+        },
+        State::default(),
+    );
+    open_calendar(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Monday, March 9, 2026")
+        .click();
+    harness.run();
+    assert_eq!(chosen_days(&harness), ["9"]);
+    harness
+        .get_by_role_and_label(Role::Button, "Friday, March 13, 2026")
+        .hover();
+    harness.run();
+    harness.run();
+    assert_eq!(chosen_days(&harness), ["9", "10", "11", "12", "13"]);
+    // The keys go on from the day pointed at, though the pointer rests on it.
+    press(&mut harness, Key::ArrowLeft);
+    assert_eq!(chosen_days(&harness), ["9", "10", "11", "12"]);
+    press(&mut harness, Key::ArrowUp);
+    assert_eq!(chosen_days(&harness), ["5", "6", "7", "8", "9"]);
+    press(&mut harness, Key::Enter);
+    assert_eq!(
+        harness.state().range,
+        Some(DateRange::new("2026-03-05", "2026-03-09"))
+    );
+}
+
+// RC-DATE-TIME-FIELD-1.5: a read-only field's segments are read-only, not disabled, and its
+// calendar button, which opens nothing, is no Tab stop.
+#[test]
+fn a_read_only_field_is_not_disabled() {
+    let mut harness = single(date, |field| field.read_only(true));
+    harness.state_mut().value = Some("2026-03-05".to_owned());
+    harness.run();
+    for name in ["Month, Due", "Day, Due", "Year, Due"] {
+        let node = harness.get_by_role_and_label(Role::SpinButton, name);
+        assert!(!node.accesskit_node().is_disabled(), "{name}");
+        assert!(node.accesskit_node().is_read_only(), "{name}");
+    }
+    let mut stops = Vec::new();
+    for _ in 0..4 {
+        press(&mut harness, Key::Tab);
+        stops.extend(focused(&harness));
+    }
+    assert_eq!(stops, ["Month, Due", "Day, Due", "Year, Due", "Elsewhere"]);
+    assert_eq!(harness.state().value.as_deref(), Some("2026-03-05"));
+}

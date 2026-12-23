@@ -14,7 +14,7 @@ use crate::{
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
-    overlay::abandoned,
+    overlay::left_popup,
     picker::{
         Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key, toggle_id,
         tree::{TreeIndex, TreeLook, ValueDisplay},
@@ -977,16 +977,7 @@ impl Run {
     /// Closes the open list on a press outside the `frame` and the list, on the keyboard moving on
     /// and on the trigger scrolling away (RC-OVERLAY-1.7).
     fn close_on_leave(&mut self, trigger: &Response, frame: Rect, popup: Id, inside: bool) {
-        let pressed_outside = trigger.ctx.input(|input| {
-            input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pos| !frame.contains(pos))
-        });
-        if pressed_outside && !inside {
-            self.set_open(false);
-        } else if let Some(refocus) = abandoned(trigger, &[popup], &[trigger.id]) {
+        if let Some(refocus) = left_popup(trigger, (inside, &[frame]), &[popup], &[trigger.id]) {
             self.set_open(false);
             self.focus_trigger |= refocus;
         }

@@ -16,6 +16,7 @@ pub(crate) mod tour;
 pub(crate) mod unsaved;
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::press::pressed_on;
 use egui::{
     Align2, Area, Color32, Context, FocusDirection, Frame, Id, InnerResponse, Key, LayerId, Margin,
     Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, UiBuilder, Vec2, WidgetInfo,
@@ -983,7 +984,7 @@ pub(crate) fn out_of_sight(trigger: &Response) -> bool {
 /// went to a widget that is neither `own` nor on the popup's `layers`, or `trigger` is out of
 /// sight. The value says whether the keyboard was in the popup, so that it belongs on the
 /// trigger now. Call it once in each pass the popup is open.
-pub(crate) fn abandoned(trigger: &Response, layers: &[Id], own: &[Id]) -> Option<bool> {
+fn abandoned(trigger: &Response, layers: &[Id], own: &[Id]) -> Option<bool> {
     let ctx = &trigger.ctx;
     if focus_moved_out(ctx, layers, own, false) {
         ctx.request_repaint();
@@ -995,6 +996,21 @@ pub(crate) fn abandoned(trigger: &Response, layers: &[Id], own: &[Id]) -> Option
             .and_then(|focused| ctx.read_response(focused))
             .is_some_and(|response| layers.contains(&response.layer_id.id))
     })
+}
+
+/// Whether the open popup of a field was left (RC-OVERLAY-1.7): by a press that landed neither
+/// in it (`inside`) nor on the `kept` parts of the field, on the layer of `trigger`, or because it
+/// is [`abandoned`]. The value says whether the trigger takes the focus back.
+pub(crate) fn left_popup(
+    trigger: &Response,
+    (inside, kept): (bool, &[Rect]),
+    layers: &[Id],
+    own: &[Id],
+) -> Option<bool> {
+    if !inside && pressed_on(&trigger.ctx, trigger.layer_id, kept) == Some(false) {
+        return Some(false);
+    }
+    abandoned(trigger, layers, own)
 }
 
 /// Paints the panel's title row: strong text at `font_size`, an optional close button at the end.

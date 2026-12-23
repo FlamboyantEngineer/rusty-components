@@ -24,7 +24,8 @@ buttons, dots or thumbnails, arrow keys, swiping and rotation.
 
 ## RC-CAROUSEL-2 Keys and swiping
 
-- **2.1** With focus inside, Left and Right show the previous and next page.
+- **2.1** With focus inside, Left and Right show the previous and next page, unless the focused
+  control uses the keys itself (a text field, a slider, a select, a group of radios or tabs).
 - **2.2** When the shown slide changes while focus is inside the slides, focus moves to the newly
   shown slide's group.
 - **2.3** `swiping` turns a drag across the viewport into a move once it travels 48 px or a fifth

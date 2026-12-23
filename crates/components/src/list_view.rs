@@ -43,6 +43,28 @@ pub enum SelectionMode {
     Multiple,
 }
 
+impl SelectionMode {
+    /// Selects or deselects `key`; whether the selection changed.
+    pub(crate) fn toggle(self, selection: &mut BTreeSet<String>, key: &str) -> bool {
+        match self {
+            Self::None => return false,
+            Self::Single => {
+                let was = selection.contains(key);
+                selection.clear();
+                if !was {
+                    selection.insert(key.to_owned());
+                }
+            }
+            Self::Multiple => {
+                if !selection.remove(key) {
+                    selection.insert(key.to_owned());
+                }
+            }
+        }
+        true
+    }
+}
+
 /// How presses select (`selectionBehavior`, RC-LIST-ROW-3.3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SelectionBehavior {

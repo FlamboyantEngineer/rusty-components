@@ -468,3 +468,40 @@ fn an_editor_left_with_its_page_comes_back_closed() {
     harness.run_steps(20);
     assert!(!shown(&harness));
 }
+
+// RC-FILTER-BAR-2.4: a filter removed by assistive technology while its editor is open takes the
+// editor with it: the next filter on the same field does not open.
+#[test]
+fn removing_a_filter_closes_its_editor() {
+    let named = |text: &str| {
+        condition(
+            "name",
+            FilterOperator::Contains,
+            FilterValue::Text(text.to_owned()),
+        )
+    };
+    let mut harness = bar(vec![named("one"), named("two")]);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Name contains one")
+        .click();
+    harness.run();
+    harness.run();
+    assert!(harness.query_by_role(Role::Dialog).is_some());
+    super::assistive::ask(
+        &mut harness,
+        Role::Button,
+        "Remove filter Name contains one",
+        egui::accesskit::Action::Click,
+        None,
+    );
+    harness.run();
+    assert_eq!(harness.state().conditions, [named("two")]);
+    assert!(harness.query_by_role(Role::Dialog).is_none());
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Add filter")
+            .accesskit_node()
+            .is_focused()
+    );
+}

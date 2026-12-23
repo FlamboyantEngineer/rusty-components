@@ -203,3 +203,4 @@ mod typing;
 mod widget_drawing;
 mod widgets;
 mod wizard;
+mod zoomed_presses;

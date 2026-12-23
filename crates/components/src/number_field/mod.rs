@@ -406,12 +406,11 @@ impl<'a> NumberField<'a> {
         crate::common::typing::settle_typing(ui.ctx(), control_id);
         let focused_before = ui.memory(|memory| memory.has_focus(control_id));
         let press_on_stepper = self.show_stepper
-            && ui.input(|input| {
-                input.pointer.any_pressed()
-                    && input.pointer.interact_pos().is_some_and(|pos| {
-                        decrement_rect.contains(pos) || increment_rect.contains(pos)
-                    })
-            });
+            && crate::common::press::pressed_on(
+                ui.ctx(),
+                ui.layer_id(),
+                &[decrement_rect, increment_rect],
+            ) == Some(true);
 
         let FieldKeys {
             enter,

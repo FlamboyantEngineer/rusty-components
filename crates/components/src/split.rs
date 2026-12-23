@@ -713,10 +713,10 @@ impl SplitView {
                     changed = true;
                 }
                 if response.drag_stopped() || !response.dragged() {
-                    changed_end = true;
+                    changed_end |= response.enabled();
                 }
             } else if response.drag_stopped() {
-                changed_end = true;
+                changed_end |= response.enabled();
             }
             if response.drag_stopped() {
                 ui.data_mut(|data| data.remove::<SplitDrag>(drag_id(self.id)));

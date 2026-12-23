@@ -8,13 +8,13 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Button, Date, FieldReport, Glyph, Issue, Placement, PlacementAlign, Validation, Validity,
-    Variant,
-    common::{focus_visible, galley, paint_focus_halo},
-    field::{FrameState, control_frame_shapes},
-    field_value::{FieldOptions, field_option_setters},
-    overlay::{Float, abandoned},
-    picker::popup_frame,
+    Date, FieldReport, Issue, Placement, PlacementAlign, Validation, Validity,
+    common::{focus_visible, galley, paint_focus_halo, press::pressed_within},
+    date_time_field::page_header,
+    field::FrameState,
+    field_value::{self, FieldOptions, field_option_setters},
+    overlay::left_popup,
+    picker::{field_popup, paint_trigger},
     strings,
 };
 
@@ -357,7 +357,7 @@ impl<'a> PeriodField<'a> {
             // The page of the chosen period, else of the current one moved into the bounds,
             // else of a bound (RC-PERIOD-FIELD-1.2, RC-PERIOD-FIELD-1.3).
             let now = self.now.map(|now| {
-                let day = Date::from_days((now.floor() as i64).div_euclid(86_400));
+                let day = Date::of_seconds(now.floor() as i64);
                 let (year, month, _) = day.ymd();
                 granularity.index(i64::from(year), i64::from(month))
             });
@@ -415,17 +415,8 @@ impl<'a> PeriodField<'a> {
 
         // The grid's popover.
         if memory.open {
-            let float = Float {
-                anchor: Some(trigger_rect),
-                placement: Placement::BOTTOM.align(PlacementAlign::Start),
-                offset: 4.0,
-                cross_offset: 0.0,
-                flip: true,
-                arrow: false,
-                max_width: 640.0,
-                min_width: 0.0,
-                frame: popup_frame(&theme),
-            };
+            let below = Placement::BOTTOM.align(PlacementAlign::Start);
+            let float = field_popup(&theme, trigger_rect, below);
             let mut picked = None;
             let mut moved = None;
             let page_before = memory.page;
@@ -440,55 +431,16 @@ impl<'a> PeriodField<'a> {
                             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
                             // `grid-template-columns: repeat(3, 64px); gap: 4px`.
                             let grid_width = 3.0 * 64.0 + 2.0 * 4.0;
-                            ui.allocate_ui_with_layout(
-                                vec2(grid_width, 28.0),
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    ui.set_width(grid_width);
-                                    let page = memory.page;
-                                    let previous_allowed = page > page_of(first);
-                                    let next_allowed = page < page_of(last);
-                                    let previous = ui.add(
-                                        Button::icon(Glyph::ChevronLeft, strings::PREVIOUS)
-                                            .variant(Variant::Ghost)
-                                            .size(Size::Sm)
-                                            .focusable_when_disabled(true)
-                                            .enabled(previous_allowed),
-                                    );
-                                    let heading = granularity.heading(page);
-                                    let text = galley(
-                                        ui,
-                                        heading.as_str(),
-                                        theme.font(tokens.font_size_md, Weight::Strong),
-                                    );
-                                    let room = ui.available_width() - previous.rect.width();
-                                    let (rect, response) = ui.allocate_exact_size(
-                                        vec2(room.max(0.0), 28.0),
-                                        Sense::hover(),
-                                    );
-                                    response.widget_info(|| {
-                                        WidgetInfo::labeled(Role::Heading, true, &heading)
-                                    });
-                                    ui.painter().galley(
-                                        rect.center() - text.size() / 2.0,
-                                        text,
-                                        theme.text(),
-                                    );
-                                    let next = ui.add(
-                                        Button::icon(Glyph::ChevronRight, strings::NEXT)
-                                            .variant(Variant::Ghost)
-                                            .size(Size::Sm)
-                                            .focusable_when_disabled(true)
-                                            .enabled(next_allowed),
-                                    );
-                                    if previous.clicked() && previous_allowed {
-                                        memory.page -= 12;
-                                    }
-                                    if next.clicked() && next_allowed {
-                                        memory.page += 12;
-                                    }
-                                },
+                            let page = memory.page;
+                            let (step, _) = page_header(
+                                ui,
+                                &theme,
+                                grid_width,
+                                &granularity.heading(page),
+                                [page > page_of(first), page < page_of(last)],
+                                false,
                             );
+                            memory.page += step * 12;
                             if memory.page != page_before {
                                 memory.focus = (memory.page..memory.page + 12)
                                     .find(|index| allowed(*index))
@@ -610,13 +562,6 @@ impl<'a> PeriodField<'a> {
                 memory.page = page_of(next);
                 memory.focus_now = true;
             }
-            let pressed_outside = ui.input(|input| {
-                input.pointer.any_pressed()
-                    && input
-                        .pointer
-                        .interact_pos()
-                        .is_some_and(|pos| !rect.contains(pos) && !trigger_rect.contains(pos))
-            });
             if let Some(index) = picked {
                 // A pick commits and closes; a read-only field picks nothing.
                 if editable {
@@ -629,13 +574,15 @@ impl<'a> PeriodField<'a> {
                 memory.open = false;
                 open_changed = Some(false);
                 focus_trigger = true;
-            } else if pressed_outside && open_changed.is_none() {
-                memory.open = false;
-                open_changed = Some(false);
             } else if open_changed.is_none()
-                && let Some(refocus) = abandoned(&trigger, &[id.with("popover")], &[trigger_id])
+                && let Some(refocus) = left_popup(
+                    &trigger,
+                    (pressed_within(ui.ctx(), rect), &[trigger_rect]),
+                    &[id.with("popover")],
+                    &[trigger_id],
+                )
             {
-                // The keyboard went on, or the trigger scrolled away (RC-OVERLAY-1.7).
+                // A press elsewhere, the keyboard went on, or the trigger scrolled away (RC-OVERLAY-1.7).
                 memory.open = false;
                 open_changed = Some(false);
                 focus_trigger = refocus;
@@ -657,69 +604,42 @@ impl<'a> PeriodField<'a> {
                     .push(Issue::error(strings::DATE_UNREADABLE).with_validity(Validity::BadInput));
             }
             (Some(_), Some(index)) => {
-                if let Some(min) = min
-                    && index < min
-                {
-                    issues.push(
-                        Issue::error(strings::date_too_early(&granularity.full_name(min)))
-                            .with_validity(Validity::RangeUnderflow),
-                    );
-                }
-                if let Some(max) = max
-                    && index > max
-                {
-                    issues.push(
-                        Issue::error(strings::date_too_late(&granularity.full_name(max)))
-                            .with_validity(Validity::RangeOverflow),
-                    );
-                }
+                let named = |bound| granularity.full_name(bound);
+                issues.extend(field_value::bound_issue(&[index], (min, max), named));
             }
             (None, _) => {}
         }
-        issues.extend(self.error.iter().map(Issue::error));
-        let mode = crate::form::field_mode(ui, self.options.validation_mode);
         let left = trigger.lost_focus() || open_changed == Some(false);
-        if crate::form::starts_showing(mode, changed, left) {
-            memory.shown = true;
-        }
-        let (validation, actual) = crate::form::split(
-            crate::form::shows(ui, mode, memory.shown),
-            Validation::decide(self.options.required, self.value.is_none(), issues, false),
+        let (validation, actual) = field_value::settle(
+            ui,
+            &self.options,
+            &mut memory.shown,
+            (changed, left),
+            self.value.is_none(),
+            issues,
+            self.error.as_ref(),
         );
 
         // Painting the trigger.
         let focused = memory.open || (focus_visible(&trigger) && trigger.has_focus());
-        ui.painter().set(
-            frame_shape,
-            Shape::Vec(control_frame_shapes(
-                trigger_rect,
-                &theme,
-                FrameState {
-                    focused,
-                    dirty: false,
-                    status: validation.status,
-                    read_only: self.options.read_only,
-                    disabled,
-                },
-            )),
-        );
         let color = if placeholder_shown || disabled {
             theme.muted()
         } else {
             theme.text()
         };
-        let text = galley(ui, shown.as_str(), font);
-        let clip = Rect::from_min_max(
-            pos2(trigger_rect.left() + 9.0, trigger_rect.top()),
-            pos2(trigger_rect.right() - 9.0, trigger_rect.bottom()),
-        );
-        ui.painter().with_clip_rect(clip).galley(
-            pos2(
-                trigger_rect.left() + 9.0,
-                trigger_rect.center().y - text.size().y / 2.0,
-            ),
-            text,
-            color,
+        paint_trigger(
+            ui,
+            frame_shape,
+            trigger_rect,
+            FrameState {
+                focused,
+                dirty: false,
+                status: validation.status,
+                read_only: self.options.read_only,
+                disabled,
+            },
+            (galley(ui, shown.as_str(), font), color),
+            trigger_rect.right() - 9.0,
         );
         ui.allocate_rect(trigger_rect, Sense::hover());
         let expanded = memory.open;

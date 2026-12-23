@@ -890,3 +890,60 @@ fn a_dragged_column_shows_its_landing_bar() {
     press(&harness, to, false);
     harness.run();
 }
+
+// RC-FOCUS-3.3: a card or a column let go while the board is not drawn stays where it was, also
+// after the next click.
+#[test]
+fn a_drag_let_go_unseen_moves_nothing() {
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "card",
+        || board(desk()),
+        |harness| {
+            let rect = |label| harness.get_by_role_and_label(Role::Row, label).rect();
+            (rect("Pick plums").center(), rect("Pick figs").center())
+        },
+        |harness| format!("{:?}", harness.state().moves),
+    );
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "column",
+        || board(desk()),
+        |harness| {
+            let title = |label| harness.get_by_label(label).rect().center();
+            (title("Move column To do"), title("Move column Done"))
+        },
+        |harness| format!("{:?}", harness.state().column_moves),
+    );
+}
+
+// RC-BOARD-1.1: a card scrolled out of view costs no shapes, and is still there for a screen
+// reader.
+#[test]
+fn only_the_cards_in_view_draw_their_frames() {
+    let drawn = |count: usize| {
+        let columns = [BoardColumn::new("todo", "To do")];
+        let cards: Vec<usize> = (0..count).collect();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(400.0, 400.0))
+            .build_ui(move |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let _ = Board::new(
+                        "Chores",
+                        &columns,
+                        &cards,
+                        ToString::to_string,
+                        |_: &usize| "todo".to_owned(),
+                    )
+                    .text(|card: &usize| format!("Pick {card}"))
+                    .reorder(true)
+                    .show(ui, |ui, card, _| {
+                        ui.label(format!("Card {card}"));
+                    });
+                });
+            });
+        harness.run();
+        let last = format!("Card {}", count - 1);
+        harness.get_by_label(&last);
+        harness.output().shapes.len()
+    };
+    assert_eq!(drawn(60), drawn(240));
+}

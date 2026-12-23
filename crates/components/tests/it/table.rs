@@ -2636,3 +2636,119 @@ fn a_revision_keeps_the_keys_between_idle_passes() {
     harness.run();
     assert_eq!(harness.state().selected.len(), 2_000);
 }
+
+// RC-FOCUS-3.3: a row, a column or a column's edge let go while the table is not drawn stays where
+// it was, and the header is no longer faded.
+#[test]
+fn a_drag_let_go_unseen_moves_nothing_in_a_table() {
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "row",
+        || {
+            reorder_table(Bench {
+                rows: fruit(),
+                trigger: Some(DragTrigger::Row),
+                ..Bench::default()
+            })
+        },
+        |harness| {
+            let cell = |label| harness.get_by_role_and_label(Role::RowHeader, label).rect();
+            (cell("Apple").center(), cell("Date").center())
+        },
+        |harness| format!("{:?}", harness.state().moves),
+    );
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "column",
+        || layout_table(TableState::default()),
+        |harness| {
+            let header = |label| {
+                harness
+                    .get_by_role_and_label(Role::ColumnHeader, label)
+                    .rect()
+            };
+            let from = header("Color").center();
+            (from, egui::pos2(from.x + 200.0, from.y))
+        },
+        |harness| {
+            let filled = harness
+                .output()
+                .shapes
+                .iter()
+                .filter(|clipped| matches!(clipped.shape, egui::Shape::Rect(_)))
+                .count();
+            format!("{} {filled}", harness.state().1)
+        },
+    );
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "width",
+        || table(desk()),
+        |harness| {
+            let resizer = harness.get_by_role_and_label(Role::Slider, "Resize Name");
+            let from = resizer.rect().center();
+            (from, from + egui::vec2(40.0, 0.0))
+        },
+        |harness| {
+            let width = harness
+                .get_by_role_and_label(Role::ColumnHeader, "Name")
+                .rect();
+            format!("{:?} {width:?}", harness.state().state.widths)
+        },
+    );
+}
+
+// RC-TABLE-4.2: a width being dragged when the table is disabled is given up, and nothing is
+// reported.
+#[test]
+fn a_width_dragged_in_a_table_disabled_under_it_is_given_up() {
+    struct Sizing {
+        state: TableState,
+        enabled: bool,
+        reports: usize,
+    }
+    let mut harness =
+        Harness::builder()
+            .with_size(egui::vec2(600.0, 400.0))
+            .build_ui_state(
+                |ui, sizing: &mut Sizing| {
+                    ui.add_enabled_ui(sizing.enabled, |ui| {
+                        let rows = fruit();
+                        let columns = [TableColumn::new("name", "Name", |row: &Fruit| {
+                            row.name.as_str().into()
+                        })
+                        .width(ColumnWidth::Points(160.0))
+                        .resizable(true)];
+                        let response =
+                            Table::new("Fruit", &rows, &columns, |row: &Fruit| row.id.clone())
+                                .show(ui, &mut sizing.state);
+                        sizing.reports += usize::from(response.widths_changed);
+                    });
+                },
+                Sizing {
+                    state: TableState::default(),
+                    enabled: true,
+                    reports: 0,
+                },
+            );
+    harness.run();
+    let from = harness
+        .get_by_role_and_label(Role::Slider, "Resize Name")
+        .rect()
+        .center();
+    let to = from + egui::vec2(24.0, 0.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(egui::Event::PointerMoved(from));
+    harness.event(button(from, true));
+    harness.run();
+    harness.event(egui::Event::PointerMoved(to));
+    harness.run();
+    harness.state_mut().enabled = false;
+    harness.run();
+    harness.event(button(to, false));
+    harness.run();
+    assert!(harness.state().state.widths.is_empty());
+    assert_eq!(harness.state().reports, 0);
+}

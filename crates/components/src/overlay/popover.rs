@@ -1,6 +1,7 @@
 //! Popover (`specs/POPOVER.md`).
 
 use crate::common::access::accesskit_node;
+use crate::common::press::{pressed_at, pressed_on};
 use crate::strings;
 use egui::{Color32, Context, Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
 use rusty_theme::Theme;
@@ -411,16 +412,12 @@ fn closed<R>(reason: Option<CloseReason>) -> PopoverResponse<R> {
 /// nor its trigger. The page keeps the press: in the browser it moves focus out, which closes the
 /// popover, while in egui a press focuses little but text fields (RC-POPOVER-2.3).
 fn pressed_outside(ctx: &Context, layer: egui::LayerId, trigger: Option<&Response>) -> bool {
-    let Some(pos) = ctx.input(|input| {
-        input
-            .pointer
-            .any_pressed()
-            .then(|| input.pointer.interact_pos())
-            .flatten()
-    }) else {
+    let Some(pos) = pressed_at(ctx) else {
         return false;
     };
-    if trigger.is_some_and(|trigger| trigger.interact_rect.contains(pos)) {
+    if trigger.is_some_and(|trigger| {
+        pressed_on(ctx, trigger.layer_id, &[trigger.interact_rect]) == Some(true)
+    }) {
         return false;
     }
     ctx.layer_id_at(pos)

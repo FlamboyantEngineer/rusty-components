@@ -16,13 +16,14 @@ use rusty_theme::{Theme, Weight};
 pub use geometry::TimelineScale;
 use geometry::{
     Placement, Tier, chart_range, connector, days_in_view, place, scale_cells, scale_label, step,
-    supported_days, supports,
+    supports,
 };
 
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Date, ExpandToggle, SelectionMode, Tone,
     common::{dashed_line, drag_dropped, paint_focus_halo},
+    date::{PLANNING_DAYS, SpanPart as Edge, drag_span},
     fit::hold_arrows,
     focus_visible, strings,
 };
@@ -227,14 +228,6 @@ pub struct TimelineResponse {
 }
 
 type ChangeCheck<'a> = Box<dyn Fn(&TimelineItem, TimelineChangeKind) -> bool + 'a>;
-
-/// Which part of an item a drag holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Edge {
-    Body,
-    Start,
-    End,
-}
 
 #[derive(Clone, Debug)]
 struct Drag {
@@ -491,7 +484,7 @@ impl<'a> Timeline<'a> {
         let pixels = self.scale.pixels_per_day();
         // A drag belongs to the days, scale and range it started with, and ends with the button,
         // also when that was let go while no chart drew (RC-TIMELINE-2.1).
-        let held = ui.input(|input| input.pointer.any_down() || input.pointer.any_released());
+        let held = !crate::common::drag::over(ui.ctx());
         if let Some(drag) = &memory.drag {
             let current = self.items.iter().find(|item| item.id == drag.item);
             let keep = held
@@ -699,6 +692,8 @@ impl<'a> Timeline<'a> {
                     &placed,
                     (origin.y, row_height),
                 );
+                // What each item follows, by label: built once, for a screen reader's descriptions.
+                let before = std::cell::OnceCell::new();
                 // Items.
                 let selecting = self.selection_mode != SelectionMode::None;
                 for item in self.items {
@@ -731,18 +726,30 @@ impl<'a> Timeline<'a> {
                     });
                     // The description is built only for a screen reader (RC-TIMELINE-4).
                     ui.ctx().accesskit_node_builder(item_id, |node| {
+                        let before =
+                            before.get_or_init(|| predecessors(self.items, self.dependencies));
                         node.set_description(describe(
                             item,
                             days,
-                            self.items,
-                            self.dependencies,
+                            before.get(item.id.as_str()).map_or(&[], Vec::as_slice),
                             conflict,
                             movable,
                             resizable,
                         ));
                     });
+                    // An item out of view keeps its place for Tab and a screen reader but draws
+                    // nothing, unless it is being dragged. A milestone's label goes on beside it.
+                    let drawn = match item.kind {
+                        TimelineItemKind::Bar => rect.expand(2.0),
+                        TimelineItemKind::Milestone => rect.expand(2.0).with_max_x(f32::INFINITY),
+                    };
+                    let seen = drawn.intersects(view)
+                        || memory
+                            .drag
+                            .as_ref()
+                            .is_some_and(|drag| drag.item == item.id);
                     // Handles over the bar's ends.
-                    let edge_drag = (resizable && item.kind == TimelineItemKind::Bar)
+                    let edge_drag = (seen && resizable && item.kind == TimelineItemKind::Bar)
                         .then(|| {
                             let fill = Theme::mix(
                                 Color32::TRANSPARENT,
@@ -784,7 +791,10 @@ impl<'a> Timeline<'a> {
                         && drag.moved
                     {
                         just_dragged = true;
-                        if drag.draft != drag.source && drag_dropped(&drag_response) {
+                        if drag.draft != drag.source
+                            && drag_response.enabled()
+                            && drag_dropped(&drag_response)
+                        {
                             change = Some(TimelineChange {
                                 next: item.with_days(drag.draft.0, drag.draft.1),
                                 previous: item.clone(),
@@ -814,14 +824,15 @@ impl<'a> Timeline<'a> {
                         && !just_dragged
                         && let Some(selection) = self.selection.as_deref_mut()
                     {
-                        selection_changed |=
-                            toggle_selection(self.selection_mode, selection, &item.id);
+                        selection_changed |= self.selection_mode.toggle(selection, &item.id);
                     }
                     let selected = self
                         .selection
                         .as_ref()
                         .is_some_and(|selection| selection.contains(&item.id));
-                    paint_item(ui, &theme, item, rect, selected, conflict, dragging);
+                    if seen {
+                        paint_item(ui, &theme, item, rect, selected, conflict, dragging);
+                    }
                     if focus_visible(&response) {
                         paint_focus_halo(
                             ui.painter(),
@@ -830,7 +841,7 @@ impl<'a> Timeline<'a> {
                             &theme,
                         );
                     }
-                    if movable {
+                    if seen && movable {
                         let cursor = if dragging {
                             egui::CursorIcon::Grabbing
                         } else {
@@ -920,6 +931,13 @@ fn paint_connectors<'i>(
             pos2(to_x, to_rect.center().y),
             to_row_top,
         );
+        // The arrow head and the stroke reach at most 6 points from the path.
+        if !Rect::from_points(&path)
+            .expand(6.0)
+            .intersects(painter.clip_rect())
+        {
+            continue;
+        }
         let color = if conflict {
             theme.tokens.danger.color()
         } else {
@@ -1004,28 +1022,6 @@ fn follow_drag(
     }
 }
 
-/// Selects or deselects an item a press picked by the selection mode. Tells whether the
-/// selection changed.
-fn toggle_selection(mode: SelectionMode, selection: &mut BTreeSet<String>, id: &str) -> bool {
-    match mode {
-        SelectionMode::None => false,
-        SelectionMode::Single => {
-            let was = selection.contains(id);
-            selection.clear();
-            if !was {
-                selection.insert(id.to_owned());
-            }
-            true
-        }
-        SelectionMode::Multiple => {
-            if !selection.remove(id) {
-                selection.insert(id.to_owned());
-            }
-            true
-        }
-    }
-}
-
 /// An item's box in its row: a bar from its first to its last day, 22 high and 7 from the row's
 /// top; a milestone a 14 pixel square centred on its day (`.ui-timeline__item`).
 fn item_rect(
@@ -1054,8 +1050,7 @@ fn item_rect(
 }
 
 /// The days after a drag of `delta` days on `edge`, never past the other end or the supported
-/// days and, with an
-/// explicit range, never wholly out of it (RC-TIMELINE-2.1).
+/// days and, with an explicit range, never wholly out of it (RC-TIMELINE-2.1).
 fn dragged_days(
     source: (Date, Date),
     edge: Edge,
@@ -1064,7 +1059,7 @@ fn dragged_days(
 ) -> (Date, Date) {
     let (start, end) = source;
     // No end leaves the supported days (RC-TIMELINE-1.2).
-    let (earliest, latest) = supported_days();
+    let (earliest, latest) = PLANNING_DAYS;
     let (back, on) = (earliest.days() - start.days(), latest.days() - end.days());
     let mut delta = match edge {
         Edge::Body => delta.clamp(back, on),
@@ -1080,11 +1075,25 @@ fn dragged_days(
             Edge::End => delta = delta.max(low.days() - end.days()),
         }
     }
-    match edge {
-        Edge::Body => (start.add_days(delta), end.add_days(delta)),
-        Edge::Start => (start.add_days(delta).min(end), end),
-        Edge::End => (start, end.add_days(delta).max(start)),
+    drag_span(source, edge, delta)
+}
+
+/// The labels of the items each item follows, by its id.
+fn predecessors<'i>(
+    items: &'i [TimelineItem],
+    dependencies: &'i [TimelineDependency],
+) -> HashMap<&'i str, Vec<&'i str>> {
+    let mut labels: HashMap<&str, &str> = HashMap::new();
+    for item in items {
+        labels.entry(&item.id).or_insert(&item.label);
     }
+    let mut before: HashMap<&str, Vec<&str>> = HashMap::new();
+    for dependency in dependencies {
+        if let Some(label) = labels.get(dependency.from.as_str()) {
+            before.entry(&dependency.to).or_default().push(label);
+        }
+    }
+    before
 }
 
 /// The hidden description of an item: its days, progress, predecessors, conflict and keys
@@ -1092,8 +1101,7 @@ fn dragged_days(
 fn describe(
     item: &TimelineItem,
     days: (Date, Date),
-    items: &[TimelineItem],
-    dependencies: &[TimelineDependency],
+    before: &[&str],
     conflict: bool,
     movable: bool,
     resizable: bool,
@@ -1109,12 +1117,6 @@ fn describe(
             progress * 100.0
         )));
     }
-    let before: Vec<&str> = dependencies
-        .iter()
-        .filter(|dependency| dependency.to == item.id)
-        .filter_map(|dependency| items.iter().find(|other| other.id == dependency.from))
-        .map(|other| other.label.as_str())
-        .collect();
     if !before.is_empty() {
         parts.push(strings::timeline_depends_on(&before.join(", ")));
     }

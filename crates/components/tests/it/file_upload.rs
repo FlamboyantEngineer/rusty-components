@@ -843,3 +843,31 @@ fn files_not_committed_are_marked_added() {
     );
     assert!(!marked.iter().any(|row| row.contains_rect(report)));
 }
+
+// RC-FOCUS-3.3: a file let go while the list is not drawn stays where it was, and no line shows a
+// place to land.
+#[test]
+fn a_file_let_go_unseen_stays() {
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "file list",
+        || {
+            upload(UploadState {
+                files: listed(&["one.pdf", "two.pdf", "three.pdf"]),
+                ..UploadState::default()
+            })
+        },
+        |harness| {
+            let handle = |label| harness.get_by_label(label).rect().center();
+            (handle("Move one.pdf"), handle("Move three.pdf"))
+        },
+        |harness| {
+            let lines = harness
+                .output()
+                .shapes
+                .iter()
+                .filter(|clipped| matches!(clipped.shape, egui::Shape::LineSegment { .. }))
+                .count();
+            format!("{:?} {lines}", harness.state().moves)
+        },
+    );
+}

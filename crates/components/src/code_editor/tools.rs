@@ -197,6 +197,7 @@ impl CodeEditor<'_> {
         let pointer = ui.input(|input| input.pointer.hover_pos());
         let under = pointer
             .filter(|_| response.hovered())
+            .map(|pos| crate::common::press::in_layer(ui.ctx(), response.layer_id, pos))
             .and_then(|pos| self.offset_under(galley, galley_pos, pos));
         let over_tip = pointer.is_some_and(|pos| memory.tip_rect.is_some_and(|r| r.contains(pos)));
         match under.filter(|&offset| !self.tip_content(theme, marks, offset).is_empty()) {
