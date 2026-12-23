@@ -141,13 +141,16 @@ paragraphs that changed).
   method composes, its keys and the Enter that commits it are the input method's.
 - **6.2** Enter keeps the indentation of the line, goes a level (`indent` spaces, 2 by default) in
   after an opening bracket and moves the matching closer right after the caret to a line of its
-  own.
+  own. The spaces between the caret and that closer go, so the brackets line up (ui-components
+  leaves them).
 - **6.3** With `indent_with_tab(true)`, Tab inserts spaces to the next stop, or indents every
   non-blank line of a selection across lines, and Shift+Tab takes a level off each line the
   selection touches; focus stays. After Escape, Tab and Shift+Tab move focus as usual. Without
   it, Tab moves focus and inserts nothing. Backspace in the leading spaces of a line steps back
   to the previous stop, and a closer typed on a blank indented line takes a level off first
-  (alumina-code's keys, beyond ui-components).
+  (alumina-code's keys, beyond ui-components). A tab already in the text counts as 4 columns, as
+  wide as it is drawn, and a line of only spaces inside a selection stays as it is (ui-components
+  counts 1 and indents every non-empty line).
 - **6.4** With `auto_close_brackets(true)`, `(`, `[`, `{`, `"`, `'` and `` ` `` typed at a caret
   before the end, white space, a closer, `,`, `;` or `:` go in with their partner, the caret
   between them (a quote not right after a letter, digit, `_` or `$`, combining marks included);
