@@ -306,7 +306,6 @@ pub struct ChatMessage<'a> {
 #[derive(Clone, Copy, Debug, Default)]
 struct Memory {
     rect: Option<Rect>,
-    bubble: Option<Rect>,
     /// The actions bar as drawn last frame: it floats outside the message's rect, so the pointer
     /// or focus on it still counts as on the message (RC-CHAT-TRANSCRIPT-2.7).
     actions: Option<Rect>,
@@ -819,7 +818,6 @@ impl<'a> ChatMessage<'a> {
                     egui::StrokeKind::Outside,
                 );
             }
-            memory.bubble = Some(bubble_rect);
             retry |= self.footer(&mut body_ui, &theme, open, sent);
             if !self.deleted
                 && let Some(error) = self.error.clone()

@@ -542,7 +542,7 @@ impl ChatList<'_> {
                         theme.muted(),
                     );
                 }
-                let grid = ui.scope_builder(
+                ui.scope_builder(
                     UiBuilder::new()
                         .id_salt("grid")
                         .accessibility_role(Role::Grid)
@@ -679,7 +679,6 @@ impl ChatList<'_> {
                         }
                     },
                 );
-                let _ = grid;
                 if show_load {
                     let (at, _) =
                         ui.allocate_exact_size(vec2(inner_width, MIN_HEIGHT), Sense::hover());

@@ -10,8 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use egui::{
-    Align, Context, Frame, Id, Layout, Margin, Rect, Response, Sense, Stroke, Ui, accesskit::Role,
-    vec2,
+    Align, Context, Frame, Id, Layout, Margin, Response, Sense, Stroke, Ui, accesskit::Role, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -85,7 +84,6 @@ struct Kept {
     was_pending: bool,
     /// Focus was inside the card at the end of last frame.
     focus_inside: bool,
-    rect: Option<Rect>,
     /// The last request was a dismissal.
     dismissing: bool,
     /// What Markdown images draw, as the host set it this frame.
@@ -269,7 +267,6 @@ impl<'a> ChatQuestion<'a> {
         Announcer::new(id.with("announce")).show(ui);
         kept.was_pending = pending;
         kept.focus_inside = crate::common::focus_within(ui.ctx(), Some(rect));
-        kept.rect = Some(rect);
         ui.data_mut(|data| data.insert_temp(id, kept));
         out.response = root;
         out
