@@ -1874,3 +1874,39 @@ fn the_primary_action_waits_for_the_other_one() {
         assert_eq!(content.state().is_empty(), pending);
     }
 }
+
+// RC-TOAST-1.7: of the toasts that would pass by themselves the queue keeps the newest twenty; what
+// waits for the reader stays.
+#[test]
+fn a_queue_keeps_twenty_passing_toasts() {
+    let queue = ToastQueue::new();
+    let lasting = ToastOptions::default().timeout(0);
+    let kept = [
+        queue.add(ToastContent::new("Lasting"), lasting),
+        queue.add(
+            ToastContent::new("Pending").pending(true),
+            ToastOptions::default(),
+        ),
+        queue.add(
+            ToastContent::new("Act").action("Undo"),
+            ToastOptions::default(),
+        ),
+    ];
+    let passing: Vec<_> = (0..60)
+        .map(|n| {
+            queue.add(
+                ToastContent::new(format!("Note {n}")),
+                ToastOptions::default(),
+            )
+        })
+        .collect();
+    let open: Vec<_> = queue.toasts().into_iter().map(|(key, _)| key).collect();
+    assert_eq!(open.len(), 23);
+    assert!(kept.iter().all(|key| open.contains(key)));
+    assert!(passing[40..].iter().all(|key| open.contains(key)));
+    assert_eq!(
+        queue.take_closed(),
+        passing[..40],
+        "the others are reported"
+    );
+}

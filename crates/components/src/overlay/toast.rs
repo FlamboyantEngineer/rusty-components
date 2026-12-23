@@ -17,6 +17,9 @@ use crate::{
     common::{drag, focus_visible},
 };
 
+/// The most toasts a queue keeps that would pass by themselves.
+const MAX_PASSING: usize = 20;
+
 /// A toast's key in its queue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ToastKey(u64);
@@ -138,6 +141,16 @@ struct Entry {
     silent: bool,
 }
 
+impl Entry {
+    /// Whether it is open and would close by itself without anything to press first.
+    fn passes(&self) -> bool {
+        self.closing.is_none()
+            && self.remaining.is_some()
+            && self.content.action.is_none()
+            && !self.content.pending
+    }
+}
+
 #[derive(Debug)]
 struct State {
     next: u64,
@@ -146,6 +159,24 @@ struct State {
     default_timeout: u64,
     last_time: Option<f64>,
     closed: Vec<ToastKey>,
+}
+
+impl State {
+    /// Takes out the oldest passing toasts beyond [`MAX_PASSING`] and reports them closed, so what
+    /// happened while the window rested does not play back for minutes (RC-TOAST-1.7).
+    fn drop_oldest(&mut self) {
+        let passing = self.entries.iter().filter(|entry| entry.passes()).count();
+        let mut beyond = passing.saturating_sub(MAX_PASSING);
+        let closed = &mut self.closed;
+        self.entries.retain(|entry| {
+            let drop = beyond > 0 && entry.passes();
+            if drop {
+                beyond -= 1;
+                closed.push(entry.key);
+            }
+            !drop
+        });
+    }
 }
 
 /// A queue of toasts that the host adds to whenever its logic decides, and a [`ToastRegion`] or
@@ -220,6 +251,7 @@ impl ToastQueue {
             closing: None,
             silent: false,
         });
+        state.drop_oldest();
         key
     }
 

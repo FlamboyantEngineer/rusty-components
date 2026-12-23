@@ -16,6 +16,9 @@
   the next pass that shows it.
 - **1.6** A new toast fades in from 12 px below over `--ref-duration`, easing out
   (`ref-toast-enter`); a closing toast fades out over its exit ([MOTION](MOTION.md)).
+- **1.7** A queue keeps at most 20 toasts that would pass by themselves (with a timeout, without an
+  action, not pending): adding another takes the oldest out at once and reports it by
+  `take_closed`.
 
 ## RC-TOAST-2 Region
 
