@@ -706,7 +706,7 @@ impl DateTimeField<'_> {
         let editable = pass.editable;
         crate::common::reveal_focus(&response);
         response.widget_info(|| {
-            let mut info = WidgetInfo::labeled(Role::SpinButton, editable, &name);
+            let mut info = WidgetInfo::labeled(Role::SpinButton, pass.enabled, &name);
             info.current_text_value = Some(value_text.clone());
             info
         });
@@ -1273,7 +1273,7 @@ impl Pass {
         let theme = Theme::of(ui);
         let side = row.height - 6.0;
         let rect = Rect::from_min_size(pos2(x, row.center() - side / 2.0), Vec2::splat(side));
-        let sense = if self.enabled {
+        let sense = if self.editable {
             Sense::click()
         } else {
             Sense::hover()
@@ -1282,7 +1282,7 @@ impl Pass {
         response
             .widget_info(|| WidgetInfo::labeled(Role::Button, self.editable, strings::CALENDAR));
         run.field_focus |= response.has_focus();
-        run.toggle_open = response.clicked() && self.editable;
+        run.toggle_open = response.clicked();
         let radius = rusty_theme::radius(theme.tokens.radius_sm);
         if (response.hovered() || run.memory.open) && self.editable {
             ui.painter().rect_filled(rect, radius, theme.hover());

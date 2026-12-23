@@ -923,3 +923,24 @@ fn the_days_of_a_range_being_chosen_are_marked() {
         Some(DateRange::new("2026-03-05", "2026-03-09"))
     );
 }
+
+// RC-DATE-TIME-FIELD-1.5: a read-only field's segments are read-only, not disabled, and its
+// calendar button, which opens nothing, is no Tab stop.
+#[test]
+fn a_read_only_field_is_not_disabled() {
+    let mut harness = single(date, |field| field.read_only(true));
+    harness.state_mut().value = Some("2026-03-05".to_owned());
+    harness.run();
+    for name in ["Month, Due", "Day, Due", "Year, Due"] {
+        let node = harness.get_by_role_and_label(Role::SpinButton, name);
+        assert!(!node.accesskit_node().is_disabled(), "{name}");
+        assert!(node.accesskit_node().is_read_only(), "{name}");
+    }
+    let mut stops = Vec::new();
+    for _ in 0..4 {
+        press(&mut harness, Key::Tab);
+        stops.extend(focused(&harness));
+    }
+    assert_eq!(stops, ["Month, Due", "Day, Due", "Year, Due", "Elsewhere"]);
+    assert_eq!(harness.state().value.as_deref(), Some("2026-03-05"));
+}

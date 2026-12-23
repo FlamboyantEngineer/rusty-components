@@ -34,7 +34,8 @@ month and year selects, the previous value line, restore and undo, `getDateState
   field accepts (`09:30` in whole hours reads `10 AM`), or as written when the day has none left.
   A range whose end precedes its start is invalid the same way.
 - **1.5** Required, `error` and `validation_mode` apply as in every field. A read-only field shows
-  its segments and never opens the calendar; a disabled one also mutes them.
+  its segments, which take focus and tell assistive technology they are read-only, not disabled,
+  and never opens the calendar, whose button then takes no focus; a disabled one also mutes them.
 
 ## RC-DATE-TIME-FIELD-2 Calendar
 
