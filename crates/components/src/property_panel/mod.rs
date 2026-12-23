@@ -382,6 +382,44 @@ impl Level {
         crate::form::unseen(ui, builder, &mut |ui| body(ui, true))
     }
 
+    /// Draws a disclosure's body within `margin` while `shown`; collapsed, as
+    /// [`Self::draw_collapsed`], whose answer it gives.
+    pub fn draw_body(
+        &self,
+        ui: &mut Ui,
+        salt: Id,
+        shown: bool,
+        margin: egui::Margin,
+        content: &mut dyn FnMut(&mut Ui),
+    ) -> bool {
+        let mut draw = |ui: &mut Ui, framed: bool| {
+            if framed {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    content(ui);
+                });
+            } else {
+                content(ui);
+            }
+        };
+        if shown {
+            self.draw(ui, salt, true, &mut |ui| draw(ui, true));
+            return false;
+        }
+        self.draw_collapsed(ui, salt, &mut draw)
+    }
+
+    /// Ends the level as [`Self::finish`] and reports what its parts did to the enclosing level,
+    /// as `told` puts it.
+    pub fn finish_into_parent(self, ui: &Ui, told: impl FnOnce(Tally) -> Tally) -> Tally {
+        let parent = self.parent.as_ref().map(|parent| parent.tally);
+        let tally = self.finish(ui);
+        if let Some(parent) = parent {
+            report(ui, parent, told(tally));
+        }
+        tally
+    }
+
     /// Ends the level: keeps what its parts reported for the next frame, asking for another pass
     /// when it changed, and returns it.
     pub fn finish(self, ui: &Ui) -> Tally {
@@ -450,10 +488,7 @@ fn scope_level(
     with_text_match(ui, &shown, |ui| {
         level.draw(ui, id.with("parts"), true, content);
     });
-    let tally = level.finish(ui);
-    if let Some(parent) = scope(ui) {
-        report(ui, parent.tally, tally);
-    }
+    let tally = level.finish_into_parent(ui, |tally| tally);
     let mut cleared = false;
     // RC-PROPERTY-PANEL-5.3: the status region says when nothing matches.
     ui.scope_builder(UiBuilder::new().id_salt(id.with("status")), |ui| {
@@ -935,11 +970,7 @@ impl PropertyGroup {
             }
             content(ui);
         });
-        let parent = level.parent.clone();
-        let tally = level.finish(ui);
-        if let Some(parent) = parent {
-            report(ui, parent.tally, tally);
-        }
+        level.finish_into_parent(ui, |tally| tally);
     }
 }
 
