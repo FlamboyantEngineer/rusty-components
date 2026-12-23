@@ -25,7 +25,7 @@ use super::{
     reorder,
     rows::next_sort,
     sizing::{ColumnWidth, Track, track_widths},
-    tree::{Forest, Node, NodeKind, RowPin, detail_key, lay_out},
+    tree::{Forest, Node, NodeKind, RowLayout, RowPin, detail_key},
 };
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
@@ -472,8 +472,15 @@ fn present<'a, T>(
     let has_detail = table.has_detail.as_deref();
     let groupings = resolve_groupings(table, state);
     let mut groups = Vec::new();
-    let page = if groupings.is_empty() {
-        lay_out(&forest, &page_roots, key, has_detail, &state.expanded)
+    let layout = RowLayout {
+        forest: &forest,
+        key,
+        has_detail,
+        expanded: &state.expanded,
+    };
+    let mut nodes = Vec::new();
+    if groupings.is_empty() {
+        layout.add(&page_roots, 0, None, &mut nodes);
     } else {
         // Group keys avoid every row key, drawn or not (RC-TABLE-13.1).
         let mut reserved: BTreeSet<String> = forest.rows.iter().map(|row| key(row)).collect();
@@ -483,7 +490,6 @@ fn present<'a, T>(
             .collect();
         let grouped = group_rows(&positioned, &groupings, &mut reserved, &mut groups);
         let depth = groupings.len();
-        let mut nodes = Vec::new();
         let mut stack: Vec<(&Grouped, Option<String>)> =
             grouped.iter().rev().map(|item| (item, None)).collect();
         while let Some((item, parent)) = stack.pop() {
@@ -517,18 +523,11 @@ fn present<'a, T>(
                     }
                 }
                 Grouped::Row(at) => {
-                    for mut node in lay_out(&forest, &[*at], key, has_detail, &state.expanded) {
-                        node.level += depth;
-                        if node.parent.is_none() {
-                            node.parent.clone_from(&parent);
-                        }
-                        nodes.push(node);
-                    }
+                    layout.add(&[*at], depth, parent.as_deref(), &mut nodes);
                 }
             }
         }
-        nodes
-    };
+    }
     let (kept, page_root_keys) = if table.reveal.is_some() {
         let kept = forest
             .walk(&forest.roots, |_| true)
@@ -565,7 +564,7 @@ fn present<'a, T>(
     let page: Vec<Node<'a, T>> = pinned_top
         .iter()
         .filter_map(|at| pinned_node(at, RowPin::Top))
-        .chain(page)
+        .chain(nodes)
         .chain(
             pinned_bottom
                 .iter()
