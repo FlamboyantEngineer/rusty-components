@@ -272,6 +272,7 @@ pub struct Field {
     size: Size,
     density: Density,
     width: Option<f32>,
+    enabled: bool,
 }
 
 impl Field {
@@ -287,6 +288,7 @@ impl Field {
             size: Size::Md,
             density: Density::Default,
             width: None,
+            enabled: true,
         }
     }
 
@@ -336,6 +338,13 @@ impl Field {
     /// The control size, which also sets the field's type.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
+        self
+    }
+
+    /// `false` draws the whole field, its label and messages too, in a disabled `Ui` and keeps it
+    /// from blocking its form (RC-FORM-1.2).
+    pub(crate) fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
         self
     }
 
@@ -407,7 +416,14 @@ impl Field {
         };
         // `.ui-field { width: 280px; max-width: 100% }`.
         let width = self.width.unwrap_or(280.0).min(ui.available_width());
+        let enabled = self.enabled && ui.is_enabled();
         let inner = column(ui, width, |ui| {
+            if !self.enabled {
+                // The label, the messages and the control fade themselves: only once.
+                let opacity = ui.opacity();
+                ui.disable();
+                ui.set_opacity(opacity);
+            }
             ui.set_width(width);
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             match self.layout {
@@ -435,7 +451,7 @@ impl Field {
                     .read_response(target)
                     .is_some_and(|control| control.sense.is_focusable())
             };
-            if context.label_pressed && ui.is_enabled() && focusable(target) {
+            if context.label_pressed && enabled && focusable(target) {
                 ui.memory_mut(|memory| memory.request_focus(target));
             }
             crate::form::reveal_field(ui, target, rect);
@@ -450,7 +466,7 @@ impl Field {
                     .actual
                     .clone()
                     .unwrap_or_else(|| report.validation.clone()),
-                blocks: ui.is_enabled() && !report.read_only,
+                blocks: enabled && !report.read_only,
             },
         );
         (report.validation, rect)

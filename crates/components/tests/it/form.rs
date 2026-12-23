@@ -8,10 +8,11 @@ use egui_kittest::{
 };
 
 use rusty_components::{
-    Accordion, BooleanField, BooleanVariant, Button, Checkbox, Choice, ChoiceGroup, Decimal,
-    Disclosure, Form, Issue, LabelLayout, MultiChoiceGroup, MultiDateField, NumberField,
-    PeriodField, PinInput, Problem, ProblemList, PropertySection, Radio, RatingField,
-    RelativeDateField, Section, Severity, Switch, TagsInput, TextField, ValidationMode,
+    Accordion, BooleanField, BooleanVariant, Button, CascaderField, Checkbox, Choice, ChoiceGroup,
+    ColorField, Combobox, ComboboxField, DateTimeField, Decimal, Disclosure, Form, Issue,
+    LabelLayout, MultiChoiceGroup, MultiDateField, NumberField, PeoplePicker, PeriodField,
+    PinInput, Problem, ProblemList, PropertySection, Radio, RatingField, RelativeDateField,
+    Section, SelectField, Severity, Switch, TagsInput, TextField, TimeZoneField, ValidationMode,
 };
 
 /// A host of one form: a required name, a code of at least three characters and a read-only
@@ -1061,4 +1062,109 @@ fn enter_that_adds_a_tag_does_not_submit() {
     harness.key_press(Key::Enter);
     harness.run();
     assert_eq!(*harness.state(), (vec!["draft".to_owned()], 0));
+}
+
+/// Submits a form holding the one field `draw` adds: whether it went through, was blocked, and
+/// whether the field's label says it is disabled.
+fn submit_with(draw: fn(&mut egui::Ui)) -> (bool, bool, bool) {
+    let mut harness = Harness::new_ui_state(
+        move |ui, seen: &mut (bool, bool)| {
+            let response = Form::new("form").show(ui, |ui, form| {
+                draw(ui);
+                if ui.add(Button::new("Save")).clicked() {
+                    form.submit();
+                }
+            });
+            seen.0 |= response.submitted;
+            seen.1 |= response.blocked;
+        },
+        (false, false),
+    );
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    let label = harness.query_all_by_label("Field");
+    let dimmed = label
+        .filter(|node| node.accesskit_node().role() == Role::Label)
+        .all(|node| node.accesskit_node().is_disabled());
+    let (submitted, blocked) = *harness.state();
+    (submitted, blocked, dimmed)
+}
+
+// RC-FORM-1.2: a disabled field never blocks, whatever its kind, and its label says so.
+#[test]
+fn a_disabled_required_field_of_any_kind_never_blocks() {
+    type Draw = fn(&mut egui::Ui);
+    let fields: [(&str, Draw); 13] = [
+        ("text", |ui| {
+            let mut text = String::new();
+            let field = TextField::new("Field", &mut text).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("select", |ui| {
+            let mut value = None;
+            let field = SelectField::single("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("time zone", |ui| {
+            let mut value = None;
+            let field = TimeZoneField::new("Field", &mut value).required(true);
+            let _ = field.zones(["UTC"]).enabled(false).show(ui);
+        }),
+        ("cascader", |ui| {
+            let mut value = None;
+            let field = CascaderField::new("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("combobox", |ui| {
+            let mut value = None;
+            let combobox = Combobox::single("box", &mut value).enabled(false);
+            let _ = ComboboxField::new("Field", combobox)
+                .required(true)
+                .show(ui);
+        }),
+        ("people", |ui| {
+            let mut value = None;
+            let field = PeoplePicker::single("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("date", |ui| {
+            let mut value = None;
+            let field = DateTimeField::date("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("time", |ui| {
+            let mut value = None;
+            let field = DateTimeField::time("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("date range", |ui| {
+            let mut value = None;
+            let field = DateTimeField::date_range("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("dates", |ui| {
+            let mut value = Vec::new();
+            let field = MultiDateField::new("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("relative date", |ui| {
+            let mut value = None;
+            let field = RelativeDateField::date("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("period", |ui| {
+            let mut value = None;
+            let field = PeriodField::month("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+        ("color", |ui| {
+            let mut value = None;
+            let field = ColorField::new("Field", &mut value).required(true);
+            let _ = field.enabled(false).show(ui);
+        }),
+    ];
+    for (kind, draw) in fields {
+        assert_eq!(submit_with(draw), (true, false, true), "{kind}");
+    }
 }
