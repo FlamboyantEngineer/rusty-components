@@ -27,6 +27,8 @@ marked `custom_page` instead of a callback per section.
   (`SettingsViewState::open`); a section without a page opens its first descendant with one.
   The current row carries the tree's current mark and the branches above it expand. Branches
   start expanded and the reader may collapse them. `current_changed` reports a new section.
+  Opening another section, or starting or ending a search, shows the page or the results from
+  their top.
 - **1.3** A page starts with a header: the section's label as a level 2 heading in the large
   strong type and its description in the small muted type, 2 pixels apart, with 12 pixels above
   and 8 below. Its settings follow as rows: the label in the medium type and the description in

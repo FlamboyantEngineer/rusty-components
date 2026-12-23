@@ -1,7 +1,7 @@
 //! Behaviour of the settings view and dialog, driven through the accessibility tree as a user
 //! would.
 
-use egui::{Response, Role, Ui, vec2};
+use egui::{Response, Role, Ui, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Button, SettingsApplyMode, SettingsDialog, SettingsDialogState, SettingsItem, SettingsPage,
@@ -309,4 +309,63 @@ fn save_mode_asks_before_dropping_changes() {
     assert!(!harness.state().state.open);
     assert!(!harness.state().values.wifi);
     assert!(harness.state().state.draft().is_none());
+}
+
+/// Two sections of 30 settings each.
+fn long_sections() -> Vec<SettingsSection> {
+    let page = |key: usize| {
+        let settings = (0..30)
+            .map(|n| SettingsItem::new(format!("{key}-{n}"), format!("Setting {key}-{n}")))
+            .collect();
+        SettingsSection::new(format!("s{key}"), format!("Section {key}")).settings(settings)
+    };
+    vec![page(0), page(1)]
+}
+
+/// Turns the wheel over the page, right of the tree.
+fn scroll_page(harness: &mut Harness<'_, ViewLab>) {
+    harness.hover_at(pos2(600.0, 300.0));
+    harness.run();
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -600.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run();
+}
+
+/// Asserts that the setting labelled `label` stands in the upper half of the view.
+fn assert_near_the_top(harness: &Harness<'_, ViewLab>, label: &str) {
+    let top = harness.get_by_label(label).rect().top();
+    assert!((0.0..200.0).contains(&top), "{label} at {top}");
+}
+
+// RC-SETTINGS-DIALOG-1.2: another section, a search and the page after it each show from the top.
+#[test]
+fn a_page_and_a_search_show_from_their_top() {
+    let mut harness = view_harness(800.0, |lab| lab.sections = long_sections());
+    scroll_page(&mut harness);
+    let scrolled = harness.query_by_label("Setting 0-0");
+    assert!(scrolled.is_none_or(|row| row.rect().top() < 0.0));
+    harness.state_mut().state.query = "Setting".to_owned();
+    harness.run();
+    assert_near_the_top(&harness, "Setting 0-0");
+    scroll_page(&mut harness);
+    harness.state_mut().state.query.clear();
+    harness.run();
+    assert_near_the_top(&harness, "Setting 0-0");
+    scroll_page(&mut harness);
+    for (section, first) in [
+        ("Section 1", "Setting 1-0"),
+        ("Section 0", "Setting 0-0"),
+        ("Section 1", "Setting 1-0"),
+    ] {
+        harness
+            .get_by_role_and_label(Role::TreeItem, section)
+            .click();
+        harness.run();
+        assert_near_the_top(&harness, first);
+        scroll_page(&mut harness);
+    }
 }

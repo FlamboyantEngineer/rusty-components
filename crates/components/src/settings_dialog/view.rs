@@ -50,6 +50,8 @@ pub struct SettingsViewState {
     pub tree: TreeState,
     /// Which part a narrow view shows.
     pub pane: SettingsPane,
+    /// The page last drawn and whether a search stood in its place: another one starts at its top.
+    shown: Option<(Option<String>, bool)>,
     started: bool,
     focus_current: bool,
     focus_search: bool,
@@ -486,40 +488,47 @@ impl<'a> SettingsView<'a> {
             let top = if wide { rect.top() } else { part_top };
             let page_rect = Rect::from_min_max(pos2(left + 1.0, top), rect.max);
             let mut page_ui = view.new_child(UiBuilder::new().id_salt("page").max_rect(page_rect));
-            ScrollArea::vertical()
+            let mut scroll = ScrollArea::vertical()
                 .id_salt(
                     id.with("page-scroll")
                         .with(page.map(|page| page.id.as_str())),
                 )
-                .auto_shrink([false, false])
-                .show(&mut page_ui, |ui| {
-                    egui::Frame::new()
-                        .inner_margin(egui::Margin {
-                            left: 20,
-                            right: 20,
-                            top: 4,
-                            bottom: 20,
-                        })
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.spacing_mut().item_spacing.y = 0.0;
-                            if searching {
-                                results(ui, &search, &mut rows, self.empty_text.as_deref(), state);
-                            } else if let Some(page) = page {
-                                if page_header(ui, page, !wide) {
-                                    state.back();
-                                }
-                                match page_fn.filter(|_| page.custom_page) {
-                                    Some(draw) => draw(&mut SettingsPage {
-                                        ui,
-                                        section: page,
-                                        rows: &mut rows,
-                                    }),
-                                    None => rows.page(ui, page),
-                                }
+                .auto_shrink([false, false]);
+            // Another page, or a search that starts or ends, shows from its top
+            // (RC-SETTINGS-DIALOG-1.2).
+            let shown = (page.map(|page| page.id.clone()), searching);
+            if state.shown.as_ref() != Some(&shown) {
+                scroll = scroll.vertical_scroll_offset(0.0);
+                state.shown = Some(shown);
+            }
+            scroll.show(&mut page_ui, |ui| {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin {
+                        left: 20,
+                        right: 20,
+                        top: 4,
+                        bottom: 20,
+                    })
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        if searching {
+                            results(ui, &search, &mut rows, self.empty_text.as_deref(), state);
+                        } else if let Some(page) = page {
+                            if page_header(ui, page, !wide) {
+                                state.back();
                             }
-                        });
-                });
+                            match page_fn.filter(|_| page.custom_page) {
+                                Some(draw) => draw(&mut SettingsPage {
+                                    ui,
+                                    section: page,
+                                    rows: &mut rows,
+                                }),
+                                None => rows.page(ui, page),
+                            }
+                        }
+                    });
+            });
         }
         let changed = rows.changed.take();
         if let Some(key) = opened {
