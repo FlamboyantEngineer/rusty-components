@@ -20,9 +20,9 @@ use std::{
 };
 
 use egui::{
-    Align, CursorIcon, Galley, Id, IdSalt, Layout, Margin, Rect, Sense, Shape, Stroke, TextEdit,
-    Ui, UiBuilder, accesskit, pos2,
-    text::{CCursor, CCursorRange, LayoutJob},
+    Align, CursorIcon, Id, IdSalt, Layout, Margin, Rect, Sense, Shape, Stroke, TextEdit, Ui,
+    UiBuilder, accesskit, pos2,
+    text::{CCursor, CCursorRange},
     text_edit::TextEditState,
     vec2,
 };
@@ -821,37 +821,14 @@ impl<'a> CodeEditor<'a> {
         let wrap = self.multiline && self.wrap == CodeWrap::Soft;
         let line = metrics.line;
         let tokens = tokens.clone();
-        let slot = text_id.with("galley");
         let mut layouter = move |ui: &Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
             let width = if wrap { wrap_width } else { f32::INFINITY };
             let text = text.as_str();
-            // The galley is kept until the text, its tokens, the drawn window, the look, the
-            // display's scale or egui's font atlas change, so a frame without an edit lays nothing
-            // out again (RC-CODE-EDITOR-1.10, 1.12).
-            let probe = crate::common::atlas_probe(ui);
-            let mut hasher = DefaultHasher::new();
-            (
-                text,
-                Arc::as_ptr(&tokens),
-                &window,
-                width.to_bits(),
-                &font,
-                &colors,
-                ui.pixels_per_point().to_bits(),
-                Arc::as_ptr(&probe).addr(),
-            )
-                .hash(&mut hasher);
-            let key = hasher.finish();
-            if let Some((kept, galley, _)) = ui.data(|d| d.get_temp::<KeptGalley>(slot))
-                && kept == key
-            {
-                return galley;
-            }
-            let job: LayoutJob =
-                paint::job(text, &tokens, window.clone(), &font, line, &colors, width);
-            let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-            ui.data_mut(|d| d.insert_temp(slot, (key, galley.clone(), probe)));
-            galley
+            // egui keeps the whole layout and that of each line while every frame asks for it, by
+            // the scale and the font atlas: a frame without an edit lays nothing out again, and a
+            // key lays out its own line (RC-CODE-EDITOR-1.10, 1.12).
+            let job = paint::job(text, &tokens, window.clone(), &font, line, &colors, width);
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
         };
         let pad = metrics.pad as i8;
         // `padding: var(--ref-code-editor-pad) var(--ref-code-editor-pad-inline)`.
@@ -1128,9 +1105,6 @@ impl Memory {
         ui.data_mut(|d| d.insert_temp(id.with("memory"), self));
     }
 }
-
-/// The laid-out source by the key it was laid out for, with the atlas probe in that key.
-type KeptGalley = (u64, Arc<Galley>, Arc<Galley>);
 
 /// The tokens an editor read, with the text and the reader they belong to.
 #[derive(Clone)]

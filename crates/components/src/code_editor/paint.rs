@@ -14,7 +14,7 @@ use super::{Metrics, diagnostics::Mark};
 use crate::{CodeToken, Severity};
 
 /// The colours of the token types (`.ui-code-editor__token[data-token]`).
-#[derive(Clone, Copy, Hash)]
+#[derive(Clone, Copy)]
 pub(crate) struct TokenColors {
     text: Color32,
     keyword: Color32,

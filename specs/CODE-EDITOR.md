@@ -49,8 +49,9 @@ paragraphs that changed).
   Enter never submits; read-only and disabled editors and keys an input method owns never submit.
 - **1.10** Only the lines within one viewport above and below the visible ones draw their tokens;
   the rest are plain runs, which lay out exactly as tall. The window follows scrolling. A frame
-  without an edit lays nothing out again. A typed key at 5,000 lines of a preset language takes
-  about 13 ms on the test machine (release build).
+  without an edit lays nothing out again, and a typed key lays out its own line only. At 5,000
+  lines of a preset language it takes about 8 ms on the test machine (release build), at 300 lines
+  under 1 ms.
 - **1.11** What marks a place in the source holds for the text on screen: after an edit the
   problems mark the edited text in the same frame, a source replaced from outside closes the hover
   tip and ends a snippet's fields, and an offset inside a character counts as its start. No edit
