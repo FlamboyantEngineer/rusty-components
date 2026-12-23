@@ -12,7 +12,12 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::{Placement, PlacementAlign, overlay::Float, picker::popup_frame, strings};
+use crate::{
+    Placement, PlacementAlign,
+    overlay::{Float, height_left},
+    picker::popup_frame,
+    strings,
+};
 
 /// A completion a text control or an editor offers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -344,7 +349,7 @@ impl<'a> CompletionList<'a> {
         let moved = ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO);
         let scroll = egui::ScrollArea::vertical()
             .id_salt(self.id.with("scroll"))
-            .max_height(240.0)
+            .max_height(height_left(ui).min(240.0))
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 egui::Frame::new()

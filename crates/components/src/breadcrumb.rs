@@ -286,7 +286,7 @@ impl Breadcrumb {
                         );
                         if !current && response.clicked() {
                             if let Some(url) = &crumb.url {
-                                ui.ctx().open_url(egui::OpenUrl::same_tab(url));
+                                crate::common::press::follow(ui, url);
                             }
                             action = Some(crumb.key(index));
                         }
@@ -399,7 +399,7 @@ impl Breadcrumb {
         } else {
             Sense::hover()
         };
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::press::once(ui.interact(rect, id, sense));
         let text = crumb.label.clone();
         crate::common::access::widget_info(&response, &|| {
             let mut info = WidgetInfo::labeled(Role::Link, active, &text);

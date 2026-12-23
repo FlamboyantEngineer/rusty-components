@@ -1,7 +1,7 @@
 //! Comma-separated values by RFC 4180 (RC-TABLE-16): Windows line breaks between rows, and a cell
 //! holding the delimiter, a quote or a line break wrapped in quotes with its quotes doubled.
 
-use super::{CellValue, TableColumn};
+use super::{CellValue, TableColumn, rows::unsigned_zero};
 
 /// The byte order mark that tells spreadsheet applications a file is UTF-8
 /// (`CSV_BYTE_ORDER_MARK`). [`format_csv`] never writes it; a file may start with it.
@@ -123,7 +123,7 @@ fn plain_text(value: &CellValue) -> String {
                 "-Infinity".to_owned()
             }
         }
-        CellValue::Number(number) => number.to_string(),
+        CellValue::Number(number) => unsigned_zero(*number).to_string(),
         CellValue::Bool(yes) => yes.to_string(),
         CellValue::Date(date) => date.to_string(),
     }
@@ -222,6 +222,7 @@ mod tests {
     fn values_are_plain_text() {
         // RC-TABLE-16.2
         assert_eq!(plain_text(&CellValue::Number(180.0)), "180");
+        assert_eq!(plain_text(&CellValue::Number(-0.0)), "0");
         assert_eq!(plain_text(&CellValue::Number(-0.25)), "-0.25");
         assert_eq!(plain_text(&CellValue::Number(f64::INFINITY)), "Infinity");
         assert_eq!(plain_text(&CellValue::Bool(false)), "false");

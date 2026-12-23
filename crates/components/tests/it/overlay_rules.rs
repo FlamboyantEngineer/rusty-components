@@ -1,0 +1,1168 @@
+//! What overlays and the lists of pickers owe the reader wherever they open: placement in a small
+//! window, the Escape key, and where focus goes. Driven by role and label as a user would.
+
+use egui::{Key, Pos2, Rect, Role, vec2};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{
+    Button, CascaderField, CascaderOption, ColorField, Combobox, Command, CommandPalette,
+    ConfirmDialog, ConfirmOutcome, Date, DateTimeField, Dialog, DialogAction, DialogFocus,
+    Disclosure, Drawer, DropdownMenu, Input, LeaveDecision, LoadingCard, LoadingRegion,
+    NavigationLink, NavigationMenu, PeoplePicker, PeriodField, PickerOption, PickerPerson, Popover,
+    RelativeDateField, Select, SelectField, ToastContent, ToastOptions, ToastQueue, ToastRegion,
+    TooltipExt as _, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor, context_menu,
+};
+
+/// Passes an overlay takes to open, close or settle at most.
+const PASSES: usize = 20;
+
+fn sized<S>(
+    size: egui::Vec2,
+    state: S,
+    app: impl FnMut(&mut egui::Ui, &mut S) + 'static,
+) -> Harness<'static, S> {
+    let mut harness = Harness::builder()
+        .with_size(size)
+        .build_ui_state(app, state);
+    harness.run_steps(PASSES);
+    harness
+}
+
+fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
+    sized(vec2(900.0, 700.0), state, app)
+}
+
+fn press<S>(harness: &mut Harness<'_, S>, key: Key) {
+    harness.key_press(key);
+    harness.run_steps(PASSES);
+}
+
+fn click<S>(harness: &mut Harness<'_, S>, label: &str) {
+    harness.get_by_label(label).click();
+    harness.run_steps(PASSES);
+}
+
+fn focus<S>(harness: &mut Harness<'_, S>, label: &str) {
+    harness.get_by_label(label).focus();
+    harness.run_steps(PASSES);
+}
+
+fn shown<S>(harness: &Harness<'_, S>, label: &str) -> bool {
+    harness.query_all_by_label(label).next().is_some()
+}
+
+/// The label of the node with keyboard focus.
+fn focused<S>(harness: &Harness<'_, S>) -> Option<String> {
+    harness
+        .query_by(|node| node.is_focused() && node.label().is_some())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+fn click_at<S>(harness: &mut Harness<'_, S>, at: Pos2) {
+    harness.hover_at(at);
+    harness.drag_at(at);
+    harness.drop_at(at);
+    harness.run_steps(PASSES);
+}
+
+// --- Escape --------------------------------------------------------------------------------------
+
+/// Every picker and menu that opens over the page it is on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Picker {
+    Select,
+    Combobox,
+    People,
+    #[cfg(feature = "data-views")]
+    Zone,
+    Relative,
+    Date,
+    Period,
+    Color,
+    Cascader,
+    Navigation,
+    Menu,
+    PlainSelect,
+    Context,
+}
+
+impl Picker {
+    const ALL: &[Self] = &[
+        Self::Select,
+        Self::Combobox,
+        Self::People,
+        #[cfg(feature = "data-views")]
+        Self::Zone,
+        Self::Relative,
+        Self::Date,
+        Self::Period,
+        Self::Color,
+        Self::Cascader,
+        Self::Navigation,
+        Self::Menu,
+        Self::PlainSelect,
+        Self::Context,
+    ];
+
+    /// Draws it, named "Pick", with 40 choices where it takes a list.
+    fn show(self, ui: &mut egui::Ui, value: &mut Option<String>) {
+        let now = Date::new(2026, 3, 5).map_or(0, Date::days) as f64 * 86_400.0;
+        match self {
+            Self::Select => {
+                SelectField::single("Pick", value)
+                    .options(options())
+                    .show(ui);
+            }
+            Self::Combobox => {
+                Combobox::single("pick", value)
+                    .label("Pick")
+                    .default_items(options())
+                    .show(ui);
+            }
+            Self::People => {
+                PeoplePicker::single("Pick", value)
+                    .recent(
+                        (0..5).map(|n| PickerPerson::new(format!("u{n}"), format!("Person {n}"))),
+                    )
+                    .show(ui);
+            }
+            #[cfg(feature = "data-views")]
+            Self::Zone => {
+                rusty_components::TimeZoneField::new("Pick", value).show(ui);
+            }
+            Self::Relative => {
+                RelativeDateField::date("Pick", value).now(now).show(ui);
+            }
+            Self::Date => {
+                DateTimeField::date("Pick", value).now(now).show(ui);
+            }
+            Self::Period => {
+                PeriodField::month("Pick", value).now(now).show(ui);
+            }
+            Self::Color => {
+                ColorField::new("Pick", value).show(ui);
+            }
+            Self::Cascader => {
+                let options = [
+                    CascaderOption::new("a", "Alpha"),
+                    CascaderOption::new("b", "Beta"),
+                ];
+                CascaderField::new("Pick", &mut None)
+                    .options(&options)
+                    .show(ui);
+            }
+            Self::Navigation => {
+                NavigationMenu::new("Main")
+                    .open_on_hover(false)
+                    .show(ui, |nav| {
+                        nav.item("pick", "Pick", |panel| {
+                            panel.link(NavigationLink::new("Planting"));
+                        });
+                    });
+            }
+            Self::Menu => {
+                let _ = DropdownMenu::new("Pick").show(ui, |menu| {
+                    let _ = menu.item("One");
+                });
+            }
+            Self::PlainSelect => {
+                let _ = ui.add(Select::new(&mut 0, [(0, "Zero"), (1, "One")]));
+            }
+            Self::Context => {
+                context_menu(&ui.add(Button::new("Pick")), |menu| {
+                    let _ = menu.item("One");
+                });
+            }
+        }
+    }
+
+    /// Opens it as a reader with a mouse does.
+    fn open<S>(self, harness: &mut Harness<'_, S>) {
+        match self {
+            Self::Select | Self::Relative => {
+                harness
+                    .get_by_role_and_label(Role::ComboBox, "Pick")
+                    .click();
+            }
+            #[cfg(feature = "data-views")]
+            Self::Zone => {
+                harness
+                    .get_by_role_and_label(Role::ComboBox, "Pick")
+                    .click();
+            }
+            Self::Combobox | Self::People => {
+                harness
+                    .get_by_role_and_label(Role::ComboBox, "Pick")
+                    .focus();
+                harness.run_steps(PASSES);
+                harness.key_press(Key::ArrowDown);
+            }
+            Self::Date => harness
+                .get_by_role_and_label(Role::Button, "Calendar")
+                .click(),
+            Self::PlainSelect => harness.get_by_role(Role::ComboBox).click(),
+            Self::Context => harness.get_by_label("Pick").click_secondary(),
+            Self::Period | Self::Color | Self::Cascader | Self::Navigation | Self::Menu => {
+                harness.get_by_role_and_label(Role::Button, "Pick").click();
+            }
+        }
+        harness.run_steps(PASSES);
+    }
+}
+
+fn options() -> Vec<PickerOption> {
+    (0..40)
+        .map(|index| PickerOption::new(format!("o{index}"), format!("Fruit {index}")))
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Host {
+    Dialog,
+    Drawer,
+    Popover,
+}
+
+struct Hosted {
+    open: bool,
+    value: Option<String>,
+}
+
+// RC-OVERLAY-2.1: with a picker or a menu open inside a dialog, a drawer or a popover, Escape
+// closes the picker and leaves what holds it open; the next Escape closes that.
+#[test]
+fn escape_closes_a_list_before_the_overlay_around_it() {
+    let mut wrong = Vec::new();
+    for host in [Host::Dialog, Host::Drawer, Host::Popover] {
+        for &picker in Picker::ALL {
+            let mut harness = harness(
+                Hosted {
+                    open: true,
+                    value: None,
+                },
+                move |ui, state: &mut Hosted| {
+                    let (open, value) = (&mut state.open, &mut state.value);
+                    let ctx = ui.ctx().clone();
+                    match host {
+                        Host::Dialog => {
+                            Dialog::new("host").title("Host").show(&ctx, open, |ui, _| {
+                                picker.show(ui, value);
+                            });
+                        }
+                        Host::Drawer => {
+                            Drawer::new("host").title("Host").show(&ctx, open, |ui, _| {
+                                picker.show(ui, value);
+                            });
+                        }
+                        Host::Popover => {
+                            let anchor =
+                                Rect::from_min_size(Pos2::new(300.0, 20.0), vec2(60.0, 30.0));
+                            Popover::new("host").title("Host").show_open(
+                                &ctx,
+                                open,
+                                None,
+                                anchor,
+                                |ui, _| picker.show(ui, value),
+                            );
+                        }
+                    }
+                },
+            );
+            let count = |harness: &Harness<'_, Hosted>| harness.query_all_by(|_| true).count();
+            let closed = count(&harness);
+            picker.open(&mut harness);
+            assert!(count(&harness) > closed, "{picker:?} opens in a {host:?}");
+            press(&mut harness, Key::Escape);
+            if !harness.state().open || count(&harness) != closed {
+                wrong.push((host, picker, "closes both, or not its list"));
+                continue;
+            }
+            press(&mut harness, Key::Escape);
+            if harness.state().open {
+                wrong.push((host, picker, "keeps its host open"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// --- Tour ----------------------------------------------------------------------------------------
+
+// RC-TOUR-1.5: a step whose target is out of sight shows inside the window, without an arrow,
+// so its buttons can be reached; once the target shows, the step points at it.
+#[test]
+fn a_tour_step_for_a_target_out_of_sight_stays_in_the_window() {
+    let window = Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0));
+    for rect in [
+        None,
+        Some(Rect::from_min_size(
+            Pos2::new(20.0, 5000.0),
+            vec2(80.0, 30.0),
+        )),
+    ] {
+        let mut harness = sized(window.size(), (true, 0), move |ui, (open, step)| {
+            let mut deep = egui::Id::NULL;
+            egui::ScrollArea::vertical()
+                .max_height(200.0)
+                .show(ui, |ui| {
+                    for line in 0..60 {
+                        ui.label(format!("Line {line}"));
+                        if line == 40 {
+                            deep = ui.add(Button::new("Deep")).id;
+                        }
+                    }
+                });
+            let target = rect.map_or(TourTarget::Widget(deep), TourTarget::Rect);
+            let steps = [TourStep::new("Here", "Look at this.").target(target)];
+            Tour::new("tour", &steps).show(ui.ctx(), open, step);
+        });
+        let finish = harness.get_by_role_and_label(Role::Button, "Finish");
+        assert!(window.contains_rect(finish.rect()), "{:?}", finish.rect());
+        finish.click();
+        harness.run_steps(PASSES);
+        assert!(!harness.state().0);
+    }
+}
+
+// --- Toasts --------------------------------------------------------------------------------------
+
+/// Draws one pass at `time` seconds.
+fn pass_at<S>(harness: &mut Harness<'_, S>, time: f64) {
+    harness.input_mut().time = Some(time);
+    harness.step();
+}
+
+// RC-TOAST-1.2: a toast's lifetime starts when it first shows, however long nothing was drawn
+// before it; so does the lifetime an update gives.
+#[test]
+fn a_toast_added_after_a_pause_lives_its_whole_time() {
+    let queue = ToastQueue::new();
+    let shown_queue = queue.clone();
+    let mut harness = Harness::new_ui_state(
+        move |ui, add: &mut Option<&'static str>| {
+            if let Some(title) = add.take() {
+                shown_queue.add(ToastContent::new(title), ToastOptions::default());
+            }
+            ToastRegion::new(&shown_queue).show(ui.ctx());
+        },
+        None,
+    );
+    pass_at(&mut harness, 1.0);
+    *harness.state_mut() = Some("Saved");
+    pass_at(&mut harness, 61.0);
+    assert_eq!(queue.toasts().len(), 1, "it shows");
+    pass_at(&mut harness, 65.5);
+    assert_eq!(queue.toasts().len(), 1, "still within its five seconds");
+    pass_at(&mut harness, 66.5);
+    assert_eq!(queue.toasts().len(), 0, "its time is up");
+
+    let key = queue.add(
+        ToastContent::new("Saving").pending(true),
+        ToastOptions::default(),
+    );
+    pass_at(&mut harness, 70.0);
+    queue.update(key, ToastContent::new("Saved"), Some(5000));
+    pass_at(&mut harness, 100.0);
+    assert_eq!(
+        queue.toasts().len(),
+        1,
+        "an update counts from its own pass"
+    );
+    pass_at(&mut harness, 105.5);
+    assert_eq!(queue.toasts().len(), 0);
+}
+
+// RC-TOAST-1.2, 1.3: a waiting toast's lifetime starts when its turn comes.
+#[test]
+fn a_waiting_toast_starts_its_time_when_it_shows() {
+    let queue = ToastQueue::new().max_visible(1);
+    let shown_queue = queue.clone();
+    let mut harness = Harness::new_ui(move |ui| {
+        ToastRegion::new(&shown_queue).show(ui.ctx());
+    });
+    pass_at(&mut harness, 1.0);
+    queue.add(ToastContent::new("Second"), ToastOptions::default());
+    let first = queue.add(ToastContent::new("First"), ToastOptions::default());
+    pass_at(&mut harness, 2.0);
+    queue.close(first);
+    pass_at(&mut harness, 60.0);
+    pass_at(&mut harness, 64.0);
+    assert_eq!(queue.toasts().len(), 1, "its five seconds run from 60");
+}
+
+// --- Placement -----------------------------------------------------------------------------------
+
+/// The panels over the page that reach out of `window`.
+fn outside<S>(harness: &Harness<'_, S>, window: Rect) -> Vec<Rect> {
+    harness.ctx.memory(|memory| {
+        memory
+            .layer_ids()
+            .filter(|layer| layer.order == egui::Order::Foreground)
+            .filter_map(|layer| memory.area_rect(layer.id))
+            .filter(|rect| !window.contains_rect(*rect))
+            .collect()
+    })
+}
+
+// RC-OVERLAY-1.1, 1.5: wherever its field is, an open picker lies inside the window; one with too
+// little room on either side takes the side with more and scrolls.
+#[test]
+fn a_picker_opens_inside_the_window() {
+    let mut wrong = Vec::new();
+    for size in [vec2(900.0, 700.0), vec2(640.0, 480.0), vec2(420.0, 300.0)] {
+        for place in [0.0, 0.5, 1.0] {
+            // A navigation panel hangs under its bar wherever that is, as its reference's does.
+            for picker in Picker::ALL
+                .iter()
+                .copied()
+                .filter(|picker| *picker != Picker::Navigation)
+            {
+                let window = Rect::from_min_size(Pos2::ZERO, size);
+                let mut harness = sized(size, None, move |ui, value: &mut Option<String>| {
+                    ui.add_space((size.y - 90.0) * place);
+                    picker.show(ui, value);
+                });
+                picker.open(&mut harness);
+                let panels = outside(&harness, window);
+                if !panels.is_empty() {
+                    wrong.push((picker, size, place, panels));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// RC-OVERLAY-1.5: the last option of a list cut to the room can be reached.
+#[test]
+fn the_last_option_of_a_cut_list_is_seen() {
+    let mut harness = harness(None, |ui, value: &mut Option<String>| {
+        ui.add_space(340.0);
+        SelectField::single("Pick", value)
+            .options(options())
+            .show(ui);
+    });
+    Picker::Select.open(&mut harness);
+    for _ in 0..45 {
+        harness.key_press(Key::ArrowDown);
+        harness.step();
+    }
+    harness.run_steps(PASSES);
+    let last = harness
+        .get_by_role_and_label(Role::ListBoxOption, "Fruit 39")
+        .rect();
+    assert!(last.bottom() <= 700.0 - 8.0, "{last:?}");
+}
+
+// RC-OVERLAY-1.5: a popover too tall for either side scrolls its content.
+#[test]
+fn a_tall_popover_scrolls() {
+    for non_modal in [false, true] {
+        let mut harness = sized(vec2(420.0, 300.0), (), move |ui, ()| {
+            ui.add_space(120.0);
+            let trigger = ui.add(Button::new("Pick"));
+            Popover::new("tall")
+                .label("Tall")
+                .non_modal(non_modal)
+                .show(&trigger, |ui, _| {
+                    for line in 0..30 {
+                        ui.label(format!("Line {line}"));
+                    }
+                    ui.add(Button::new("Last"));
+                });
+        });
+        click(&mut harness, "Pick");
+        harness.get_by_label("Last").scroll_to_me();
+        harness.run_steps(PASSES);
+        let last = harness.get_by_label("Last").rect();
+        assert!(last.top() >= 0.0 && last.bottom() <= 300.0, "{last:?}");
+    }
+}
+
+// --- Popover -------------------------------------------------------------------------------------
+
+/// A non-modal popover's button above a text field, and a button.
+fn header(ui: &mut egui::Ui, text: &mut String) {
+    let trigger = ui.add(Button::new("Pick"));
+    Popover::new("p")
+        .label("Panel")
+        .non_modal(true)
+        .show(&trigger, |ui, _| {
+            ui.add(Button::new("Inside"));
+        });
+    // Clear of the open panel.
+    ui.add_space(200.0);
+    ui.add(Input::new(text).label("Notes").id_salt("n"));
+    ui.add(Button::new("Other"));
+}
+
+// RC-POPOVER-2.3: a non-modal popover opens by a click while a field drawn after it has focus.
+#[test]
+fn a_non_modal_popover_opens_while_a_later_field_has_focus() {
+    let mut harness = harness(String::new(), header);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Notes")
+        .click();
+    harness.run_steps(PASSES);
+    click(&mut harness, "Pick");
+    assert!(shown(&harness, "Inside"));
+    click(&mut harness, "Pick");
+    assert!(!shown(&harness, "Inside"), "its trigger closes it");
+}
+
+// RC-POPOVER-2.3: a press on the page, a button or a field closes it and goes through.
+#[test]
+fn a_press_outside_closes_a_non_modal_popover() {
+    for target in ["page", "Other", "Notes"] {
+        let mut harness = harness(String::new(), header);
+        click(&mut harness, "Pick");
+        click(&mut harness, "Inside");
+        assert!(shown(&harness, "Inside"), "a press inside keeps it");
+        let at = match target {
+            "page" => Pos2::new(700.0, 600.0),
+            label => harness.get_by_label(label).rect().center(),
+        };
+        click_at(&mut harness, at);
+        assert!(!shown(&harness, "Inside"), "{target}");
+    }
+    let mut harness = harness(String::new(), header);
+    click(&mut harness, "Pick");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Notes")
+        .click();
+    harness.run_steps(PASSES);
+    assert_eq!(focused(&harness).as_deref(), Some("Notes"));
+}
+
+// --- Loading -------------------------------------------------------------------------------------
+
+// RC-LOADING-3.3: a region with little or nothing in it yet shows the card at a readable width,
+// and a card in no room at all draws without failing.
+#[test]
+fn a_loading_card_fits_an_empty_region() {
+    let empty = harness((), |ui, ()| {
+        LoadingRegion::new("r").loading(true).show(ui, |_| ());
+    });
+    let card = empty.get_by_role(Role::Status).rect();
+    assert!(card.width() >= 200.0 && card.left() >= 0.0, "{card:?}");
+    let small = harness((), |ui, ()| {
+        LoadingRegion::new("r").loading(true).show(ui, |ui| {
+            ui.label("text");
+        });
+    });
+    assert!(small.get_by_role(Role::Status).rect().width() >= 200.0);
+    for width in [0.0, 20.0, 31.0, 40.0] {
+        let narrow = harness((), move |ui, ()| {
+            let room = Rect::from_min_size(Pos2::new(8.0, 8.0), vec2(width, 300.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
+                ui.add(LoadingCard::new().hint("Reading").step(1, 2));
+            });
+        });
+        assert!(narrow.query_by_role(Role::Status).is_some());
+    }
+}
+
+// --- What assistive technology hears -------------------------------------------------------------
+
+/// Whether a node named `label` is within reach of assistive technology.
+fn reachable<S>(harness: &Harness<'_, S>, label: &str) -> bool {
+    harness
+        .query_all_by_label(label)
+        .any(|node| !node.accesskit_node().is_hidden())
+}
+
+/// The overlays that block the page.
+const MODAL: [&str; 6] = ["dialog", "confirm", "drawer", "popover", "tour", "palette"];
+
+/// Draws the modal overlay `kind`, named "Host", over a page with a button that counts its clicks.
+fn modal(ui: &mut egui::Ui, kind: &str, open: &mut bool, clicks: &mut u32) {
+    if ui.add(Button::new("Behind")).clicked() {
+        *clicks += 1;
+    }
+    let ctx = ui.ctx().clone();
+    let inside = |ui: &mut egui::Ui| {
+        ui.add(Button::new("Inside"));
+    };
+    match kind {
+        "dialog" => {
+            Dialog::new("host")
+                .title("Host")
+                .show(&ctx, open, |ui, _| inside(ui));
+        }
+        "confirm" => {
+            ConfirmDialog::new("host", "Host")
+                .content(inside)
+                .show(&ctx, open);
+        }
+        "drawer" => {
+            Drawer::new("host")
+                .title("Host")
+                .show(&ctx, open, |ui, _| inside(ui));
+        }
+        "popover" => {
+            let anchor = Rect::from_min_size(Pos2::new(300.0, 100.0), vec2(60.0, 30.0));
+            Popover::new("host")
+                .title("Host")
+                .show_open(&ctx, open, None, anchor, |ui, _| inside(ui));
+        }
+        "tour" => {
+            let steps = [TourStep::new("Host", "Inside")];
+            Tour::new("host", &steps).show(&ctx, open, &mut 0);
+        }
+        _ => {
+            let commands = [Command::new("inside", "Inside").into()];
+            CommandPalette::new("host", &commands)
+                .label("Host")
+                .show(&ctx, open);
+        }
+    }
+}
+
+// RC-OVERLAY-3.4: a modal overlay is one named modal dialog that holds its content, and the page
+// behind it is out of reach of assistive technology.
+#[test]
+fn a_modal_overlay_hides_the_page_from_assistive_technology() {
+    for kind in MODAL {
+        let mut harness = harness((true, 0), move |ui, (open, clicks)| {
+            modal(ui, kind, open, clicks);
+        });
+        let dialogs: Vec<_> = harness
+            .query_all_by(|node| matches!(node.role(), Role::Dialog | Role::AlertDialog))
+            .map(|node| {
+                let node = node.accesskit_node();
+                (node.label(), node.is_modal(), node.children().count() > 0)
+            })
+            .collect();
+        assert_eq!(dialogs, [(Some("Host".to_owned()), true, true)], "{kind}");
+        assert!(reachable(&harness, "Inside"), "{kind}");
+        assert!(!reachable(&harness, "Behind"), "{kind}: the page is hidden");
+        harness.state_mut().0 = false;
+        harness.run_steps(PASSES);
+        assert!(reachable(&harness, "Behind"), "{kind}: and back after");
+        click(&mut harness, "Behind");
+        assert_eq!(harness.state().1, 1);
+    }
+}
+
+// --- Disclosure ----------------------------------------------------------------------------------
+
+// RC-DISCLOSURE-2.3: a header's actions stand inside the panel from the first frame it shows.
+#[test]
+fn header_actions_are_placed_on_the_first_frame() {
+    let mut harness = sized(vec2(400.0, 300.0), false, |ui, shown: &mut bool| {
+        if *shown {
+            Disclosure::new("d", "A section with quite a long title that is cut")
+                .actions(|ui| {
+                    ui.add(Button::new("Edit all of it"));
+                })
+                .show(ui, |ui| ui.label("in"));
+        }
+    });
+    *harness.state_mut() = true;
+    harness.step();
+    let action = harness.get_by_label("Edit all of it").rect();
+    assert!(action.right() <= 400.0, "{action:?}");
+}
+
+// --- Focus ---------------------------------------------------------------------------------------
+
+/// A page of three buttons, the middle one opening the overlay `kind`.
+fn opener(ui: &mut egui::Ui, kind: &str, open: &mut bool) {
+    ui.add(Button::new("Before"));
+    let trigger = ui.add(Button::new("Pick"));
+    let ctx = ui.ctx().clone();
+    if trigger.clicked() && !kind.contains("popover") {
+        *open = true;
+    }
+    let inside = |ui: &mut egui::Ui| {
+        ui.add(Button::new("Inside"));
+    };
+    match kind {
+        "dialog" => {
+            Dialog::new("host")
+                .title("Host")
+                .show(&ctx, open, |ui, _| inside(ui));
+        }
+        "confirm" => {
+            ConfirmDialog::new("host", "Host")
+                .content(inside)
+                .show(&ctx, open);
+        }
+        "drawer" => {
+            Drawer::new("host")
+                .title("Host")
+                .show(&ctx, open, |ui, _| inside(ui));
+        }
+        _ => {
+            Popover::new("host")
+                .title("Host")
+                .non_modal(kind != "popover")
+                .show_open(&ctx, open, Some(&trigger), trigger.rect, |ui, _| inside(ui));
+        }
+    }
+    ui.add(Button::new("After"));
+}
+
+const OPENED: [&str; 5] = ["dialog", "confirm", "drawer", "popover", "popover beside"];
+
+// RC-OVERLAY-3.3: an overlay opened with the mouse gives focus back to the button that was
+// pressed, whether the reader closes it or the host does.
+#[test]
+fn an_overlay_opened_by_mouse_returns_focus_to_its_trigger() {
+    for kind in OPENED {
+        for by_host in [false, true] {
+            let mut harness = harness(false, move |ui, open: &mut bool| opener(ui, kind, open));
+            click(&mut harness, "Pick");
+            assert!(shown(&harness, "Inside"), "{kind}");
+            if by_host {
+                *harness.state_mut() = false;
+                harness.run_steps(PASSES);
+            } else {
+                press(&mut harness, Key::Escape);
+            }
+            assert!(!shown(&harness, "Inside"), "{kind}");
+            assert_eq!(
+                focused(&harness).as_deref(),
+                Some("Pick"),
+                "{kind}, closed by the host: {by_host}"
+            );
+            press(&mut harness, Key::Tab);
+            assert_eq!(focused(&harness).as_deref(), Some("After"), "{kind}");
+        }
+    }
+}
+
+// RC-NAVIGATION-MENU-2.4: a panel opened with the mouse closes on Escape.
+#[test]
+fn escape_closes_a_navigation_panel_opened_by_mouse() {
+    let mut harness = harness(None, |ui, value: &mut Option<String>| {
+        Picker::Navigation.show(ui, value);
+    });
+    click(&mut harness, "Pick");
+    assert!(shown(&harness, "Planting"));
+    press(&mut harness, Key::Escape);
+    assert!(!shown(&harness, "Planting"));
+    assert_eq!(focused(&harness).as_deref(), Some("Pick"));
+}
+
+// RC-OVERLAY-3.3: a dialog opened from a dialog returns focus into it, whichever is drawn first.
+#[test]
+fn focus_returns_into_the_dialog_beneath() {
+    for second_first in [false, true] {
+        let mut harness = harness((true, false), move |ui, (first, second)| {
+            let ctx = ui.ctx().clone();
+            let ctx = &ctx;
+            let mut open_second = false;
+            let upper = |second: &mut bool| {
+                Dialog::new("second")
+                    .title("Second")
+                    .show(ctx, second, |ui, _| {
+                        ui.add(Button::new("Upper"));
+                    });
+            };
+            if second_first {
+                upper(second);
+            }
+            Dialog::new("first")
+                .title("First")
+                .show(ctx, first, |ui, _| {
+                    ui.add(Button::new("Lower"));
+                    open_second = ui.add(Button::new("More")).clicked();
+                });
+            *second |= open_second;
+            if !second_first {
+                upper(second);
+            }
+        });
+        focus(&mut harness, "More");
+        press(&mut harness, Key::Enter);
+        assert!(shown(&harness, "Upper"));
+        press(&mut harness, Key::Escape);
+        assert!(!shown(&harness, "Upper"));
+        assert_eq!(focused(&harness).as_deref(), Some("More"), "{second_first}");
+    }
+}
+
+// --- Dialog --------------------------------------------------------------------------------------
+
+// RC-DIALOG-8.1, RC-OVERLAY-1.4: the wheel over a floating dialog scrolls it, not the page.
+#[test]
+fn the_wheel_over_a_non_modal_dialog_scrolls_it() {
+    let mut harness = harness((), |ui, ()| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.label("Page top");
+            ui.allocate_space(vec2(100.0, 3000.0));
+        });
+        Dialog::new("d")
+            .title("Float")
+            .non_modal(true)
+            .show(ui.ctx(), &mut true, |ui, _| {
+                for line in 0..80 {
+                    ui.label(format!("Line {line}"));
+                }
+            });
+    });
+    let page = harness.get_by_label("Page top").rect().top();
+    let line = harness.get_by_label("Line 0").rect();
+    harness.hover_at(line.center());
+    harness.run_steps(2);
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        source: egui::MouseWheelSource::Wheel,
+        delta: vec2(0.0, -100.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run_steps(PASSES);
+    let moved = harness.get_by_label("Page top").rect().top() - page;
+    assert!(moved.abs() < 0.1, "the page scrolled by {moved}");
+    assert!(harness.get_by_label("Line 0").rect().top() < line.top() - 50.0);
+}
+
+// RC-DIALOG-3.1, 21.8: a confirmation without Cancel starts on its confirm action, so Enter
+// acknowledges it.
+#[test]
+fn an_acknowledgement_starts_on_its_action() {
+    let mut harness = harness((false, None), |ui, (open, outcome)| {
+        if ui.add(Button::new("Ask")).clicked() {
+            *open = true;
+        }
+        let answer = ConfirmDialog::new("c", "Sure?")
+            .cancel_label(None::<String>)
+            .show(ui.ctx(), open);
+        if answer.is_some() {
+            *outcome = answer;
+            *open = false;
+        }
+    });
+    focus(&mut harness, "Ask");
+    press(&mut harness, Key::Enter);
+    assert_eq!(focused(&harness).as_deref(), Some("Confirm"));
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().1, Some(ConfirmOutcome::Confirm));
+}
+
+// RC-DIALOG-3.1: asked to start on a button it does not show, or a disabled one, a dialog starts
+// on its first focus stop.
+#[test]
+fn a_dialog_without_the_wanted_button_starts_on_its_first_stop() {
+    for (wanted, enabled) in [
+        (DialogFocus::Cancel, None),
+        (DialogFocus::Primary, None),
+        (DialogFocus::Primary, Some(false)),
+    ] {
+        let mut harness = harness(false, move |ui, open: &mut bool| {
+            *open |= ui.add(Button::new("Ask")).clicked();
+            let mut dialog = Dialog::new("d").title("Host").initial_focus(wanted);
+            if let Some(enabled) = enabled {
+                dialog = dialog.primary_action(DialogAction::new("Go").enabled(enabled));
+            }
+            dialog.show(ui.ctx(), open, |ui, _| {
+                ui.add(Button::new("Inside"));
+            });
+        });
+        focus(&mut harness, "Ask");
+        press(&mut harness, Key::Enter);
+        assert_eq!(
+            focused(&harness).as_deref(),
+            Some("Inside"),
+            "{wanted:?} {enabled:?}"
+        );
+    }
+}
+
+// --- Unsaved changes -----------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Closing {
+    decisions: Vec<LeaveDecision>,
+    commands: Vec<egui::ViewportCommand>,
+    finish: bool,
+}
+
+/// An editor that stays dirty whatever the reader decides.
+fn closing(ui: &mut egui::Ui, state: &mut Closing) {
+    let guard = UnsavedChangesGuard::new("guard");
+    guard.register(ui.ctx(), "a", UnsavedEditor::new(true, "Notes"));
+    if std::mem::take(&mut state.finish) {
+        guard.finish_save(ui.ctx(), Ok(()));
+    }
+    state.decisions.extend(guard.show(ui.ctx()));
+}
+
+/// Asks the window to close, and notes what the application answers in that pass.
+fn close_window(harness: &mut Harness<'_, Closing>) {
+    let id = harness.ctx.viewport_id();
+    harness
+        .input_mut()
+        .viewports
+        .entry(id)
+        .or_default()
+        .events
+        .push(egui::ViewportEvent::Close);
+    harness.step();
+    note_commands(harness);
+    harness
+        .input_mut()
+        .viewports
+        .entry(id)
+        .or_default()
+        .events
+        .clear();
+    harness.run_steps(PASSES);
+}
+
+fn note_commands(harness: &mut Harness<'_, Closing>) {
+    let commands: Vec<_> = harness
+        .output()
+        .viewport_output
+        .values()
+        .flat_map(|output| output.commands.clone())
+        .collect();
+    harness.state_mut().commands = commands;
+}
+
+// RC-UNSAVED-1.4: the close request the guard sent itself, after Discard or a finished save, goes
+// through; a later one asks again.
+#[test]
+fn a_window_let_go_is_not_asked_again() {
+    for save in [false, true] {
+        let mut harness = harness(Closing::default(), closing);
+        close_window(&mut harness);
+        assert!(
+            harness
+                .state()
+                .commands
+                .contains(&egui::ViewportCommand::CancelClose)
+        );
+        assert!(shown(&harness, "Unsaved changes"));
+        if save {
+            click(&mut harness, "Save");
+            harness.state_mut().finish = true;
+            harness.step();
+        } else {
+            harness.get_by_label("Discard").click();
+            harness.step();
+            harness.step();
+        }
+        close_window(&mut harness);
+        assert!(
+            harness.state().commands.is_empty(),
+            "save: {save}, {:?}",
+            harness.state().commands
+        );
+        assert!(!shown(&harness, "Unsaved changes"), "save: {save}");
+        close_window(&mut harness);
+        assert!(shown(&harness, "Unsaved changes"), "a new request asks");
+    }
+}
+
+// RC-UNSAVED-2.6: closing the window while a save runs keeps the running question; the save then
+// answers it and the window closes.
+#[test]
+fn leaving_again_while_a_save_runs_keeps_it() {
+    let mut harness = harness(Closing::default(), closing);
+    close_window(&mut harness);
+    harness.get_by_label("Save").click();
+    harness.run_steps(PASSES);
+    close_window(&mut harness);
+    harness.get_by_label("Save").click();
+    harness.get_by_label("Discard").click();
+    harness.run_steps(PASSES);
+    let saved = LeaveDecision::Save(vec!["a".to_owned()]);
+    assert_eq!(harness.state().decisions, std::slice::from_ref(&saved));
+    harness.state_mut().finish = true;
+    harness.step();
+    note_commands(&mut harness);
+    assert_eq!(harness.state().decisions, [saved, LeaveDecision::Leave]);
+    assert_eq!(harness.state().commands, [egui::ViewportCommand::Close]);
+}
+
+// RC-POPOVER-2.5: a popover closes when its trigger is disabled, by itself or by the region
+// around it, and stays closed after.
+#[test]
+fn a_popover_closes_when_its_trigger_is_disabled() {
+    for non_modal in [false, true] {
+        let mut harness = harness(false, move |ui, loading: &mut bool| {
+            LoadingRegion::new("region")
+                .loading(*loading)
+                .show(ui, |ui| {
+                    let trigger = ui.add(Button::new("Pick"));
+                    Popover::new("p")
+                        .label("P")
+                        .non_modal(non_modal)
+                        .show(&trigger, |ui, _| {
+                            ui.add(Button::new("Delete"));
+                        });
+                });
+        });
+        click(&mut harness, "Pick");
+        assert!(shown(&harness, "Delete"));
+        *harness.state_mut() = true;
+        harness.run_steps(PASSES);
+        assert!(!shown(&harness, "Delete"), "non-modal: {non_modal}");
+        *harness.state_mut() = false;
+        harness.run_steps(PASSES);
+        assert!(!shown(&harness, "Delete"));
+    }
+}
+
+// RC-OVERLAY-3.5: an overlay the host stops drawing instead of closing is a new opening the next
+// time: focus moves in again, and back to the opener after each.
+#[test]
+fn an_overlay_left_undrawn_opens_afresh() {
+    for kind in ["dialog", "drawer", "popover", "palette"] {
+        let mut harness = harness(false, move |ui, open: &mut bool| {
+            ui.add(Button::new("Before"));
+            *open |= ui.add(Button::new("Pick")).clicked();
+            if *open {
+                modal(ui, kind, open, &mut 0);
+            }
+        });
+        focus(&mut harness, "Pick");
+        for turn in 0..3 {
+            press(&mut harness, Key::Enter);
+            let inside = harness
+                .query_by(|node| node.is_focused() && node.role() != Role::Window)
+                .map(|node| node.accesskit_node().id());
+            assert!(inside.is_some(), "{kind}, turn {turn}: focus moves in");
+            assert_ne!(
+                focused(&harness).as_deref(),
+                Some("Pick"),
+                "{kind}, turn {turn}"
+            );
+            *harness.state_mut() = false;
+            harness.run_steps(PASSES);
+            assert_eq!(
+                focused(&harness).as_deref(),
+                Some("Pick"),
+                "{kind}, turn {turn}"
+            );
+        }
+    }
+}
+
+// RC-POPOVER-1.8, RC-OVERLAY-3.5: a popover whose trigger went away with its page is closed when
+// the page comes back.
+#[test]
+fn a_popover_does_not_come_back_with_its_page() {
+    let mut harness = harness(true, |ui, page: &mut bool| {
+        if *page {
+            let trigger = ui.add(Button::new("Pick"));
+            Popover::new("p").label("P").show(&trigger, |ui, _| {
+                ui.add(Button::new("Inside"));
+            });
+        }
+    });
+    click(&mut harness, "Pick");
+    assert!(shown(&harness, "Inside"));
+    *harness.state_mut() = false;
+    harness.run_steps(PASSES);
+    *harness.state_mut() = true;
+    harness.run_steps(PASSES);
+    assert!(shown(&harness, "Pick") && !shown(&harness, "Inside"));
+}
+
+// --- Tooltip -------------------------------------------------------------------------------------
+
+// RC-TOOLTIP-1.4: one tooltip shows at a time: the one that opened last.
+#[test]
+fn one_tooltip_shows_at_a_time() {
+    let mut harness = harness((), |ui, ()| {
+        let _ = ui.add(Button::new("One")).tooltip("First hint");
+        let _ = ui.add(Button::new("Two")).tooltip("Second hint");
+    });
+    press(&mut harness, Key::Tab);
+    assert!(shown(&harness, "First hint"));
+    harness.get_by_label("Two").hover();
+    harness.run_steps(80);
+    assert!(shown(&harness, "Second hint"));
+    assert!(!shown(&harness, "First hint"));
+}
+
+// RC-LOADING-3.4: a region that blocked the focused field gives it focus back when it is done,
+// unless focus went elsewhere.
+#[test]
+fn a_loading_region_gives_focus_back() {
+    for fullscreen in [false, true] {
+        for moved in [false, true] {
+            let mut harness = harness((false, String::new()), move |ui, (loading, text)| {
+                ui.add(Button::new("Elsewhere"));
+                LoadingRegion::new("r")
+                    .loading(*loading)
+                    .fullscreen(fullscreen)
+                    .show(ui, |ui| {
+                        ui.add(Input::new(text).label("Notes").id_salt("n"));
+                    });
+            });
+            harness
+                .get_by_role_and_label(Role::TextInput, "Notes")
+                .click();
+            harness.run_steps(PASSES);
+            harness.state_mut().0 = true;
+            harness.run_steps(PASSES);
+            assert_eq!(focused(&harness), None);
+            if moved && !fullscreen {
+                focus(&mut harness, "Elsewhere");
+            }
+            harness.state_mut().0 = false;
+            harness.run_steps(PASSES);
+            let expected = if moved && !fullscreen {
+                "Elsewhere"
+            } else {
+                "Notes"
+            };
+            assert_eq!(focused(&harness).as_deref(), Some(expected));
+        }
+    }
+}
+
+// RC-OVERLAY-1.6: a panel above its anchor keeps its foot there on every frame while its content
+// grows and shrinks.
+#[test]
+fn a_panel_above_its_anchor_does_not_jump_as_it_grows() {
+    for non_modal in [false, true] {
+        let mut harness = sized(vec2(420.0, 300.0), 40.0, move |ui, height: &mut f32| {
+            ui.add_space(250.0);
+            let trigger = ui.add(Button::new("Pick"));
+            Popover::new("p")
+                .label("P")
+                .non_modal(non_modal)
+                .show(&trigger, |ui, _| {
+                    ui.allocate_space(vec2(40.0, *height));
+                    ui.add(Button::new("Last"));
+                });
+        });
+        click(&mut harness, "Pick");
+        let rest = harness.get_by_label("Last").rect().bottom();
+        for height in [120.0, 60.0] {
+            *harness.state_mut() = height;
+            for frame in 0..4 {
+                harness.step();
+                let now = harness.get_by_label("Last").rect().bottom();
+                assert!(
+                    (now - rest).abs() <= 1.0,
+                    "frame {frame} at {height}: {now}, not {rest}"
+                );
+            }
+        }
+    }
+}
+
+// RC-POPOVER-1.9: the trigger says that it opens a dialog and whether it is open.
+#[test]
+fn a_popover_trigger_says_what_it_opens() {
+    let mut harness = harness(String::new(), header);
+    for expanded in [false, true] {
+        let trigger = harness.get_by_label("Pick");
+        let node = trigger.accesskit_node();
+        assert_eq!(node.data().is_expanded(), Some(expanded));
+        assert_eq!(
+            node.data().has_popup(),
+            Some(egui::accesskit::HasPopup::Dialog)
+        );
+        click(&mut harness, "Pick");
+    }
+}

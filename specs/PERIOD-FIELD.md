@@ -22,14 +22,17 @@ open state, changing the granularity while open and locales other than English.
   twelve years from a multiple of twelve, headed by its first and last years, and only years 1 to
   9999 are offered. Each period shows its short name (`Mar`) and is named by its full one. The page
   opens on the chosen period's, else the current period's by `now`, else a bound's; focus starts
-  on the chosen period, else the first enabled. The arrow keys move across (one) and down (three)
-  the grid and across pages, Home and End reach the page's ends, and Enter, Space or a press picks
+  on the chosen period (even one beyond the bounds, from where the arrow keys lead back to them),
+  else the first enabled. The arrow keys move across (one) and down (three)
+  the grid and across pages and stay where a step would leave the bounds, Home and End reach the
+  page's first and last periods within them, and Enter, Space or a press picks
   the period, commits it, closes and returns focus to the trigger; picking the period the field
   holds reports no change. Escape or a press outside closes without a change. A read-only field
   opens the grid but picks nothing; a disabled field never opens.
 - **1.3** `min_value` and `max_value` bound the periods, each in the value's form or as a longer
-  date (`2026-06-30`, or a date and time) naming its month or year. Periods beyond them are
-  disabled, and Previous or Next is disabled (still focusable) once its page holds none within
+  date (`2026-06-30`, or a date and time) naming its month or year; a year field reads a month
+  (`2026-06`) the same way. Periods beyond them are
+  disabled, and Previous or Next is disabled (still focusable) on the first or last page within
   them. A value beyond them is invalid ("Choose a value on or after April 2026.", range underflow,
   or "… on or before …", range overflow). Without a value the grid opens on the current period
   moved into the bounds.

@@ -500,3 +500,24 @@ fn rc_chat_stream_2_8_status_and_unknown_parts() {
     assert_eq!(r.parts.len(), 0);
     assert_eq!(r.status, ChatStatus::Streaming);
 }
+
+// RC-CHAT-STREAM-2.3: a tool result with an empty error text succeeded.
+#[test]
+fn an_empty_error_is_none() {
+    let mut reply = reply();
+    fold(
+        &mut reply,
+        &[
+            call("c1", "read_file", Some("{}")),
+            ChatStreamEvent::ToolResult {
+                id: "c1".to_owned(),
+                result: Some("ok".to_owned()),
+                error: Some(String::new()),
+                duration_ms: None,
+            },
+        ],
+    );
+    let call = tool(&reply, "c1");
+    assert_eq!(call.status, ToolCallStatus::Succeeded);
+    assert_eq!(call.error, None);
+}

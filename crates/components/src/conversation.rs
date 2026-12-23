@@ -196,6 +196,10 @@ impl Bubble {
             let width = response.response.rect.width();
             let before: Option<f32> = ui.data(|data| data.get_temp(id));
             if before.is_none_or(|before| (before - width).abs() > 0.5) {
+                if before.is_none() {
+                    // A new bubble shows only in its place.
+                    ui.ctx().request_discard("a new end bubble takes its place");
+                }
                 ui.data_mut(|data| data.insert_temp(id, width));
                 ui.ctx().request_repaint();
             }
@@ -268,6 +272,10 @@ impl Bubble {
             ),
         );
         if (pill.width() - last).abs() > 0.5 {
+            if last <= 0.0 && align == MessageAlign::End {
+                ui.ctx()
+                    .request_discard("a new reactions pill takes its place");
+            }
             ui.data_mut(|data| data.insert_temp(id, pill.width()));
             ui.ctx().request_repaint();
         }

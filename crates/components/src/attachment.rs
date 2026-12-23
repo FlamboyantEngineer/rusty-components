@@ -150,15 +150,23 @@ const SCHEMES: [&str; 5] = ["http", "https", "blob", "data", "bytes"];
 /// Whether an address is relative or uses one of the safe schemes, or one of `extra`, read as
 /// the shared check reads it (control characters ignored first). A blank address is none.
 fn is_safe_url(url: &str, extra: &[String]) -> bool {
-    if url.trim().is_empty() {
-        return false;
-    }
-    let schemes: Vec<&str> = SCHEMES
+    !url.trim().is_empty() && crate::safe_url::is_safe_url(url, &schemes(extra))
+}
+
+fn schemes(extra: &[String]) -> Vec<&str> {
+    SCHEMES
         .iter()
         .copied()
         .chain(extra.iter().map(String::as_str))
-        .collect();
-    crate::safe_url::is_safe_url(url, &schemes)
+        .collect()
+}
+
+/// Whether Download can be offered for `url`: opening it saves a web address's file, but shows
+/// the content of a `data:` or `blob:` one as a page, and one of egui's own means nothing outside
+/// it; those only the host can save (RC-ATTACHMENT-1.8). Outside a web page the platform would take
+/// a relative one for a file of its own (RC-ATTACHMENT-1.6).
+fn offers_download(url: &str, host_downloads: bool) -> bool {
+    host_downloads || crate::safe_url::is_openable_url(url, &["http", "https"])
 }
 
 /// The glyph of a kind; other files take their media family's (RC-ATTACHMENT-1.3).
@@ -532,7 +540,10 @@ impl<'a> Attachment<'a> {
     }
 
     fn has_download(&self, status: AttachmentStatus) -> bool {
-        status == AttachmentStatus::Complete && self.safe(self.data.url.as_ref()).is_some()
+        status == AttachmentStatus::Complete
+            && self
+                .safe(self.data.url.as_ref())
+                .is_some_and(|url| offers_download(url, self.host_downloads))
     }
 
     /// Download: a small ghost button that opens the file's address in a new tab, which a
@@ -547,7 +558,9 @@ impl<'a> Attachment<'a> {
         if response.clicked() {
             if self.host_downloads {
                 events.downloaded = true;
-            } else if let Some(url) = self.safe(self.data.url.as_ref()) {
+            } else if let Some(url) = self.safe(self.data.url.as_ref())
+                && offers_download(url, false)
+            {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
             }
         }
@@ -710,6 +723,11 @@ impl<'a> AttachmentList<'a> {
 
     /// Shows the list; an empty list draws nothing.
     pub fn show(self, ui: &mut Ui) -> AttachmentListResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> AttachmentListResponse {
         let id = match &self.id_salt {
             Some(salt) => ui.make_persistent_id(("attachment-list", salt)),
             None => ui.make_persistent_id("attachment-list"),
@@ -780,7 +798,7 @@ impl<'a> AttachmentList<'a> {
                     };
                     mark(events.previewed && shown.thumbnail, &mut out.previewed);
                     if shown.thumbnail {
-                        gallery.push(gallery_item(data, schemes));
+                        gallery.push(gallery_item(data, schemes, self.host_downloads));
                     }
                     mark(events.retried, &mut out.retried);
                     mark(events.removed, &mut out.removed);
@@ -846,7 +864,11 @@ fn show_gallery(
 }
 
 /// An image of the gallery: its safe address, else its thumbnail, and Download once complete.
-fn gallery_item(data: &AttachmentData, schemes: &[String]) -> crate::MediaItem {
+fn gallery_item(
+    data: &AttachmentData,
+    schemes: &[String],
+    host_downloads: bool,
+) -> crate::MediaItem {
     let safe = |url: Option<&String>| url.filter(|url| is_safe_url(url, schemes)).cloned();
     let thumbnail = safe(data.thumbnail_url.as_ref());
     let url = safe(data.url.as_ref());
@@ -862,7 +884,7 @@ fn gallery_item(data: &AttachmentData, schemes: &[String]) -> crate::MediaItem {
         item = item.thumbnail(thumbnail);
     }
     if data.upload_status() == AttachmentStatus::Complete
-        && let Some(url) = url
+        && let Some(url) = url.filter(|url| offers_download(url, host_downloads))
     {
         item = item.download(url);
     }

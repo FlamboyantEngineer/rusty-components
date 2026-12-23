@@ -9,7 +9,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use egui::{Id, IdSalt, Response, Sense, Ui, UiBuilder, UiStackInfo};
+use egui::{Id, IdSalt, Key, Rect, Response, Sense, Ui, UiBuilder, UiStackInfo};
 
 use crate::field::{Severity, Validation, ValidationMode, ValidationStatus};
 
@@ -22,6 +22,10 @@ struct FormScope {
     id: Id,
     mode: ValidationMode,
     revealed: bool,
+    /// Counts the resets: a field drops what it keeps from an earlier count.
+    generation: u64,
+    /// A submit or check is decided this pass: collapsed sections draw their fields unseen.
+    checking: bool,
 }
 
 /// The form around `ui`, if any. A form's fields end at an overlay opened inside it, since an
@@ -67,6 +71,17 @@ pub(crate) struct FormEntry {
     pub blocks: bool,
 }
 
+impl FormEntry {
+    /// Whether a submit blocks on it.
+    fn is_blocking(&self) -> bool {
+        self.blocks
+            && matches!(
+                self.actual.status,
+                ValidationStatus::Invalid | ValidationStatus::Pending
+            )
+    }
+}
+
 /// Registers a field with the form around `ui`, if any.
 pub(crate) fn register(ui: &Ui, entry: FormEntry) {
     if let Some(form) = scope(ui) {
@@ -76,6 +91,92 @@ pub(crate) fn register(ui: &Ui, entry: FormEntry) {
             Arc::make_mut(entries).push(entry);
         });
     }
+}
+
+/// What a field keeps under `id`, unless its form was started over since (RC-FORM-1.11).
+pub(crate) fn kept<M: Clone + Send + Sync + 'static>(ui: &Ui, id: Id) -> Option<M> {
+    let generation = scope(ui).map_or(0, |form| form.generation);
+    ui.data_mut(|data| {
+        let seen_id = id.with("form-generation");
+        if generation != data.get_temp::<u64>(seen_id).unwrap_or(0) {
+            data.insert_temp(seen_id, generation);
+            data.remove::<M>(id);
+        }
+        data.get_temp(id)
+    })
+}
+
+/// Whether a press flips the checkbox or switch of `response`: a click or Space. egui presses the
+/// focused widget on Enter too, which in a form submits it instead (RC-FORM-1.9).
+pub(crate) fn flips(ui: &Ui, response: &Response) -> bool {
+    if !response.clicked() {
+        return false;
+    }
+    let by_enter = response.has_focus()
+        && !response.clicked_by(egui::PointerButton::Primary)
+        && ui.input(|input| input.key_pressed(Key::Enter) && !input.key_pressed(Key::Space));
+    if by_enter {
+        request_submit(ui);
+    }
+    !by_enter
+}
+
+/// Where the control that should come into view and the time it was asked for are kept.
+fn reveal_id() -> Id {
+    Id::unique("rusty-components/form-reveal")
+}
+
+/// Focuses the control `target` and has its field scroll into view, as a browser does for an
+/// element it focuses.
+pub(crate) fn focus_field(ctx: &egui::Context, target: Id) {
+    ctx.memory_mut(|memory| memory.request_focus(target));
+    let now = ctx.input(|input| input.time);
+    ctx.data_mut(|data| data.insert_temp(reveal_id(), (target, now)));
+    ctx.request_repaint();
+}
+
+/// Scrolls the field at `rect` into view when [`focus_field`] asked for its control `target`. A
+/// section opening around it moves it for a while, so it follows until it is whole in view.
+pub(crate) fn reveal_field(ui: &Ui, target: Id, rect: Rect) {
+    /// How long a field may take to come into view, longer than any opening.
+    const PATIENCE: f64 = 0.5;
+    let asked: Option<(Id, f64)> = ui.data(|data| data.get_temp(reveal_id()));
+    let Some((_, since)) = asked.filter(|(asked, _)| *asked == target) else {
+        return;
+    };
+    let late = ui.input(|input| input.time) - since > PATIENCE;
+    if late || ui.clip_rect().contains_rect(rect) || !ui.memory(|memory| memory.has_focus(target)) {
+        ui.data_mut(|data| data.remove::<(Id, f64)>(reveal_id()));
+    } else {
+        ui.scroll_to_rect(rect, None);
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Tells the form around `ui` that a section hides its fields, so a submit looks into it first.
+/// Returns whether this pass does: the section then draws its content with [`unseen`].
+pub(crate) fn collapsed(ui: &Ui) -> bool {
+    scope(ui).is_some_and(|form| {
+        ui.data_mut(|data| data.insert_temp(form.id.with("collapsed"), true));
+        form.checking
+    })
+}
+
+/// Draws a collapsed section's `content` out of sight, taking no room, so its fields register.
+/// Returns whether the form's first blocking field is among them: the section then opens
+/// (RC-FORM-1.12).
+pub(crate) fn unseen(ui: &mut Ui, builder: UiBuilder, content: &mut dyn FnMut(&mut Ui)) -> bool {
+    let blocked = |ui: &Ui| {
+        scope(ui).is_some_and(|form| {
+            ui.data(|data| data.get_temp::<Arc<Vec<FormEntry>>>(form.id.with("collect")))
+                .is_some_and(|entries| entries.iter().any(FormEntry::is_blocking))
+        })
+    };
+    let before = blocked(ui);
+    let mut child = ui.new_child(builder);
+    child.set_clip_rect(Rect::NOTHING);
+    content(&mut child);
+    !before && blocked(ui)
 }
 
 /// Asks the form around `ui` to submit at the end of the frame, as Enter in a text field does.
@@ -181,6 +282,7 @@ pub struct FormBlocker {
 pub struct FormActions {
     submit: bool,
     validate: bool,
+    reset: bool,
 }
 
 impl FormActions {
@@ -194,10 +296,19 @@ impl FormActions {
     pub fn validate(&mut self) {
         self.validate = true;
     }
+
+    /// Starts the form over from the next frame (`reset`, RC-FORM-1.11): every field forgets
+    /// that it showed its validation, what it held as committed and any text it could not read.
+    /// The values are the caller's to clear.
+    pub fn reset(&mut self) {
+        self.reset = true;
+    }
 }
 
 /// What [`Form::show`] reports.
 pub struct FormResponse<R> {
+    /// The form's id, which [`Form::reset`] takes.
+    pub id: Id,
     /// What the content returned.
     pub inner: R,
     /// The form's area.
@@ -246,6 +357,7 @@ impl<R> fmt::Debug for FormResponse<R> {
 pub struct Form {
     id_salt: IdSalt,
     mode: ValidationMode,
+    pending: bool,
 }
 
 impl Form {
@@ -254,7 +366,27 @@ impl Form {
         Self {
             id_salt: IdSalt::new(id_salt),
             mode: ValidationMode::Submit,
+            pending: false,
         }
+    }
+
+    /// Whether a save of the form still runs (RC-FORM-1.10): Enter and [`FormActions::submit`]
+    /// then do nothing, as with a browser form whose submit button is pending. The form cannot
+    /// see its submit button, so the caller sets this beside the button's own `pending`.
+    pub fn pending(mut self, pending: bool) -> Self {
+        self.pending = pending;
+        self
+    }
+
+    /// Starts the form `id` ([`FormResponse::id`]) over from its next frame, as
+    /// [`FormActions::reset`] does from inside it: after a save, say, for the next record.
+    pub fn reset(ctx: &egui::Context, id: Id) {
+        ctx.data_mut(|data| {
+            data.remove::<bool>(id.with("revealed"));
+            data.remove::<FormActions>(id.with("deferred"));
+            *data.get_temp_mut_or_default::<u64>(id.with("generation")) += 1;
+        });
+        ctx.request_repaint();
     }
 
     /// When the fields inside show their validation, unless a field sets its own; after the
@@ -278,6 +410,7 @@ impl Form {
             }
         });
         FormResponse {
+            id: response.id,
             inner: inner.unwrap_or_else(|| unreachable!("the form always draws its content")),
             response: response.response,
             submitted: response.submitted,
@@ -296,15 +429,22 @@ impl Form {
         let id = ui.make_persistent_id(self.id_salt);
         let revealed_id = id.with("revealed");
         let revealed: bool = ui.data(|data| data.get_temp(revealed_id)).unwrap_or(false);
+        // A submit or check that waited for the fields of collapsed sections (RC-FORM-1.12).
+        let deferred: Option<FormActions> = ui.data_mut(|data| {
+            data.insert_temp(id.with("collect"), Arc::new(Vec::<FormEntry>::new()));
+            data.insert_temp(id.with("requested"), false);
+            data.insert_temp(id.with("collapsed"), false);
+            data.remove_temp(id.with("deferred"))
+        });
         let scope = FormScope {
             id,
             mode: self.mode,
             revealed,
+            generation: ui
+                .data(|data| data.get_temp(id.with("generation")))
+                .unwrap_or(0),
+            checking: deferred.is_some(),
         };
-        ui.data_mut(|data| {
-            data.insert_temp(id.with("collect"), Arc::new(Vec::<FormEntry>::new()));
-            data.insert_temp(id.with("requested"), false);
-        });
         let mut actions = FormActions::default();
         let inner = ui.scope_builder(
             UiBuilder::new()
@@ -318,16 +458,29 @@ impl Form {
         let implicit: bool = ui
             .data(|data| data.get_temp(id.with("requested")))
             .unwrap_or(false);
-        let submit = actions.submit || implicit;
+        // A running save refuses both ways to submit (RC-FORM-1.10).
+        let mut submit = (actions.submit || implicit) && !self.pending;
+        let mut validate = actions.validate;
+        if let Some(deferred) = deferred {
+            submit |= deferred.submit;
+            validate |= deferred.validate;
+        } else if (submit || validate)
+            && ui
+                .data(|data| data.get_temp(id.with("collapsed")))
+                .unwrap_or(false)
+        {
+            let waiting = FormActions {
+                submit,
+                validate,
+                reset: false,
+            };
+            ui.data_mut(|data| data.insert_temp(id.with("deferred"), waiting));
+            ui.ctx().request_repaint();
+            (submit, validate) = (false, false);
+        }
         let blockers: Vec<FormBlocker> = entries
             .iter()
-            .filter(|entry| {
-                entry.blocks
-                    && matches!(
-                        entry.actual.status,
-                        ValidationStatus::Invalid | ValidationStatus::Pending
-                    )
-            })
+            .filter(|entry| entry.is_blocking())
             .map(|entry| FormBlocker {
                 label: entry.label.clone(),
                 status: entry.actual.status,
@@ -337,7 +490,7 @@ impl Form {
             .collect();
         let mut blocked = false;
         let mut submitted = false;
-        if submit || actions.validate {
+        if submit || validate {
             // Every field shows its validation from the next frame on (RC-FORM-1.2).
             if !revealed {
                 ui.data_mut(|data| data.insert_temp(revealed_id, true));
@@ -346,7 +499,7 @@ impl Form {
             if let Some(first) = blockers.first() {
                 blocked = true;
                 if let Some(control) = first.control_id {
-                    ui.memory_mut(|memory| memory.request_focus(control));
+                    focus_field(ui.ctx(), control);
                 }
             } else {
                 submitted = submit;
@@ -357,7 +510,7 @@ impl Form {
             .iter()
             .enumerate()
             .flat_map(|(index, entry)| {
-                let validation = if submit || actions.validate {
+                let validation = if submit || validate {
                     &entry.actual
                 } else {
                     &entry.shown
@@ -382,8 +535,12 @@ impl Form {
         if stored.is_none_or(|stored| *stored != problems) {
             ui.data_mut(|data| data.insert_temp(problems_id, Arc::new(problems.clone())));
         }
+        if actions.reset {
+            Self::reset(ui.ctx(), id);
+        }
         let response = ui.interact(inner.response.rect, id.with("area"), Sense::hover());
         FormResponse {
+            id,
             inner: (),
             response,
             submitted,

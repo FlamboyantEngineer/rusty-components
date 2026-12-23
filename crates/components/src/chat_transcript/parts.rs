@@ -10,6 +10,7 @@ use crate::{
     Avatar, AvatarGroup, Date, Popover, UserIdentity,
     common::{focus_visible, galley, live_region, paint_focus_halo},
     date::{MONTH_NAMES, WEEKDAY_NAMES},
+    relative_time::Clock,
     strings,
 };
 
@@ -142,19 +143,26 @@ fn full_date(date: Date) -> String {
 /// The words of a date separator: Today, Yesterday or the full date, or none when `date` is
 /// unreadable (RC-CHAT-TRANSCRIPT-5.2).
 pub fn chat_day_label(date: &str, now: f64, utc_offset_seconds: i64) -> Option<String> {
+    day_label(date, now, &Clock::Fixed(utc_offset_seconds))
+}
+
+/// [`chat_day_label`] on any clock.
+fn day_label(date: &str, now: f64, reader: &Clock) -> Option<String> {
     let day = Date::parse(date.get(..10)?)?;
     let day = if date.len() > 10 {
         let stamp = date.parse::<jiff::Timestamp>().ok();
         match stamp {
             Some(stamp) => {
-                Date::from_days((stamp.as_second() + utc_offset_seconds).div_euclid(86_400))
+                let at = stamp.as_second();
+                Date::from_days((at + reader.offset_at(at)).div_euclid(86_400))
             }
             None => day,
         }
     } else {
         day
     };
-    let today = (now.floor() as i64 + utc_offset_seconds).div_euclid(86_400);
+    let now = now.floor() as i64;
+    let today = (now + reader.offset_at(now)).div_euclid(86_400);
     Some(match day.days() - today {
         0 => "Today".to_owned(),
         -1 => "Yesterday".to_owned(),
@@ -195,7 +203,7 @@ fn marker_line(ui: &mut Ui, words: &str, color: egui::Color32, weight: Weight) -
 pub struct ChatDateSeparator {
     date: String,
     now: f64,
-    utc_offset: i64,
+    clock: Clock,
 }
 
 impl ChatDateSeparator {
@@ -205,22 +213,39 @@ impl ChatDateSeparator {
         Self {
             date: date.into(),
             now,
-            utc_offset: 0,
+            clock: Clock::Fixed(0),
         }
     }
 
     /// The reader's clock offset east of UTC, in minutes; UTC by default.
     pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
-        self.utc_offset = i64::from(minutes) * 60;
+        self.clock = Clock::Fixed(i64::from(minutes) * 60);
+        self
+    }
+
+    /// The reader's time zone, in place of a fixed offset: a date and time from the other half
+    /// of the year then stands under its own day.
+    pub fn time_zone(mut self, time_zone: jiff::tz::TimeZone) -> Self {
+        self.clock = Clock::Zone(time_zone);
         self
     }
 }
 
 impl Widget for ChatDateSeparator {
     fn ui(self, ui: &mut Ui) -> Response {
-        let Some(words) = chat_day_label(&self.date, self.now, self.utc_offset) else {
+        let Some(words) = day_label(&self.date, self.now, &self.clock) else {
             return ui.allocate_response(egui::Vec2::ZERO, Sense::hover());
         };
+        // Today and Yesterday move on at the reader's next midnight.
+        if matches!(words.as_str(), "Today" | "Yesterday") {
+            #[expect(clippy::cast_possible_truncation, reason = "seconds since 1970")]
+            let now = self.now.floor() as i64;
+            let today = (now + self.clock.offset_at(now)).div_euclid(86_400);
+            let midnight = self.clock.instant_of((today + 1) * 86_400);
+            #[expect(clippy::cast_precision_loss, reason = "at most about a day")]
+            let wait = (midnight - now) as f64 - (self.now - self.now.floor());
+            crate::common::repaint_after_seconds(ui.ctx(), wait.max(1.0));
+        }
         let muted = Theme::of(ui).muted();
         marker_line(ui, &words, muted, Weight::Medium)
     }

@@ -8,7 +8,9 @@ use rusty_theme::Theme;
 use super::frame::{self, Parts, RefAxis, Side, Table, Tick};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{Band, Linear, tick_count};
-use super::{Options, Reference, Spread, format, frame_options, series_color, values_summary};
+use super::{
+    Options, Reference, Spread, finite_length, format, frame_options, series_color, values_summary,
+};
 use crate::Tone;
 
 /// One series of a bar chart: a value per category; a value that is not finite draws no bar.
@@ -133,9 +135,10 @@ impl BarChart {
         self
     }
 
-    /// The drawing's height in points, 240 by default.
+    /// The drawing's height in points, 240 by default; one that is not finite or is below zero
+    /// leaves it as it was.
     pub fn height(mut self, height: f32) -> Self {
-        self.height = height;
+        self.height = finite_length(height, self.height);
         self
     }
 
@@ -250,6 +253,8 @@ impl BarChart {
             low = low.min(below);
             high = high.max(above);
         }
+        // A stack can add up past the largest number.
+        let (low, high) = (low.max(f64::MIN), high.min(f64::MAX));
         if high - low > 0.0 {
             (low, high)
         } else {
@@ -327,7 +332,9 @@ impl BarChart {
             value.read(false).map(|value| values.map(value))
         });
         let mut marks = Vec::new();
-        for index in 0..self.categories.len() {
+        let mut seen = marks::Places::default();
+        let places: Vec<_> = self.categories.iter().map(|name| seen.next(name)).collect();
+        for (index, place) in places.into_iter().enumerate() {
             let (mut above, mut below) = (0.0, 0.0);
             for (row, (slot, series)) in shown.iter().enumerate() {
                 let Some(value) = series.values.get(index).copied().filter(|v| v.is_finite())
@@ -356,7 +363,8 @@ impl BarChart {
                     Rect::from_x_y_ranges(a.min(b)..=a.max(b), start..=start + breadth)
                 };
                 marks.push(Mark {
-                    key: (series.id.clone(), index),
+                    key: (series.id.clone(), place),
+                    index,
                     row,
                     along: index as f64,
                     hit: Hit::Rect(bar),
@@ -366,7 +374,7 @@ impl BarChart {
         }
         let describe = |at: usize| {
             let mark: &Mark = &marks[at];
-            let (series, index) = (shown[mark.row].1, mark.key.1);
+            let (series, index) = (shown[mark.row].1, mark.index);
             let category = &self.categories[index];
             let text = series
                 .values

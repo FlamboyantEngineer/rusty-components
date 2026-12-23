@@ -488,7 +488,7 @@ fn carousel_pages_and_single_slide() {
     );
 }
 
-// RC-CAROUSEL-3.1, RC-CAROUSEL-3.3: rotation shows the next slide each interval, and the button
+// RC-CAROUSEL-3.1, RC-CAROUSEL-3.3, RC-CAROUSEL-3.4: rotation shows the next slide each interval, and the button
 // stops it.
 #[test]
 fn carousel_rotates_until_stopped() {
@@ -504,12 +504,71 @@ fn carousel_rotates_until_stopped() {
         },
         0_usize,
     );
-    harness.run_steps(2);
-    harness.run_steps(10);
-    assert!(*harness.state() > 0, "rotation moved on");
+    // The harness asks for reduced motion, with which rotation starts stopped (RC-CAROUSEL-3.4).
+    harness.run_steps(12);
+    assert_eq!(*harness.state(), 0);
+    harness.get_by_role_and_label(Role::Button, "Start automatic slide show");
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.1);
+    let moved = (0..10).any(|_| {
+        harness.step();
+        *harness.state() > 0
+    });
+    assert!(moved, "rotation moved on");
     harness
         .get_by_role_and_label(Role::Button, "Stop automatic slide show")
         .click();
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::Button, "Start automatic slide show");
+}
+
+// RC-CAROUSEL-1.4: a carousel in a side panel dragged closed draws at every width down to none.
+#[test]
+fn carousel_draws_at_any_width() {
+    for per_page in [1, 3] {
+        let mut harness = Harness::new_ui_state(
+            move |ui, width: &mut u8| {
+                let size = egui::vec2(f32::from(*width), 300.0);
+                let area = egui::Rect::from_min_size(egui::pos2(8.0, 8.0), size);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                    let _ = Carousel::new("narrow", "Narrow", 3)
+                        .slides_per_page(per_page)
+                        .show(ui, |ui, _| {
+                            ui.label("Slide");
+                        });
+                });
+            },
+            60_u8,
+        );
+        for width in (0..60).rev() {
+            *harness.state_mut() = width;
+            harness.run_steps(2);
+        }
+        harness.get_by_role_and_label(Role::Region, "Narrow");
+    }
+}
+
+// RC-CAROUSEL-3.1: an interval of any length is one the reader never sees end.
+#[test]
+fn carousel_waits_any_interval() {
+    let mut harness = Harness::new_ui_state(
+        |ui, index: &mut usize| {
+            let _ = Carousel::new("patient", "Patient", 3)
+                .index(index)
+                .autoplay(true)
+                .interval(f64::MAX)
+                .show(ui, |ui, _| {
+                    ui.label("Slide");
+                });
+        },
+        0_usize,
+    );
+    // The harness asks for reduced motion, with which rotation starts stopped.
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = 0.1);
+    harness.run_steps(4);
+    assert_eq!(*harness.state(), 0);
+    harness.get_by_role_and_label(Role::Button, "Stop automatic slide show");
 }

@@ -356,7 +356,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
             let (released, escape) = ui.input(|input| {
                 (
-                    input.pointer.any_released() || !input.pointer.any_down(),
+                    input.pointer.primary_released() || !input.pointer.primary_down(),
                     input.key_pressed(Key::Escape),
                 )
             });
@@ -403,6 +403,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
                     })
                     .inner
                     .interact(Sense::CLICK | Sense::DRAG);
+                let response = crate::common::drag::primary(response);
                 if response.drag_started() {
                     actions.push(Action::Drag(DragItem::Entry(entry.id.clone())));
                 } else if response.clicked() {
@@ -1112,6 +1113,7 @@ impl Canvas<'_> {
                     )
                     .interact(Sense::CLICK | Sense::DRAG)
                     .on_hover_cursor(CursorIcon::Grab);
+                let handle = crate::common::drag::primary(handle);
                 if handle.drag_started() {
                     self.actions
                         .push(Action::Drag(DragItem::Node(node.id.clone())));

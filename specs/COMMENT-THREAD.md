@@ -28,6 +28,8 @@ caller attributes.
   Reopen (undo glyph) on a resolved thread; a press reports the opposite state in `resolve`.
   `resolve_pending` spins it and ignores presses; `resolve_icon_only` draws only the glyph, named
   and with the text as tooltip.
+  Pressed, it keeps its focus as it turns into Reopen; when it goes, and when Retry or Cancel of
+  an activity row goes, focus moves to the nearest control of the thread (RC-FOCUS-1.5).
 - **1.4** A resolved thread is drawn on the canvas color, shows a success "Resolved" badge before
   Resolve and draws no composer.
 - **1.5** `visible_replies(n)` shows the opening comment and the last `n` replies, with a ghost
@@ -59,12 +61,16 @@ caller attributes.
 - **1.18** The composer stands under a 1 px border line with `padding-top: 8px`.
 - **1.19** `collapsible` leads the header with an expand toggle; folded, only the header shows.
   `expanded(&mut bool)` holds the state for the host, else `default_expanded` (true) seeds the
-  thread's own; `expanded` in the response reports a toggle.
+  thread's own; `expanded` in the response reports a toggle. A press on the quote toggles too, for
+  the pointer only: the toggle beside it is the one tab stop, and Tab goes on to the comments.
 - **1.20** Folded, the quote keeps to one line, cut with an ellipsis, and shows whole in a tooltip
   while it is cut; expanded, it wraps. (ui-components' quote wraps either way.)
 - **1.21** `composer` draws the host's own composer in place of the reply box (`composer`), under
   the same line and while a reply box would show, such as a `MessageComposer` with mention pills
   and its emoji button; the host posts what it sends.
+- **1.22** `utc_offset_minutes` puts the comments' days and absolute times on the reader's clock;
+  UTC by default.
+- **1.23** The thread draws at any width, down to none.
 
 ## RC-COMMENT-THREAD-2 Comments
 
@@ -77,7 +83,8 @@ caller attributes.
 - **2.3** Edit replaces the text with a focused composer named "Edit comment" holding it, with
   Save and Cancel. Save reports `edited` (id, text); the editor stays pending until the comment
   shows that text, and the comment's `save` submission can report a failure, which keeps the
-  editor open with an error. Cancel or Escape closes it.
+  editor open with an error. Cancel or Escape closes it. The editor opens in the pass after its
+  choice, so the key or click that chose Edit neither edits the text nor takes focus from it.
 - **2.4** Delete opens a confirmation dialog ("Delete comment", Delete and Cancel) and reports
   `deleted` once confirmed; `confirms_delete(false)` on the thread or the comment (which wins)
   reports it at once. A failed `delete` submission
@@ -124,4 +131,8 @@ caller attributes.
   `math(false)` (on `CommentText` and the thread) keeps the dollars as text, and plain text never
   reads math. `math_renderer` typesets with the host's renderer instead of `render_latex_math`.
   The text is walked once however many `$` it holds, and again only when it changes. Math is drawn
-  as RC-MARKDOWN-2.16 says; math that does not typeset shows its source as written.
+  as RC-MARKDOWN-2.16 says; math that does not typeset, or waits for its turn
+  (RC-MATH-PREVIEW-1.4), shows its source as written.
+- **3.8** A Markdown image the host does not resolve (3.6) loads from its address once it comes near
+  the view (RC-IMAGE-1.7); `markup_images(MarkupImagePolicy::Link)`, on `CommentText` and the
+  thread, makes each a link instead, for writers the reader does not trust.

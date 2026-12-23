@@ -10,3 +10,5 @@
 - **1.3** Pressing the widget, by pointer or keyboard, or Escape while it has keyboard focus hides
   the tooltip until the pointer and the focus have both left the widget (`shouldCloseOnPress`
   and Escape in ui-components).
+- **1.4** One tooltip shows at a time: opening one hides the one that showed, until the pointer and
+  the focus have left that one's widget.

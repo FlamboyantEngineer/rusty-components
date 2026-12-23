@@ -367,6 +367,8 @@ impl ChipLayout {
                 chars: start..*chars,
                 href: href.clone(),
                 text: title.clone(),
+                title: None,
+                shows_address: true,
             });
         }
         // A small icon button, `gap` from the text before it: 1.5em square, or 1.25em inline.
@@ -453,6 +455,8 @@ impl ChipLayout {
                 chars: start..*chars,
                 href: href.clone(),
                 text: title.clone(),
+                title: None,
+                shows_address: true,
             });
         }
         self.description(theme, &plain, presentation, chars);
@@ -666,6 +670,7 @@ pub(crate) fn chip_context_menus(
             let popup = egui::Popup::menu(&area).at_position(at).open_memory(open);
             if let Some(inner) = crate::menu::show_menu_closing(
                 ui,
+                crate::menu::Trigger::target(&area),
                 popup,
                 (Size::Md, 180.0),
                 egui::PopupCloseBehavior::CloseOnClick,
@@ -784,6 +789,7 @@ pub(crate) fn paint_icons(
                 let popup = egui::Popup::menu(&response).id(menu_id(&response));
                 if let Some(inner) = crate::menu::show_menu_closing(
                     ui,
+                    crate::menu::Trigger::new(&response),
                     popup,
                     (Size::Sm, 180.0),
                     egui::PopupCloseBehavior::CloseOnClick,
@@ -807,9 +813,8 @@ fn menu_id(button: &Response) -> Id {
 
 /// Follows `href` through egui's `open_url`.
 fn open(ui: &Ui, href: &str, external: bool) {
-    let absolute = href.starts_with("http://") || href.starts_with("https://");
     ui.ctx().open_url(OpenUrl {
         url: href.to_owned(),
-        new_tab: external || absolute,
+        new_tab: external || crate::safe_url::leaves_page(href),
     });
 }

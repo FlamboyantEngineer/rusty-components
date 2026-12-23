@@ -153,6 +153,7 @@ impl<'a> BooleanField<'a> {
         let rules = PickRules {
             empty: &empty,
             issues: &issues,
+            pending: false,
         };
         show_pick_field(
             ui,
@@ -164,8 +165,12 @@ impl<'a> BooleanField<'a> {
                 let value = *value;
                 let id = context.control_id;
                 match look.variant {
-                    BooleanVariant::Checkbox => look.checkbox(ui, id, value, state),
-                    BooleanVariant::Switch => look.switch(ui, id, value, state),
+                    BooleanVariant::Checkbox => {
+                        look.checkbox(ui, id, value, state, context.label_pressed)
+                    }
+                    BooleanVariant::Switch => {
+                        look.switch(ui, id, value, state, context.label_pressed)
+                    }
                     BooleanVariant::Segmented => look.segmented(ui, value, state),
                     BooleanVariant::Dropdown => look.dropdown(ui, value, state),
                     BooleanVariant::ToggleButton => look.toggle_button(ui, id, value, state),
@@ -221,6 +226,7 @@ impl Look {
         id: egui::Id,
         value: Option<bool>,
         state: ControlState,
+        label_pressed: bool,
     ) -> Control<Option<bool>> {
         let theme = Theme::of(ui);
         let size = self.size;
@@ -228,8 +234,10 @@ impl Look {
         let height = size.control_height(theme.tokens);
         let (row, _) = ui.allocate_exact_size(vec2(mark_side, height), Sense::hover());
         let mark = Rect::from_center_size(row.center(), vec2(mark_side, mark_side));
-        let response = ui.interact(mark.expand(2.0), id, Self::sense(state));
-        let pick = response.clicked().then(|| self.next(value));
+        let response =
+            crate::common::press::once(ui.interact(mark.expand(2.0), id, Self::sense(state)));
+        let pressed = crate::form::flips(ui, &response) || label_pressed;
+        let pick = pressed.then(|| self.next(value));
         let label = self.label.clone();
         let enabled = state.enabled;
         response.widget_info(|| {
@@ -260,6 +268,7 @@ impl Look {
             response: response.on_hover_cursor(CursorIcon::PointingHand),
             pick,
             focus_within,
+            stop: None,
             name: None,
         }
     }
@@ -270,6 +279,7 @@ impl Look {
         id: egui::Id,
         value: Option<bool>,
         state: ControlState,
+        label_pressed: bool,
     ) -> Control<Option<bool>> {
         let theme = Theme::of(ui);
         let size = self.size;
@@ -297,7 +307,8 @@ impl Look {
             vec2(track_width, track_height),
         );
         let response = ui.interact(row, id, Self::sense(state));
-        let pick = response.clicked().then(|| self.next(value));
+        let pressed = crate::form::flips(ui, &response) || label_pressed;
+        let pick = pressed.then(|| self.next(value));
         let label = self.label.clone();
         let enabled = state.enabled;
         response.widget_info(|| {
@@ -370,6 +381,7 @@ impl Look {
             response: response.on_hover_cursor(CursorIcon::PointingHand),
             pick,
             focus_within,
+            stop: None,
             name: None,
         }
     }
@@ -386,6 +398,7 @@ impl Look {
         }
         options.push((Some(false), self.false_label.clone()));
         options.push((Some(true), self.true_label.clone()));
+        let chosen = options.iter().position(|(option, _)| *option == value);
         let mut picked = value;
         let response = ui.add(SegmentedChoice::new(&mut picked, options).size(self.size));
         let focus_within = ui.memory(|memory| {
@@ -394,6 +407,7 @@ impl Look {
                 .is_some_and(|focused| (0..3).any(|index| focused == response.id.with(index)))
         });
         Control {
+            stop: Some(response.id.with(chosen.unwrap_or(0))),
             pick: response.changed().then_some(picked),
             response,
             focus_within,
@@ -426,6 +440,7 @@ impl Look {
             pick: (picked != value).then_some(picked),
             response,
             focus_within,
+            stop: None,
             name: None,
         }
     }
@@ -464,7 +479,7 @@ impl Look {
         } else {
             Sense::hover()
         };
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::press::once(ui.interact(rect, id, sense));
         let pick = response.clicked().then(|| self.next(value));
         let on = value == Some(true);
         let enabled = state.enabled;
@@ -519,6 +534,7 @@ impl Look {
             response: response.on_hover_cursor(CursorIcon::PointingHand),
             pick,
             focus_within,
+            stop: None,
             name: Some(accessible),
         }
     }

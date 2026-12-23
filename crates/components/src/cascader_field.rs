@@ -3,7 +3,7 @@
 //! `CascaderField`).
 
 use egui::{
-    Event, Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, WidgetInfo,
+    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, WidgetInfo,
     accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
@@ -13,7 +13,8 @@ use crate::{
     common::{focus_visible, galley},
     field::{FrameState, control_frame_shapes},
     field_value::{FieldOptions, field_option_setters},
-    overlay::Float,
+    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
+    overlay::{Float, abandoned, height_left},
     picker::popup_frame,
     strings,
 };
@@ -166,9 +167,7 @@ struct Memory {
     pending: Option<Pending>,
     /// The loads asked for in this opening.
     requested: Vec<Vec<String>>,
-    /// Typeahead: the typed text and when it was last typed.
-    typed: String,
-    typed_at: f64,
+    typeahead: Typeahead,
     shown: bool,
 }
 
@@ -296,7 +295,7 @@ impl<'a> CascaderField<'a> {
     fn open_panels(&self, memory: &mut Memory) {
         memory.open = true;
         memory.requested.clear();
-        memory.typed.clear();
+        memory.typeahead = Typeahead::default();
         match &*self.value {
             Some(path) if !path.is_empty() => {
                 memory.active = path[..path.len() - 1].to_vec();
@@ -327,7 +326,7 @@ impl<'a> CascaderField<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("cascader");
-        let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let disabled = !self.options.enabled || !ui.is_enabled();
         let editable = !disabled && !self.options.read_only;
         let mut outcome = Outcome {
@@ -444,6 +443,14 @@ impl<'a> CascaderField<'a> {
 
         if memory.open {
             let panels_outcome = self.panels(ui, id, trigger_rect, &mut memory, &mut outcome);
+            // The keyboard moving on and the trigger scrolling away close it (RC-OVERLAY-1.7).
+            if outcome.open_changed.is_none()
+                && let Some(refocus) = abandoned(&trigger, &[id.with("popover")], &[trigger_id])
+            {
+                memory.open = false;
+                outcome.open_changed = Some(false);
+                focus_trigger = refocus;
+            }
             if let Some(path) = panels_outcome {
                 if self.value.as_ref() != Some(&path) {
                     *self.value = Some(path);
@@ -542,8 +549,12 @@ impl<'a> CascaderField<'a> {
                 memory.requested.push(path.clone());
                 outcome.load_requested.push(path);
             }
-            memory.focus = Some((level, waiting.id.clone()));
-            memory.focus_now = true;
+            // The wait takes focus once: a move or a press by the reader ends it.
+            let focus = Some((level, waiting.id.clone()));
+            if memory.focus != focus {
+                memory.focus = focus;
+                memory.focus_now = true;
+            }
             return;
         }
         if found.len() < pending.path.len() {
@@ -615,7 +626,6 @@ impl<'a> CascaderField<'a> {
         let mut chosen = None;
         let mut moves: Option<Move> = None;
         let mut retry = None;
-        let now = ui.input(|input| input.time);
         let focus_now = memory.focus_now;
         memory.focus_now = false;
         let dialog_id = id.with("dialog");
@@ -634,6 +644,7 @@ impl<'a> CascaderField<'a> {
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                         for (level, kind) in levels.iter().enumerate() {
                             let panel_top = ui.cursor().min;
+                            let height = height_left(ui).min(288.0);
                             let name = if level == 0 {
                                 self.options.label.clone()
                             } else {
@@ -644,13 +655,13 @@ impl<'a> CascaderField<'a> {
                             // `.ui-cascader-field__panel { width: 12rem; max-height: 18rem }`.
                             let response = ui
                                 .allocate_ui_with_layout(
-                                    vec2(192.0, 288.0),
+                                    vec2(192.0, height),
                                     egui::Layout::top_down(egui::Align::Min),
                                     |ui| {
                                         ui.set_width(192.0);
                                         egui::ScrollArea::vertical()
                                             .id_salt(id.with(("panel", level)))
-                                            .max_height(288.0)
+                                            .max_height(height)
                                             .auto_shrink([false, true])
                                             .show(ui, |ui| {
                                                 // `.ui-cascader-field__listbox { padding: 4px;
@@ -669,7 +680,6 @@ impl<'a> CascaderField<'a> {
                                                                     options,
                                                                     memory,
                                                                     focus_now,
-                                                                    now,
                                                                     &mut moves,
                                                                     &mut chosen,
                                                                 ),
@@ -723,9 +733,22 @@ impl<'a> CascaderField<'a> {
         if let Some(path) = retry {
             memory.requested.retain(|asked| *asked != path);
             memory.requested.push(path.clone());
+            // The Retry button goes while the branch loads: its branch takes the focus and waits.
+            if let Some(branch) = path.last() {
+                memory.focus = Some((path.len() - 1, branch.clone()));
+                memory.focus_now = true;
+            }
+            if memory.pending.is_none() {
+                memory.pending = Some(Pending {
+                    path: path.clone(),
+                    into: true,
+                });
+            }
             outcome.load_requested.push(path);
         }
         if let Some(step) = moves {
+            // The reader went on: nothing waits any more.
+            memory.pending = None;
             ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
             match step {
                 Move::Focus(level, option) => {
@@ -769,13 +792,18 @@ impl<'a> CascaderField<'a> {
         options: &[CascaderOption],
         memory: &mut Memory,
         focus_now: bool,
-        now: f64,
         moves: &mut Option<Move>,
         chosen: &mut Option<Vec<String>>,
     ) {
         if options.is_empty() {
             status_line(ui, id.with(("status", level)), strings::NO_RESULTS);
             return;
+        }
+        if let Some((at, option)) = &memory.focus
+            && *at == level
+            && ui.memory(|m| m.has_focus(id.with(("option", level, option.as_str()))))
+        {
+            memory.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
         }
         let enabled: Vec<usize> = options
             .iter()
@@ -813,7 +841,7 @@ impl<'a> CascaderField<'a> {
             }
             crate::fit::hold_arrows_of(ui, row_id);
             let position = enabled.iter().position(|at| *at == index);
-            let (step, forward, backward, typed) = ui.input_mut(|input| {
+            let (step, forward, backward) = ui.input_mut(|input| {
                 let mut step = None;
                 if let Some(position) = position {
                     if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
@@ -831,15 +859,7 @@ impl<'a> CascaderField<'a> {
                 }
                 let forward = input.consume_key(Modifiers::NONE, Key::ArrowRight);
                 let backward = input.consume_key(Modifiers::NONE, Key::ArrowLeft);
-                let typed: String = input
-                    .events
-                    .iter()
-                    .filter_map(|event| match event {
-                        Event::Text(text) if text != " " => Some(text.clone()),
-                        _ => None,
-                    })
-                    .collect();
-                (step, forward, backward, typed)
+                (step, forward, backward)
             });
             if let Some(at) = step {
                 *moves = Some(Move::Focus(level, options[at].id.clone()));
@@ -847,25 +867,16 @@ impl<'a> CascaderField<'a> {
                 *moves = Some(Move::Open(level, option.id.clone(), true));
             } else if backward && level > 0 {
                 *moves = Some(Move::Focus(level - 1, memory.active[level - 1].clone()));
-            } else if !typed.is_empty() {
-                // Typeahead: the next option whose label starts with the typed text.
-                if now - memory.typed_at > 1.0 {
-                    memory.typed.clear();
-                }
-                memory.typed.push_str(&typed.to_lowercase());
-                memory.typed_at = now;
-                let typed = memory.typed.clone();
-                let next = enabled
-                    .iter()
-                    .cycle()
-                    .skip(position.map_or(0, |at| at + usize::from(typed.chars().count() == 1)))
-                    .take(enabled.len())
-                    .find(|at| options[**at].label.to_lowercase().starts_with(&typed));
-                if let Some(at) = next
-                    && *at != index
-                {
-                    *moves = Some(Move::Focus(level, options[*at].id.clone()));
-                }
+            } else if let Some(at) = memory.typeahead.step(
+                ui,
+                TYPEAHEAD_PAUSE,
+                TypeaheadFold::Lowercase,
+                index,
+                options.len(),
+                |at| (!options[at].disabled).then(|| options[at].label.as_str()),
+            ) && at != index
+            {
+                *moves = Some(Move::Focus(level, options[at].id.clone()));
             }
         }
     }

@@ -21,10 +21,11 @@ classes and caller attributes.
   buttons at the end edge (`gap: 6px`): a ghost Cancel when it applies (1.4) and a primary submit
   button reading `submit_label` ("Comment" by default), which publishes the `Ctrl+Enter` shortcut
   and is disabled while the draft is blank. The parts stand 6 px apart.
-- **1.2** Submitting: the button, or Ctrl+Enter or Command+Enter in the text box, reports the
+- **1.2** Submitting: the button, or Ctrl+Enter or Command+Enter in the text box on every
+  platform (the button names the platform's own), reports the
   whole draft once in `submitted`, whitespace included. Enter alone breaks the line; a blank
   draft submits nothing; a key that belongs to an input method composition neither submits nor
-  cancels. A submit from the button moves focus to the text box.
+  cancels, and a composition ends when focus leaves the text box. A submit from the button moves focus to the text box.
 - **1.3** Pending and failed submits: the frames after a submit, `submission(Pending)` keeps the
   composer pending: the submit button spins and refuses presses, the chord submits nothing,
   there is no Cancel and the text box, drawn at 80 % opacity, stays editable. A submit seen
@@ -41,7 +42,7 @@ classes and caller attributes.
 - **1.6** Disabled: `enabled(false)` disables the text box and the submit button and drops
   Cancel; Escape leaves the draft as it is.
 - **1.7** Accessibility: the text box is the only labelled control besides the buttons;
-  `auto_focus` focuses it when the composer first shows.
+  `auto_focus` focuses it each time the composer comes to show.
 - **1.8** Compact start: with `actions_on_focus`, the buttons show only while focus is in the
   composer, the draft is not blank or a submit is pending; while focus is inside, Cancel shows
   even for an empty draft, and Cancel or Escape then take focus out of the composer.
@@ -61,7 +62,8 @@ classes and caller attributes.
   inserts the active option as a pill followed by a space, reusing a space already there, and
   places the caret after it; without a visible option Enter breaks the line. A press on an
   option inserts it the same way. Ctrl+Enter submits even while the list shows. Escape closes
-  the list until the next edit or caret move; a second Escape cancels. Backspace or Delete next
+  the list, also one that shows only "Loading", a failure or "No results", until the next edit or
+  caret move; a second Escape cancels. Backspace or Delete next
   to a pill, or any deletion that takes part of one, removes it whole and announces "<name>
   removed" in a status region. The caret steps over a pill whole. Typing that arrives in the same
   frame after the choosing key lands after the pill, the next frame, as a browser keeps keys in
@@ -105,7 +107,8 @@ each upload's state, as it reports submits.
   `insert_images`, on a line of their own at the caret. Image files dropped on the composer (by
   extension: png, jpg, jpeg, gif, webp, bmp, svg, avif) go in the same way under pending sources
   the composer names and reports in `images.dropped`; other files are counted in
-  `images.refused` and announced ("1 file is not an image this comment can take."). egui hands
+  `images.refused` and announced ("1 file is not an image this comment can take.").
+  RC-FILE-UPLOAD-2.9 says which widget of a page a drop goes to. egui hands
   over no pasted images, so paste is not ported.
 - **3.3** Uploads: until stored, an image's source is `pending_image_source(id)` and `uploads`
   reports it as an `ImageUpload` of that id: `Uploading(share)` shows a small progress bar named
@@ -124,9 +127,11 @@ each upload's state, as it reports submits.
   text or "Image", its upload state (3.3) or "Image unavailable" for a source `resolve` keeps
   nothing for, and while the composer is editable a ghost menu button named "Image options" with
   the sizes under "Size" as check items ("Small", "Medium", "Full width", the current one
-  checked; checking it again clears it), "Edit description", which shows an "Image description"
-  field with Save under the row (Enter or Save writes it), and "Remove image". Each change
-  rewrites the image's token.
+  checked; checking it again clears it), "Edit description", which shows a focused "Image
+  description" field with Cancel and Save under the row (Enter or Save writes it, Escape or Cancel
+  leaves the image as it was, and focus returns to the menu button), and "Remove image". The
+  field belongs to its image: it stays while images around it come and go or its upload is
+  stored, and goes with the image. Each change rewrites the image's token.
 - **3.5** Sources the host keeps: `resolve(source)` is the only way an image's address reaches
   the composer; a source it answers nothing for, such as a web address typed as a token, shows
   its alt text and loads nothing.

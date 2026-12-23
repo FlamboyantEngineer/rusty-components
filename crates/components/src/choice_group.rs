@@ -12,7 +12,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     choice::{CheckMark, paint_checkbox_mark, paint_focus_outline},
-    common::{focus_visible, galley},
+    common::{focus_visible, wrapping_galley},
     field::Issue,
     field_value::{
         Control, ControlState, FieldOptions, PickResponse, PickRules, Saved, field_option_setters,
@@ -163,11 +163,12 @@ impl<'a, K: Clone + PartialEq + Hash> ChoiceGroup<'a, K> {
         let rules = PickRules {
             empty: &empty,
             issues: &issues,
+            pending: false,
         };
         let size = self.options.size;
         let read_only = self.options.read_only;
         let orientation = self.orientation;
-        let dirty = self
+        let differs = self
             .committed
             .as_ref()
             .is_some_and(|saved| saved.0 != *self.value);
@@ -182,7 +183,7 @@ impl<'a, K: Clone + PartialEq + Hash> ChoiceGroup<'a, K> {
                     size,
                     orientation,
                     read_only,
-                    dirty,
+                    dirty: differs && !state.locked,
                 };
                 radios(
                     ui,
@@ -343,6 +344,7 @@ fn radios<K: Clone + PartialEq + Hash>(
         response,
         pick,
         focus_within,
+        stop: stop.map(|index| id.with(("choice", index))),
         name: None,
     }
 }
@@ -396,7 +398,12 @@ fn choice_row<K>(
     let tokens = theme.tokens;
     let mark_side = size.mark_size(tokens);
     let font = theme.control_font(size, Weight::Regular);
-    let label = galley(ui, choice.label.clone(), font);
+    let label = wrapping_galley(
+        ui,
+        choice.label.clone(),
+        font,
+        ui.available_width() - mark_side - 6.0,
+    );
     let has_label = !choice.label.is_empty();
     let width = mark_side + if has_label { 6.0 + label.size().x } else { 0.0 };
     let height = size.control_height(tokens).max(label.size().y);
@@ -404,7 +411,7 @@ fn choice_row<K>(
         .vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-            let response = ui.interact(rect, id, sense);
+            let response = crate::common::press::once(ui.interact(rect, id, sense));
             let mark_rect = Rect::from_min_size(
                 pos2(rect.min.x, rect.center().y - mark_side / 2.0),
                 vec2(mark_side, mark_side),
@@ -614,15 +621,19 @@ impl<'a, K: Clone + PartialEq + Hash> MultiChoiceGroup<'a, K> {
         let rules = PickRules {
             empty: &empty,
             issues: &issues,
+            pending: false,
         };
         let look = GroupLook {
             size: self.options.size,
             orientation: self.orientation,
             read_only: self.options.read_only,
-            dirty: self
-                .committed
-                .as_ref()
-                .is_some_and(|saved| saved.0 != *self.value),
+            dirty: !self.options.read_only
+                && self.options.enabled
+                && ui.is_enabled()
+                && self
+                    .committed
+                    .as_ref()
+                    .is_some_and(|saved| saved.0 != *self.value),
         };
         let select_all = self.select_all_label.as_deref();
         show_pick_field(
@@ -793,6 +804,12 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
         response,
         pick,
         focus_within: focus_within || inner_focus,
+        stop: enabled
+            .iter()
+            .find(|choice| ticked(&choice.value))
+            .or(enabled.first())
+            .and_then(|stop| choices.iter().position(|choice| choice.value == stop.value))
+            .map(|index| id.with(("choice", index))),
         name: None,
     }
 }

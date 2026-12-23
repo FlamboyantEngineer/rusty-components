@@ -2,13 +2,14 @@
 //! ui-components' `MaskedTextField`).
 
 use egui::{
-    Event, Id, Key, Modifiers, Ui,
+    Event, Id, ImeEvent, Key, Modifiers, Ui,
     text::{CCursor, CCursorRange},
     text_edit::TextEditState,
 };
 
 use crate::{
     Issue, TextField, TextFieldResponse, Validity,
+    common::typing::leave_text,
     field_value::{FieldOptions, TextCheck, field_option_setters},
     strings,
     text_mask::{MaskEdit, MaskToken, TextMask, default_mask_tokens},
@@ -21,6 +22,8 @@ struct Memory {
     control: Option<Id>,
     /// A paste too long for the mask was refused; the field says so until its next edit.
     refused: bool,
+    /// The text while an input method composes in it, not yet read by the mask.
+    composed: Option<String>,
 }
 
 /// A text field with a fixed token mask, such as `(999) 999-9999` or `AAA-9999`, as
@@ -106,13 +109,35 @@ impl<'a> MaskedTextField<'a> {
 
         // Backspace and Delete next to literals remove the nearest slot character past them
         // (RC-MASKED-TEXT-FIELD-2.2), before the text edit sees the key.
-        let editable = !self.options.read_only && self.options.enabled && ui.is_enabled();
+        let composed = memory.composed.take();
+        let editable = composed.is_none()
+            && !self.options.read_only
+            && self.options.enabled
+            && ui.is_enabled();
         if let Some(control) = memory.control
             && editable
             && ui.memory(|m| m.has_focus(control))
             && let Some(at) = collapsed_caret(ui, control)
         {
-            let text = mask.format(&raw);
+            let mut text = mask.format(&raw);
+            let mut at = at;
+            // Repeats that one frame brings are deleted one after the other; the last is left to
+            // the steps below, as a single press is.
+            while let Some(key) = ui.input_mut(|input| take_repeated_deletion(&mut input.events)) {
+                let (next, moved) = mask
+                    .delete_across_literals(&text, at, key == Key::Delete)
+                    .unwrap_or_else(|| mask.delete_at(&text, at, key == Key::Delete));
+                changed |= next != raw;
+                raw = next;
+                text = mask.format(&raw);
+                at = moved;
+                caret = Some(at);
+                memory.refused = false;
+            }
+            if caret.is_some() {
+                set_caret(ui, control, at);
+                leave_text(ui.ctx(), control, &text);
+            }
             let keys = ui.input(|input| {
                 input.events.iter().find_map(|event| match event {
                     Event::Key {
@@ -136,7 +161,10 @@ impl<'a> MaskedTextField<'a> {
         }
 
         let before = mask.format(&raw);
-        let mut text = before.clone();
+        // Text an input method is composing stands as it is until it ends: the input method
+        // replaces it at each step, so the mask reads it once (RC-MASKED-TEXT-FIELD-2.3).
+        let was_composing = composed.is_some();
+        let mut text = composed.unwrap_or_else(|| before.clone());
         let pasted = ui.input(|input| input.events.iter().any(|e| matches!(e, Event::Paste(_))));
         let committed_text = self.committed.map(|committed| mask.format(committed));
         let check_mask = mask.clone();
@@ -172,7 +200,18 @@ impl<'a> MaskedTextField<'a> {
         let control = response.response.id;
         memory.control = Some(control);
 
-        if response.changed {
+        let last_composed = ui.input(|input| {
+            input.events.iter().rev().find_map(|event| match event {
+                Event::Ime(ImeEvent::Preedit { text, .. }) => Some(!text.is_empty()),
+                Event::Ime(ImeEvent::Commit(_)) => Some(false),
+                _ => None,
+            })
+        });
+        let composing =
+            last_composed.unwrap_or(was_composing) && ui.memory(|memory| memory.has_focus(control));
+        if composing {
+            memory.composed = Some(text);
+        } else if response.changed || was_composing {
             let edit = MaskEdit::between(&before, &text);
             let overfilled = !edit.inserted.is_empty() && mask.overfills(&edit);
             if !response.reverted && (overfilled || mask.drops_kept(&edit)) {
@@ -194,12 +233,9 @@ impl<'a> MaskedTextField<'a> {
             }
         }
         if let Some(at) = caret {
-            let mut state = TextEditState::load(ui.ctx(), control).unwrap_or_default();
-            state
-                .cursor
-                .set_char_range(Some(CCursorRange::one(CCursor::new(at))));
-            state.store(ui.ctx(), control);
+            set_caret(ui, control, at);
         }
+        leave_text(ui.ctx(), control, &mask.format(&raw));
         ui.data_mut(|data| data.insert_temp(memory_id, memory.clone()));
 
         if *self.value != raw {
@@ -214,6 +250,39 @@ impl<'a> MaskedTextField<'a> {
             text: response,
         }
     }
+}
+
+/// Takes the first of this frame's plain Backspace and Delete presses while another follows it with
+/// no other typing before or between.
+fn take_repeated_deletion(events: &mut Vec<Event>) -> Option<Key> {
+    let deletion = |event: &Event| match event {
+        Event::Key {
+            key: key @ (Key::Backspace | Key::Delete),
+            pressed: true,
+            modifiers,
+            ..
+        } if modifiers.is_none() => Some(*key),
+        _ => None,
+    };
+    let mut typing = events.iter().enumerate().filter(|(_, event)| {
+        matches!(
+            event,
+            Event::Text(_) | Event::Paste(_) | Event::Cut | Event::Key { pressed: true, .. }
+        )
+    });
+    let (at, first) = typing.next()?;
+    let key = deletion(first)?;
+    deletion(typing.next()?.1)?;
+    events.remove(at);
+    Some(key)
+}
+
+fn set_caret(ui: &Ui, control: Id, at: usize) {
+    let mut state = TextEditState::load(ui.ctx(), control).unwrap_or_default();
+    state
+        .cursor
+        .set_char_range(Some(CCursorRange::one(CCursor::new(at))));
+    state.store(ui.ctx(), control);
 }
 
 /// The text control's caret, in characters, when nothing is selected.

@@ -403,8 +403,12 @@ pub(crate) enum Part {
 }
 
 /// The event moved by `days` and `minutes`, or one end of it, never past the other: an all-day
-/// event keeps at least its one day, a timed one 15 minutes (`UIC-CALENDAR-VIEW-6.2`).
+/// event keeps at least its one day, a timed one 15 minutes. A shift of nothing keeps the event as it
+/// is, however short (`UIC-CALENDAR-VIEW-6.2`).
 pub(crate) fn shifted(event: &CalendarEvent, part: Part, days: i64, minutes: i64) -> CalendarWhen {
+    if days == 0 && minutes == 0 {
+        return event.when;
+    }
     match event.when {
         CalendarWhen::AllDay { first, last } => {
             let last = last.max(first);
@@ -510,8 +514,9 @@ pub(crate) fn format_when(placed: &Placed) -> String {
             format_time(end.minute)
         );
     }
-    if placed.start_day == placed.end_day {
-        // Ends at midnight: the end reads as the next day's start.
+    if placed.start_day == placed.end_day && start.minute != end.minute {
+        // Ends at midnight: the end reads as the next day's start. A whole day, midnight to
+        // midnight, names both days below.
         return format!(
             "{} – {}",
             format_time(start.minute),
@@ -688,8 +693,12 @@ mod tests {
             CalendarEvent::timed("b", "B", at("2026-03-02", 9, 0), at("2026-03-02", 10, 30)),
             CalendarEvent::timed("c", "C", at("2026-03-02", 11, 0), at("2026-03-02", 13, 0)),
             CalendarEvent::timed("d", "D", at("2026-03-02", 9, 0), at("2026-03-03", 10, 0)),
+            CalendarEvent::timed("e", "E", at("2026-03-02", 0, 0), at("2026-03-03", 0, 0)),
+            CalendarEvent::timed("f", "F", at("2026-03-02", 22, 0), at("2026-03-03", 0, 0)),
         ];
         let placed = place_all(&events);
+        assert_eq!(format_when(&placed[4]), "Mar 2, 12:00 AM – Mar 3, 12:00 AM");
+        assert_eq!(format_when(&placed[5]), "10:00 PM – 12:00 AM");
         assert_eq!(format_when(&placed[0]), "March 30 – April 2");
         assert_eq!(format_when(&placed[1]), "9:00 – 10:30 AM");
         assert_eq!(format_when(&placed[2]), "11:00 AM – 1:00 PM");

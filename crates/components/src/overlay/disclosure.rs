@@ -32,7 +32,8 @@ pub struct DisclosureResponse<R> {
     pub trigger: Response,
     /// Whether the panel shows after this pass.
     pub expanded: bool,
-    /// Whether the reader toggled it this pass (`onExpandedChange`).
+    /// Whether the reader toggled it this pass, or a form opened it for a field that blocks its
+    /// submit (`onExpandedChange`).
     pub changed: bool,
     /// What the panel's content returned, while it was drawn.
     pub inner: Option<R>,
@@ -109,6 +110,15 @@ impl<'a> Disclosure<'a> {
 
     /// Draws the disclosure, its panel holding `content` while expanded or animating.
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> DisclosureResponse<R> {
+        crate::common::upright(ui, |ui| self.show_upright(ui, content))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright<R>(
+        self,
+        ui: &mut Ui,
+        content: impl FnOnce(&mut Ui) -> R,
+    ) -> DisclosureResponse<R> {
         let id = ui.make_persistent_id(self.id);
         let state_id = id.with("expanded");
         let mut expanded = match &self.expanded {
@@ -127,16 +137,31 @@ impl<'a> Disclosure<'a> {
             self.heading_level,
             self.actions,
         );
-        let changed = trigger.clicked();
+        let mut changed = trigger.clicked();
         if changed {
             expanded = !expanded;
         }
+        let inner = if !expanded && crate::form::collapsed(ui) {
+            // A submit looks into the panel, and opens it for the first field that blocks
+            // (RC-DISCLOSURE-1.7).
+            let mut content = Some(content);
+            let mut inner = None;
+            let builder = panel_builder(ui, id, self.indicator);
+            if crate::form::unseen(ui, builder, &mut |ui| {
+                inner = content.take().map(|content| content(ui));
+            }) {
+                expanded = true;
+                changed = true;
+            }
+            inner
+        } else {
+            panel(ui, id, expanded, self.indicator, content)
+        };
         if let Some(target) = self.expanded {
             *target = expanded;
         } else {
             crate::common::memory::store_if_changed(ui.ctx(), state_id, expanded);
         }
-        let inner = panel(ui, id, expanded, self.indicator, content);
         DisclosureResponse {
             trigger,
             expanded,
@@ -178,10 +203,11 @@ fn trigger(
         // The trigger takes the room the actions left at the last pass; they follow it, in
         // order, at the row's end.
         let actions_id = id.with("actions-width");
+        let actions_last = ui
+            .data(|data| data.get_temp::<f32>(actions_id))
+            .unwrap_or(0.0);
         let actions_width = if actions.is_some() {
-            ui.data(|data| data.get_temp::<f32>(actions_id))
-                .unwrap_or(0.0)
-                + 4.0
+            actions_last + 4.0
         } else {
             0.0
         };
@@ -192,7 +218,7 @@ fn trigger(
             Sense::hover()
         };
         let (_, rect) = ui.allocate_space(vec2(width, height));
-        let response = ui.interact(rect, id.with("trigger"), sense);
+        let response = crate::common::press::once(ui.interact(rect, id.with("trigger"), sense));
         let painter = ui.painter_at(rect);
         let corner = rusty_theme::radius(tokens.radius_sm);
         if enabled && response.is_pointer_button_down_on() {
@@ -252,12 +278,35 @@ fn trigger(
             );
             actions(&mut child);
             let used = child.min_rect();
-            ui.data_mut(|data| data.insert_temp(actions_id, used.right() - start));
+            let taken = used.right() - start;
+            // Measured anew, the row is laid out again before it shows (RC-DISCLOSURE-2.3).
+            if (taken - actions_last).abs() > 0.5 {
+                ui.data_mut(|data| data.insert_temp(actions_id, taken));
+                ui.ctx().request_discard("disclosure actions measured");
+            }
             ui.allocate_rect(used, Sense::hover());
         }
         trigger_response = Some(response);
     });
     trigger_response.unwrap_or_else(|| ui.label(""))
+}
+
+/// The panel's ui: `.ui-disclosure__panel`: padding-inline 28px 6px (6px 6px with an end
+/// indicator) and 4 px spacers above and below.
+fn panel_builder(ui: &Ui, id: Id, indicator: IndicatorPosition) -> UiBuilder {
+    let start = match indicator {
+        IndicatorPosition::Start => 28.0,
+        IndicatorPosition::End => 6.0,
+    };
+    let top = ui.cursor().min;
+    let max = Rect::from_min_size(
+        egui::pos2(top.x + start, top.y + 4.0),
+        vec2((ui.available_width() - start - 6.0).max(0.0), f32::INFINITY),
+    );
+    UiBuilder::new()
+        .id_salt(id.with("panel"))
+        .max_rect(max)
+        .layout(egui::Layout::top_down(egui::Align::Min))
 }
 
 /// The panel: clipped to its animated height while it opens or closes (RC-DISCLOSURE-1.2).
@@ -277,17 +326,13 @@ fn panel<R>(
         theme.tokens.duration,
         crate::motion::Ease::Smooth,
     );
-    if openness <= 0.0 {
+    // The pass that opens it draws the content too, still clipped to nothing: focus a form moved
+    // into it stays.
+    if openness <= 0.0 && !expanded {
         return None;
     }
     let height_id = id.with("height");
     let full = ui.data(|data| data.get_temp::<f32>(height_id));
-    // `.ui-disclosure__panel`: padding-inline 28px 6px (6px 6px with an end indicator) and 4 px
-    // spacers above and below.
-    let start = match indicator {
-        IndicatorPosition::Start => 28.0,
-        IndicatorPosition::End => 6.0,
-    };
     let top = ui.cursor().min;
     let width = ui.available_width();
     // A panel not measured yet shows nothing while it opens: this pass measures it.
@@ -296,16 +341,8 @@ fn panel<R>(
         Some(full) => full * openness,
         None => 0.0,
     };
-    let max = Rect::from_min_size(
-        egui::pos2(top.x + start, top.y + 4.0),
-        vec2((width - start - 6.0).max(0.0), f32::INFINITY),
-    );
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .id_salt(id.with("panel"))
-            .max_rect(max)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
+    let builder = panel_builder(ui, id, indicator);
+    let mut child = ui.new_child(builder);
     let clip = Rect::from_min_size(top, vec2(width, clip_height)).intersect(ui.clip_rect());
     child.set_clip_rect(clip);
     let inner = content(&mut child);
@@ -374,6 +411,11 @@ impl<'a> Accordion<'a> {
 
     /// Draws the group; `content` adds its disclosures with [`AccordionUi::item`].
     pub fn show<R>(self, ui: &mut Ui, content: impl FnOnce(&mut AccordionUi<'_>) -> R) -> R {
+        crate::common::upright(ui, |ui| self.show_upright(ui, content))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright<R>(self, ui: &mut Ui, content: impl FnOnce(&mut AccordionUi<'_>) -> R) -> R {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id);
         let keys_id = id.with("keys");

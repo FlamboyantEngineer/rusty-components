@@ -2,7 +2,7 @@
 //! other content (`specs/NAVIGATION-MENU.md`).
 
 use egui::{
-    Align, Area, CursorIcon, Id, Key, Layout, Order, Rect, Response, Role, Sense, Stroke, Ui, Vec2,
+    Align, Area, CursorIcon, Id, Layout, Order, Rect, Response, Role, Sense, Stroke, Ui, Vec2,
     WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
@@ -10,6 +10,7 @@ use rusty_theme::{Theme, Weight};
 use crate::{
     Glyph,
     common::{focus_visible, galley, paint_focus_halo},
+    overlay::{stack_touch, take_escape},
 };
 
 /// How long a mouse rests on an item before its panel opens, in seconds (`openDelay`).
@@ -138,6 +139,16 @@ impl NavigationMenu {
         open: &mut Option<String>,
         content: impl FnOnce(&mut NavigationMenuUi<'_>),
     ) -> NavigationMenuResponse {
+        crate::common::upright(ui, |ui| self.show_with_upright(ui, open, content))
+    }
+
+    /// [`Self::show_with`] in a layout that runs down from the top left.
+    fn show_with_upright(
+        self,
+        ui: &mut Ui,
+        open: &mut Option<String>,
+        content: impl FnOnce(&mut NavigationMenuUi<'_>),
+    ) -> NavigationMenuResponse {
         let id = ui.make_persistent_id(("navigation-menu", &self.label));
         let mut state: NavState = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         state.open.clone_from(open);
@@ -185,7 +196,8 @@ impl NavigationMenu {
                 state.open = None;
             }
             // Escape in a trigger or the panel closes it and moves focus to its trigger.
-            if state.focus_inside && ui.input(|input| input.key_pressed(Key::Escape)) {
+            stack_touch(ui.ctx(), id);
+            if state.focus_inside && take_escape(ui.ctx(), id) {
                 if let Some(trigger) = shown
                     .as_ref()
                     .and_then(|key| trigger_ids.iter().find(|(k, _)| k == key))
@@ -282,6 +294,7 @@ impl NavigationMenuUi<'_> {
         let (rect, response) = self
             .ui
             .allocate_exact_size(top_level_size(text.size(), 0.0), Sense::click());
+        let response = crate::common::press::once(response);
         paint_top_level(self.ui, &response, rect, false, true, &theme);
         let color = if link.current {
             theme.accent_ink()
@@ -350,7 +363,7 @@ impl NavigationMenuUi<'_> {
         } else {
             Sense::hover()
         };
-        let response = self.ui.interact(rect, trigger_id, sense);
+        let response = crate::common::press::once(self.ui.interact(rect, trigger_id, sense));
         self.items.push(key.clone());
         self.trigger_ids.push((key.clone(), trigger_id));
         if !enabled && self.state.open.as_deref() == Some(key.as_str()) {
@@ -362,6 +375,10 @@ impl NavigationMenuUi<'_> {
         }
         let state = &mut *self.state;
         if response.clicked() {
+            // The pressed trigger takes focus, so the keys, Escape first, reach the open panel.
+            if !response.has_focus() {
+                response.request_focus();
+            }
             let is_open = state.open.as_deref() == Some(key.as_str());
             if is_open && state.by_pointer && !state.pinned {
                 // A press on a trigger whose panel the pointer opened pins it.
@@ -623,6 +640,7 @@ impl NavigationPanel<'_> {
         let (rect, response) = self
             .ui
             .allocate_exact_size(vec2(width, height), Sense::click());
+        let response = crate::common::press::once(response);
         let color = if link.current || response.hovered() {
             theme.accent_ink()
         } else {
@@ -667,7 +685,7 @@ impl NavigationPanel<'_> {
 
 fn follow(ui: &Ui, link: &NavigationLink) {
     if let Some(url) = &link.url {
-        ui.ctx().open_url(egui::OpenUrl::same_tab(url));
+        crate::common::press::follow(ui, url);
     }
 }
 

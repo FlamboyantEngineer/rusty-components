@@ -92,6 +92,8 @@ pub fn encode_qr(text: &str, level: QrErrorCorrection) -> Option<QrSymbol> {
 
 /// The light margin readers expect around a symbol, in modules (`quietZone`).
 const DEFAULT_QUIET_ZONE: usize = 4;
+/// The widest light margin drawn, in modules: far beyond what any reader needs.
+const MAX_QUIET_ZONE: usize = 1000;
 /// The drawn size of one module, in points (`moduleSize`).
 const DEFAULT_MODULE_SIZE: f32 = 4.0;
 /// `.ui-qr-code { min-width: 84px; min-height: 84px }`
@@ -128,9 +130,9 @@ impl QrCode {
         self
     }
 
-    /// The light margin around the symbol, in modules; 4 by default.
+    /// The light margin around the symbol, in modules; 4 by default, 1000 at most.
     pub fn quiet_zone(mut self, modules: usize) -> Self {
-        self.quiet_zone = modules;
+        self.quiet_zone = modules.min(MAX_QUIET_ZONE);
         self
     }
 

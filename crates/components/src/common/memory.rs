@@ -8,6 +8,7 @@
 //! - [`take_state`] and [`put_state`] for a widget's whole memory struct with maps or strings in
 //!   it: moved out and back into the same slot, never cloned (put it back on every path);
 //! - [`load_kept`] and [`store_kept`] for state that the `persistence` feature saves;
+//! - [`recall_drawn`] and [`keep_drawn`] for state that matters only while its part is drawn;
 //! - [`memo`] for a result derived from inputs (a parsed document, a diff), not for what the user
 //!   did.
 
@@ -174,6 +175,70 @@ where
         let memos = memory.caches.cache::<Memos<V>>();
         let pass = memos.pass;
         memos.entries.insert(id, (key, pass, value));
+    });
+}
+
+/// How many passes [`recall_drawn`] state outlives the last pass that asked for it: enough for the
+/// passes other windows of the application run in between.
+const LINGER: u32 = 64;
+
+/// State of parts that are drawn now, by id: the pass it was last asked for in, and the state.
+struct Drawn<V> {
+    pass: u32,
+    entries: HashMap<Id, (u32, V)>,
+}
+
+impl<V> Default for Drawn<V> {
+    fn default() -> Self {
+        Self {
+            pass: 0,
+            entries: HashMap::new(),
+        }
+    }
+}
+
+impl<V: 'static + Send + Sync> egui::cache::CacheTrait for Drawn<V> {
+    /// At the end of a pass, now and then: frees what nothing asked for lately.
+    fn update(&mut self) {
+        self.pass = self.pass.wrapping_add(1);
+        let pass = self.pass;
+        if pass.is_multiple_of(LINGER) {
+            self.entries
+                .retain(|_, (used, _)| pass.wrapping_sub(*used) <= LINGER);
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+/// The state [`keep_drawn`] keeps under `id` while the part it belongs to is drawn: freed some
+/// passes after the last one that asked for it, where [`store`]d state would stay for good (egui
+/// frees none). For what a part that comes back may start afresh, such as a transition.
+pub(crate) fn recall_drawn<V>(ctx: &Context, id: Id) -> Option<V>
+where
+    V: 'static + Clone + Send + Sync,
+{
+    ctx.memory_mut(|memory| {
+        let drawn = memory.caches.cache::<Drawn<V>>();
+        let pass = drawn.pass;
+        drawn.entries.get_mut(&id).map(|(used, value)| {
+            *used = pass;
+            value.clone()
+        })
+    })
+}
+
+/// Keeps `value` under `id` for [`recall_drawn`].
+pub(crate) fn keep_drawn<V>(ctx: &Context, id: Id, value: V)
+where
+    V: 'static + Clone + Send + Sync,
+{
+    ctx.memory_mut(|memory| {
+        let drawn = memory.caches.cache::<Drawn<V>>();
+        let pass = drawn.pass;
+        drawn.entries.insert(id, (pass, value));
     });
 }
 

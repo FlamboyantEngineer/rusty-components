@@ -2,7 +2,7 @@
 //! applied back (`props`, RC-CHAT-CONTROLLER-3.4).
 
 use super::{ChatController, ChatFile, ChatSendOptions};
-use crate::{Chat, ChatParticipant, ChatResponse};
+use crate::{Chat, ChatParticipant, ChatQueueOperation, ChatQueuedMessage, ChatResponse};
 
 /// The composer is the gate for blank messages: what it sends is meant to be sent.
 const COMPOSER_SEND: ChatSendOptions = ChatSendOptions { allows_empty: true };
@@ -20,6 +20,7 @@ impl ChatController {
     ) -> Chat<'a> {
         Chat::new(id_salt, &self.messages, participants, &self.current_user)
             .session(&self.conversation)
+            .now(self.now().as_millisecond() as f64 / 1000.0)
             .composer(true)
             .pending(self.pending)
             .queue(&self.queue)
@@ -35,6 +36,26 @@ impl ChatController {
             .attachments(&self.attachments)
     }
 
+    /// The reader's changed queue as it stands now: a message that left the queue since the chat
+    /// drew it stays out, and one that joined it stays in (RC-CHAT-CONTROLLER-1.5).
+    fn current_queue(
+        &self,
+        changed: &[ChatQueuedMessage],
+        operation: &ChatQueueOperation,
+    ) -> Vec<ChatQueuedMessage> {
+        let removed = match operation {
+            ChatQueueOperation::Remove { id } => Some(id),
+            _ => None,
+        };
+        let held = |id: &String, queue: &[ChatQueuedMessage]| queue.iter().any(|m| &m.id == id);
+        let kept = changed.iter().filter(|m| held(&m.id, &self.queue));
+        let joined = self
+            .queue
+            .iter()
+            .filter(|m| Some(&m.id) != removed && !held(&m.id, changed));
+        kept.chain(joined).cloned().collect()
+    }
+
     /// Applies what the reader did in a chat set up by [`ChatController::chat`]: sends, Send
     /// now, Stop, Retry, Steer, queue changes and edits, approvals, question cards, and files
     /// dropped, removed or retried. What the controller does not own stays with the host: edits
@@ -46,7 +67,8 @@ impl ChatController {
             self.set_editing_queued(id.clone());
         }
         if let Some((queue, operation)) = &response.queue_change {
-            self.set_queue(queue.clone(), Some(operation));
+            let queue = self.current_queue(queue, operation);
+            self.set_queue(queue, Some(operation));
         }
         if let Some(message) = &response.sent {
             self.send(message.clone(), COMPOSER_SEND);

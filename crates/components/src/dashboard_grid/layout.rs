@@ -37,28 +37,45 @@ impl DashboardItem {
         (self.x, self.y, self.w, self.h) == (other.x, other.y, other.w, other.h)
     }
 
+    /// The row below its last one.
+    pub(crate) fn bottom(&self) -> u32 {
+        self.y.saturating_add(self.h)
+    }
+
+    /// The item with its rows held to [`MAX_ROWS`].
+    fn held(&self) -> Self {
+        Self {
+            y: self.y.min(MAX_ROWS),
+            h: self.h.clamp(1, MAX_ROWS),
+            ..self.clone()
+        }
+    }
+
     fn overlaps(&self, other: &Self) -> bool {
-        self.x < other.x + other.w
-            && other.x < self.x + self.w
-            && self.y < other.y + other.h
-            && other.y < self.y + self.h
+        self.x < other.x.saturating_add(other.w)
+            && other.x < self.x.saturating_add(self.w)
+            && self.y < other.bottom()
+            && other.y < self.bottom()
     }
 }
+
+/// The lowest row a tile may start at, and the most rows it may span: far past any dashboard, and
+/// low enough that rows of settled tiles never overflow (RC-DASHBOARD-GRID-1.2).
+pub(crate) const MAX_ROWS: u32 = 10_000;
 
 /// The column count, at least 1.
 fn column_count(columns: u32) -> u32 {
     columns.max(1)
 }
 
-/// An item kept inside `columns`: at least one cell, never past either edge.
+/// An item kept inside `columns` and the rows a grid may have: at least one cell, never past
+/// either edge.
 fn fit(item: &DashboardItem, columns: u32) -> DashboardItem {
     let w = item.w.clamp(1, columns);
     DashboardItem {
-        id: item.id.clone(),
         x: item.x.min(columns - w),
-        y: item.y,
         w,
-        h: item.h.max(1),
+        ..item.held()
     }
 }
 
@@ -78,7 +95,7 @@ fn settle(ordered: Vec<DashboardItem>) -> HashMap<String, DashboardItem> {
             moved = false;
             for other in &settled {
                 if other.overlaps(&item) {
-                    item.y = other.y + other.h;
+                    item.y = other.bottom();
                     moved = true;
                 }
             }
@@ -134,7 +151,7 @@ pub fn place_dashboard_tiles(
         .cloned()
         .collect();
     let mut kept = normalize_dashboard_layout(&placed, columns);
-    let bottom = kept.iter().map(|item| item.y + item.h).max().unwrap_or(0);
+    let bottom = kept.iter().map(DashboardItem::bottom).max().unwrap_or(0);
     let mut seen: HashSet<&str> = kept.iter().map(|item| item.id.as_str()).collect();
     let added: Vec<DashboardItem> = items
         .iter()
@@ -152,7 +169,7 @@ pub fn place_dashboard_tiles(
         .collect();
     let settled = normalize_dashboard_layout(&added, columns);
     kept.extend(settled.into_iter().map(|item| DashboardItem {
-        y: item.y + bottom,
+        y: item.y.saturating_add(bottom),
         ..item
     }));
     kept
@@ -170,7 +187,7 @@ pub fn place_dashboard_item(
     let mut others: Vec<DashboardItem> = layout
         .iter()
         .filter(|item| item.id != next.id)
-        .cloned()
+        .map(DashboardItem::held)
         .collect();
     by_position(&mut others);
     let mut ordered = vec![placed];

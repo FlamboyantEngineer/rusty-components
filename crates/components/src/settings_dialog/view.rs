@@ -336,6 +336,20 @@ impl<'a> SettingsView<'a> {
         control: ControlFn<'_, V>,
         page_fn: Option<PageFn<'_, V>>,
     ) -> SettingsViewResponse {
+        crate::common::upright(ui, |ui| {
+            self.show_dyn_upright(ui, state, values, control, page_fn)
+        })
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright<V>(
+        self,
+        ui: &mut Ui,
+        state: &mut SettingsViewState,
+        values: &mut V,
+        control: ControlFn<'_, V>,
+        page_fn: Option<PageFn<'_, V>>,
+    ) -> SettingsViewResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let theme = Theme::of(ui);
         let label = self

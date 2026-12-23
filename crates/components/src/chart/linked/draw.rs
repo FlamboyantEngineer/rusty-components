@@ -69,12 +69,12 @@ pub(super) fn y_ticks(channel: &LinkedChannel, axis: &Axis) -> Vec<(f64, String)
                 .list
                 .iter()
                 .zip(&states.levels)
+                .filter(|(_, level)| axis.contains(**level))
                 .map(|(state, level)| (*level, state.label.clone()))
                 .collect(),
         };
     }
-    let format_y = |value: f64| channel.write(value);
-    axis.ticks_every(40.0, Some(&format_y))
+    axis.ticks_every(40.0, channel.axis_format())
 }
 
 /// The layers a channel draws, with their legend names.
@@ -120,6 +120,8 @@ pub(super) fn draw(
     if chart.layout == LinkedLayout::Rows {
         return rows::draw(chart, ui, id, extent, view, linked);
     }
+    // Only rows fit what is visible (RC-CHART-17.6).
+    linked.fitted.clear();
     let overlay = chart.layout == LinkedLayout::Overlay;
     let height = chart.channel_height.unwrap_or(if overlay {
         OVERLAY_HEIGHT
@@ -153,7 +155,7 @@ pub(super) fn draw(
         let plot_right = (rect.max.x - legend_width - 12.0 - RIGHT).max(rect.min.x + left + 1.0);
         let plot = Rect::from_min_max(
             pos2(rect.min.x + left, rect.min.y + top),
-            pos2(plot_right, rect.max.y - BOTTOM),
+            pos2(plot_right, (rect.max.y - BOTTOM).max(rect.min.y + top)),
         );
         let lane = Lane {
             plot,
@@ -176,7 +178,7 @@ pub(super) fn draw(
                 pos2(rect.min.x + left, rect.min.y + top),
                 pos2(
                     (rect.max.x - RIGHT).max(rect.min.x + left + 1.0),
-                    rect.max.y - BOTTOM,
+                    (rect.max.y - BOTTOM).max(rect.min.y + top),
                 ),
             );
             let lane = Lane {
@@ -234,7 +236,7 @@ pub(super) fn lane_view(
     );
     gutters(chart, ui, id, lane, widths, linked);
     context_menu(&surface, |menu| {
-        plot_menu(chart, menu, &lane.channels, extent, view, linked);
+        plot_menu(chart, menu, &lane.channels, &axis, extent, view, linked);
     });
     axis
 }
@@ -283,14 +285,14 @@ fn gutters(
                     anchor + (current.1 - anchor) * factor,
                 );
                 let bound = (home.0.min(current.0), home.1.max(current.1));
-                let range = if wanted.1 - wanted.0 >= bound.1 - bound.0 {
-                    bound
-                } else {
-                    let span = wanted.1 - wanted.0;
-                    let start = wanted.0.clamp(bound.0, bound.1 - span);
-                    (start, start + span)
-                };
-                set_shown(linked, channel, range, home);
+                let (span, full) = (wanted.1 - wanted.0, bound.1 - bound.0);
+                if span >= full {
+                    set_shown(linked, channel, bound, home);
+                } else if span > full * viewport::DEEPEST {
+                    // Rounding can leave `bound.1 - span` a hair below `bound.0`.
+                    let start = wanted.0.clamp(bound.0, (bound.1 - span).max(bound.0));
+                    set_shown(linked, channel, (start, start + span), home);
+                }
             }
         }
         if chart.allows_y_pan {
@@ -299,10 +301,12 @@ fn gutters(
                 && command
                 && let Some(pos) = response.interact_pointer_pos()
             {
+                // Where the button went down, not where the drag was noticed.
+                let pressed = ui.input(|input| input.pointer.press_origin());
                 linked.y_drag = Some(YDrag {
                     channel: channel.id.clone(),
                     start: current,
-                    from: pos.y,
+                    from: pressed.unwrap_or(pos).y,
                 });
             }
             if let (Some(drag), Some(pos)) =
@@ -471,6 +475,7 @@ fn plot_menu(
     chart: &LinkedLineChart,
     menu: &mut Menu<'_>,
     channels: &[usize],
+    axis: &Axis,
     extent: (f64, f64),
     view: &mut ViewState,
     linked: &mut LinkedMemory,
@@ -481,8 +486,10 @@ fn plot_menu(
         .menu_at
         .unwrap_or_else(|| f64::midpoint(visible.0, visible.1))
         .clamp(extent.0, extent.1);
+    // A cursor takes the sample beside the pointer, as a dragged one does.
+    let snapped = snap(chart, channels, at, axis);
     if menu.item("Insert cursor").clicked() {
-        linked.insert_cursor(at);
+        linked.insert_cursor(snapped);
     }
     let mut places = vec![
         ("Cursor A".to_owned(), Place::Cursor("A".to_owned())),
@@ -498,7 +505,11 @@ fn plot_menu(
     for (label, place) in places {
         menu.submenu(MenuItem::new(label), |menu| {
             if menu.item("Here").clicked() {
-                apply(linked, &place, at);
+                let here = match place {
+                    Place::Cursor(_) => snapped,
+                    Place::Marker(_) | Place::NewMarker => at,
+                };
+                apply(linked, &place, here);
             }
             for &index in channels {
                 let channel = &chart.channels[index];
@@ -1150,7 +1161,7 @@ fn points(
     labels
 }
 
-/// The value nearest `raw` among the samples of `channels` within 8 px, else `raw`.
+/// The value nearest `raw` among the samples of `channels` in view within 8 px, else `raw`.
 fn snap(chart: &LinkedLineChart, channels: &[usize], raw: f64, axis: &Axis) -> f64 {
     let Some(at) = axis.map(raw) else {
         return raw;
@@ -1164,7 +1175,7 @@ fn snap(chart: &LinkedLineChart, channels: &[usize], raw: f64, axis: &Axis) -> f
                 .into_iter()
                 .flatten()
                 .filter_map(|i| samples.get(i))
-                .filter(|s| s.y.is_finite())
+                .filter(|s| s.y.is_finite() && axis.contains(s.x))
                 .filter_map(|s| axis.map(s.x).map(|px| (s.x, (px - at).abs())))
                 .collect::<Vec<_>>()
         })
@@ -1217,14 +1228,22 @@ pub(super) fn lines(
             .find(|line| line.id == mark)
             .map(|line| (line.value, line.name().to_owned()))
     };
+    // A drag ends with its mark, when the host takes it away.
+    if let Some(dragging) = &linked.dragging
+        && !marks.iter().any(|(key, ..)| key == dragging)
+    {
+        linked.dragging = None;
+    }
     for (key, name, is_cursor, permanent) in marks {
         let Some((value, short)) = value_of(linked, &key) else {
             continue;
         };
-        if !axis.contains(value) {
+        // The mark being dragged keeps its handle, at the plot's edge, when the view leaves it.
+        if !axis.contains(value) && linked.dragging.as_deref() != Some(key.as_str()) {
             continue;
         }
         let Some(px) = axis.map(value) else { continue };
+        let px = px.clamp(axis.range.0, axis.range.1.max(axis.range.0));
         let slider_id = id.with(("mark", &key));
         let mut focused = false;
         for (place, lane) in lanes.iter().enumerate() {
@@ -1266,7 +1285,11 @@ pub(super) fn lines(
                 && linked.dragging.as_deref() == Some(key.as_str())
                 && let Some(pos) = response.interact_pointer_pos()
             {
-                let raw = axis.invert(pos.x).clamp(extent.0, extent.1);
+                // Past the plot's edge the mark waits at the edge.
+                let raw = axis
+                    .invert(pos.x)
+                    .clamp(extent.0, extent.1)
+                    .clamp(axis.domain.0, axis.domain.1);
                 linked.move_mark(&key, snap(chart, &lane.channels, raw, axis));
             }
             if response.drag_stopped() {
@@ -1321,7 +1344,7 @@ pub(super) fn lines(
             if is_cursor {
                 painter.line_segment(ends, stroke);
             } else {
-                painter.extend(Shape::dashed_line(&ends, stroke, 2.0, 3.0));
+                frame::dashed(&painter, ends, stroke, (2.0, 3.0));
             }
             // Rows name each line once, in the strip above the first row (RC-CHART-17.5).
             if !rows || place == 0 {

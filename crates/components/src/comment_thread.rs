@@ -309,6 +309,8 @@ struct Memory {
     delete_failed: HashSet<String>,
     /// The revealed reply that takes focus.
     focus_reply: Option<String>,
+    /// The comment whose editor opens in the next pass, past the click or key that chose Edit.
+    opening: Option<String>,
     /// The highlighted comment last frame, to scroll once a change.
     highlighted: Option<String>,
     /// The width of the header's trailing controls last frame.
@@ -373,6 +375,8 @@ pub struct CommentThread<'a> {
     confirms_delete: bool,
     mentions: Option<MentionSource<'a>>,
     now: f64,
+    utc_offset_minutes: i32,
+    markup_images: crate::MarkupImagePolicy,
     width: Option<f32>,
     header_actions: Option<HeaderActions<'a>>,
     body: Option<CommentBody<'a>>,
@@ -423,6 +427,8 @@ impl<'a> CommentThread<'a> {
             confirms_delete: true,
             mentions: None,
             now: 0.0,
+            utc_offset_minutes: 0,
+            markup_images: crate::MarkupImagePolicy::Show,
             width: None,
             header_actions: None,
             body: None,
@@ -650,6 +656,22 @@ impl<'a> CommentThread<'a> {
         self
     }
 
+    /// The reader's clock offset east of UTC, in minutes, which the comments' days and absolute
+    /// times read on; UTC by default (RC-COMMENT-THREAD-1.22).
+    pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
+        self.utc_offset_minutes = minutes;
+        self
+    }
+
+    /// What Markdown images in Markdown comments draw
+    /// (RC-COMMENT-THREAD-3.8): the picture, fetched from its address once it comes near the view (the
+    /// default), or, for writers the reader does not trust, a link, which fetches nothing until
+    /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
+    pub fn markup_images(mut self, images: crate::MarkupImagePolicy) -> Self {
+        self.markup_images = images;
+        self
+    }
+
     /// The width; the space available up to 440 by default (`max-width: 440px`).
     pub fn width(mut self, width: f32) -> Self {
         self.width = Some(width);
@@ -676,7 +698,12 @@ impl<'a> CommentThread<'a> {
 
     /// Draws the thread.
     #[allow(clippy::too_many_lines)]
-    pub fn show(mut self, ui: &mut Ui) -> CommentThreadResponse {
+    pub fn show(self, ui: &mut Ui) -> CommentThreadResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> CommentThreadResponse {
         crate::install_color_emoji(ui.ctx());
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
@@ -698,6 +725,19 @@ impl<'a> CommentThread<'a> {
             images: CommentComposerImagesResponse::default(),
         };
 
+        // An editor opens in the pass after its choice: drawn in the same one, it would take the
+        // key or the click that chose it (RC-COMMENT-THREAD-2.3).
+        if let Some(id) = memory.opening.take()
+            && let Some(comment) = self.comments.iter().find(|c| c.id == id)
+        {
+            memory.editors.insert(
+                id,
+                Editor {
+                    draft: comment.text.clone(),
+                    ..Editor::default()
+                },
+            );
+        }
         // Outcomes of edits and deletions the host reports (RC-COMMENT-THREAD-2.3, 2.4).
         settle(&mut memory, self.comments);
 
@@ -738,13 +778,15 @@ impl<'a> CommentThread<'a> {
             .scope_builder(builder, |ui| {
                 ui.set_max_width(width);
                 let shown = frame.show(ui, |ui| {
-                    ui.set_width(width - 22.0);
+                    ui.set_width((width - 22.0).max(0.0));
                     ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
                     self.header(ui, id, &mut memory, &mut expanded, &mut out);
                     if expanded {
                         self.body_ui(ui, id, &mut memory, &mut out);
                     }
                 });
+                // Resolve, Retry and Cancel go once pressed; a control near them takes the focus.
+                crate::focus::recover(ui, id, shown.response.rect, None);
                 if self.selected {
                     // `box-shadow: 0 0 0 1px accent`.
                     ui.painter().rect_stroke(
@@ -770,6 +812,9 @@ impl<'a> CommentThread<'a> {
                 }
                 memory.expanded = Some(expanded);
             }
+        }
+        if memory.opening.is_some() {
+            ui.ctx().request_repaint();
         }
         ui.data_mut(|d| d.insert_temp(memory_id, memory));
         out
@@ -839,7 +884,7 @@ impl<'a> CommentThread<'a> {
         if let Some(quote) = &self.quote {
             // `.ui-comment-thread__quote { padding: 2px 0; font-size: md }`. A collapsed thread
             // keeps its title to one line, cut with an ellipsis and whole in a tooltip
-            // (RC-COMMENT-THREAD-1.20).
+            // (RC-COMMENT-THREAD-1.22).
             let folded = self.collapsible && !*expanded;
             let room = lead.available_width();
             lead.allocate_ui_with_layout(
@@ -864,7 +909,8 @@ impl<'a> CommentThread<'a> {
                         );
                         ui.add(egui::Label::new(job).selectable(false))
                     };
-                    if self.collapsible && quote_response.interact(Sense::click()).clicked() {
+                    // Only the pointer presses the quote: the toggle beside it is the tab stop.
+                    if self.collapsible && quote_response.interact(Sense::CLICK).clicked() {
                         *expanded = !*expanded;
                     }
                 },
@@ -913,11 +959,11 @@ impl<'a> CommentThread<'a> {
                         .name(text)
                         .tooltip(text);
                 }
-                let pressed = child
-                    .push_id(id.with("resolve"), |ui| ui.add(button))
-                    .inner
-                    .clicked();
-                if pressed && !self.resolve_pending {
+                // One id for both, so Resolve keeps its focus as it turns into Reopen.
+                let place = UiBuilder::new().scope_id(id.with("resolve"));
+                let button = child.scope_builder(place, |ui| ui.add(button)).inner;
+                crate::focus::watch(&button, id);
+                if button.clicked() && !self.resolve_pending {
                     out.resolve = Some(!self.resolved);
                 }
             }
@@ -1249,6 +1295,7 @@ impl<'a> CommentThread<'a> {
                             if let Some(time) = time {
                                 ui.add(
                                     RelativeTime::new(time, self.now)
+                                        .utc_offset_minutes(self.utc_offset_minutes)
                                         .font_size(tokens.font_size_sm),
                                 );
                             }
@@ -1346,6 +1393,7 @@ impl<'a> CommentThread<'a> {
                             let mut text = CommentText::new(&comment.text)
                                 .format(comment.format)
                                 .math(self.math)
+                                .markup_images(self.markup_images)
                                 .id_salt(comment_id.with("text"));
                             #[cfg(feature = "math")]
                             if let Some(renderer) = self.math_renderer {
@@ -1478,15 +1526,7 @@ impl<'a> CommentThread<'a> {
         out: &mut CommentThreadResponse,
     ) {
         match choice {
-            MenuChoice::Edit => {
-                memory.editors.insert(
-                    comment.id.clone(),
-                    Editor {
-                        draft: comment.text.clone(),
-                        ..Editor::default()
-                    },
-                );
-            }
+            MenuChoice::Edit => memory.opening = Some(comment.id.clone()),
             MenuChoice::Delete => {
                 if comment.confirms_delete.unwrap_or(self.confirms_delete) {
                     memory.confirm = Some(comment.id.clone());
@@ -1642,26 +1682,16 @@ fn activity_row(ui: &mut Ui, id: egui::Id, row: &ThreadActivity, out: &mut Comme
                     .font_size(tokens.font_size_sm)
                     .color(color),
             );
-            if row.cancellable
-                && ui
-                    .add(
-                        Button::new(strings::CANCEL)
-                            .variant(Variant::Ghost)
-                            .size(Size::Xs),
-                    )
-                    .clicked()
-            {
+            let mut offer = |label: &str| {
+                let button = Button::new(label).variant(Variant::Ghost).size(Size::Xs);
+                let button = ui.add(button);
+                crate::focus::watch(&button, id);
+                button.clicked()
+            };
+            if row.cancellable && offer(strings::CANCEL) {
                 out.cancel_activity = Some(row.key.clone());
             }
-            if row.retryable
-                && ui
-                    .add(
-                        Button::new(strings::RETRY)
-                            .variant(Variant::Ghost)
-                            .size(Size::Xs),
-                    )
-                    .clicked()
-            {
+            if row.retryable && offer(strings::RETRY) {
                 out.retry_activity = Some(row.key.clone());
             }
         });

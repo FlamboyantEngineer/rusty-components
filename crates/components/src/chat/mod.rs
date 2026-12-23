@@ -193,11 +193,24 @@ impl ChatResponse {
 /// A closure answering the composer's pastes.
 type ComposerPasteHook<'a> = Box<dyn FnMut(&crate::ComposerPaste) -> crate::PasteAnswer + 'a>;
 
+/// How long the message a quote jumped to stays marked (RC-CHAT-2.7).
+const JUMP_MARK: f64 = 2.0;
+
 /// What a send waits for: the host's answer ends the reply or the edit once accepted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Awaiting {
+enum Sent {
     Send,
     Save,
+}
+
+/// A send the host has yet to answer (RC-CHAT-4.4).
+#[derive(Clone, Debug)]
+struct Awaiting {
+    sent: Sent,
+    /// The reply or the edit it was sent from ([`State::turn`]).
+    turn: u64,
+    /// What was sent: words the reader adds meanwhile keep the reply or the edit.
+    message: ComposerMessage,
 }
 
 /// What the chat keeps between frames, for one conversation.
@@ -230,10 +243,63 @@ struct State {
     text_id: Option<egui::Id>,
     /// The message whose action menu or dialog is open: drawn while virtualized.
     actions_open: Option<String>,
+    /// Counts the replies and edits begun and left, to tell a sent one from a later one.
+    turn: u64,
+    /// The composer's message last frame.
+    shown: ComposerMessage,
+    /// The frame a reply or an edit began in: the composer takes focus from the next one, so
+    /// that the click or key that began it does not reach the text.
+    focus_from: Option<u64>,
+    /// The message a pressed quote jumped to, and when.
+    jump: Option<(String, f64)>,
     /// The grouped messages, kept while their grouping inputs stay the same.
     grouped: Option<Grouped>,
     /// The conversation whose draft was last reported.
     draft_reported: Option<u64>,
+}
+
+impl State {
+    /// Begins a reply to `id`, in place of any edit (RC-CHAT-2.3).
+    fn start_reply(&mut self, id: String, ctx: &egui::Context) {
+        self.leave();
+        self.reply_to = Some(id);
+        self.focus_from = Some(ctx.cumulative_frame_nr());
+        ctx.request_repaint();
+    }
+
+    /// Begins the edit of the message `id`, in place of any reply or other edit (RC-CHAT-2.4).
+    fn start_edit(&mut self, id: String, ctx: &egui::Context) {
+        self.leave();
+        self.editing = Some(id);
+        self.focus_from = Some(ctx.cumulative_frame_nr());
+        ctx.request_repaint();
+    }
+
+    /// Begins the edit of the queued message `id`, in place of any reply or other edit
+    /// (RC-CHAT-4.5).
+    fn start_queued_edit(&mut self, id: String, ctx: &egui::Context) {
+        self.leave();
+        self.editing_queued = Some(id);
+        self.focus_from = Some(ctx.cumulative_frame_nr());
+        ctx.request_repaint();
+    }
+
+    /// Ends the reply or the edit.
+    fn leave(&mut self) {
+        self.turn += 1;
+        self.reply_to = None;
+        self.editing = None;
+        self.editing_queued = None;
+    }
+
+    /// Waits for the host's answer to `message`.
+    fn await_answer(&mut self, sent: Sent, message: &ComposerMessage) {
+        self.awaiting = Some(Awaiting {
+            sent,
+            turn: self.turn,
+            message: message.clone(),
+        });
+    }
 }
 
 /// The chat's grouped messages and what they were grouped from.
@@ -326,6 +392,7 @@ pub struct Chat<'a> {
     apply_code: Option<String>,
     text_format: ChatTextFormat,
     math: bool,
+    images: crate::MarkupImagePolicy,
     #[cfg(feature = "math")]
     math_renderer: Option<crate::MathRenderer<'a>>,
     expands_activity: Option<bool>,
@@ -430,6 +497,7 @@ impl<'a> Chat<'a> {
             apply_code: None,
             text_format: ChatTextFormat::default(),
             math: true,
+            images: crate::MarkupImagePolicy::Show,
             #[cfg(feature = "math")]
             math_renderer: None,
             expands_activity: None,
@@ -647,7 +715,9 @@ impl<'a> Chat<'a> {
         self
     }
 
-    /// Now, in seconds since 1970 (UTC), for the times and days (`getNow`).
+    /// Now, in seconds since 1970 (UTC), for the times and days (`getNow`). Give it on every
+    /// frame: without it no time reads as relative and no day as Today or Yesterday, as the chat
+    /// has no clock of its own. [`crate::ChatController::chat`] gives the controller's clock.
     pub fn now(mut self, now: f64) -> Self {
         self.now = Some(now);
         self
@@ -838,6 +908,15 @@ impl<'a> Chat<'a> {
     /// How text parts read (`textFormat`).
     pub fn text_format(mut self, format: ChatTextFormat) -> Self {
         self.text_format = format;
+        self
+    }
+
+    /// What Markdown images in messages draw
+    /// (RC-CHAT-PARTS-2.6): the picture, fetched from its address once it comes near the view (the
+    /// default), or, for writers the reader does not trust, a link, which fetches nothing until
+    /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
+    pub fn message_images(mut self, images: crate::MarkupImagePolicy) -> Self {
+        self.images = images;
         self
     }
 
@@ -1129,7 +1208,12 @@ impl<'a> Chat<'a> {
 
     /// Shows the chat.
     #[allow(clippy::too_many_lines)]
-    pub fn show(mut self, ui: &mut Ui) -> ChatResponse {
+    pub fn show(self, ui: &mut Ui) -> ChatResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> ChatResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("chat", &self.id_salt));
@@ -1288,9 +1372,7 @@ impl<'a> Chat<'a> {
                 out.steered = Some(id);
             }
             if let Some(id) = action.edit {
-                state.editing_queued = Some(id);
-                state.editing = None;
-                state.reply_to = None;
+                state.start_queued_edit(id, ui.ctx());
             }
             if let Some(change) = action.change {
                 if matches!(change.1, ChatQueueOperation::Remove { .. }) {
@@ -1334,25 +1416,28 @@ impl<'a> Chat<'a> {
 
     /// Ends the reply or the edit once the host accepts what was sent; keeps them when it fails.
     fn settle(&self, state: &mut State, now: f64) {
-        match (state.awaiting, &self.submission) {
-            (Some(Awaiting::Send), Submission::Idle) => {
-                state.reply_to = None;
-                state.awaiting = None;
+        if self.submission != Submission::Pending
+            && let Some(awaiting) = state.awaiting.take()
+            && self.submission == Submission::Idle
+            && awaiting.turn == state.turn
+            && awaiting.message == state.shown
+        {
+            match awaiting.sent {
+                Sent::Send => state.reply_to = None,
+                Sent::Save => state.leave(),
             }
-            (Some(Awaiting::Save), Submission::Idle) => {
-                state.editing = None;
-                state.editing_queued = None;
-                state.awaiting = None;
-            }
-            (Some(_), Submission::Failed) => state.awaiting = None,
-            _ => {}
         }
         // A reply or an edit whose message left or was deleted ends at once (RC-CHAT-2.3).
         let present = |id: &String| self.messages.iter().any(|m| &m.id == id && !m.deleted);
         if state.reply_to.as_ref().is_some_and(|id| !present(id)) {
             state.reply_to = None;
         }
-        if state.editing.as_ref().is_some_and(|id| !present(id)) {
+        let editable = |id: &String| {
+            self.messages
+                .iter()
+                .any(|m| &m.id == id && !m.deleted && editable_text(m).is_some())
+        };
+        if state.editing.as_ref().is_some_and(|id| !editable(id)) {
             state.editing = None;
         }
         if !self.composer {
@@ -1422,7 +1507,18 @@ impl<'a> Chat<'a> {
         } else {
             ScrollMode::Follow
         });
-        let highlighted = state.search.current.clone();
+        // The search's match, else the message a quote jumped to for two seconds.
+        let now = ui.input(|i| i.time);
+        if let Some((_, since)) = &state.jump {
+            let left = JUMP_MARK - (now - since);
+            if left > 0.0 {
+                ui.ctx().request_repaint_after_secs(left as f32);
+            } else {
+                state.jump = None;
+            }
+        }
+        let jumped = state.jump.as_ref().map(|(id, _)| id.clone());
+        let highlighted = state.search.current.clone().or(jumped);
         let kept = state.actions_open.clone();
         let texts = |index: usize| match items.get(index) {
             Some(ChatSequenceItem::Message { index, .. }) => {
@@ -1526,11 +1622,16 @@ impl<'a> Chat<'a> {
         (self.id_salt, part.to_owned())
     }
 
+    /// The time zone's offset now, for the days.
     fn utc_offset_minutes(&self) -> i32 {
         #[expect(clippy::cast_possible_truncation, reason = "whole seconds since 1970")]
         let seconds = self.now.unwrap_or_default() as i64;
-        jiff::Timestamp::from_second(seconds)
-            .map_or(0, |at| self.time_zone.to_offset(at).seconds() / 60)
+        jiff::Timestamp::from_second(seconds).map_or(0, |at| self.offset_at(at))
+    }
+
+    /// The time zone's offset at `at`, in minutes east of UTC.
+    fn offset_at(&self, at: jiff::Timestamp) -> i32 {
+        self.time_zone.to_offset(at).seconds() / 60
     }
 
     fn origin_of(&self, message: &ChatMessageData) -> crate::ChatOrigin {
@@ -1622,6 +1723,7 @@ impl<'a> Chat<'a> {
         let prompts: Vec<ComposerMessage>;
         let mut composer = MessageComposer::new(self.id_salt_for("composer"))
             .chat_style()
+            .session(state.conversation)
             .assistant_preset(self.preset == ChatPreset::Assistant)
             .enabled(self.enabled)
             .pending(pending)
@@ -1655,6 +1757,14 @@ impl<'a> Chat<'a> {
         }
         if let Some(id) = self.composer_input_id {
             composer = composer.input_id(id);
+        }
+        if let Some(since) = state.focus_from {
+            if ui.ctx().cumulative_frame_nr() > since {
+                state.focus_from = None;
+                composer = composer.takes_focus(true);
+            } else {
+                ui.ctx().request_repaint();
+            }
         }
         for trigger in std::mem::take(&mut self.triggers) {
             composer = composer.trigger(trigger);
@@ -1764,6 +1874,7 @@ impl<'a> Chat<'a> {
         }
         let shown = composer.show(ui);
         state.text_id = Some(shown.response.id);
+        state.shown.clone_from(&shown.shown);
         // The draft when the conversation loads and after each edit; an edit session's text
         // is not the draft (RC-CHAT-4.11).
         let edits = state.editing.is_some() || state.editing_queued.is_some();
@@ -1790,7 +1901,7 @@ impl<'a> Chat<'a> {
         out.insertions = shown.insertions;
         let escaped = shown.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
         if cancel_reply || (escaped && state.editing.is_none() && state.editing_queued.is_none()) {
-            state.reply_to = None;
+            state.leave();
         }
         if cancel_reply {
             shown.response.request_focus();
@@ -1803,11 +1914,11 @@ impl<'a> Chat<'a> {
             (shown.submitted, shown.submitted_now)
         };
         if let Some(message) = sent {
+            state.await_answer(Sent::Send, &message);
             out.sent = Some(ChatOutgoingMessage {
                 attachments: complete_files(self.attachments),
                 ..ChatOutgoingMessage::from_composer(message, state.reply_to.clone())
             });
-            state.awaiting = Some(Awaiting::Send);
             let action = if pending {
                 ChatProgressAction::Queue
             } else {
@@ -1816,14 +1927,15 @@ impl<'a> Chat<'a> {
             state.progress = Some((action, now));
         }
         if let Some(message) = sent_now {
+            state.await_answer(Sent::Send, &message);
             out.sent_now = Some(ChatOutgoingMessage {
                 attachments: complete_files(self.attachments),
                 ..ChatOutgoingMessage::from_composer(message, state.reply_to.clone())
             });
-            state.awaiting = Some(Awaiting::Send);
             state.progress = Some((ChatProgressAction::Steer, now));
         }
         if let Some(message) = shown.saved {
+            state.await_answer(Sent::Save, &message);
             if let Some(id) = state.editing_queued.clone() {
                 let attachments: Vec<AttachmentData> = kept
                     .iter()
@@ -1855,32 +1967,26 @@ impl<'a> Chat<'a> {
                         attachments,
                     },
                 ));
-                state.awaiting = Some(Awaiting::Save);
                 state.progress = Some((ChatProgressAction::Save, now));
             } else if let Some(id) = state.editing.clone() {
                 out.edited = Some((id, ChatOutgoingMessage::from_composer(message, None)));
-                state.awaiting = Some(Awaiting::Save);
                 state.progress = Some((ChatProgressAction::Save, now));
             }
         }
         if shown.cancelled {
-            state.editing = None;
-            state.editing_queued = None;
+            state.leave();
         }
         if shown.edit_last {
             if queued_edit {
-                state.editing_queued = self.queue.last().map(|m| m.id.clone());
-            } else {
-                state.editing = self
-                    .messages
-                    .iter()
-                    .rev()
-                    .find(|m| {
-                        m.author_id.as_deref() == Some(self.current_user)
-                            && !m.deleted
-                            && has_written_text(m)
-                    })
-                    .map(|m| m.id.clone());
+                if let Some(last) = self.queue.last() {
+                    state.start_queued_edit(last.id.clone(), ui.ctx());
+                }
+            } else if let Some(last) = self.messages.iter().rev().find(|m| {
+                m.author_id.as_deref() == Some(self.current_user)
+                    && !m.deleted
+                    && has_written_text(m)
+            }) {
+                state.start_edit(last.id.clone(), ui.ctx());
             }
         }
         out.stopped |= shown.stopped;

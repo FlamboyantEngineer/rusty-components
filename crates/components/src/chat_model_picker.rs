@@ -8,8 +8,11 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Badge, Button, Glyph, Menu, MenuItem, Tone, Variant, chat_effort_slider::EffortSlider,
-    common::memory, menu::show_menu_closing, strings,
+    Badge, Button, Glyph, Menu, MenuItem, Tone, Variant,
+    chat_effort_slider::EffortSlider,
+    common::memory,
+    menu::{Trigger, show_menu_closing},
+    strings,
 };
 
 /// A short mark beside a model's or an effort's name in the menu, such as "New" or
@@ -464,7 +467,11 @@ impl<'a> ChatModelPicker<'a> {
     pub fn show(self, ui: &mut Ui) -> ChatModelPickerResponse {
         let mut out = ChatModelPickerResponse::default();
         let id = ui.make_persistent_id(self.id_salt);
-        let stored_id = Id::unique(("chat-model-picker-choice", &self.persist_key)).with(id);
+        // A key finds the choice from any place; without one it is this picker's.
+        let stored_id = match &self.persist_key {
+            Some(key) => Id::unique(("chat-model-picker-choice", key)),
+            None => id.with("choice"),
+        };
         let mut stored = memory::load_kept::<Stored>(ui.ctx(), stored_id).unwrap_or_default();
         let request_id = id.with("requested");
         let mut requested: Option<Requested> = ui.data(|d| d.get_temp(request_id)).flatten();
@@ -556,6 +563,7 @@ impl<'a> ChatModelPicker<'a> {
             };
             let picked = show_menu_closing(
                 ui,
+                Trigger::new(&response),
                 popup,
                 (Size::Md, width),
                 PopupCloseBehavior::CloseOnClickOutside,

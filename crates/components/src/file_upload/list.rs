@@ -5,6 +5,7 @@ use egui::{
     Align, FocusDirection, Id, Key, Layout, Margin, Rect, Response, Sense, Stroke, TextFormat, Ui,
     UiBuilder, Vec2, WidgetInfo,
     accesskit::Role,
+    pos2,
     text::{LayoutJob, TextWrapping},
     vec2,
 };
@@ -12,7 +13,8 @@ use rusty_theme::{Size, Theme};
 
 use super::{FileStatus, FileUploadItem, FileUploadMove, Memory, file_glyph, tinted};
 use crate::{
-    Button, DragHandle, DropPosition, InlineError, ProgressBar,
+    Button, DragHandle, DropPosition, Glyph, InlineError, ProgressBar,
+    common::drag_dropped,
     overlay::announcer::{Announcer, Politeness},
     strings,
 };
@@ -210,7 +212,8 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
                     memory.drag = Some(file.id.clone());
                 }
                 if handle.drag_stopped() {
-                    memory.dropped = memory.drag.take();
+                    let drag = memory.drag.take();
+                    memory.dropped = drag.filter(|_| drag_dropped(&handle));
                 }
                 keyed_widgets.push(handle);
             }
@@ -345,29 +348,36 @@ fn preview(ui: &mut Ui, file: &FileUploadItem, custom: Option<Drawing<'_>>) {
     );
 }
 
+/// The space before a complete upload's check.
+const CHECK_GAP: f32 = 4.0;
+
 /// The file's name cut with an ellipsis to `width`, a success check after a complete upload.
 fn name(ui: &mut Ui, file: &FileUploadItem, status: FileStatus, width: f32, height: f32) {
     let theme = Theme::of(ui);
     let font = theme.control_font(Size::Md, rusty_theme::Weight::Regular);
     let mut job = LayoutJob::default();
-    job.append(
-        &file.name,
-        0.0,
-        TextFormat::simple(font.clone(), theme.text()),
-    );
-    if status == FileStatus::Complete {
-        job.append(
-            " ✓",
-            0.0,
-            TextFormat::simple(font, theme.tokens.success.color()),
-        );
-    }
-    job.wrap = TextWrapping::truncate_at_width(width);
+    job.append(&file.name, 0.0, TextFormat::simple(font, theme.text()));
+    // The library's glyph: a font may lack a check mark.
+    let check = theme.tokens.icon_size_sm;
+    let complete = status == FileStatus::Complete;
+    let room = if complete { check + CHECK_GAP } else { 0.0 };
+    job.wrap = TextWrapping::truncate_at_width((width - room).max(0.0));
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let at = egui::Align2::LEFT_CENTER
         .anchor_size(rect.left_center(), galley.size())
         .min;
+    if complete {
+        let center = pos2(
+            at.x + galley.size().x + CHECK_GAP + check / 2.0,
+            rect.center().y,
+        );
+        Glyph::Check.paint(
+            ui.painter(),
+            Rect::from_center_size(center, Vec2::splat(check)),
+            theme.tokens.success.color(),
+        );
+    }
     ui.painter().galley(at, galley, theme.text());
 }
 
@@ -379,7 +389,7 @@ fn drag_feedback(
     rows: &[Rect],
     memory: &mut Memory,
 ) -> Option<FileUploadMove> {
-    let pointer = ui.input(|input| input.pointer.latest_pos());
+    let pointer = ui.input(|input| input.pointer.interact_pos());
     let target = pointer.and_then(|pointer| {
         rows.iter()
             .position(|rect| rect.y_range().contains(pointer.y))

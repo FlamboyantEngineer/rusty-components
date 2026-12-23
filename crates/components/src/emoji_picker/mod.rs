@@ -256,6 +256,8 @@ struct PickerMemory {
     viewport: f32,
     max_offset: f32,
     focused_once: bool,
+    /// The pass it last drew in.
+    pass: u64,
     /// The offered emoji and the tabs while what they come from stays the same.
     lists: Option<Arc<Lists>>,
     found: Option<Arc<Found>>,
@@ -414,7 +416,7 @@ impl<'a> EmojiPicker<'a> {
         self
     }
 
-    /// Focuses the search field when the picker first shows (`autoFocus`).
+    /// Focuses the search field each time the picker comes to show (`autoFocus`).
     pub fn auto_focus(mut self, auto_focus: bool) -> Self {
         self.auto_focus = auto_focus;
         self
@@ -450,7 +452,12 @@ impl<'a> EmojiPicker<'a> {
     }
 
     /// Draws the picker.
-    pub fn show(mut self, ui: &mut Ui) -> EmojiPickerResponse {
+    pub fn show(self, ui: &mut Ui) -> EmojiPickerResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> EmojiPickerResponse {
         crate::install_color_emoji(ui.ctx());
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
@@ -749,18 +756,42 @@ impl<'a> EmojiPicker<'a> {
         );
         let inner = list.shrink2(vec2(TAB_LIST_PADDING, 0.0));
         let tab_width = inner.width() / tabs.len() as f32;
-        let selected = tabs
+        let mut selected = tabs
             .iter()
             .position(|tab| Some(tab.id) == memory.tab.as_deref())
             .unwrap_or(0);
         let icon_font = self.font(theme.tokens.font_size_lg);
         let mut pick = None;
+        // The keys are read before the tabs are drawn: only the selected tab takes focus, so the
+        // next one must be it in the pass that focuses it.
+        let count = tabs.len();
+        let tab_at = |index: usize| id.with(("tab", tabs[index].id));
+        if let Some(index) = (0..count).find(|index| ui.memory(|m| m.has_focus(tab_at(*index)))) {
+            let step = ui.input(|i| {
+                if i.key_pressed(Key::ArrowRight) {
+                    Some(1)
+                } else if i.key_pressed(Key::ArrowLeft) {
+                    Some(count - 1)
+                } else if i.key_pressed(Key::Home) {
+                    Some(count - index)
+                } else if i.key_pressed(Key::End) {
+                    Some(count - 1 - index)
+                } else {
+                    None
+                }
+            });
+            if let Some(step) = step {
+                selected = (index + step) % count;
+                pick = Some(selected);
+                ui.memory_mut(|m| m.request_focus(tab_at(selected)));
+            }
+        }
         for (index, tab) in tabs.iter().enumerate() {
             let rect = Rect::from_min_size(
                 pos2(inner.min.x + index as f32 * tab_width, inner.min.y),
                 vec2(tab_width, TAB_HEIGHT),
             );
-            let tab_id = id.with(("tab", tab.id));
+            let tab_id = tab_at(index);
             let sense = if index == selected {
                 Sense::click()
             } else {
@@ -785,25 +816,6 @@ impl<'a> EmojiPicker<'a> {
                         },
                     );
                 });
-                let count = tabs.len();
-                let step = ui.input(|i| {
-                    if i.key_pressed(Key::ArrowRight) {
-                        Some(1)
-                    } else if i.key_pressed(Key::ArrowLeft) {
-                        Some(count - 1)
-                    } else if i.key_pressed(Key::Home) {
-                        Some(count - index)
-                    } else if i.key_pressed(Key::End) {
-                        Some(count - 1 - index)
-                    } else {
-                        None
-                    }
-                });
-                if let Some(step) = step {
-                    let next = (index + step) % count;
-                    pick = Some(next);
-                    ui.memory_mut(|m| m.request_focus(id.with(("tab", tabs[next].id))));
-                }
             }
             let painter = ui.painter();
             if response.hovered() {
@@ -903,7 +915,9 @@ impl<'a> EmojiPicker<'a> {
             Rect::from_min_max(pos2(inner.min.x, inner.min.y + label_height), inner.max);
         let cell = ((grid_rect.width() - CELL_GAP * (COLUMNS as f32 - 1.0)) / COLUMNS as f32)
             .min(MAX_CELL)
-            .floor();
+            .floor()
+            // A panel dragged closed still needs rows of some height.
+            .max(1.0);
         let row_height = cell + CELL_GAP;
         let rows = entries.len().div_ceil(COLUMNS);
 
@@ -1388,6 +1402,17 @@ fn message(ui: &mut Ui, id: Id, theme: &Theme, text: &str) {
 
 fn load_memory(ui: &Ui, id: Id) -> PickerMemory {
     let mut state: PickerMemory = memory::load(ui.ctx(), id).unwrap_or_default();
+    let pass = ui.ctx().cumulative_pass_nr();
+    if state.pass + 1 < pass {
+        // It was away: a new picker, but for what the reader chose (RC-EMOJI-PICKER-3.2).
+        state = PickerMemory {
+            recent: state.recent,
+            tone: state.tone,
+            lists: state.lists,
+            ..PickerMemory::default()
+        };
+    }
+    state.pass = pass;
     if state.recent.is_empty()
         && let Some(recent) = memory::load_kept(ui.ctx(), id.with("recent"))
     {

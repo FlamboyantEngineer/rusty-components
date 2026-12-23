@@ -3,7 +3,10 @@
 
 use std::{cmp::Ordering, collections::BTreeSet};
 
-use super::{CellValue, compare_cell_values, rows::format_number};
+use super::{
+    CellValue, compare_cell_values,
+    rows::{format_number, unsigned_zero},
+};
 use crate::strings;
 
 /// One grouping of [`super::Table::group_by`] (`groupBy` entries).
@@ -128,7 +131,7 @@ fn key_text(value: &CellValue) -> String {
     match value {
         _ if value.is_empty() => String::new(),
         CellValue::Text(text) => text.clone(),
-        CellValue::Number(number) => number.to_string(),
+        CellValue::Number(number) => unsigned_zero(*number).to_string(),
         CellValue::Bool(yes) => yes.to_string(),
         CellValue::Date(date) => date.to_string(),
         CellValue::Empty => String::new(),

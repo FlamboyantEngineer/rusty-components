@@ -9,6 +9,8 @@
 
 use egui::{Color32, Context, Id, Rect, Ui, Vec2, emath::TSTransform, pos2};
 
+use crate::common::memory::{keep_drawn, recall_drawn};
+
 /// The timing function of a transition (CSS `transition-timing-function`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ease {
@@ -56,15 +58,36 @@ pub(crate) fn reduced(ctx: &Context) -> bool {
     ctx.global_style().animation_time <= 0.0
 }
 
+/// How far a loop of `period` seconds is through its round, from 0 up to 1 (RC-MOTION-1.2). The
+/// remainder is taken in `f64`: an `f32` counts a clock of days in steps longer than a frame.
+pub(crate) fn phase(ctx: &Context, period: f32) -> f32 {
+    let period = f64::from(period.max(0.1));
+    let time = ctx.input(|input| input.time);
+    #[expect(clippy::cast_possible_truncation)]
+    let phase = (time.rem_euclid(period) / period) as f32;
+    // The largest f64 below 1 rounds to 1 as an f32, which is the start of the next round.
+    if phase >= 1.0 { 0.0 } else { phase }
+}
+
 /// A value a transition can carry.
 pub(crate) trait Tweenable: Copy + PartialEq + Send + Sync + 'static {
     /// The value `t` of the way from `self` to `to`.
     fn lerp(self, to: Self, t: f32) -> Self;
+
+    /// Whether the two are one target. Two NaN are, unlike by `==`: a target that never equals
+    /// itself would start a new transition every frame.
+    fn is_same(self, other: Self) -> bool {
+        self == other
+    }
 }
 
 impl Tweenable for f32 {
     fn lerp(self, to: Self, t: f32) -> Self {
         self + (to - self) * t
+    }
+
+    fn is_same(self, other: Self) -> bool {
+        self.to_bits() == other.to_bits() || (self.is_nan() && other.is_nan())
     }
 }
 
@@ -74,6 +97,13 @@ impl Tweenable for Rect {
             pos2(self.min.x.lerp(to.min.x, t), self.min.y.lerp(to.min.y, t)),
             pos2(self.max.x.lerp(to.max.x, t), self.max.y.lerp(to.max.y, t)),
         )
+    }
+
+    fn is_same(self, other: Self) -> bool {
+        self.min.x.is_same(other.min.x)
+            && self.min.y.is_same(other.min.y)
+            && self.max.x.is_same(other.max.x)
+            && self.max.y.is_same(other.max.y)
     }
 }
 
@@ -114,7 +144,7 @@ pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32
     let now = ctx.input(|input| input.time);
     let id = id.with("rusty-components/tween");
     let seconds = if reduced(ctx) { 0.0 } else { seconds };
-    let stored = ctx.data(|data| data.get_temp::<Tween<T>>(id));
+    let stored = recall_drawn::<Tween<T>>(ctx, id);
     let at = |tween: &Tween<T>| {
         let elapsed = (now - tween.start) as f32;
         if seconds <= 0.0 || elapsed >= seconds {
@@ -123,9 +153,8 @@ pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32
             tween.from.lerp(tween.to, ease.at(elapsed / seconds))
         }
     };
-    // Only a new target is written: a value at rest or on its way costs a read, not a write.
     let tween = match stored {
-        Some(tween) if tween.to == target => tween,
+        Some(tween) if tween.to.is_same(target) => tween,
         Some(tween) => Tween {
             from: at(&tween),
             to: target,
@@ -137,11 +166,11 @@ pub(crate) fn tween<T: Tweenable>(ctx: &Context, id: Id, target: T, seconds: f32
             start: now,
         },
     };
-    if stored.is_none_or(|stored| stored.to != target) {
-        ctx.data_mut(|data| data.insert_temp(id, tween));
+    if stored.is_none_or(|stored| !stored.to.is_same(target)) {
+        keep_drawn(ctx, id, tween);
     }
     let value = at(&tween);
-    if value != target {
+    if !value.is_same(target) {
         ctx.request_repaint();
     }
     value
@@ -167,18 +196,26 @@ pub(crate) fn toggle(ctx: &Context, id: Id, on: bool, seconds: f32, ease: Ease) 
     tween(ctx, id, if on { 1.0 } else { 0.0 }, seconds, ease)
 }
 
+/// The pass a part was last drawn in.
+#[derive(Clone, Copy)]
+struct Entered(u64);
+
 /// How far a part that just appeared is through its entrance, from 0 to 1 over `seconds`
 /// (a CSS `[data-entering]` animation from `opacity: 0`, RC-MOTION-1.5). A part counts as new when
 /// it was not drawn in the pass before; it then plays its entrance again.
 pub(crate) fn enter(ctx: &Context, id: Id, seconds: f32, ease: Ease) -> f32 {
     let pass = ctx.cumulative_pass_nr();
     let seen_id = id.with("rusty-components/entered");
-    let last = ctx.data(|data| data.get_temp::<u64>(seen_id));
-    ctx.data_mut(|data| data.insert_temp(seen_id, pass));
+    let last = recall_drawn::<Entered>(ctx, seen_id);
+    keep_drawn(ctx, seen_id, Entered(pass));
     let tween_id = id.with("rusty-components/entrance");
-    if last.is_none_or(|last| last + 1 < pass) {
-        ctx.data_mut(|data| data.remove::<Tween<f32>>(tween_id.with("rusty-components/tween")));
-        let _ = tween(ctx, tween_id, 0.0, seconds, ease);
+    if last.is_none_or(|last| last.0 + 1 < pass) {
+        let start = Tween {
+            from: 0.0,
+            to: 0.0,
+            start: ctx.input(|input| input.time),
+        };
+        keep_drawn::<Tween<f32>>(ctx, tween_id.with("rusty-components/tween"), start);
     }
     tween(ctx, tween_id, 1.0, seconds, ease)
 }
@@ -221,6 +258,18 @@ pub(crate) fn entrance<R>(
 /// content clipped to it, as a panel with `transition: height` does (RC-MOTION-1.6). Returns
 /// what `content` returned while it is drawn.
 pub(crate) fn reveal<R>(
+    ui: &mut Ui,
+    id: Id,
+    open: bool,
+    seconds: f32,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    crate::common::upright(ui, |ui| reveal_upright(ui, id, open, seconds, content))
+}
+
+#[cfg(feature = "conversation")]
+/// [`reveal`] in a layout that runs down from the top left.
+fn reveal_upright<R>(
     ui: &mut Ui,
     id: Id,
     open: bool,
@@ -272,6 +321,26 @@ mod tests {
         // CSS `ease` is ahead of linear in the middle; `ease-out` more so early on.
         assert!(Ease::Smooth.at(0.5) > 0.75);
         assert!(Ease::Out.at(0.25) > 0.35);
+    }
+
+    // RC-MOTION-1.1: a target that is no number comes to rest instead of starting anew each frame.
+    #[test]
+    fn a_nan_target_comes_to_rest() {
+        let ctx = Context::default();
+        for time in [0.0, 1.0, 2.0, 3.0] {
+            let input = egui::RawInput {
+                time: Some(time),
+                ..egui::RawInput::default()
+            };
+            let mut stored = None;
+            let mut output = ctx.run_ui(input, |ui| {
+                let id = Id::unique("nan");
+                let _ = tween(ui.ctx(), id, f32::NAN, 0.1, Ease::Smooth);
+                stored = recall_drawn::<Tween<f32>>(ui.ctx(), id.with("rusty-components/tween"));
+            });
+            output.textures_delta.clear();
+            assert_eq!(stored.map(|tween| tween.start), Some(0.0));
+        }
     }
 
     #[test]

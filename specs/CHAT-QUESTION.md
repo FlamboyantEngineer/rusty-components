@@ -42,6 +42,7 @@ and caller attributes.
   chosen option with one, its Markdown shows in a bordered box on the canvas (padding 8px 10px,
   at most 240 px tall, scrolling), named "Preview of <label>", beside the options when the card is
   wide enough (220 + 240 + 16 px) and under them otherwise.
+- **1.7** The card draws at any width, down to none.
 
 ## RC-CHAT-QUESTION-2 Answering
 
@@ -58,7 +59,8 @@ and caller attributes.
   `dismissed`.
 - **2.4** Enter: Enter in the free-text or Other field of an answerable card goes on as the
   primary button would: to the next question, from the last one to Submit, or back to an earlier
-  question still open. Without an answer, it shows the field's validation instead.
+  question still open. Without an answer, it shows the field's validation instead. The Enter that
+  ends an input method composition is the input method's.
 - **2.5** Validation: the answer fields are required: once focus leaves them empty, or Enter finds
   them empty, they are invalid and say "A value is required.".
 - **2.6** Focus once settled: when the card leaves pending with focus inside it, or lost, focus

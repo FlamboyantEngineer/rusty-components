@@ -267,17 +267,20 @@ impl<'a> ExpressionField<'a> {
         let theme = Theme::of(ui);
         let memory_id = context.id.with("state");
         let locked = options.read_only || !enabled;
-        let mut memory: Memory =
-            ui.data(|data| data.get_temp(memory_id))
-                .unwrap_or_else(|| Memory {
-                    committed: Some(value.clone()),
-                    ..Memory::default()
-                });
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
+            committed: Some(value.clone()),
+            ..Memory::default()
+        });
+        let had_focus = ui.memory(|m| m.has_focus(context.control_id));
+        // A source that changed while no edit was under way (another record, a late load) is the
+        // committed one from then on (RC-EXPRESSION-FIELD-1.3).
+        if !memory.focus_within && !had_focus {
+            memory.committed = Some(value.clone());
+        }
         let committed = controlled.map_or_else(
             || memory.committed.clone().unwrap_or_default(),
             str::to_owned,
         );
-        let had_focus = ui.memory(|m| m.has_focus(context.control_id));
 
         // The source row: the editor takes the room the unit and actions left last frame.
         let width = options.width.unwrap_or_else(|| ui.available_width());
@@ -328,8 +331,9 @@ impl<'a> ExpressionField<'a> {
             })
             .inner;
         if (trailing - memory.trailing).abs() > 0.5 {
+            let first = memory.trailing <= 0.0;
             memory.trailing = trailing;
-            ui.ctx().request_repaint();
+            crate::common::lay_out_again(ui.ctx(), first, "an expression field's trailing part");
         }
         let mut response = shown.response;
         let mut changed = shown.changed;
@@ -351,6 +355,7 @@ impl<'a> ExpressionField<'a> {
         }
 
         // Leaving the field commits.
+        crate::common::leave_on_press(&response, ui.min_rect());
         let focus_within = response.has_focus() || ui.memory(|m| m.has_focus(context.control_id));
         commit |= memory.focus_within && !focus_within;
         let committed_value = (commit && !locked && *value != committed).then(|| {

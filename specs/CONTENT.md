@@ -45,6 +45,7 @@
 
 - **3.1** `SkeletonText` draws `lines` (3 by default, at least 1) text placeholders across the
   width; the last of several is 60% wide.
+- **3.2** The lines stack in a row and in a grid cell too, no wider than the room there.
 
 ## RC-SKELETON-4 Accessibility
 

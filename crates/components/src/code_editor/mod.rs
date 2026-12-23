@@ -77,8 +77,9 @@ pub struct CodeEditorResponse {
 /// The caller's toolbar content.
 type Toolbar<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 
-/// The caller's hover content at a byte offset of the source (`renderHover`).
-pub type CodeHover<'a> = &'a dyn Fn(usize) -> Option<String>;
+/// The caller's hover content (`renderHover`): given the source and a byte offset of it. Read the
+/// source given, not a copy: it holds what the reader typed this frame.
+pub type CodeHover<'a> = &'a dyn Fn(&str, usize) -> Option<String>;
 
 /// A caller's tokenizer of the whole source (`tokenize`).
 pub type CodeTokenizer<'a> = &'a dyn Fn(&str) -> Vec<CodeToken>;
@@ -355,7 +356,12 @@ impl<'a> CodeEditor<'a> {
             .inner
     }
 
-    fn show_inner(mut self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
+    fn show_inner(self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
+        crate::common::upright(ui, |ui| self.show_inner_upright(ui, enabled))
+    }
+
+    /// [`Self::show_inner`] in a layout that runs down from the top left.
+    fn show_inner_upright(mut self, ui: &mut Ui, enabled: bool) -> CodeEditorResponse {
         let theme = Theme::of(ui);
         let (id, text_id) = self.ids.unwrap_or_else(|| {
             let id = match (&self.id_salt, &self.label) {
@@ -375,15 +381,22 @@ impl<'a> CodeEditor<'a> {
         let mut memory = Memory::load(ui, id);
         let hash = egui::util::hash(self.value.as_str());
         if memory.hash != Some(hash) {
-            // Replaced from outside: the closers the editor inserted are forgotten.
+            // Replaced from outside: the closers the editor inserted, the tip and the snippet
+            // fields point into the text before (RC-CODE-EDITOR-1.11).
             memory.closers.clear();
+            if memory.hash.is_some() {
+                crate::common::typing::forget_undo(ui.ctx(), text_id);
+            }
+            memory.tip = None;
+            memory.completion.snippet = None;
         }
 
+        crate::common::typing::settle_typing(ui.ctx(), text_id);
         let focused = ui.memory(|m| m.has_focus(text_id));
         if !focused {
             memory.escaped = false;
         }
-        let marks = diagnostics::marks(self.value, self.diagnostics, self.first_line_number);
+        let mut marks = self.marks(ui, id, hash);
         let mut reveal = None;
         let mut search_replaced = false;
         if focused {
@@ -504,11 +517,24 @@ impl<'a> CodeEditor<'a> {
             response.mark_changed();
         }
 
+        // RC-CODE-EDITOR-1.11: after an edit the problems mark the text drawn, not the one before.
+        if response.changed() {
+            marks = self.marks(ui, id, egui::util::hash(self.value.as_str()));
+        }
+
         let text_focused = response.has_focus();
         let selection = output.cursor_range.map(|range| {
             let [start, end] = range.sorted_cursors();
             char_to_byte(self.value, start.index.0)..char_to_byte(self.value, end.index.0)
         });
+
+        // What the view shows: only the marks and matches there are worked out and drawn.
+        let window = paint::visible_window(&galley, galley_pos, scroll_clip, self.value);
+        let near = |range: &Range<usize>| {
+            window
+                .as_ref()
+                .is_some_and(|window| range.start <= window.end && range.end >= window.start)
+        };
 
         // Matching brackets, behind the text (RC-CODE-EDITOR-6.5).
         let mut behind_shapes = Vec::new();
@@ -548,10 +574,13 @@ impl<'a> CodeEditor<'a> {
         }
         if memory.search.open {
             let matches = search::find_matches(self.value, &memory.search.query);
-            for (index, range) in matches.iter().enumerate() {
+            // The matches come in order, so each is counted from the one before.
+            let (mut at, mut counted) = (0, 0);
+            for (index, range) in matches.iter().enumerate().filter(|(_, range)| near(range)) {
                 let current = memory.search.current == Some(index);
-                let chars =
-                    byte_to_char(self.value, range.start)..byte_to_char(self.value, range.end);
+                counted += self.value[at..range.start].chars().count();
+                at = range.start;
+                let chars = counted..counted + self.value[range.clone()].chars().count();
                 for rect in paint::range_rects(&galley, chars) {
                     let rect = rect.translate(galley_pos.to_vec2());
                     let corner = rusty_theme::radius(theme.tokens.radius_xs);
@@ -578,10 +607,8 @@ impl<'a> CodeEditor<'a> {
             .set(behind, Shape::Vec(behind_shapes));
         // RC-CODE-EDITOR-3.4: the marked ranges, with a wavy underline in their severity's tone.
         let mark_painter = ui.painter().with_clip_rect(scroll_clip);
-        for mark in &marks {
-            let chars = byte_to_char(self.value, mark.range.start)
-                ..byte_to_char(self.value, mark.range.end)
-                    .max(byte_to_char(self.value, mark.range.start) + 1);
+        for mark in marks.iter().filter(|mark| near(&mark.range)) {
+            let chars = mark.chars.start..mark.chars.end.max(mark.chars.start + 1);
             for rect in paint::range_rects(&galley, chars) {
                 diagnostics::squiggle(
                     &mark_painter,
@@ -591,6 +618,7 @@ impl<'a> CodeEditor<'a> {
             }
         }
 
+        crate::common::reveal_focus_at(&response, surface);
         if gutter_width > 0.0 {
             let gutter = Rect::from_min_size(surface.min, vec2(gutter_width, surface.height()));
             paint::gutter(
@@ -607,7 +635,7 @@ impl<'a> CodeEditor<'a> {
             );
         }
         if self.multiline && !marks.is_empty() {
-            paint::scroll_marks(ui, &theme, code_rect, &galley, &marks, self.value);
+            paint::scroll_marks(ui, &theme, code_rect, &galley, &marks);
         }
         self.hover_tip(
             ui,
@@ -620,12 +648,9 @@ impl<'a> CodeEditor<'a> {
 
         // RC-CODE-EDITOR-1.10: only the lines within a viewport above and below the visible ones
         // draw their tokens; the rest are plain runs, which lay out the same.
-        if self.multiline {
-            let window = paint::visible_window(&galley, galley_pos, scroll_clip, self.value);
-            if memory.window != window {
-                memory.window = window;
-                ui.ctx().request_repaint();
-            }
+        if self.multiline && memory.window != window {
+            memory.window = window;
+            ui.ctx().request_repaint();
         }
         if response.changed() {
             // The text area's own edits draw their tokens next frame.
@@ -759,6 +784,18 @@ impl<'a> CodeEditor<'a> {
         }
     }
 
+    /// The ranges the diagnostics mark, kept until they or the source (of this `hash`) change.
+    fn marks(&self, ui: &Ui, id: Id, hash: u64) -> Arc<Vec<diagnostics::Mark>> {
+        let inputs = (hash, self.diagnostics, self.first_line_number);
+        crate::common::memory::memo(ui.ctx(), id.with("marks"), &inputs, || {
+            Arc::new(diagnostics::marks(
+                self.value,
+                self.diagnostics,
+                self.first_line_number,
+            ))
+        })
+    }
+
     /// The source's tokens, kept until the source or what reads it changes. After an edit a
     /// preset or custom syntax reads again only around it (RC-CODE-EDITOR-1.2); a caller's
     /// tokenizer reads the whole source.
@@ -839,8 +876,10 @@ impl<'a> CodeEditor<'a> {
         let mut layouter = move |ui: &Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
             let width = if wrap { wrap_width } else { f32::INFINITY };
             let text = text.as_str();
-            // The galley is kept until the text, its tokens, the drawn window or the look
-            // change, so a frame without an edit lays nothing out again.
+            // The galley is kept until the text, its tokens, the drawn window, the look, the
+            // display's scale or egui's font atlas change, so a frame without an edit lays nothing
+            // out again (RC-CODE-EDITOR-1.10, 1.12).
+            let probe = crate::common::atlas_probe(ui);
             let mut hasher = DefaultHasher::new();
             (
                 text,
@@ -849,10 +888,12 @@ impl<'a> CodeEditor<'a> {
                 width.to_bits(),
                 &font,
                 &colors,
+                ui.pixels_per_point().to_bits(),
+                Arc::as_ptr(&probe).addr(),
             )
                 .hash(&mut hasher);
             let key = hasher.finish();
-            if let Some((kept, galley)) = ui.data(|d| d.get_temp::<(u64, Arc<Galley>)>(slot))
+            if let Some((kept, galley, _)) = ui.data(|d| d.get_temp::<KeptGalley>(slot))
                 && kept == key
             {
                 return galley;
@@ -860,7 +901,7 @@ impl<'a> CodeEditor<'a> {
             let job: LayoutJob =
                 paint::job(text, &tokens, window.clone(), &font, line, &colors, width);
             let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-            ui.data_mut(|d| d.insert_temp(slot, (key, galley.clone())));
+            ui.data_mut(|d| d.insert_temp(slot, (key, galley.clone(), probe)));
             galley
         };
         let pad = metrics.pad as i8;
@@ -896,6 +937,7 @@ impl<'a> CodeEditor<'a> {
                 .max_rect(rect)
                 .layout(Layout::top_down(Align::Min)),
         );
+        crate::common::typing::before_edit(ui, text_id, self.value);
         if !self.multiline {
             let output = if self.read_only {
                 let mut view = self.value.as_str();
@@ -957,6 +999,20 @@ impl<'a> CodeEditor<'a> {
             }
             output
         });
+        // A finger scrolls the page once the text shows whole, or to its end, the way it goes.
+        if let Some(area) = ui.ctx().read_response(shown.id.with("area")) {
+            let most = shown.content_size - shown.inner_rect.size();
+            let at = shown.state.clamped_offset();
+            let drag = area.drag_delta();
+            let room = [0, 1].map(|axis| {
+                if drag[axis] > 0.0 {
+                    at[axis] > 0.5
+                } else {
+                    at[axis] < most[axis] - 0.5
+                }
+            });
+            crate::finger::drag(ui, &area, room);
+        }
         (shown.inner, shown.inner_rect)
     }
 }
@@ -1099,6 +1155,9 @@ impl Memory {
         ui.data_mut(|d| d.insert_temp(id.with("memory"), self));
     }
 }
+
+/// The laid-out source by the key it was laid out for, with the atlas probe in that key.
+type KeptGalley = (u64, Arc<Galley>, Arc<Galley>);
 
 /// The tokens an editor read, with the text and the reader they belong to.
 #[derive(Clone)]

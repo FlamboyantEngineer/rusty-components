@@ -205,6 +205,11 @@ impl Button {
         self
     }
 
+    /// Whether [`Button::enabled`] leaves it enabled.
+    pub(crate) fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
     /// Disables the button: dimmed and not clickable. `ui.add_enabled` does the same.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
@@ -446,6 +451,7 @@ impl Widget for Button {
             Sense::CLICK
         };
         let (rect, response) = ui.allocate_exact_size(desired, sense);
+        let response = crate::common::press::once(response);
         crate::common::access::widget_info(&response, &|| {
             let name = this.name.as_deref().unwrap_or_else(|| this.label.text());
             let mut info = WidgetInfo::labeled(Role::Button, enabled, name);

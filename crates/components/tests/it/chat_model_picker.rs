@@ -506,6 +506,8 @@ fn stepped_with(
         .build_ui_state(
             move |ui, chosen: &mut Vec<String>| {
                 rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                // The harness asks for reduced motion, which the theme keeps.
+                ui.ctx().all_styles_mut(|style| style.animation_time = 0.1);
                 ui.add_space(300.0);
                 let out = ChatModelPicker::new("stepped", &models)
                     .efforts(&efforts)
@@ -654,5 +656,63 @@ fn thumb_glides_to_a_new_step_unless_still() {
         } else {
             assert!((moving - start).abs() < f32::EPSILON, "moves at once");
         }
+    }
+}
+
+// RC-FOCUS-2.1: assistive technology steps and sets the effort.
+#[test]
+fn assistive_technology_moves_the_effort() {
+    use egui::accesskit::Action;
+
+    let mut harness = stepped(false);
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Model: One, Ultra effort")
+        .click();
+    harness.run_steps(3);
+    for (action, value) in [(Action::Decrement, None), (Action::SetValue, Some(1.0))] {
+        super::assistive::ask(&mut harness, Role::Slider, "Effort", action, value);
+    }
+    assert_eq!(harness.state().as_slice(), ["max", "medium"]);
+}
+
+// RC-CHAT-MODEL-PICKER-4.3: a kept choice is found under its key from any place; without a key
+// each picker keeps its own.
+#[test]
+fn a_persist_key_is_shared_between_pickers() {
+    for (key, second) in [
+        (Some("trip"), "Model: Swift"),
+        (None, "Model: Balanced, Medium effort"),
+    ] {
+        let models = models();
+        let efforts = efforts();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(600.0, 600.0))
+            .build_ui_state(
+                move |ui, place: &mut &'static str| {
+                    rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                    ui.add_space(400.0);
+                    let mut picker = ChatModelPicker::new(*place, &models)
+                        .efforts(&efforts)
+                        .default_model("balanced");
+                    if let Some(key) = key {
+                        picker = picker.persist_key(key);
+                    }
+                    let _ = ui.push_id(*place, |ui| picker.show(ui));
+                },
+                "one",
+            );
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(Role::Button, "Model: Balanced, Medium effort")
+            .click();
+        harness.run_steps(3);
+        harness
+            .get_by_role_and_label(Role::MenuItemCheckBox, "Swift")
+            .click();
+        harness.run_steps(3);
+        *harness.state_mut() = "two";
+        harness.run_steps(3);
+        harness.get_by_role_and_label(Role::Button, second);
     }
 }

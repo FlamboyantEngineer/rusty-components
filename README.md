@@ -239,6 +239,10 @@ egui's included; features share crates, and `full` comes to 170.
 | `persistence` (not in `full`) | split view and dock panel sizes kept by eframe | serde | 7 |  |
 | `system-time-zones` (not in `full`) | reads `/usr/share/zoneinfo` instead of bundling; use without `time-zones` |  | 0 |  |
 
+The bundled fonts lack many math signs (`∇`, `∈`, `∀`, `⇒`, `ℝ` and others, which draw as boxes):
+an application that shows math turns on eframe's `system_fonts`, or adds a math font to
+`egui::FontDefinitions`.
+
 The linker drops widgets an app does not call, so a feature mostly costs build time until its
 widgets are used. `charts`, `data-views`, `canvas`, `compare` and `codes` together are a third of
 the source, which an application of basic widgets need not compile. For a small release binary:

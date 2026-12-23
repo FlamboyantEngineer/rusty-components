@@ -54,6 +54,42 @@ pub(crate) fn forget(ctx: &egui::Context, id: Id) {
     ctx.data_mut(|d| d.remove::<ViewState>(id.with("zoom-view")));
 }
 
+/// Scrolls the view `id` the least that brings `part`, a rectangle of its canvas in points from
+/// the canvas's top left corner, inside the viewport, as a browser does for what takes focus. A
+/// part larger than the viewport that already fills it stays.
+#[cfg(feature = "canvas")]
+pub(crate) fn reveal(ctx: &egui::Context, id: Id, part: Rect) {
+    let state_id = id.with("zoom-view");
+    let Some(mut view) = ctx.data(|d| d.get_temp::<ViewState>(state_id)) else {
+        return;
+    };
+    let before = view.offset;
+    for axis in 0..2 {
+        view.offset[axis] += nearest_shift(
+            part.min[axis] - view.offset[axis],
+            part.max[axis] - view.offset[axis] - view.stage[axis],
+        );
+    }
+    view.offset = clamp(view.offset, view.canvas, view.stage);
+    if view.offset != before {
+        ctx.data_mut(|d| d.insert_temp(state_id, view));
+        ctx.request_repaint();
+    }
+}
+
+/// How far to scroll for a part that starts `start` after the view's start and ends `end` after
+/// its end.
+#[cfg(feature = "canvas")]
+fn nearest_shift(start: f32, end: f32) -> f32 {
+    if start < 0.0 && end < 0.0 {
+        start.max(end)
+    } else if start > 0.0 && end > 0.0 {
+        start.min(end)
+    } else {
+        0.0
+    }
+}
+
 /// A zoomable viewport: a focusable group of a fixed height over the available width.
 pub(crate) struct ZoomView<'a> {
     pub id: Id,
@@ -68,8 +104,10 @@ pub(crate) struct ZoomView<'a> {
     pub label: &'a str,
     /// A 1 px border around the viewport (image hotspots); the media viewer has none.
     pub border: bool,
-    /// `+`, `=` and `-` step the zoom while the viewport has focus.
+    /// `+`, `=` and `-` step the zoom while the viewport, or a part of it, has focus.
     pub zoom_keys: bool,
+    /// A part of the content has focus.
+    pub focus_within: bool,
 }
 
 /// What [`ZoomView::show`] reports.
@@ -132,9 +170,13 @@ impl ZoomView<'_> {
         }
         let mut requested = None;
         // Panning: drag, the wheel (unless it zooms) and the arrow keys.
-        view.offset -= response.drag_delta();
+        // A finger along an axis the canvas fits scrolls the page.
+        let larger = [size.x > stage.width() + 0.5, size.y > stage.height() + 0.5];
+        if let Some(drag) = crate::finger::drag(ui, &response, larger) {
+            view.offset -= drag;
+        }
         if self.steps_on_wheel {
-            if let Some(level) = wheel_step(ui, self.id, &response, self.levels, self.zoom) {
+            if let Some(level) = wheel_step(ui, self.id, &response, self.levels, self.zoom, true) {
                 if let Some(pointer) = response.hover_pos() {
                     let canvas = place(stage, size, clamp(view.offset, size, stage.size()));
                     view.anchor = Some(Anchor {
@@ -146,20 +188,17 @@ impl ZoomView<'_> {
                 requested = Some(level);
             }
         } else if response.contains_pointer() {
-            let room = (size - stage.size()).max(Vec2::ZERO);
+            // The view scrolls to its edge first; the page around it gets what is left.
             let delta = ui.input(|i| i.smooth_scroll_delta);
-            let mut used = Vec2::ZERO;
-            for axis in 0..2 {
-                if room[axis] > 0.0 {
-                    used[axis] = delta[axis];
-                }
-            }
+            let before = clamp(view.offset, size, stage.size());
+            view.offset = clamp(before - delta, size, stage.size());
+            let used = before - view.offset;
             if used != Vec2::ZERO {
-                view.offset -= used;
                 ui.ctx().input_mut(|i| i.smooth_scroll_delta -= used);
             }
         }
-        if response.has_focus() {
+        let focused = response.has_focus();
+        if focused || self.focus_within {
             let room = (size - stage.size()).max(Vec2::ZERO);
             let zoom_keys = self.zoom_keys;
             let (pan, step) = ui.input_mut(|input| {
@@ -172,7 +211,7 @@ impl ZoomView<'_> {
                     (Key::ArrowDown, vec2(0.0, 40.0)),
                 ] {
                     let axis = usize::from(by.x == 0.0);
-                    if room[axis] > 0.0 && input.consume_key(Modifiers::NONE, key) {
+                    if focused && room[axis] > 0.0 && input.consume_key(Modifiers::NONE, key) {
                         pan += by;
                     }
                 }
@@ -194,7 +233,11 @@ impl ZoomView<'_> {
                     },
                 )
             });
-            view.offset += pan;
+            if pan != Vec2::ZERO {
+                view.offset += pan;
+                // egui read the arrows before this pass and would move the focus with them too.
+                ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+            }
             if let Some(up) = step
                 && let Some(level) = find_next_zoom_level(self.levels, self.zoom, up)
             {
@@ -299,6 +342,19 @@ mod tests {
         assert!((fit_scale(vec2(200.0, 100.0), vec2(400.0, 400.0)) - 1.0).abs() < f32::EPSILON);
         assert!((fit_scale(vec2(800.0, 400.0), vec2(400.0, 400.0)) - 0.5).abs() < f32::EPSILON);
         assert!((fit_scale(vec2(400.0, 800.0), vec2(400.0, 200.0)) - 0.25).abs() < f32::EPSILON);
+    }
+
+    // RC-IMAGE-HOTSPOTS-1.2: the least scroll that shows a part, in a view of 100.
+    #[cfg(feature = "canvas")]
+    #[test]
+    fn scrolls_the_least_that_shows_a_part() {
+        let shift = |start: f32, end: f32| nearest_shift(start, end - 100.0).to_string();
+        assert_eq!(shift(20.0, 60.0), "0", "in view");
+        assert_eq!(shift(-30.0, 10.0), "-30", "its start");
+        assert_eq!(shift(80.0, 130.0), "30", "its end");
+        assert_eq!(shift(-50.0, 150.0), "0", "it fills the view");
+        assert_eq!(shift(-250.0, 50.0), "-50", "larger, from its far end");
+        assert_eq!(shift(40.0, 340.0), "40", "larger, to its start");
     }
 
     #[test]

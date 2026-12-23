@@ -2,7 +2,7 @@
 //! the grid half of `decimal.ts`: bounds, a step grid and a scale; how a value is checked against
 //! them, and how a value the reader typed or stepped settles onto them.
 
-use super::decimal::{Decimal, Rounding, StepRounding};
+use super::decimal::{Decimal, Rounding, StepRounding, first_multiple};
 
 /// What reading the draft does with a value outside the rules (`commitBehavior`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -17,6 +17,8 @@ pub enum CommitBehavior {
 /// Why a value breaks the rules, with what the message names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Breach {
+    /// The rules leave no value at all.
+    NoValues,
     Below(Decimal),
     Above(Decimal),
     OffStep(Decimal),
@@ -43,6 +45,28 @@ impl Rules {
     /// The step when it is above zero; a step that is not puts every value on the grid.
     fn grid_step(&self) -> Option<Decimal> {
         self.step.filter(|step| *step > Decimal::ZERO)
+    }
+
+    /// The bounds and grid of the values that fit the scale, on which a value snaps and steps:
+    /// the grid's values with too many fraction digits left out, or the bounds moved inside the
+    /// range onto the scale. `None` when no value is left (RC-NUMBER-FIELD-3.6).
+    fn reachable(&self) -> Option<Self> {
+        let mut range = *self;
+        if let Some(scale) = self.scale {
+            if let Some(step) = self.grid_step() {
+                let (first, step) = first_multiple(self.origin(), step, scale)?;
+                range.step = Some(step);
+                // Without a minimum the grid counts from 0, which fits every scale.
+                range.min = self.min.map(|_| first);
+            } else {
+                range.min = self.min.map(|min| min.round_up(scale));
+                range.max = self.max.map(|max| -(-max).round_up(scale));
+            }
+        }
+        match (range.min, range.max) {
+            (Some(min), Some(max)) if min > max => None,
+            _ => Some(range),
+        }
     }
 
     pub fn clamp(&self, value: Decimal) -> Decimal {
@@ -106,58 +130,45 @@ impl Rules {
             .map_or(value, |scale| value.round(scale, self.rounding));
         match behavior {
             CommitBehavior::Validate => rounded,
-            CommitBehavior::Snap => self.snap(rounded),
+            CommitBehavior::Snap => self
+                .reachable()
+                .map_or(rounded, |range| range.snap(rounded)),
         }
     }
 
     /// One step up (`up`) or down from `value`, within the bounds: on the grid, or by 1 without
-    /// a step. An empty field starts at the origin (RC-NUMBER-FIELD-3.5).
-    pub fn step_from(&self, value: Option<Decimal>, up: bool) -> Decimal {
+    /// a step. An empty field starts at the origin. `None` when no value lies that way
+    /// (RC-NUMBER-FIELD-3.5).
+    pub fn step_from(&self, value: Option<Decimal>, up: bool) -> Option<Decimal> {
+        let range = self.reachable()?;
         let Some(value) = value else {
-            return self.settle(self.clamp(self.origin()), CommitBehavior::Snap);
+            return Some(self.settle(range.origin(), CommitBehavior::Snap));
         };
-        let rounded = self.settle(value, CommitBehavior::Validate);
-        let Some(step) = self.grid_step() else {
-            let one = Decimal::from(if up { 1 } else { -1 });
-            return self.clamp(rounded.checked_add(one).unwrap_or(rounded));
-        };
-        let mode = if up {
-            StepRounding::Floor
+        let one = if up { 1 } else { -1 };
+        let next = if let Some(step) = range.grid_step() {
+            let mode = if up {
+                StepRounding::Floor
+            } else {
+                StepRounding::Ceil
+            };
+            let count = range.count(value, step, mode)?;
+            range.inside(range.grid_value(step, count.checked_add(one)?)?, step)
         } else {
-            StepRounding::Ceil
+            let rounded = self.settle(value, CommitBehavior::Validate);
+            range.clamp(rounded.checked_add(Decimal::from_scaled(one, 0))?)
         };
-        let next = self
-            .count(rounded, step, mode)
-            .and_then(|count| self.grid_value(step, count + if up { 1 } else { -1 }));
-        let Some(next) = next else {
-            return self.clamp(rounded);
-        };
-        let inside = self.inside(next, step);
-        // A value at or past the last grid value inside an end stays where it is.
-        if (inside > rounded) == up && inside != rounded {
-            inside
-        } else {
-            rounded
-        }
-    }
-
-    /// Whether `value` sits at the end `up` points to, so a step that way cannot move.
-    pub fn at_end(&self, value: Option<Decimal>, up: bool) -> bool {
-        match (value, if up { self.max } else { self.min }) {
-            (Some(value), Some(bound)) => {
-                if up {
-                    value >= bound
-                } else {
-                    value <= bound
-                }
-            }
-            _ => false,
-        }
+        // A value at or past the last value inside an end stays, rather than move the other way.
+        (if up { next > value } else { next < value }).then_some(next)
     }
 
     /// What `value` breaks: below or above the range, off the grid, or with more fraction digits
-    /// than the scale (RC-NUMBER-FIELD-3.4).
-    pub fn check(&self, value: Decimal) -> Option<Breach> {
+    /// than the scale (RC-NUMBER-FIELD-3.4); before all of these, that no value meets the rules
+    /// (RC-NUMBER-FIELD-3.6).
+    pub fn check(&self, value: Option<Decimal>) -> Option<Breach> {
+        if self.reachable().is_none() {
+            return Some(Breach::NoValues);
+        }
+        let value = value?;
         match (self.min, self.max) {
             (Some(min), _) if value < min => return Some(Breach::Below(min)),
             (_, Some(max)) if value > max => return Some(Breach::Above(max)),
@@ -213,22 +224,46 @@ mod tests {
         assert_eq!(r.settle(d("1.005"), CommitBehavior::Validate), d("1.01"));
     }
 
+    // RC-NUMBER-FIELD-3.2, 3.3: the grid's values and the bounds that fit the scale.
+    #[test]
+    fn reads_onto_values_that_fit_the_scale() {
+        let settle = |min, max, step, scale, value: &str| {
+            let rules = Rules {
+                scale: Some(scale),
+                ..rules(min, max, step)
+            };
+            rules.settle(d(value), CommitBehavior::Snap).to_string()
+        };
+        assert_eq!(settle(None, None, Some("0.25"), 1, "0.7"), "0.5");
+        assert_eq!(settle(None, None, Some("0.25"), 1, "-0.8"), "-1");
+        // 0.1, 0.4, 0.7, 1, …: every tenth value is whole.
+        assert_eq!(settle(Some("0.1"), None, Some("0.3"), 0, "2"), "1");
+        assert_eq!(settle(Some("0.1"), None, Some("0.3"), 0, "3"), "4");
+        assert_eq!(settle(Some("-0.5"), None, None, 0, "-7"), "0");
+        assert_eq!(settle(None, Some("-0.25"), None, 1, "7"), "-0.3");
+    }
+
     // RC-NUMBER-FIELD-3.5: steps are exact, stop at the ends and start empty fields at the origin.
     #[test]
     fn steps_exactly_and_stops_at_the_ends() {
         let r = rules(Some("0"), Some("0.3"), Some("0.1"));
         let mut value = d("0");
         for _ in 0..5 {
-            value = r.step_from(Some(value), true);
+            value = r.step_from(Some(value), true).unwrap_or(value);
         }
         assert_eq!(value.to_string(), "0.3");
-        assert_eq!(r.step_from(Some(d("0.15")), true), d("0.2"));
-        assert_eq!(r.step_from(Some(d("0.15")), false), d("0.1"));
-        assert_eq!(r.step_from(None, true), d("0"));
+        assert_eq!(r.step_from(Some(d("0.15")), true), Some(d("0.2")));
+        assert_eq!(r.step_from(Some(d("0.15")), false), Some(d("0.1")));
+        assert_eq!(r.step_from(None, true), Some(d("0")));
         let free = rules(None, None, None);
-        assert_eq!(free.step_from(Some(d("2.5")), false), d("1.5"));
+        assert_eq!(free.step_from(Some(d("2.5")), false), Some(d("1.5")));
         let off_end = rules(Some("0"), Some("25"), Some("10"));
-        assert_eq!(off_end.step_from(Some(d("20")), true), d("20"));
+        assert_eq!(off_end.step_from(Some(d("20")), true), None);
+        assert_eq!(off_end.step_from(Some(d("40")), true), None);
+        assert_eq!(
+            rules(None, Some("100"), None).step_from(Some(d("150")), true),
+            None
+        );
     }
 
     // RC-NUMBER-FIELD-3.4: what a value breaks, in order.
@@ -238,11 +273,18 @@ mod tests {
             scale: Some(1),
             ..rules(Some("10"), Some("100"), Some("5"))
         };
-        assert_eq!(r.check(d("5")), Some(Breach::Below(d("10"))));
-        assert_eq!(r.check(d("101")), Some(Breach::Above(d("100"))));
-        assert_eq!(r.check(d("12.25")), Some(Breach::OffStep(d("0.1"))));
-        assert_eq!(r.check(d("12")), Some(Breach::OffStep(d("5"))));
-        assert_eq!(r.check(d("15")), None);
-        assert_eq!(rules(None, None, Some("0.01")).check(d("113620.68")), None);
+        assert_eq!(r.check(Some(d("5"))), Some(Breach::Below(d("10"))));
+        assert_eq!(r.check(Some(d("101"))), Some(Breach::Above(d("100"))));
+        assert_eq!(r.check(Some(d("12.25"))), Some(Breach::OffStep(d("0.1"))));
+        assert_eq!(r.check(Some(d("12"))), Some(Breach::OffStep(d("5"))));
+        assert_eq!(r.check(Some(d("15"))), None);
+        let none = rules(Some("10"), Some("1"), None);
+        assert_eq!(none.check(None), Some(Breach::NoValues));
+        assert_eq!(none.settle(d("7"), CommitBehavior::Snap), d("7"));
+        assert_eq!(none.step_from(Some(d("7")), true), None);
+        assert_eq!(
+            rules(None, None, Some("0.01")).check(Some(d("113620.68"))),
+            None
+        );
     }
 }

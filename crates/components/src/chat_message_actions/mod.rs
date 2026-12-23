@@ -108,7 +108,7 @@ pub(crate) enum Overlay {
 }
 
 /// The open overlay, the rectangle it is placed against and the rating it details.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Open {
     pub overlay: Overlay,
     pub anchor: Rect,
@@ -118,7 +118,7 @@ pub(crate) struct Open {
 }
 
 /// What the bar, its menu and their overlays share, kept in egui's memory.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct State {
     /// The rating while uncontrolled.
     pub own_rating: Option<ChatFeedbackRating>,
@@ -174,7 +174,9 @@ pub struct ChatMessageActions<'a> {
 
 impl<'a> ChatMessageActions<'a> {
     /// The actions of the message keyed by `id_salt`, such as its id. Without commands they
-    /// draw nothing.
+    /// draw nothing. The salt is unique in the whole
+    /// application: two at once that share a salt share one state, and `push_id` does not separate
+    /// them.
     pub fn new(id_salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
         Self {
             id: Id::unique(("chat-message-actions", id_salt)),
@@ -300,7 +302,8 @@ impl<'a> ChatMessageActions<'a> {
     /// Whether one of its overlays is open (`data-open`), to keep the bar shown
     /// ([`crate::ChatMessage::actions_held`]).
     pub fn is_open(&self, ctx: &Context) -> bool {
-        ctx.data_mut(|d| d.get_temp_mut_or_default::<State>(self.id).open.is_some())
+        ctx.data(|d| d.get_temp::<State>(self.id))
+            .is_some_and(|state| state.open.is_some())
     }
 
     /// Draws the action bar and the overlays it opens (`ChatMessageActions`).
@@ -471,8 +474,16 @@ impl<'a> ChatMessageActions<'a> {
         state
     }
 
+    /// Keeps `state`, unless the message has nothing to remember: egui frees no state, and most
+    /// messages of a conversation are only read.
     fn store(&self, ctx: &Context, state: State) {
-        ctx.data_mut(|d| d.insert_temp(self.id, state));
+        ctx.data_mut(|d| {
+            if state == State::default() {
+                d.remove::<State>(self.id);
+            } else {
+                d.insert_temp(self.id, state);
+            }
+        });
     }
 
     /// Runs a command from the bar or the menu; overlays open against `anchor`.

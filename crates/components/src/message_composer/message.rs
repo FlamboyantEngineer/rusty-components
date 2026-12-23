@@ -235,6 +235,28 @@ impl ComposerMessage {
         });
         new_text.clone_into(&mut self.text);
     }
+
+    /// Gives back the pills an edit from `before` put back in one piece, such as an undo: those
+    /// of the latest of `earlier` messages with this text (RC-MESSAGE-COMPOSER-4.3). Text typed
+    /// out letter by letter stays text.
+    pub(crate) fn restore_pills(&mut self, before: &str, earlier: &[Self]) {
+        let edit = MaskEdit::between(before, &self.text);
+        let put_back = edit.before.len()..edit.before.len() + edit.inserted.len();
+        let Some(earlier) = earlier.iter().rev().find(|m| m.text == self.text) else {
+            return;
+        };
+        for token in &earlier.tokens {
+            let whole = put_back.start <= token.range.start && token.range.end <= put_back.end;
+            let free = !self
+                .tokens
+                .iter()
+                .any(|t| t.range.start < token.range.end && token.range.start < t.range.end);
+            if whole && free {
+                self.tokens.push(token.clone());
+            }
+        }
+        self.tokens.sort_by_key(|t| t.range.start);
+    }
 }
 
 impl From<&str> for ComposerMessage {

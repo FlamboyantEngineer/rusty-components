@@ -28,7 +28,8 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
 - **1.1** Text box: a framed composer (6 px padding, the field's fill, border and focus ring
   while its text box has focus) holding a multi-line text box named by `label` ("Message" by
   default) with `placeholder`, controlled by `value` or starting at `default_value`, holding at
-  most `max_length` characters. It grows from `min_rows` (1) to `max_rows` (8) rows, then
+  most `max_length` characters (an insertion past them is cut between letters, or left out when
+  none fits). It grows from `min_rows` (1) to `max_rows` (8) rows, then
   scrolls.
 - **1.2** Sending: the send button (a primary icon button with the paper airplane, named "Send")
   and the `send` chords report `submitted` with the text; once the host accepts it, the composer
@@ -58,7 +59,8 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
 - **3.2** Attaching files: with `accepts_files`, `ComposerControls::attach` draws the attach
   button (paper clip, "Attach files") that reports `attach` for the host's file chooser, and files
   dropped on the composer are reported in `dropped`; while files are dragged over it the frame is
-  dashed in the focus color over a tint.
+  dashed in the focus color over a tint. RC-FILE-UPLOAD-2.9 says which widget of a page a drop
+  goes to.
 - **3.3** Edit mode: `edit(key, text)` shows `text` in place of the draft (a new `key` starts
   again from its text), the frame is accented, the button is Save (a check) with the same chord,
   and Cancel before it and Escape report `cancelled`. Saving reports `saved` and leaves the draft
@@ -71,7 +73,8 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
   The arrows recall only while the composer is empty or shows a recalled entry unchanged.
 - **3.6** Draft: with `persist_key`, the uncontrolled draft is kept under that key (persisted
   with the `persistence` feature) and read again when the key changes; an empty draft removes
-  the key. A controlled draft is the host's.
+  the key. Without it the draft lasts as long as the app and is never written to disk. A
+  controlled draft is the host's.
 - **3.7** Emoji: `ComposerControls::emoji` draws the emoji button ("Insert emoji") opening an
   `EmojiPicker` in a popover above it (`MessageComposerEmojiButton`); the chosen emoji replaces
   the selection and focus returns to the text box after it, held there while the popover hands
@@ -100,7 +103,8 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
 - **4.3** Pills: a pill draws as one atomic pill (the accent tinted subtly, medium weight), the
   caret steps over it whole, and an edit that cuts into it (Backspace right after it, Delete
   right before it) removes it whole and announces "Maria Santos removed" politely. Pills move
-  with edits before them. A pill's background covers only the rows its text reaches: a pill
+  with edits before them. An undo, or a paste, that puts a removed pill's text back in one piece
+  puts the pill back; its text typed out stays text. A pill's background covers only the rows its text reaches: a pill
   wrapped whole to the next row draws nothing at the end of the row before, and a pill broken
   across rows draws one piece a row.
 - **4.4** Mention and command completions: with `mentions` or `commands`
@@ -118,7 +122,8 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
 - **4.6** Markdown shortcuts: Ctrl+B (Cmd+B) wraps the selection in `**` and Ctrl+I in `_`,
   keeping the wrapped text selected, or puts a pair around the caret.
 - **4.8** Sending: the message goes out with its pills; a message of references alone is not
-  blank.
+  blank. During an input method composition no key sends, cancels or recalls; the composition
+  ends when focus leaves the text box.
 - **4.10** Inserting from outside the composer: `insertions` takes the host's
   `ComposerInsertions`, a queue that controls outside the composer push requests into
   (`push(conversation, tokens)`, returning the request's id), such as a "Mention" command for

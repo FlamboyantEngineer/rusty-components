@@ -19,16 +19,20 @@ right-to-left axes.
   (48 px) along the top, a 176 px row list along the start, and the body of rows (`row_height`, 36
   by default), at most `max_height` (384) tall. The body scrolls both ways; the scale and the row
   list stay pinned and follow it.
-- **1.2** The chart shows `range` (both days included) when it is readable, else the items' first
+- **1.2** The chart shows `range` (both days included) when it is readable (it does not end before
+  it starts), else the items' first
   to last day (today without items), found in one pass, widened to whole units of the scale and one
   more unit on each side. Items wholly outside it are left out; bars crossing an end are cut.
+  The chart supports the days from 0002-01-01 to 9998-12-31, a year inside each end of the
+  four-digit years: a range that reaches outside them is not readable, an item that does is left
+  out of the chart (the table lists it), and no drag or key moves an item past them.
 - **1.3** `scale` sets the pixels per day: `Day` 32, `Week` 16 (the default), `Month` 4, `Quarter`
   1.5. Weeks start on `first_day_of_week` (Sunday by default). The header's upper row holds months
   (over days and weeks) or years (over months and quarters), in the strong weight; the lower row
   holds the day of the month, the week's first day (`Mar 2`), the short month or `Q2`, muted. Each
   cell starts at its unit's first day (or the range's) and is as wide as its days in the range. The
   body draws a gridline at each lower unit, in the border color where an upper unit also starts and
-  a tinted border otherwise.
+  a tinted border otherwise. Header cells and gridlines are built for the days in view only.
 - **1.4** `rows` lists the rows top to bottom; a row with children is a group, walked with a stack,
   not recursion. Each row label is indented 16 px a level, holds an expand toggle named by the row
   (an empty box on rows that are not groups) and its name, strong on groups. Every group starts
@@ -43,7 +47,7 @@ right-to-left axes.
   behind the items, from the end of `from` (a milestone's centre) at the middle of its row, out 8 px
   and along to the start of `to`, ending in an arrow head; when `to` starts less than 16 px after,
   the path steps back along the top of the target's row. A dependency is in conflict when the
-  following item starts on or before the day the earlier one ends: its connector is dashed in the
+  following item starts before the day the earlier one ends: its connector is dashed in the
   danger color and the following item has a danger border.
 - **1.8** `today`, when it falls in the range, is a 2 px danger line in the middle of that day
   across the body.
@@ -55,7 +59,8 @@ right-to-left axes.
   that end, never past the other. With an explicit range a drag stops where the item would keep no
   day in it. The item shows its new days as it goes, with a shadow, and the release reports one
   change with the item as it was, when the days changed. A drag is given up when the item's days or
-  the scale change under it, or editing stops. The release of a drag is not a press.
+  kind, the scale or the explicit range change under it, the item leaves the chart or editing
+  stops, and Escape abandons it; the next one takes a new press. The release of a drag is not a press.
 - **2.2** Left and Right Arrow on a focused movable item move it one unit of the scale (a day, a
   week, a month or a quarter; months keep their day or the month's last), keeping a bar's length;
   Shift with them moves a bar's last day, never before its first. Shift with arrows does nothing on
@@ -63,7 +68,8 @@ right-to-left axes.
   nothing. Alt, Control and Command leave the arrows alone.
 - **2.3** Without `editable`, and for a `read_only` item, nothing moves or resizes and no handles
   draw. `can_change(item, kind)` decides moves and (on bars) resizes.
-- **2.4** With a `selection` mode, pressing an item (a click, Enter or Space) toggles it: `Single`
+- **2.4** A press on an item gives it focus, so its keys work at once. With a `selection` mode,
+  pressing an item (a click, Enter or Space) toggles it: `Single`
   replaces the selection or empties it, `Multiple` adds or removes the item. A selected item has a
   2 px accent border.
 

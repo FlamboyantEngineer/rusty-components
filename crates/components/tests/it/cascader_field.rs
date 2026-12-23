@@ -236,3 +236,85 @@ fn loads_children() {
     harness.get_by_role_and_label(Role::ListBox, "Islands");
     harness.get_by_role_and_label(Role::ListBoxOption, "Outer isles");
 }
+
+// RC-CASCADER-FIELD-2.1: a space typed inside a search is part of it.
+#[test]
+fn a_space_in_a_search_is_part_of_it() {
+    let mut harness = field(None, |field| field);
+    harness.state_mut().options = vec![
+        CascaderOption::new("apples", "Apples"),
+        CascaderOption::new("nj", "New Jersey"),
+        CascaderOption::new("ny", "New York"),
+    ];
+    open(&mut harness);
+    for c in "new y".chars() {
+        if c == ' ' {
+            harness.key_down(Key::Space);
+        }
+        harness.event(egui::Event::Text(c.to_string()));
+        harness.run_steps(2);
+    }
+    assert_eq!(path(&harness), None);
+    assert!(focused(&harness, "New York"));
+}
+
+/// RC-CASCADER-FIELD-3.1: a branch that is loading, or whose load failed, holds neither the keys
+/// nor the pointer, also when it is on the way to the chosen value.
+#[test]
+fn a_waiting_branch_lets_go() {
+    for (value, failed) in [
+        (None, false),
+        (None, true),
+        (Some(&["islands", "outer"][..]), false),
+        (Some(&["islands", "outer"][..]), true),
+    ] {
+        let mut harness = field(value, |field| field);
+        harness.state_mut().options[3].load_failed = failed;
+        open(&mut harness);
+        if value.is_none() {
+            press(&mut harness, Key::End);
+            press(&mut harness, Key::ArrowRight);
+        }
+        assert!(focused(&harness, "Islands"), "{value:?} {failed}");
+        press(&mut harness, Key::ArrowUp);
+        assert!(focused(&harness, "South"), "{value:?} {failed}");
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "North")
+            .click();
+        harness.run();
+        harness.run();
+        harness.get_by_role_and_label(Role::ListBox, "North");
+        // The children arriving later do not pull the reader back.
+        let islands = &mut harness.state_mut().options[3];
+        islands.load_failed = false;
+        islands.children = Some(vec![CascaderOption::new("outer", "Outer isles")]);
+        harness.run();
+        harness.run();
+        harness.get_by_role_and_label(Role::ListBox, "North");
+        assert!(focused(&harness, "North"), "{value:?} {failed}");
+    }
+}
+
+/// RC-CASCADER-FIELD-3.1: Tab reaches Retry after a failed load, and Retry waits again: focus
+/// moves into the level once it loads.
+#[test]
+fn retry_is_reached_with_tab() {
+    let mut harness = field(None, |field| field);
+    harness.state_mut().options[3].load_failed = true;
+    open(&mut harness);
+    press(&mut harness, Key::End);
+    press(&mut harness, Key::ArrowRight);
+    press(&mut harness, Key::Tab);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Retry")
+            .is_focused()
+    );
+    press(&mut harness, Key::Enter);
+    let islands = &mut harness.state_mut().options[3];
+    islands.load_failed = false;
+    islands.children = Some(vec![CascaderOption::new("outer", "Outer isles")]);
+    harness.run();
+    harness.run();
+    assert!(focused(&harness, "Outer isles"));
+}

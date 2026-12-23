@@ -222,3 +222,122 @@ fn downloads_and_closes() {
     harness.run();
     assert!(!harness.state().open);
 }
+
+// RC-MEDIA-VIEWER-1.4: the focused zoom slider keeps its keys, and presses with a modifier, such
+// as a browser's Alt+Left, move nothing.
+#[test]
+fn the_slider_and_modified_presses_leave_the_set_alone() {
+    let mut harness = harness(items());
+    harness
+        .get_by_role_and_label(Role::Slider, "Zoom level")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    let asked: Vec<f64> = harness
+        .state()
+        .events
+        .iter()
+        .filter_map(|event| event.zoom_requested)
+        .collect();
+    assert_eq!(asked, [125.0]);
+    assert_eq!(harness.state().selected, "");
+
+    let mut harness = self::harness(items());
+    for modifiers in [egui::Modifiers::ALT, egui::Modifiers::SHIFT] {
+        harness.key_press_modifiers(modifiers, Key::ArrowRight);
+        harness.key_press_modifiers(modifiers, Key::PageDown);
+        harness.run();
+        assert_eq!(harness.state().selected, "", "{modifiers:?}");
+    }
+}
+
+// RC-MEDIA-VIEWER-1.4, 4.1: the keys that move through the set leave focus where it is: on the
+// stage, whatever it shows, or on the control that holds it.
+#[test]
+fn moving_by_key_keeps_the_focus() {
+    let mut harness = harness(items());
+    for (key, item) in [
+        (Key::ArrowRight, "tall"),
+        (Key::ArrowLeft, "wide"),
+        (Key::ArrowLeft, "wide"),
+        (Key::PageDown, "tall"),
+        (Key::PageDown, "gone"),
+        (Key::ArrowRight, "notes"),
+        (Key::ArrowRight, "notes"),
+        (Key::PageUp, "gone"),
+        (Key::ArrowLeft, "tall"),
+    ] {
+        harness.key_press(key);
+        harness.run();
+        assert_eq!(harness.state().selected, item, "{key:?}");
+        let name = &harness
+            .state()
+            .items
+            .iter()
+            .find(|shown| shown.id == item)
+            .expect("a listed item")
+            .name;
+        assert_eq!(
+            focused(&harness),
+            Some(format!("{name}, viewer")),
+            "{key:?}"
+        );
+    }
+    for control in ["Next", "Close", "tall.png"] {
+        harness.state_mut().selected = "wide".to_owned();
+        harness.run();
+        harness.get_by_role_and_label(Role::Button, control).focus();
+        harness.run();
+        for (key, item) in [
+            (Key::ArrowRight, "tall"),
+            (Key::ArrowRight, "gone"),
+            (Key::ArrowRight, "notes"),
+            (Key::ArrowLeft, "gone"),
+            (Key::ArrowLeft, "tall"),
+        ] {
+            harness.key_press(key);
+            harness.run();
+            assert_eq!(harness.state().selected, item, "{control}, {key:?}");
+            assert_eq!(focused(&harness).as_deref(), Some(control), "{key:?}");
+        }
+    }
+}
+
+// RC-MEDIA-VIEWER-1.4, 2.1: the arrows that pan a zoomed image keep the stage focused.
+#[test]
+fn panning_by_key_keeps_the_stage_focused() {
+    let mut harness = harness(items());
+    for _ in 0..6 {
+        harness.key_press(Key::Equals);
+        harness.run();
+    }
+    let image = |harness: &Harness<'_, Host>| {
+        harness
+            .get_by_role_and_label(Role::Image, "wide.png")
+            .rect()
+            .min
+    };
+    let before = image(&harness);
+    for key in [Key::ArrowRight, Key::ArrowDown] {
+        harness.key_press(key);
+        harness.run();
+        assert_eq!(focused(&harness).as_deref(), Some("wide.png, viewer"));
+    }
+    let moved = image(&harness) - before;
+    assert!((moved - vec2(-40.0, -40.0)).length() < 0.5, "{moved}");
+}
+
+// RC-MEDIA-VIEWER-1.4, 3.1: focus on what the stage showed moves to the stage when it is replaced.
+#[test]
+fn moving_away_from_a_failure_moves_focus_from_retry_to_the_stage() {
+    let mut harness = harness(items());
+    harness.state_mut().selected = "gone".to_owned();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Retry").focus();
+    harness.run();
+    harness.key_press(Key::PageDown);
+    harness.run();
+    assert_eq!(harness.state().selected, "notes");
+    assert_eq!(focused(&harness).as_deref(), Some("notes.pdf, viewer"));
+}

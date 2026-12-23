@@ -105,7 +105,7 @@ impl<'a> ProblemList<'a> {
             target
         });
         if let Some(target) = pending {
-            ui.memory_mut(|memory| memory.request_focus(target));
+            crate::form::focus_field(ui.ctx(), target);
         }
         let errors = problems
             .iter()

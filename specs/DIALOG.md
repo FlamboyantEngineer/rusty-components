@@ -27,7 +27,7 @@
 
 - **3.1** Opening moves focus to the first focus stop in the body, then the footer, then the
   header (`DialogFocus::First`, the default), to the dialog itself, to Cancel or to the primary
-  action.
+  action. Asked for a button that does not show or is disabled, it starts at the first stop.
 - **3.2** A modal dialog traps focus (RC-OVERLAY-3.2).
 
 ## RC-DIALOG-4 Naming
@@ -76,7 +76,8 @@
 - **21.4** Escape cancels; an outside press cancels only with `outside_dismiss`.
 - **21.5** `pending` holds the confirm action pending (RC-DIALOG-5.2); `error` shows a failure.
 - **21.6** A secondary action may sit between Cancel and confirm.
-- **21.8** Without a Cancel label, the dialog only needs acknowledging: the confirm action alone.
+- **21.8** Without a Cancel label, the dialog only needs acknowledging: the confirm action alone,
+  where focus starts.
 
 Differences from ui-components: there is no imperative `confirm()` promise or dialog controller;
 a caller keeps the open flag and reads the outcome the pass it is chosen.

@@ -410,7 +410,7 @@ impl<'a> Dialog<'a> {
         let id = self.id;
         let focus = Focus::new(id);
         if !*open {
-            focus.close(ctx, Some(egui::LayerId::new(Order::Foreground, id)));
+            focus.close(ctx);
             return DialogResponse {
                 action: None,
                 closed: None,
@@ -420,12 +420,15 @@ impl<'a> Dialog<'a> {
         let fresh = focus.open(ctx);
         let pass = ctx.cumulative_pass_nr();
         let opened_id = id.with("opened-pass");
+        // Where focus starts is settled as it opens: a button disabled later moves it nowhere.
         if fresh {
-            ctx.data_mut(|data| data.insert_temp(opened_id, pass));
+            let initial = self.start();
+            ctx.data_mut(|data| data.insert_temp(opened_id, (pass, initial)));
         }
-        let focus_button = ctx
-            .data(|data| data.get_temp::<u64>(opened_id))
-            .is_some_and(|opened| pass == opened + 1);
+        let (opened, initial) = ctx
+            .data(|data| data.get_temp::<(u64, InitialFocus)>(opened_id))
+            .unwrap_or_default();
+        let focus_button = initial == InitialFocus::None && pass == opened + 1;
         stack_touch(ctx, id);
         let theme = Theme::of_ctx(ctx);
         let screen = ctx.content_rect();
@@ -441,15 +444,7 @@ impl<'a> Dialog<'a> {
             action: None,
             close_clicked: false,
         };
-        let initial = match self.focus {
-            DialogFocus::First => InitialFocus::First,
-            DialogFocus::Dialog => InitialFocus::Dialog,
-            DialogFocus::Cancel | DialogFocus::Primary => InitialFocus::None,
-        };
-        let primary_ready = self
-            .primary
-            .as_ref()
-            .is_some_and(|action| action.enabled && !action.pending);
+        let primary_ready = self.primary_ready();
         let dismiss = self.dismiss;
         let escape_dismiss = self.escape_dismiss;
         let outside_dismiss = self.outside_dismiss;
@@ -479,14 +474,16 @@ impl<'a> Dialog<'a> {
                 parts,
                 content,
             );
-            remember_height(ui.ctx(), id, child.min_rect().height());
+            let height = child.min_rect().height();
+            remember_height(ui.ctx(), id, height);
+            Rect::from_min_size(panel.min, vec2(panel.width(), height.min(panel.height())))
         };
-        let (layer, outside) = if block {
-            let (response, outside) =
+        let outside = if block {
+            let (_, outside) =
                 blocking_layer(ctx, layer_id, Order::Foreground, scrim, true, |ui, _| {
                     draw(ui, &mut control, &mut parts);
                 });
-            (response.response.layer_id, outside)
+            outside
         } else {
             let area = Area::new(layer_id)
                 .order(Order::Foreground)
@@ -494,8 +491,13 @@ impl<'a> Dialog<'a> {
                 .pivot(Align2::LEFT_TOP)
                 .constrain(false)
                 .interactable(true);
-            let response = area.show(ctx, |ui| draw(ui, &mut control, &mut parts));
-            (response.response.layer_id, false)
+            area.show(ctx, |ui| {
+                // The panel draws in a child that takes no room, so the area learns its size here
+                // and the pointer finds its layer (RC-OVERLAY-1.4).
+                let drawn = draw(ui, &mut control, &mut parts);
+                ui.expand_to_include_rect(drawn);
+            });
+            false
         };
         let top = super::stack_touch(ctx, id);
         if top
@@ -519,8 +521,8 @@ impl<'a> Dialog<'a> {
         }
         if closed.is_some() {
             *open = false;
-            focus.close(ctx, Some(layer));
-            ctx.data_mut(|data| data.remove_temp::<u64>(opened_id));
+            focus.close(ctx);
+            ctx.data_mut(|data| data.remove_temp::<(u64, InitialFocus)>(opened_id));
             ctx.request_repaint();
         }
         DialogResponse {
@@ -590,9 +592,9 @@ impl<'a> Dialog<'a> {
         } else {
             Role::Dialog
         };
-        let anchor = focus.anchor(ui, role, &name, initial);
+        focus.anchor(ui, role, &name, initial);
         if let Some(description) = &self.description {
-            accesskit_node(ui.ctx(), anchor.id, &mut |node| {
+            accesskit_node(ui.ctx(), ui.layer_id().id, &mut |node| {
                 node.set_description(description.as_str());
             });
         }
@@ -729,6 +731,34 @@ impl<'a> Dialog<'a> {
                 }
             });
         });
+    }
+
+    /// Where focus starts: without the button it asks for, or with that one disabled, at the first
+    /// stop (RC-DIALOG-3.1).
+    fn start(&self) -> InitialFocus {
+        match self.focus {
+            DialogFocus::Dialog => InitialFocus::Dialog,
+            DialogFocus::Cancel if self.cancel_ready() => InitialFocus::None,
+            DialogFocus::Primary if self.primary_ready() => InitialFocus::None,
+            DialogFocus::First | DialogFocus::Cancel | DialogFocus::Primary => InitialFocus::First,
+        }
+    }
+
+    /// Whether Cancel shows and can be pressed.
+    fn cancel_ready(&self) -> bool {
+        let shown = match &self.cancel {
+            CancelSlot::Shown(cancel) => cancel.enabled,
+            CancelSlot::Default => self.primary.is_some() || self.secondary.is_some(),
+            CancelSlot::Hidden => false,
+        };
+        shown && self.dismiss
+    }
+
+    /// Whether the primary action shows and can run.
+    fn primary_ready(&self) -> bool {
+        self.primary
+            .as_ref()
+            .is_some_and(|action| action.enabled && !action.pending)
     }
 
     fn has_footer(&self) -> bool {
@@ -962,8 +992,9 @@ fn remembered_height(ctx: &Context, id: Id) -> Option<f32> {
 }
 
 fn remember_height(ctx: &Context, id: Id, height: f32) {
-    if remembered_height(ctx, id).is_none_or(|old| (old - height).abs() > 0.5) {
-        ctx.request_repaint();
+    let old = remembered_height(ctx, id);
+    if old.is_none_or(|old| (old - height).abs() > 0.5) {
+        crate::common::lay_out_again(ctx, old.is_none(), "a dialog's height");
     }
     ctx.data_mut(|data| data.insert_temp(id.with("height"), height));
 }
@@ -1100,6 +1131,8 @@ impl<'a> ConfirmDialog<'a> {
     /// closes it, except a confirm or third action, which the host closes once its work is done
     /// (or keeps open with [`Self::error`]).
     pub fn show(self, ctx: &Context, open: &mut bool) -> Option<ConfirmOutcome> {
+        // Only to acknowledge, the confirm action is the safe choice (RC-DIALOG-21.8).
+        let without_cancel = self.cancel_label.is_none();
         let mut dialog = Dialog::new(self.id)
             .title(self.title)
             .tone(self.tone)
@@ -1109,7 +1142,7 @@ impl<'a> ConfirmDialog<'a> {
             .primary_action(DialogAction::new(self.confirm_label).pending(self.pending))
             .cancel_action(self.cancel_label.map(DialogAction::new))
             .error(self.error)
-            .initial_focus(if self.auto_focus_confirm {
+            .initial_focus(if self.auto_focus_confirm || without_cancel {
                 DialogFocus::Primary
             } else {
                 DialogFocus::Cancel

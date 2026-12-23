@@ -260,7 +260,9 @@ impl<'a> DiagramCanvas<'a> {
 
     /// Moved nodes snap to multiples of it; 0 turns snapping off (`gridSize`, 10 by default).
     pub fn grid_size(mut self, grid: f32) -> Self {
-        self.grid = grid.max(0.0);
+        if grid.is_finite() {
+            self.grid = grid.max(0.0);
+        }
         self
     }
 
@@ -348,7 +350,12 @@ impl<'a> DiagramCanvas<'a> {
     }
 
     /// Shows the canvas.
-    pub fn show(mut self, ui: &mut Ui) -> DiagramCanvasResponse {
+    pub fn show(self, ui: &mut Ui) -> DiagramCanvasResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(mut self, ui: &mut Ui) -> DiagramCanvasResponse {
         let id = ui.make_persistent_id(("diagram-canvas", &self.label));
         let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
         let theme = Theme::of(ui);
@@ -377,8 +384,8 @@ impl<'a> DiagramCanvas<'a> {
             .copied()
             .or(memory.viewport)
             .or(self.default_viewport);
-        let mut viewport = held_viewport.unwrap_or_default();
-        let viewport_before = viewport;
+        let viewport_before = held_viewport.unwrap_or_default();
+        let mut viewport = viewport_before.cleaned();
 
         // Leaving edit mode or the canvas gives up moves and connections (RC-DIAGRAM-CANVAS-5.2).
         let mut announcements: Vec<String> = Vec::new();

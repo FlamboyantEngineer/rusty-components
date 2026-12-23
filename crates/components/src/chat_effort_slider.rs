@@ -10,7 +10,7 @@ use rusty_theme::{Theme, Weight};
 use crate::{
     chat_model_picker::ChatEffortSliderFill,
     common::{
-        access::{accesskit_node, info_labeled},
+        access::{Adjustable, accesskit_node, info_labeled},
         focus_visible, galley, paint_focus_halo,
     },
     motion, strings,
@@ -117,8 +117,22 @@ impl EffortSlider<'_> {
         if moved.is_none() && response.has_focus() {
             moved = self.key_step(ui, &response, last);
         }
+        let reach = Adjustable {
+            min: 0.0,
+            max: last as f64,
+            step: 1.0,
+        };
+        if moved.is_none() {
+            // The efforts are few: an index fits in f64 and back.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let asked = reach
+                .asked(&response, self.index as f64)
+                .map(|step| step.round() as usize);
+            moved = asked;
+        }
         let shown = moved.unwrap_or(self.index).min(last);
         self.access(ui, &response, shown, enabled);
+        reach.describe(&response, shown as f64);
 
         let painter = ui.painter();
         let round = rusty_theme::radius(tokens.radius_full);
@@ -206,14 +220,13 @@ impl EffortSlider<'_> {
     fn paint_sparkles(&self, ui: &Ui, painter: &Painter, fill: Rect, theme: &Theme) {
         let floating = self.animated && !motion::reduced(ui.ctx());
         // `animation: ref-effort-sparkle calc(var(--ref-duration-loop) * 2) ease-in-out`.
-        let period = theme.tokens.duration_loop * 2.0;
-        let now = ui.input(|input| input.time) as f32;
+        let phase = motion::phase(ui.ctx(), theme.tokens.duration_loop * 2.0);
         for (at, scale, delay) in SPARKLES {
             let size = SPARKLE * scale;
             let center = pos2(fill.min.x + fill.width() * at, fill.center().y);
             let (rise, opacity) = if floating {
                 // From 40% below the middle to 160% above, fading in by 40% of the way and out.
-                let t = ease_in_out((now / period + delay).fract());
+                let t = ease_in_out((phase + delay).fract());
                 let opacity = if t < 0.4 {
                     0.95 * t / 0.4
                 } else {
@@ -233,10 +246,7 @@ impl EffortSlider<'_> {
 
     /// The step under the pointer while it presses or drags the track.
     fn pointer_step(&self, ui: &Ui, response: &Response, run: Rect, last: usize) -> Option<usize> {
-        if !(response.is_pointer_button_down_on() || response.clicked()) {
-            return None;
-        }
-        let x = response.interact_pointer_pos()?.x;
+        let x = crate::common::drag::held(response)?.x;
         response.request_focus();
         ui.memory_mut(|memory| memory.set_focus_lock_filter(self.id, arrows()));
         if last == 0 || run.width() <= 0.0 {
@@ -287,13 +297,8 @@ impl EffortSlider<'_> {
             info.value = Some(shown as f64);
             info
         });
-        let last = self.names.len().saturating_sub(1);
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_value(name.clone());
-            node.set_numeric_value(shown as f64);
-            node.set_min_numeric_value(0.0);
-            node.set_max_numeric_value(last as f64);
-            node.set_numeric_value_step(1.0);
         });
     }
 }

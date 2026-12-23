@@ -7,15 +7,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use egui::accesskit::Role;
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 
 use rusty_components::{
-    ApprovalDecision, AttachmentStatus, ChatController, ChatControllerReaction, ChatFile,
-    ChatMessageData, ChatOutgoingMessage, ChatPart, ChatParticipant, ChatPreset,
+    ApprovalDecision, AttachmentData, AttachmentStatus, ChatController, ChatControllerReaction,
+    ChatFile, ChatMessageData, ChatOutgoingMessage, ChatPart, ChatParticipant, ChatPreset,
     ChatQuestionAnswer, ChatQuestionItem, ChatQuestionStatus, ChatQueueOperation,
-    ChatReaderResponse, ChatReplyEnded, ChatRequestTarget, ChatSendContext, ChatSendOptions,
-    ChatStatus, ChatStreamEvent, ChatTextPart, ChatUploadContext, ChatUploadResult, ToolCallEvent,
-    ToolCallStatus, is_awaiting_reader,
+    ChatReaderResponse, ChatReplyEnded, ChatRequestTarget, ChatResponse, ChatSendContext,
+    ChatSendOptions, ChatStatus, ChatStreamEvent, ChatTextPart, ChatUploadContext,
+    ChatUploadResult, ToolCallEvent, ToolCallStatus, is_awaiting_reader,
 };
 
 /// 2026-03-02 10:05 UTC, in milliseconds.
@@ -631,6 +634,10 @@ fn participants() -> Vec<ChatParticipant> {
 
 struct Host {
     fixture: Fixture,
+    /// The chat has no conversation name of its own.
+    unnamed: bool,
+    /// The chat's last response.
+    response: Option<ChatResponse>,
 }
 
 fn harness() -> Harness<'static, Host> {
@@ -642,16 +649,21 @@ fn harness() -> Harness<'static, Host> {
                 let people = participants();
                 let controller = &mut host.fixture.controller;
                 controller.poll(ui.ctx());
-                let response = controller
+                let mut chat = controller
                     .chat("assistant", &people)
-                    .conversation("trip")
                     .preset(ChatPreset::Assistant)
-                    .placeholder("Write a message")
-                    .show(ui);
+                    .placeholder("Write a message");
+                if !host.unnamed {
+                    chat = chat.conversation("trip");
+                }
+                let response = chat.show(ui);
                 controller.apply(&response);
+                host.response = Some(response);
             },
             Host {
                 fixture: Fixture::new(),
+                unnamed: false,
+                response: None,
             },
         )
 }
@@ -782,4 +794,149 @@ fn rc_chat_controller_3_4_a_send_while_a_reply_runs_is_queued() {
     assert!(fixture.controller.is_pending());
     assert_eq!(fixture.controller.queue().len(), 1);
     assert_eq!(fixture.controller.queue()[0].text, "Second");
+}
+
+#[test]
+fn rc_chat_controller_1_1_new_ids_skip_the_ones_in_the_conversation() {
+    let mut f = Fixture::new();
+    f.send("First");
+    let id = f.last().id.clone();
+    let (prefix, count) = id.rsplit_once('-').expect("a counted id");
+    let count: u64 = count.parse().expect("a counted id");
+    // A stored conversation holds the ids the controller would number next.
+    let stored = (1..=3)
+        .map(|n| ChatMessageData {
+            id: format!("{prefix}-{}", count + n),
+            ..f.last().clone()
+        })
+        .collect::<Vec<_>>();
+    f.controller.reset_conversation(stored);
+    f.send("Second");
+    let mut ids: Vec<&str> = f
+        .controller
+        .messages()
+        .iter()
+        .map(|m| m.id.as_str())
+        .collect();
+    assert_eq!(ids.len(), 5);
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), 5, "every message keeps an id of its own");
+}
+
+#[test]
+fn rc_chat_controller_3_2_a_sent_message_carries_its_own_files() {
+    let mut f = Fixture::new();
+    f.controller.attach(vec![ChatFile::new("a.txt")]);
+    let done = f.uploads.borrow()[0].1.clone();
+    done.complete(ChatUploadResult::default());
+    f.controller.poll(&f.ctx);
+    let held = f.controller.attachments()[0].clone();
+    let mut given = AttachmentData::new("mine", "b.txt", "text/plain");
+    given.status = Some(AttachmentStatus::Complete);
+    let mut unfinished = AttachmentData::new("late", "c.txt", "text/plain");
+    unfinished.status = Some(AttachmentStatus::Uploading);
+    // The chat reports the controller's own files with the message: each goes out once.
+    f.controller.send(
+        ChatOutgoingMessage {
+            attachments: vec![held, given.clone(), unfinished],
+            ..outgoing("")
+        },
+        ChatSendOptions::default(),
+    );
+    let sent = &f.controller.messages()[0];
+    let ChatPart::Files(files) = &sent.parts[0] else {
+        panic!("the files");
+    };
+    let names: Vec<&str> = files.attachments.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["a.txt", "b.txt"]);
+    // A given file alone is enough to send a message.
+    f.stream(0).emit(ChatStreamEvent::Finish);
+    f.controller.poll(&f.ctx);
+    f.controller.send(
+        ChatOutgoingMessage {
+            attachments: vec![given],
+            ..outgoing("")
+        },
+        ChatSendOptions::default(),
+    );
+    assert_eq!(f.calls.borrow().len(), 2);
+}
+
+#[test]
+fn rc_chat_controller_1_5_a_sent_queued_message_leaves_the_queue_for_good() {
+    let mut harness = harness();
+    harness.run_steps(1);
+    let state = harness.state_mut();
+    let f = &mut state.fixture;
+    f.send("First");
+    f.send("A");
+    f.send("B");
+    let queue = f.controller.queue().to_vec();
+    f.controller.set_editing_queued(Some(queue[0].id.clone()));
+    f.stream(0).emit(ChatStreamEvent::Finish);
+    f.controller.poll(&f.ctx);
+    assert_eq!(f.calls.borrow().len(), 1);
+    // One frame ends the edit, which sends A, and removes B.
+    let mut response = state.response.take().expect("a response");
+    response.queued_edit_changed = Some(None);
+    response.queue_change = Some((
+        vec![queue[0].clone()],
+        ChatQueueOperation::Remove {
+            id: queue[1].id.clone(),
+        },
+    ));
+    let f = &mut state.fixture;
+    f.controller.apply(&response);
+    assert_eq!(f.calls.borrow().len(), 2);
+    assert_eq!(text_of(&f.sent(1)[2]), "A");
+    assert_eq!(f.controller.queue().len(), 0);
+}
+
+#[test]
+fn rc_chat_1_2_a_draft_ends_with_its_session() {
+    let mut harness = harness();
+    harness.state_mut().unnamed = true;
+    harness.run_steps(2);
+    let value = |harness: &Harness<'_, Host>| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .accesskit_node()
+            .value()
+            .unwrap_or_default()
+    };
+    for named in [false, true] {
+        harness.state_mut().unnamed = !named;
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .click();
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .type_text("Words for A");
+        harness.run_steps(2);
+        assert_eq!(value(&harness), "Words for A");
+        let state = harness.state_mut();
+        state.fixture.controller.reset_conversation(Vec::new());
+        harness.run_steps(4);
+        // A draft kept under a conversation's name stays with that conversation.
+        assert_eq!(value(&harness), if named { "Words for A" } else { "" });
+    }
+}
+
+// RC-CHAT-CONTROLLER-3.4, RC-CHAT-1.4: the chat the controller sets up reads times and days
+// against the controller's clock.
+#[test]
+fn rc_chat_controller_3_4_the_chat_takes_the_clock() {
+    let mut f = Fixture::new();
+    f.send("Plan a walk");
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 500.0))
+        .build_ui(|ui| {
+            let people = [ChatParticipant::new("me", "Sam Rivera")];
+            let _ = f.controller.chat("chat", &people).show(ui);
+        });
+    harness.run_steps(3);
+    harness.get_by_label("Today");
 }

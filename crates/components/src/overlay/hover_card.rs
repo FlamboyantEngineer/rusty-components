@@ -215,7 +215,7 @@ impl HoverCard {
         let mut open = matches!(phase, Phase::Open | Phase::Closing(_));
         if open {
             shared.current = Some(id);
-            stack_touch(&ctx, id);
+            stack_touch(&ctx, id.with("card"));
         }
         let theme = Theme::of_ctx(&ctx);
         let mut inner = None;
@@ -243,7 +243,7 @@ impl HoverCard {
             ctx.data_mut(|data| data.insert_temp(card_rect_id, rect));
             inner = Some(());
             placement = side;
-            if take_escape(&ctx, id) {
+            if take_escape(&ctx, id.with("card")) {
                 phase = Phase::Dismissed;
                 open = false;
                 // Escape from inside the card returns focus to the trigger.
@@ -257,7 +257,7 @@ impl HoverCard {
             if shared.current == Some(id) {
                 shared.current = None;
             }
-            Focus::new(id).close(&ctx, None);
+            Focus::new(id).close(&ctx);
             ctx.data_mut(|data| data.remove::<Rect>(card_rect_id));
         }
         if open {

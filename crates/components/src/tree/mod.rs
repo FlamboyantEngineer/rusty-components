@@ -3,22 +3,26 @@
 
 mod model;
 
-use crate::fit::{Typeahead, TypeaheadFold};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::fit::{Step, Typeahead, TypeaheadFold, nearest_remaining_by, step_target};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use egui::{
     Color32, CornerRadius, FontSelection, Id, Key, Modifiers, Rect, Response, Role, ScrollArea,
-    Sense, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, pos2, vec2,
+    Sense, Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, pos2,
+    text::{CCursor, CCursorRange},
+    vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Glyph, MenuEntry, SelectionBehavior, SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
-    common::{focus_visible, galley, memory::memo, paint_focus_inset},
+    common::{focus_is_free, focus_visible, galley, memory::memo, paint_focus_inset},
     feedback::{EmptyState, EmptyVariant, InlineError},
-    menu::{context_menu, context_menu_shortcut, keyed_context_menu, keyed_context_menu_id},
+    menu::{
+        context_menu_shortcut, keyed_context_menu, keyed_context_menu_id, pointer_context_menu,
+    },
     menu_entries::show_entries_with_focus,
 };
 
@@ -225,7 +229,22 @@ struct TreeMemory {
     requested: BTreeSet<String>,
     filter: Option<String>,
     filter_expanded: BTreeSet<String>,
+    /// The ancestors of matches the filter opened under this query, and what it matched then.
+    filter_opened: BTreeSet<String>,
+    filter_match: Option<Arc<FilterMatch>>,
+    /// The row that had focus, and the shown rows, in the last pass.
+    focused: Option<String>,
+    order: Arc<Vec<String>>,
+    /// Where a range of selected rows starts.
+    anchor: Option<String>,
     rename: Option<Rename>,
+}
+
+/// What a filter shows, and the branches that lead to its matches (RC-TREE-6.1).
+#[derive(Debug)]
+struct FilterMatch {
+    shown: BTreeSet<usize>,
+    ancestors: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -465,9 +484,10 @@ impl<'a> Tree<'a> {
         self
     }
 
-    /// The indent of one level; the `indent` token by default.
+    /// The indent of one level; the `indent` token by default, also for one that is negative or
+    /// not finite.
     pub fn indent(mut self, indent: f32) -> Self {
-        self.indent = Some(indent);
+        self.indent = (indent.is_finite() && indent >= 0.0).then_some(indent);
         self
     }
 
@@ -529,36 +549,35 @@ impl<'a> Tree<'a> {
         // The filter opens the ancestors of its matches; its own expansion ends with the query.
         let filter = self.filter.trim().to_owned();
         // Matched once while the filter and the nodes' texts stay the same.
-        let shown = (!filter.is_empty())
+        let matched = (!filter.is_empty())
             .then(|| {
                 let inputs = (&filter, Filtered(&visits));
                 memo(ui.ctx(), id.with("shown"), &inputs, || {
-                    filter_shown(&visits, &filter).map(Arc::new)
+                    filter_shown(&visits, &filter).map(|shown| {
+                        Arc::new(FilterMatch {
+                            shown,
+                            ancestors: match_ancestors(&visits, &filter),
+                        })
+                    })
                 })
             })
             .flatten();
-        if shown.is_some() {
-            if memory.filter.as_deref() != Some(filter.as_str()) {
-                memory.filter = Some(filter.clone());
-                memory.filter_expanded = match_ancestors(&visits, &filter);
-            }
-        } else {
-            memory.filter = None;
-            memory.filter_expanded.clear();
-        }
-        let filtering = shown.is_some();
+        memory.follow_filter(&filter, matched.as_ref());
+        let shown = matched.as_deref().map(|matched| &matched.shown);
+        // Children that loaded under a selected branch arrive selected (RC-TREE-5.2).
+        let arrived = self.propagates() && model::select_descendants(&visits, &mut state.selected);
         let mut response = TreeResponse {
             response: ui.interact(Rect::NOTHING, id, Sense::hover()),
             action: None,
             expanded_changed: false,
-            selection_changed: false,
+            selection_changed: arrived,
             load: Vec::new(),
             renamed: None,
             menu_action: None,
             reveal: None,
             focused: None,
         };
-        let lines = self.lines(&visits, shown.as_deref(), state, &memory);
+        let lines = self.lines(&visits, shown, state, &memory);
         let rows: Vec<usize> = lines
             .iter()
             .filter_map(|line| match line {
@@ -567,6 +586,7 @@ impl<'a> Tree<'a> {
             })
             .collect();
         let usable = |visit: usize| !visits[visit].node.disabled;
+        memory.settle_rows(ui, id, &visits, &rows);
         let stop_index = memory
             .stop
             .as_ref()
@@ -578,7 +598,7 @@ impl<'a> Tree<'a> {
             })
             .or_else(|| rows.iter().position(|row| usable(*row)));
         let stop = stop_index.map(|index| visits[rows[index]].node.id.clone());
-        let mixed = if self.propagation {
+        let mixed = if self.propagates() {
             indeterminate(&visits, &state.selected)
         } else {
             BTreeSet::new()
@@ -603,7 +623,7 @@ impl<'a> Tree<'a> {
                     }
                     Ok(())
                 }
-                None => Err(miss(&visits, shown.as_deref(), target)),
+                None => Err(miss(&visits, shown, target)),
             });
         }
         let pending_index = memory.pending_focus.as_ref().and_then(|pending| {
@@ -611,6 +631,11 @@ impl<'a> Tree<'a> {
                 .iter()
                 .position(|line| matches!(line, Line::Row { visit, .. } if &visits[*visit].node.id == pending))
         });
+        if let Some(stop) = &memory.stop
+            && ui.memory(|m| m.has_focus(id.with(("row", stop))))
+        {
+            memory.typeahead.hold_space(ui, TYPEAHEAD_SECONDS);
+        }
         let theme = Theme::of(ui);
         let mut focused_row: Option<usize> = None;
         let mut pass = Pass {
@@ -621,7 +646,7 @@ impl<'a> Tree<'a> {
             focused: &mut focused_row,
             stop: stop.as_deref(),
             mixed: &mixed,
-            filtering,
+            shown,
             nodes,
         };
         let total = lines.len();
@@ -652,7 +677,9 @@ impl<'a> Tree<'a> {
                 match *line {
                     Line::Heading(ref label) => Self::heading(ui, pass.id, rect, label, &theme),
                     Line::Row { visit, expanded } => {
-                        self.row(ui, pass, &visits, visit, expanded, rect, &theme, actions);
+                        self.row(
+                            ui, pass, &visits, &rows, visit, expanded, rect, &theme, actions,
+                        );
                     }
                     Line::Loader { visit } => self.loader(ui, pass, &visits[visit], rect),
                 }
@@ -672,6 +699,7 @@ impl<'a> Tree<'a> {
         if let Some(focused) = *pass.focused {
             self.keys(ui, &mut pass, &visits, &rows, focused);
         }
+        memory.focused = focused_row.map(|focused| visits[focused].node.id.clone());
         let shown_row = |key: &String| rows.iter().any(|row| &visits[*row].node.id == key);
         if memory
             .pending_focus
@@ -729,14 +757,15 @@ impl<'a> Tree<'a> {
                     continue;
                 }
                 let node = visits[index].node;
-                let expanded =
-                    node.expandable() && !node.disabled && expanded_set.contains(&node.id);
+                // The reader cannot open a disabled branch, but the owner and the filter can.
+                let expanded = node.expandable() && expanded_set.contains(&node.id);
                 lines.push(Line::Row {
                     visit: index,
                     expanded,
                 });
                 if expanded {
-                    if node.children.is_empty()
+                    // A branch already asked for that has no children loaded none (RC-TREE-2.2).
+                    if (node.children.is_empty() && !memory.requested.contains(&node.id))
                         || self.pending.contains(&node.id)
                         || self.errors.contains_key(&node.id)
                     {
@@ -829,6 +858,7 @@ impl<'a> Tree<'a> {
         ui: &mut Ui,
         pass: &mut Pass<'_, '_>,
         visits: &[Visit<'_>],
+        rows: &[usize],
         index: usize,
         expanded: bool,
         rect: Rect,
@@ -978,6 +1008,10 @@ impl<'a> Tree<'a> {
             glyph.paint(&painter, expand_rect.shrink(3.0), theme.muted());
             if expand.clicked() {
                 pass.toggle_expanded(&node.id, !expanded);
+                // The press took focus from the row that had it, maybe one it hides.
+                pass.memory.stop = Some(node.id.clone());
+                pass.memory.pending_focus = Some(node.id.clone());
+                ui.ctx().request_repaint();
             }
         }
         x += 20.0 + 4.0; // .ui-tree__item gap: 4px
@@ -1080,10 +1114,8 @@ impl<'a> Tree<'a> {
         actions(&mut trail, node);
         let used = trail.min_rect().width();
         let measured = if used > 0.5 { used } else { 0.0 };
-        if (measured - trail_width).abs() > 0.5 {
-            ui.data_mut(|data| data.insert_temp(trail_key, measured));
-            ui.ctx().request_repaint();
-        }
+        let reason = "a tree row's trailing width";
+        crate::common::keep_size(ui, trail_key, trail_width, measured, reason);
         if custom.is_none() {
             let text_right = right - trail_width - if trail_width > 0.0 { 4.0 } else { 0.0 };
             // The label takes priority. Reserve only the fixed mark and controls.
@@ -1160,8 +1192,11 @@ impl<'a> Tree<'a> {
         if focus_visible(&row) {
             paint_focus_inset(&painter, rect, corner, theme);
         }
-        // Presses (RC-TREE-2.1, 3.2, 3.3).
-        if !node.disabled && row.clicked() {
+        // Presses (RC-TREE-2.1, 3.2, 3.3). egui also reports Enter and Space on the focused row as
+        // clicks; they are keys, handled once every row is drawn.
+        let keyed = row.has_focus()
+            && ui.input(|input| input.key_pressed(Key::Enter) || input.key_pressed(Key::Space));
+        if !node.disabled && row.clicked() && !keyed {
             if is_stop {
                 ui.memory_mut(|m| m.request_focus(row_id));
             } else {
@@ -1169,7 +1204,7 @@ impl<'a> Tree<'a> {
                 pass.memory.pending_focus = Some(node.id.clone());
                 ui.ctx().request_repaint();
             }
-            self.press(ui, pass, node, expanded);
+            self.press(ui, pass, visits, rows, index, expanded);
         }
         if !node.disabled && row.double_clicked() && self.replaces() && self.actions {
             pass.response.action = Some(node.id.clone());
@@ -1208,14 +1243,15 @@ impl<'a> Tree<'a> {
             pass.memory.stop = Some(node.id.clone());
             *pass.focused = None;
         }
+        // Read first: the menu takes the key that closes it.
+        let escape = ui.input(|input| input.key_pressed(Key::Escape));
         let content = |menu: &mut crate::Menu<'_>| show_entries_with_focus(menu, &entries, opening);
         let chosen = if keyed {
             keyed_context_menu(row, open_keys, content)
         } else {
-            context_menu(row, content)
+            pointer_context_menu(row, content)
         }
         .flatten();
-        let escape = ui.input(|input| input.key_pressed(Key::Escape));
         if chosen.is_some() || escape {
             egui::Popup::close_id(ui.ctx(), popup);
             pass.memory.stop = Some(node.id.clone());
@@ -1231,24 +1267,70 @@ impl<'a> Tree<'a> {
         self.selects() && self.selection_behavior == SelectionBehavior::Replace
     }
 
-    fn press(&self, ui: &Ui, pass: &mut Pass<'_, '_>, node: &TreeNode, expanded: bool) {
-        if self.selects() {
-            if self.replaces() {
-                let command = ui.input(|input| input.modifiers.command);
-                if command && self.selection_mode == SelectionMode::Multiple {
-                    self.toggle_selected(pass, &node.id);
-                } else if !pass.state.selected.contains(&node.id) || pass.state.selected.len() != 1
-                {
-                    pass.state.selected.clear();
-                    pass.state.selected.insert(node.id.clone());
-                    pass.response.selection_changed = true;
-                }
-            } else {
-                self.toggle_selected(pass, &node.id);
-                if self.actions {
-                    pass.response.action = Some(node.id.clone());
-                }
+    fn propagates(&self) -> bool {
+        self.propagation && self.selection_mode == SelectionMode::Multiple
+    }
+
+    /// Selects the row at `index` alone, or with `shift` the rows from the anchor to it.
+    fn replace_selected(
+        &self,
+        pass: &mut Pass<'_, '_>,
+        visits: &[Visit<'_>],
+        rows: &[usize],
+        index: usize,
+        shift: bool,
+    ) {
+        let id = &visits[index].node.id;
+        let place = |id: &String| rows.iter().position(|row| visits[*row].node.id == *id);
+        let from = (shift && self.selection_mode == SelectionMode::Multiple)
+            .then(|| pass.memory.anchor.as_ref().and_then(place))
+            .flatten();
+        let next: BTreeSet<String> = if let (Some(from), Some(to)) = (from, place(id)) {
+            let mut range: BTreeSet<String> = rows[from.min(to)..=from.max(to)]
+                .iter()
+                .map(|row| visits[*row].node)
+                .filter(|node| !node.disabled)
+                .map(|node| node.id.clone())
+                .collect();
+            if self.propagates() {
+                model::select_descendants(visits, &mut range);
+                model::settle_branches(visits, &mut range);
             }
+            range
+        } else {
+            pass.memory.anchor = Some(id.clone());
+            let mut one = BTreeSet::from([id.clone()]);
+            if self.propagates() {
+                propagate(pass.nodes, &mut one, id, true);
+            }
+            one
+        };
+        if pass.state.selected != next {
+            pass.state.selected = next;
+            pass.response.selection_changed = true;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)] // The row and the pass's shared state.
+    fn press(
+        &self,
+        ui: &Ui,
+        pass: &mut Pass<'_, '_>,
+        visits: &[Visit<'_>],
+        rows: &[usize],
+        index: usize,
+        expanded: bool,
+    ) {
+        let node = visits[index].node;
+        if self.selects() && self.replaces() {
+            let modifiers = ui.input(|input| input.modifiers);
+            if modifiers.command && self.selection_mode == SelectionMode::Multiple {
+                self.toggle_selected(pass, &node.id);
+            } else {
+                self.replace_selected(pass, visits, rows, index, modifiers.shift);
+            }
+        } else if self.selects() && !self.actions {
+            self.toggle_selected(pass, &node.id);
         } else if self.actions || node.link {
             pass.response.action = Some(node.id.clone());
         } else if node.expandable() {
@@ -1258,6 +1340,7 @@ impl<'a> Tree<'a> {
 
     fn toggle_selected(&self, pass: &mut Pass<'_, '_>, id: &str) {
         let on = !pass.state.selected.contains(id);
+        pass.memory.anchor = Some(id.to_owned());
         match self.selection_mode {
             SelectionMode::None => return,
             SelectionMode::Single => {
@@ -1289,6 +1372,8 @@ impl<'a> Tree<'a> {
             Rect::from_center_size(rect.center(), vec2(rect.width(), rect.height() - 6.0));
         let edit_id = row_id.with("rename");
         let mut child = ui.new_child(UiBuilder::new().max_rect(field_rect));
+        crate::common::typing::settle_composition(ui.ctx(), edit_id);
+        crate::common::typing::before_edit(ui, edit_id, &rename.draft);
         let output = egui::TextEdit::singleline(&mut rename.draft)
             .id(edit_id)
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 1)))
@@ -1308,6 +1393,13 @@ impl<'a> Tree<'a> {
         if !rename.focused {
             rename.focused = true;
             ui.memory_mut(|m| m.request_focus(edit_id));
+            // The name opens selected, so typing replaces it (RC-TREE-7.1).
+            let mut edit = egui::text_edit::TextEditState::default();
+            edit.cursor.set_char_range(Some(CCursorRange::two(
+                CCursor::new(0),
+                CCursor::new(rename.draft.chars().count()),
+            )));
+            edit.store(ui.ctx(), edit_id);
             return;
         }
         let (enter, escape) = ui.input_mut(|input| {
@@ -1348,22 +1440,24 @@ impl<'a> Tree<'a> {
         let place = rows.iter().position(|row| *row == focused).unwrap_or(0);
         let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         let expanded = pass.expanded_set().contains(&node.id);
+        // Disabled rows are passed over.
+        let usable = |place: usize| !visits[rows[place]].node.disabled;
+        let to = |step| step_target(step, place, rows.len(), usable).map(|place| rows[place]);
         let mut target = None;
         if pressed(Key::ArrowDown) {
-            target = rows.get(place + 1).copied();
+            target = to(Step::Next);
         } else if pressed(Key::ArrowUp) {
-            target = place.checked_sub(1).map(|place| rows[place]);
+            target = to(Step::Previous);
         } else if pressed(Key::Home) {
-            target = rows.first().copied();
+            target = to(Step::First);
         } else if pressed(Key::End) {
-            target = rows.last().copied();
+            target = to(Step::Last);
         } else if pressed(Key::ArrowRight) {
             if node.expandable() && !node.disabled {
                 if expanded {
-                    target = rows
-                        .get(place + 1)
-                        .copied()
-                        .filter(|next| visits[*next].parent == Some(focused));
+                    target = rows[place + 1..].iter().copied().find(|next| {
+                        visits[*next].parent == Some(focused) && !visits[*next].node.disabled
+                    });
                 } else {
                     pass.toggle_expanded(&node.id, true);
                 }
@@ -1372,12 +1466,17 @@ impl<'a> Tree<'a> {
             if node.expandable() && expanded && !node.disabled {
                 pass.toggle_expanded(&node.id, false);
             } else {
-                target = visits[focused].parent;
+                target = std::iter::successors(visits[focused].parent, |up| visits[*up].parent)
+                    .find(|up| !visits[*up].node.disabled);
             }
         } else if pressed(Key::Enter) && !node.disabled {
             if self.actions || node.link {
                 pass.response.action = Some(node.id.clone());
-            } else if !self.selects() && node.expandable() {
+            } else if self.replaces() {
+                self.replace_selected(pass, visits, rows, focused, false);
+            } else if self.selects() {
+                self.toggle_selected(pass, &node.id);
+            } else if node.expandable() {
                 pass.toggle_expanded(&node.id, !expanded);
             }
         } else if pressed(Key::Space) && !node.disabled && self.selects() {
@@ -1391,14 +1490,14 @@ impl<'a> Tree<'a> {
         } else if ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::A))
             && self.selection_mode == SelectionMode::Multiple
         {
-            // Select all shown rows that are not disabled (RC-TREE-6.2).
-            for row in rows {
-                let row_node = visits[*row].node;
-                if !row_node.disabled {
-                    pass.state.selected.insert(row_node.id.clone());
+            // Every loaded row that is not disabled, open or not; under a filter only those it
+            // shows, and each branch then follows its children (RC-TREE-6.2).
+            for (index, visit) in visits.iter().enumerate() {
+                if !visit.node.disabled && pass.shown.is_none_or(|shown| shown.contains(&index)) {
+                    pass.state.selected.insert(visit.node.id.clone());
                 }
             }
-            if self.propagation && !pass.filtering {
+            if self.propagates() {
                 model::settle_branches(visits, &mut pass.state.selected);
             }
             pass.response.selection_changed = true;
@@ -1406,6 +1505,10 @@ impl<'a> Tree<'a> {
             target = Some(found);
         }
         if let Some(target) = target {
+            let modifiers = ui.input(|input| input.modifiers);
+            if self.replaces() && !modifiers.command {
+                self.replace_selected(pass, visits, rows, target, modifiers.shift);
+            }
             let target_id = visits[target].node.id.clone();
             pass.memory.stop = Some(target_id.clone());
             pass.memory.pending_focus = Some(target_id);
@@ -1472,13 +1575,88 @@ struct Pass<'p, 'n> {
     focused: &'p mut Option<usize>,
     stop: Option<&'p str>,
     mixed: &'p BTreeSet<String>,
-    filtering: bool,
+    /// The visits the filter shows, while there is one.
+    shown: Option<&'p BTreeSet<usize>>,
     nodes: &'n [TreeNode],
+}
+
+impl TreeMemory {
+    /// Opens the ancestors of the filter's matches, also of those that arrive later, once each: a
+    /// row the reader closes stays closed. Another query starts again (RC-TREE-6.1).
+    fn follow_filter(&mut self, filter: &str, matched: Option<&Arc<FilterMatch>>) {
+        let Some(matched) = matched else {
+            self.filter = None;
+            self.filter_expanded.clear();
+            self.filter_opened.clear();
+            self.filter_match = None;
+            return;
+        };
+        if self.filter.as_deref() != Some(filter) {
+            self.filter = Some(filter.to_owned());
+            self.filter_expanded.clear();
+            self.filter_opened.clear();
+            self.filter_match = None;
+        }
+        if self
+            .filter_match
+            .as_ref()
+            .is_some_and(|last| Arc::ptr_eq(last, matched))
+        {
+            return;
+        }
+        for id in &matched.ancestors {
+            if self.filter_opened.insert(id.clone()) {
+                self.filter_expanded.insert(id.clone());
+            }
+        }
+        self.filter_match = Some(Arc::clone(matched));
+    }
+
+    /// Takes in the rows now shown. When the tab stop's row is gone, the stop moves to its closest
+    /// shown ancestor, or when the row was removed to the nearest row left, with focus when the
+    /// row had it (RC-TREE-3.1).
+    fn settle_rows(&mut self, ui: &Ui, tree: Id, visits: &[Visit<'_>], rows: &[usize]) {
+        let id_of = |place: usize| &visits[rows[place]].node.id;
+        let lost = self
+            .stop
+            .take_if(|stop| !(0..rows.len()).any(|place| id_of(place) == stop));
+        if let Some(lost) = lost {
+            let places: HashMap<&str, usize> = (0..rows.len())
+                .map(|place| (id_of(place).as_str(), place))
+                .collect();
+            let place = |id: &String| places.get(id.as_str()).copied();
+            let usable = |place: usize| !visits[rows[place]].node.disabled;
+            let hidden = visits.iter().find(|visit| visit.node.id == lost);
+            let next = hidden
+                .and_then(|hidden| {
+                    std::iter::successors(hidden.parent, |up| visits[*up].parent)
+                        .filter_map(|up| place(&visits[up].node.id))
+                        .find(|place| usable(*place))
+                })
+                .or_else(|| nearest_remaining_by(&self.order, &lost, rows.len(), place, usable))
+                .map(|place| id_of(place).clone());
+            let row_id = tree.with(("row", &lost));
+            let had_focus = (self.focused.as_ref() == Some(&lost) && focus_is_free(ui, row_id))
+                || (self.rename.as_ref().is_some_and(|rename| rename.id == lost)
+                    && focus_is_free(ui, row_id.with("rename")));
+            if had_focus {
+                self.pending_focus.clone_from(&next);
+            }
+            self.stop = next;
+        }
+        // A rename ends with its row (RC-TREE-7.1).
+        self.rename
+            .take_if(|rename| !(0..rows.len()).any(|place| *id_of(place) == rename.id));
+        if self.order.len() != rows.len() || (0..rows.len()).any(|at| self.order[at] != *id_of(at))
+        {
+            self.order = Arc::new((0..rows.len()).map(|place| id_of(place).clone()).collect());
+        }
+    }
 }
 
 impl Pass<'_, '_> {
     fn expanded_set(&self) -> &BTreeSet<String> {
-        if self.filtering {
+        if self.shown.is_some() {
             &self.memory.filter_expanded
         } else {
             &self.state.expanded
@@ -1486,7 +1664,7 @@ impl Pass<'_, '_> {
     }
 
     fn toggle_expanded(&mut self, id: &str, open: bool) {
-        let set = if self.filtering {
+        let set = if self.shown.is_some() {
             &mut self.memory.filter_expanded
         } else {
             &mut self.state.expanded

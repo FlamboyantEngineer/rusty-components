@@ -1,6 +1,7 @@
 //! Toast queue, region and list (`specs/TOAST.md`).
 
 use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::repaint_after_seconds;
 use crate::strings;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -126,6 +127,8 @@ struct Entry {
     content: ToastContent,
     /// Milliseconds left, while it has a lifetime.
     remaining: Option<f64>,
+    /// Whether its lifetime runs: from the first pass that shows it, not from the one before.
+    started: bool,
     /// When it started leaving, for its exit.
     closing: Option<f64>,
     /// Whether it leaves without being reported as closed (replaced or cleared).
@@ -210,6 +213,7 @@ impl ToastQueue {
             id: options.id,
             content,
             remaining,
+            started: false,
             closing: None,
             silent: false,
         });
@@ -229,6 +233,7 @@ impl ToastQueue {
             let was_pending = entry.content.pending;
             if timeout.is_some() || content.pending || was_pending {
                 entry.remaining = lifetime(&content, timeout, default);
+                entry.started = false;
             }
             entry.content = content;
         }
@@ -296,7 +301,13 @@ impl ToastQueue {
                     continue;
                 }
                 open += 1;
-                if !paused && let Some(remaining) = &mut entry.remaining {
+                // The time since the last pass is none of a toast's that was not showing then:
+                // egui draws nothing while nothing happens (RC-TOAST-1.2).
+                let started = std::mem::replace(&mut entry.started, true);
+                if started
+                    && !paused
+                    && let Some(remaining) = &mut entry.remaining
+                {
                     *remaining -= elapsed;
                     if *remaining <= 0.0 {
                         entry.closing = Some(now);
@@ -309,6 +320,29 @@ impl ToastQueue {
         }
         state.closed.extend(closed);
         visible
+    }
+
+    /// The seconds until a visible toast's lifetime, unless `paused`, or exit ends; infinite when
+    /// nothing runs, so an application with a lasting toast rests.
+    fn next_change(&self, now: f64, paused: bool, exit: f64) -> f64 {
+        let state = self.lock();
+        let mut open = 0;
+        let mut next = f64::INFINITY;
+        for entry in state.entries.iter().rev() {
+            let left = match (entry.closing, entry.remaining) {
+                (Some(at), _) if at.is_finite() => at + exit - now,
+                (Some(_), _) => 0.0,
+                (None, remaining) => {
+                    open += 1;
+                    if open > state.max_visible || paused {
+                        continue;
+                    }
+                    remaining.map_or(f64::INFINITY, |left| left / 1000.0)
+                }
+            };
+            next = next.min(left);
+        }
+        next
     }
 
     fn entry(&self, key: ToastKey) -> Option<(ToastContent, bool, Option<f64>)> {
@@ -392,7 +426,6 @@ impl<'q> ToastRegion<'q> {
             }
             return response;
         }
-        ctx.request_repaint_after(std::time::Duration::from_millis(100));
         let screen = ctx.content_rect();
         // `.ui-toast-region`: 16 px from the bottom and end edges, min(400px, 100vw - 32px).
         let edge = 16.0;
@@ -495,10 +528,15 @@ impl<'q> ToastRegion<'q> {
         let hovered = ctx
             .pointer_hover_pos()
             .is_some_and(|pos| bounds.expand(4.0).contains(pos));
+        let expands = hovered || focus_inside;
+        if expands != expanded || new_heights != heights {
+            ctx.request_repaint();
+        }
         ctx.data_mut(|data| {
-            data.insert_temp(expanded_id, hovered || focus_inside);
+            data.insert_temp(expanded_id, expands);
             data.insert_temp(heights_id, new_heights);
         });
+        repaint_after_seconds(ctx, self.queue.next_change(now, expands, exit));
         response
     }
 }
@@ -784,10 +822,6 @@ impl<'q> ToastList<'q> {
         let exit = f64::from(theme.tokens.duration_fast);
         let keys = self.queue.tick(now, false, exit);
         let mut response = ToastRegionResponse::default();
-        if !keys.is_empty() {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(100));
-        }
         let width = ui.available_width();
         let base = ui.scope_id().with("rusty-components/toast-list");
         for key in keys {
@@ -813,6 +847,7 @@ impl<'q> ToastList<'q> {
             );
             ui.add_space(8.0);
         }
+        repaint_after_seconds(ui.ctx(), self.queue.next_change(now, false, exit));
         response
     }
 }

@@ -185,9 +185,11 @@ impl<'a> RatingField<'a> {
     /// Draws the field.
     pub fn show(self, ui: &mut Ui) -> PickResponse<Option<f64>> {
         let (step, max) = (self.step, self.max);
-        // The field holds the pick, not the given number (RC-RATING-FIELD-1.3).
-        *self.value = rating_pick(*self.value, step, max);
-        let committed = self.committed.map(|saved| rating_pick(saved.0, step, max));
+        // The field works on the pick; the caller's number stays until the reader picks
+        // (RC-RATING-FIELD-1.3).
+        let mut value = rating_pick(*self.value, step, max);
+        let saved = self.committed.map(|saved| saved.0);
+        let committed = saved.map(|saved| rating_pick(saved, step, max));
         let empty = |value: &Option<f64>| value.is_none();
         let validate = &self.validate;
         let issues = |value: &Option<f64>| {
@@ -199,6 +201,7 @@ impl<'a> RatingField<'a> {
         let rules = PickRules {
             empty: &empty,
             issues: &issues,
+            pending: false,
         };
         let look = RatingLook {
             max,
@@ -206,14 +209,20 @@ impl<'a> RatingField<'a> {
             glyphs: (self.icon, self.empty_icon.unwrap_or(self.icon)),
             size: self.options.size,
         };
-        show_pick_field(
+        let response = show_pick_field(
             ui,
             &self.options,
-            self.value,
+            &mut value,
             committed.as_ref(),
             &rules,
             |ui, context, value, state| look.radios(ui, context.control_id, *value, state),
-        )
+        );
+        if response.restored {
+            *self.value = saved.flatten();
+        } else if response.changed {
+            *self.value = value;
+        }
+        response
     }
 }
 
@@ -376,6 +385,7 @@ impl RatingLook {
             response,
             pick,
             focus_within,
+            stop: Some(radio_id(stop)),
             name: None,
         }
     }
@@ -442,7 +452,12 @@ impl Rating {
             .value
             .filter(|value| value.is_finite())
             .map(|value| value.clamp(0.0, f64::from(self.max)));
-        match (&self.value_label, value) {
+        // A blank label names nothing (RC-RATING-FIELD-4.1).
+        let label = self
+            .value_label
+            .as_ref()
+            .filter(|label| !label.trim().is_empty());
+        match (label, value) {
             (Some(label), _) => label.clone(),
             (None, Some(value)) => strings::rating_value(value, self.max),
             (None, None) => strings::RATING_NONE.to_owned(),

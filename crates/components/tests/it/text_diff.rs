@@ -288,3 +288,23 @@ fn steps_to_changes_far_below_the_view() {
         Some("Added, new line 595")
     );
 }
+
+// RC-TEXT-DIFF-1.6: the largest context, the plain way to ask for every line, folds nothing.
+#[test]
+fn the_largest_context_shows_every_line() {
+    for context in [usize::MAX, usize::MAX / 2 + 2] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(640.0, 500.0))
+            .build_ui(move |ui| {
+                let _ = TextDiff::new("a\nsame\nb\n", "x\nsame\ny\n")
+                    .context(context)
+                    .show(ui);
+            });
+        harness.run();
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Row, "Unchanged, old line 2, new line 2")
+                .is_some()
+        );
+    }
+}

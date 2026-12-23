@@ -406,3 +406,129 @@ fn named_items_drop_unnamed_tiles_and_place_new_ones_below() {
     let d = harness.get_by_role_and_label(Role::Group, "Tile D").rect();
     assert!(d.top() > c.bottom());
 }
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_moves_a_tile() {
+    super::drags::only_the_primary_button_drags(
+        "dashboard grid",
+        || grid(desk()),
+        |harness| {
+            let rect = |role, label| harness.get_by_role_and_label(role, label).rect();
+            let column = rect(Role::Group, "Tile B").left() - rect(Role::Group, "Tile A").left();
+            let from = rect(Role::Button, "Move Tile A").center();
+            (from, from + egui::vec2(column, 0.0))
+        },
+        |harness| format!("{:?}", places(harness)),
+    );
+}
+
+// RC-DASHBOARD-GRID-2.7: a tile removed while it is dragged ends the drag, so the arrow keys still
+// move the other tiles.
+#[test]
+fn keys_work_after_a_tile_went_during_its_drag() {
+    let mut harness = grid(desk());
+    harness.run();
+    let at = harness
+        .get_by_role_and_label(Role::Button, "Move Tile A")
+        .rect()
+        .center();
+    harness.event(Event::PointerMoved(at));
+    press(&mut harness, at, PointerButton::Primary, true);
+    harness.run();
+    harness.event(Event::PointerMoved(at + egui::vec2(30.0, 0.0)));
+    harness.run();
+    harness.state_mut().layout.remove(0);
+    harness.run();
+    press(
+        &mut harness,
+        at + egui::vec2(30.0, 0.0),
+        PointerButton::Primary,
+        false,
+    );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Move Tile B")
+        .focus();
+    harness.run();
+    let before = places(&harness);
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run();
+    assert_ne!(places(&harness), before);
+}
+
+#[test]
+fn stored_rows_past_the_limit_are_held_to_it() {
+    // RC-DASHBOARD-GRID-1.2: a stored layout with rows near the largest number, and a tile a
+    // million rows tall in edit mode, draw.
+    for layout in [
+        vec![item("a", 0, u32::MAX, 1, 1), item("b", 0, 0, 1, 1)],
+        vec![item("a", 0, 0, 1, u32::MAX), item("b", 0, 1, 1, 1)],
+        vec![item("a", 0, 0, 1, 1_000_000), item("b", 1, 0, 1, 1)],
+    ] {
+        let mut harness = grid(Desk { layout, ..desk() });
+        harness.run();
+        harness.get_by_role_and_label(Role::Group, "Tile A");
+        harness.get_by_role_and_label(Role::Group, "Tile B");
+        assert!(harness.output().shapes.len() < 2_000);
+    }
+}
+
+#[test]
+fn a_step_never_grows_a_tile_it_shrinks() {
+    // RC-DASHBOARD-GRID-2.3: C asks for two columns and is stored one wide.
+    let mut harness = grid(Desk {
+        layout: vec![item("c", 0, 0, 1, 2), item("a", 0, 2, 2, 1)],
+        ..desk()
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Resize Tile C")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert_eq!(harness.state().changes, 0);
+    // Changing the height leaves the width as it is stored.
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(places(&harness)[0], place("c", 0, 0, 1, 1));
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(places(&harness)[0], place("c", 0, 0, 2, 1));
+}
+
+#[test]
+fn an_empty_grid_in_edit_mode_keeps_room_for_its_menu() {
+    // RC-DASHBOARD-GRID-1.1, 5.2
+    let mut harness = grid(Desk {
+        layout: Vec::new(),
+        ..desk()
+    });
+    harness.run();
+    let rect = harness
+        .get_by_role_and_label(Role::Group, "Overview")
+        .rect();
+    right_click(&mut harness, rect.left_top() + egui::vec2(110.0, 60.0));
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Add a tile here")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().space,
+        [DashboardSpaceAction {
+            action: "add".to_owned(),
+            x: 1,
+            y: 1
+        }]
+    );
+    harness.state_mut().editing = false;
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "Overview")
+            .rect()
+            .height()
+            < 1.0
+    );
+}

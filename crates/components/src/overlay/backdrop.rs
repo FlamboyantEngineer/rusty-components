@@ -80,7 +80,7 @@ impl egui::Plugin for BackdropBlur {
 
 /// The layers egui paints before `above`, as `GraphicLayers::drain` orders them: by order, then
 /// back to front within an order. The background layer (the central panel's) is not an area.
-fn layers_below(ctx: &Context, above: LayerId) -> Vec<LayerId> {
+pub(super) fn layers_below(ctx: &Context, above: LayerId) -> Vec<LayerId> {
     let areas: Vec<LayerId> = ctx.memory(|memory| memory.layer_ids().collect());
     let place = areas.iter().position(|&layer| layer == above);
     let mut below = vec![LayerId::background()];

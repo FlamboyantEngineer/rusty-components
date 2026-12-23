@@ -28,6 +28,8 @@ struct Plan {
     changes: Vec<TimelineChange>,
     refuse_resize: bool,
     view: TimelineView,
+    range: Option<(Date, Date)>,
+    editable: bool,
 }
 
 fn plan() -> Plan {
@@ -75,6 +77,8 @@ fn plan() -> Plan {
         changes: Vec::new(),
         refuse_resize: false,
         view: TimelineView::Chart,
+        range: None,
+        editable: true,
     }
 }
 
@@ -84,12 +88,16 @@ fn timeline(plan: Plan) -> Harness<'static, Plan> {
         .build_ui_state(
             |ui, plan: &mut Plan| {
                 let refuse = plan.refuse_resize;
-                let response = Timeline::new("Plan", &plan.rows, &plan.items)
+                let mut timeline = Timeline::new("Plan", &plan.rows, &plan.items);
+                if let Some((first, last)) = plan.range {
+                    timeline = timeline.range(first, last);
+                }
+                let response = timeline
                     .dependencies(&plan.dependencies)
                     .scale(plan.scale)
                     .today(day("2026-03-04"))
                     .selection(plan.mode, &mut plan.selection)
-                    .editable(true)
+                    .editable(plan.editable)
                     .view(plan.view)
                     .can_change(move |_, change| !(refuse && change == TimelineChangeKind::Resize))
                     .show(ui);
@@ -441,5 +449,198 @@ fn the_table_view_shares_the_selection() {
             .toggled(),
         Some(egui::accesskit::Toggled::True),
         "the chart shows the table's selection"
+    );
+}
+
+// RC-FOCUS-3.1, 3.2
+#[test]
+fn only_the_primary_button_moves_a_bar() {
+    super::drags::only_the_primary_button_drags(
+        "timeline",
+        || timeline(plan()),
+        |harness| {
+            let bar = harness.get_by_role_and_label(Role::Button, "Interviews");
+            let from = bar.rect().center();
+            (from, from + egui::vec2(64.0, 0.0))
+        },
+        |harness| format!("{:?}", days(harness, "interviews")),
+    );
+}
+
+#[test]
+fn items_far_apart_draw_what_shows() {
+    // RC-TIMELINE-1.2, 1.9: an item to the last supported day, another before it ends (so its
+    // connector is dashed across the whole axis), at every scale.
+    let mut plan = plan();
+    plan.items[0].end = Some(day("9998-12-31"));
+    plan.items[1].start = day("0002-01-01");
+    let mut harness = timeline(plan);
+    for scale in TimelineScale::ALL {
+        harness.state_mut().scale = scale;
+        harness.step();
+        harness.step();
+        harness.get_by_role_and_label(Role::Button, "Interviews");
+        assert!(harness.output().shapes.len() < 2_000);
+        harness.get_by_role_and_label(Role::Button, "Sketches");
+    }
+}
+
+#[test]
+fn items_on_days_out_of_range_are_left_out() {
+    // RC-TIMELINE-1.2
+    let mut plan = plan();
+    plan.items[0].end = Some(day("9999-12-31"));
+    plan.items[1].start = Date::from_days(i64::MIN);
+    plan.items[2].start = Date::from_days(i64::MAX);
+    let mut harness = timeline(plan);
+    harness.step();
+    for label in ["Interviews", "Sketches", "Release"] {
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, label)
+                .is_none()
+        );
+    }
+    let notes = harness.get_by_role_and_label(Role::Button, "Notes").rect();
+    assert!(notes.left() < 1200.0, "the axis fits the items that show");
+}
+
+#[test]
+fn an_unreadable_range_shows_the_items() {
+    // RC-TIMELINE-1.2, 2.1: a range that ends before it starts, or out of the supported days,
+    // counts for nothing, for the drags too.
+    for range in [
+        (day("2026-05-01"), day("2026-01-01")),
+        (day("2026-01-01"), Date::from_days(i64::MAX)),
+    ] {
+        let mut harness = timeline(Plan {
+            range: Some(range),
+            ..plan()
+        });
+        harness.run();
+        let from = harness
+            .get_by_role_and_label(Role::Button, "Interviews")
+            .rect()
+            .center();
+        drag(&mut harness, from, from + egui::vec2(64.0, 0.0));
+        assert_eq!(
+            days(&harness, "interviews"),
+            (day("2026-03-04"), day("2026-03-08"))
+        );
+    }
+}
+
+/// Presses the middle of `label` and moves it 96 px on, leaving the button down.
+fn hold_drag(harness: &mut Harness<'_, Plan>, label: &str) -> Pos2 {
+    let from = harness
+        .get_by_role_and_label(Role::Button, label)
+        .rect()
+        .center();
+    let to = from + egui::vec2(96.0, 0.0);
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    press(harness, from, true);
+    harness.run();
+    for t in [0.5, 1.0] {
+        harness.event(Event::PointerMoved(from.lerp(to, t)));
+        harness.run();
+    }
+    to
+}
+
+#[test]
+fn a_drag_given_up_does_not_start_again() {
+    // RC-TIMELINE-2.1: the item's days, the scale, the range or editing change under the drag.
+    type Change = fn(&mut Plan);
+    let range = Some((day("2026-02-20"), day("2026-04-20")));
+    let cases: [(&str, Change); 4] = [
+        ("days", |plan| {
+            plan.items[1].start = day("2026-03-10");
+            plan.items[1].end = Some(day("2026-03-12"));
+        }),
+        ("scale", |plan| plan.scale = TimelineScale::Week),
+        ("range", |plan| {
+            plan.range = Some((day("2026-02-20"), day("2026-05-20")));
+        }),
+        ("editing", |plan| plan.editable = false),
+    ];
+    for (case, change) in cases {
+        let mut harness = timeline(Plan { range, ..plan() });
+        harness.run();
+        let at = hold_drag(&mut harness, "Sketches");
+        change(harness.state_mut());
+        harness.run();
+        harness.state_mut().editable = true;
+        harness.run();
+        harness.event(Event::PointerMoved(at + egui::vec2(10.0, 0.0)));
+        harness.run();
+        press(&mut harness, at, false);
+        harness.run();
+        assert_eq!(harness.state().changes, [], "{case}");
+        // The next press drags again.
+        hold_drag(&mut harness, "Sketches");
+        press(&mut harness, at, false);
+        harness.run();
+        assert_eq!(harness.state().changes.len(), 1, "{case}");
+    }
+}
+
+#[test]
+fn a_drag_ends_with_the_chart() {
+    // RC-TIMELINE-2.1: let go while the table shows, the drag leaves nothing behind.
+    let mut harness = timeline(plan());
+    harness.run();
+    let before = harness
+        .get_by_role_and_label(Role::Button, "Sketches")
+        .rect();
+    let at = hold_drag(&mut harness, "Sketches");
+    harness.state_mut().view = TimelineView::Table;
+    harness.run();
+    press(&mut harness, at, false);
+    harness.run();
+    harness.state_mut().view = TimelineView::Chart;
+    harness.run();
+    harness.run();
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Button, "Sketches")
+            .rect(),
+        before
+    );
+    assert_eq!(harness.state().changes, []);
+}
+
+#[test]
+fn an_item_that_starts_on_the_day_the_other_ends_is_no_conflict() {
+    // RC-TIMELINE-1.7
+    let mut plan = plan();
+    plan.items[1].start = day("2026-03-06");
+    let mut harness = timeline(plan);
+    harness.run();
+    assert!(!description(&harness, "Sketches").contains("Starts before"));
+    harness.state_mut().items[1].start = day("2026-03-05");
+    harness.run();
+    assert!(description(&harness, "Sketches").contains("Starts before"));
+}
+
+#[test]
+fn a_press_gives_an_item_focus_for_its_keys() {
+    // RC-TIMELINE-2.4
+    let mut harness = timeline(plan());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Interviews")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Interviews")
+            .is_focused()
+    );
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(
+        days(&harness, "interviews"),
+        (day("2026-03-03"), day("2026-03-07"))
     );
 }

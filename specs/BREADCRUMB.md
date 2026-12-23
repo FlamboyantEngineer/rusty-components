@@ -8,7 +8,8 @@ Reference: ui-components `specs/BREADCRUMB.md`, `labs/reference/breadcrumb.css`.
 - **1.2** The last crumb is the current page: drawn in the text color, a disabled link that is
   not focusable and cannot be activated.
 - **1.3** Every other crumb is a link in the tab order, in the accent ink, underlined on hover.
-  Activating it reports its `id` (its position without one) and opens its `url` through egui.
+  Activating it reports its `id` (its position without one) and opens its `url` through egui, in
+  a new tab with Ctrl or Cmd.
 - **1.4** A small separator glyph (chevron right by default, 4 px each side) sits between
   crumbs, never after the last; `separator(None)` draws none.
 - **1.5** Sizes xs, sm, md and lg use 11, 12, 13 and 14 px type on 16, 20, 24 and 28 px lines.

@@ -21,7 +21,7 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   `ExpandGlyph::PlusMinus`, plus and minus, in the muted color.
 - **1.4** `.label_painter(&mut paint)` hands each row's rect, level, indent and expansion to the
   caller (`renderLabel`), who draws the label under the expand button in place of the icon,
-  label, new mark and meta; `.indent(f32)` replaces the `indent` token. The response's `focused`
+  label, new mark and meta; `.indent(f32)` replaces the `indent` token, unless it is negative or not finite. The response's `focused`
   names the row that has focus.
 
 ## RC-TREE-2 Expansion
@@ -30,7 +30,8 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   press on a branch of a tree with no selection, no actions and no link toggle expansion, kept in
   `TreeState::expanded`; `expanded_changed` reports it.
 - **2.2** `has_children` makes a row without loaded children expandable; while `pending` holds
-  an expanded row, a loading row ("Loading") shows below it, indented 24 px past the row.
+  an expanded row, and as the tree asks for its children (RC-TREE-2.4), a loading row ("Loading")
+  shows below it, indented 24 px past the row; a branch that loaded no children shows nothing.
 - **2.4** An expanded row with no children loaded, not pending and not failed, asks once for its
   children: `load` reports `(id, Initial)`. A `load_error` shows an Inline Error in the loading row
   whose Retry reports `(id, Retry)`. Requests are forgotten once their branch leaves.
@@ -38,16 +39,24 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 ## RC-TREE-3 Interaction
 
 - **3.1** The tree is one tab stop: the row focused last, else the current row, else the first
-  enabled row. Down and Up move between shown rows, Home and End to the first and last, Right
-  expands a branch and on an expanded one moves to its first child, Left collapses and otherwise
-  moves to the parent, and typed letters run typeahead over the text values. A row that assistive
-  technology focuses becomes the tab stop.
+  enabled row. Down and Up move between the shown rows that are not disabled, Home and End to the
+  first and last, Right expands a branch and on an expanded one moves to its first child, Left
+  collapses and otherwise moves to the parent, and typed letters run typeahead over the text values
+  (RC-LIST-ROW-3.2). A row that assistive
+  technology focuses becomes the tab stop, and so does one whose expand button is pressed. When the
+  tab stop's row goes, its closest shown ancestor takes its place when its branch closed, else the
+  nearest row left (after it first, then before), with focus when the row had it.
 - **3.2** `selection_mode` and `selection_behavior` select rows into `TreeState::selected`:
-  toggle presses toggle, replace presses replace (Ctrl adds); Space toggles. Selected rows report
-  `selected`. Disabled rows cannot be selected, activated or expanded, and are drawn disabled, or
+  toggle presses toggle, replace presses replace (Ctrl adds or removes); Space toggles, and Enter
+  selects as a press does without `actions` or a link. In a replacing tree the arrows, Home, End and
+  typeahead select the row they reach, and in multiple selection Shift with a press or those keys
+  selects from the row selected last to it. Selected rows report
+  `selected`. Disabled rows cannot be selected, activated or expanded by the reader (a disabled
+  branch in `expanded`, or opened by a filter, shows its children), and are drawn disabled, or
   greyed out in a `picker` tree.
 - **3.3** With `actions`, a press (toggle behaviour), a double click or Enter (replace behaviour)
-  reports the row in `action`. The owner's trailing controls act on their own.
+  reports the row in `action`; with toggled selection the press only acts, and Space or the checkbox
+  selects. The owner's trailing controls act on their own.
 - **3.4** A `link` row reports `action` on a press or Enter.
 - **3.5** `current` marks its row `aria-current` (`page` on a link row, `true` otherwise).
 - **3.7** `marks` draws the current row with an accent tint and outline (the default), a strong or
@@ -76,23 +85,27 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   tree.
 - **5.2** With `selection_propagation` in multiple selection, selecting or deselecting a row does
   the same to its loaded enabled descendants, and each branch is then selected exactly when all
-  its enabled children are; a row not selected while a descendant is shows a mixed checkbox.
+  its enabled children are. Enabled descendants of a selected branch that are not selected, as when
+  they load later, become selected, reported by `selection_changed`. A row not selected while a descendant is shows a mixed checkbox.
 
 ## RC-TREE-6 Filtering
 
 - **6.1** While `filter` is not blank, only rows whose text holds every term (case and accents
-  aside), their ancestors and their descendants show. The ancestors of matches open; expanding
+  aside), their ancestors and their descendants show. The ancestors of matches open, also of matches that
+  arrive later, each once, so a row the reader closes stays closed; expanding
   and collapsing then changes the filter's own expansion, which a new query starts again, and the
   reader's expansion returns once the filter clears. The rows are matched again only when the
   filter, a row's text or the hierarchy changes.
-- **6.2** Ctrl+A (Cmd+A) in multiple selection selects the shown rows that are not disabled.
+- **6.2** Ctrl+A (Cmd+A) in multiple selection adds every loaded row that is not disabled, open or
+  not; under a filter only the rows it shows. With propagation each branch then follows its
+  children (RC-TREE-5.2), so one with hidden children that stay unselected shows mixed.
 
 ## RC-TREE-7 Renaming
 
 - **7.1** With `renamable`, F2 on an enabled row replaces its label with a field named "Rename"
-  holding the text, bordered in the accent. Enter, or focus leaving, reports `renamed` with the
+  holding the text selected, bordered in the accent. Enter, or focus leaving, reports `renamed` with the
   trimmed name when it is not blank and differs; Escape abandons. Enter and Escape return focus to
-  the row.
+  the row. A row that goes while it is renamed abandons it.
 
 ## RC-TREE-8 Sections
 

@@ -10,7 +10,11 @@ use rusty_theme::{Size, Theme, Weight};
 use super::{Kept, OTHER, model::QuestionDraft, split_question};
 use crate::{
     Badge, ChatQuestionItem, ChatQuestionOption, Glyph, Input, Markdown, QuestionSelection, Tone,
-    common::{focus_visible, paint_focus_inset},
+    common::{
+        focus_visible,
+        keys::{CommitRule, commit_keys},
+        paint_focus_inset,
+    },
     strings,
 };
 
@@ -48,7 +52,7 @@ pub(super) fn question(
         );
         crate::common::access::info_labeled(&title_response, Role::Heading, true, title);
         if let Some(body) = &split.body {
-            Markdown::new("body", body).show(ui);
+            Markdown::new("body", body).images(kept.images).show(ui);
         }
         let focus_answer = std::mem::take(&mut kept.focus_answer);
         match item.selection {
@@ -140,9 +144,19 @@ fn answer_field(
                 .color(Tone::Danger.color(&theme)),
         );
     }
-    let enter = editable
-        && response.lost_focus()
-        && ui.input(|input| input.key_pressed(Key::Enter) && input.modifiers.is_none());
+    // The Enter that ends an input method composition is the input method's.
+    let composing_id = response.id.with("composing");
+    let focused = response.has_focus() || response.lost_focus();
+    let was_composing = ui.data(|d| d.get_temp(composing_id)).unwrap_or(false);
+    let mut composing = was_composing;
+    let rule = CommitRule {
+        plain_enter: true,
+        ..CommitRule::default()
+    };
+    let enter = commit_keys(ui, focused, &mut composing, rule).enter && editable;
+    if composing != was_composing {
+        ui.data_mut(|d| d.insert_temp(composing_id, composing));
+    }
     if enter {
         response.request_focus();
     }
@@ -172,14 +186,18 @@ fn choices(
     // .ui-chat-question__options { flex: 1 1 220px } beside .ui-chat-question__preview
     // { flex: 1 1 240px }, 16px apart, wrapping below on a narrow card.
     let side = has_preview && width >= 220.0 + 240.0 + 16.0;
-    let options_width = if side { (width - 16.0) / 2.0 } else { width };
+    let options_width = if side {
+        ((width - 16.0) / 2.0).max(0.0)
+    } else {
+        width
+    };
     let mut enter = false;
     let mut focused_option = None;
     let preview = |ui: &mut Ui, kept: &Kept, draft: &QuestionDraft| {
         if let Some(option) =
             super::model::preview_option(item, draft, kept.focused_option.as_deref())
         {
-            preview_panel(ui, option);
+            preview_panel(ui, option, kept.images);
         }
     };
     let mut body = |ui: &mut Ui, kept: &mut Kept, draft: &mut QuestionDraft| {
@@ -296,7 +314,7 @@ fn rows(
                     bottom: 10,
                 })
                 .show(ui, |ui| {
-                    ui.set_width(row_width - (MARK - INSET));
+                    ui.set_width((row_width - (MARK - INSET)).max(0.0));
                     ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.label(
@@ -316,7 +334,9 @@ fn rows(
                     {
                         ui.scope(|ui| {
                             ui.visuals_mut().override_text_color = Some(theme.muted());
-                            Markdown::new(("description", index), description.as_str()).show(ui);
+                            Markdown::new(("description", index), description.as_str())
+                                .images(kept.images)
+                                .show(ui);
                         });
                     }
                 });
@@ -326,7 +346,7 @@ fn rows(
             );
             ui.data_mut(|data| data.insert_temp(row_id, rect));
             if last_rect != Some(rect) {
-                ui.ctx().request_repaint();
+                crate::common::lay_out_again(ui.ctx(), last_rect.is_none(), "an answer measured");
             }
             let hovered = response.hovered() && editable;
             let fill = if is_chosen {
@@ -502,7 +522,11 @@ fn paint_box(ui: &Ui, rect: Rect, ticked: bool, theme: &Theme) {
 
 /// An option's preview: Markdown on the canvas in a bordered box, at most 240 px tall
 /// (`.ui-chat-question__preview { padding: 8px 10px; max-height: 240px }`).
-fn preview_panel(ui: &mut Ui, option: &ChatQuestionOption) -> Response {
+fn preview_panel(
+    ui: &mut Ui,
+    option: &ChatQuestionOption,
+    images: crate::MarkupImagePolicy,
+) -> Response {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let name = strings::question_preview(&option.label);
@@ -522,6 +546,7 @@ fn preview_panel(ui: &mut Ui, option: &ChatQuestionOption) -> Response {
                         ("preview", &option.id),
                         option.preview.as_deref().unwrap_or(""),
                     )
+                    .images(images)
                     .show(ui);
                 });
         });

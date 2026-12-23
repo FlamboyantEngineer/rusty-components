@@ -21,7 +21,8 @@ saved. The owner keeps the steps as plain data (`Vec<EditorStep>`).
 - **1.3** The value is the steps (`EditorStep { id, values }`), a missing column reading as empty;
   `changed` reports each edit, insertion, removal or move, and every step keeps its `id`. Typing
   in a field replaces that column's text in its step. Steps the editor adds, inserts or
-  duplicates get ids (`step-N`) that no step of the list holds.
+  duplicates get ids (`step-N`) that no step of the list, of the committed steps or of the
+  editor's past holds, so a new step is never taken for one that was deleted.
 - **1.4** Column ids are any unique strings.
 
 ## RC-STEP-LIST-EDITOR-2 Adding, removing and moving
@@ -38,11 +39,12 @@ saved. The owner keeps the steps as plain data (`Vec<EditorStep>`).
   button move the step one place, doing nothing at either end; focus stays where it was and the
   move is announced politely, "Step moved to position P of N", through `announcer` or the
   editor's own. In a text field the chord stays with the field.
-- **2.4** Each step starts with a drag handle named "Move step N", in the tab sequence. A pointer
+- **2.4** Each step starts with a drag handle named "Move step N", in the tab sequence. A step
+  removed during its drag ends the drag. A pointer
   drag starts only from the handle; while it drags, the dragged step draws at the dragging opacity
   and the step under the pointer shows an accent rule on the side the dragged step would land.
   Released over another step it takes that step's place: after it when dragged down, before it
-  when dragged up.
+  when dragged up. Escape abandons the drag.
 
 ## RC-STEP-LIST-EDITOR-3 Dirty marks and read-only
 

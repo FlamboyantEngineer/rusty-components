@@ -274,6 +274,7 @@ pub struct ChatMessage<'a> {
     author: Option<ChatAuthor>,
     time: Option<Cow<'a, str>>,
     now: f64,
+    utc_offset_minutes: i32,
     group: GroupPosition,
     delivery: Option<ChatDelivery>,
     delivery_presentation: DeliveryPresentation,
@@ -309,6 +310,8 @@ struct Memory {
     actions_width: f32,
     readers_width: f32,
     reactions_width: f32,
+    /// The reader clicked it: it takes focus.
+    takes_focus: bool,
 }
 
 impl<'a> ChatMessage<'a> {
@@ -322,6 +325,7 @@ impl<'a> ChatMessage<'a> {
             author: None,
             time: None,
             now: 0.0,
+            utc_offset_minutes: 0,
             group: GroupPosition::Single,
             delivery: None,
             delivery_presentation: DeliveryPresentation::Label,
@@ -380,6 +384,13 @@ impl<'a> ChatMessage<'a> {
     /// Now, in seconds since 1970 (UTC), for the relative time.
     pub fn now(mut self, now: f64) -> Self {
         self.now = now;
+        self
+    }
+
+    /// The reader's clock offset east of UTC when it was written, in minutes, for its absolute
+    /// time; UTC by default (RC-CHAT-TRANSCRIPT-2.15).
+    pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
+        self.utc_offset_minutes = minutes;
         self
     }
 
@@ -552,14 +563,16 @@ impl<'a> ChatMessage<'a> {
                 .override_text_color
                 .unwrap_or_else(|| theme.text());
             job.append(text, 0.0, egui::TextFormat::simple(font.clone(), color));
+            let width = ui.available_width();
+            let label = ui.add(egui::Label::new(job.clone()).wrap());
             if caret {
-                job.append(
-                    "\u{258d}",
-                    0.0,
-                    egui::TextFormat::simple(font, theme.muted()),
-                );
+                // The label's own layout, for where its text ends.
+                job.wrap.max_width = width;
+                let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+                let end = galley.pos_from_cursor(galley.end());
+                let at = label.rect.min + end.min.to_vec2();
+                paint_caret(ui, &theme, at, end.height());
             }
-            ui.add(egui::Label::new(job).wrap());
         })
     }
 
@@ -604,6 +617,9 @@ impl<'a> ChatMessage<'a> {
         let id = Self::focus_id(self.row, &self.id, ui);
         let memory_id = id.with("memory");
         let mut memory: Memory = ui.data(|d| d.get_temp(memory_id)).unwrap_or_default();
+        if std::mem::take(&mut memory.takes_focus) {
+            ui.memory_mut(|m| m.request_focus(id));
+        }
         let focused = ui.ctx().memory(egui::Memory::focused);
         let hovered = [memory.rect, memory.actions]
             .into_iter()
@@ -676,10 +692,10 @@ impl<'a> ChatMessage<'a> {
             Sense::hover()
         };
         // The time is read once for the name, the tooltip and the side time.
-        let described = self
-            .time
-            .as_deref()
-            .and_then(|time| describe_relative_time(time, self.now, 0, 7));
+        let described = self.time.as_deref().and_then(|time| {
+            let offset = i64::from(self.utc_offset_minutes) * 60;
+            describe_relative_time(time, self.now, offset, 7)
+        });
         let name = self.name(described.as_ref().map(|d| d.absolute.as_str()));
         let mut builder = UiBuilder::new()
             .scope_id(id)
@@ -758,7 +774,10 @@ impl<'a> ChatMessage<'a> {
                         } else {
                             content(ui);
                             if caret {
-                                ui.label(egui::RichText::new("\u{258d}").color(theme.muted()));
+                                let line = ui.text_style_height(&egui::TextStyle::Body);
+                                let (rect, _) =
+                                    ui.allocate_exact_size(vec2(line, line), Sense::hover());
+                                paint_caret(ui, &theme, rect.min, line);
                             }
                             Some(())
                         }
@@ -830,6 +849,11 @@ impl<'a> ChatMessage<'a> {
                     .response
                     .rect;
                 if (drawn.width() - memory.reactions_width).abs() > 0.5 {
+                    if memory.reactions_width <= 0.0 {
+                        body_ui
+                            .ctx()
+                            .request_discard("new reactions take their place");
+                    }
                     memory.reactions_width = drawn.width();
                     body_ui.ctx().request_repaint();
                 }
@@ -854,6 +878,11 @@ impl<'a> ChatMessage<'a> {
                     .response
                     .rect;
                 if (drawn.width() - memory.readers_width).abs() > 0.5 {
+                    if sent && memory.readers_width <= 0.0 {
+                        body_ui
+                            .ctx()
+                            .request_discard("new readers take their place");
+                    }
                     memory.readers_width = drawn.width();
                     body_ui.ctx().request_repaint();
                 }
@@ -917,6 +946,13 @@ impl<'a> ChatMessage<'a> {
         });
         let (rect, inner) = scope.inner;
         let response = scope.response;
+        // A click or tap on it focuses it, as a control inside it would take focus itself: on a
+        // touch screen its actions show so (RC-CHAT-TRANSCRIPT-3.8). From the next frame on, as
+        // egui takes focus from what a click did not press while that click lasts.
+        memory.takes_focus = pressed_beside_controls(ui, rect);
+        if memory.takes_focus {
+            ui.ctx().request_repaint();
+        }
         if self.time_placement == TimePlacement::Tooltip
             && let Some(description) = &described
         {
@@ -980,11 +1016,15 @@ impl<'a> ChatMessage<'a> {
             }
             if let Some(time) = time {
                 let time = time.to_owned();
-                let now = self.now;
+                let (now, offset) = (self.now, self.utc_offset_minutes);
                 parts.push(Box::new(move |ui: &mut Ui| {
                     ui.scope(|ui| {
                         ui.visuals_mut().override_text_color = Some(theme.muted());
-                        ui.add(RelativeTime::new(time, now).font_size(tokens.font_size_sm));
+                        ui.add(
+                            RelativeTime::new(time, now)
+                                .utc_offset_minutes(offset)
+                                .font_size(tokens.font_size_sm),
+                        );
                     });
                 }));
             }
@@ -1035,7 +1075,7 @@ impl<'a> ChatMessage<'a> {
             ui.visuals_mut().override_text_color = Some(theme.muted());
             let mut parts: Vec<FooterPart<'_>> = Vec::new();
             if let Some(time) = time {
-                let now = self.now;
+                let (now, offset) = (self.now, self.utc_offset_minutes);
                 parts.push(Box::new(move |ui: &mut Ui| {
                     // Shown while the message is hovered or holds focus; its line stays.
                     if open {
@@ -1049,7 +1089,11 @@ impl<'a> ChatMessage<'a> {
                         );
                         ui.scope(|ui| {
                             ui.multiply_opacity(shown);
-                            ui.add(RelativeTime::new(time, now).font_size(tokens.font_size_xs));
+                            ui.add(
+                                RelativeTime::new(time, now)
+                                    .utc_offset_minutes(offset)
+                                    .font_size(tokens.font_size_xs),
+                            );
                         });
                     } else {
                         let size =
@@ -1238,4 +1282,27 @@ impl<'a> ChatMessage<'a> {
         }
         bar
     }
+}
+
+/// The caret after a streaming message's text (`content: '▍'`, muted): the block's left three
+/// eighths, painted, since a font may lack the character.
+fn paint_caret(ui: &Ui, theme: &Theme, at: egui::Pos2, line: f32) {
+    let size = theme.tokens.font_size;
+    let rect = egui::Rect::from_min_size(
+        egui::pos2(at.x, at.y + (line - size) / 2.0),
+        vec2(size * 3.0 / 8.0, size),
+    );
+    ui.painter().rect_filled(rect, 0.0, theme.muted());
+}
+
+/// Whether the reader clicked or tapped inside `rect` without dragging, and no control there
+/// took the click: selectable text takes a pointer, not focus.
+fn pressed_beside_controls(ui: &Ui, rect: Rect) -> bool {
+    if !ui.input(|input| input.pointer.primary_clicked()) || !ui.rect_contains_pointer(rect) {
+        return false;
+    }
+    let ctx = ui.ctx();
+    ctx.interaction_snapshot(|snapshot| snapshot.clicked)
+        .and_then(|clicked| ctx.read_response(clicked))
+        .is_none_or(|clicked| !clicked.sense.is_focusable())
 }

@@ -70,7 +70,8 @@ fn pick_run_marks<'m>(marks: impl Iterator<Item = &'m DocumentMark>) -> Vec<Docu
 }
 
 /// Cuts a block's text from `start` where a mark starts or ends, keeping the marks over each
-/// cut, one of each kind. Marks whose ends fall inside a character are left out.
+/// cut, one of each kind. A mark that reaches past the text ends with it; marks whose ends fall
+/// inside a character are left out.
 pub(crate) fn cut_at_marks(text: &str, block: &DocumentBlock, start: usize) -> Vec<MarkedRun> {
     let end = start + text.len();
     let source = &block.text;
@@ -78,10 +79,8 @@ pub(crate) fn cut_at_marks(text: &str, block: &DocumentBlock, start: usize) -> V
         .marks
         .iter()
         .filter(|mark| {
-            mark.end > mark.start
-                && mark.end <= source.len()
-                && source.is_char_boundary(mark.start)
-                && source.is_char_boundary(mark.end)
+            let end = mark.end.min(source.len());
+            end > mark.start && source.is_char_boundary(mark.start) && source.is_char_boundary(end)
         })
         .collect();
     let mut points = vec![start, end];
@@ -227,6 +226,27 @@ mod tests {
         assert_eq!(
             runs[3].marks[0].href.as_deref(),
             Some("https://example.com/b")
+        );
+    }
+
+    // RC-REDLINE-COMPARE-2.3: a mark that reaches past the text marks it to its end, one past the
+    // text marks nothing.
+    #[test]
+    fn a_mark_past_the_end_marks_the_text_left() {
+        let block = DocumentBlock::paragraph("gamma")
+            .mark(DocumentMark::new(DocumentMarkType::Bold, 3, 7))
+            .mark(DocumentMark::new(DocumentMarkType::Italic, 6, 9));
+        let runs = cut_at_marks(&block.text, &block, 0);
+        let drawn: Vec<(&str, Vec<DocumentMarkType>)> = runs
+            .iter()
+            .map(|run| {
+                let kinds = run.marks.iter().map(|mark| mark.kind).collect();
+                (run.text.as_str(), kinds)
+            })
+            .collect();
+        assert_eq!(
+            drawn,
+            [("gam", vec![]), ("ma", vec![DocumentMarkType::Bold])]
         );
     }
 

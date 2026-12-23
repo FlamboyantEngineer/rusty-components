@@ -16,9 +16,8 @@ pub(crate) fn validation_shown(
     focus_within: bool,
 ) -> bool {
     let mode = crate::form::field_mode(ui, own);
-    let (mut shown, was_within): (bool, bool) = ui
-        .data(|data| data.get_temp(id.with("shown")))
-        .unwrap_or((false, false));
+    let (mut shown, was_within): (bool, bool) =
+        crate::form::kept(ui, id.with("shown")).unwrap_or((false, false));
     shown |= crate::form::starts_showing(mode, changed, was_within && !focus_within);
     ui.data_mut(|data| data.insert_temp(id.with("shown"), (shown, focus_within)));
     crate::form::shows(ui, mode, shown)
@@ -27,9 +26,8 @@ pub(crate) fn validation_shown(
 /// Whether a field's validation showed last frame, before this frame's edits.
 pub(crate) fn validation_was_shown(ui: &Ui, id: Id, own: Option<ValidationMode>) -> bool {
     let mode = crate::form::field_mode(ui, own);
-    let own_shown = ui
-        .data(|data| data.get_temp::<(bool, bool)>(id.with("shown")))
-        .is_some_and(|(shown, _)| shown);
+    let own_shown =
+        crate::form::kept::<(bool, bool)>(ui, id.with("shown")).is_some_and(|(shown, _)| shown);
     crate::form::shows(ui, mode, own_shown)
 }
 
@@ -44,15 +42,21 @@ pub(crate) fn smaller(size: Size) -> Size {
 
 /// The ghost button after a dirty control that puts the committed value back, named
 /// `Restore <label>` (`showRestoreButton`).
+///
+/// It goes once pressed: the field calls [`crate::focus::recover`] with `id` after its control, so
+/// the control takes the focus the button had (RC-FOCUS-1.5).
 pub(crate) fn restore_button(ui: &mut Ui, id: Id, label: &str, size: Size) -> Response {
-    ui.push_id(id.with("restore"), |ui| {
-        ui.add(
-            Button::icon(Glyph::ArrowPath, strings::restore_value(label))
-                .variant(Variant::Ghost)
-                .size(smaller(size)),
-        )
-    })
-    .inner
+    let button = ui
+        .push_id(id.with("restore"), |ui| {
+            ui.add(
+                Button::icon(Glyph::ArrowPath, strings::restore_value(label))
+                    .variant(Variant::Ghost)
+                    .size(smaller(size)),
+            )
+        })
+        .inner;
+    crate::focus::watch(&button, id);
+    button
 }
 
 /// A caller's check of a text value.
@@ -250,6 +254,9 @@ pub(crate) struct Control<T> {
     pub pick: Option<T>,
     /// Focus is somewhere in the control.
     pub focus_within: bool,
+    /// What a group gives focus to when its form or a problem list asks for it: its chosen
+    /// option, else its first one that takes focus. A control that takes focus itself has none.
+    pub stop: Option<Id>,
     /// The control's own accessible name, when it is not the field's label alone (a toggle
     /// button is named by its caption, then the label).
     pub name: Option<String>,
@@ -271,6 +278,8 @@ pub(crate) struct PickRules<'r, T> {
     pub empty: &'r dyn Fn(&T) -> bool,
     /// The caller's and the control's own issues.
     pub issues: &'r dyn Fn(&T) -> Vec<crate::Issue>,
+    /// Work on the value still runs, such as an upload: the field is pending (`isPending`).
+    pub pending: bool,
 }
 
 /// Draws a field around a control that commits every pick, with the restore button after the
@@ -297,7 +306,7 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                                 options.required,
                                 (rules.empty)(value),
                                 (rules.issues)(value),
-                                false,
+                                rules.pending,
                             )
                         } else {
                             crate::Validation::hidden()
@@ -309,18 +318,20 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                         invalid: decide(value, was_shown).is_invalid(),
                         enabled,
                     };
-                    let dirty_before = committed.is_some_and(|committed| committed != value);
+                    let dirty_before =
+                        !state.locked && committed.is_some_and(|committed| committed != value);
                     let (control, restore) = ui
                         .horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             let control = draw(ui, context, value, state);
-                            let restore = (options.show_restore_button && dirty_before && enabled)
-                                .then(|| {
+                            let restore =
+                                (options.show_restore_button && dirty_before).then(|| {
                                     restore_button(ui, context.id, &options.label, options.size)
                                 });
                             (control, restore)
                         })
                         .inner;
+                    crate::focus::recover(ui, context.id, ui.min_rect(), control.stop);
                     let mut changed = false;
                     let mut picked = None;
                     let mut restored = false;
@@ -362,7 +373,7 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                         control_id: Some(response.id),
                         read_only: options.read_only,
                         actual,
-                        focus_id: None,
+                        focus_id: control.stop,
                     };
                     own_name = name;
                     (
@@ -371,7 +382,8 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                             changed,
                             committed: picked,
                             restored,
-                            dirty: committed.is_some_and(|committed| committed != value),
+                            dirty: !state.locked
+                                && committed.is_some_and(|committed| committed != value),
                             validation,
                         },
                         report,

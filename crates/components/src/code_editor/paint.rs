@@ -5,12 +5,12 @@ use std::ops::Range;
 
 use egui::{
     Align2, Color32, FontId, Galley, Pos2, Rect, Stroke, Ui, pos2,
-    text::{CCursor, LayoutJob, TextFormat},
+    text::{LayoutJob, TextFormat},
     vec2,
 };
 use rusty_theme::Theme;
 
-use super::{Metrics, diagnostics::Mark, edit::byte_to_char};
+use super::{Metrics, diagnostics::Mark};
 use crate::{CodeToken, Severity};
 
 /// The colours of the token types (`.ui-code-editor__token[data-token]`).
@@ -230,14 +230,21 @@ pub(crate) fn gutter(
 
 /// The problems' places along the scroll track (`.ui-code-editor__scroll-marker`): `min-height:
 /// 2px`, the danger tone for errors and the warning fill for warnings, at the right edge of `rect`.
-pub(crate) fn scroll_marks(
-    ui: &Ui,
-    theme: &Theme,
-    rect: Rect,
-    galley: &Galley,
-    marks: &[Mark],
-    source: &str,
-) {
+pub(crate) fn scroll_marks(ui: &Ui, theme: &Theme, rect: Rect, galley: &Galley, marks: &[Mark]) {
+    // Where each row starts, in characters: a galley finds a cursor by walking its rows.
+    let mut chars = 0;
+    let starts: Vec<usize> = (galley.rows.iter())
+        .map(|placed| {
+            let start = chars;
+            chars +=
+                placed.row.char_count_excluding_newline().0 + usize::from(placed.ends_with_newline);
+            start
+        })
+        .collect();
+    let row_of = |char: usize| {
+        let after = starts.partition_point(|start| *start <= char);
+        galley.rows[after.saturating_sub(1)].rect()
+    };
     let total = galley.rect.height().max(1.0);
     let width = ui.spacing().scroll.bar_width.min(6.0);
     let track = Rect::from_min_max(
@@ -246,8 +253,7 @@ pub(crate) fn scroll_marks(
     );
     let painter = ui.painter().with_clip_rect(track);
     for mark in marks {
-        let start = galley.pos_from_cursor(CCursor::new(byte_to_char(source, mark.range.start)));
-        let end = galley.pos_from_cursor(CCursor::new(byte_to_char(source, mark.range.end)));
+        let (start, end) = (row_of(mark.chars.start), row_of(mark.chars.end));
         let top = track.top() + track.height() * start.top() / total;
         let height = (track.height() * (end.bottom() - start.top()) / total).max(2.0);
         let color = match mark.severity {

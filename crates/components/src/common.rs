@@ -1,10 +1,19 @@
 //! What several widgets share: tones, focus rings, overlay frames and text layout, and the
 //! helpers in its modules: accessibility information compiled once ([`access`]), typed temporary
-//! memory and a keyed memo ([`memory`]), and a field's Enter and Escape ([`keys`]).
+//! memory and a keyed memo ([`memory`]), the target of a file drop ([`file_drop`]), a field's
+//! Enter and Escape ([`keys`]), its keys and caret around egui's text edit ([`typing`]), presses
+//! ([`press`]) and drags ([`drag`]).
 
 pub(crate) mod access;
+pub(crate) mod auto_scroll;
+pub(crate) mod drag;
+pub(crate) mod drop_spot;
+pub(crate) mod file_drop;
 pub(crate) mod keys;
 pub(crate) mod memory;
+pub(crate) mod press;
+pub(crate) mod touch;
+pub(crate) mod typing;
 
 use self::access::accesskit_node;
 use std::sync::Arc;
@@ -14,6 +23,33 @@ use egui::{
     RichText, Stroke, StrokeKind, Ui, WidgetText,
 };
 use rusty_theme::Theme;
+
+/// Draws the next frame after `seconds`, or lets it be when that is longer than a `Duration` holds
+/// (a delay of "never").
+pub(crate) fn repaint_after_seconds(ctx: &egui::Context, seconds: f64) {
+    if let Ok(wait) = std::time::Duration::try_from_secs_f64(seconds.max(0.0)) {
+        ctx.request_repaint_after(wait);
+    }
+}
+
+/// `size` where a widget can draw it, finite and above 0, else `default`.
+#[cfg(any(feature = "data-views", feature = "canvas"))]
+pub(crate) fn size_or(size: f32, default: f32) -> f32 {
+    if size.is_finite() && size > 0.0 {
+        size
+    } else {
+        default
+    }
+}
+
+/// [`size_or`] for a zoom in percent, 100 by default.
+pub(crate) fn zoom_or_fit(zoom: f64) -> f64 {
+    if zoom.is_finite() && zoom > 0.0 {
+        zoom
+    } else {
+        100.0
+    }
+}
 
 /// The tone of a badge or menu item (`data-tone` in ui-components).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -85,9 +121,101 @@ impl Tone {
 /// Whether the widget has keyboard focus that the keyboard moved there, the egui reading of
 /// CSS `:focus-visible`: a click focuses without a ring (RC-FOCUS-1.1).
 pub fn focus_visible(response: &Response) -> bool {
+    reveal_focus(response);
     response
         .focused_via()
         .is_some_and(|direction| direction != FocusDirection::None)
+}
+
+/// Scrolls the views around the widget so it shows, once when it takes focus, as a browser does
+/// (RC-FOCUS-1.3). [`focus_visible`] and the helpers in [`access`] call it, so a widget needs it
+/// only when it uses neither before it knows whether it is on screen.
+pub(crate) fn reveal_focus(response: &Response) {
+    reveal_focus_at(response, response.rect);
+}
+
+/// The widget that took focus without scrolling into view.
+#[derive(Clone, Copy)]
+struct InPlace(egui::Id);
+
+fn in_place_id(ctx: &egui::Context) -> egui::Id {
+    egui::Id::unique(("rusty-components/focus-in-place", ctx.viewport_id()))
+}
+
+/// Gives `id` focus without scrolling to it (`focus({ preventScroll: true })`), for a view that
+/// places its own content.
+#[cfg(feature = "conversation")]
+pub(crate) fn focus_in_place(ctx: &egui::Context, id: egui::Id) {
+    let kept = in_place_id(ctx);
+    ctx.data_mut(|data| data.insert_temp(kept, InPlace(id)));
+    ctx.memory_mut(|memory| memory.request_focus(id));
+}
+
+/// [`reveal_focus`] for a widget drawn in a larger box, such as the frame around a text edit.
+pub(crate) fn reveal_focus_at(response: &Response, rect: Rect) {
+    #[derive(Clone, Copy, PartialEq)]
+    struct Revealed(egui::Id);
+
+    let ctx = &response.ctx;
+    if !response.has_focus() {
+        return;
+    }
+    let key = egui::Id::unique(("rusty-components/revealed-focus", ctx.viewport_id()));
+    let moved_here = memory::store_if_changed(ctx, key, Revealed(response.id));
+    let kept = in_place_id(ctx);
+    match ctx.data(|data| data.get_temp::<InPlace>(kept)) {
+        Some(InPlace(id)) if id == response.id => return,
+        Some(_) if moved_here => ctx.data_mut(|data| data.remove::<InPlace>(kept)),
+        _ => {}
+    }
+    // A press focuses what is under the pointer already: moving it away would be a surprise.
+    let pressed =
+        response.contains_pointer() && response.focused_via() == Some(FocusDirection::None);
+    if !(moved_here || response.gained_focus()) || pressed || !rect.is_finite() {
+        return;
+    }
+    let animation = if crate::motion::reduced(ctx) {
+        egui::style::ScrollAnimation::none()
+    } else {
+        ctx.global_style().scroll_animation
+    };
+    response
+        .clone()
+        .with_new_rect(rect)
+        .scroll_to_me_animation(None, animation);
+}
+
+/// Takes focus from the text edit of a field whose text commits when focus leaves it, as soon as
+/// the pointer is pressed outside `own`, the field with its buttons (RC-FIELD-6.4). egui itself
+/// waits for the release, which is also when a click lands: a list drawn before the field has then
+/// already shown another record, and the draft would be committed to that one. Call it after the
+/// text edit and before asking whether focus left. A press on a floating layer over the field (its
+/// own menu or list) keeps focus.
+pub(crate) fn leave_on_press(response: &Response, own: Rect) {
+    let ctx = &response.ctx;
+    if !response.has_focus() || !ctx.input(|input| input.pointer.any_pressed()) {
+        return;
+    }
+    let Some(pos) = ctx.input(|input| input.pointer.interact_pos()) else {
+        return;
+    };
+    let other = ctx
+        .layer_id_at(pos)
+        .filter(|layer| *layer != response.layer_id);
+    let leaves = match other {
+        Some(layer) => layer.order < egui::Order::Foreground,
+        None => !own.contains(pos),
+    };
+    if leaves {
+        ctx.memory_mut(|memory| memory.surrender_focus(response.id));
+    }
+}
+
+/// Whether focus that was on the widget `lost`, no longer drawn, may be placed anew: the window has
+/// the keyboard and nothing else took focus.
+pub(crate) fn focus_is_free(ui: &Ui, lost: egui::Id) -> bool {
+    ui.input(|input| input.focused)
+        && ui.memory(|memory| memory.focused().is_none_or(|focused| focused == lost))
 }
 
 /// `--ref-focus-halo`: a ring outside the widget, clear of it by a gap (RC-FOCUS-1.2).
@@ -177,6 +305,24 @@ pub(crate) fn placeholder(
         .color(color)
 }
 
+/// The most of `text` from its start that holds at most `limit` characters without cutting a
+/// letter from its marks or an emoji in two.
+#[cfg(feature = "conversation")]
+pub(crate) fn whole_prefix(text: &str, limit: usize) -> &str {
+    use unicode_segmentation::UnicodeSegmentation as _;
+
+    let mut count = 0;
+    let mut end = 0;
+    for (start, cluster) in text.grapheme_indices(true) {
+        count += cluster.chars().count();
+        if count > limit {
+            break;
+        }
+        end = start + cluster.len();
+    }
+    &text[..end]
+}
+
 /// Whether the focused widget lies inside `rect` (as drawn last pass).
 #[cfg(feature = "conversation")]
 pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
@@ -187,9 +333,62 @@ pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
     })
 }
 
+/// A dashed line along `path`, whose segments run level or upright. A segment that reaches far out
+/// of `clip` is cut near it, a whole number of dashes from its start: a line as long as a year
+/// axis would otherwise make millions of dashes.
+#[cfg(feature = "data-views")]
+pub(crate) fn dashed_line(
+    clip: Rect,
+    path: &[egui::Pos2],
+    stroke: Stroke,
+    dash: f32,
+    gap: f32,
+) -> Vec<egui::Shape> {
+    // Longer than any line that shows whole.
+    const LONG: f32 = 10_000.0;
+    let length: f32 = path.windows(2).map(|ends| ends[0].distance(ends[1])).sum();
+    if length <= LONG {
+        return egui::Shape::dashed_line(path, stroke, dash, gap);
+    }
+    let period = dash + gap;
+    let near = clip.expand(period);
+    let mut shapes = Vec::new();
+    for ends in path.windows(2) {
+        let (from, to) = (ends[0], ends[1]);
+        let length = from.distance(to);
+        if length <= 0.0 || !Rect::from_two_pos(from, to).intersects(near) {
+            continue;
+        }
+        let direction = (to - from) / length;
+        // How far along the segment the near rectangle starts and ends.
+        let along = |corner: egui::Pos2| (corner - from).dot(direction);
+        let (low, high) = (along(near.min), along(near.max));
+        let start = (low.min(high).max(0.0) / period).floor() * period;
+        let end = low.max(high).min(length);
+        shapes.extend(egui::Shape::dashed_line(
+            &[from + direction * start, from + direction * end],
+            stroke,
+            dash,
+            gap,
+        ));
+    }
+    shapes
+}
+
+/// Whether the drag on `response` ended this pass by letting go. egui also ends a drag on Escape
+/// and reports it as a stop; that one is abandoned, so whatever commits on a stop asks this.
+pub(crate) fn drag_dropped(response: &Response) -> bool {
+    response.drag_stopped() && !drag_abandoned(&response.ctx)
+}
+
+/// Whether Escape was pressed this pass, which abandons a drag that runs.
+pub(crate) fn drag_abandoned(ctx: &egui::Context) -> bool {
+    ctx.input(|input| input.key_pressed(egui::Key::Escape))
+}
+
 /// Trailing controls laid out by the width they took last frame, so the content before them can
 /// be sized first and the reading and tab order stay start to end. The width lives under the
-/// row's key; a change of more than half a pixel is stored and asks for one more frame.
+/// row's key; a change of more than half a pixel is stored and asks for another layout.
 #[derive(Clone, Copy, Debug)]
 #[cfg(feature = "conversation")]
 pub(crate) struct Trail {
@@ -236,11 +435,17 @@ impl Trail {
         draw(&mut trail);
         let used = trail.min_rect().width();
         let measured = if used > 0.5 { used } else { 0.0 };
-        if (measured - self.width).abs() > 0.5 {
-            memory::store(ui.ctx(), self.key, measured);
-            ui.ctx().request_repaint();
-        }
+        keep_size(ui, self.key, self.width, measured, "trailing controls");
     }
+}
+
+/// An empty text to keep beside laid-out text that outlives its frame, its address in that text's
+/// key: egui hands back the same one until it drops what it laid out (when the font atlas fills or
+/// the fonts change), which leaves kept galleys pointing at nothing. It rasterizes no glyph.
+pub(crate) fn atlas_probe(ui: &Ui) -> Arc<Galley> {
+    ui.fonts_mut(|fonts| {
+        fonts.layout_no_wrap(String::new(), FontId::default(), egui::Color32::PLACEHOLDER)
+    })
 }
 
 /// Lays out one line of text without wrapping; paint it with the widget's text color as the
@@ -315,7 +520,8 @@ fn row_with_trail_dyn(
     main: &mut dyn FnMut(&mut Ui),
     trail: &mut dyn FnMut(&mut Ui),
 ) -> Rect {
-    let memory: RowMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    let known: Option<RowMemory> = ui.data(|data| data.get_temp(id));
+    let memory = known.unwrap_or_default();
     let width = ui.available_width();
     let lead_room = if lead > 0.0 { lead + gap } else { 0.0 };
     let trail_room = if memory.trail > 0.0 {
@@ -368,15 +574,99 @@ fn row_with_trail_dyn(
         || (next.trail - memory.trail).abs() > 0.5;
     if changed {
         ui.data_mut(|data| data.insert_temp(id, next));
-        ui.ctx().request_repaint();
+        lay_out_again(ui.ctx(), known.is_none(), "a row's trailing part measured");
     }
     rect
+}
+
+/// Asks for another layout by a size measured this frame. With no size known before (`first`) the
+/// frame is laid out again before it shows, so nothing appears in a wrong place; a size that
+/// changed takes effect in the next frame, which keeps a resize to one layout a frame
+/// (RC-LAYOUT-4.1).
+pub(crate) fn lay_out_again(ctx: &egui::Context, first: bool, reason: &'static str) {
+    if first {
+        ctx.request_discard(reason);
+    }
+    // egui lays a frame out twice at most, so a size first known in the last pass waits a frame.
+    if !first || !ctx.will_discard() {
+        ctx.request_repaint();
+    }
+}
+
+/// Keeps the size `now` a part measured under `id`, where it was laid out by `laid`, and asks for
+/// another layout when they differ.
+pub(crate) fn keep_size(ui: &Ui, id: egui::Id, laid: f32, now: f32, reason: &'static str) {
+    if (now - laid).abs() > 0.5 {
+        let first = ui.data(|data| data.get_temp::<f32>(id)).is_none();
+        ui.data_mut(|data| data.insert_temp(id, now));
+        lay_out_again(ui.ctx(), first, reason);
+    }
 }
 
 /// The trailing width a [`row_with_trail`] of `id` measured last frame.
 pub(crate) fn remembered_trail(ui: &Ui, id: egui::Id) -> f32 {
     ui.data(|data| data.get_temp::<RowMemory>(id))
         .map_or(0.0, |memory| memory.trail)
+}
+
+/// Runs `add` where it can lay its parts out from its top left corner, `ui.cursor().min`. That is
+/// the next place only in a layout that runs to the right or down: in one that runs to the left or
+/// up the corner is infinitely far away. There `add` gets a `Ui` of its own, with the room the
+/// layout has left, placed by the size `add` took the pass before: next to the widget before it,
+/// aligned across as the layout asks (RC-LAYOUT-3.1). Every widget that reads its corner from the
+/// cursor starts with this.
+pub(crate) fn upright<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    if ui.cursor().min.is_finite() {
+        return add(ui);
+    }
+    let key = ui
+        .unique_id()
+        .with(("rusty-components/upright", ui.next_auto_id()));
+    let last: Option<egui::Vec2> = memory::load(ui.ctx(), key);
+    let builder = egui::UiBuilder::new()
+        .max_rect(upright_rect(ui, last))
+        .layout(egui::Layout::top_down(egui::Align::Min));
+    let shown = ui.scope_builder(builder, add);
+    let size = shown.response.rect.size();
+    if last.is_none_or(|last| (last - size).abs().max_elem() > 0.5) {
+        memory::store(ui.ctx(), key, size);
+        if last.is_none() {
+            ui.ctx()
+                .request_discard("a widget in a layout from the end");
+        } else {
+            ui.ctx().request_repaint();
+        }
+    }
+    shown.inner
+}
+
+/// The room left in a layout that runs left or up, moved so that a widget of `size` at its top left
+/// corner stands where the layout puts the next widget.
+fn upright_rect(ui: &Ui, size: Option<egui::Vec2>) -> Rect {
+    let room = ui.available_rect_before_wrap();
+    let Some(size) = size else {
+        return room;
+    };
+    let layout = ui.layout();
+    let (across, down) = match layout.main_dir() {
+        egui::Direction::RightToLeft => (egui::Align::Max, layout.vertical_align()),
+        egui::Direction::BottomUp => (layout.horizontal_align(), egui::Align::Max),
+        _ => return room,
+    };
+    let shift = |align: egui::Align, free: f32| {
+        let part = match align {
+            egui::Align::Min => 0.0,
+            egui::Align::Center => 0.5,
+            egui::Align::Max => 1.0,
+        };
+        if free.is_finite() {
+            part * free.max(0.0)
+        } else {
+            0.0
+        }
+    };
+    let free = room.size() - size;
+    room.translate(egui::vec2(shift(across, free.x), shift(down, free.y)))
 }
 
 /// A left-to-right row as `ui.horizontal` lays it out (as tall as a control, growing with its
@@ -387,15 +677,66 @@ pub(crate) fn row_scope<R>(
     align: egui::Align,
     content: impl FnOnce(&mut Ui) -> R,
 ) -> egui::InnerResponse<R> {
-    let rect = Rect::from_min_size(
-        ui.cursor().min,
-        egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
-    );
-    ui.scope_builder(
-        builder
-            .max_rect(rect)
-            .layout(egui::Layout::left_to_right(align)),
-        content,
+    upright(ui, |ui| {
+        let rect = Rect::from_min_size(
+            ui.cursor().min,
+            egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
+        );
+        ui.scope_builder(
+            builder
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(align)),
+            content,
+        )
+    })
+}
+
+/// Draws `content` top down in a block at most `width` wide. In a row or a grid cell the block
+/// starts at the top of the row, where egui would start it at the row's middle and let it grow
+/// down from there, and in a wrapping row it goes to the next line when this one has no room.
+pub(crate) fn column<R>(
+    ui: &mut Ui,
+    width: f32,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let layout = *ui.layout();
+    let down = egui::Layout::top_down(egui::Align::Min);
+    if layout.main_dir() != egui::Direction::LeftToRight
+        || layout.vertical_align() == egui::Align::Max
+    {
+        return ui.allocate_ui_with_layout(egui::vec2(width, 0.0), down, content);
+    }
+    if layout.main_wrap()
+        && ui.available_size_before_wrap().x < width
+        && ui.cursor().min.x > ui.max_rect().min.x + 0.5
+    {
+        ui.end_row();
+    }
+    let rect = Rect::from_min_size(ui.cursor().min, egui::vec2(width, 0.0));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(down));
+    let inner = content(&mut child);
+    let used = child.min_rect();
+    ui.advance_cursor_after_rect(used);
+    let response = ui.interact(used, child.unique_id(), egui::Sense::hover());
+    egui::InnerResponse { inner, response }
+}
+
+/// [`galley`], wrapped to `room` where the layout of `ui` wraps text (a column or a wrapping
+/// row); one line in a plain row.
+pub(crate) fn wrapping_galley(
+    ui: &Ui,
+    text: impl Into<WidgetText>,
+    font: FontId,
+    room: f32,
+) -> Arc<Galley> {
+    if ui.wrap_mode() == egui::TextWrapMode::Extend {
+        return galley(ui, text, font);
+    }
+    text.into().into_galley(
+        ui,
+        Some(egui::TextWrapMode::Wrap),
+        room.max(1.0),
+        egui::FontSelection::FontId(font),
     )
 }
 

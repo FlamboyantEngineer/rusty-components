@@ -33,7 +33,7 @@ loads, right-to-left mirroring and locales other than English.
   18 rem, a border between panels), each a listbox named by the label (top level) or by the
   option that opened it. Opening starts the active path at the chosen value and focuses its leaf,
   else the first enabled top-level option. Up and Down, Home and End move within a level;
-  typing moves to the next option whose label starts with the typed text; Right opens the
+  typing moves to the next option whose label starts with the typed text (RC-LIST-ROW-3.2); Right opens the
   focused branch and moves into its level, on its first enabled option; Left returns to the
   option that opened the level. Escape or a press outside closes and Escape returns focus to the
   trigger. Locking the field closes the popover.
@@ -47,6 +47,8 @@ loads, right-to-left mirroring and locales other than English.
 - **3.1** A branch with `has_children` and no children asks for them through
   `load_requested` (its path of ids) the first time it shows in an opening, by a press, Right or
   as the chosen path opens; focus waits on it and moves into its level once the caller fills in
-  `children`. While it waits its panel shows a "Loading" status; with `load_failed` it shows
-  "Could not load these options" and a Retry button, which asks again. A level with no options
+  `children`. The wait ends when the reader moves or presses another option, so a branch that is
+  loading or failed never holds them. While it waits its panel shows a "Loading" status; with
+  `load_failed` it shows "Could not load these options" and a Retry button, reached with Tab,
+  which asks again, puts focus back on the branch and waits. A level with no options
   shows "No results".

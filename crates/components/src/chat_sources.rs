@@ -10,7 +10,7 @@ use rusty_theme::{Theme, Weight};
 use crate::{
     Glyph, HoverCard, Link,
     common::{focus_visible, paint_focus_halo},
-    safe_url::is_safe_url,
+    safe_url::{DEFAULT_URL_SCHEMES, is_openable_url, leaves_page},
     strings,
 };
 
@@ -71,7 +71,7 @@ impl ChatSource {
     fn safe_url(&self) -> Option<&str> {
         self.url
             .as_deref()
-            .filter(|url| !url.is_empty() && is_safe_url(url, &["http", "https", "mailto", "tel"]))
+            .filter(|url| !url.is_empty() && is_openable_url(url, &DEFAULT_URL_SCHEMES))
     }
 
     /// The site: its name, else the host of an absolute URL without `www.`.
@@ -197,6 +197,11 @@ impl<'a> ChatSources<'a> {
 
     /// Draws the trigger and, while open, the list.
     pub fn show(self, ui: &mut Ui) -> ChatSourcesResponse {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(self, ui: &mut Ui) -> ChatSourcesResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("chat-sources", &self.id_salt));
@@ -389,7 +394,7 @@ pub(crate) fn citation_card(
         match &url {
             Some(url) => ui.ctx().open_url(egui::OpenUrl {
                 url: url.clone(),
-                new_tab: url.starts_with("http://") || url.starts_with("https://"),
+                new_tab: leaves_page(url),
             }),
             None => pinned = !pinned,
         }

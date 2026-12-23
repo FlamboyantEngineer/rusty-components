@@ -3,11 +3,13 @@
 ## RC-CHECKBOX-1 Checkbox
 
 - **1.1** A box before its label flips its bound value on click and on Space once focused; role
-  checkbox.
+  checkbox. Enter leaves it, and submits the form around it (RC-FORM-1.9).
 - **1.2** Checked and mixed fill the box with the accent and draw a check or a dash; invalid
-  borders it in danger; hover borders it in accent ink. Box sizes follow `--ref-mark-size-*`.
+  borders it in danger, and assistive technology reads both states; hover borders it in accent ink. Box sizes follow `--ref-mark-size-*`.
 - **1.3** In a row, a checkbox placed right after another checkbox starts 16 px after it
   (`.ui-checkbox + .ui-checkbox`); switches do the same after a switch.
+- **1.4** The label of a checkbox, a radio or a switch wraps in a column and in a wrapping row,
+  making the row taller with the mark at its middle; in a plain row it stays on one line.
 
 ## RC-CHOICE-1 Radio
 
@@ -15,7 +17,8 @@
 
 ## RC-SWITCH-1 Switch
 
-- **1.1** A track with a sliding thumb flips its bound value on click; role switch. Tracks are
+- **1.1** A track with a sliding thumb flips its bound value on click and on Space; role switch. Enter
+  submits the form around it, as on a checkbox. Tracks are
   22×12, 26×14, 30×18 and 34×20 px with 6, 8, 10 and 12 px thumbs; the thumb slides over
   `--ref-duration-fast`.
 
@@ -26,7 +29,9 @@
   and Up back, wrapping, and focus follows the choice.
 - **1.3** Segments are equal by default (`sizing="equal"`): in a column the group takes the whole
   width and shares it evenly, in a row every segment takes the widest label's width.
-  `equal(false)` sizes each segment to its label.
+  `equal(false)` sizes each segment to its label, in a narrower column in proportion. A label
+  longer than its share ends in an ellipsis; the segment is still named by all of it.
+- **1.7** The group is one Tab stop: the focused segment, else the selected one, else the first.
 - **1.5** Icon-only segments (`icon_only`) are squares holding their glyph, named by their
   label, which shows in a tooltip on hover and keyboard focus.
 - **1.6** One selected-color thumb slides from the segment selected before to the new one over
@@ -57,13 +62,19 @@
   `count`, `countMax`). Each tab reserves room for its count.
 - **1.8** `.disabled` dims a tab and refuses its presses; the arrow keys, Home and End pass over
   it (`isDisabled`).
+- **1.9** A tab is told by itself, not by its place: when tabs come, go or change order around it,
+  it keeps the keyboard focus, a drag that has begun, its menu and its description. `Tabs` knows a
+  tab by its label (the first, second and so on of tabs that share one) and takes a new label in
+  the place of one that went for a rename; `SplitTabs` and `DockPanel` know theirs by their keys.
+- **1.10** Focus roves (UIC-TABS-2.1): the strip is one Tab stop, the focused tab, else the
+  selected one, else the first that is not disabled. Assistive technology can focus any tab.
 
 ## RC-TABS-2 Reordering tabs (UIC-TABS-3.3, 3.4)
 
 - **2.1** With `.reorder(true)` a tab drags: the dragged tab fades to the dragging opacity and the
   tab under the pointer shows a 2 px accent edge on the half it would land beside. Dropping
   reports `TabsResponse::moved` as `{ key, target, position }`; a drop that leaves the tab where
-  it is, or lands outside the strip, reports nothing. The tabs never reorder themselves: the owner
+  it is, or lands outside the strip, reports nothing, and Escape abandons the drag. The tabs never reorder themselves: the owner
   applies the move.
   While a tab drags, `TabsResponse::dragging` reports its key and, on the frame the pointer lets
   go, `released`, so a surface holding several strips can take the drop elsewhere
@@ -77,7 +88,8 @@
 
 - **3.1** With `.closable(true)` each tab draws a 16 px close mark (the `x-mark` glyph, muted,
   on the pressed fill when hovered) after its label. Pressing it asks to close that tab without
-  selecting it; the mark is hidden from assistive technology. Closing is off by default.
+  selecting it; the mark is no Tab stop and is hidden from assistive technology, as Delete does
+  the same. Closing is off by default.
 - **3.2** Delete or Backspace (no modifiers) on the focused tab asks to close it. Tabs announce
   the keys they take: `Delete`, `Alt+ArrowLeft Alt+ArrowRight`, `Shift+F10`.
 - **3.3** A secondary click, Shift+F10 or the Menu key opens the tab's menu: Close (with the

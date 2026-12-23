@@ -141,6 +141,8 @@ impl LoadMore {
                 .size(self.size)
                 .pending(self.pending)
                 .enabled(enabled)
+                // A host may disable it while the page it asked for loads.
+                .focusable_when_disabled(self.pending)
                 .name(name),
         );
         let mut load = response.clicked();

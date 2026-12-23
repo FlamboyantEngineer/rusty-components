@@ -629,3 +629,193 @@ fn value_of(text: &str, typed: bool) -> String {
         String::new()
     }
 }
+
+// RC-TEXT-FIELD-3.3: a number in the library's own words groups its thousands, as ui-components' messages
+// do.
+#[test]
+fn counts_group_their_thousands() {
+    let mut harness = Harness::new_ui_state(
+        |ui, text: &mut String| {
+            TextField::new("Note", text)
+                .show_count(true)
+                .max_length(5000)
+                .show(ui);
+        },
+        "a".repeat(1234),
+    );
+    harness.run();
+    harness.get_by_label_contains("1,234/5,000");
+    assert_eq!(
+        rusty_components::strings::selected_count(1234),
+        "1,234 selected"
+    );
+    assert_eq!(
+        rusty_components::strings::match_total(12_345),
+        "12,345 matches"
+    );
+    assert_eq!(rusty_components::format_bytes(1000), "1,000 B");
+    assert_eq!(rusty_components::format_bytes(1536), "1.5 KB");
+}
+
+/// Two records shown one at a time in one field, which `show` draws.
+#[derive(Default)]
+struct Records {
+    texts: [String; 2],
+    shown: usize,
+    commits: Vec<String>,
+    dirty: bool,
+}
+
+/// What a records field reports: its commit and whether it is dirty.
+type RecordField = fn(&mut egui::Ui, &mut String) -> (Option<String>, bool);
+
+fn records_harness(texts: [&str; 2], field: RecordField) -> Harness<'static, Records> {
+    Harness::new_ui_state(
+        move |ui, records: &mut Records| {
+            for (at, name) in ["First", "Second"].into_iter().enumerate() {
+                if ui.add(Button::new(name)).clicked() {
+                    records.shown = at;
+                }
+            }
+            let (committed, dirty) = field(ui, &mut records.texts[records.shown]);
+            records.commits.extend(committed);
+            records.dirty = dirty;
+        },
+        Records {
+            texts: texts.map(str::to_owned),
+            ..Records::default()
+        },
+    )
+}
+
+/// Shows the second record, then focuses the field, presses Escape and leaves it.
+fn visit_second(texts: [&str; 2], field: RecordField) {
+    let mut harness = records_harness(texts, field);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Second")
+        .click();
+    harness.run();
+    assert!(!harness.state().dirty, "another record is no edit");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Field")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "First").focus();
+    harness.run();
+    assert_eq!(harness.state().texts, texts);
+    assert_eq!(harness.state().commits, Vec::<String>::new());
+}
+
+// RC-TEXT-FIELD-2.1: a value that changes while the field is not being edited is the committed
+// one from then on, so Escape and leaving never bring back another record's text.
+#[test]
+fn another_records_value_is_the_committed_one() {
+    visit_second(["alpha", "beta"], |ui, text| {
+        let edit = TextField::new("Field", text).show(ui);
+        (edit.committed, edit.dirty)
+    });
+}
+
+// RC-MASKED-TEXT-FIELD-1.1: the same through a mask.
+#[test]
+fn another_records_masked_value_is_the_committed_one() {
+    visit_second(["12", "34"], |ui, text| {
+        let edit = rusty_components::MaskedTextField::new("Field", text, "99").show(ui);
+        (edit.committed, edit.text.dirty)
+    });
+}
+
+// RC-TEXT-FIELD-2.1: Escape still puts back the text the record had when its edit began.
+#[test]
+fn escape_reverts_to_the_shown_records_text() {
+    let mut harness = records_harness(["alpha", "beta"], |ui, text| {
+        let edit = TextField::new("Field", text).show(ui);
+        (edit.committed, edit.dirty)
+    });
+    harness
+        .get_by_role_and_label(Role::Button, "Second")
+        .click();
+    harness.run();
+    let field = harness.get_by_role_and_label(Role::TextInput, "Field");
+    field.focus();
+    field.type_text("!");
+    harness.run();
+    assert!(harness.state().dirty);
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().texts, ["alpha", "beta"]);
+}
+
+// RC-TEXT-FIELD-2.1: a text assistive technology sets without moving focus commits.
+#[test]
+fn a_text_set_without_focus_commits() {
+    let mut harness = field_harness("one", |field| field);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Host")
+        .set_text_value_accesskit("two");
+    harness.run();
+    assert_eq!(harness.state().commits, ["two"]);
+    assert!(!harness.state().dirty);
+}
+
+// RC-FIELD-3.1: blank text counts as empty for the required check, trimmed or not.
+#[test]
+fn a_required_field_of_spaces_is_invalid() {
+    let harness = field_harness("   ", |field| field.required(true));
+    assert_eq!(
+        harness.state().message.as_deref(),
+        Some("A value is required.")
+    );
+}
+
+// RC-TEXT-FIELD-2.3: a URL field reads a link as the URL standard does: a space is fine after the
+// host, a host or port no address can have is not.
+#[test]
+fn url_fields_read_links_as_the_standard_does() {
+    let status = |text: &str| {
+        field_harness(text, |field| field.kind(TextFieldType::Url))
+            .state()
+            .status
+    };
+    for text in [
+        "https://example.com",
+        "https://example.com/My file.pdf",
+        "http://a?b c",
+        " https://example.com ",
+        "http://user:pass@example.com:8080/",
+        "http://example.com:/",
+        "http://[::1]:80/",
+        "http://127.0.0.1",
+        "http://127.1",
+        "http://b\u{fc}cher.example",
+        "http://1.2.3.4.example",
+        "mailto:someone@example.com",
+        "file:///home/notes.txt",
+    ] {
+        assert_eq!(status(text), ValidationStatus::Valid, "{text}");
+    }
+    for text in [
+        "example.com",
+        "//example.com",
+        "http://",
+        "http://:80",
+        "http://a b/",
+        "http://example.com:99999",
+        "http://a:x",
+        "http://[::1",
+        "http://[::1]x",
+        "http://[1:2]",
+        "http://1.2.3.256",
+        "http://1.2.3.4.5",
+        "http://a.09",
+        "http://a<b",
+        "http://a%zz",
+        "http://a%20b",
+    ] {
+        assert_eq!(status(text), ValidationStatus::Invalid, "{text}");
+    }
+}

@@ -114,6 +114,13 @@ impl DescriptionList {
 
 impl egui::Widget for DescriptionList {
     fn ui(self, ui: &mut Ui) -> Response {
+        crate::common::upright(ui, |ui| self.show_upright(ui))
+    }
+}
+
+impl DescriptionList {
+    /// Draws it from its top left corner down.
+    fn show_upright(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let width = ui.available_width();
@@ -141,6 +148,8 @@ impl egui::Widget for DescriptionList {
             } else {
                 (4.0, 8.0)
             };
+            // A label wraps in its own column, measured and drawn, so it never reaches its value.
+            let label_wrap = |track: f32, cell: f32| if self.stacked { cell } else { track / 2.0 };
             let track = (width - column_gap * (columns as f32 - 1.0)) / columns as f32;
             let mut label_width = vec![0.0_f32; columns];
             if !self.stacked {
@@ -151,7 +160,7 @@ impl egui::Widget for DescriptionList {
                             &row.label,
                             label_font.clone(),
                             theme.text(),
-                            track / 2.0,
+                            label_wrap(track, track),
                         );
                         label_width[*column] = label_width[*column].max(text.size().x);
                     }
@@ -163,7 +172,13 @@ impl egui::Widget for DescriptionList {
                 for (column, span, row) in line {
                     let left = origin.x + (track + column_gap) * *column as f32;
                     let cell = track * *span as f32 + column_gap * (*span as f32 - 1.0);
-                    let label = layout(ui, &row.label, label_font.clone(), theme.text(), cell);
+                    let label = layout(
+                        ui,
+                        &row.label,
+                        label_font.clone(),
+                        theme.text(),
+                        label_wrap(track, cell),
+                    );
                     let (value_x, value_y) = if self.stacked {
                         (left, y + label.size().y + 4.0)
                     } else {

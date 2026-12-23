@@ -13,7 +13,12 @@ use rusty_theme::{Size, Theme, Weight};
 pub use layout::{SplitTabsDrop, SplitTabsGroup, SplitTabsMove, SplitTabsNode, SplitTabsSplit};
 
 use crate::{
-    DropPosition, Orientation, Pane, SplitView, Tabs, common::galley, menu::MenuItem, strings,
+    DropPosition, Orientation, Pane, SplitView, Tabs,
+    common::galley,
+    layout::finite_area,
+    menu::MenuItem,
+    strings,
+    tabs::salts::{self, Salt},
 };
 
 /// What a pass of [`SplitTabs::show`] reports.
@@ -82,10 +87,13 @@ struct Pass<'p, T> {
     placed: Vec<Placed<T>>,
     dragging: Option<(String, T, bool)>,
     focus: Option<T>,
+    salts: Vec<(T, Salt)>,
 }
 
 impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
-    /// Views of `layout`; `id_salt` keeps their split sizes and focus apart from other surfaces.
+    /// Views of `layout`; `id_salt` names their split sizes and focus and is unique in the whole
+    /// application: two at once that share a salt share one state, and `push_id` does not separate
+    /// them.
     pub fn new(
         id_salt: impl std::hash::Hash + std::fmt::Debug,
         layout: &'a mut SplitTabsNode<T>,
@@ -132,6 +140,16 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
         self,
         ui: &mut Ui,
         tab_label: impl Fn(&T) -> WidgetText,
+        panel: impl FnMut(&mut Ui, &T),
+    ) -> SplitTabsResponse<T> {
+        crate::common::upright(ui, |ui| self.show_upright(ui, tab_label, panel))
+    }
+
+    /// [`Self::show`] in a layout that runs down from the top left.
+    fn show_upright(
+        self,
+        ui: &mut Ui,
+        tab_label: impl Fn(&T) -> WidgetText,
         mut panel: impl FnMut(&mut Ui, &T),
     ) -> SplitTabsResponse<T> {
         let Self {
@@ -142,7 +160,7 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
             closable,
             empty,
         } = self;
-        let rect = ui.available_rect_before_wrap();
+        let rect = finite_area(ui);
         let mut response = ui.allocate_rect(rect, Sense::hover());
         let drawn = layout.clone();
         let focus_id = id.with("focus");
@@ -162,6 +180,7 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
             changes: Vec::new(),
             placed: Vec::new(),
             dragging: None,
+            salts: salts(ui, id, &drawn, &tab_label),
             focus: ui.data_mut(|data| {
                 let focus = data.get_temp::<T>(focus_id);
                 data.remove::<T>(focus_id);
@@ -221,6 +240,26 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
     }
 }
 
+/// What tells the tabs of `layout` apart across frames, in whichever view they are.
+fn salts<T: PartialEq + Clone + Send + Sync + 'static>(
+    ui: &Ui,
+    root: Id,
+    layout: &SplitTabsNode<T>,
+    label: &dyn Fn(&T) -> WidgetText,
+) -> Vec<(T, Salt)> {
+    let keys: Vec<(T, String)> = layout
+        .groups()
+        .iter()
+        .flat_map(|group| &group.tabs)
+        .map(|key| (key.clone(), label(key).text().to_owned()))
+        .collect();
+    let kept = root.with("tab-salts");
+    let mut salts: Vec<(T, Salt)> = ui.data(|data| data.get_temp(kept)).unwrap_or_default();
+    salts::by_key(&mut salts, &keys);
+    ui.data_mut(|data| data.insert_temp(kept, salts.clone()));
+    salts
+}
+
 impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
     fn node(&mut self, ui: &mut Ui, node: &SplitTabsNode<T>) {
         match node {
@@ -231,14 +270,11 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
 
     fn split(&mut self, ui: &mut Ui, split: &SplitTabsSplit<T>) {
         let shares = split.shares();
-        // A split starts again from the layout's shares whenever its children or shares change.
-        let bits: Vec<u32> = shares.iter().map(|share| share.to_bits()).collect();
-        let ids: Vec<&str> = split.children.iter().map(SplitTabsNode::id).collect();
-        let mut view =
-            SplitView::new((self.root, &split.id, &ids, &bits)).orientation(split.orientation);
-        for (child, share) in split.children.iter().zip(&shares) {
-            view = view.pane(Pane::percent(child.id()).default_size(*share));
+        let mut view = SplitView::new((self.root, &split.id)).orientation(split.orientation);
+        for child in &split.children {
+            view = view.pane(Pane::percent(child.id()));
         }
+        let view = view.sizes(shares);
         let out = view.show(ui, |ui, pane| {
             if let Some(child) = split.children.iter().find(|child| child.id() == pane) {
                 self.node(ui, child);
@@ -248,6 +284,11 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
             self.changes
                 .push(Change::Resize(split.id.clone(), out.state.sizes));
         }
+    }
+
+    fn salt(&self, key: &T) -> Salt {
+        let known = self.salts.iter().find(|(known, _)| known == key);
+        known.map(|(_, salt)| salt.clone()).unwrap_or_default()
     }
 
     fn list_label(&self, group: &str) -> Option<String> {
@@ -284,6 +325,7 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
                 .size(self.size)
                 .reorder(true)
                 .closable(self.closable)
+                .salts(group.tabs.iter().map(|key| self.salt(key)).collect())
                 .menu(|menu, key| {
                     menu.separator();
                     for (label, drop) in &moves {
@@ -330,7 +372,7 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
             if let Some(key) = &self.focus
                 && let Some(index) = group.tabs.iter().position(|tab| tab == key)
             {
-                view.memory_mut(|memory| memory.request_focus(out.response.id.with(index)));
+                view.memory_mut(|memory| memory.request_focus(out.tab_ids[index]));
                 self.focus = None;
             }
             strip = Some(out.response.rect);
@@ -349,9 +391,12 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
     fn body(&mut self, view: &mut Ui, group: &SplitTabsGroup<T>, body: Rect) {
         // .ui-split-tabs__body > .ui-tabs__panel { padding: 12px; overflow: auto }
         let inner = body.shrink(12.0);
+        // The panel is its tab's: another tab shown in its place has state of its own.
+        let salt = group.shown().map(|key| self.salt(key));
         let mut panel = view.new_child(
             UiBuilder::new()
                 .max_rect(inner)
+                .id_salt(("panel", salt))
                 .layout(Layout::top_down(egui::Align::Min)),
         );
         panel.set_clip_rect(body.intersect(view.clip_rect()));
@@ -408,7 +453,8 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
     /// (RC-SPLIT-TABS-2.1, RC-SPLIT-TABS-2.2).
     fn drop_target(&self, ui: &Ui, layout: &SplitTabsNode<T>) -> Option<SplitTabsDrop<T>> {
         let (source, key, _) = self.dragging.as_ref()?;
-        let pointer = ui.ctx().pointer_latest_pos()?;
+        // Also where a finger lifted, in the frame that ends the pointer.
+        let pointer = ui.input(|input| input.pointer.interact_pos())?;
         let theme = Theme::of(ui);
         let layer = ui
             .ctx()

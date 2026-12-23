@@ -43,6 +43,14 @@ impl Track {
         let max = self.max.unwrap_or(f32::INFINITY).max(min);
         (min, max)
     }
+
+    /// The bounds a resize keeps: at least one point, as a kept width is a positive number of
+    /// them (RC-TABLE-4.3).
+    pub fn resize_bounds(&self) -> (f32, f32) {
+        let (min, max) = self.bounds();
+        let min = min.max(1.0);
+        (min, max.max(min))
+    }
 }
 
 /// Whether `width` is usable as an explicit width: a positive number of points, percent or share.

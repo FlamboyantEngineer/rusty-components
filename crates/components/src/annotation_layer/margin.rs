@@ -406,16 +406,18 @@ impl<'a> AnnotationMargin<'a> {
                         .flatten(),
                 )
             });
+            // Only the part of an entry a scroll area around the layer leaves in view is pressed.
+            let visible = rect.intersect(ui.clip_rect());
             let on_top = |at: Pos2| ctx.layer_id_at(at) == Some(ui.layer_id());
             if pressed_now
                 && let Some(at) = ui.input(|input| input.pointer.interact_pos())
-                && rect.contains(at)
+                && visible.contains(at)
                 && on_top(at)
             {
                 memory.pressed_entry = Some(placement.id.clone());
             }
             if let Some(at) = released_at
-                && rect.contains(at)
+                && visible.contains(at)
                 && memory.pressed_entry.as_deref() == Some(key)
                 && !egui::Popup::is_any_open(&ctx)
             {
@@ -454,6 +456,8 @@ impl<'a> AnnotationMargin<'a> {
                 _ => final_index,
             };
             if let Some(entry) = drawn.get(to) {
+                // egui does not scroll to what takes focus, as a browser does.
+                ui.scroll_to_rect(entry.rect, None);
                 ctx.memory_mut(|m| {
                     m.request_focus(entry.target);
                     // egui's own arrow navigation would move focus again.

@@ -8,7 +8,7 @@ use egui::{
 use rusty_theme::Theme;
 
 use super::format;
-use super::scale::{Linear, tick_count};
+use super::scale::{Linear, fraction, tick_count};
 
 /// How an x axis spaces its values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,7 +65,7 @@ impl Axis {
         if high - low <= 0.0 {
             return Some(f32::midpoint(left, right));
         }
-        Some(left + ((shown - low) / (high - low)) as f32 * (right - left))
+        Some(left + fraction(shown, (low, high)) as f32 * (right - left))
     }
 
     /// The source value at `position`.
@@ -77,7 +77,12 @@ impl Axis {
         } else {
             f64::from((position - left) / (right - left))
         };
-        self.scale.back(low + ratio * (high - low))
+        let span = high - low;
+        self.scale.back(if span.is_finite() {
+            low + ratio * span
+        } else {
+            low * (1.0 - ratio) + high * ratio
+        })
     }
 
     /// Whether `value` lies in the visible range.
@@ -99,6 +104,7 @@ impl Axis {
         format_x: Option<&dyn Fn(f64) -> String>,
     ) -> Vec<(f64, String)> {
         let count = tick_count((self.range.1 - self.range.0).abs(), spacing);
+        // Without a format a linear axis writes its step's decimals (RC-CHART-3.3).
         let label = |value: f64, linear: &Linear| match format_x {
             Some(format_x) => format_x(value),
             None if self.scale == AxisScale::Linear => linear.label(value),
@@ -112,7 +118,7 @@ impl Axis {
                     count,
                 };
                 // A tick a rounding error from zero is zero, not -0.
-                let span = (self.domain.1 - self.domain.0).abs();
+                let span = (self.domain.1 - self.domain.0).abs().min(f64::MAX);
                 linear
                     .ticks()
                     .into_iter()
@@ -168,6 +174,27 @@ pub(crate) fn extent(values: impl Iterator<Item = f64>, scale: AxisScale) -> Opt
             (low.min(value), high.max(value))
         });
     (low <= high).then_some((low, high))
+}
+
+/// The extent an axis shows for data from `low` to `high`: a single place widens by a twentieth of
+/// itself either side, or by 1 for zero, and to half and double on a logarithmic axis.
+pub(crate) fn widen((low, high): (f64, f64), scale: AxisScale) -> (f64, f64) {
+    if !super::same(low, high) {
+        return (low, high);
+    }
+    let (low, high) = match scale {
+        AxisScale::Log => (low / 2.0, high * 2.0),
+        AxisScale::Linear if low == 0.0 => (-1.0, 1.0),
+        AxisScale::Linear => {
+            let by = low.abs() * 0.05;
+            (low - by, high + by)
+        }
+    };
+    let lowest = match scale {
+        AxisScale::Log => f64::MIN_POSITIVE,
+        AxisScale::Linear => f64::MIN,
+    };
+    (low.max(lowest), high.min(f64::MAX))
 }
 
 /// A drag in progress on the viewport.
@@ -262,6 +289,17 @@ pub struct ViewResponse {
     pub range_changed: bool,
 }
 
+/// Whether the visible range moved by more than rounding.
+pub(crate) fn moved(before: Option<(f64, f64)>, after: Option<(f64, f64)>) -> bool {
+    match (before, after) {
+        (Some(before), Some(after)) => {
+            let hair = (after.1 - after.0).abs() * 1e-9;
+            (after.0 - before.0).abs() > hair || (after.1 - before.1).abs() > hair
+        }
+        _ => before != after,
+    }
+}
+
 impl ViewState {
     /// The state kept for chart `id`, following the host's range when it holds one.
     pub fn load(ui: &Ui, id: Id, options: &ViewOptions) -> Self {
@@ -282,15 +320,38 @@ impl ViewState {
     }
 }
 
+/// The deepest zoom, as a share of the whole extent.
+pub(crate) const DEEPEST: f64 = 1e-6;
+/// The narrowest view, as a count of the smallest steps numbers of the extent's size can take: wide
+/// enough for ticks that differ.
+const NARROWEST: f64 = 64.0;
+
 /// The visible range in the scale's displayed space, held inside the extent.
 fn clamp_shown(scale: AxisScale, extent: (f64, f64), wanted: (f64, f64)) -> (f64, f64) {
     let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
     let (e0, e1) = (shown(extent.0), shown(extent.1));
     let full = e1 - e0;
-    let span = (wanted.1 - wanted.0).clamp(full * 1e-6, full);
+    if !full.is_finite() {
+        return extent;
+    }
+    let resolution = e0.abs().max(e1.abs()) * f64::EPSILON * NARROWEST;
+    let deepest = (full * DEEPEST).max(resolution).min(full);
+    let span = (wanted.1 - wanted.0).clamp(deepest, full);
     // Rounding can leave `e1 - span` a hair below `e0` when the view spans the whole extent.
     let start = wanted.0.clamp(e0, (e1 - span).max(e0));
-    (scale.back(start), scale.back(start + span))
+    // At the extent's ends the view takes them as they are, not as the scale rounds them.
+    (
+        if start <= e0 {
+            extent.0
+        } else {
+            scale.back(start)
+        },
+        if start + span >= e1 {
+            extent.1
+        } else {
+            scale.back(start + span)
+        },
+    )
 }
 
 impl ViewState {
@@ -306,10 +367,27 @@ impl ViewState {
         }
     }
 
-    /// Shows `from..to` (source units), held inside the extent.
+    /// Keeps the range the reader chose; the whole extent is kept as no range, so the view follows
+    /// data added later.
+    fn keep(&mut self, extent: (f64, f64), range: (f64, f64)) {
+        self.range = (range != extent).then_some(range);
+    }
+
+    /// Shows `from..to` (source units), cut at the extent's ends.
     pub fn zoom_to(&mut self, scale: AxisScale, extent: (f64, f64), from: f64, to: f64) {
-        let (low, high) = (from.min(to), from.max(to));
+        let (low, high) = (from.min(to).max(extent.0), from.max(to).min(extent.1));
         if let (Some(a), Some(b)) = (scale.forward(low), scale.forward(high))
+            && b > a
+        {
+            self.keep(extent, clamp_shown(scale, extent, (a, b)));
+        }
+    }
+
+    /// Moves a view that starts before the extent to its start, keeping its width.
+    pub fn slide_inside(&mut self, scale: AxisScale, extent: (f64, f64)) {
+        if let Some((low, high)) = self.range
+            && low < extent.0
+            && let (Some(a), Some(b)) = (scale.forward(low), scale.forward(high))
             && b > a
         {
             self.range = Some(clamp_shown(scale, extent, (a, b)));
@@ -319,6 +397,11 @@ impl ViewState {
     /// Shows the whole extent again.
     pub fn reset(&mut self) {
         self.range = None;
+    }
+
+    /// Whether the reader holds the view: a drag moving it is under way.
+    pub fn is_held(&self, ui: &Ui) -> bool {
+        matches!(self.drag, Some(Drag::Pan { .. })) && ui.input(|input| input.pointer.any_down())
     }
 
     /// Whether part of the extent is out of view.
@@ -336,7 +419,7 @@ impl ViewState {
             anchor - (anchor - a) * factor,
             anchor + (b - anchor) * factor,
         );
-        self.range = Some(clamp_shown(scale, extent, wanted));
+        self.keep(extent, clamp_shown(scale, extent, wanted));
     }
 
     /// Moves the view by `share` of its span (negative moves left).
@@ -345,7 +428,7 @@ impl ViewState {
         let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
         let (a, b) = (shown(low), shown(high));
         let step = (b - a) * share;
-        self.range = Some(clamp_shown(scale, extent, (a + step, b + step)));
+        self.keep(extent, clamp_shown(scale, extent, (a + step, b + step)));
     }
 }
 
@@ -378,6 +461,10 @@ pub(crate) fn viewport(
         && let Some(pos) = response.interact_pointer_pos()
     {
         let shift = ui.input(|input| input.modifiers.shift);
+        // The drag is noticed only once the pointer moved: it started where the button went down.
+        let pos = ui
+            .input(|input| input.pointer.press_origin())
+            .unwrap_or(pos);
         state.drag = if shift {
             Some(Drag::Select { from: pos.x })
         } else if state.is_zoomed(scale, extent) {
@@ -389,6 +476,12 @@ pub(crate) fn viewport(
             None
         };
     }
+    // A finger down the plot, or along one with nothing to pan, scrolls the page (`pan-y`).
+    if crate::finger::drag(ui, &response, [state.drag.is_some(), false]).is_none() {
+        state.drag = None;
+    }
+    // An interval starts and ends on the axis, wherever the pointer went.
+    let on_axis = |x: f32| x.clamp(x_range.0, x_range.1.max(x_range.0));
     let pointer = response.interact_pointer_pos().or(response.hover_pos());
     let mut selection = None;
     match (state.drag, pointer) {
@@ -399,15 +492,13 @@ pub(crate) fn viewport(
             };
             let moved = shown_at(&start, from) - shown_at(&start, pos.x);
             let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
-            state.range = Some(clamp_shown(
-                scale,
-                extent,
-                (shown(range.0) + moved, shown(range.1) + moved),
-            ));
+            let wanted = (shown(range.0) + moved, shown(range.1) + moved);
+            state.keep(extent, clamp_shown(scale, extent, wanted));
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         }
         (Some(Drag::Select { from }), Some(pos)) if response.dragged() => {
-            selection = Some((from.min(pos.x), from.max(pos.x)));
+            let (from, to) = (on_axis(from), on_axis(pos.x));
+            selection = Some((from.min(to), from.max(to)));
             ui.ctx().set_cursor_icon(CursorIcon::ZoomIn);
         }
         _ => {}
@@ -417,7 +508,8 @@ pub(crate) fn viewport(
             && (pos.x - from).abs() > 3.0
         {
             let axis = axis_now(state);
-            state.zoom_to(scale, extent, axis.invert(from), axis.invert(pos.x));
+            let (from, to) = (axis.invert(on_axis(from)), axis.invert(on_axis(pos.x)));
+            state.zoom_to(scale, extent, from, to);
         }
         state.drag = None;
     }
@@ -428,11 +520,11 @@ pub(crate) fn viewport(
             ui.ctx().set_cursor_icon(CursorIcon::Grab);
         }
     }
-    // Ctrl+wheel and pinches arrive as zoom.
-    if response.hovered() {
+    // Ctrl+wheel and pinches arrive as zoom, over the cursors, points and events on the plot too.
+    if ui.rect_contains_pointer(rect) {
         let zoom = ui.input(egui::InputState::zoom_delta);
         if (zoom - 1.0).abs() > f32::EPSILON
-            && let Some(pos) = response.hover_pos()
+            && let Some(pos) = ui.ctx().pointer_hover_pos()
         {
             let anchor = shown_at(state, pos.x);
             state.zoom(scale, extent, 1.0 / f64::from(zoom), anchor);

@@ -30,3 +30,7 @@
 - **3.1** A `LoadingRegion` blocks its content while loading: the content is disabled and the
   overlay covers it. It reports whether it is blocking.
 - **3.2** With a delay, loading shorter than the delay never shows the overlay.
+- **3.3** The overlay is at least wide enough for the card, as far as the column has room, however
+  narrow the content is. A region with nothing in it yet takes the card's height while it loads.
+- **3.4** The widget that had focus when the region blocked it gets it back when the region is done,
+  unless focus went elsewhere meanwhile.

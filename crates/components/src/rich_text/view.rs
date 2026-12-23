@@ -307,6 +307,13 @@ fn show_engine(
         }
     }
 
+    // A composition ends with the text it shows once the document no longer takes the input
+    // method's text (RC-RICH-TEXT-EDITOR-3.6).
+    if !(editable && response.has_focus()) {
+        changed = changed.or(ui.fonts_mut(|fonts| engine.end_composition(fonts, time)));
+    }
+    let mut interrupt_composition = false;
+
     // Pointer: a press puts the caret, a drag selects, two clicks a word and three a block.
     if !options.disabled {
         if response.hovered() {
@@ -333,6 +340,11 @@ fn show_engine(
                 *anchor = Some(press);
             }
             let start = *anchor;
+            // Moving the caret ends a composition, which the input method is told of.
+            if engine.composing() && (triple || double || started || clicked) {
+                interrupt_composition = true;
+                changed = changed.or(ui.fonts_mut(|fonts| engine.end_composition(fonts, time)));
+            }
             changed = changed.or(ui.fonts_mut(|fonts| {
                 if triple {
                     engine.select_at(fonts, time, at, true)
@@ -433,7 +445,7 @@ fn show_engine(
                 purpose: egui::IMEPurpose::Normal,
                 rect,
                 cursor_rect: caret,
-                should_interrupt_composition: false,
+                should_interrupt_composition: interrupt_composition,
             });
         });
     }
@@ -591,9 +603,16 @@ fn handle_input(
                     engine.compose(fonts, time, text)
                 }
             }
-            Event::Ime(ImeEvent::Commit(text)) if editable => {
+            // An empty commit only ends a composition: without one it would delete the selection.
+            Event::Ime(ImeEvent::Commit(text))
+                if editable && (engine.composing() || !text.is_empty()) =>
+            {
                 engine.commit_composition(fonts, time, text)
             }
+            Event::Ime(ImeEvent::DeleteSurrounding {
+                before_chars,
+                after_chars,
+            }) if editable => engine.delete_surrounding(fonts, time, *before_chars, *after_chars),
             Event::Copy => {
                 copied = engine.copy().or(copied.take());
                 Changed::default()

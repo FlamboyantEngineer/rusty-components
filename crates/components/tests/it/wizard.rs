@@ -469,3 +469,167 @@ fn a_read_only_questionnaire_never_submits() {
     harness.run();
     assert!(harness.state().submitted.is_none());
 }
+
+// RC-QUESTIONNAIRE-1.2, RC-WIZARD-3.1: a host that holds the step back ends the move: nothing
+// repaints, and the step takes no focus when it shows later.
+#[test]
+fn a_step_the_host_holds_back_takes_no_focus_later() {
+    #[derive(Default)]
+    struct State {
+        question: String,
+        step: String,
+        hold: bool,
+        answers: Answers,
+        note: String,
+    }
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut State| {
+            let questions = [
+                Question::input("a", "First"),
+                Question::input("b", "Second"),
+            ];
+            let moved = Questionnaire::new("survey", &questions, &mut state.answers)
+                .stepping(true)
+                .current(&mut state.question)
+                .show(ui)
+                .moved;
+            if moved && state.hold {
+                state.question = "a".to_owned();
+            }
+            let steps = [WizardStep::new("one", "One"), WizardStep::new("two", "Two")];
+            let moved = Wizard::new("setup", &steps)
+                .current(&mut state.step)
+                .show(ui, |_, _| ())
+                .moved;
+            if moved && state.hold {
+                state.step = "one".to_owned();
+            }
+            let _ = TextField::new("Note", &mut state.note).show(ui);
+        },
+        State {
+            hold: true,
+            ..State::default()
+        },
+    );
+    for nth in 0..2 {
+        harness
+            .get_all_by_role_and_label(Role::Button, "Next")
+            .nth(nth)
+            .expect("both offer Next")
+            .click();
+        assert!(harness.try_run().is_ok(), "it keeps repainting");
+    }
+    harness
+        .get_by_role_and_label(Role::TextInput, "Note")
+        .focus();
+    harness.run();
+    harness.state_mut().question = "b".to_owned();
+    harness.state_mut().step = "two".to_owned();
+    harness.run();
+    harness.get_by_role_and_label(Role::TextInput, "Second");
+    harness.get_by_role_and_label(Role::Heading, "Two");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Note")
+            .is_focused()
+    );
+}
+
+// RC-WIZARD-2.1: when the shown step goes, the first takes its place and stays shown when the
+// step comes back.
+#[test]
+fn a_step_that_comes_back_does_not_take_over() {
+    let mut harness = Harness::new_ui_state(
+        |ui, without: &mut bool| {
+            let mut steps = vec![
+                WizardStep::new("a", "Contact"),
+                WizardStep::new("b", "Extras"),
+                WizardStep::new("c", "Review"),
+            ];
+            if *without {
+                steps.remove(1);
+            }
+            let _ = Wizard::new("setup", &steps).show(ui, |_, _| ());
+        },
+        false,
+    );
+    press(&mut harness, "Next");
+    harness.get_by_role_and_label(Role::Heading, "Extras");
+    *harness.state_mut() = true;
+    harness.run();
+    harness.get_by_role_and_label(Role::Heading, "Contact");
+    *harness.state_mut() = false;
+    harness.run();
+    harness.get_by_role_and_label(Role::Heading, "Contact");
+}
+
+// RC-QUESTIONNAIRE-1.3: the Enter that accepts a composed word is the input method's.
+#[test]
+fn enter_in_a_composition_stays_in_the_answer() {
+    let mut harness = survey(SurveyHost {
+        questions: vec![
+            Question::input("goal", "Goal"),
+            Question::input("why", "Why"),
+        ],
+        ..SurveyHost::default()
+    });
+    harness
+        .get_by_role_and_label(Role::TextInput, "Goal")
+        .focus();
+    harness.run();
+    harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+        text: "ka".to_owned(),
+        active_range_chars: None,
+    }));
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().current, "");
+    harness.event(egui::Event::Ime(egui::ImeEvent::Commit("ka".to_owned())));
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Goal")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().current, "why");
+}
+
+// RC-WIZARD-2.8: a wizard started over shows its first step without errors.
+#[test]
+fn a_wizard_started_over_shows_no_errors() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (name, again): &mut (String, bool)| {
+            let steps = [WizardStep::new("one", "One"), WizardStep::new("two", "Two")];
+            let wizard = Wizard::new("wizard", &steps).show(ui, |ui, step| {
+                if step.id == "one" {
+                    let _ = TextField::new("Name", name).required(true).show(ui);
+                }
+            });
+            if std::mem::take(again) {
+                name.clear();
+                Wizard::reset(ui.ctx(), wizard.id);
+            }
+        },
+        (String::new(), false),
+    );
+    press(&mut harness, "Next");
+    let invalid = |harness: &Harness<'_, (String, bool)>| {
+        harness
+            .get_by_role_and_label(Role::TextInput, "Name")
+            .accesskit_node()
+            .data()
+            .invalid()
+            .is_some()
+    };
+    assert!(invalid(&harness));
+    harness.state_mut().0 = "Ann".to_owned();
+    harness.run();
+    press(&mut harness, "Next");
+    assert!(has_button(&harness, "Back"));
+    harness.state_mut().1 = true;
+    harness.run();
+    assert!(!has_button(&harness, "Back"));
+    assert!(!invalid(&harness));
+}

@@ -2,8 +2,8 @@
 //! optional presets and a reset (`specs/ZOOM-CONTROL.md`).
 
 use egui::{
-    CursorIcon, Event, Id, Key, MouseWheelUnit, Rect, Response, Role, Sense, Stroke, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
+    CursorIcon, Event, Id, Key, Modifiers, MouseWheelUnit, Rect, Response, Role, Sense, Stroke, Ui,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -17,8 +17,11 @@ pub const DEFAULT_ZOOM_LEVELS: [f64; 9] =
     [25.0, 50.0, 75.0, 100.0, 125.0, 150.0, 200.0, 300.0, 400.0];
 
 const TOLERANCE: f64 = 1e-9;
-/// One wheel notch, in points, as a browser reports a mouse wheel (`deltaY: 100`).
-const NOTCH: f32 = 100.0;
+/// The wheel travel of one step, in points: one mouse wheel notch or less (`pixelsPerStep`).
+const NOTCH: f32 = 50.0;
+/// The wheel travel a pinch by e counts as, as egui turns the wheel with Ctrl into a zoom
+/// (`scroll_zoom_speed`, 1/200).
+const PINCH: f32 = 200.0;
 
 /// Finite levels in ascending order without duplicates (RC-ZOOM-CONTROL-1.2).
 fn sorted_levels(levels: &[f64]) -> Vec<f64> {
@@ -205,7 +208,8 @@ impl<'a> ZoomControl<'a> {
         let enabled = self.enabled && ui.is_enabled();
         let levels = sorted_levels(&self.levels);
         let value = *self.value;
-        let id = ui.make_persistent_id(("zoom-control", &self.label));
+        // By its place, as two controls in one place may share their label.
+        let id = ui.next_auto_id().with("zoom-control");
         let mut requested = None;
         let mut preset = None;
         let previous = find_next_zoom_level(&levels, value, false);
@@ -286,7 +290,7 @@ impl<'a> ZoomControl<'a> {
             WidgetInfo::labeled(Role::Group, enabled, &name)
         });
         if enabled && self.wheel && requested.is_none() {
-            requested = wheel_step(ui, id, &response, &levels, value);
+            requested = wheel_step(ui, id, &response, &levels, value, false);
         }
         if let Some(level) = requested {
             *self.value = level;
@@ -325,7 +329,7 @@ impl<'a> ZoomControl<'a> {
         } else {
             Sense::hover()
         };
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::drag::primary(ui.interact(rect, id, sense));
         ui.add_space(4.0);
         let (stops, index) = slider_stops(levels, value);
         let last = stops.len().saturating_sub(1);
@@ -337,17 +341,29 @@ impl<'a> ZoomControl<'a> {
             };
             rect.min.x + thumb / 2.0 + t * (width - thumb)
         };
-        let mut target = None;
+        let reach = crate::common::access::Adjustable {
+            min: 0.0,
+            max: last as f64,
+            step: 1.0,
+        };
+        // The stops are few: an index fits in f64 and back.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let mut target = reach
+            .asked(&response, index as f64)
+            .map(|stop| stop.round() as usize);
         if response.has_focus() {
             crate::fit::hold_arrows(ui, &response);
-            ui.input(|input| {
-                if input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowUp) {
+            // Taken, so what surrounds the control does not act on them too (the media viewer
+            // moves to another image on the same arrows).
+            ui.input_mut(|input| {
+                let mut pressed = |key| input.consume_key(Modifiers::NONE, key);
+                if pressed(Key::ArrowRight) || pressed(Key::ArrowUp) {
                     target = Some((index + 1).min(last));
-                } else if input.key_pressed(Key::ArrowLeft) || input.key_pressed(Key::ArrowDown) {
+                } else if pressed(Key::ArrowLeft) || pressed(Key::ArrowDown) {
                     target = Some(index.saturating_sub(1));
-                } else if input.key_pressed(Key::Home) {
+                } else if pressed(Key::Home) {
                     target = Some(0);
-                } else if input.key_pressed(Key::End) {
+                } else if pressed(Key::End) {
                     target = Some(last);
                 }
             });
@@ -364,6 +380,7 @@ impl<'a> ZoomControl<'a> {
             info.current_text_value = Some(shown.clone());
             info
         });
+        reach.describe(&response, index as f64);
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
             let track_rect =
@@ -428,60 +445,88 @@ fn fade(color: egui::Color32, enabled: bool, theme: &Theme) -> egui::Color32 {
     }
 }
 
+/// The wheel or pinch travel not yet spent on a step, in points; positive zooms in.
+#[derive(Clone, Copy, Debug, Default)]
+struct Travel(f32);
+
+impl Travel {
+    /// Adds `points` and returns the step they complete: 1 in, -1 out. One event steps once at
+    /// most, and a change of direction starts afresh (`createWheelStepCounter`).
+    fn add(&mut self, points: f32) -> i32 {
+        if points == 0.0 || !points.is_finite() {
+            return 0;
+        }
+        if self.0 * points < 0.0 {
+            self.0 = 0.0;
+        }
+        self.0 += points;
+        if self.0.abs() < NOTCH {
+            return 0;
+        }
+        self.0 = 0.0;
+        if points > 0.0 { 1 } else { -1 }
+    }
+}
+
 /// Steps the zoom once per wheel notch over the control, adding small trackpad deltas up to a
-/// notch, and keeps the page still while it does (RC-ZOOM-CONTROL-1.11).
+/// notch, and keeps the page still while it does (RC-ZOOM-CONTROL-1.11). With `gestures`, for a
+/// viewport that zooms, a pinch and the wheel with Ctrl or Cmd step it too; a control leaves them
+/// to the system.
 pub(crate) fn wheel_step(
     ui: &Ui,
     id: Id,
     response: &Response,
     levels: &[f64],
     value: f64,
+    gestures: bool,
 ) -> Option<f64> {
     if !response.contains_pointer() {
         return None;
     }
     let acc_id = id.with("wheel");
-    let mut accumulated: f32 = ui.data(|data| data.get_temp(acc_id)).unwrap_or(0.0);
+    let mut travel: Travel = ui.data(|data| data.get_temp(acc_id)).unwrap_or_default();
     let mut steps: i32 = 0;
     let mut used = false;
     ui.input(|input| {
         for event in &input.events {
-            if let Event::MouseWheel {
-                unit,
-                delta,
-                modifiers,
-                ..
-            } = event
-            {
-                // The zoom gesture, and a mostly sideways wheel, stay with the system.
-                if modifiers.ctrl || modifiers.command || delta.x.abs() > delta.y.abs() {
-                    continue;
-                }
-                used = true;
-                match unit {
-                    MouseWheelUnit::Point => {
-                        accumulated += delta.y;
-                        while accumulated >= NOTCH {
-                            steps += 1;
-                            accumulated -= NOTCH;
-                        }
-                        while accumulated <= -NOTCH {
-                            steps -= 1;
-                            accumulated += NOTCH;
-                        }
+            match event {
+                Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                    ..
+                } => {
+                    let gesture = modifiers.ctrl || modifiers.command;
+                    // Shift turns a mouse wheel sideways on some platforms: it still steps.
+                    let delta = if modifiers.shift && delta.y == 0.0 {
+                        vec2(0.0, delta.x)
+                    } else {
+                        *delta
+                    };
+                    // A mostly sideways wheel stays with the page.
+                    let sideways = !gesture && delta.x.abs() > delta.y.abs();
+                    if (gesture && !gestures) || sideways {
+                        continue;
                     }
-                    MouseWheelUnit::Line | MouseWheelUnit::Page => {
-                        if delta.y > 0.0 {
-                            steps += 1;
-                        } else if delta.y < 0.0 {
-                            steps -= 1;
+                    used = true;
+                    steps += match unit {
+                        MouseWheelUnit::Point => travel.add(delta.y),
+                        // Each event of a wheel that counts in lines is a notch.
+                        MouseWheelUnit::Line | MouseWheelUnit::Page => {
+                            travel = Travel::default();
+                            travel.add(delta.y.signum() * NOTCH * f32::from(delta.y != 0.0))
                         }
-                    }
+                    };
                 }
+                Event::Zoom(factor) if gestures => steps += travel.add(factor.ln() * PINCH),
+                _ => {}
             }
         }
+        if gestures && let Some(touch) = input.multi_touch() {
+            steps += travel.add(touch.zoom_delta.ln() * PINCH);
+        }
     });
-    ui.data_mut(|data| data.insert_temp(acc_id, accumulated));
+    ui.data_mut(|data| data.insert_temp(acc_id, travel));
     if used {
         ui.ctx()
             .input_mut(|input| input.smooth_scroll_delta = Vec2::ZERO);

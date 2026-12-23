@@ -160,10 +160,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
         name.push(meta.to_owned());
     }
     let used = child.min_rect().height();
-    if (used - content_height).abs() > 0.5 {
-        ui.data_mut(|data| data.insert_temp(height_id, used));
-        ui.ctx().request_repaint();
-    }
+    crate::common::keep_size(ui, height_id, content_height, used, "a section's header");
     let name = name.join(" ");
     let enabled = header.enabled;
     widget_info(&response, &|| {
@@ -192,10 +189,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
         child.spacing_mut().item_spacing.x = 2.0;
         actions(&mut child);
         let used = child.min_rect().width();
-        if (used - actions_width).abs() > 0.5 {
-            ui.data_mut(|data| data.insert_temp(actions_id, used));
-            ui.ctx().request_repaint();
-        }
+        crate::common::keep_size(ui, actions_id, actions_width, used, "a section's actions");
     }
     ui.allocate_rect(
         Rect::from_min_size(origin, vec2(width, height)),
@@ -379,6 +373,15 @@ impl<'a> PropertySection<'a> {
         ui: &mut Ui,
         content: &mut dyn FnMut(&mut Ui),
     ) -> PropertyDisclosureResponse<()> {
+        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, content))
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(
+        self,
+        ui: &mut Ui,
+        content: &mut dyn FnMut(&mut Ui),
+    ) -> PropertyDisclosureResponse<()> {
         let theme = Theme::of(ui);
         let panel = panel_info(ui);
         let key = self.key.clone().unwrap_or_else(|| self.title.clone());
@@ -424,7 +427,12 @@ impl<'a> PropertySection<'a> {
             }
             let _ = space_before(ui, level.parent.as_ref(), Part::Section);
             let last = level.last.unwrap_or_default();
-            let count = self.count.or((last.count > 0).then_some(last.count));
+            // Nothing is counted yet in the pass that measures a new section: a stand-in keeps the
+            // badge's room in the header's height.
+            let counted = level
+                .last
+                .map_or(Some(0), |last| (last.count > 0).then_some(last.count));
+            let count = self.count.or(counted);
             let response = header(
                 ui,
                 Header {
@@ -443,7 +451,7 @@ impl<'a> PropertySection<'a> {
             );
             changed = response.clicked() && self.enabled && !filtering;
             trigger = Some(response);
-            level.draw(ui, id.with("content"), shown, &mut |ui| {
+            let mut draw = |ui: &mut Ui, framed: bool| {
                 let mut body = |ui: &mut Ui| {
                     if let Some(description) = &description {
                         // `.ui-property-section__description { margin-bottom: 8px }`.
@@ -456,7 +464,7 @@ impl<'a> PropertySection<'a> {
                     }
                     heading::with_section_level(ui, heading_level, |ui| content(ui));
                 };
-                if shown {
+                if framed {
                     egui::Frame::new()
                         .inner_margin(egui::Margin {
                             left: 10,
@@ -471,7 +479,12 @@ impl<'a> PropertySection<'a> {
                 } else {
                     body(ui);
                 }
-            });
+            };
+            if shown {
+                level.draw(ui, id.with("content"), true, &mut |ui| draw(ui, true));
+            } else {
+                changed |= level.draw_collapsed(ui, id.with("content"), &mut draw);
+            }
         }
         let now_open = open != changed;
         if changed {
@@ -587,6 +600,15 @@ impl<'a> PropertyCard<'a> {
         ui: &mut Ui,
         content: &mut dyn FnMut(&mut Ui),
     ) -> PropertyDisclosureResponse<()> {
+        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, content))
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(
+        self,
+        ui: &mut Ui,
+        content: &mut dyn FnMut(&mut Ui),
+    ) -> PropertyDisclosureResponse<()> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("property-card", &self.title));
@@ -639,8 +661,8 @@ impl<'a> PropertyCard<'a> {
             let header_bottom = response.rect.max.y;
             trigger = Some(response);
             let width = ui.available_width();
-            level.draw(ui, id.with("body"), shown, &mut |ui| {
-                if shown {
+            let mut draw = |ui: &mut Ui, framed: bool| {
+                if framed {
                     egui::Frame::new()
                         .inner_margin(egui::Margin {
                             left: 8,
@@ -655,7 +677,12 @@ impl<'a> PropertyCard<'a> {
                 } else {
                     content(ui);
                 }
-            });
+            };
+            if shown {
+                level.draw(ui, id.with("body"), true, &mut |ui| draw(ui, true));
+            } else {
+                changed |= level.draw_collapsed(ui, id.with("body"), &mut draw);
+            }
             let rect = Rect::from_min_max(top, pos2(top.x + width, ui.cursor().min.y));
             let stroke = Stroke::new(1.0, theme.border());
             let mut shapes = vec![Shape::rect_stroke(

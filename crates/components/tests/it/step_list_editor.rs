@@ -274,3 +274,60 @@ fn pure_moves() {
     ));
     assert!(!is_step_list_dirty(&list, &list, &columns()));
 }
+
+// RC-STEP-LIST-EDITOR-1.3: a new step never takes the id of a step that was deleted: not of a
+// committed one, nor of one the editor showed before.
+#[test]
+fn a_new_step_never_takes_a_deleted_steps_id() {
+    let saved = |id: &str| EditorStep::new(id).value("action", format!("Do {id}"));
+    let mut harness = harness(Lab {
+        steps: vec![saved("step-1")],
+        committed: Some(vec![saved("step-1"), saved("step-2")]),
+        ..Lab::default()
+    });
+    harness.run();
+    let add = |harness: &mut Harness<'_, Lab>| {
+        harness
+            .get_by_role_and_label(Role::Button, "Add step")
+            .click();
+        harness.run();
+    };
+    add(&mut harness);
+    assert_eq!(ids(&harness), ["step-1", "step-3"]);
+    harness.state_mut().steps.push(saved("step-4"));
+    harness.run();
+    harness.state_mut().steps.pop();
+    harness.run();
+    add(&mut harness);
+    assert_eq!(ids(&harness), ["step-1", "step-3", "step-5"]);
+}
+
+// RC-STEP-LIST-EDITOR-2.4: a step removed while its handle is dragged ends the drag.
+#[test]
+fn a_step_removed_during_its_drag_ends_it() {
+    let mut harness = harness(Lab {
+        steps: steps(),
+        ..Lab::default()
+    });
+    harness.run();
+    let handle = harness
+        .get_by_role_and_label(Role::Button, "Move step 2")
+        .rect()
+        .center();
+    let button = |pressed| egui::Event::PointerButton {
+        pos: handle + egui::vec2(0.0, if pressed { 0.0 } else { 20.0 }),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(egui::Event::PointerMoved(handle));
+    harness.event(button(true));
+    harness.step();
+    harness.event(egui::Event::PointerMoved(handle + egui::vec2(0.0, 20.0)));
+    harness.step();
+    harness.state_mut().steps.remove(1);
+    harness.step();
+    harness.event(button(false));
+    assert!(harness.try_run().is_ok(), "the editor keeps repainting");
+    assert_eq!(ids(&harness), ["a", "c"]);
+}

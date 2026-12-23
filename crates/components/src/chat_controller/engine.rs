@@ -4,12 +4,13 @@
 use std::collections::HashSet;
 
 use super::reply::{self, is_awaiting_reader, to_dismissal};
+use super::uploads::to_uploaded;
 use super::{ChatController, ChatControllerReaction, ChatReaderResponse, ChatSendOptions};
 use crate::{
-    ApprovalDecision, ChatMessageData, ChatOutgoingMessage, ChatPart, ChatQuestionAnswer,
-    ChatQuestionStatus, ChatQueueOperation, ChatQueuedMessage, ChatReactionChange,
-    ChatReplyOutcome, ChatRequestTarget, ChatStatus, ChatStreamContext, cancel_unfinished_calls,
-    end_chat_reply, set_message_reaction,
+    ApprovalDecision, AttachmentStatus, ChatMessageData, ChatOutgoingMessage, ChatPart,
+    ChatQuestionAnswer, ChatQuestionStatus, ChatQueueOperation, ChatQueuedMessage,
+    ChatReactionChange, ChatReplyOutcome, ChatRequestTarget, ChatStatus, ChatStreamContext,
+    cancel_unfinished_calls, end_chat_reply, set_message_reaction,
 };
 
 impl ChatController {
@@ -67,19 +68,30 @@ impl ChatController {
         }
     }
 
-    /// The reader's message with the uploaded files, which leave the composer; nothing when it
-    /// is blank, unless `allows_empty`.
+    /// The reader's message with the uploaded files, which leave the composer, and then the
+    /// message's own (RC-CHAT-CONTROLLER-3.2); nothing when it is blank, unless `allows_empty`.
     fn take_outgoing(
         &mut self,
         message: ChatOutgoingMessage,
         options: ChatSendOptions,
     ) -> Option<ChatQueuedMessage> {
-        if !options.allows_empty && message.text.trim().is_empty() && !self.has_uploaded_files() {
+        // The message's own files go too, each once: the chat names the controller's uploads.
+        let given = message
+            .attachments
+            .iter()
+            .filter(|file| file.upload_status() == AttachmentStatus::Complete);
+        let has_files = self.has_uploaded_files() || given.clone().next().is_some();
+        if !options.allows_empty && message.text.trim().is_empty() && !has_files {
             return None;
         }
-        let attachments = self.take_uploaded_files(None);
+        let mut attachments = self.take_uploaded_files(None);
+        for file in given {
+            if !attachments.iter().any(|sent| sent.id == file.id) {
+                attachments.push(to_uploaded(file));
+            }
+        }
         Some(ChatQueuedMessage {
-            id: self.ids.next(),
+            id: self.new_id(),
             text: message.text,
             tokens: message.tokens,
             reply_to: message.reply_to,
@@ -281,7 +293,7 @@ impl ChatController {
         self.editing_queued = None;
         self.held_for_edit = false;
         self.messages = messages;
-        self.conversation = self.ids.next();
+        self.conversation = self.new_id();
         self.own_allowed.clear();
         self.pending = false;
         self.reply_id = None;

@@ -415,11 +415,18 @@ pub fn remove_form_layout_node<D>(
     layout: &mut Vec<FormLayoutNode<D>>,
     id: &str,
 ) -> Option<FormLayoutNode<D>> {
-    let (parent, index) = {
-        let found = find_form_layout_node(layout, id)?;
-        (found.parent.map(str::to_owned), found.index)
-    };
-    children_mut(layout, parent.as_deref()).map(|children| children.remove(index))
+    // Walks to the node itself: a stored layout may repeat its container's id.
+    for index in 0..layout.len() {
+        if layout[index].id == id {
+            return Some(layout.remove(index));
+        }
+        if let Some(children) = layout[index].children.as_mut()
+            && let Some(node) = remove_form_layout_node(children, id)
+        {
+            return Some(node);
+        }
+    }
+    None
 }
 
 /// Inserts `node` at `place`, its index clamped to the container's children; `false`, leaving the
@@ -439,19 +446,32 @@ pub fn insert_form_layout_node<D>(
     }
 }
 
+/// The node `id` names, the first in document order.
+fn node_mut<'a, D>(
+    layout: &'a mut [FormLayoutNode<D>],
+    id: &str,
+) -> Option<&'a mut FormLayoutNode<D>> {
+    for node in layout {
+        if node.id == id {
+            return Some(node);
+        }
+        if let Some(children) = node.children.as_mut()
+            && let Some(found) = node_mut(children, id)
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
 /// Changes the node `id` names with `update`; `false` when there is none
 /// (`updateFormLayoutNode`).
 pub fn update_form_layout_node<D>(
-    layout: &mut Vec<FormLayoutNode<D>>,
+    layout: &mut [FormLayoutNode<D>],
     id: &str,
     update: impl FnOnce(&mut FormLayoutNode<D>),
 ) -> bool {
-    let Some((parent, index)) = find_form_layout_node(layout, id)
-        .map(|found| (found.parent.map(str::to_owned), found.index))
-    else {
-        return false;
-    };
-    match children_mut(layout, parent.as_deref()).and_then(|children| children.get_mut(index)) {
+    match node_mut(layout, id) {
         Some(node) => {
             update(node);
             true

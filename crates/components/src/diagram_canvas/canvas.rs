@@ -14,11 +14,11 @@ use super::model::{
     DiagramDirection, diagram_bounds, find_connected_node, node_links, snap_to_grid,
     spread_parallel_edges,
 };
-use super::route::{PortPlace, port_point, route_diagram_edge};
+use super::route::{port_point, route_diagram_edge};
 use super::{
     Connecting, DiagramConnection, DiagramEdge, DiagramEdgeEnd, DiagramEdgeRouting, DiagramNode,
-    DiagramNodeAddRequest, DiagramNodeState, DiagramPaletteItem, DiagramViewport, MAX_ZOOM,
-    MIN_ZOOM, Memory, Moving, effective_selection, node_id, select,
+    DiagramNodeAddRequest, DiagramNodeState, DiagramPaletteItem, DiagramPort, DiagramViewport,
+    MAX_ZOOM, MIN_ZOOM, Memory, Moving, effective_selection, node_id, select,
 };
 use crate::{
     SelectionMode,
@@ -250,19 +250,8 @@ pub(super) fn show(
         .moving
         .as_ref()
         .map(|moving| {
-            moving
-                .origins
-                .iter()
-                .map(|(key, origin)| {
-                    let at = *origin + moving.delta;
-                    (
-                        key.clone(),
-                        pos2(
-                            snap_to_grid(at.x, state.grid),
-                            snap_to_grid(at.y, state.grid),
-                        ),
-                    )
-                })
+            shift_origins(&moving.origins, &moving.node, moving.delta, state.grid)
+                .into_iter()
                 .collect()
         })
         .unwrap_or_default();
@@ -287,10 +276,7 @@ pub(super) fn show(
             node.ports
                 .iter()
                 .find(|candidate| &candidate.id == port)
-                .map(|found| PortPlace {
-                    side: found.side,
-                    position: found.position,
-                })
+                .map(DiagramPort::place)
         });
         DiagramEdgeEnd {
             rect: rect_of(node),
@@ -590,7 +576,7 @@ pub(super) fn show(
             let origins = nodes
                 .iter()
                 .filter(|other| group.contains(&other.id))
-                .map(|other| (other.id.clone(), pos2(other.x, other.y)))
+                .map(|other| (other.id.clone(), other.rect().min))
                 .collect();
             state.memory.moving = Some(Moving {
                 node: node.id.clone(),
@@ -616,13 +602,7 @@ pub(super) fn show(
 
         // Ports: buttons in edit mode, marks otherwise (RC-DIAGRAM-CANVAS-1.3, 5.1, 5.2).
         for port in &node.ports {
-            let at = to_screen(port_point(
-                box_,
-                PortPlace {
-                    side: port.side,
-                    position: port.position,
-                },
-            ));
+            let at = to_screen(port_point(box_, port.place()));
             let is_source = state
                 .memory
                 .connecting
@@ -713,7 +693,17 @@ pub(super) fn show(
             .iter()
             .rev()
             .find(|node| screen_rect(rect_of(node)).contains(at));
+        let on_source = |port: &DrawnPort| {
+            state.memory.connecting.as_ref().is_some_and(|connecting| {
+                connecting.node == port.node && connecting.port == port.port
+            })
+        };
         match (on_port, on_node) {
+            // Back on the port it started from, as pressing that port twice.
+            (Some(port), _) if on_source(port) => {
+                state.memory.connecting = None;
+                announce.push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
+            }
             (Some(port), _) => finish = Some((port.node.clone(), Some(port.port.clone()))),
             (None, Some(node)) => finish = Some((node.id.clone(), None)),
             (None, None) => {
@@ -729,13 +719,7 @@ pub(super) fn show(
         && let Some(node) = by_id.get(connecting.node.as_str())
         && let Some(port) = node.ports.iter().find(|port| port.id == connecting.port)
     {
-        let from = to_screen(port_point(
-            rect_of(node),
-            PortPlace {
-                side: port.side,
-                position: port.position,
-            },
-        ));
+        let from = to_screen(port_point(rect_of(node), port.place()));
         painter.extend(Shape::dashed_line(
             &[from, to_screen(pointer)],
             Stroke::new(1.5, theme.accent()),
@@ -822,21 +806,11 @@ pub(super) fn show(
         && let Some(moving) = state.memory.moving.take()
         && moving.delta != Vec2::ZERO
     {
-        let moved: Vec<(String, Pos2)> = moving
-            .origins
-            .iter()
-            .map(|(key, origin)| {
-                let at = *origin + moving.delta;
-                (
-                    key.clone(),
-                    pos2(
-                        snap_to_grid(at.x, state.grid),
-                        snap_to_grid(at.y, state.grid),
-                    ),
-                )
-            })
-            .collect();
-        apply_moves(state, nodes, &moved, &mut announce);
+        let moved = shift_origins(&moving.origins, &moving.node, moving.delta, state.grid);
+        // A drag that ends where it began is no move.
+        if moved != moving.origins {
+            apply_moves(state, nodes, &moved, &mut announce);
+        }
     }
     if let Some((key, action)) = keyed {
         node_action(ui, state, nodes, edges, &shown, &key, action, &mut announce);
@@ -852,6 +826,27 @@ pub(super) fn show(
         remove(state, nodes, edges, &shown, None, &mut announce);
     }
     state.announcements.extend(announce);
+}
+
+/// Every origin moved by the shift that takes the `anchor` node to its snapped place `delta` away:
+/// only the anchor snaps, so nodes moved together keep their distances (`shiftOrigins`).
+fn shift_origins(
+    origins: &[(String, Pos2)],
+    anchor: &str,
+    delta: Vec2,
+    grid: f32,
+) -> Vec<(String, Pos2)> {
+    let shift = origins
+        .iter()
+        .find(|(key, _)| key == anchor)
+        .map_or(delta, |(_, origin)| {
+            let to = *origin + delta;
+            pos2(snap_to_grid(to.x, grid), snap_to_grid(to.y, grid)) - *origin
+        });
+    origins
+        .iter()
+        .map(|(key, origin)| (key.clone(), *origin + shift))
+        .collect()
 }
 
 /// Writes moved nodes back and reads the move.
@@ -941,21 +936,24 @@ fn node_action(
             } else {
                 Vec::new()
             };
-            let moved: Vec<(String, Pos2)> = nodes
+            let origins: Vec<(String, Pos2)> = nodes
                 .iter()
                 .filter(|node| node.id == key || group.contains(&&node.id))
-                .map(|node| {
-                    let at = pos2(node.x, node.y) + step * grid;
-                    (
-                        node.id.clone(),
-                        pos2(
-                            snap_to_grid(at.x, state.grid),
-                            snap_to_grid(at.y, state.grid),
-                        ),
-                    )
-                })
+                .map(|node| (node.id.clone(), node.rect().min))
                 .collect();
+            let moved = shift_origins(&origins, key, step * grid, state.grid);
             apply_moves(state, nodes, &moved, announce);
+            // The moved node stays in view, as one that gains focus does (RC-DIAGRAM-CANVAS-3.4).
+            if let Some(node) = nodes.iter().find(|node| node.id == key)
+                && let Some(size) = state.memory.size
+            {
+                let box_ = node.rect();
+                let drawn = Rect::from_min_max(
+                    state.viewport.to_view(box_.min),
+                    state.viewport.to_view(box_.max),
+                );
+                reveal(state.viewport, drawn, Rect::from_min_size(Pos2::ZERO, size));
+            }
             ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
         }
         NodeKey::Focus(direction) => {

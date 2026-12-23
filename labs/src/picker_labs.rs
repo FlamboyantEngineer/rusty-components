@@ -656,7 +656,7 @@ pub fn select_tree_field(ui: &mut Ui, state: &mut PickerState) {
 }
 
 /// The lab's clock: 5 March 2026, 9:30, so shots stay the same.
-fn lab_now() -> f64 {
+pub(crate) fn lab_now() -> f64 {
     let day = Date::new(2026, 3, 5).map_or(0, Date::days);
     (day * 86_400 + 9 * 3_600 + 30 * 60) as f64
 }

@@ -75,6 +75,7 @@ pub struct ConditionBuilder<'a> {
     max_depth: usize,
     label: Option<String>,
     validate: Option<Validate<'a>>,
+    now: Option<f64>,
 }
 
 impl fmt::Debug for ConditionBuilder<'_> {
@@ -93,6 +94,7 @@ struct Scope<'s, 'a> {
     fields: &'a [FilterField],
     max_depth: usize,
     validate: Option<&'s Validate<'a>>,
+    now: Option<f64>,
     focus: Option<(String, Target)>,
     actions: Vec<Action>,
     changed: bool,
@@ -119,6 +121,7 @@ impl<'a> ConditionBuilder<'a> {
             max_depth: 3,
             label: None,
             validate: None,
+            now: None,
         }
     }
 
@@ -140,6 +143,13 @@ impl<'a> ConditionBuilder<'a> {
         self
     }
 
+    /// The clock, in seconds since 1970 on the local wall clock, for the date editors: their
+    /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
+    pub fn now(mut self, now: f64) -> Self {
+        self.now = Some(now);
+        self
+    }
+
     /// Draws the builder.
     pub fn show(self, ui: &mut Ui) -> ConditionBuilderResponse {
         let id = ui.make_persistent_id(self.id_salt);
@@ -151,6 +161,7 @@ impl<'a> ConditionBuilder<'a> {
             fields: self.fields,
             max_depth: self.max_depth,
             validate: self.validate.as_ref(),
+            now: self.now,
             focus: memory.focus.take(),
             actions: Vec::new(),
             changed: false,
@@ -405,7 +416,7 @@ fn remember_rect(ui: &Ui, id: Id, rect: Rect) {
     let last: Option<Rect> = ui.data(|data| data.get_temp(id));
     if last != Some(rect) {
         ui.data_mut(|data| data.insert_temp(id, rect));
-        ui.ctx().request_repaint();
+        crate::common::lay_out_again(ui.ctx(), last.is_none(), "a condition measured");
     }
 }
 
@@ -446,7 +457,7 @@ fn rule_row(ui: &mut Ui, scope: &mut Scope<'_, '_>, rule: &mut ConditionRule, pl
         ui.spacing_mut().item_spacing.y = 4.0;
         let menu_room = Size::Sm.control_height(tokens);
         let available = ui.available_width();
-        let (scope_id, fields) = (scope.id, scope.fields);
+        let (scope_id, fields, now) = (scope.id, scope.fields, scope.now);
         let mut edited = false;
         row_with_trail(
             ui,
@@ -500,6 +511,7 @@ fn rule_row(ui: &mut Ui, scope: &mut Scope<'_, '_>, rule: &mut ConditionRule, pl
                             width: value_width,
                             density: Density::Compact,
                             gap: 6.0,
+                            now,
                         },
                     );
                 });

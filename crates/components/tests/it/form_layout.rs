@@ -467,3 +467,39 @@ fn a_node_drags_from_its_handle() {
         ["contact", "names", "notes", "first", "last"]
     );
 }
+
+// RC-FORM-LAYOUT-1.3: an edit finds the node itself, also in a layout that repeats a container's
+// id.
+#[test]
+fn edits_reach_nodes_under_a_repeated_container_id() {
+    let row = |children: Vec<FormLayoutNode>| FormLayoutNode::new("x", "row").children(children);
+    let layout = || {
+        vec![
+            row(vec![text("a", "A")]),
+            row(vec![text("b", "B"), text("c", "C")]),
+        ]
+    };
+    for (id, left) in [("c", ["x", "a", "x", "b"]), ("b", ["x", "a", "x", "c"])] {
+        let mut edited = layout();
+        let removed = rusty_components::remove_form_layout_node(&mut edited, id);
+        assert_eq!(removed.map(|node| node.id).as_deref(), Some(id));
+        assert_eq!(ids(&edited), left);
+    }
+    let mut edited = layout();
+    assert!(move_form_layout_node(
+        &mut edited,
+        "c",
+        &FormLayoutPlace::new(None, 0)
+    ));
+    assert_eq!(ids(&edited), ["c", "x", "a", "x", "b"]);
+    assert!(rusty_components::update_form_layout_node(
+        &mut edited,
+        "b",
+        |node| node.label = Some("Changed".to_owned())
+    ));
+    let labels: Vec<_> = flatten_form_layout(&edited)
+        .iter()
+        .map(|node| node.label.clone())
+        .collect();
+    assert_eq!(labels.last().cloned().flatten().as_deref(), Some("Changed"));
+}

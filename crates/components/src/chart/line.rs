@@ -10,7 +10,8 @@ use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::path;
 use super::scale::{Linear, tick_count, time_ticks};
 use super::{
-    Options, Reference, Spread, XValue, format, frame_options, series_color, values_summary,
+    Options, Reference, Spread, XValue, finite_length, format, frame_options, series_color,
+    values_summary,
 };
 use crate::Date;
 use crate::Tone;
@@ -121,9 +122,10 @@ impl LineChart {
         self
     }
 
-    /// The drawing's height in points, 240 by default.
+    /// The drawing's height in points, 240 by default; one that is not finite or is below zero
+    /// leaves it as it was.
     pub fn height(mut self, height: f32) -> Self {
-        self.height = height;
+        self.height = finite_length(height, self.height);
         self
     }
 
@@ -413,8 +415,12 @@ impl LineChart {
                 for index in kept {
                     lone.push(single);
                     let point = &series.points[index];
+                    // The points are in x order: those before it at its x come right before it.
+                    let first = series.points.partition_point(|other| other.0 < point.0);
+                    let at = (point.0.to_bits(), index - first);
                     marks.push(Mark {
-                        key: (series.series.id.clone(), index),
+                        key: (series.series.id.clone(), at),
+                        index,
                         row,
                         along: point.0,
                         hit: Hit::Circle(place(point), 3.0),
@@ -432,7 +438,7 @@ impl LineChart {
         let describe = |at: usize| {
             let mark: &Mark = &marks[at];
             let series = &read[mark.row];
-            let point = &series.points[mark.key.1];
+            let point = &series.points[mark.index];
             let (place, text) = (point.2.text(), format::number(point.1));
             let name = format!("{}, {place}: {text}", series.series.label);
             let tip = Tip {

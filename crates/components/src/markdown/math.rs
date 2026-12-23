@@ -19,8 +19,8 @@ use crate::{
     chat_text_tokens::{TokenPiece, list_text_tokens, split_text_tokens},
     comment_math::{CommentMathPart, split_comment_math},
     common::memory::{recall, remember},
-    math_preview::{MathBox, MathColors, is_math_too_long, lay_out},
-    render_latex_math, sanitize_math_markup,
+    math_preview::{MathBox, MathColors, is_math_too_long, lay_out, typeset_latex},
+    sanitize_math_markup,
 };
 
 /// Math a token stands for: its LaTeX source and whether it is display math.
@@ -138,7 +138,7 @@ pub(super) fn typeset(
         MathTypeset::Invalid(String::new())
     } else {
         renderer.map_or_else(
-            || render_latex_math(&math.source, display),
+            || typeset_latex(ui.ctx(), &math.source, display),
             |renderer| renderer(&math.source, display),
         )
     };
@@ -220,6 +220,9 @@ pub(super) fn paint_rooms(
     rooms: &[MathRoom],
     id: Id,
 ) {
+    // Lengths written in the source never draw math outside its text (RC-MATH-PREVIEW-1.6).
+    let text = galley.rect.translate(origin.to_vec2()).expand(2.0);
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(text));
     for (index, room) in rooms.iter().enumerate() {
         let (above, height) = room.text;
         let at = galley.pos_from_cursor(CCursor::new(room.char));
@@ -227,7 +230,7 @@ pub(super) fn paint_rooms(
         let baseline = at.min.y + (row_height - height) / 2.0 + above;
         let left = at.min.x - room.laid.width;
         let origin = origin.to_vec2();
-        room.laid.paint(ui.painter(), pos2(left, baseline) + origin);
+        room.laid.paint(&painter, pos2(left, baseline) + origin);
         let rect = egui::Rect::from_min_max(
             pos2(left, baseline - room.laid.ascent),
             pos2(at.min.x, baseline + room.laid.descent),

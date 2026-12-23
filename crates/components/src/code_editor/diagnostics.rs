@@ -9,7 +9,7 @@ use crate::Severity;
 
 /// A problem in the source, as the caller reports it (`CodeDiagnostic`). Lines are numbered as
 /// the gutter numbers them (from `first_line_number`); columns count characters from 1.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CodeDiagnostic {
     /// The line it is on.
     pub line: usize,
@@ -74,6 +74,8 @@ impl CodeDiagnostic {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Mark {
     pub range: Range<usize>,
+    /// The same range in characters.
+    pub chars: Range<usize>,
     pub severity: Severity,
     /// The diagnostic's index.
     pub index: usize,
@@ -166,12 +168,20 @@ pub(crate) fn marks(source: &str, diagnostics: &[CodeDiagnostic], first_line: us
             };
             Some(Mark {
                 range,
+                chars: 0..0,
                 severity: diagnostic.severity,
                 index,
             })
         })
         .collect();
     marks.sort_by_key(|mark| (mark.range.start, mark.range.end));
+    // The marks come in order, so each is counted from the one before.
+    let (mut at, mut chars) = (0, 0);
+    for mark in &mut marks {
+        chars += source[at..mark.range.start].chars().count();
+        at = mark.range.start;
+        mark.chars = chars..chars + source[mark.range.clone()].chars().count();
+    }
     marks
 }
 

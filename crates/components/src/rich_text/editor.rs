@@ -247,12 +247,10 @@ impl<'a> RichTextEditor<'a> {
     ) -> (RichTextEditorResponse, FieldReport) {
         let theme = Theme::of(ui);
         let memory_id = context.id.with("state");
-        let mut memory: Memory =
-            ui.data(|data| data.get_temp(memory_id))
-                .unwrap_or_else(|| Memory {
-                    committed: Some(self.value.clone()),
-                    ..Memory::default()
-                });
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
+            committed: Some(self.value.clone()),
+            ..Memory::default()
+        });
         let committed = self
             .committed
             .cloned()

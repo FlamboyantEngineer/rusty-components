@@ -10,12 +10,9 @@ use egui::{
     accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
+use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
 
-use crate::{
-    Glyph, TextMatch, TextMatchQuery,
-    common::galley,
-    text_match::{MatchOptions, normalize_match_text},
-};
+use crate::{Glyph, TextMatch, TextMatchQuery, common::galley};
 
 /// One choice in a picker: an id the value holds, the label it shows and optional parts
 /// (`PickerOption`, RC-COMBOBOX-2.1).
@@ -184,6 +181,17 @@ impl PickValue<'_> {
     }
 }
 
+/// Takes `picked` out of `values`, or adds it at the end; every id is held once afterwards.
+pub(crate) fn toggle_id(values: &mut Vec<String>, picked: &str) {
+    let mut seen = std::collections::HashSet::new();
+    values.retain(|id| seen.insert(id.clone()));
+    if seen.contains(picked) {
+        values.retain(|id| id != picked);
+    } else {
+        values.push(picked.to_owned());
+    }
+}
+
 /// Every option of `entries`, sections opened, in list order.
 pub fn picker_options(entries: &[PickerEntry]) -> impl Iterator<Item = &PickerOption> {
     entries.iter().flat_map(|entry| match entry {
@@ -192,8 +200,8 @@ pub fn picker_options(entries: &[PickerEntry]) -> impl Iterator<Item = &PickerOp
     })
 }
 
-/// The entries whose option labels contain `text`, ignoring case; sections left empty are dropped
-/// (RC-COMBOBOX-2.2).
+/// The entries whose option labels contain `text`, ignoring case and accents; sections left empty
+/// are dropped (RC-COMBOBOX-2.2).
 pub fn filter_picker_entries(entries: &[PickerEntry], text: &str) -> Vec<PickerEntry> {
     filtered_entries(entries, text).into_owned()
 }
@@ -203,11 +211,11 @@ pub(crate) fn filtered_entries<'e>(
     entries: &'e [PickerEntry],
     text: &str,
 ) -> std::borrow::Cow<'e, [PickerEntry]> {
-    let needle = text.to_lowercase();
+    let needle = fold_base(text);
     if needle.is_empty() {
         return std::borrow::Cow::Borrowed(entries);
     }
-    let keeps = |option: &PickerOption| option.label.to_lowercase().contains(&needle);
+    let keeps = |option: &PickerOption| fold_base(&option.label).contains(&needle);
     keep_entries(entries, keeps).into()
 }
 
@@ -238,9 +246,32 @@ pub(crate) fn keep_entries(
         .collect()
 }
 
-/// `text` folded for comparing labels: case and composition ignored.
-pub(crate) fn fold(text: &str) -> String {
-    normalize_match_text(text.trim(), MatchOptions::default())
+/// `text` folded for comparing whole labels: case and composition ignored, accents, separators and
+/// spaces kept (ui-components' `foldMatchCase`).
+pub(crate) fn fold_case(text: &str) -> String {
+    let lower = text.nfc().collect::<String>().to_lowercase();
+    lower
+        .nfc()
+        .map(|c| if c == 'ς' { 'σ' } else { c })
+        .collect()
+}
+
+/// `text` folded for searching labels: case, accents and composition ignored, separators and spaces
+/// kept (React Aria's `contains` at the base sensitivity).
+fn fold_base(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    let bare = text.nfd().filter(|c| !is_combining_mark(*c));
+    let lower = bare.collect::<String>().to_lowercase();
+    lower
+        .chars()
+        .map(|c| match c {
+            'ς' => 'σ',
+            'ı' => 'i',
+            _ => c,
+        })
+        .collect()
 }
 
 /// A row of a picker's list.

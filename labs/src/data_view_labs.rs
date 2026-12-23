@@ -1687,6 +1687,7 @@ fn column_filters(ui: &mut Ui, lab: &mut TableLab) {
                     .filter(ColumnFilter::Date),
             ];
             let response = Table::new("Filtered fruit", &lab.fruit, &columns, |row| row.id.clone())
+                .now(crate::picker_labs::lab_now())
                 .show_with(ui, &mut lab.filters, |ui, row, slot| {
                     if slot == TableSlot::Cell("picked") {
                         let theme = Theme::of(ui);

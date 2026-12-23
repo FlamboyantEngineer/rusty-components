@@ -617,3 +617,166 @@ fn rc_diagram_canvas_5_3_a_pressed_palette_item_asks_for_a_node_mid_view() {
         "snapped: {added:?}"
     );
 }
+
+/// Presses at `from`, moves through `steps` (from there) and releases at the last.
+fn drag(harness: &mut Harness<'_, Owner>, from: Pos2, steps: &[egui::Vec2]) {
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(Event::PointerMoved(from));
+    harness.event(button(from, true));
+    harness.run();
+    let mut at = from;
+    for step in steps {
+        at = from + *step;
+        harness.event(Event::PointerMoved(at));
+        harness.run();
+    }
+    harness.event(button(at, false));
+    harness.run();
+}
+
+fn origins(harness: &Harness<'_, Owner>) -> Vec<Pos2> {
+    let nodes = &harness.state().nodes;
+    nodes.iter().map(|node| pos2(node.x, node.y)).collect()
+}
+
+/// Three nodes off the grid, all selected.
+fn off_grid() -> Harness<'static, Owner> {
+    let mut harness = canvas(true);
+    let owner = harness.state_mut();
+    for (node, (x, y)) in owner
+        .nodes
+        .iter_mut()
+        .zip([(0.0, 0.0), (153.0, 47.0), (306.0, 94.0)])
+    {
+        (node.x, node.y) = (x, y);
+    }
+    owner.selection = ["a", "b", "c"].map(str::to_owned).into();
+    harness.run();
+    harness
+}
+
+#[test]
+fn rc_diagram_canvas_4_3_nodes_moved_together_keep_their_distances() {
+    let mut harness = off_grid();
+    let inlet = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
+    drag(
+        &mut harness,
+        inlet.center(),
+        &[vec2(12.0, 6.0), vec2(33.0, 18.0)],
+    );
+    // The dragged node snaps; the others follow it by as much.
+    assert_eq!(
+        origins(&harness),
+        [pos2(30.0, 20.0), pos2(183.0, 67.0), pos2(336.0, 114.0)]
+    );
+}
+
+#[test]
+fn rc_diagram_canvas_4_3_a_drag_that_snaps_back_changes_nothing() {
+    let mut harness = off_grid();
+    let inlet = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
+    drag(
+        &mut harness,
+        inlet.center(),
+        &[vec2(20.0, 0.0), vec2(3.0, 2.0)],
+    );
+    assert_eq!(
+        origins(&harness),
+        [pos2(0.0, 0.0), pos2(153.0, 47.0), pos2(306.0, 94.0)]
+    );
+    assert!(harness.query_by_label("3 nodes moved").is_none());
+}
+
+#[test]
+fn rc_diagram_canvas_4_4_the_selection_moves_by_the_focused_nodes_step() {
+    let mut harness = off_grid();
+    focus_node(&mut harness, "Filter");
+    press_key(&mut harness, Key::ArrowRight, Modifiers::NONE);
+    // The focused node snaps to (160, 50); the others follow it by as much.
+    assert_eq!(
+        origins(&harness),
+        [pos2(7.0, 3.0), pos2(160.0, 50.0), pos2(313.0, 97.0)]
+    );
+}
+
+#[test]
+fn rc_diagram_canvas_5_1_a_connection_dropped_on_its_own_port_is_given_up() {
+    let mut harness = canvas(true);
+    harness.run();
+    let port = harness.get_by_label("Inlet, out").rect().center();
+    drag(&mut harness, port, &[vec2(60.0, 0.0), vec2(1.0, 1.0)]);
+    assert_eq!(harness.state().connected, None);
+    // No connection is left under way: Enter on a node connects nothing.
+    focus_node(&mut harness, "Outlet");
+    press_key(&mut harness, Key::Enter, Modifiers::NONE);
+    assert_eq!(harness.state().connected, None);
+}
+
+#[test]
+fn rc_diagram_canvas_3_1_an_unusable_stored_view_is_cleaned_before_it_is_drawn() {
+    let view = |x, y, zoom| DiagramViewport { x, y, zoom };
+    for (stored, used) in [
+        (view(10.0, 20.0, 0.0), view(10.0, 20.0, 25.0)),
+        (view(10.0, 20.0, -50.0), view(10.0, 20.0, 25.0)),
+        (view(10.0, 20.0, 9000.0), view(10.0, 20.0, 400.0)),
+        (view(10.0, 20.0, f32::NAN), view(10.0, 20.0, 100.0)),
+        (view(10.0, 20.0, f32::INFINITY), view(10.0, 20.0, 100.0)),
+        (view(f32::NAN, f32::INFINITY, 50.0), view(0.0, 0.0, 50.0)),
+    ] {
+        let mut harness = canvas(true);
+        harness.state_mut().viewport = stored;
+        harness.run();
+        assert_eq!(harness.state().viewport, used, "{stored:?}");
+        harness.get_by_role_and_label(Role::Group, "Inlet");
+    }
+}
+
+#[test]
+fn rc_diagram_canvas_1_2_a_node_without_usable_numbers_is_drawn_and_can_be_moved() {
+    let mut harness = canvas(true);
+    let node = &mut harness.state_mut().nodes[0];
+    (node.x, node.y) = (f32::NAN, f32::INFINITY);
+    (node.width, node.height) = (Some(f32::NAN), Some(-20.0));
+    node.ports[0].position = f32::NAN;
+    assert_eq!(node.rect(), rect(0.0, 0.0, 160.0, 48.0));
+    focus_node(&mut harness, "Inlet");
+    harness.run();
+    let drawn = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
+    let port = harness.get_by_label("Inlet, out").rect();
+    assert!(
+        port.center().distance(drawn.right_center()) < 1.0,
+        "{port:?} on {drawn:?}"
+    );
+    press_key(&mut harness, Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(origins(&harness)[0], pos2(10.0, 0.0));
+}
+
+#[test]
+fn rc_diagram_canvas_1_4_and_3_3_builders_take_any_number() {
+    let port = DiagramPort::new("out", DiagramPortSide::Right, "out");
+    for (given, kept) in [(f32::NAN, "0.5"), (-1.0, "0"), (7.0, "1")] {
+        assert_eq!(port.clone().position(given).position.to_string(), kept);
+    }
+    let bounds = rect(0.0, 0.0, 100.0, 100.0);
+    let fitted = DiagramViewport::fit(bounds, vec2(50.0, 50.0), 100.0, 25.0);
+    assert_eq!(fitted.zoom.to_string(), "100", "the lower limit wins");
+}
+
+#[test]
+fn rc_diagram_canvas_3_4_a_node_moved_from_the_keyboard_stays_in_view() {
+    let mut harness = canvas(true);
+    harness.run();
+    focus_node(&mut harness, "Filter");
+    for _ in 0..14 {
+        press_key(&mut harness, Key::ArrowRight, Modifiers::SHIFT);
+        let node = harness.get_by_role_and_label(Role::Group, "Filter").rect();
+        // The harness is 700 wide with a margin of 8, and the view keeps 16 more free.
+        assert!(node.right() < 676.5, "the node ends at {}", node.right());
+    }
+    assert_eq!(origins(&harness)[1], pos2(900.0, 80.0));
+}

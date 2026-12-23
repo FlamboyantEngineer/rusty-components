@@ -9,3 +9,9 @@ Reference: ui-components `specs/DRAG-HANDLE.md`, `labs/reference/drag-handle.css
   `DragHandle::keyboard_drag_requested` reports Enter on the focused handle.
 - **1.2** It stays out of the tab sequence unless `tab_stop(true)`.
 - **1.3** `enabled(false)` disables it, dimmed, for a row that cannot move.
+- **1.4** Where a whole item drags (a table row or column header, a list row, a board card, a
+  tab), the mouse drags it from anywhere on it. A finger scrolls instead, and picks the item up
+  after a long press, or at once from its handle. A tab with a menu opens the menu on a long press.
+- **1.5** A table row, a list row, or a board card or column held within 24 points of the edge of
+  what scrolls, or past it, scrolls it that way, faster the nearer it is: rows up and down, a
+  board sideways. It stops at the end of the content.

@@ -136,7 +136,6 @@ impl EventChart {
         let id = ui.make_persistent_id(self.id_salt);
         let memory = frame::Memory::load(ui, id, &self.options);
         let mut view = ViewState::load(ui, id, &self.view);
-        let before = view.range;
         let scale = self.view.scale;
         let ordered = self.ordered();
         let drawable: Vec<&ChartEvent> = ordered
@@ -149,7 +148,10 @@ impl EventChart {
                 .iter()
                 .flat_map(|event| [event.start, event.end.unwrap_or(event.start)]),
             scale,
-        );
+        )
+        .map(|ends| viewport::widen(ends, scale));
+        let visible = |view: &ViewState| extent.map(|extent| view.visible(scale, extent));
+        let before = visible(&view);
         let count = ordered.len();
         let table = |_: &frame::Memory| Table {
             columns: vec!["Point".to_owned(), "Start".to_owned(), "End".to_owned()],
@@ -185,7 +187,7 @@ impl EventChart {
                 active
             },
         );
-        let range_changed = view.range != before;
+        let range_changed = viewport::moved(before, visible(&view));
         view.store(ui, id);
         ViewResponse {
             chart,
@@ -237,6 +239,7 @@ impl EventChart {
         let line = Rect::from_x_y_ranges(x_range.0..=x_range.1, rect.min.y..=rect.min.y + AXIS_Y);
         frame::paint_axis(ui, line, Side::Bottom, &ticks, false);
         let centre = rect.min.y + CENTRE_Y;
+        let mut seen = marks::Places::default();
         let marks: Vec<Mark> = events
             .iter()
             .enumerate()
@@ -260,7 +263,8 @@ impl EventChart {
                     ))
                 };
                 Some(Mark {
-                    key: (event.id.clone(), index),
+                    key: (event.id.clone(), seen.next(&event.id)),
+                    index,
                     row: 0,
                     along: event.start,
                     hit,
@@ -269,7 +273,7 @@ impl EventChart {
             })
             .collect();
         let describe = |at: usize| {
-            let event = &events[marks[at].key.1];
+            let event = &events[marks[at].index];
             let detail = self.detail(event);
             let name = format!("{}, {detail}", event.label);
             let tip = Tip {

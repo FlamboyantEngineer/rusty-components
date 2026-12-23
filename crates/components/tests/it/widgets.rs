@@ -8,8 +8,9 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Badge, Button, Checkbox, DropdownMenu, MenuItem, Radio, SegmentedChoice, Select, Shortcut,
-    Switch, Tabs, ToggleButton, Tone,
+    Badge, Button, Carousel, Checkbox, Choice, ChoiceGroup, DropdownMenu, MenuItem,
+    MultiChoiceGroup, Outline, OutlineHeading, ProgressBar, Radio, SegmentedChoice, Select,
+    Shortcut, SkeletonText, Switch, Tabs, ToggleButton, Tone, Wizard, WizardStep,
 };
 
 #[derive(Default)]
@@ -515,4 +516,275 @@ fn shortcut_reads_key_names() {
     });
     let _ = harness.get_by_label("Ctrl+Escape+K");
     let _ = harness.get_by_label("Shift+ArrowUp");
+}
+
+// RC-SEPARATOR-1.2: a rule is decoration, not a splitter between panes; its label is text.
+// Running the harness fails on any nameless node.
+#[test]
+fn a_separator_is_no_splitter() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(rusty_components::Separator::horizontal());
+        ui.add(rusty_components::Separator::horizontal().label("Older"));
+        ui.horizontal(|ui| ui.add(rusty_components::Separator::vertical()));
+    });
+    harness.run();
+    assert_eq!(harness.query_all_by_role(Role::Splitter).count(), 0);
+    harness.get_by_role_and_label(Role::Label, "Older");
+}
+
+// RC-CHECKBOX-1.2, RC-CHECKBOX-1.3: assistive technology hears that a box is mixed or invalid.
+#[test]
+fn a_checkbox_tells_mixed_and_invalid() {
+    let harness = Harness::new_ui_state(
+        |ui, on: &mut bool| {
+            ui.add(Checkbox::new(on, "All").indeterminate(true).invalid(true));
+            ui.add(Checkbox::new(on, "One"));
+        },
+        false,
+    );
+    let all = harness.get_by_role_and_label(Role::CheckBox, "All");
+    assert_eq!(all.accesskit_node().toggled(), Some(Toggled::Mixed));
+    assert!(all.accesskit_node().data().invalid().is_some());
+    let one = harness.get_by_role_and_label(Role::CheckBox, "One");
+    assert_eq!(one.accesskit_node().toggled(), Some(Toggled::False));
+    assert!(one.accesskit_node().data().invalid().is_none());
+}
+
+// RC-PROGRESS-2.1: an amount that is no number reads as nothing done and comes to rest.
+#[test]
+fn a_progress_bar_of_no_number_is_empty() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(ProgressBar::new(f32::NAN).label("Import"));
+    });
+    harness.run();
+    let bar = harness.get_by_role_and_label(Role::ProgressIndicator, "Import");
+    assert_eq!(bar.accesskit_node().numeric_value(), Some(0.0));
+}
+
+/// Where `text` is painted.
+fn painted(harness: &Harness<'_>, text: &str) -> egui::Rect {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == text => {
+                Some(shape.galley.rect.translate(shape.pos.to_vec2()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{text} is not painted"))
+}
+
+// RC-PROGRESS-2.5: a long label wraps in the room the percentage leaves, 8 px from it.
+#[test]
+fn a_long_progress_label_wraps_before_the_percentage() {
+    const LABEL: &str = "Uploading the quarterly report";
+    let harness = Harness::new_ui(|ui| {
+        ui.add(ProgressBar::new(0.4).label(LABEL).width(150.0));
+    });
+    let bar = harness
+        .get_by_role_and_label(Role::ProgressIndicator, LABEL)
+        .rect();
+    let (label, value) = (painted(&harness, LABEL), painted(&harness, "40%"));
+    assert!(
+        label.max.x + 8.0 <= value.min.x + 0.5,
+        "{label:?} {value:?}"
+    );
+    assert!(
+        label.max.y <= bar.max.y - 6.0,
+        "the track is under the label"
+    );
+}
+
+// RC-SEGMENTED-1.7: Tab enters a group once, on its selected segment, and then leaves it.
+#[test]
+fn a_segmented_choice_is_one_tab_stop() {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut Option<u8>| {
+            let options = [1, 2, 3].map(|n| (Some(n), format!("Part {n}")));
+            ui.add(SegmentedChoice::new(value, options));
+            ui.add(Button::new("After"));
+        },
+        Some(2),
+    );
+    let focused = |harness: &mut Harness<'_, Option<u8>>, role, label: &str| {
+        harness.run();
+        harness.get_by_role_and_label(role, label).is_focused()
+    };
+    harness.key_press(Key::Tab);
+    assert!(focused(&mut harness, Role::RadioButton, "Part 2"));
+    harness.key_press(Key::ArrowRight);
+    assert!(focused(&mut harness, Role::RadioButton, "Part 3"));
+    harness.key_press(Key::Tab);
+    assert!(focused(&mut harness, Role::Button, "After"));
+    *harness.state_mut() = None;
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::Tab);
+    assert!(focused(&mut harness, Role::RadioButton, "Part 1"));
+}
+
+// RC-PROGRESS-2.1: a half percent rounds up, as a reader rounds the digits.
+#[test]
+fn a_half_percent_rounds_up() {
+    let harness = Harness::new_ui(|ui| {
+        ui.add(ProgressBar::new(0.125));
+        ui.add(ProgressBar::new(0.025));
+    });
+    painted(&harness, "13%");
+    painted(&harness, "3%");
+}
+
+const CONSENT: &str = "I agree that the notes of this meeting may be shared with every member of \
+                       the team";
+
+// RC-CHECKBOX-1.4, RC-CHOICE-GROUP-1.6: a long label wraps within a column, and what follows
+// keeps the column's width; in a row it stays on one line.
+#[test]
+fn long_choice_labels_wrap_in_a_column() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(220.0, 900.0))
+        .build_ui_state(
+            |ui, (after, row): &mut (f32, f32)| {
+                let start = ui.available_width();
+                ui.add(Checkbox::new(&mut false, CONSENT));
+                ui.add(Switch::new(&mut false, CONSENT));
+                ui.add(Radio::new(&mut 0, 1, CONSENT));
+                let _ = ChoiceGroup::new("Pick", &mut None)
+                    .width(150.0)
+                    .choice(Choice::new(1, CONSENT))
+                    .show(ui);
+                let _ = MultiChoiceGroup::new("Mark", &mut Vec::new())
+                    .width(150.0)
+                    .choice(Choice::new(1, CONSENT))
+                    .show(ui);
+                *after = ui.available_width() - start;
+                egui::ScrollArea::horizontal().show(ui, |ui| {
+                    *row = ui
+                        .horizontal(|ui| {
+                            ui.add(Checkbox::new(&mut false, "A longer label in a row"))
+                        })
+                        .inner
+                        .rect
+                        .height();
+                });
+            },
+            (0.0, 0.0),
+        );
+    harness.run();
+    for role in [Role::CheckBox, Role::Switch, Role::RadioButton] {
+        for node in harness.get_all_by_role_and_label(role, CONSENT) {
+            assert!(node.rect().max.x <= 220.0, "{role:?} {:?}", node.rect());
+            assert!(node.rect().height() > 40.0, "{role:?} {:?}", node.rect());
+        }
+    }
+    assert!(harness.state().0.abs() < 0.5, "the column keeps its width");
+    assert!(harness.state().1 < 40.0, "a row keeps one line");
+}
+
+// RC-SEGMENTED-1.3: a column narrower than its labels shares its width; the names stay whole.
+#[test]
+fn a_segmented_choice_fits_a_narrow_column() {
+    for equal in [true, false] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(300.0, 200.0))
+            .build_ui_state(
+                move |ui, (value, room): &mut (u8, f32)| {
+                    ui.add(
+                        SegmentedChoice::new(
+                            value,
+                            [(1, "Quarterly overview"), (2, "Activity"), (3, "Settings")],
+                        )
+                        .equal(equal),
+                    );
+                    *room = ui.available_width();
+                },
+                (1, 0.0),
+            );
+        harness.run();
+        assert!(
+            harness.state().1 < 300.0,
+            "equal {equal}: {}",
+            harness.state().1
+        );
+        harness.get_by_role_and_label(Role::RadioButton, "Quarterly overview");
+        let last = harness.get_by_role_and_label(Role::RadioButton, "Settings");
+        assert!(
+            last.rect().max.x <= 292.5,
+            "equal {equal}: {:?}",
+            last.rect()
+        );
+        last.click();
+        harness.run();
+        assert_eq!(harness.state().0, 3, "equal {equal}");
+    }
+}
+
+// RC-SKELETON-3.2, RC-OUTLINE-1.5, RC-WIZARD-1.5, RC-CAROUSEL-1.7: in a grid cell the parts
+// stand below each other and the cell keeps its width.
+#[test]
+fn block_widgets_keep_their_width_in_a_grid() {
+    type Draw = fn(&mut egui::Ui);
+    let widgets: [(&str, Draw); 4] = [
+        ("skeleton", |ui| {
+            ui.add(SkeletonText::new(3));
+        }),
+        ("outline", |ui| {
+            let headings = ["One", "Two", "Three", "Four", "Five"]
+                .map(|text| OutlineHeading::new(text, text, 1));
+            let _ = Outline::new("outline", &headings).show(ui);
+        }),
+        ("wizard", |ui| {
+            let steps = ["A", "B", "C", "D"].map(|step| WizardStep::new(step, step));
+            let _ = Wizard::new("wizard", &steps).show(ui, |ui, _| ui.label("Panel"));
+        }),
+        ("carousel", |ui| {
+            let _ = Carousel::new("pictures", "Pictures", 3).show(ui, |ui, _| {
+                ui.label("Slide");
+            });
+        }),
+    ];
+    for (name, draw) in widgets {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(600.0, 500.0))
+            .build_ui_state(
+                move |ui, size: &mut egui::Vec2| {
+                    *size = egui::Grid::new("grid")
+                        .show(ui, |ui| {
+                            ui.label("a");
+                            draw(ui);
+                            ui.end_row();
+                        })
+                        .response
+                        .rect
+                        .size();
+                },
+                egui::Vec2::ZERO,
+            );
+        harness.run_steps(10);
+        let early = *harness.state();
+        harness.run_steps(40);
+        let late = *harness.state();
+        assert!((late.x - early.x).abs() < 0.5, "{name}: {early:?} {late:?}");
+        assert!(late.x <= 600.0, "{name}: {late:?}");
+    }
+    let lines = |in_row: bool| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, height: &mut f32| {
+                *height = if in_row {
+                    ui.horizontal(|ui| ui.add(SkeletonText::new(3))).inner
+                } else {
+                    ui.add(SkeletonText::new(3))
+                }
+                .rect
+                .height();
+            },
+            0.0,
+        );
+        harness.run_steps(3);
+        *harness.state()
+    };
+    assert!(
+        (lines(true) - lines(false)).abs() < 0.5,
+        "lines stack in a row"
+    );
 }

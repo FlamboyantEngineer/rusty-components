@@ -6,7 +6,10 @@ use std::fmt;
 use egui::{Align, Id, IdSalt, Layout, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Theme, Weight};
 
-use crate::common::access::{accesskit_node, widget_info};
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    column,
+};
 use crate::{
     Button, Form, InlineError, Step, StepStatus, Steps, Variant, common::galley, heading, strings,
 };
@@ -99,6 +102,8 @@ struct WizardMemory {
 /// What [`Wizard::show`] reports.
 #[derive(Debug)]
 pub struct WizardResponse<R> {
+    /// The wizard's id, which [`Wizard::reset`] takes.
+    pub id: Id,
     /// What the step's content returned, when a step shows.
     pub inner: Option<R>,
     /// The wizard.
@@ -221,6 +226,7 @@ impl<'a> Wizard<'a> {
             }
         });
         WizardResponse {
+            id: response.id,
             inner,
             response: response.response,
             current: response.current,
@@ -232,9 +238,29 @@ impl<'a> Wizard<'a> {
         }
     }
 
+    /// Starts the wizard `id` ([`WizardResponse::id`]) over: the first step, no marks, and forms
+    /// that show no validation yet (RC-WIZARD-2.8). The values, and a step held with
+    /// [`Self::current`], are the caller's to clear.
+    pub fn reset(ctx: &egui::Context, id: Id) {
+        ctx.data_mut(|data| {
+            data.remove::<WizardMemory>(id);
+            *data.get_temp_mut_or_default::<u64>(id.with("run")) += 1;
+        });
+        ctx.request_repaint();
+    }
+
     /// The body of [`Self::show`], compiled once.
     #[allow(clippy::too_many_lines)]
     fn show_dyn(
+        self,
+        ui: &mut Ui,
+        content: &mut dyn FnMut(&mut Ui, &WizardStep),
+    ) -> WizardResponse<()> {
+        crate::common::upright(ui, |ui| self.show_dyn_upright(ui, content))
+    }
+
+    /// [`Self::show_dyn`] in a layout that runs down from the top left.
+    fn show_dyn_upright(
         mut self,
         ui: &mut Ui,
         content: &mut dyn FnMut(&mut Ui, &WizardStep),
@@ -265,6 +291,10 @@ impl<'a> Wizard<'a> {
             .filter(|key| has(key))
             .or_else(|| memory.shown.clone().filter(|key| has(key)))
             .or_else(|| steps.first().map(|step| step.id.clone()));
+        // The first step took the kept one's place: a step that comes back does not take over.
+        if self.current.is_none() && memory.current.as_deref().is_some_and(|key| !has(key)) {
+            memory.current.clone_from(&shown);
+        }
         if memory.shown != shown {
             // Another step shows: its failure, finish and attempt are over.
             if memory.attempt.take().is_some() {
@@ -321,8 +351,10 @@ impl<'a> Wizard<'a> {
         let mut back = false;
         let mut skip = false;
         let mut pressed_step = None;
-        let response = ui
-            .scope_builder(UiBuilder::new().id_salt(id), |ui| {
+        // A block of its own: in a row or a grid cell the parts still stack (RC-WIZARD-1.5).
+        let width = ui.available_width();
+        let response = column(ui, width, |ui| {
+            ui.scope_builder(UiBuilder::new().id_salt(id), |ui| {
                 if let Some(label) = &label {
                     accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                         node.set_role(egui::accesskit::Role::Group);
@@ -372,7 +404,10 @@ impl<'a> Wizard<'a> {
                         cancelled = footer(ui, &theme, Footer::default()).cancel;
                         return;
                     };
-                    let form = Form::new((id, step.id.as_str())).show(ui, |ui, form| {
+                    let run: u64 = ui
+                        .data(|data| data.get_temp(id.with("run")))
+                        .unwrap_or_default();
+                    let form = Form::new((id, step.id.as_str(), run)).show(ui, |ui, form| {
                         // `.ui-wizard__form { gap: 12px }`.
                         ui.spacing_mut().item_spacing.y = 12.0;
                         // `.ui-wizard__panel { gap: 8px; min-height: 64px }`, faded while pending.
@@ -438,7 +473,12 @@ impl<'a> Wizard<'a> {
                     draw_form(ui);
                 }
             })
-            .response;
+            .response
+        })
+        .inner;
+
+        // A step the host held back takes no focus when it shows later (RC-WIZARD-3.1).
+        memory.focus = None;
 
         // The moves the reader made this frame.
         if pending || finished {
@@ -496,6 +536,7 @@ impl<'a> Wizard<'a> {
         }
         ui.data_mut(|data| data.insert_temp(id, memory));
         WizardResponse {
+            id,
             inner,
             response,
             current,

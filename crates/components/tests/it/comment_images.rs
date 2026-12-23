@@ -311,3 +311,117 @@ fn markdown_rows_show_images() {
     harness.get_by_role_and_label(Role::Button, "View image: Diagram");
     harness.get_by_label_contains("After");
 }
+
+/// Opens the description editor of the `index`th image of the draft from its menu.
+fn describe(harness: &mut Harness<'_, Host>, index: usize) {
+    harness
+        .get_all_by_role_and_label(Role::Button, "Image options")
+        .nth(index)
+        .unwrap()
+        .click();
+    harness.run();
+    harness.get_by_label("Edit description").click();
+    harness.run();
+}
+
+fn description(harness: &Harness<'_, Host>) -> Option<(String, bool)> {
+    harness
+        .query_by_role_and_label(Role::TextInput, "Image description")
+        .map(|field| {
+            (
+                field.accesskit_node().value().unwrap_or_default(),
+                field.is_focused(),
+            )
+        })
+}
+
+// RC-COMMENT-COMPOSER-3.4: Edit description opens a focused field; Enter and Save write it,
+// Escape and Cancel leave the image as it was.
+#[test]
+fn the_menu_edits_the_description() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    harness.state_mut().insert = vec![CommentImageData::new("stored:40x30", "")];
+    harness.run();
+    describe(&mut harness, 0);
+    assert_eq!(description(&harness), Some((String::new(), true)));
+    harness
+        .get_by_role_and_label(Role::TextInput, "Image description")
+        .type_text("Plan");
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().draft, "![Plan](stored:40x30)\n");
+    assert_eq!(description(&harness), None);
+
+    for by_key in [true, false] {
+        describe(&mut harness, 0);
+        assert_eq!(description(&harness), Some(("Plan".to_owned(), true)));
+        harness
+            .get_by_role_and_label(Role::TextInput, "Image description")
+            .type_text(" B");
+        harness.run();
+        if by_key {
+            harness.key_press(egui::Key::Escape);
+        } else {
+            harness
+                .get_all_by_role_and_label(Role::Button, "Cancel")
+                .next()
+                .unwrap()
+                .click();
+        }
+        harness.run();
+        assert_eq!(description(&harness), None);
+        assert_eq!(harness.state().draft, "![Plan](stored:40x30)\n");
+    }
+
+    describe(&mut harness, 0);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Image description")
+        .type_text(" C");
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!(harness.state().draft, "![Plan C](stored:40x30)\n");
+}
+
+// RC-COMMENT-COMPOSER-3.4: the description goes to the image it was opened for, also when an
+// earlier image leaves the draft meanwhile or its own upload is stored.
+#[test]
+fn a_description_follows_its_image() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    harness.state_mut().insert = vec![
+        CommentImageData::new("stored:40x30", "A"),
+        CommentImageData::new(pending_image_source("u1"), ""),
+        CommentImageData::new("stored:20x20", "C"),
+    ];
+    harness.state_mut().uploads =
+        vec![ImageUpload::new("u1").status(ImageUploadStatus::Uploading(Some(0.5)))];
+    harness.run();
+    describe(&mut harness, 1);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Image description")
+        .type_text("B");
+    harness.run();
+    harness
+        .get_all_by_role_and_label(Role::Button, "Image options")
+        .next()
+        .unwrap()
+        .click();
+    harness.run();
+    harness.get_by_label("Remove image").click();
+    harness.run();
+    harness.state_mut().uploads[0].status = ImageUploadStatus::Stored {
+        source: "stored:30x30".to_owned(),
+        alt: None,
+    };
+    harness.run();
+    assert_eq!(description(&harness).map(|d| d.0).as_deref(), Some("B"));
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!(
+        harness.state().draft,
+        "![B](stored:30x30) ![C](stored:20x20)\n"
+    );
+}

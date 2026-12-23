@@ -415,3 +415,256 @@ fn read_only_refuses_edits() {
     assert_eq!(harness.state().value, Some(d("5")));
     assert_eq!(harness.state().commits, 0);
 }
+
+// RC-NUMBER-FIELD-2.1: a press outside the field reads the draft at once, so a button drawn
+// before the field acts on the number typed; leaving then commits nothing more.
+#[test]
+fn a_button_above_the_field_reads_the_typed_number() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (value, saved, commits): &mut (Option<Decimal>, Vec<Option<Decimal>>, u32)| {
+            if ui.add(rusty_components::Button::new("Save")).clicked() {
+                saved.push(*value);
+            }
+            let edit = NumberField::new("Amount", value)
+                .committed_value(Some(Decimal::from(1)))
+                .show(ui);
+            *commits += u32::from(edit.committed);
+        },
+        (Some(d("1")), Vec::new(), 0),
+    );
+    typed(&mut harness, "Amount", "57");
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!(harness.state().1, [Some(d("57"))]);
+    assert_eq!(harness.state().0, Some(d("57")));
+    assert_eq!(harness.state().2, 1, "one commit for one edit");
+}
+
+// RC-NUMBER-FIELD-2.1: a number assistive technology sets without moving focus becomes the value.
+#[test]
+fn a_number_set_without_focus_commits() {
+    let mut harness = harness(Some(d("42")), |value| NumberField::new("Level", value));
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Level")
+        .set_text_value_accesskit("7");
+    harness.run();
+    assert_eq!(harness.state().value, Some(d("7")));
+    assert_eq!(harness.state().commits, 1);
+}
+
+// RC-NUMBER-FIELD-2.3: Escape puts a typed draft back first; with nothing typed it goes on and
+// closes the dialog around the field.
+#[test]
+fn escape_without_a_draft_closes_the_dialog() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (open, value): &mut (bool, Option<Decimal>)| {
+            let _ = rusty_components::Dialog::new("settings")
+                .title("Settings")
+                .show(ui.ctx(), open, |ui, _| {
+                    let _ = NumberField::new("Level", value).show(ui);
+                });
+        },
+        (true, Some(d("5"))),
+    );
+    harness.run();
+    typed(&mut harness, "Level", "7");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.state().0, "the first Escape drops the draft");
+    assert_eq!(shown(&harness, "Level"), "5");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!harness.state().0, "the next closes the dialog");
+}
+
+// RC-NUMBER-FIELD-2.6: text the field writes itself leaves the caret at its end, so typing goes
+// on where the reader sees it.
+#[test]
+fn the_caret_follows_rewritten_text() {
+    let mut harness = harness(None, |value| NumberField::new("Level", value));
+    let type_on = |harness: &mut Harness<'_, One>, text: &str| {
+        harness
+            .get_by_role_and_label(Role::TextInput, "Level")
+            .type_text(text);
+        harness.run();
+    };
+    typed(&mut harness, "Level", "99");
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    type_on(&mut harness, "5");
+    assert_eq!(shown(&harness, "Level"), "1005");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value, Some(d("1005")));
+    assert_eq!(shown(&harness, "Level"), "1,005");
+    type_on(&mut harness, ".5");
+    assert_eq!(shown(&harness, "Level"), "1,005.5");
+    harness.key_press(Key::Escape);
+    harness.run();
+    type_on(&mut harness, ".2");
+    assert_eq!(shown(&harness, "Level"), "1,005.2");
+    // A value from outside while the field has focus.
+    harness.state_mut().value = Some(d("1234567"));
+    harness.run();
+    type_on(&mut harness, ".1");
+    assert_eq!(shown(&harness, "Level"), "1,234,567.1");
+}
+
+// RC-NUMBER-FIELD-3.2, 3.3: a read value settles on the nearest value that keeps the bounds, the
+// step and the scale together, which the field then accepts.
+#[test]
+fn settles_only_on_values_that_fit_the_scale() {
+    type Build = fn(&mut Option<Decimal>) -> NumberField<'_>;
+    let cases: [(Build, &str, &str); 4] = [
+        (
+            |v| NumberField::new("Level", v).step(d("0.25")).scale(1),
+            "0.3",
+            "0.5",
+        ),
+        (
+            |v| NumberField::new("Level", v).min(d("0.5")).scale(0),
+            "0",
+            "1",
+        ),
+        (
+            |v| NumberField::new("Level", v).max(d("9.75")).scale(1),
+            "20",
+            "9.7",
+        ),
+        (
+            |v| {
+                NumberField::new("Level", v)
+                    .min(d("0.1"))
+                    .step(d("0.3"))
+                    .scale(0)
+            },
+            "2",
+            "1",
+        ),
+    ];
+    for (build, text, want) in cases {
+        let mut harness = harness(None, build);
+        typed(&mut harness, "Level", text);
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(harness.state().value, Some(d(want)), "typed {text}");
+        assert_eq!(harness.state().message, None, "typed {text}");
+    }
+}
+
+// RC-NUMBER-FIELD-3.5: the arrows and an empty field's first step land on such values too.
+#[test]
+fn steps_only_onto_values_that_fit_the_scale() {
+    let mut harness = harness(None, |value| {
+        NumberField::new("Level", value)
+            .min(d("0.25"))
+            .step(d("0.25"))
+            .scale(1)
+    });
+    harness
+        .get_by_role_and_label(Role::TextInput, "Level")
+        .focus();
+    harness.run();
+    for want in ["0.5", "1", "1.5"] {
+        harness.key_press(Key::ArrowUp);
+        harness.run();
+        assert_eq!(harness.state().value, Some(d(want)));
+        assert_eq!(harness.state().message, None);
+    }
+}
+
+// RC-NUMBER-FIELD-3.5: a step never moves a value the other way: past an end, or at it, nothing
+// happens, and text that spells no number stays with its error.
+#[test]
+fn a_step_that_cannot_move_changes_nothing() {
+    let mut harness = harness(Some(d("150")), |value| {
+        NumberField::new("Level", value)
+            .max(100)
+            .commit_behavior(CommitBehavior::Validate)
+    });
+    harness
+        .get_by_role_and_label(Role::TextInput, "Level")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(harness.state().value, Some(d("150")));
+    assert_eq!(harness.state().commits, 0);
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(harness.state().value, Some(d("100")));
+
+    typed(&mut harness, "Level", "abc");
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(shown(&harness, "Level"), "abc");
+    assert_eq!(
+        harness.state().message.as_deref(),
+        Some("Enter a decimal number.")
+    );
+}
+
+// RC-NUMBER-FIELD-2.5: a step button is disabled when no step that way is left, the bound lying
+// off the grid included.
+#[test]
+fn a_step_button_is_disabled_at_the_last_step() {
+    let mut harness = harness(Some(d("20")), |value| {
+        NumberField::new("Level", value)
+            .min(0)
+            .max(25)
+            .step(10)
+            .show_stepper(true)
+    });
+    harness.run();
+    let disabled = |name: &str| {
+        harness
+            .get_by_role_and_label(Role::Button, name)
+            .accesskit_node()
+            .is_disabled()
+    };
+    assert!(disabled("Increase Level"));
+    assert!(!disabled("Decrease Level"));
+}
+
+// RC-NUMBER-FIELD-3.6: rules no number can meet say so, keep what was typed and step nowhere.
+#[test]
+fn rules_no_value_meets_say_so() {
+    type Build = fn(&mut Option<Decimal>) -> NumberField<'_>;
+    let builds: [Build; 2] = [
+        |value| {
+            NumberField::new("Level", value)
+                .min(10)
+                .max(1)
+                .show_stepper(true)
+        },
+        |value| {
+            NumberField::new("Level", value)
+                .min(d("-2.5"))
+                .step(3)
+                .scale(0)
+                .show_stepper(true)
+        },
+    ];
+    for build in builds {
+        let mut harness = harness(None, build);
+        typed(&mut harness, "Level", "7");
+        harness.key_press(Key::Enter);
+        harness.run();
+        harness.key_press(Key::ArrowUp);
+        harness.run();
+        assert_eq!(harness.state().value, Some(d("7")));
+        assert_eq!(
+            harness.state().message.as_deref(),
+            Some(rusty_components::strings::DECIMAL_NO_VALUES)
+        );
+        for name in ["Increase Level", "Decrease Level"] {
+            assert!(
+                harness
+                    .get_by_role_and_label(Role::Button, name)
+                    .accesskit_node()
+                    .is_disabled()
+            );
+        }
+    }
+}
