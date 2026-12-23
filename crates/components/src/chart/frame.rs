@@ -11,7 +11,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{Options, Reference, XValue};
-use crate::common::{focus_visible, galley, paint_focus_halo};
+use crate::common::{dashed_line, focus_visible, galley, paint_focus_halo};
 use crate::{Glyph, ProseColumn, ProseRow, ProseTable};
 
 /// Where a drawn value sits along its series (an x, a category, a day), and how many values before
@@ -544,33 +544,9 @@ pub(crate) fn widest_label(ui: &Ui, labels: impl IntoIterator<Item = String>) ->
 }
 
 /// Draws an upright or level line dashed by `(dash, gap)` from its first end, over what the
-/// painter's clip shows of it only: the start moves by whole periods, so the dashes stay in place.
-pub(crate) fn dashed(
-    painter: &Painter,
-    [from, to]: [Pos2; 2],
-    stroke: Stroke,
-    (dash, gap): (f32, f32),
-) {
-    let clip = painter.clip_rect().expand(stroke.width);
-    let line = to - from;
-    let length = line.x.abs().max(line.y.abs());
-    if length <= 0.0 || !clip.intersects(Rect::from_two_pos(from, to)) {
-        return;
-    }
-    let direction = line / length;
-    // How far along the line each side of the clip lies.
-    let (near, far) = if line.x == 0.0 {
-        let (top, bottom) = (clip.min.y - from.y, clip.max.y - from.y);
-        (top * direction.y, bottom * direction.y)
-    } else {
-        let (left, right) = (clip.min.x - from.x, clip.max.x - from.x);
-        (left * direction.x, right * direction.x)
-    };
-    let period = dash + gap;
-    let start = (near.min(far).max(0.0) / period).floor() * period;
-    let end = near.max(far).min(length);
-    let ends = [from + direction * start, from + direction * end];
-    painter.extend(Shape::dashed_line(&ends, stroke, dash, gap));
+/// painter's clip shows of it only.
+pub(crate) fn dashed(painter: &Painter, ends: [Pos2; 2], stroke: Stroke, (dash, gap): (f32, f32)) {
+    painter.extend(dashed_line(painter.clip_rect(), &ends, stroke, dash, gap));
 }
 
 /// Where an axis runs.

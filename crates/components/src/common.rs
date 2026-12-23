@@ -323,7 +323,7 @@ pub(crate) fn dashed_rect(rect: Rect, stroke: Stroke, dash: f32, gap: f32) -> Ve
 /// A dashed line along `path`, whose segments run level or upright. A segment that reaches far out
 /// of `clip` is cut near it, a whole number of dashes from its start: a line as long as a year
 /// axis would otherwise make millions of dashes.
-#[cfg(feature = "data-views")]
+#[cfg(any(feature = "data-views", feature = "charts"))]
 pub(crate) fn dashed_line(
     clip: Rect,
     path: &[egui::Pos2],
@@ -333,6 +333,12 @@ pub(crate) fn dashed_line(
 ) -> Vec<egui::Shape> {
     // Longer than any line that shows whole.
     const LONG: f32 = 10_000.0;
+    if !clip
+        .expand(stroke.width)
+        .intersects(Rect::from_points(path))
+    {
+        return Vec::new();
+    }
     let length: f32 = path
         .array_windows()
         .map(|&[from, to]| from.distance(to))
