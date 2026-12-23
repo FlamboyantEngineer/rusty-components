@@ -341,3 +341,35 @@ fn a_held_enter_toggles_a_pane_once() {
     }
     assert_eq!(*harness.state(), [true; 5]);
 }
+
+// RC-MARKER-1.1: a text longer than its room wraps: within 80% of the width in a separator, within
+// the whole width else.
+#[test]
+fn a_long_marker_wraps_in_its_room() {
+    let text = "Everything after this line was added while you were away from the shared folder";
+    for (variant, share) in [
+        (MarkerVariant::Separator, 0.8),
+        (MarkerVariant::Border, 1.0),
+        (MarkerVariant::Default, 1.0),
+    ] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(216.0, 200.0))
+            .build_ui(move |ui| {
+                ui.add(Marker::new(text).variant(variant));
+            });
+        harness.run();
+        let node = harness.get_by_role_and_label(Role::Label, text);
+        let marker = node.rect();
+        let shown = shown_text(&harness, text).expect("the text is painted");
+        assert!(marker.width() <= 200.5, "{variant:?} {marker:?}");
+        assert!(
+            shown.width() <= 200.0 * share + 0.5,
+            "{variant:?} {shown:?}"
+        );
+        assert!(shown.left() >= marker.left() - 0.5 && shown.right() <= marker.right() + 0.5);
+        assert!(marker.height() > 30.0, "the rows make it taller");
+        if variant == MarkerVariant::Separator {
+            assert!((shown.center().x - marker.center().x).abs() < 1.0);
+        }
+    }
+}

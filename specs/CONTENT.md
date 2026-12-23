@@ -5,7 +5,7 @@
 - **1.1** A muted small line (at least 16 px tall) reading its text, named by it, with an optional
   16 px glyph 8 px before it. `Separator` draws one-pixel border rules on both sides of content
   centred in at most 80% of the width; `Border` draws a rule 8 px beneath it. It adds no role of
-  its own beyond its text.
+  its own beyond its text. A text longer than its room wraps, centred in a separator.
 
 ## RC-LABEL-1 Label
 
