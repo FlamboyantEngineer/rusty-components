@@ -69,6 +69,9 @@ struct Memory {
     /// The widest label's width and the key of the labels it was measured on
     /// (RC-SELECT-FIELD-2.2).
     widest: Option<(u64, f32)>,
+    /// The trigger or the search box, when it had the keyboard as the last pass of an open list
+    /// ended (RC-SELECT-FIELD-3.4).
+    keyboard: Option<Id>,
 }
 
 /// The id that stands for no value in a single select's list (`emptyLabel`).
@@ -959,18 +962,17 @@ impl SelectField<'_> {
         if focus_trigger {
             ui.memory_mut(|m| m.request_focus(trigger_id));
         } else if memory.open
-            && (trigger_focused || search_focused)
             && ui.memory(|m| m.focused().is_none())
+            && let Some(kept) = memory.keyboard
         {
             // egui takes focus away on a press elsewhere; one on the open list keeps the keyboard
-            // where it was (RC-SELECT-FIELD-3.4).
-            let kept = if search_focused {
-                search_id
-            } else {
-                trigger_id
-            };
+            // where it was (RC-SELECT-FIELD-3.4). Whatever reads the focused widget first gives
+            // the focus up, a page that scrolls to it for one, so it is the last pass that tells.
             ui.memory_mut(|m| m.request_focus(kept));
         }
+        memory.keyboard = [search_id, trigger_id]
+            .into_iter()
+            .find(|held| memory.open && ui.memory(|m| m.has_focus(*held)));
 
         // Chips after the select (RC-SELECT-FIELD-4.1, RC-SELECT-FIELD-4.2).
         let mut used = frame_rect.union(clear.as_ref().map_or(frame_rect, |clear| clear.rect));
