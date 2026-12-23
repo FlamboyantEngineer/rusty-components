@@ -10,7 +10,10 @@
   ring. Checkboxes, radios and switches draw a 2 px outline 2 px off their mark.
 - **1.3** A control that takes focus shows: the views around it (a scroll region, a dialog's body, a
   conversation, an egui scroll area) scroll the least that brings it into view, as a browser does
-  for Tab and `focus()`. A control focused by a press on it stays where it is.
+  for Tab and `focus()`. A control focused by a press on it stays where it is. So does the page
+  when a control takes focus by itself as it first appears (a field that asks for focus on mount):
+  a page opens at its top. A control that a press or a key brought up within the last second, such
+  as the field of a new row, scrolls into view.
 - **1.4** A held Enter or Space presses the focused control once, when the key goes down: its
   repeats press nothing. A number field's steps repeat while their key or button is held.
 - **1.5** A widget that takes away the control the reader pressed (a restore or reset button, a
