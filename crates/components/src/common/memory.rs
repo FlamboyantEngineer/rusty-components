@@ -204,7 +204,7 @@ where
     Some(with(slots, now))
 }
 
-/// The value under `id` when it was kept for inputs hashing to `key`, marked as asked for now.
+/// The value under `id` when it was kept for inputs hashing to `key`, marked as asked for in this pass.
 fn recall_slot<V, const PASSES: u64>(ctx: &Context, id: Id, key: u64) -> Option<V>
 where
     V: 'static + Clone + Send + Sync,
