@@ -122,6 +122,7 @@ impl<T> Run<'_, '_, T> {
         let rows = std::mem::take(&mut self.footer_rows);
         // With the owner's revision the texts hold as long as the kept order does.
         let kept = self.memory.order.clone();
+        let kept = kept.filter(|_| !self.table.live_footers);
         let mut texts = match (&kept, self.memory.footers.take()) {
             (Some(order), Some((of, texts))) if Arc::ptr_eq(order, &of) => texts,
             _ => BTreeMap::new(),
