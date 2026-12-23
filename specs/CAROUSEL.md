@@ -15,8 +15,7 @@ buttons, dots or thumbnails, arrow keys, swiping and rotation.
   `changed` reports a move (`carousel_step`).
 - **1.3** Below the viewport, a group named "Choose a slide" of pickers named "Slide N", centered
   8 px apart: 10 px dots (accent when current, a `border_strong` ring otherwise, hover fill) or,
-  with `thumbnails`, 64 × 36 pictures at 0.7 opacity (1 when current or hovered) with an accent
-  border when current. `CarouselPagination::None` draws none.
+  with `thumbnails`, 64 × 36 pictures at 0.7 opacity (1 when current or hovered). `CarouselPagination::None` draws none.
 - **1.4** With no more slides than a page shows, no controls, pickers or rotation.
 - **1.5** `slides_per_page` shows that many slides side by side with a hairline between them;
   `slides_per_move` (per page by default) sets a move; the last page starts at count − per page.

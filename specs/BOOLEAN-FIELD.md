@@ -23,6 +23,8 @@ the dropdown and toggle button (UIC-BOOLEAN-FIELD-3.4).
   the field label. Each reports required, invalid and
   read-only.
   Pressing the label flips the checkbox or the switch as pressing it does, unless it is locked.
+- **1.5** While the field shows an error, every variant borders its control in danger. An unset
+  toggle button has a dashed edge over the hover fill.
 
 ## RC-BOOLEAN-FIELD-2 Interaction
 
@@ -32,8 +34,9 @@ the dropdown and toggle button (UIC-BOOLEAN-FIELD-3.4).
   option sets and commits its value.
 - **2.2** With `allows_unset`, presses cycle unset, true, false and unset again; the segments
   and the dropdown list the unset value first. Without it, a press never unsets the value.
-- **2.3** Read-only and disabled fields refuse every press and pick; a read-only toggle button
-  stays focusable with a dashed edge. Given `committed`, the field is dirty while the value
+- **2.3** Read-only and disabled fields refuse every press and pick; a read-only
+  checkbox, switch, dropdown or toggle button stays focusable with a dashed edge, without the hover
+  border or the pointing hand, and a read-only dropdown does not open. Given `committed`, the field is dirty while the value
   differs and `show_restore_button` shows a button that puts it back (`restored`).
 
 ## RC-BOOLEAN-FIELD-3 Toggle button

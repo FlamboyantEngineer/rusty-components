@@ -27,7 +27,7 @@ Not ported: form values, undo and the field menu, pen pressure, keyboard drawing
   its own space, stretched over the whole area whatever its shape, so new strokes appear under the
   pen; one whose width or height is not a finite number above 0 is taken in the 600 by 200 space.
 - **1.4** A read-only or disabled pad draws its strokes but takes none; becoming locked during a
-  stroke abandons it.
+  stroke abandons it. A read-only typed name takes focus, so it can be read and copied.
 - **1.5** `format_signature_svg` writes a drawing as a standalone SVG document in the signature
   space: unfilled `currentColor` strokes 3 units wide with round caps and joins, one path a
   stroke. `format_signature_data_url` gives the same document as a percent-encoded

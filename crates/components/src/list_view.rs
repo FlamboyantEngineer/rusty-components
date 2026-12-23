@@ -962,8 +962,8 @@ impl ListView {
             }
             let (enter, space, right) = ui.input(|input| {
                 (
-                    input.key_pressed(Key::Enter),
-                    input.key_pressed(Key::Space),
+                    crate::common::press::down(input, Key::Enter),
+                    crate::common::press::down(input, Key::Space),
                     input.key_pressed(Key::ArrowRight),
                 )
             });

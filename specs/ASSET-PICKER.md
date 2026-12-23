@@ -30,7 +30,7 @@ Not ported: aborting the previous search (the owner drops it on the next `search
   for the page again. With no results the grid's place says `Loading` (with a spinner and a polite
   status), `Search is unavailable.` or `No images found`, as a status.
 - **1.2** Pressing a result (or Enter on it) chooses it; pressing the chosen result again keeps it,
-  and choosing another replaces it. The chosen item has a 2 px accent-ink border. Insert is
+  and choosing another replaces it. The chosen item has the selected fill. Insert is
   disabled until a result is chosen; pressing it reports the current result for the chosen key
   (`inserted`), with the details the owner passes now. Results that no longer hold the key drop
   the choice, so Insert is disabled again; while the first page loads the choice waits, and a next

@@ -1093,9 +1093,9 @@ fn sizes_set_height_padding_and_type() {
 }
 
 // RC-BUTTON-1.7: selection fills secondary, destructive and chip buttons with the selected
-// color and borders the bordered ones with the accent; filled variants keep their own.
+// color; filled variants keep their own, and every variant its border.
 #[test]
-fn selected_buttons_fill_and_border_by_variant() {
+fn selected_buttons_fill_by_variant_and_keep_their_border() {
     use rusty_components::Variant;
     let theme = drawn_button(|| Button::new("Save")).theme;
     let frame = |variant: Variant| {
@@ -1106,20 +1106,20 @@ fn selected_buttons_fill_and_border_by_variant() {
     for variant in [Variant::Secondary, Variant::Chip] {
         assert_eq!(
             frame(variant),
-            Some((theme.selected(), theme.accent())),
+            Some((theme.selected(), theme.border())),
             "{variant:?}"
         );
     }
     let (fill, border) = frame(Variant::Destructive).expect("a destructive frame");
     assert_eq!(fill, theme.selected());
-    assert_ne!(
+    assert_eq!(
         border,
-        theme.accent(),
+        theme.tokens.danger.color(),
         "destructive keeps its danger border"
     );
     let (fill, border) = frame(Variant::Outline).expect("an outline frame");
     assert_ne!(fill, theme.selected());
-    assert_eq!(border, theme.accent());
+    assert_eq!(border, theme.border());
     let (fill, _) = frame(Variant::Primary).expect("a primary frame");
     assert_eq!(fill, theme.accent(), "primary keeps its own fill");
 }

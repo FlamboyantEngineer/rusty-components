@@ -2,7 +2,7 @@
 //! (RC-DIAGRAM-CANVAS-6.4).
 
 use crate::common::access;
-use egui::{Margin, RichText, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder};
+use egui::{Margin, RichText, Role, Sense, Stroke, Ui, UiBuilder};
 use rusty_theme::Weight;
 
 use super::canvas::Pass;
@@ -163,18 +163,7 @@ pub(super) fn show(
                 if selected {
                     ui.painter().set(
                         background,
-                        egui::Shape::Vec(vec![
-                            egui::Shape::rect_filled(rect, 0.0, theme.selected()),
-                            egui::Shape::rect_stroke(
-                                rect,
-                                0.0,
-                                Stroke::new(
-                                    1.0,
-                                    theme.accent().gamma_multiply(theme.tokens.tint_border),
-                                ),
-                                StrokeKind::Inside,
-                            ),
-                        ]),
+                        egui::Shape::rect_filled(rect, 0.0, theme.selected()),
                     );
                 }
                 if focus_visible(&response) {
@@ -188,7 +177,8 @@ pub(super) fn show(
                     select(state.selection, &shown, state.mode, &node.id, toggles);
                 }
                 if response.has_focus()
-                    && ui.input_mut(|i| i.consume_key(i.modifiers, egui::Key::Space))
+                    && ui
+                        .input_mut(|i| crate::common::press::take(i, i.modifiers, egui::Key::Space))
                 {
                     let toggles = ui.input(|i| i.modifiers.shift || i.modifiers.command);
                     select(state.selection, &shown, state.mode, &node.id, toggles);

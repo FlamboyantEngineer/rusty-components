@@ -99,7 +99,7 @@ pub(crate) fn key_step(
             Some(KeyStep::ToMin)
         } else if input.key_pressed(Key::End) {
             Some(KeyStep::ToMax)
-        } else if input.key_pressed(Key::Enter) {
+        } else if crate::common::press::down(input, Key::Enter) {
             Some(KeyStep::Toggle)
         } else {
             None

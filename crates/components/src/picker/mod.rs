@@ -179,6 +179,14 @@ impl PickValue<'_> {
     pub(crate) fn is_multiple(&self) -> bool {
         matches!(self, Self::Multiple(_))
     }
+
+    /// Takes every pick out.
+    pub(crate) fn clear(&mut self) {
+        match self {
+            Self::Single(value) => **value = None,
+            Self::Multiple(values) => values.clear(),
+        }
+    }
 }
 
 /// Takes `picked` out of `values`, or adds it at the end; every id is held once afterwards.
@@ -305,6 +313,13 @@ impl Row<'_> {
             Row::Header(_) | Row::Option(_) | Row::Message(_) => None,
         }
     }
+}
+
+/// Whether `rows` hold an option or the add row, disabled options too: a list without one says it
+/// is empty.
+pub(crate) fn lists_options(rows: &[Row<'_>]) -> bool {
+    rows.iter()
+        .any(|row| matches!(row, Row::Option(_) | Row::Create(_)))
 }
 
 /// The rows of `entries`: section headings and options in order.
@@ -526,9 +541,9 @@ pub(crate) fn option_row(
                 crate::choice::CheckMark {
                     checked,
                     indeterminate: look.tree.is_some_and(|tree| tree.partial),
-                    invalid: false,
                     hovered: look.highlighted,
                     enabled: !disabled,
+                    ..crate::choice::CheckMark::default()
                 },
                 &theme,
             );

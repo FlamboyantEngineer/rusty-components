@@ -112,7 +112,8 @@ impl FieldOptions {
             .label_layout(self.layout)
             .required(self.required)
             .size(self.size)
-            .density(self.density);
+            .density(self.density)
+            .enabled(self.enabled);
         if let Some(description) = &self.description {
             field = field.description(description.clone());
         }

@@ -761,9 +761,8 @@ pub(crate) fn paint_icons(
             pos2(room.right() - side / 2.0, room.center().y),
             vec2(side, side),
         );
-        let response = ui
-            .interact(button, id.with(("reference-link", index)), Sense::click())
-            .on_hover_cursor(CursorIcon::PointingHand);
+        let link = ui.interact(button, id.with(("reference-link", index)), Sense::click());
+        let response = crate::common::press::once(link).on_hover_cursor(CursorIcon::PointingHand);
         let role = if menu.is_some() {
             Role::Button
         } else {

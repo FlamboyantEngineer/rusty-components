@@ -399,7 +399,7 @@ impl TraceUi<'_> {
         };
         let size = probe + vec2(4.0 + indicator, 0.0) + pad * 2.0;
         let rect = Rect::from_min_size(origin, size);
-        let trigger = ui.interact(rect, id, Sense::click());
+        let trigger = crate::common::press::once(ui.interact(rect, id, Sense::click()));
         let hot = trigger.hovered();
         let painted = line.paint(ui, origin + pad, ui.available_width(), hot);
         let indicator_rect = Rect::from_center_size(

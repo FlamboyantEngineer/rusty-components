@@ -595,7 +595,7 @@ impl Strip<'_> {
         }
         // A bare glyph: muted while unlinked, the accent color while linked, the hover fill under
         // the pointer (`.ui-four-side-property-strip__link`).
-        let response = ui.interact(button_rect, id, Sense::click());
+        let response = crate::common::press::once(ui.interact(button_rect, id, Sense::click()));
         if response.hovered() {
             ui.painter().rect_filled(
                 button_rect,

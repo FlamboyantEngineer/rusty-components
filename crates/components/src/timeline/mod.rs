@@ -712,7 +712,9 @@ impl<'a> Timeline<'a> {
                     } else {
                         Sense::click()
                     };
-                    let response = crate::common::drag::primary(ui.interact(rect, item_id, sense));
+                    let response = crate::common::drag::primary(crate::common::press::once(
+                        ui.interact(rect, item_id, sense),
+                    ));
                     let selected = self
                         .selection
                         .as_ref()
@@ -1148,23 +1150,24 @@ fn paint_item(
             if dragging {
                 painter.add(rusty_theme::shadow(theme).as_shape(rect, radius));
             }
-            painter.rect_filled(rect, radius, Theme::mix(canvas, fill, tokens.tint_subtle));
+            // Selection deepens the item's own tone (`[data-selected]`), a milestone's too.
+            let ground = if selected {
+                tokens.tint_strong
+            } else {
+                tokens.tint_subtle
+            };
+            painter.rect_filled(rect, radius, Theme::mix(canvas, fill, ground));
             if let Some(progress) = item.shown_progress() {
                 let done =
                     Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height()));
                 painter.rect_filled(done, radius, Theme::mix(canvas, fill, tokens.tint_strong));
             }
-            let (stroke, kind) = if selected {
-                (Stroke::new(2.0, theme.accent()), StrokeKind::Middle)
-            } else if conflict {
-                (Stroke::new(1.0, tokens.danger.color()), StrokeKind::Inside)
+            let border = if conflict {
+                tokens.danger.color()
             } else {
-                (
-                    Stroke::new(1.0, Theme::mix(canvas, fill, tokens.tint_border)),
-                    StrokeKind::Inside,
-                )
+                Theme::mix(canvas, fill, tokens.tint_border)
             };
-            painter.rect_stroke(rect, radius, stroke, kind);
+            painter.rect_stroke(rect, radius, Stroke::new(1.0, border), StrokeKind::Inside);
             // `padding: 0 8px`, the label cut at the bar's end.
             let galley =
                 crate::fit::one_line(ui, &item.label, font, theme.text(), rect.width() - 16.0).0;
@@ -1184,17 +1187,20 @@ fn paint_item(
                 pos2(center.x, center.y + reach),
                 pos2(center.x - reach, center.y),
             ];
-            let stroke = if selected {
-                Stroke::new(2.0, theme.accent())
-            } else if conflict {
-                Stroke::new(1.0, tokens.danger.color())
+            let border = if conflict {
+                tokens.danger.color()
             } else {
-                Stroke::new(1.0, Theme::mix(canvas, fill, tokens.tint_solid))
+                Theme::mix(canvas, fill, tokens.tint_solid)
+            };
+            let ground = if selected {
+                tokens.tint_solid
+            } else {
+                tokens.tint_border
             };
             painter.add(Shape::convex_polygon(
                 points,
-                Theme::mix(canvas, fill, tokens.tint_border),
-                stroke,
+                Theme::mix(canvas, fill, ground),
+                Stroke::new(1.0, border),
             ));
             // The label beside the diamond, 20 from its start.
             let galley = crate::common::galley(ui, &item.label, font);

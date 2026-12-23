@@ -1604,6 +1604,8 @@ pub struct Select<'a, T: PartialEq + Clone> {
     width: Option<f32>,
     placeholder: String,
     label: Option<String>,
+    invalid: bool,
+    read_only: bool,
 }
 
 impl<'a, T: PartialEq + Clone> Select<'a, T> {
@@ -1622,6 +1624,8 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
             width: None,
             placeholder: "Select…".to_owned(),
             label: None,
+            invalid: false,
+            read_only: false,
         }
     }
 
@@ -1647,6 +1651,18 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
     /// What the button shows when `current` is none of the options.
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Borders the button in danger, as the field around it shows an error.
+    pub(crate) fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
+    /// Keeps the button focusable, dashed, and its list closed.
+    pub(crate) fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
         self
     }
 }
@@ -1693,7 +1709,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             let painter = ui.painter();
             let corner = rusty_theme::radius(tokens.radius);
             let enabled = ui.is_enabled();
-            let fill = if open || response.hovered() {
+            let fill = if open || response.hovered() && !self.read_only {
                 Theme::mix(theme.surface(), theme.text(), tokens.tint_subtle)
             } else {
                 theme.surface()
@@ -1705,13 +1721,16 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
                     theme.disabled(color)
                 }
             };
-            painter.rect(
-                rect,
-                corner,
-                fade(fill),
-                egui::Stroke::new(1.0, fade(if open { theme.focus() } else { theme.border() })),
-                egui::StrokeKind::Inside,
-            );
+            let border = if self.invalid {
+                tokens.danger.color()
+            } else if open {
+                theme.focus()
+            } else {
+                theme.border()
+            };
+            painter.rect_filled(rect, corner, fade(fill));
+            let stroke = egui::Stroke::new(1.0, fade(border));
+            crate::choice::paint_border(painter, rect, corner, stroke, self.read_only);
             let text = galley(ui, shown, font);
             let color = if selected.is_some() {
                 theme.text()
@@ -1732,6 +1751,11 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             if focus_visible(&response) {
                 crate::common::paint_focus_halo(painter, rect, corner, &theme);
             }
+        }
+        if self.read_only {
+            accesskit_node(ui.ctx(), response.id, &mut |node| node.set_read_only());
+            Popup::close_id(ui.ctx(), popup_id);
+            return response;
         }
         close_out_of_sight(&response);
         let size = self.size;

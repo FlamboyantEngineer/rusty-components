@@ -296,6 +296,7 @@ fn radios<K: Clone + PartialEq + Hash>(
                 Mark::Radio {
                     selected: is_selected,
                     invalid: state.invalid,
+                    enabled,
                     read_only: look.read_only,
                 },
                 RowLook {
@@ -366,9 +367,18 @@ enum Mark {
     Radio {
         selected: bool,
         invalid: bool,
+        enabled: bool,
         read_only: bool,
     },
     Check(CheckMark),
+}
+
+impl Mark {
+    fn read_only(self) -> bool {
+        match self {
+            Self::Radio { read_only, .. } | Self::Check(CheckMark { read_only, .. }) => read_only,
+        }
+    }
 }
 
 /// How one choice's row draws: its size, whether it is enabled, whether its description wraps.
@@ -460,7 +470,7 @@ fn choice_row<K>(
             response
         })
         .inner;
-    if enabled {
+    if enabled && !mark.read_only() {
         response.on_hover_cursor(CursorIcon::PointingHand)
     } else {
         response
@@ -481,10 +491,10 @@ fn paint_mark(
         Mark::Radio {
             selected,
             invalid,
+            enabled,
             read_only,
         } => {
             let side = rect.width();
-            let enabled = ui.is_enabled();
             let fade = |color: Color32| {
                 if enabled {
                     color
@@ -707,9 +717,9 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
             Mark::Check(CheckMark {
                 checked: all,
                 indeterminate: some && !all,
-                invalid: false,
-                hovered: false,
                 enabled: box_enabled,
+                read_only: look.read_only,
+                ..CheckMark::default()
             }),
             RowLook {
                 size: look.size,
@@ -768,10 +778,10 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
                 },
                 Mark::Check(CheckMark {
                     checked,
-                    indeterminate: false,
                     invalid: state.invalid,
-                    hovered: false,
                     enabled,
+                    read_only: look.read_only,
+                    ..CheckMark::default()
                 }),
                 RowLook {
                     size: look.size,

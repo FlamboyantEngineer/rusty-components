@@ -243,6 +243,7 @@ fn trigger_button(ui: &mut Ui, title: &str, expanded: &mut bool) -> Response {
     // padding: 2px 4px; gap: 4px; margin-inline-start: -4px.
     let size = vec2(4.0 + 16.0 + 4.0 + text.size().x + 4.0, text.size().y + 4.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let response = crate::common::press::once(response);
     let rect = rect.translate(vec2(-4.0, 0.0));
     if response.clicked() {
         *expanded = !*expanded;

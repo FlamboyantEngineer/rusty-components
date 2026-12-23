@@ -183,15 +183,15 @@ impl Steps {
         self
     }
 
+    /// Where the current step is; none once the list is complete.
+    fn current_index(&self) -> Option<usize> {
+        let current = self.current.as_ref().filter(|_| !self.complete)?;
+        self.items.iter().position(|step| step.id == *current)
+    }
+
     /// Each step's status, as RC-STEPS-1.2 resolves it.
     pub fn statuses(&self) -> Vec<StepStatus> {
-        let current = if self.complete {
-            None
-        } else {
-            self.current
-                .as_ref()
-                .and_then(|id| self.items.iter().position(|step| &step.id == id))
-        };
+        let current = self.current_index();
         self.items
             .iter()
             .enumerate()
@@ -226,13 +226,7 @@ impl Steps {
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(self, ui: &mut Ui) -> StepsResponse {
         let statuses = self.statuses();
-        let current = if self.complete {
-            None
-        } else {
-            self.current
-                .as_ref()
-                .and_then(|id| self.items.iter().position(|step| &step.id == id))
-        };
+        let current = self.current_index();
         // Two lists in one place are two lists: the steps' ids go by the list's own place.
         let builder = UiBuilder::new()
             .id_salt(("steps", ui.next_auto_id()))

@@ -201,3 +201,33 @@ fn moves_between_conflicts() {
             .is_disabled()
     );
 }
+
+// RC-MERGE-VIEW-3.2: the current conflict doubles its frame in its own tone: the warning, and
+// the success tone once it is resolved.
+#[test]
+fn the_current_conflict_doubles_its_frame_in_its_tone() {
+    let mut harness = harness();
+    harness.run();
+    harness.get_by_label("Next conflict").click();
+    harness.run();
+    let frames = |harness: &Harness<'_, Host>| {
+        let of = |color: egui::Color32| {
+            let shapes = harness.output().shapes.iter();
+            shapes
+                .filter(|clipped| {
+                    matches!(&clipped.shape, egui::Shape::Rect(rect)
+                        if rect.stroke.color == color && rect.stroke_kind == egui::StrokeKind::Outside)
+                })
+                .count()
+        };
+        let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
+        [tokens.warning, tokens.success, tokens.accent].map(|token| of(token.color()))
+    };
+    assert_eq!(frames(&harness), [1, 0, 0]);
+    harness
+        .get_by_role_and_label(Role::Group, "Conflict 1 of 2")
+        .get_by_label("Take Theirs")
+        .click();
+    harness.run();
+    assert_eq!(frames(&harness), [0, 1, 0]);
+}

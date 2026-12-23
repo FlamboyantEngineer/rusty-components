@@ -625,18 +625,11 @@ impl<'a> Carousel<'a> {
                 if let Some(thumbnail) = &self.thumbnail {
                     thumbnail(&mut child, picker);
                 }
-                let (stroke, width) = if current {
-                    (theme.accent(), 2.0)
-                } else {
-                    (
-                        Theme::mix(Color32::TRANSPARENT, theme.border_strong(), opacity),
-                        1.0,
-                    )
-                };
+                let border = Theme::mix(Color32::TRANSPARENT, theme.border_strong(), opacity);
                 ui.painter().rect_stroke(
                     rect,
                     corner,
-                    Stroke::new(width, stroke),
+                    Stroke::new(1.0, border),
                     StrokeKind::Inside,
                 );
                 if focus_visible(&response) {

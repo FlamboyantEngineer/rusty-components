@@ -20,8 +20,8 @@ outline numbers. `format_outline_number` follows Outline Number.
 
 ## RC-OUTLINE-2 Current heading
 
-- **2.1** The current heading's link is `aria-current="location"`, drawn with the selected fill and
-  an accent outline at `tint_border`; a collapsed entry holding it keeps the hover fill. The
+- **2.1** The current heading's link is `aria-current="location"`, drawn with the selected fill;
+  a collapsed entry holding it keeps the hover fill. The
   current heading is `current` (controlled) or held by the outline from `default_current`. Scroll
   tracking and followed entries make a heading current and report it in `current_change` with
   `Scroll` or `Follow`. The first heading tracking finds is a baseline: reported to nobody, and

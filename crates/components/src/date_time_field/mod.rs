@@ -1274,7 +1274,8 @@ impl Pass {
         } else {
             Sense::hover()
         };
-        let response = ui.interact(rect, self.id.with("calendar-button"), sense);
+        let response =
+            crate::common::press::once(ui.interact(rect, self.id.with("calendar-button"), sense));
         response
             .widget_info(|| WidgetInfo::labeled(Role::Button, self.editable, strings::CALENDAR));
         run.field_focus |= response.has_focus();

@@ -312,12 +312,7 @@ impl SegmentedBar {
                 let value = counts(segment.value.max(0.0));
                 let share = format_share(*share);
                 Entry {
-                    swatch: match segment.tone {
-                        Tone::Neutral => theme.border_strong(),
-                        tone @ (Tone::Info | Tone::Success | Tone::Warning | Tone::Danger) => {
-                            tone.fill(theme)
-                        }
-                    },
+                    swatch: segment_fill(segment.tone, theme),
                     name: format!("{} {value} {share}", segment.label),
                     label: galley(
                         ui,
@@ -329,6 +324,14 @@ impl SegmentedBar {
                 }
             })
             .collect()
+    }
+}
+
+/// A segment's color in the track and the legend.
+fn segment_fill(tone: Tone, theme: &Theme) -> Color32 {
+    match tone {
+        Tone::Neutral => theme.border_strong(),
+        Tone::Info | Tone::Success | Tone::Warning | Tone::Danger => tone.fill(theme),
     }
 }
 
@@ -517,12 +520,7 @@ impl SegmentedBar {
                     }
                     let segment =
                         Rect::from_min_size(pos2(x, track.min.y), vec2(w, track.height()));
-                    let color = match tone {
-                        Tone::Neutral => theme.border_strong(),
-                        tone @ (Tone::Info | Tone::Success | Tone::Warning | Tone::Danger) => {
-                            tone.fill(&theme)
-                        }
-                    };
+                    let color = segment_fill(*tone, &theme);
                     clip.with_clip_rect(segment.intersect(clip.clip_rect()))
                         .rect_filled(track, corner, color);
                     if index > 0

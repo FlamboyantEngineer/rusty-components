@@ -394,7 +394,7 @@ impl<'a> CascaderField<'a> {
         let top_left = ui.cursor().min;
         let trigger_rect = Rect::from_min_size(top_left, vec2(width, height));
         let frame_shape = ui.painter().add(Shape::Noop);
-        let trigger = ui.interact(
+        let trigger = crate::common::press::once(ui.interact(
             trigger_rect,
             trigger_id,
             if disabled {
@@ -402,7 +402,7 @@ impl<'a> CascaderField<'a> {
             } else {
                 Sense::click()
             },
-        );
+        ));
         let label = self.options.label.clone();
         let current = if segments.is_empty() {
             placeholder.clone()
@@ -983,7 +983,7 @@ fn option_row(
     } else {
         Sense::CLICK
     };
-    let response = ui.interact(rect, id, sense);
+    let response = crate::common::press::once(ui.interact(rect, id, sense));
     let name = option.label.clone();
     let branch = option.is_branch();
     response.widget_info(|| WidgetInfo::labeled(Role::ListBoxOption, !option.disabled, &name));

@@ -687,7 +687,7 @@ fn state_row(
         } else {
             Sense::CLICK
         };
-        let mut response = ui.interact(rect, widget, sense);
+        let mut response = crate::common::press::once(ui.interact(rect, widget, sense));
         if !state.disabled {
             response = response.on_hover_cursor(CursorIcon::PointingHand);
         }
@@ -833,8 +833,7 @@ fn label_responses(
         };
         let rect = label_rect(pass, route);
         let widget = pass.id.with(("transition", &transition.id));
-        let mut response = ui
-            .interact(rect, widget, Sense::click())
+        let mut response = crate::common::press::once(ui.interact(rect, widget, Sense::click()))
             .on_hover_cursor(CursorIcon::PointingHand);
         let hint = sequence
             .transition_hint
@@ -1064,20 +1063,21 @@ fn paint_labels(
             continue;
         };
         let rect = label_rect(pass, route);
-        let marked = Some(transition.id.as_str()) == selected_transition
-            || Some(transition.from.as_str()) == selected;
+        let outgoing = Some(transition.from.as_str()) == selected;
         let corner = rusty_theme::radius(theme.tokens.radius_sm);
         painter.rect(
             rect,
             corner,
             if response.hovered() {
                 theme.raised()
+            } else if Some(transition.id.as_str()) == selected_transition {
+                theme.selected()
             } else {
                 theme.surface()
             },
             Stroke::new(
                 1.0,
-                if marked {
+                if outgoing {
                     theme.accent()
                 } else {
                     theme.border_strong()

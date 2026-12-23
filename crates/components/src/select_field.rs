@@ -3,9 +3,9 @@
 
 use egui::{
     EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, Vec2, WidgetInfo,
-    accesskit::Role, pos2, vec2,
+    accesskit::Role, pos2, text_edit::TextEditState, vec2,
 };
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashMap};
 
 use rusty_theme::{Size, Theme, Weight};
 
@@ -17,7 +17,7 @@ use crate::{
     overlay::abandoned,
     picker::{
         Row, RowKey, chips, entry_rows, keep_entries, list, picker_options, step_key, toggle_id,
-        tree::{TreeIndex, ValueDisplay},
+        tree::{TreeIndex, TreeLook, ValueDisplay},
     },
     strings,
     text_match::{MatchOptions, normalize_match_text},
@@ -61,7 +61,6 @@ struct Memory {
     scroll: bool,
     filter: String,
     focus_search: bool,
-    popup: Option<Rect>,
     committed: Option<Vec<String>>,
     shown: bool,
     /// The expanded branches of an open tree.
@@ -322,9 +321,16 @@ impl SelectField<'_> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let memory_id = id.with("select");
-        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
-        let editable = self.options.enabled && !self.options.read_only && ui.is_enabled();
-        let multiple = matches!(self.value, SelectValue::Multiple(_));
+        let mut run = Run {
+            memory: crate::form::kept(ui, memory_id).unwrap_or_default(),
+            open_changed: None,
+            changed: false,
+            focus_trigger: false,
+            activate: None,
+        };
+        let enabled = self.options.enabled && ui.is_enabled();
+        let editable = enabled && !self.options.read_only;
+        let multiple = self.value.is_multiple();
         let options = std::mem::take(&mut self.entries);
         let mut entries = self.with_empty(&options);
         let ids = self.value.ids();
@@ -335,123 +341,91 @@ impl SelectField<'_> {
         let mut tree_looks = None;
         let mut lookup: Cow<'_, [PickerEntry]> = Cow::Borrowed(&entries);
         if let Some(index) = &index {
-            let (rows, looks, named) = self.tree_entries(index, &mut memory, &ids);
+            let (rows, looks, named) = self.tree_entries(index, &mut run.memory, &ids);
             entries = Cow::Owned(rows);
             tree_looks = Some(looks);
             lookup = Cow::Owned(named);
         }
         let option_count = picker_options(&lookup).count();
         let filterable = index.is_some() || self.filterable.unwrap_or(option_count > 10);
-        let chip_ids = self.chip_ids(&ids, index.as_ref());
+        let chip_ids = index.as_ref().filter(|_| multiple).map_or_else(
+            || ids.clone(),
+            |index| index.chip_ids(&ids, self.propagation),
+        );
         let committed = self
             .committed
             .clone()
-            .or_else(|| memory.committed.clone())
+            .or_else(|| run.memory.committed.clone())
             .unwrap_or_else(|| ids.clone());
-        memory.committed.get_or_insert_with(|| ids.clone());
-        let mut changed = false;
-        let mut open_changed = None;
-        if memory.open && (!editable || crate::overlay::left_open(ui.ctx(), memory_id)) {
-            set_open(&mut memory, false, &mut open_changed);
+        run.memory.committed.get_or_insert_with(|| ids.clone());
+        if run.memory.open && (!editable || crate::overlay::left_open(ui.ctx(), memory_id)) {
+            run.set_open(false);
         }
         let find = |chosen: &str| picker_options(&lookup).find(|option| option.id == chosen);
         let height = self.options.size.control_height(tokens);
         let font = theme.control_font(self.options.size, Weight::Regular);
-        let has_icons = picker_options(&lookup).any(|option| option.icon.is_some());
         let placeholder = self
             .placeholder
             .clone()
             .or_else(|| self.empty_label.clone())
             .unwrap_or_else(|| strings::SELECT_PLACEHOLDER.to_owned());
+        let shown = TriggerText::of(&self.value, find, chip_ids.len(), &placeholder);
 
-        // The trigger's text: the chosen label, a count, or the placeholder (RC-SELECT-FIELD-2.1).
-        let (shown, shown_icon, placeholder_shown, missing) = trigger_text(
-            &self.value,
-            &lookup,
-            (ids.is_empty(), chip_ids.len()),
-            &placeholder,
-        );
-
-        // Width: the widest label, the padding, the 6 px gap, the chevron and the border
-        // (RC-SELECT-FIELD-2.2).
-        // Measured again only when a label, the font or the count changes, as ui-components'
-        // `useWidestTextWidth` memoizes it.
-        let widest = widest_label(
-            ui,
-            &mut memory,
-            (&lookup, &placeholder),
-            &font,
-            (multiple, option_count),
-        );
+        // Beside the clear button, or around the chips.
+        let measured = (&*lookup, multiple.then_some(option_count));
         let clear_shown = self.clearable && editable && !self.options.required && !ids.is_empty();
         let clear_side = height - 8.0;
         let inside = multiple && self.chip_placement == ChipPlacement::Inside;
-        let trigger_width = trigger_width(
-            ui.available_width(),
-            widest,
-            (has_icons, clear_shown.then_some(clear_side), inside),
-        );
+        let trigger_width = if inside {
+            ui.available_width()
+        } else {
+            let room = ui.available_width() - if clear_shown { clear_side + 4.0 } else { 0.0 };
+            let natural = natural_width(ui, &mut run.memory, measured, &placeholder, &font);
+            natural.min(room).max(48.0)
+        };
 
         // Keys on the trigger and in the list (RC-SELECT-FIELD-3.1, RC-SELECT-FIELD-3.6).
         let search_id = id.with("search");
         let trigger_focused = ui.memory(|m| m.has_focus(trigger_id));
         crate::common::typing::settle_typing(ui.ctx(), search_id);
         let search_focused = ui.memory(|m| m.has_focus(search_id));
-        let filtered = filter_entries(
-            &entries,
-            if filterable && index.is_none() {
-                &memory.filter
-            } else {
-                ""
-            },
-            self.also_named,
-        );
+        let filter = if index.is_none() && filterable {
+            run.memory.filter.clone()
+        } else {
+            String::new()
+        };
+        let filtered = filter_entries(&entries, &filter, self.also_named);
         let mut rows = entry_rows(&filtered);
-        let mut activate = None;
-        let mut focus_trigger = false;
-        let blocked = self.blocked(&ids, &entries);
+        let full = self.is_full(&ids);
         let navigable: Vec<Row<'_>> = rows
             .iter()
-            .filter(|row| match row {
-                Row::Option(option) => !blocked.contains(&option.id),
-                Row::Header(_) | Row::Create(_) | Row::Message(_) => true,
-            })
+            .filter(|row| !matches!(row, Row::Option(option) if full && !ids.contains(&option.id)))
             .cloned()
             .collect();
         if editable && (trigger_focused || search_focused) {
-            let row_height = self.options.size.control_height(tokens) + 1.0;
-            activate = list_keys(
-                ui,
-                (&mut memory, &mut open_changed),
-                &navigable,
-                (filterable, row_height),
-                index.as_ref(),
-            );
+            run.list_keys(ui, &navigable, (filterable, height + 1.0), index.as_ref());
         }
         // egui drops focus on Escape before the pass, so an open list closes on it wherever
         // focus was (RC-SELECT-FIELD-3.6).
-        if editable && memory.open {
-            focus_trigger |= close_on_escape(ui, &mut memory, &mut open_changed);
+        if editable && run.memory.open && ui.input(|input| input.key_pressed(Key::Escape)) {
+            run.set_open(false);
+            run.focus_trigger = true;
         }
-        // A printable key on the closed trigger opens the list with it in the filter, or picks
-        // the next option it starts.
-        if editable && trigger_focused && !memory.open {
-            let typed = typed_text(ui);
-            if !typed.is_empty() && filterable {
-                set_open(&mut memory, true, &mut open_changed);
-                memory.filter = typed;
-            } else if !typed.is_empty()
-                && let SelectValue::Single(_) = &self.value
-            {
-                activate = next_starting(&entries, ids.first(), &typed).or(activate);
-            }
+        if editable && trigger_focused && !run.memory.open {
+            run.typed_on_trigger(
+                ui,
+                filterable,
+                (!multiple).then_some(&*entries),
+                ids.first(),
+            );
         }
 
         // The frame: chips inside it, or the trigger alone.
         let top_left = ui.cursor().min;
         let mut removed = None;
+        let mut frame_rect = Rect::from_min_size(top_left, vec2(trigger_width, height));
         let frame_shape = ui.painter().add(Shape::Noop);
-        let named: Vec<crate::picker::chips::Chip> = chip_ids
+        let named: Vec<chips::Chip> = chip_ids
             .iter()
             .map(|chosen| match find(chosen) {
                 Some(option) => (
@@ -463,39 +437,42 @@ impl SelectField<'_> {
                 None => (chosen.clone(), chosen.clone(), None, None),
             })
             .collect();
-        let frame_rect = if inside {
-            let (rect, chip) = self.chips_inside(
-                ui,
-                (id, trigger_id),
-                &named,
-                (top_left, trigger_width),
-                editable,
+        if inside {
+            // `.ui-select-field__chip-frame`: the chips wrap before the trigger's chevron.
+            let chevron_room = 8.0 + 16.0 + 8.0;
+            let room = Rect::from_min_size(
+                top_left + vec2(4.0, 3.0),
+                vec2(trigger_width - chevron_room - 4.0, height - 6.0),
             );
+            let salts = (id.with("chips-inside"), id);
+            let (used, chip) = self.chips(
+                ui,
+                salts,
+                (room, Some(height - 6.0)),
+                &named,
+                (editable, trigger_id),
+            );
+            frame_rect.max.y = frame_rect.max.y.max(top_left.y + used.height() + 6.0);
             removed = chip;
-            rect
-        } else {
-            Rect::from_min_size(top_left, vec2(trigger_width, height))
-        };
-        let trigger_rect = frame_rect;
+        }
         // The trigger takes presses on the frame not taken by a chip.
-        let trigger = ui.interact(
-            trigger_rect,
+        let trigger = crate::common::press::once(ui.interact(
+            frame_rect,
             trigger_id,
-            crate::common::press_sense(!self.options.enabled || !ui.is_enabled()),
-        );
+            crate::common::press_sense(!enabled),
+        ));
         let label = self.options.label.clone();
-        let shown_for_info = shown.clone();
         trigger.widget_info(|| {
             let mut info =
                 WidgetInfo::labeled(Role::ComboBox, editable || self.options.read_only, &label);
-            info.current_text_value = Some(shown_for_info.clone());
+            info.current_text_value = Some(shown.text.clone());
             info
         });
         if trigger.clicked() {
             // A press focuses the trigger, as a button on the web, so the keys work in the list it
             // opens (RC-SELECT-FIELD-3.1).
-            focus_trigger = true;
-            toggle_list(&mut memory, &mut open_changed, editable);
+            run.focus_trigger = true;
+            run.set_open(editable && !run.memory.open);
         }
         let clear = clear_shown.then(|| {
             let rect = Rect::from_min_size(
@@ -508,188 +485,131 @@ impl SelectField<'_> {
             response
         });
         if clear.as_ref().is_some_and(Response::clicked) {
-            clear_value(&mut self.value);
-            changed = true;
-            focus_trigger = true;
+            self.value.clear();
+            run.changed = true;
+            run.focus_trigger = true;
         }
-        if memory.open && open_changed == Some(true) {
-            highlight_on_open(
-                ui,
-                &mut memory,
-                (&ids, &navigable),
-                filterable.then_some(search_id),
-            );
+        if run.memory.open && run.open_changed == Some(true) {
+            run.highlight_on_open(ui, &ids, &navigable, filterable.then_some(search_id));
         }
 
         // The open list.
-        settle_rows(&mut memory, &navigable, &mut rows);
-        let shown_list = if memory.open {
-            let parts = OpenList {
-                id,
-                anchor: frame_rect,
-                rows: &rows,
-                blocked: &blocked,
-                tree: (index.as_ref(), tree_looks.as_ref()),
-                ids: &ids,
-                font: &font,
-            };
-            self.show_open_list(
-                ui,
-                &mut memory,
-                (search_id, filterable),
-                open_changed,
-                &parts,
-            )
-        } else {
-            memory.popup = None;
-            list::Shown {
-                rect: Rect::NOTHING,
-                activated: None,
-                expand: None,
-                check: None,
-                pressed_inside: false,
+        if run.memory.highlight.is_none() && run.memory.open && !run.memory.filter.is_empty() {
+            run.memory.highlight = step_key(&navigable, None, 1);
+        }
+        if !crate::picker::lists_options(&rows) {
+            rows.push(Row::Message(strings::NO_RESULTS.to_owned()));
+        }
+        let mut pressed_inside = false;
+        let mut parts = (None, None);
+        if run.memory.open {
+            let selected = self.list_selected(&ids, index.as_ref());
+            let mut anchor = frame_rect;
+            if let Some(index) = &index {
+                let fit = tree_fit(ui, index, (multiple, self.options.size), &font);
+                anchor.max.x = anchor.max.x.max(anchor.min.x + fit);
             }
-        };
-        let pressed_inside = shown_list.pressed_inside;
-        activate = shown_list.activated.or(activate);
-
-        // Picking in a tree: a branch row expands or collapses unless it is an expanded,
-        // choosable branch; a checkbox chooses (RC-SELECT-FIELD-9.3, RC-SELECT-FIELD-9.6,
-        // RC-SELECT-FIELD-10.2).
+            let list = list::List {
+                id: id.with("list"),
+                anchor,
+                rows: &rows,
+                size: self.options.size,
+                selected: &selected,
+                multiple,
+                label: &self.options.label,
+                query: None,
+                header: None,
+                checkboxes: multiple,
+                full: full.then_some(&ids),
+                tree: tree_looks.as_ref(),
+            };
+            let shown = run.show_list(ui, &list, filterable.then_some(search_id));
+            pressed_inside = shown.pressed_inside;
+            run.activate = shown.activated.or(run.activate.take());
+            parts = (shown.check, shown.expand);
+        }
         if let Some(index) = &index {
-            let (tree_changed, tree_focus) = self.pick_in_tree(
-                ui,
-                (&mut memory, &mut open_changed),
-                index,
-                (activate.take(), shown_list.check, shown_list.expand),
-                editable,
-            );
-            changed |= tree_changed;
-            focus_trigger |= tree_focus;
+            self.pick_in_tree(ui, &mut run, index, parts, editable);
         }
 
         // Picking (RC-SELECT-FIELD-3.3, RC-SELECT-FIELD-3.4).
-        if let Some(RowKey::Option(picked)) = activate
+        if let Some(RowKey::Option(picked)) = run.activate.take()
             && editable
             && find(&picked).is_some_and(|option| !option.disabled)
         {
-            let (picked_changed, picked_focus) =
-                self.pick(picked, (&mut memory, &mut open_changed), &blocked);
-            changed |= picked_changed;
-            focus_trigger |= picked_focus;
+            self.pick(&mut run, picked);
         }
 
         // A press outside the trigger and the list closes it, as do the keyboard moving on and
         // the trigger scrolling away (RC-OVERLAY-1.7).
-        if memory.open && open_changed.is_none() {
+        if run.memory.open && run.open_changed.is_none() {
             let popup = id.with("list").with("popup");
-            focus_trigger |= close_on_leave(
-                ui,
-                (&mut memory, &mut open_changed),
-                (&trigger, frame_rect, popup),
-                pressed_inside,
-            );
+            run.close_on_leave(&trigger, frame_rect, popup, pressed_inside);
         }
-        follow_keyboard(ui, &memory, trigger_id, focus_trigger);
-        memory.keyboard = [search_id, trigger_id]
-            .into_iter()
-            .find(|held| memory.open && ui.memory(|m| m.has_focus(*held)));
+        run.follow_keyboard(ui, search_id, trigger_id);
 
         // Chips after the select (RC-SELECT-FIELD-4.1, RC-SELECT-FIELD-4.2).
         let mut used = frame_rect.union(clear.as_ref().map_or(frame_rect, |clear| clear.rect));
         if multiple && !inside && !named.is_empty() {
-            let (below, chip) = self.chips_below(
-                ui,
-                (id, trigger_id),
-                &named,
+            let room = Rect::from_min_size(
                 pos2(top_left.x, used.bottom() + 4.0),
-                editable,
+                vec2(ui.available_width(), chips::chip_height(self.options.size)),
             );
+            let salts = (id.with("chips"), id.with("below"));
+            let (below, chip) = self.chips(ui, salts, (room, None), &named, (editable, trigger_id));
             used = used.union(below);
             removed = removed.or(chip);
         }
         if let Some(chip) = removed {
-            changed |= self.remove_chip(&chip, index.as_ref());
+            run.changed |= self.remove_chip(&chip, index.as_ref());
         }
-        hold_arrows(ui, trigger_id, memory.open);
+        hold_arrows(ui, trigger_id, run.memory.open);
 
         // Validation (RC-SELECT-FIELD-1.3). Focus moving into the open list stays in the field.
         let value = self.value.ids();
-        let dirty = value != committed;
-        let left = open_changed == Some(false) || (trigger.lost_focus() && !memory.open);
-        let (validation, actual) = self.validate(ui, &mut memory, &value, (changed, left));
+        let left = run.open_changed == Some(false) || (trigger.lost_focus() && !run.memory.open);
+        let (validation, actual) = self.validate(ui, &mut run, &value, left);
 
         // Painting the trigger.
-        let focused = memory.open || (focus_visible(&trigger) && trigger.has_focus());
-        let disabled = !self.options.enabled || !ui.is_enabled();
         ui.painter().set(
             frame_shape,
             Shape::Vec(control_frame_shapes(
                 frame_rect,
                 &theme,
                 FrameState {
-                    focused,
-                    dirty,
+                    focused: run.memory.open || (focus_visible(&trigger) && trigger.has_focus()),
+                    dirty: value != committed,
                     status: validation.status,
                     read_only: self.options.read_only,
-                    disabled,
+                    disabled: !enabled,
                 },
             )),
         );
-        let painter = ui.painter();
-        let chevron = Rect::from_center_size(
-            pos2(
-                trigger_rect.right() - 8.0 - 8.0,
-                trigger_rect.top() + height / 2.0,
-            ),
-            Vec2::splat(16.0),
-        );
-        let muted = if disabled {
-            theme.disabled(theme.muted())
-        } else {
-            theme.muted()
-        };
-        Glyph::ChevronDown.paint(painter, chevron, muted);
-        if !inside || named.is_empty() {
-            let text_rect = Rect::from_min_max(
-                trigger_rect.min,
-                pos2(chevron.left() - 6.0, trigger_rect.top() + height),
-            );
-            let look = TriggerText {
-                text: &shown,
-                icon: shown_icon,
-                placeholder: placeholder_shown,
-                missing,
-            };
-            paint_trigger_text(ui, text_rect, &look, font, disabled);
-        }
+        let line = Rect::from_min_size(frame_rect.min, vec2(frame_rect.width(), height));
+        shown.paint(ui, line, font, (!enabled, !inside || named.is_empty()));
         if let Some(clear) = &clear {
             paint_clear(ui, clear, self.options.size);
         }
         ui.allocate_rect(used, Sense::hover());
-        let expanded = memory.open;
-        ui.ctx().accesskit_node_builder(trigger_id, |node| {
-            node.set_expanded(expanded);
-        });
         // Focus stays on the trigger or the search box, which names the highlighted option
         // (RC-SELECT-FIELD-3.1).
-        if memory.open {
+        let open = run.memory.open;
+        ui.ctx()
+            .accesskit_node_builder(trigger_id, |node| node.set_expanded(open));
+        let highlight = run.memory.highlight.as_ref().filter(|_| open);
+        if let Some(active) = list::active_row(id.with("list"), &rows, highlight) {
             let input = if filterable { search_id } else { trigger_id };
-            name_active_row(
-                ui,
-                input,
-                id.with("list"),
-                (&rows, memory.highlight.as_ref()),
-            );
+            ui.ctx().accesskit_node_builder(input, |node| {
+                node.set_active_descendant(active.accesskit_id());
+            });
         }
-        let open = memory.open;
-        crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        crate::overlay::note_open(ui.ctx(), memory_id, open);
+        ui.data_mut(|data| data.insert_temp(memory_id, run.memory));
         (
             Outcome {
                 response: trigger,
-                changed,
-                open_changed,
+                changed: run.changed,
+                open_changed: run.open_changed,
                 open,
                 value,
             },
@@ -697,70 +617,47 @@ impl SelectField<'_> {
             actual,
         )
     }
-}
 
-/// `.ui-select-field__search`: a framed search input above the list, `padding: 4px` and a rule
-/// under it; returns whether its text changed.
-impl SelectField<'_> {
     /// Validates the `value` (RC-SELECT-FIELD-1.3): the problems show once the mode says so,
     /// after a change or once the field is `left`. Gives what shows and what holds.
     fn validate(
         &self,
         ui: &Ui,
-        memory: &mut Memory,
+        run: &mut Run,
         value: &[String],
-        (changed, left): (bool, bool),
+        left: bool,
     ) -> (Validation, Option<Validation>) {
         let mode = crate::form::field_mode(ui, self.options.validation_mode);
-        if crate::form::starts_showing(mode, changed, left) {
-            memory.shown = true;
-        }
+        run.memory.shown |= crate::form::starts_showing(mode, run.changed, left);
         let issues: Vec<Issue> = self.error.iter().map(Issue::error).collect();
         crate::form::split(
-            crate::form::shows(ui, mode, memory.shown),
+            crate::form::shows(ui, mode, run.memory.shown),
             Validation::decide(self.options.required, value.is_empty(), issues, false),
         )
     }
 
-    /// The values the chips name: in a tree with several values, a branch whose children are all
-    /// chosen stands for them.
-    fn chip_ids(&self, ids: &[String], index: Option<&TreeIndex<'_>>) -> Vec<String> {
-        match index {
-            Some(index) if self.value.is_multiple() => index.chip_ids(ids, self.propagation),
-            Some(_) | None => ids.to_vec(),
-        }
-    }
-
-    /// The options that cannot be chosen once the most values are.
-    fn blocked(&self, ids: &[String], entries: &[PickerEntry]) -> Vec<String> {
-        match (self.max_values, &self.value) {
-            (Some(max), SelectValue::Multiple(_)) if ids.len() >= max => picker_options(entries)
-                .filter(|option| !ids.contains(&option.id))
-                .map(|option| option.id.clone())
-                .collect(),
-            _ => Vec::new(),
-        }
+    /// Whether the most values are chosen, which blocks every other option.
+    fn is_full(&self, ids: &[String]) -> bool {
+        self.value.is_multiple() && self.max_values.is_some_and(|max| ids.len() >= max)
     }
 
     /// The options with the empty option first, for a single value that has one.
     fn with_empty<'o>(&self, options: &'o [PickerEntry]) -> Cow<'o, [PickerEntry]> {
-        match (&self.empty_label, &self.value) {
-            (Some(label), SelectValue::Single(_)) => {
-                let mut with_empty = Vec::with_capacity(options.len() + 1);
-                with_empty.push(PickerOption::new(EMPTY_ID, label.clone()).into());
-                with_empty.extend(options.iter().cloned());
-                Cow::Owned(with_empty)
-            }
-            (Some(_) | None, SelectValue::Single(_) | SelectValue::Multiple(_)) => {
-                Cow::Borrowed(options)
-            }
-        }
+        let Some(label) = self
+            .empty_label
+            .as_ref()
+            .filter(|_| !self.value.is_multiple())
+        else {
+            return Cow::Borrowed(options);
+        };
+        let empty = PickerOption::new(EMPTY_ID, label.clone()).into();
+        std::iter::once(empty)
+            .chain(options.iter().cloned())
+            .collect()
     }
 
-    /// A tree lists its visible nodes as options, opened for the chosen ones while the list is
-    /// closed; every node, read as the value display asks, names the chosen ones
-    /// (RC-SELECT-FIELD-9.2, RC-SELECT-FIELD-9.4). Gives the rows, their looks and the named
-    /// options.
+    /// The rows of a tree's visible nodes, opened for the chosen ones while the list is closed,
+    /// their looks, and every node as the value display names it.
     fn tree_entries(
         &self,
         index: &TreeIndex<'_>,
@@ -768,7 +665,7 @@ impl SelectField<'_> {
         ids: &[String],
     ) -> (
         Vec<PickerEntry>,
-        std::collections::HashMap<String, crate::picker::tree::TreeLook>,
+        HashMap<String, TreeLook>,
         Vec<PickerEntry>,
     ) {
         if !memory.open {
@@ -783,12 +680,8 @@ impl SelectField<'_> {
             .iter()
             .map(|indexed| {
                 let node = indexed.node;
-                let mut option = PickerOption::new(
-                    node.id.clone(),
-                    index
-                        .display(&node.id, self.value_display)
-                        .unwrap_or_default(),
-                );
+                let name = index.display(&node.id, self.value_display);
+                let mut option = PickerOption::new(node.id.clone(), name.unwrap_or_default());
                 option.icon = node.icon;
                 option.disabled = node.disabled;
                 option.into()
@@ -797,134 +690,29 @@ impl SelectField<'_> {
         (rows, looks, named)
     }
 
-    /// The chips after the select, from `at` (RC-SELECT-FIELD-4.1, RC-SELECT-FIELD-4.2). Gives
-    /// the room they take and the chip removed.
-    fn chips_below(
+    /// The chips in `room`, wrapping (RC-SELECT-FIELD-4.1, RC-SELECT-FIELD-4.2). Gives the room
+    /// they take and the chip removed.
+    fn chips(
         &self,
         ui: &mut Ui,
-        (id, trigger_id): (Id, Id),
-        named: &[crate::picker::chips::Chip],
-        at: egui::Pos2,
-        editable: bool,
+        (area, id): (Id, Id),
+        (room, row): (Rect, Option<f32>),
+        named: &[chips::Chip],
+        (editable, trigger_id): (bool, Id),
     ) -> (Rect, Option<String>) {
         let mut child = ui.new_child(
             egui::UiBuilder::new()
-                .id_salt(id.with("chips"))
-                .max_rect(Rect::from_min_size(
-                    at,
-                    vec2(ui.available_width(), chips::chip_height(self.options.size)),
-                ))
+                .id_salt(area)
+                .max_rect(room)
                 .layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true)),
         );
         child.spacing_mut().item_spacing = vec2(4.0, 4.0);
-        let removed = chips::chips(
-            &mut child,
-            id.with("below"),
-            named,
-            self.options.size,
-            editable,
-            trigger_id,
-        );
+        if let Some(row) = row {
+            child.set_row_height(row);
+        }
+        let size = self.options.size;
+        let removed = chips::chips(&mut child, id, named, size, editable, trigger_id);
         (child.min_rect(), removed)
-    }
-
-    /// Shows the open list under the frame, with the search box as its header while it
-    /// filters; a tree's popover fits its deepest rows.
-    fn show_open_list(
-        &self,
-        ui: &Ui,
-        memory: &mut Memory,
-        (search_id, filterable): (Id, bool),
-        open_changed: Option<bool>,
-        parts: &OpenList<'_>,
-    ) -> list::Shown {
-        let multiple = self.value.is_multiple();
-        let mut filter = std::mem::take(&mut memory.filter);
-        let focus_search = &mut memory.focus_search;
-        let mut filter_changed = false;
-        let filter_label = strings::filter_label(&self.options.label);
-        let header: Option<list::Header<'_>> = filterable.then(|| {
-            let filter = &mut filter;
-            let changed = &mut filter_changed;
-            let header: list::Header<'_> = Box::new(move |ui: &mut Ui| {
-                // The opening pass can be a disabled sizing pass. Focus before TextEdit
-                // handles the next keystroke, without replaying a key that opened the list.
-                if *focus_search && open_changed.is_none() && ui.is_enabled() {
-                    ui.memory_mut(|m| m.request_focus(search_id));
-                    *focus_search = false;
-                }
-                *changed = search_box(ui, search_id, filter, &filter_label);
-            });
-            header
-        });
-        let (index, looks) = parts.tree;
-        let selected = self.list_selected(parts.ids, index);
-        let mut anchor = parts.anchor;
-        if let Some(index) = index {
-            let fit = tree_fit(ui, index, (multiple, self.options.size), parts.font);
-            anchor.max.x = anchor.max.x.max(anchor.min.x + fit);
-        }
-        let shown = list::List {
-            id: parts.id.with("list"),
-            anchor,
-            rows: parts.rows,
-            size: self.options.size,
-            selected: &selected,
-            multiple,
-            label: &self.options.label,
-            query: None,
-            header,
-            checkboxes: multiple,
-            blocked: parts.blocked,
-            tree: looks,
-        }
-        .show(ui.ctx(), &mut memory.highlight, memory.scroll);
-        memory.scroll = false;
-        memory.filter = filter;
-        if filter_changed {
-            memory.highlight = None;
-        }
-        memory.popup = Some(shown.rect);
-        shown
-    }
-
-    /// The chips inside the frame (`.ui-select-field__chip-frame`), wrapping before the trigger's
-    /// chevron from `top_left` across `width`. Gives the frame they make and the chip removed.
-    fn chips_inside(
-        &self,
-        ui: &mut Ui,
-        (id, trigger_id): (Id, Id),
-        named: &[crate::picker::chips::Chip],
-        (top_left, width): (egui::Pos2, f32),
-        editable: bool,
-    ) -> (Rect, Option<String>) {
-        let height = self.options.size.control_height(Theme::of(ui).tokens);
-        let chevron_room = 8.0 + 16.0 + 8.0;
-        let chips_rect = Rect::from_min_size(
-            top_left + vec2(4.0, 3.0),
-            vec2(width - chevron_room - 4.0, height - 6.0),
-        );
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .id_salt(id.with("chips-inside"))
-                .max_rect(chips_rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true)),
-        );
-        child.spacing_mut().item_spacing = vec2(4.0, 4.0);
-        child.set_row_height(height - 6.0);
-        if named.is_empty() {
-            return (Rect::from_min_size(top_left, vec2(width, height)), None);
-        }
-        let removed = chips::chips(
-            &mut child,
-            id,
-            named,
-            self.options.size,
-            editable,
-            trigger_id,
-        );
-        let used = (child.min_rect().height() + 6.0).max(height);
-        (Rect::from_min_size(top_left, vec2(width, used)), removed)
     }
 
     /// The options the open list marks chosen: the empty option for no value, and in a tree a
@@ -945,92 +733,63 @@ impl SelectField<'_> {
 
     /// Picks in a tree (RC-SELECT-FIELD-9.3, RC-SELECT-FIELD-9.6, RC-SELECT-FIELD-10.2): a
     /// branch row expands or collapses unless it is an expanded, choosable branch; a checkbox
-    /// chooses. Gives whether the value changed and whether the trigger takes the focus back.
+    /// chooses.
     fn pick_in_tree(
         &mut self,
         ui: &Ui,
-        (memory, open_changed): (&mut Memory, &mut Option<bool>),
+        run: &mut Run,
         index: &TreeIndex<'_>,
-        (activate, check, expand): (Option<RowKey>, Option<String>, Option<String>),
+        (mut choose, mut toggle): (Option<String>, Option<String>),
         editable: bool,
-    ) -> (bool, bool) {
-        let mut choose = check;
-        let mut toggle = expand;
-        if let Some(RowKey::Option(picked)) = activate {
-            let expanded = !memory.filter.trim().is_empty() || memory.expanded.contains(&picked);
+    ) {
+        let filtering = !run.memory.filter.trim().is_empty();
+        if let Some(RowKey::Option(picked)) = run.activate.take() {
+            let expanded = filtering || run.memory.expanded.contains(&picked);
             if index.is_branch(&picked) && (!self.selectable_branches || !expanded) {
                 toggle = Some(picked);
             } else {
                 choose = Some(picked);
             }
         }
-        if let Some(branch) = toggle
-            && memory.filter.trim().is_empty()
-        {
-            if memory.expanded.contains(&branch) {
-                memory.expanded.retain(|open| *open != branch);
-            } else {
-                memory.expanded.push(branch.clone());
-            }
-            memory.highlight = Some(RowKey::Option(branch));
+        if let Some(branch) = toggle.filter(|_| !filtering) {
+            toggle_id(&mut run.memory.expanded, &branch);
+            run.memory.highlight = Some(RowKey::Option(branch));
             ui.ctx().request_repaint();
         }
         let Some(picked) = choose
             .filter(|picked| editable && index.node(picked).is_some_and(|node| !node.disabled))
         else {
-            return (false, false);
+            return;
         };
-        let branch = index.is_branch(&picked);
         match &mut self.value {
             SelectValue::Single(value) => {
-                if branch && !self.selectable_branches {
-                    return (false, false);
+                if index.is_branch(&picked) && !self.selectable_branches {
+                    return;
                 }
-                let changed = value.as_deref() != Some(picked.as_str());
-                if changed {
-                    **value = Some(picked);
-                }
-                set_open(memory, false, open_changed);
-                (changed, true)
+                run.choose(value, Some(picked));
             }
             SelectValue::Multiple(values) => {
                 let new = index.toggle(values, &picked, self.propagation, self.selectable_branches);
-                let changed = new != **values;
-                if changed {
-                    **values = new;
-                }
-                memory.highlight = Some(RowKey::Option(picked));
-                (changed, false)
+                run.changed |= new != **values;
+                **values = new;
+                run.memory.highlight = Some(RowKey::Option(picked));
             }
         }
     }
 
     /// Picks an option (RC-SELECT-FIELD-3.3, RC-SELECT-FIELD-3.4): it becomes the value and the
-    /// list closes, or it joins or leaves the values unless the most are chosen. Gives whether
-    /// the value changed and whether the trigger takes the focus back.
-    fn pick(
-        &mut self,
-        picked: String,
-        (memory, open_changed): (&mut Memory, &mut Option<bool>),
-        blocked: &[String],
-    ) -> (bool, bool) {
+    /// list closes, or it joins or leaves the values unless the most are chosen.
+    fn pick(&mut self, run: &mut Run, picked: String) {
+        let full = self.is_full(&self.value.ids());
         match &mut self.value {
             SelectValue::Single(value) => {
-                let new = (picked != EMPTY_ID).then_some(picked);
-                let changed = **value != new;
-                if changed {
-                    **value = new;
-                }
-                set_open(memory, false, open_changed);
-                (changed, true)
+                run.choose(value, (picked != EMPTY_ID).then_some(picked));
             }
-            SelectValue::Multiple(values) => {
-                let changed = !blocked.contains(&picked);
-                if changed {
-                    toggle_id(values, &picked);
-                }
-                (changed, false)
+            SelectValue::Multiple(values) if !full || values.contains(&picked) => {
+                toggle_id(values, &picked);
+                run.changed = true;
             }
+            SelectValue::Multiple(_) => {}
         }
     }
 
@@ -1050,106 +809,208 @@ impl SelectField<'_> {
     }
 }
 
-/// The keys on the trigger and in the list (RC-SELECT-FIELD-3.1, RC-SELECT-FIELD-3.6): arrows
-/// open the list or move its highlight, Enter and Space pick, and the page and tree keys move
-/// in it. Gives the row to pick.
-fn list_keys(
-    ui: &Ui,
-    (memory, open_changed): (&mut Memory, &mut Option<bool>),
-    navigable: &[Row<'_>],
-    (filterable, row_height): (bool, f32),
-    index: Option<&TreeIndex<'_>>,
-) -> Option<RowKey> {
-    let mut activate = None;
-    let (down, up, enter, space) = ui.input_mut(|input| {
-        (
-            input.consume_key(Modifiers::NONE, Key::ArrowDown),
-            input.consume_key(Modifiers::NONE, Key::ArrowUp),
-            memory.open && input.consume_key(Modifiers::NONE, Key::Enter),
-            memory.open && !filterable && input.consume_key(Modifiers::NONE, Key::Space),
-        )
-    });
-    if down || up {
-        let step = if down { 1 } else { -1 };
-        if memory.open {
-            memory.highlight =
-                step_key(navigable, memory.highlight.as_ref(), step).or(memory.highlight.take());
-        } else {
-            set_open(memory, true, open_changed);
+/// A pass of the control: the memory it changes and what it found so far.
+struct Run {
+    memory: Memory,
+    open_changed: Option<bool>,
+    changed: bool,
+    /// The trigger takes the focus back.
+    focus_trigger: bool,
+    /// The row to pick.
+    activate: Option<RowKey>,
+}
+
+impl Run {
+    /// Opens or closes the list; closing clears the filter and the highlight.
+    fn set_open(&mut self, open: bool) {
+        if self.memory.open != open {
+            self.memory.open = open;
+            self.open_changed = Some(open);
+            if !open {
+                self.memory.filter.clear();
+                self.memory.highlight = None;
+            }
         }
-        memory.scroll = true;
     }
-    if memory.open {
-        page_keys(ui, memory, navigable, row_height);
+
+    /// Makes `new` the single value, closes the list and gives the trigger the focus back.
+    fn choose(&mut self, value: &mut Option<String>, new: Option<String>) {
+        self.changed |= *value != new;
+        *value = new;
+        self.set_open(false);
+        self.focus_trigger = true;
     }
-    if enter || space {
-        // The filter changed last pass: its first option takes the highlight below.
-        activate = memory.highlight.clone().or_else(|| {
-            (!memory.filter.is_empty())
-                .then(|| step_key(navigable, None, 1))
-                .flatten()
+
+    /// The keys on the trigger and in the list (RC-SELECT-FIELD-3.1, RC-SELECT-FIELD-3.6): arrows
+    /// open the list or move its highlight, Enter and Space pick, and the page and tree keys move
+    /// in it.
+    fn list_keys(
+        &mut self,
+        ui: &Ui,
+        navigable: &[Row<'_>],
+        (filterable, row_height): (bool, f32),
+        index: Option<&TreeIndex<'_>>,
+    ) {
+        let memory = &mut self.memory;
+        let open = memory.open;
+        let (down, up, pick) = ui.input_mut(|input| {
+            let down = input.consume_key(Modifiers::NONE, Key::ArrowDown);
+            let up = input.consume_key(Modifiers::NONE, Key::ArrowUp);
+            let mut press = |key| crate::common::press::take(input, Modifiers::NONE, key);
+            let enter = open && press(Key::Enter);
+            let space = open && !filterable && press(Key::Space);
+            (down, up, enter || space)
         });
+        if down || up {
+            let step = if down { 1 } else { -1 };
+            memory.scroll = true;
+            if open {
+                memory.highlight = step_key(navigable, memory.highlight.as_ref(), step)
+                    .or(memory.highlight.take());
+            } else {
+                self.set_open(true);
+            }
+        }
+        if self.memory.open {
+            page_keys(ui, &mut self.memory, navigable, row_height);
+        }
+        if pick {
+            // The filter changed last pass: its first option takes the highlight below.
+            let first = (!self.memory.filter.is_empty()).then(|| step_key(navigable, None, 1));
+            self.activate = self.memory.highlight.clone().or(first.flatten());
+        }
+        if let Some(index) = index
+            && self.memory.open
+        {
+            tree_keys(ui, &mut self.memory, index);
+        }
     }
-    if let Some(index) = index
-        && memory.open
-    {
-        tree_keys(ui, memory, index);
-    }
-    activate
-}
 
-/// The trigger's text (RC-SELECT-FIELD-2.1): the chosen label, the count of chips while some
-/// are chosen, or the placeholder. Gives it with the chosen option's icon, whether it is the placeholder and
-/// whether the value names no option.
-fn trigger_text(
-    value: &SelectValue<'_>,
-    lookup: &[PickerEntry],
-    (none, chips): (bool, usize),
-    placeholder: &str,
-) -> (String, Option<Glyph>, bool, bool) {
-    match value {
-        SelectValue::Single(value) => match value.as_deref() {
-            Some(chosen) => match picker_options(lookup).find(|option| option.id == chosen) {
-                Some(option) => (option.label.clone(), option.icon, false, false),
-                None => (chosen.to_owned(), None, false, true),
-            },
-            None => (placeholder.to_owned(), None, true, false),
-        },
-        SelectValue::Multiple(_) if none => (placeholder.to_owned(), None, true, false),
-        SelectValue::Multiple(_) => (strings::selected_count(chips), None, false, false),
+    /// A printable key on the closed trigger opens a filtering list with it in the filter, or
+    /// picks the next enabled option of a `single` value after the chosen one that it starts.
+    fn typed_on_trigger(
+        &mut self,
+        ui: &Ui,
+        filterable: bool,
+        single: Option<&[PickerEntry]>,
+        chosen: Option<&String>,
+    ) {
+        let typed = ui.input(|input| typed_text(&input.events));
+        if typed.is_empty() {
+            return;
+        }
+        if filterable {
+            self.set_open(true);
+            self.memory.filter = typed;
+        } else if let Some(entries) = single {
+            let lowered = typed.to_lowercase();
+            let options: Vec<&PickerOption> = picker_options(entries)
+                .filter(|option| !option.disabled)
+                .collect();
+            let at = chosen
+                .and_then(|chosen| options.iter().position(|option| option.id == *chosen))
+                .map_or(0, |at| at + 1);
+            let next = (options.iter().cycle().skip(at).take(options.len()))
+                .find(|option| option.label.to_lowercase().starts_with(&lowered));
+            if let Some(next) = next {
+                self.activate = Some(RowKey::Option(next.id.clone()));
+            }
+        }
     }
-}
 
-/// Clears the value.
-fn clear_value(value: &mut SelectValue<'_>) {
-    match value {
-        SelectValue::Single(value) => **value = None,
-        SelectValue::Multiple(values) => values.clear(),
+    /// Opening highlights the chosen option, else the first (RC-SELECT-FIELD-3.1); a filtering
+    /// list focuses its search box, which starts with a fresh caret, after any text typed on the
+    /// trigger.
+    fn highlight_on_open(
+        &mut self,
+        ui: &Ui,
+        ids: &[String],
+        navigable: &[Row<'_>],
+        search: Option<Id>,
+    ) {
+        self.memory.highlight = ids
+            .first()
+            .map(|chosen| RowKey::Option(chosen.clone()))
+            .filter(|key| navigable.iter().any(|row| row.key().as_ref() == Some(key)))
+            .or_else(|| step_key(navigable, None, 1));
+        self.memory.scroll = true;
+        self.memory.focus_search = search.is_some();
+        if let Some(search_id) = search {
+            TextEdit::store_state(ui.ctx(), search_id, TextEditState::default());
+            ui.ctx().request_repaint();
+        }
     }
-}
 
-/// Opening highlights the chosen option, else the first (RC-SELECT-FIELD-3.1); a filtering list
-/// focuses its search box, which starts with a fresh caret, after any text typed on the trigger.
-fn highlight_on_open(
-    ui: &Ui,
-    memory: &mut Memory,
-    (ids, navigable): (&[String], &[Row<'_>]),
-    search: Option<Id>,
-) {
-    memory.highlight = ids
-        .first()
-        .map(|chosen| RowKey::Option(chosen.clone()))
-        .filter(|key| navigable.iter().any(|row| row.key().as_ref() == Some(key)))
-        .or_else(|| step_key(navigable, None, 1));
-    memory.scroll = true;
-    memory.focus_search = search.is_some();
-    if let Some(search_id) = search {
-        TextEdit::store_state(
-            ui.ctx(),
-            search_id,
-            egui::text_edit::TextEditState::default(),
-        );
-        ui.ctx().request_repaint();
+    /// Shows the open `list`, with the `search` box as its header while it filters.
+    fn show_list(&mut self, ui: &Ui, list: &list::List<'_, '_>, search: Option<Id>) -> list::Shown {
+        let opening = self.open_changed.is_some();
+        let Memory {
+            filter,
+            focus_search,
+            highlight,
+            scroll,
+            ..
+        } = &mut self.memory;
+        let mut filter_changed = false;
+        let changed = &mut filter_changed;
+        let filter_label = strings::filter_label(list.label);
+        let header = search.map(|search_id| {
+            let header: list::Header<'_> = Box::new(move |ui: &mut Ui| {
+                // The opening pass can be a disabled sizing pass. Focus before TextEdit handles
+                // the next keystroke, without replaying a key that opened the list.
+                if *focus_search && !opening && ui.is_enabled() {
+                    ui.memory_mut(|m| m.request_focus(search_id));
+                    *focus_search = false;
+                }
+                *changed = search_box(ui, search_id, filter, &filter_label);
+            });
+            header
+        });
+        let shown =
+            list::List { header, ..*list }.show(ui.ctx(), highlight, std::mem::take(scroll));
+        if filter_changed {
+            *highlight = None;
+        }
+        shown
+    }
+
+    /// Closes the open list on a press outside the `frame` and the list, on the keyboard moving on
+    /// and on the trigger scrolling away (RC-OVERLAY-1.7).
+    fn close_on_leave(&mut self, trigger: &Response, frame: Rect, popup: Id, inside: bool) {
+        let pressed_outside = trigger.ctx.input(|input| {
+            input.pointer.any_pressed()
+                && input
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|pos| !frame.contains(pos))
+        });
+        if pressed_outside && !inside {
+            self.set_open(false);
+        } else if let Some(refocus) = abandoned(trigger, &[popup], &[trigger.id]) {
+            self.set_open(false);
+            self.focus_trigger |= refocus;
+        }
+    }
+
+    /// Gives the trigger the focus back when asked; else, while the list is open, a press on it,
+    /// which takes egui's focus away, keeps the keyboard where it was (RC-SELECT-FIELD-3.4).
+    /// Whatever reads the focused widget first gives the focus up, a page that scrolls to it for
+    /// one, so it is the last pass that tells.
+    fn follow_keyboard(&mut self, ui: &Ui, search_id: Id, trigger_id: Id) {
+        let open = self.memory.open;
+        let kept = self.memory.keyboard.filter(|_| open);
+        ui.memory_mut(|m| {
+            if self.focus_trigger {
+                m.request_focus(trigger_id);
+            } else if let Some(kept) = kept
+                && m.focused().is_none()
+            {
+                m.request_focus(kept);
+            }
+            self.memory.keyboard = [search_id, trigger_id]
+                .into_iter()
+                .find(|held| open && m.has_focus(*held));
+        });
     }
 }
 
@@ -1161,87 +1022,99 @@ fn tree_fit(
     (multiple, size): (bool, Size),
     font: &egui::FontId,
 ) -> f32 {
-    let tokens = Theme::of(ui).tokens;
     let checkbox = if multiple { 24.0 } else { 0.0 };
-    index
-        .nodes
-        .iter()
-        .map(|indexed| {
-            let node = indexed.node;
-            indexed.depth as f32 * 20.0
-                + 20.0
-                + checkbox
-                + node.icon.map_or(0.0, |_| size.icon_size(tokens) + 8.0)
-                + galley(ui, node.label.as_str(), font.clone()).size().x
-                + 4.0
-                + 8.0
-                + 8.0
-        })
-        .fold(0.0, f32::max)
+    let icon = size.icon_size(Theme::of(ui).tokens) + 8.0;
+    let rows = index.nodes.iter().map(|indexed| {
+        let node = indexed.node;
+        indexed.depth as f32 * 20.0
+            + 20.0
+            + checkbox
+            + node.icon.map_or(0.0, |_| icon)
+            + galley(ui, node.label.as_str(), font.clone()).size().x
+            + 4.0
+            + 8.0
+            + 8.0
+    });
+    rows.fold(0.0, f32::max)
 }
 
-/// What the open list shows: its rows, those blocked, a tree and its row looks, the chosen ids
-/// and the font a tree's rows measure in, under the frame at `anchor`.
-struct OpenList<'l> {
-    id: Id,
-    anchor: Rect,
-    rows: &'l [Row<'l>],
-    blocked: &'l [String],
-    tree: (
-        Option<&'l TreeIndex<'l>>,
-        Option<&'l std::collections::HashMap<String, crate::picker::tree::TreeLook>>,
-    ),
-    ids: &'l [String],
-    font: &'l egui::FontId,
-}
-
-/// What the trigger shows: its text, the chosen option's icon, whether that is the placeholder
-/// and whether the value names no option.
-struct TriggerText<'t> {
-    text: &'t str,
+/// What the trigger shows (RC-SELECT-FIELD-2.1).
+struct TriggerText {
+    text: String,
+    /// The chosen option's icon.
     icon: Option<Glyph>,
     placeholder: bool,
+    /// The value names no option.
     missing: bool,
 }
 
-/// Paints the trigger's text in `rect`, after the chosen option's icon, muted for the
-/// placeholder and while disabled, in italics for a value no option names.
-fn paint_trigger_text(
-    ui: &Ui,
-    rect: Rect,
-    look: &TriggerText<'_>,
-    font: egui::FontId,
-    disabled: bool,
-) {
-    let theme = Theme::of(ui);
-    let painter = ui.painter();
-    let mut x = rect.left() + 8.0;
-    let center = rect.center().y;
-    let muted = if disabled {
-        theme.disabled(theme.muted())
-    } else {
-        theme.muted()
-    };
-    if let Some(glyph) = look.icon {
-        glyph.paint(
-            painter,
-            Rect::from_min_size(pos2(x, center - 8.0), Vec2::splat(16.0)),
-            muted,
-        );
-        x += 16.0 + 6.0;
+impl TriggerText {
+    /// The chosen label, the count of `chips` while some are chosen, or the placeholder.
+    fn of<'o>(
+        value: &SelectValue<'_>,
+        find: impl Fn(&str) -> Option<&'o PickerOption>,
+        chips: usize,
+        placeholder: &str,
+    ) -> Self {
+        let chosen = match value {
+            SelectValue::Single(value) => value.as_deref(),
+            SelectValue::Multiple(values) => (!values.is_empty()).then_some(""),
+        };
+        let option = chosen.and_then(find).filter(|_| !value.is_multiple());
+        let text = match (chosen, option) {
+            (None, _) => placeholder.to_owned(),
+            (Some(_), Some(option)) => option.label.clone(),
+            (Some(_), None) if value.is_multiple() => strings::selected_count(chips),
+            (Some(chosen), None) => chosen.to_owned(),
+        };
+        Self {
+            text,
+            icon: option.and_then(|option| option.icon),
+            placeholder: chosen.is_none(),
+            missing: chosen.is_some() && option.is_none() && !value.is_multiple(),
+        }
     }
-    let color = if look.placeholder || disabled {
-        theme.muted()
-    } else {
-        theme.text()
-    };
-    // `.ui-select-field__value[data-missing] { font-style: italic }`.
-    let text = egui::RichText::new(look.text);
-    let text = galley(ui, if look.missing { text.italics() } else { text }, font);
-    let clip = Rect::from_min_max(pos2(x, rect.top()), rect.max);
-    painter
-        .with_clip_rect(clip)
-        .galley(pos2(x, center - text.size().y / 2.0), text, color);
+
+    /// Paints the chevron at the end of the `line` and, when `texts`, the text before it after
+    /// the icon: muted for the placeholder and while disabled, in italics for a value no option
+    /// names.
+    fn paint(&self, ui: &Ui, line: Rect, font: egui::FontId, (disabled, texts): (bool, bool)) {
+        let theme = Theme::of(ui);
+        let painter = ui.painter();
+        let muted = if disabled {
+            theme.disabled(theme.muted())
+        } else {
+            theme.muted()
+        };
+        let center = line.center().y;
+        let chevron =
+            Rect::from_center_size(pos2(line.right() - 8.0 - 8.0, center), Vec2::splat(16.0));
+        Glyph::ChevronDown.paint(painter, chevron, muted);
+        if !texts {
+            return;
+        }
+        let mut x = line.left() + 8.0;
+        if let Some(glyph) = self.icon {
+            let spot = Rect::from_min_size(pos2(x, center - 8.0), Vec2::splat(16.0));
+            glyph.paint(painter, spot, muted);
+            x += 16.0 + 6.0;
+        }
+        let color = if self.placeholder || disabled {
+            theme.muted()
+        } else {
+            theme.text()
+        };
+        // `.ui-select-field__value[data-missing] { font-style: italic }`.
+        let text = egui::RichText::new(self.text.as_str());
+        let text = galley(ui, if self.missing { text.italics() } else { text }, font);
+        let clip = Rect::from_min_max(
+            pos2(x, line.top()),
+            pos2(chevron.left() - 6.0, line.bottom()),
+        );
+        painter
+            .with_clip_rect(clip)
+            .galley(pos2(x, center - text.size().y / 2.0), text, color);
+    }
 }
 
 /// Paints the clear button: a round hover fill, the mark and its focus halo.
@@ -1270,93 +1143,6 @@ fn paint_clear(ui: &Ui, clear: &Response, size: Size) {
     }
 }
 
-/// Focus stays on the trigger or the search box, `input`, which names the highlighted option
-/// (RC-SELECT-FIELD-3.1).
-fn name_active_row(
-    ui: &Ui,
-    input: Id,
-    list_id: Id,
-    (rows, highlight): (&[Row<'_>], Option<&RowKey>),
-) {
-    if let Some(active) = list::active_row(list_id, rows, highlight) {
-        ui.ctx().accesskit_node_builder(input, |node| {
-            node.set_active_descendant(active.accesskit_id());
-        });
-    }
-}
-
-/// Closes the open list on a press outside the frame and the list, on the keyboard moving on
-/// and on the trigger scrolling away (RC-OVERLAY-1.7). Tells whether the trigger takes the
-/// focus back.
-fn close_on_leave(
-    ui: &Ui,
-    (memory, open_changed): (&mut Memory, &mut Option<bool>),
-    (trigger, frame, popup): (&Response, Rect, Id),
-    pressed_inside: bool,
-) -> bool {
-    let pressed_outside = ui.input(|input| {
-        input.pointer.any_pressed()
-            && input
-                .pointer
-                .interact_pos()
-                .is_some_and(|pos| !frame.contains(pos))
-    });
-    if pressed_outside && !pressed_inside {
-        set_open(memory, false, open_changed);
-        return false;
-    }
-    let Some(refocus) = abandoned(trigger, &[popup], &[trigger.id]) else {
-        return false;
-    };
-    set_open(memory, false, open_changed);
-    refocus
-}
-
-/// Gives the trigger the focus back when asked; else, while the list is open, a press on it,
-/// which takes egui's focus away, keeps the keyboard where it was (RC-SELECT-FIELD-3.4).
-/// Whatever reads the focused widget first gives the focus up, a page that scrolls to it for
-/// one, so it is the last pass that tells.
-fn follow_keyboard(ui: &Ui, memory: &Memory, trigger_id: Id, focus_trigger: bool) {
-    if focus_trigger {
-        ui.memory_mut(|m| m.request_focus(trigger_id));
-    } else if memory.open
-        && ui.memory(|m| m.focused().is_none())
-        && let Some(kept) = memory.keyboard
-    {
-        ui.memory_mut(|m| m.request_focus(kept));
-    }
-}
-
-/// The trigger's width (RC-SELECT-FIELD-2.2): the widest label, the icon, the padding, the 6 px
-/// gap, the chevron and the border within the `room` the clear button leaves, or all of it
-/// with the chips inside.
-fn trigger_width(room: f32, widest: f32, (icons, clear, inside): (bool, Option<f32>, bool)) -> f32 {
-    if inside {
-        return room;
-    }
-    let icon_room = if icons { 16.0 + 6.0 } else { 0.0 };
-    let room = room - clear.map_or(0.0, |side| side + 4.0);
-    (widest + icon_room + 8.0 + 32.0).min(room).max(48.0)
-}
-
-/// A press on the trigger of an editable select opens the list, or closes it.
-fn toggle_list(memory: &mut Memory, open_changed: &mut Option<bool>, editable: bool) {
-    if editable {
-        let open = !memory.open;
-        set_open(memory, open, open_changed);
-    }
-}
-
-/// Escape closes the open list wherever focus was: egui drops focus on it before the pass
-/// (RC-SELECT-FIELD-3.6). Tells whether it did, which gives the trigger the focus back.
-fn close_on_escape(ui: &Ui, memory: &mut Memory, open_changed: &mut Option<bool>) -> bool {
-    let escape = ui.input(|input| input.key_pressed(Key::Escape));
-    if escape {
-        set_open(memory, false, open_changed);
-    }
-    escape
-}
-
 /// Locks the arrows to the focused trigger: without the lock egui moves focus to a neighbour on
 /// an arrow key before the select reads it (RC-SELECT-FIELD-3.1). An open list keeps them too.
 fn hold_arrows(ui: &Ui, trigger_id: Id, open: bool) {
@@ -1375,29 +1161,6 @@ fn hold_arrows(ui: &Ui, trigger_id: Id, open: bool) {
             );
         }
     });
-}
-
-/// Before the list shows: a filter's first option takes the highlight, and a list without
-/// options says so.
-fn settle_rows(memory: &mut Memory, navigable: &[Row<'_>], rows: &mut Vec<Row<'_>>) {
-    if memory.highlight.is_none() && memory.open && !memory.filter.is_empty() {
-        memory.highlight = step_key(navigable, None, 1);
-    }
-    if !rows.iter().any(|row| row.key().is_some()) {
-        rows.push(Row::Message(strings::NO_RESULTS.to_owned()));
-    }
-}
-
-/// Opens or closes the list; closing clears the filter and the highlight.
-fn set_open(memory: &mut Memory, open: bool, open_changed: &mut Option<bool>) {
-    if memory.open != open {
-        memory.open = open;
-        *open_changed = Some(open);
-        if !open {
-            memory.filter.clear();
-            memory.highlight = None;
-        }
-    }
 }
 
 /// Right expands the highlighted branch or steps into it, Left collapses it or steps to its
@@ -1467,53 +1230,32 @@ fn page_keys(ui: &Ui, memory: &mut Memory, navigable: &[Row<'_>], row_height: f3
     }
 }
 
-/// The printable text this pass typed.
+/// The printable text of `events`.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "egui's input events: only text is read here, and egui adds more"
 )]
-fn typed_text(ui: &Ui) -> String {
-    ui.input(|input| {
-        input
-            .events
-            .iter()
-            .filter_map(|event| match event {
-                egui::Event::Text(text) if text.trim() == text.as_str() => Some(text.clone()),
-                _ => None,
-            })
-            .collect()
-    })
+fn typed_text(events: &[egui::Event]) -> String {
+    let texts = events.iter().filter_map(|event| match event {
+        egui::Event::Text(text) if text.trim() == text.as_str() => Some(text.as_str()),
+        _ => None,
+    });
+    texts.collect()
 }
 
-/// The next enabled option after the `chosen` one whose label starts with `typed`, wrapping
-/// around.
-fn next_starting(entries: &[PickerEntry], chosen: Option<&String>, typed: &str) -> Option<RowKey> {
-    let lowered = typed.to_lowercase();
-    let options: Vec<&PickerOption> = picker_options(entries)
-        .filter(|option| !option.disabled)
-        .collect();
-    let at = chosen
-        .and_then(|chosen| options.iter().position(|option| option.id == *chosen))
-        .map_or(0, |at| at + 1);
-    options
-        .iter()
-        .cycle()
-        .skip(at)
-        .take(options.len())
-        .find(|option| option.label.to_lowercase().starts_with(&lowered))
-        .map(|option| RowKey::Option(option.id.clone()))
-}
-
-/// The widest label, the placeholder and, with several values, the count, in `font`
-/// (RC-SELECT-FIELD-2.2). Measured again only when a label, the font or the count changes, as
-/// ui-components' `useWidestTextWidth` memoizes it.
-fn widest_label(
+/// The trigger's width (RC-SELECT-FIELD-2.2): the widest label, the placeholder or, with several
+/// values, the count, with the icon, the padding, the 6 px gap, the chevron and the border.
+/// Measured again only when a label, the font or the count changes, as ui-components'
+/// `useWidestTextWidth` memoizes it.
+fn natural_width(
     ui: &Ui,
     memory: &mut Memory,
-    (lookup, placeholder): (&[PickerEntry], &str),
+    (lookup, count): (&[PickerEntry], Option<usize>),
+    placeholder: &str,
     font: &egui::FontId,
-    (multiple, option_count): (bool, usize),
 ) -> f32 {
+    let icons = picker_options(lookup).any(|option| option.icon.is_some());
+    let around = 8.0 + 32.0 + if icons { 16.0 + 6.0 } else { 0.0 };
     let key = {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -1521,8 +1263,7 @@ fn widest_label(
             option.label.hash(&mut hasher);
         }
         placeholder.hash(&mut hasher);
-        multiple.hash(&mut hasher);
-        option_count.hash(&mut hasher);
+        count.hash(&mut hasher);
         font.size.to_bits().hash(&mut hasher);
         font.family.hash(&mut hasher);
         ui.ctx().pixels_per_point().to_bits().hash(&mut hasher);
@@ -1531,22 +1272,24 @@ fn widest_label(
     if let Some((kept, width)) = memory.widest
         && kept == key
     {
-        return width;
+        return width + around;
     }
     let width = picker_options(lookup)
         .map(|option| option.label.as_str())
         .chain([placeholder])
         .map(|label| galley(ui, label, font.clone()).size().x)
-        .chain(multiple.then(|| {
-            galley(ui, strings::selected_count(option_count), font.clone())
+        .chain(count.map(|count| {
+            galley(ui, strings::selected_count(count), font.clone())
                 .size()
                 .x
         }))
         .fold(0.0, f32::max);
     memory.widest = Some((key, width));
-    width
+    width + around
 }
 
+/// `.ui-select-field__search`: a framed search input above the list, `padding: 4px` and a rule
+/// under it; returns whether its text changed.
 fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;

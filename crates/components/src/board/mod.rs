@@ -1065,7 +1065,9 @@ impl<T> Board<'_, T> {
         if self.reorder && !self.handle_drag {
             sense |= touch::drag_sense(ui);
         }
-        let response = crate::common::drag::primary(ui.interact(rect, card_id, sense));
+        let response = crate::common::drag::primary(crate::common::press::once(
+            ui.interact(rect, card_id, sense),
+        ));
         memory.follow_focus(ui, &response, place);
         let dragging = memory
             .drag

@@ -313,7 +313,7 @@ impl<'a> ColorField<'a> {
         } else {
             Sense::click()
         };
-        let trigger = ui.interact(rect, control_id, sense);
+        let trigger = crate::common::press::once(ui.interact(rect, control_id, sense));
         let label = self.options.label.clone();
         let current = shown.to_owned();
         trigger.widget_info(|| {

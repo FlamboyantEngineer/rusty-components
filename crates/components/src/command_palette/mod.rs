@@ -266,7 +266,8 @@ impl<'a> CommandPalette<'a> {
                 state.highlight = enabled.get(next).map(|id| (*id).to_owned());
                 state.keyed = true;
             }
-            if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter)) {
+            if ctx.input_mut(|input| crate::common::press::take(input, Modifiers::NONE, Key::Enter))
+            {
                 run.clone_from(&state.highlight);
             }
             if state.query.is_empty()

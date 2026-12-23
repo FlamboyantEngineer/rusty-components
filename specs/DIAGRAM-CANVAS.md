@@ -85,8 +85,8 @@ adds at once).
   change. A press on a node or an edge selects it alone, with Shift or Ctrl/Command adds or
   removes it; Space on a focused node does the same; a press on the background clears it. The
   canvas acts on the effective selection: nothing in `None`, the first item in `Single`, and
-  only ids that exist; the held selection is not rewritten. Selected nodes draw a `--ref-accent`
-  outline and are described "Selected.".
+  only ids that exist; the held selection is not rewritten. Selected nodes are filled with the
+  accent tint over the canvas and are described "Selected.".
 - **4.2** In `Multiple`, a Shift drag on the background draws a marquee (`--ref-accent` outline
   over a `--ref-selected` fill) and selects the nodes it touches on release.
 - **4.3** With `editing(true)`, dragging a node moves it (with the selection when it is

@@ -434,7 +434,7 @@ impl TagsLayout<'_, '_> {
             } else {
                 Sense::CLICK
             };
-            let response = ui.interact(rect, tag_id, sense);
+            let response = crate::common::press::once(ui.interact(rect, tag_id, sense));
             let is_selected = selection.contains(&tag.key);
             let shows_remove = self.shows_remove(index);
             let text = tag.text.clone();
@@ -617,7 +617,7 @@ impl TagsLayout<'_, '_> {
         }
         if self.editable
             && ui.input_mut(|input| {
-                input.consume_key(Modifiers::NONE, Key::Enter)
+                crate::common::press::take(input, Modifiers::NONE, Key::Enter)
                     || input.consume_key(Modifiers::NONE, Key::F2)
             })
         {
@@ -794,24 +794,18 @@ fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> egui::Paint
             rusty_theme::Theme::mix(theme.canvas(), tone_fill, theme.tokens.tint_border),
         )
     };
-    let border = if look.selected {
-        theme.accent()
-    } else if look.hovered {
+    let fill = if look.selected {
+        theme.tint(theme.accent(), theme.tokens.tint)
+    } else {
+        fill
+    };
+    let border = if look.hovered {
         theme.border_strong()
     } else {
         border
     };
     painter.rect_filled(rect, corner, fill);
     painter.rect_stroke(rect, corner, Stroke::new(1.0, border), StrokeKind::Inside);
-    if look.selected {
-        // `box-shadow: inset 0 0 0 1px var(--ref-accent)`.
-        painter.rect_stroke(
-            rect.shrink(1.0),
-            corner,
-            Stroke::new(1.0, border),
-            StrokeKind::Inside,
-        );
-    }
     if look.ring {
         // `outline: var(--ref-focus-ring); outline-offset: 1px`.
         paint_focus_halo(ui.painter(), rect.expand(1.0), corner, theme);

@@ -686,7 +686,7 @@ impl Run<'_, '_> {
         } else {
             Sense::CLICK
         };
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::press::once(ui.interact(rect, id, sense));
         let role = match part {
             Part::Corner | Part::Column(_) => accesskit::Role::ColumnHeader,
             Part::Row(_) => accesskit::Role::RowHeader,

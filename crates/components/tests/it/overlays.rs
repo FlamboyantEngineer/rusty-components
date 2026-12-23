@@ -2150,3 +2150,55 @@ fn fullscreen_loading_covers_an_open_dialog() {
         "the dialog paints over the cover: {cover:?}, {dialog:?}"
     );
 }
+
+// RC-DIALOG-6.1: Control+Enter runs the primary action from a control that plain Enter presses or
+// opens, and leaves the control alone.
+#[test]
+fn control_enter_in_a_dialog_leaves_the_focused_control_alone() {
+    use rusty_components::{DropdownMenu, PickerOption, SelectField};
+    #[derive(Default)]
+    struct Seen {
+        ran: usize,
+        pressed: usize,
+        open: bool,
+        value: Option<String>,
+    }
+    for (role, label) in [
+        (Role::ComboBox, "Fruit"),
+        (Role::Button, "More"),
+        (Role::Button, "Note"),
+        (Role::Button, "Cancel"),
+    ] {
+        let mut harness = Harness::new_ui_state(
+            |ui, seen: &mut Seen| {
+                let response = Dialog::new("dialog")
+                    .title("New plan")
+                    .primary_action(DialogAction::new("Create"))
+                    .show(ui.ctx(), &mut true, |ui, _| {
+                        let field = SelectField::single("Fruit", &mut seen.value)
+                            .options([PickerOption::new("a", "Apple")])
+                            .show(ui);
+                        let menu = DropdownMenu::new("More").show(ui, |menu| {
+                            menu.item("Open");
+                        });
+                        seen.open |= field.open || menu.1.is_some();
+                        seen.pressed += usize::from(ui.add(Button::new("Note")).clicked());
+                    });
+                seen.ran += usize::from(response.action == Some(DialogActionKind::Primary));
+                seen.pressed += usize::from(response.closed.is_some());
+            },
+            Seen::default(),
+        );
+        harness.run_steps(PASSES);
+        harness.get_by_role_and_label(role, label).focus();
+        harness.run_steps(2);
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::Enter);
+        harness.run_steps(3);
+        let seen = harness.state();
+        assert_eq!(
+            (seen.ran, seen.pressed, seen.open),
+            (1, 0, false),
+            "{label}"
+        );
+    }
+}

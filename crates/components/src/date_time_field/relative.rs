@@ -237,8 +237,8 @@ impl Memory {
             (
                 input.consume_key(Modifiers::NONE, Key::ArrowDown),
                 input.consume_key(Modifiers::NONE, Key::ArrowUp),
-                open && (input.consume_key(Modifiers::NONE, Key::Enter)
-                    | input.consume_key(Modifiers::NONE, Key::Space)),
+                open && (crate::common::press::take(input, Modifiers::NONE, Key::Enter)
+                    | crate::common::press::take(input, Modifiers::NONE, Key::Space)),
             )
         });
         if open && (down || up) {
@@ -648,7 +648,7 @@ impl<'a> RelativeDateField<'a> {
         let trigger_rect = Rect::from_min_size(top_left, vec2(trigger_width, height));
         let frame_shape = ui.painter().add(Shape::Noop);
         let sense = crate::common::press_sense(disabled);
-        let trigger = ui.interact(trigger_rect, trigger_id, sense);
+        let trigger = crate::common::press::once(ui.interact(trigger_rect, trigger_id, sense));
         let label = self.options.label.clone();
         let named = format!("{shown} {label}");
         trigger.widget_info(|| {
@@ -703,7 +703,7 @@ impl<'a> RelativeDateField<'a> {
                 query: None,
                 header: None,
                 checkboxes: false,
-                blocked: &[],
+                full: None,
                 tree: None,
             }
             .show(ui.ctx(), &mut memory.highlight, false);

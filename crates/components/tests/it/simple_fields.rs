@@ -1170,3 +1170,128 @@ fn boolean_toggle_keeps_its_width() {
         .width();
     assert!((before - after).abs() < 0.01, "{before} then {after}");
 }
+
+/// What one pass painted: the rectangles' and circles' fills and borders, and the dashes.
+#[derive(Default)]
+struct Painted {
+    fills: Vec<egui::Color32>,
+    borders: Vec<egui::Color32>,
+    dashes: Vec<egui::Color32>,
+}
+
+fn painted(draw: impl FnMut(&mut egui::Ui) + 'static) -> (Painted, rusty_components::Theme) {
+    let mut harness = Harness::new_ui(draw);
+    harness.run();
+    let mut seen = Painted::default();
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Rect(rect) = &clipped.shape {
+            seen.fills.push(rect.fill);
+            if rect.stroke.width > 0.0 {
+                seen.borders.push(rect.stroke.color);
+            }
+        } else if let egui::Shape::Circle(circle) = &clipped.shape {
+            seen.fills.push(circle.fill);
+            seen.borders.push(circle.stroke.color);
+        } else if let egui::Shape::LineSegment { stroke, .. } = &clipped.shape {
+            seen.dashes.push(stroke.color);
+        }
+    }
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    (seen, theme)
+}
+
+const VARIANTS: [BooleanVariant; 5] = [
+    BooleanVariant::Checkbox,
+    BooleanVariant::Switch,
+    BooleanVariant::Segmented,
+    BooleanVariant::Dropdown,
+    BooleanVariant::ToggleButton,
+];
+
+// RC-BOOLEAN-FIELD-1.5: every variant borders its control in danger while the field shows an error;
+// an unset toggle button is dashed over the hover fill.
+#[test]
+fn an_invalid_boolean_field_shows_it_in_every_variant() {
+    for variant in VARIANTS {
+        let (seen, theme) = painted(move |ui| {
+            let mut value = None;
+            let field = BooleanField::new("Notify", &mut value).variant(variant);
+            let _ = field.required(true).show(ui);
+        });
+        let danger = theme.tokens.danger.color();
+        let borders = [seen.borders, seen.dashes].concat();
+        assert!(borders.contains(&danger), "{variant:?}");
+    }
+    let (seen, theme) = painted(|ui| {
+        let mut value = None;
+        let field = BooleanField::new("Notify", &mut value).variant(BooleanVariant::ToggleButton);
+        let _ = field.show(ui);
+    });
+    assert!(seen.dashes.contains(&theme.border()));
+    assert!(seen.fills.contains(&theme.hover()));
+}
+
+// RC-BOOLEAN-FIELD-2.3, RC-CHOICE-GROUP-4.1: a read-only box, track or button has a dashed edge.
+#[test]
+fn read_only_marks_are_dashed() {
+    for variant in VARIANTS {
+        let (seen, _) = painted(move |ui| {
+            let mut value = Some(true);
+            let field = BooleanField::new("Notify", &mut value).variant(variant);
+            let _ = field.read_only(true).show(ui);
+        });
+        // The line between two segments is no dash.
+        let dashed = seen.dashes.len() > 1;
+        assert_eq!(dashed, variant != BooleanVariant::Segmented, "{variant:?}");
+    }
+    let days = |read_only| {
+        painted(move |ui| {
+            let mut days = vec!["mon"];
+            let group = MultiChoiceGroup::new("Days", &mut days).choice(Choice::new("mon", "Mon"));
+            let _ = group.read_only(read_only).show(ui);
+        })
+        .0
+    };
+    assert!(!days(true).dashes.is_empty());
+    assert!(days(false).dashes.is_empty());
+}
+
+// RC-BOOLEAN-FIELD-2.3: a read-only dropdown keeps focus and does not open.
+#[test]
+fn a_read_only_boolean_dropdown_stays_closed() {
+    let mut harness = boolean_harness(Some(true), |field| {
+        field.variant(BooleanVariant::Dropdown).read_only(true)
+    });
+    harness.run();
+    let combo = harness.get_by_role_and_label(Role::ComboBox, "Notify");
+    assert!(combo.accesskit_node().data().is_read_only());
+    combo.click();
+    harness.run();
+    assert!(harness.query_by_label("False").is_none());
+    let combo = harness.get_by_role_and_label(Role::ComboBox, "Notify");
+    combo.focus();
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert!(harness.query_by_label("False").is_none());
+    let combo = harness.get_by_role_and_label(Role::ComboBox, "Notify");
+    assert!(combo.is_focused());
+}
+
+// RC-CHOICE-GROUP-2.3: one disabled choice of an enabled group dims its ring with its label.
+#[test]
+fn a_disabled_choice_dims_its_ring() {
+    let (seen, theme) = painted(|ui| {
+        let mut size = Some("s");
+        let _ = ChoiceGroup::new("Size", &mut size)
+            .choice(Choice::new("s", "Small").disabled(true))
+            .choice(Choice::new("m", "Medium").disabled(true))
+            .show(ui);
+    });
+    assert!(seen.fills.contains(&theme.disabled(theme.accent())));
+    assert!(!seen.fills.contains(&theme.accent()));
+    assert!(
+        seen.borders
+            .contains(&theme.disabled(theme.border_strong()))
+    );
+}
