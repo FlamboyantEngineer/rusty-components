@@ -633,3 +633,27 @@ fn focus_moves_to_the_nearest_card_when_the_focused_one_goes() {
             .is_focused()
     );
 }
+
+// RC-FOCUS-3.3: a card or a column let go while the board is not drawn stays where it was, also
+// after the next click.
+#[test]
+fn a_drag_let_go_unseen_moves_nothing() {
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "card",
+        || board(desk()),
+        |harness| {
+            let rect = |label| harness.get_by_role_and_label(Role::Row, label).rect();
+            (rect("Pick plums").center(), rect("Pick figs").center())
+        },
+        |harness| format!("{:?}", harness.state().moves),
+    );
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "column",
+        || board(desk()),
+        |harness| {
+            let title = |label| harness.get_by_label(label).rect().center();
+            (title("Move column To do"), title("Move column Done"))
+        },
+        |harness| format!("{:?}", harness.state().column_moves),
+    );
+}

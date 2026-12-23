@@ -876,3 +876,34 @@ fn edit_opens_no_editor() {
     assert_eq!(harness.query_all_by_role(Role::TextInput).count(), 0);
     assert!(harness.query_by_role(Role::Dialog).is_none());
 }
+
+// RC-FOCUS-3.3: an event let go while the calendar is not drawn is drawn on its own days again.
+#[test]
+fn an_event_let_go_unseen_stays_on_its_days() {
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "calendar view",
+        || calendar(book(CalendarViewKind::Month)),
+        |harness| {
+            let rect = |role, label| harness.get_by_role_and_label(role, label).rect();
+            let cell = rect(Role::GridCell, "Monday, March 2, 2026");
+            let from = rect(Role::Button, "Offsite, March 2 – 4").center();
+            (from, from + egui::vec2(cell.width(), 5.0 * cell.height()))
+        },
+        |harness| {
+            format!(
+                "{:?} {}",
+                when(harness, "offsite"),
+                dashed_shapes(harness.output())
+            )
+        },
+    );
+}
+
+/// How many lines the frame draws: the outline of a preview is dashed, a line a dash.
+fn dashed_shapes(output: &egui::FullOutput) -> usize {
+    output
+        .shapes
+        .iter()
+        .filter(|clipped| matches!(clipped.shape, egui::Shape::LineSegment { .. }))
+        .count()
+}

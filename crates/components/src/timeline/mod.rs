@@ -490,7 +490,7 @@ impl<'a> Timeline<'a> {
         let pixels = self.scale.pixels_per_day();
         // A drag belongs to the days, scale and range it started with, and ends with the button,
         // also when that was let go while no chart drew (RC-TIMELINE-2.1).
-        let held = ui.input(|input| input.pointer.any_down() || input.pointer.any_released());
+        let held = !crate::common::drag::over(ui.ctx());
         if let Some(drag) = &memory.drag {
             let current = self.items.iter().find(|item| item.id == drag.item);
             let keep = held

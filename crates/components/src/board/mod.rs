@@ -440,8 +440,9 @@ impl<T> Board<'_, T> {
         }
         let total_width = (x - GAP).max(0.0);
 
-        // Escape abandons a drag; a release ends it.
-        if ui.input(|input| input.key_pressed(Key::Escape)) {
+        // Escape abandons a drag; a release ends it, also one while the board was not drawn
+        // (RC-FOCUS-3.3).
+        if ui.input(|input| input.key_pressed(Key::Escape)) || crate::common::drag::over(ui.ctx()) {
             memory.drag = None;
             memory.column_drag = None;
         }

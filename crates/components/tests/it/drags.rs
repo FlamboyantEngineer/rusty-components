@@ -82,6 +82,60 @@ pub(super) fn assert_only_the_primary_button_drags<S>(
     assert_eq!(interrupted, dragged, "{name}: a second button in mid-drag");
 }
 
+/// Runs a pass of the application in which the harness's page is not drawn.
+fn away<S>(harness: &Harness<'_, S>, events: Vec<Event>) {
+    let input = egui::RawInput {
+        events,
+        ..harness.input().clone()
+    };
+    let output = harness.ctx.run_ui(input, |_| {});
+    assert_eq!(output.platform_output.commands, [], "an empty page");
+}
+
+/// Drags between the `spots` on a harness of `make` and lets go while its page is not drawn: when
+/// it draws again, and after a click where the pointer is, `read` reports what it does without the
+/// drag (RC-FOCUS-3.3).
+#[track_caller]
+pub(super) fn assert_a_drag_let_go_unseen_is_over<S>(
+    name: &str,
+    make: impl Fn() -> Harness<'static, S>,
+    spots: impl Fn(&Harness<'static, S>) -> (Pos2, Pos2),
+    read: impl Fn(&Harness<'static, S>) -> String,
+) {
+    let primary = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let reads = |dragged: bool| {
+        let mut harness = make();
+        harness.run_steps(4);
+        let (from, to) = spots(&harness);
+        if dragged {
+            send(&mut harness, Event::PointerMoved(from));
+            button(&mut harness, from, PointerButton::Primary, true);
+            for step in 1..=6 {
+                let at = from + (to - from) * (step as f32 / 6.0);
+                send(&mut harness, Event::PointerMoved(at));
+            }
+            away(&harness, vec![primary(to, false)]);
+        } else {
+            send(&mut harness, Event::PointerMoved(to));
+        }
+        away(&harness, Vec::new());
+        harness.run_steps(3);
+        let back = read(&harness);
+        button(&mut harness, to, PointerButton::Primary, true);
+        button(&mut harness, to, PointerButton::Primary, false);
+        harness.run_steps(2);
+        (back, read(&harness))
+    };
+    let (dragged, still) = (reads(true), reads(false));
+    assert_eq!(dragged.0, still.0, "{name}: once it draws again");
+    assert_eq!(dragged.1, still.1, "{name}: after a click");
+}
+
 fn page<S: 'static>(state: S, show: fn(&mut Ui, &mut S)) -> Harness<'static, S> {
     Harness::builder()
         .with_size(vec2(800.0, 500.0))

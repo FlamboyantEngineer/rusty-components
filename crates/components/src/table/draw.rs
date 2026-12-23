@@ -269,6 +269,12 @@ pub(super) fn show<T>(
 ) -> TableResponse {
     let id = table.id(ui);
     let mut memory: Memory = crate::common::memory::take_state(ui.ctx(), id);
+    // A drag let go while no table drew is over (RC-FOCUS-3.3).
+    if crate::common::drag::over(ui.ctx()) {
+        memory.row_drag = None;
+        memory.column_drag = None;
+        memory.resize.take_if(|resize| resize.origin.is_some());
+    }
     let theme = Theme::of(ui);
     let mut query_changed = false;
     let mut layout_changed = false;
@@ -2057,7 +2063,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if ui.input(|input| input.pointer.primary_down()) {
                 self.scroll_at_edges(ui);
             } else {
-                if let Some(spot) = self.memory.row_drop.take() {
+                let released = ui.input(|input| input.pointer.primary_released());
+                if let Some(spot) = self.memory.row_drop.take().filter(|_| released) {
                     self.out.row_move =
                         reorder::drop_at(&self.order, &keys, spot, |known| self.movable(known));
                 }

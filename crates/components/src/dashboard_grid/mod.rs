@@ -299,9 +299,7 @@ impl<'a> DashboardGrid<'a> {
             memory.gesture = None;
         }
         // A tile removed under its drag never reports that the drag stopped.
-        if memory.gesture.is_some()
-            && !ui.input(|input| input.pointer.any_down() || input.pointer.any_released())
-        {
+        if crate::common::drag::over(ui.ctx()) {
             memory.gesture = None;
         }
         if let Some(gesture) = memory.gesture.as_mut() {

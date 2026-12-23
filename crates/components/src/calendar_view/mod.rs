@@ -461,7 +461,8 @@ impl<'a> CalendarView<'a> {
                     && event.when == drag.source
                     && !event.read_only
                     && self.editable
-            }) && view != CalendarViewKind::Agenda;
+            }) && view != CalendarViewKind::Agenda
+                && !crate::common::drag::over(ui.ctx());
             if !keep {
                 memory.drag = None;
             }

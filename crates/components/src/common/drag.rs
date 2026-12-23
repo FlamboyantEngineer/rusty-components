@@ -149,6 +149,13 @@ pub(crate) fn lasts(ctx: &Context, id: Id) -> bool {
         && ctx.input(|input| input.pointer.primary_down() || input.pointer.primary_released())
 }
 
+/// Whether no drag can be under way: no button is down and none went up in this pass. A widget
+/// that was not drawn while its drag was let go never saw it stop, so each one that remembers a
+/// drag forgets it, without a move, when this holds (RC-FOCUS-3.3).
+pub(crate) fn over(ctx: &Context) -> bool {
+    !ctx.input(|input| input.pointer.any_down() || input.pointer.any_released())
+}
+
 /// Where the primary button holds a track, from the press to the release, in the track's layer.
 pub(crate) fn held(response: &Response) -> Option<Pos2> {
     let slot = Id::unique("rusty-primary-hold");

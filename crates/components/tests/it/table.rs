@@ -2503,3 +2503,61 @@ fn size_sets_the_row_height() {
     assert!((height(|table| table) - 40.0).abs() < 0.5);
     assert!((height(|table| table.size(rusty_components::Size::Sm)) - 32.0).abs() < 0.5);
 }
+
+// RC-FOCUS-3.3: a row, a column or a column's edge let go while the table is not drawn stays where
+// it was, and the header is no longer faded.
+#[test]
+fn a_drag_let_go_unseen_moves_nothing_in_a_table() {
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "row",
+        || {
+            reorder_table(Bench {
+                rows: fruit(),
+                trigger: Some(DragTrigger::Row),
+                ..Bench::default()
+            })
+        },
+        |harness| {
+            let cell = |label| harness.get_by_role_and_label(Role::RowHeader, label).rect();
+            (cell("Apple").center(), cell("Date").center())
+        },
+        |harness| format!("{:?}", harness.state().moves),
+    );
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "column",
+        || layout_table(TableState::default()),
+        |harness| {
+            let header = |label| {
+                harness
+                    .get_by_role_and_label(Role::ColumnHeader, label)
+                    .rect()
+            };
+            let from = header("Color").center();
+            (from, egui::pos2(from.x + 200.0, from.y))
+        },
+        |harness| {
+            let filled = harness
+                .output()
+                .shapes
+                .iter()
+                .filter(|clipped| matches!(clipped.shape, egui::Shape::Rect(_)))
+                .count();
+            format!("{} {filled}", harness.state().1)
+        },
+    );
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "width",
+        || table(desk()),
+        |harness| {
+            let resizer = harness.get_by_role_and_label(Role::Slider, "Resize Name");
+            let from = resizer.rect().center();
+            (from, from + egui::vec2(40.0, 0.0))
+        },
+        |harness| {
+            let width = harness
+                .get_by_role_and_label(Role::ColumnHeader, "Name")
+                .rect();
+            format!("{:?} {width:?}", harness.state().state.widths)
+        },
+    );
+}

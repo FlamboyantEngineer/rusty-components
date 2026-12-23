@@ -632,3 +632,21 @@ fn clicking_and_focusing_select_nodes() {
         "the selected group is not on the selected fill with an accent border"
     );
 }
+
+// RC-FOCUS-3.3: a node let go while the designer is not drawn stays where it was.
+#[test]
+fn a_node_let_go_unseen_stays() {
+    super::drags::assert_a_drag_let_go_unseen_is_over(
+        "designer",
+        || designer(sample(), false),
+        |harness| {
+            let handle = harness.get_by_role_and_label(Role::Button, "Move Notes");
+            let first = harness.get_by_role_and_label(Role::Group, "First").rect();
+            (
+                handle.rect().center(),
+                egui::pos2(first.min.x + 10.0, first.center().y),
+            )
+        },
+        |harness| format!("{:?}", harness.state().changes),
+    );
+}
