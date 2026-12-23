@@ -8,7 +8,8 @@ use egui_kittest::{
 };
 
 use rusty_components::{
-    ChatAuthor, ChatDelivery, ChatMessage, ChatOrigin, ChatQuoteData, ChatStatus, ChatTranscript,
+    Avatar, ChatAuthor, ChatDelivery, ChatMessage, ChatOrigin, ChatQuote, ChatQuoteData,
+    ChatReadReceipts, ChatStatus, ChatTranscript, ChatTypingIndicator, ChatUnreadDivider,
     ScrollMode, TranscriptEntry, TranscriptMessage,
 };
 
@@ -50,6 +51,10 @@ struct Host {
     replying: bool,
     virtualized: bool,
     kept: Option<String>,
+    highlighted: Option<String>,
+    first_unread: Option<String>,
+    inert: bool,
+    actions: bool,
 }
 
 fn host(count: usize) -> Host {
@@ -92,9 +97,13 @@ fn harness_stepping(host: Host, step: f32) -> Harness<'static, Host> {
                     })
                     .collect();
                 let items = host.items.clone();
+                let actions = host.actions;
                 let out = ChatTranscript::new("chat", &entries)
                     .virtualized(host.virtualized)
                     .keep(host.kept.as_deref())
+                    .highlighted(host.highlighted.as_deref())
+                    .first_unread(host.first_unread.as_deref())
+                    .inert(host.inert)
                     .height(host.height)
                     .has_older(host.has_older)
                     .replying(host.replying)
@@ -105,12 +114,17 @@ fn harness_stepping(host: Host, step: f32) -> Harness<'static, Host> {
                     })
                     .show(ui, |ui, row| {
                         let i = &items[row.index];
-                        let _ = ChatMessage::new(i.id.clone())
+                        let mut message = ChatMessage::new(i.id.clone())
                             .row(row)
                             .origin(i.origin)
                             .status(i.status)
-                            .author(ChatAuthor::new(i.author))
-                            .show_text(ui, &i.text);
+                            .author(ChatAuthor::new(i.author));
+                        if actions {
+                            message = message.actions(|ui| {
+                                let _copy = ui.button("Copy");
+                            });
+                        }
+                        let _ = message.show_text(ui, &i.text);
                     });
                 if out.load_older {
                     host.load_requests += 1;
@@ -797,4 +811,248 @@ fn a_message_says_where_it_is() {
         assert!(rect.is_finite() && rect.is_positive(), "{rect:?}");
     }
     assert!(rects[0].bottom() <= rects[1].top());
+}
+
+/// The log's view, `height` points tall at the top of the window, and the rect of the message
+/// reading `text`.
+fn in_feed(harness: &Harness<'_, Host>, text: &str) -> (egui::Rect, egui::Rect) {
+    let height = harness.state().height;
+    (
+        egui::Rect::from_min_size(egui::pos2(0.0, 0.0), vec2(600.0, height)),
+        harness.get_by_label(text).rect(),
+    )
+}
+
+// RC-CHAT-TRANSCRIPT-4.3: `highlighted` brings that message to the middle of the view and
+// focuses it.
+#[test]
+fn a_highlighted_message_comes_to_the_middle_and_takes_focus() {
+    let mut harness = harness(host(30));
+    harness.run_steps(6);
+    harness.state_mut().highlighted = Some("m4".to_owned());
+    harness.run_steps(12);
+    let (feed, note) = in_feed(&harness, "Note 4");
+    assert!(
+        (note.center().y - feed.center().y).abs() < 30.0,
+        "{note:?} is not in the middle of {feed:?}"
+    );
+    assert_eq!(focused_label(&harness).as_deref(), Some("Ben"));
+}
+
+// RC-CHAT-TRANSCRIPT-4.5: while the first unread message is above the view, a bar counts the
+// unread messages, and its Jump button brings the first of them to the top and focuses it.
+#[test]
+fn the_unread_bar_counts_and_jumps_to_the_first_unread() {
+    let mut host = host(30);
+    host.first_unread = Some("m5".to_owned());
+    let mut harness = harness(host);
+    harness.run_steps(6);
+    harness.get_by_label_contains("25 unread");
+    harness.get_by_role_and_label(Role::Button, "Jump").click();
+    harness.run_steps(12);
+    let (feed, note) = in_feed(&harness, "Note 5");
+    assert!(
+        note.top() >= feed.top() && note.top() < feed.top() + feed.height() / 3.0,
+        "{note:?} is not at the top of {feed:?}"
+    );
+    assert_eq!(focused_label(&harness).as_deref(), Some("Cleo"));
+    assert!(harness.query_by_label_contains("25 unread").is_none());
+}
+
+// RC-CHAT-TRANSCRIPT-1.8: an inert log neither scrolls nor offers its jump controls, and reports
+// nothing read until it ends.
+#[test]
+fn an_inert_log_holds_still_and_reports_nothing() {
+    let mut host = host(30);
+    host.inert = true;
+    let mut harness = harness(host);
+    harness.run_steps(8);
+    assert_eq!(harness.state().reads, Vec::<String>::new());
+    let before = top_of(&harness, "Note 29");
+    wheel(&harness, 400.0);
+    harness.run_steps(6);
+    assert!((top_of(&harness, "Note 29") - before).abs() < 0.5);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Jump to latest")
+            .is_none()
+    );
+    harness.state_mut().inert = false;
+    harness.run_steps(8);
+    assert_eq!(harness.state().reads, vec!["m29".to_owned()]);
+}
+
+// RC-CHAT-TRANSCRIPT-2.2: a streaming message is busy unless it awaits its response, and a
+// cancelled one says "Stopped".
+#[test]
+fn streaming_is_busy_and_cancelled_says_stopped() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui(|ui| {
+            let _ = ChatMessage::new("1")
+                .author(ChatAuthor::new("Ben"))
+                .status(ChatStatus::Streaming)
+                .show_text(ui, "Half a reply");
+            let _ = ChatMessage::new("2")
+                .author(ChatAuthor::new("Cleo"))
+                .status(ChatStatus::Streaming)
+                .awaiting_response(true)
+                .show_text(ui, "Thinking");
+            let _ = ChatMessage::new("3")
+                .author(ChatAuthor::new("Dana"))
+                .status(ChatStatus::Cancelled)
+                .show_text(ui, "Cut short");
+        });
+    harness.run_steps(4);
+    let busy = |name: &str| {
+        harness
+            .get_by_role_and_label(Role::Article, name)
+            .accesskit_node()
+            .is_busy()
+    };
+    assert!(busy("Ben"));
+    assert!(!busy("Cleo"));
+    assert!(!busy("Dana"));
+    harness.get_by_label("Stopped");
+}
+
+// RC-CHAT-TRANSCRIPT-2.15: the absolute time is read on the reader's clock.
+#[test]
+fn the_time_follows_the_readers_clock() {
+    let harness = Harness::builder()
+        .with_size(vec2(600.0, 300.0))
+        .build_ui(|ui| {
+            let _ = ChatMessage::new("1")
+                .author(ChatAuthor::new("Ana Lopez"))
+                .time("2025-12-15T11:00:00Z")
+                .now(NOW)
+                .show_text(ui, "On UTC");
+            let _ = ChatMessage::new("2")
+                .author(ChatAuthor::new("Ben Okafor"))
+                .time("2025-12-15T11:00:00Z")
+                .now(NOW)
+                .utc_offset_minutes(90)
+                .show_text(ui, "An hour and a half east");
+        });
+    harness.get_by_role_and_label(Role::Article, "Ana Lopez, Dec 15, 2025, 11:00 AM");
+    harness.get_by_role_and_label(Role::Article, "Ben Okafor, Dec 15, 2025, 12:30 PM");
+}
+
+// RC-CHAT-TRANSCRIPT-3.3: Enter in a focused message moves to its first control, and Escape in
+// that control comes back to the message.
+#[test]
+fn enter_goes_into_a_message_and_escape_comes_back() {
+    let mut host = host(3);
+    host.actions = true;
+    let mut harness = harness(host);
+    harness.run_steps(6);
+    harness.get_by_label("Note 2").click();
+    harness.run_steps(4);
+    assert_eq!(focused_label(&harness).as_deref(), Some("Ben"));
+    harness.key_press(Key::Enter);
+    harness.run_steps(4);
+    assert!(
+        harness
+            .query_all_by_role_and_label(Role::Button, "Copy")
+            .any(|button| button.accesskit_node().is_focused()),
+        "a control of the message has focus"
+    );
+    assert_eq!(focused_label(&harness), None);
+    harness.key_press(Key::Escape);
+    harness.run_steps(4);
+    assert_eq!(focused_label(&harness).as_deref(), Some("Ben"));
+    assert_eq!(
+        harness.state().escapes,
+        0,
+        "coming back is not leaving the log"
+    );
+}
+
+// RC-CHAT-TRANSCRIPT-5.1: a pressable quote is a button named by its author and excerpt; a plain
+// one is text.
+#[test]
+fn a_pressable_quote_is_a_named_button() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 200.0))
+        .build_ui_state(
+            |ui, presses: &mut u32| {
+                if ChatQuote::new("Ana", "See you at noon")
+                    .pressable(true)
+                    .show(ui)
+                    .clicked()
+                {
+                    *presses += 1;
+                }
+                let _ = ChatQuote::new("Ben", "Fine by me").show(ui);
+            },
+            0,
+        );
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::Button, "Quote from Ana: See you at noon")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(*harness.state(), 1);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Quote from Ben: Fine by me")
+            .is_none()
+    );
+    harness.get_by_label("Ben: Fine by me");
+}
+
+// RC-CHAT-TRANSCRIPT-5.3, 5.4: the unread divider reads "New messages"; the typing indicator
+// names who types, as a polite status that stays, empty, when nobody does.
+#[test]
+fn the_divider_and_who_is_typing() {
+    for (names, words) in [
+        (vec!["Ana"], "Ana is typing…"),
+        (vec!["Ana", "Ben"], "Ana and Ben are typing…"),
+        (vec!["Ana", "Ben", "Cleo"], "Ana and 2 others are typing…"),
+        (vec![], ""),
+    ] {
+        let harness = Harness::builder()
+            .with_size(vec2(400.0, 200.0))
+            .build_ui(move |ui| {
+                ui.add(ChatUnreadDivider);
+                ui.add(ChatTypingIndicator::new(names.clone()));
+            });
+        harness.get_by_label("New messages");
+        let status = harness.get_by_role(Role::Status);
+        assert_eq!(status.accesskit_node().label().unwrap_or_default(), words);
+        assert_eq!(
+            status.accesskit_node().live(),
+            egui::accesskit::Live::Polite
+        );
+    }
+}
+
+// RC-CHAT-TRANSCRIPT-5.5: the read receipts are one button naming the readers, which opens a
+// list of every reader.
+#[test]
+fn read_receipts_name_and_list_the_readers() {
+    let names = ["Ana", "Ben", "Cleo", "Dana", "Eli"];
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 400.0))
+        .build_ui(move |ui| {
+            ui.add(ChatReadReceipts::new(
+                names.iter().map(|name| Avatar::new(*name)),
+            ));
+            ui.add(ChatReadReceipts::new(
+                names.iter().take(3).map(|name| Avatar::new(*name)),
+            ));
+        });
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::Button, "Seen by Ana, Ben, and Cleo");
+    harness
+        .get_by_role_and_label(Role::Button, "Seen by Ana, Ben and 3 others")
+        .click();
+    harness.run_steps(4);
+    for name in names {
+        assert!(
+            harness.query_all_by_label(name).next().is_some(),
+            "{name} is not listed"
+        );
+    }
+    harness.get_by_label("Eli");
 }

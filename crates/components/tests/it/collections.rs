@@ -553,3 +553,103 @@ fn pagination_reaches_the_largest_page_count() {
         ]
     );
 }
+
+// RC-PROSE-TABLE-1.2, RC-PROSE-TABLE-1.3, RC-PROSE-TABLE-2.6: a short row is padded with empty
+// cells, `name` names a table with no caption, and the current row is marked.
+#[test]
+fn prose_table_pads_rows_takes_a_name_and_marks_the_current_row() {
+    let harness = Harness::new_ui(|ui| {
+        ui.add(
+            ProseTable::new([ProseColumn::new("Planet"), ProseColumn::new("Moons")])
+                .name("Planets")
+                .row(ProseRow::new(["Jupiter", "95"]))
+                .row(ProseRow::new(["Mercury"]).current(true)),
+        );
+    });
+    harness.get_by_role_and_label(Role::Table, "Planets");
+    let rows: Vec<_> = harness.query_all_by_role(Role::Row).collect();
+    assert_eq!(rows.len(), 3, "the heading row and two rows");
+    let cells = |row: &egui_kittest::Node<'_>| {
+        row.query_all_by_role(Role::Cell)
+            .map(|cell| cell.accesskit_node().label().unwrap_or_default())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(cells(&rows[2]), ["Mercury", ""]);
+    assert!(
+        rows[2]
+            .accesskit_node()
+            .data()
+            .aria_current()
+            .is_some_and(|current| current != egui::accesskit::AriaCurrent::False)
+    );
+    assert!(rows[1].accesskit_node().data().aria_current().is_none());
+}
+
+// RC-SEGMENTED-BAR-1.5, RC-SEGMENTED-BAR-2.2: the total reads "N total" in the bar's format, can
+// be hidden, and the bar takes no focus.
+#[test]
+fn segmented_bar_total_and_no_focus() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(
+            SegmentedBar::new([Segment::new("Passed", 24.0), Segment::new("Failed", 6.0)])
+                .label("Checks")
+                .format(|value| format!("{value:.1}")),
+        );
+        ui.add(
+            SegmentedBar::new([Segment::new("Read", 2.0)])
+                .label("Pages")
+                .show_total(false),
+        );
+        let _after = ui.button("After");
+    });
+    harness.run();
+    let painted = |text: &str| {
+        harness.output().shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Text(shape) if shape.galley.text() == text)
+        })
+    };
+    assert!(painted("30.0 total"));
+    assert!(!painted("2.0 total"));
+    harness.get_by_role_and_label(Role::ListItem, "Passed 24.0 80%");
+    harness.key_press(egui::Key::Tab);
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "After")
+            .accesskit_node()
+            .is_focused()
+    );
+}
+
+// RC-PAGINATION-1.5, RC-LOAD-MORE-1.5: disabled, every page button and the load control are
+// disabled and do nothing.
+#[test]
+fn disabled_pagination_and_load_more_do_nothing() {
+    let mut harness = Harness::new_ui_state(
+        |ui, (page, loads): &mut (usize, u32)| {
+            Pagination::new(page, 5).enabled(false).show(ui);
+            if LoadMore::new("messages").enabled(false).show(ui).load {
+                *loads += 1;
+            }
+        },
+        (2_usize, 0),
+    );
+    harness.run();
+    let buttons: Vec<_> = harness.query_all_by_role(Role::Button).collect();
+    assert!(
+        buttons.len() >= 7,
+        "previous, five pages, next and load more"
+    );
+    assert!(
+        buttons
+            .iter()
+            .all(|button| button.accesskit_node().is_disabled())
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Page 4")
+        .click();
+    harness.run();
+    harness.get_by_label("Load more").click();
+    harness.run();
+    assert_eq!(*harness.state(), (2, 0));
+}

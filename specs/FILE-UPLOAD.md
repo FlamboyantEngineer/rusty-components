@@ -49,8 +49,7 @@ egui's loaders read).
   `application/zip`). A single-file upload considers only the
   first offered file (`MultipleFileBehavior::First`) or refuses a multi-file offer whole
   (`Reject`).
-- **2.2** A file larger than `max_size` is refused (`Size`); **2.5** one smaller than `min_size`
-  too (`MinSize`).
+- **2.2** A file larger than `max_size` is refused (`Size`).
 - **2.3** Refusals are reported as `rejected` and named in an alert below the command: by name
   for three refusals or fewer (`notes.txt is not an accepted type.`), else counted by reason;
   files over the limit are always counted, and each file the owner's check refused reads
@@ -58,6 +57,7 @@ egui's loaders read).
   it.
 - **2.4** Dropped files go through the same checks. While a drag of files is over the zone its
   border turns solid.
+- **2.5** A file smaller than `min_size` is refused too (`MinSize`).
 - **2.6** With `max_files`, the upload holds at most that many files, counting the listed files
   and the files handed on since the owner last gave a different list; the rest are refused as
   over the limit (`Count`). `full` reports a full upload.
@@ -89,7 +89,8 @@ egui's loaders read).
   `removed`; once the owner drops the file, focus moves to the next file's remove button, else
   the previous one's, else the command.
 - **3.5** A file with a `preview` shows it as a 24 px thumbnail; one that cannot load shows the
-  type glyph. **3.6** `file_preview` may draw the caller's own preview instead.
+  type glyph.
+- **3.6** `file_preview` may draw the caller's own preview instead.
 - **3.7** Otherwise the file shows the glyph of its MIME type: the image badge, the film or
   the speaker, else the document.
 - **3.8** `file_actions` draws the caller's actions after the size, before the remove button.

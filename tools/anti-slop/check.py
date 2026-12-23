@@ -81,6 +81,11 @@ ASSERTS = re.compile(
     r"\.expect\(|\.unwrap_err\(\)|\.expect_err\(|\b(?:assert|expect|check)_\w+\(")
 EXEMPT = re.compile(r"anti-slop: allow\(([\w-]+(?:\s*,\s*[\w-]+)*)\)\s*--\s*\S")
 ID = re.compile(r"\bRC-[A-Z0-9]+(?:-[A-Z0-9]+)*-\d+(?:\.\d+)?")
+# An id and the shorthand after it: `RC-MENU-3.1, 3.2`, `RC-TREE-1.1 to 1.4`.
+ID_LIST = re.compile(r"\b(RC-[A-Z0-9]+(?:-[A-Z0-9]+)*)-(\d+(?:\.\d+)?)"
+                     r"((?:(?:,|,? and|,? or| to) \d+\.\d+\b)*)")
+# A range whose end repeats the area: `RC-TREE-1.1 to RC-TREE-1.4`.
+SPELLED_RANGE = re.compile(r"\b(RC-[A-Z0-9]+(?:-[A-Z0-9]+)*)-(\d+\.\d+) to \1-(\d+\.\d+)\b")
 
 
 def rust_files():
@@ -228,18 +233,43 @@ def scan_sources():
                 add("placeholder-comment", line, m.group(1))
 
         for line_no, line in enumerate(text.split("\n"), 1):
-            for m in ID.finditer(line):
-                findings["_ids"].append((rel, line_no, m.group(0)))
+            for rid in spelled_ids(line):
+                findings["_ids"].append((rel, line_no, rid))
         if is_test_path(rel) or "#[test]" in code:
-            tests_name.update(m.group(0) for m in ID.finditer(text))
+            tests_name.update(spelled_ids(text))
             tests_name.update(fn_ids(text))
     return findings, tests_name
 
 
+def spelled_ids(text):
+    """Requirement ids a text spells, with the shorthand after one: `RC-MENU-3.1, 3.2` names 3.1
+    and 3.2 of RC-MENU, and `RC-TREE-1.1 to 1.4` (or `to RC-TREE-1.4`) every requirement from 1.1
+    to 1.4."""
+    text = SPELLED_RANGE.sub(r"\1-\2 to \3", text)
+    for m in ID_LIST.finditer(text):
+        area, previous = m.group(1), m.group(2)
+        yield f"{area}-{previous}"
+        for joint, number in re.findall(r"(,|and|or|to) (\d+\.\d+)", m.group(3)):
+            group, last = number.split(".")
+            start = previous.split(".")
+            if joint == "to" and len(start) == 2 and start[0] == group:
+                for k in range(int(start[1]) + 1, int(last) + 1):
+                    yield f"{area}-{group}.{k}"
+            else:
+                yield f"{area}-{number}"
+            previous = number
+
+
 def fn_ids(text):
-    """Requirement ids that test names spell (`rc_chat_1_10_...` for RC-CHAT-1.10)."""
-    for m in re.finditer(r"\bfn (rc_[a-z0-9_]+?)_(\d+)_(\d+)(?:_|\b)", text):
-        yield f"{m.group(1).upper().replace('_', '-')}-{m.group(2)}.{m.group(3)}"
+    """Requirement ids that test names spell: `rc_chat_1_10_...` for RC-CHAT-1.10, and
+    `rc_pdf_viewer_3_1_3_7_...` for RC-PDF-VIEWER-3.1 and 3.7, the numbers read in pairs."""
+    for m in re.finditer(r"\bfn (rc_[a-z0-9_]+?)((?:_\d+)+)(?:_[a-z]|\b)", text):
+        area = m.group(1).upper().replace("_", "-")
+        numbers = m.group(2).strip("_").split("_")
+        if len(numbers) % 2:
+            continue
+        for group, item in zip(numbers[::2], numbers[1::2]):
+            yield f"{area}-{group}.{item}"
 
 
 def spec_ids():
@@ -265,7 +295,7 @@ def spec_ids():
 
 def check_ids(findings, tests_name):
     groups, requirements = spec_ids()
-    for rel, line, rid in findings.pop("_ids"):
+    for rel, line, rid in findings.pop("_ids", []):
         if rid not in groups and rid not in requirements:
             findings["unknown-requirement-id"].append((rel, line, rid))
     for rid, rel in requirements.items():
