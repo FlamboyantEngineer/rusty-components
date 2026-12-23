@@ -7,10 +7,10 @@ use egui::{Id, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInf
 use rusty_theme::{Size, Theme};
 
 use crate::{
-    Button, DropdownMenu, Glyph, MenuEntry, MenuItem, Variant,
+    Button, DropdownMenu, Glyph, Menu, MenuEntry, Variant,
     fit::{Widths, hold_arrows, kept_items, step_pressed, step_target},
     menu_entries::show_entries,
-    overflow_list::{CollapseFrom, measure},
+    overflow_list::{CollapseFrom, measure, more_entry, more_menu},
 };
 
 /// Lead content drawn before the actions.
@@ -442,47 +442,12 @@ impl ActionRow {
         }
         let more_id = id.with("more");
         if !hidden.is_empty() {
-            let name = more_items(hidden.len());
             let is_stop = !toolbar || stop.as_deref() == Some("\u{0}more");
-            let trigger = Button::icon(Glyph::EllipsisHorizontal, name)
-                .variant(Variant::Ghost)
-                .size(size)
-                .tab_stop(is_stop);
             let (response, inner) = strip
                 .push_id(more_id, |ui| {
-                    DropdownMenu::from_button(trigger)
-                        .size(if size == Size::Xs { Size::Sm } else { size })
-                        .show(ui, |menu| {
-                            let mut result = None;
-                            for action in hidden.iter().filter_map(|&index| actions.get(index)) {
-                                let blocked = !action.enabled || action.pending;
-                                if action.items.is_empty() {
-                                    let mut item =
-                                        MenuItem::new(action.label.as_str()).enabled(!blocked);
-                                    if let Some(glyph) = action.glyph {
-                                        item = item.glyph(glyph);
-                                    }
-                                    if let Some(selected) = action.selected {
-                                        item = item.checked(selected);
-                                    }
-                                    if menu.add(item).clicked() {
-                                        result = Some((action.id.clone(), None));
-                                    }
-                                } else {
-                                    let mut row =
-                                        MenuItem::new(action.label.as_str()).enabled(!blocked);
-                                    if let Some(glyph) = action.glyph {
-                                        row = row.glyph(glyph);
-                                    }
-                                    let (_, item) =
-                                        menu.submenu(row, |menu| show_entries(menu, &action.items));
-                                    if let Some(Some(item)) = item {
-                                        result = Some((action.id.clone(), Some(item)));
-                                    }
-                                }
-                            }
-                            result
-                        })
+                    more_menu(ui, (size, true, is_stop), hidden.len(), |menu| {
+                        hidden_entries(menu, actions, &hidden)
+                    })
                 })
                 .inner;
             match inner.flatten() {
@@ -503,10 +468,6 @@ impl ActionRow {
         if let Some(target) = step_to {
             let key = visible
                 .get(target)
-        if changed {
-            let first = has_lead && known_lead.is_none();
-            crate::common::lay_out_again(ui.ctx(), first, "an action row measured");
-        }
                 .and_then(|&index| actions.get(index))
                 .map_or_else(|| "\u{0}more".to_owned(), |action| action.id.clone());
             if let Some(&button) = button_ids.get(&key) {
@@ -542,6 +503,10 @@ impl ActionRow {
         known.push(lead_key);
         widths.retain(&known);
         widths.store(ui.ctx(), id);
+        if changed {
+            let first = has_lead && known_lead.is_none();
+            crate::common::lay_out_again(ui.ctx(), first, "an action row measured");
+        }
         ui.data_mut(|data| {
             data.insert_temp(stop_id, stop);
             data.insert_temp(buttons_id, button_ids);
@@ -621,11 +586,26 @@ impl Shown<'_> {
     }
 }
 
-/// The name of the button that holds `count` actions that do not fit.
-fn more_items(count: usize) -> String {
-    if count == 1 {
-        "1 more item".to_owned()
-    } else {
-        format!("{count} more items")
+/// The menu entries of the `hidden` actions: the one chosen, with the item of its own menu.
+fn hidden_entries(
+    menu: &mut Menu<'_>,
+    actions: &[RowAction],
+    hidden: &[usize],
+) -> Option<(String, Option<String>)> {
+    let mut result = None;
+    for action in hidden.iter().filter_map(|&index| actions.get(index)) {
+        let usable = action.enabled && !action.pending;
+        let has_menu = !action.items.is_empty();
+        let selected = action.selected.filter(|_| !has_menu);
+        let entry = more_entry(&action.label, action.glyph, usable, selected);
+        if has_menu {
+            let (_, item) = menu.submenu(entry, |menu| show_entries(menu, &action.items));
+            if let Some(Some(item)) = item {
+                result = Some((action.id.clone(), Some(item)));
+            }
+        } else if menu.add(entry).clicked() {
+            result = Some((action.id.clone(), None));
+        }
     }
+    result
 }

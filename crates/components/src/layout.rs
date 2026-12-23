@@ -8,6 +8,7 @@ use egui::{
 use rusty_theme::{Size, Theme, radius};
 
 use crate::common::rove;
+use crate::overflow_list::{more_entry, more_menu};
 
 /// The space `ui` has left, for a widget that fills it. A grid cell, a disclosure's body and the
 /// like leave their content's height open (infinite); such an axis takes the window's length, as
@@ -566,14 +567,14 @@ impl ToolbarRow {
                     let inner = if overflow == ToolbarOverflow::Scroll {
                         self.scroll_strip(ui, row, content)
                     } else {
-                        let mut bar = BarUi {
                         let clip = ui.clip_rect();
+                        let mut bar = BarUi {
                             ui,
                             id: self.id_salt,
                             overflow,
                             row,
-                        };
                             clip,
+                        };
                         content(&mut bar)
                     };
                     if let Some(roves) = roves {
@@ -605,8 +606,8 @@ impl ToolbarRow {
         // A page a button asked for on the frame before.
         let page_id = strip_id.with("page");
         let page: Option<f32> = ui.data_mut(|data| data.remove_temp(page_id));
-        let mut area = egui::ScrollArea::horizontal();
         let clip = ui.clip_rect();
+        let mut area = egui::ScrollArea::horizontal();
         if let Some(page) = page {
             area = area.horizontal_scroll_offset(page);
         }
@@ -623,8 +624,8 @@ impl ToolbarRow {
                         id: self.id_salt,
                         overflow: ToolbarOverflow::Scroll,
                         row,
-                    };
                         clip,
+                    };
                     content(&mut bar)
                 })
                 .inner
@@ -713,9 +714,9 @@ pub struct BarUi<'a> {
     overflow: ToolbarOverflow,
     /// The row's first line, which the trailing group sits against.
     row: Rect,
-}
     /// What the row itself may draw in, outside the strip its leading controls scroll in.
     clip: Rect,
+}
 
 impl BarUi<'_> {
     /// Adds controls after the ones before, from the start of the row. In a [`ToolbarRow`],
@@ -795,32 +796,22 @@ impl BarUi<'_> {
                         |item| item.id.clone(),
                         |ui, item, _| render(ui, item),
                         |ui, hidden| {
-                            let trigger = crate::Button::icon(
-                                crate::Glyph::EllipsisHorizontal,
-                                crate::strings::more_items(hidden.len()),
-                            )
-                            .variant(crate::Variant::Ghost)
-                            .size(Size::Sm);
-                            let (_, picked) = crate::DropdownMenu::from_button(trigger)
-                                .chevron(false)
-                                .size(Size::Sm)
-                                .show(ui, |menu| {
-                                    let mut picked = None;
-                                    for item in hidden {
-                                        let mut entry = crate::MenuItem::new(item.label.as_str())
-                                            .enabled(item.enabled);
-                                        if let Some(glyph) = item.glyph {
-                                            entry = entry.glyph(glyph);
-                                        }
-                                        if let Some(selected) = item.selected {
-                                            entry = entry.checked(selected);
-                                        }
-                                        if menu.add(entry).clicked() {
-                                            picked = Some(item.id.clone());
-                                        }
+                            let look = (Size::Sm, true, true);
+                            let (_, picked) = more_menu(ui, look, hidden.len(), |menu| {
+                                let mut picked = None;
+                                for item in hidden {
+                                    let entry = more_entry(
+                                        &item.label,
+                                        item.glyph,
+                                        item.enabled,
+                                        item.selected,
+                                    );
+                                    if menu.add(entry).clicked() {
+                                        picked = Some(item.id.clone());
                                     }
-                                    picked
-                                });
+                                }
+                                picked
+                            });
                             chosen = picked.flatten();
                         },
                     );
