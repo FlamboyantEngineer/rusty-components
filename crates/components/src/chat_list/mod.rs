@@ -636,14 +636,20 @@ impl ChatList<'_> {
                                 let title = conversation.title.as_str();
                                 let by_pointer =
                                     crate::menu::pointer_context_menu(&response, |m| {
-                                        name_menu(m, title);
+                                        crate::menu::name_menu(
+                                            m,
+                                            &strings::conversation_menu(title),
+                                        );
                                         menu(m, conversation);
                                     });
                                 let by_keys = crate::menu::keyed_context_menu(
                                     &response,
                                     keyed_menu == Some(index),
                                     |m| {
-                                        name_menu(m, title);
+                                        crate::menu::name_menu(
+                                            m,
+                                            &strings::conversation_menu(title),
+                                        );
                                         menu(m, conversation);
                                     },
                                 );
@@ -879,15 +885,6 @@ fn skeleton_rows(ui: &mut Ui, theme: &Theme, count: usize, shape: ChatListLoadin
             );
         }
     }
-}
-
-/// Names a conversation's menu by its title.
-fn name_menu(menu: &mut Menu<'_>, title: &str) {
-    let ui = menu.ui();
-    let id = ui.unique_id();
-    let label = strings::conversation_menu(title);
-    ui.ctx()
-        .accesskit_node_builder(id, |node| node.set_label(label));
 }
 
 /// A status that assistive technology reads, drawn nowhere.

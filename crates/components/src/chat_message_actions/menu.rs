@@ -58,6 +58,7 @@ impl ChatMessageActions<'_> {
         menu: &mut Menu<'_>,
         rating: Option<ChatFeedbackRating>,
     ) -> Option<Command> {
+        crate::menu::name_menu(menu, &self.label);
         let mut chosen = None;
         if self.copy_text.is_some()
             && menu

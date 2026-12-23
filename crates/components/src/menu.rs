@@ -1411,6 +1411,16 @@ pub(crate) fn pointer_context_menu<R>(
     inner
 }
 
+/// Names a menu for assistive technology; called while its rows are drawn.
+pub(crate) fn name_menu(menu: &mut Menu<'_>, label: &str) {
+    let ui = menu.ui();
+    // The menu's own node is the popup's, around the frame and the scroll area its rows are in.
+    if let Some(menu) = ui.stack().iter().find(|ui| ui.kind() == Some(UiKind::Menu)) {
+        ui.ctx()
+            .accesskit_node_builder(menu.unique_id, |node| node.set_label(label));
+    }
+}
+
 /// Consumes either keyboard shortcut for the focused item's context menu.
 pub(crate) fn context_menu_shortcut(ctx: &egui::Context, focused: bool) -> bool {
     focused
