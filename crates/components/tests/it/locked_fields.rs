@@ -217,3 +217,19 @@ fn a_read_only_search_field_submits_nothing() {
         assert_eq!(*harness.state(), submitted, "read-only: {read_only}");
     }
 }
+
+// RC-NUMBER-FIELD-4.4: a read-only number field offers assistive technology no edit.
+#[test]
+fn a_read_only_number_field_offers_no_edit() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = NumberField::new("Amount", &mut Some(5.into()))
+            .read_only(true)
+            .show(ui);
+    });
+    harness.run();
+    let field = harness.get_by_role_and_label(Role::TextInput, "Amount");
+    let data = field.accesskit_node().data().clone();
+    assert_eq!(field.value().as_deref(), Some("5"));
+    assert!(!data.supports_action(Action::SetValue));
+    assert!(!data.supports_action(Action::ReplaceSelectedText));
+}

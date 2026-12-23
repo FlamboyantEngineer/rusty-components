@@ -467,7 +467,14 @@ impl<'a> NumberField<'a> {
         );
         let before = draft.text.clone();
         crate::common::typing::before_edit(ui, control_id, &draft.text);
-        let mut edit = TextEdit::singleline(&mut draft.text)
+        // Shown read-only, the text offers assistive technology no edit (RC-NUMBER-FIELD-4.4).
+        let mut shown_text = before.as_str();
+        let mut edit = if self.read_only {
+            TextEdit::singleline(&mut shown_text)
+        } else {
+            TextEdit::singleline(&mut draft.text)
+        };
+        edit = edit
             .id(control_id)
             .font(font.clone())
             .text_color(text_color)
@@ -492,8 +499,8 @@ impl<'a> NumberField<'a> {
         }
         let mut response = ui.put(text_rect, edit);
         crate::common::reveal_focus_at(&response, group);
-        if self.read_only && draft.text != before {
-            draft.text.clone_from(&before);
+        if self.read_only {
+            response = crate::input_group::unchanged(response);
         }
         let parsed = if draft.edited || draft.text != before {
             text::read(&draft.text)
