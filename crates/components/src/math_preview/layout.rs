@@ -3,7 +3,7 @@
 //! radicals, over and under braces and bars) are drawn as strokes rather than glyphs, since egui
 //! has no math font to stretch.
 
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use egui::{
     Color32, FontFamily, FontId, Galley, Painter, Pos2, Rect, Shape, Stroke, Vec2,
@@ -90,6 +90,24 @@ impl MathBox {
             width,
             color,
         });
+    }
+
+    /// A table's rule from `from` to `to`, which `line` says is `dashed` or solid.
+    fn rule(&mut self, [from, to]: [Pos2; 2], line: &str, (width, color): (f32, Color32)) {
+        if line != "dashed" {
+            self.line(vec![from, to], width, color);
+            return;
+        }
+        // As a browser's `border: dashed`: dashes and gaps of about three times the width, a
+        // dash at both ends.
+        let dashes = ((to - from).length() / (width * 6.0))
+            .ceil()
+            .clamp(1.0, 500.0);
+        let step = (to - from) / (dashes * 2.0 - 1.0);
+        for dash in 0..dashes as u16 {
+            let start = from + step * f32::from(dash) * 2.0;
+            self.line(vec![start, start + step], width, color);
+        }
     }
 
     /// The box's height, ascent and descent together.
@@ -188,6 +206,17 @@ impl Style {
     }
 }
 
+/// The style an operator draws in: that of its row, in a color of its own.
+fn colored<'s>(element: &MathElement, style: &'s Style) -> Cow<'s, Style> {
+    match element.attribute("mathcolor").and_then(parse_color) {
+        Some(color) => Cow::Owned(Style {
+            color,
+            ..style.clone()
+        }),
+        None => Cow::Borrowed(style),
+    }
+}
+
 /// Lays `math` out at `size`, the type size of level 0, with `bold` as the family of bold
 /// letters.
 pub(crate) fn layout_math(
@@ -218,10 +247,7 @@ impl Layout<'_, '_> {
     /// Lays an element out, after the attributes any element takes: `mathcolor`,
     /// `mathbackground`, `displaystyle`, `scriptlevel` and `mathsize`.
     fn element(&mut self, element: &MathElement, inherited: &Style) -> MathBox {
-        let mut style = inherited.clone();
-        if let Some(color) = element.attribute("mathcolor").and_then(parse_color) {
-            style.color = color;
-        }
+        let mut style = colored(element, inherited).into_owned();
         match element.attribute("displaystyle") {
             Some("true") => style.display = true,
             Some("false") => style.display = false,
@@ -335,7 +361,11 @@ impl Layout<'_, '_> {
                 stretched.push((index, position));
                 laid.push(None);
             } else if child.name() == "mo" {
-                laid.push(Some(self.operator(child, style, Some(position))));
+                laid.push(Some(self.operator(
+                    child,
+                    &colored(child, style),
+                    Some(position),
+                )));
             } else {
                 laid.push(Some(self.element(child, style)));
             }
@@ -351,6 +381,7 @@ impl Layout<'_, '_> {
                 continue;
             };
             let target = (ascent > 0.0 || descent > 0.0).then_some((ascent, descent));
+            let style = &colored(child, style);
             let mut fence = self.operator(child, style, Some(position));
             if let Some(target) = target {
                 fence = self.stretch(child, fence, target, style);
@@ -1050,9 +1081,20 @@ impl Layout<'_, '_> {
                 })
             })
             .collect();
-        let total_height =
-            heights.iter().map(|(a, d)| a + d).sum::<f32>() + row_gaps.iter().sum::<f32>();
-        let width = widths.iter().sum::<f32>() + column_gaps.iter().sum::<f32>();
+        // The rules at single sides of the table, half a gap outside its cells.
+        let frame = element.attribute("frame").unwrap_or("none");
+        let side = |name: &str, room: f32| {
+            let drawn = frame.split_whitespace().any(|side| side == name);
+            if drawn { room } else { 0.0 }
+        };
+        let (left, right) = (side("lhs", em * 0.4), side("rhs", em * 0.4));
+        let row_room = em * X_HEIGHT * 0.6;
+        let (above, below) = (side("above", row_room), side("below", row_room));
+        let total_height = above
+            + heights.iter().map(|(a, d)| a + d).sum::<f32>()
+            + row_gaps.iter().sum::<f32>()
+            + below;
+        let width = left + widths.iter().sum::<f32>() + column_gaps.iter().sum::<f32>() + right;
         let axis = self.axis(style);
         let top = -axis - total_height / 2.0;
         let mut laid = MathBox {
@@ -1061,13 +1103,13 @@ impl Layout<'_, '_> {
             descent: (total_height + top).max(0.0),
             ..MathBox::default()
         };
-        let mut y = top;
-        let stroke = (em * 0.05).max(1.0);
+        let mut y = top + above;
+        let stroke = ((em * 0.05).max(1.0), style.color);
         let row_lines = list_words(element.attribute("rowlines"), cells.len().saturating_sub(1));
         let column_lines = list_words(element.attribute("columnlines"), columns.saturating_sub(1));
         for (index, (row, (ascent, descent))) in cells.into_iter().zip(&heights).enumerate() {
             let baseline = y + ascent;
-            let mut x = 0.0;
+            let mut x = left;
             for (column, (cell, &column_width)) in row.into_iter().zip(&widths).enumerate() {
                 let slack = column_width - cell.width;
                 let offset = match aligns.get(column).map(String::as_str) {
@@ -1080,35 +1122,35 @@ impl Layout<'_, '_> {
             }
             y = baseline + descent;
             if let Some(gap) = row_gaps.get(index) {
-                if row_lines.get(index).is_some_and(|line| line != "none") {
+                if let Some(line) = row_lines.get(index).filter(|line| *line != "none") {
                     let line_y = y + gap / 2.0;
-                    laid.line(
-                        vec![pos2(0.0, line_y), pos2(width, line_y)],
-                        stroke,
-                        style.color,
-                    );
+                    laid.rule([pos2(0.0, line_y), pos2(width, line_y)], line, stroke);
                 }
                 y += gap;
             }
         }
-        let mut x = 0.0;
+        let bottom = top + total_height;
+        let mut x = left;
         for (column, column_width) in widths.iter().take(columns.saturating_sub(1)).enumerate() {
             x += column_width;
             let gap = column_gaps.get(column).copied().unwrap_or(0.0);
-            if column_lines.get(column).is_some_and(|line| line != "none") {
+            if let Some(line) = column_lines.get(column).filter(|line| *line != "none") {
                 let line_x = x + gap / 2.0;
-                laid.line(
-                    vec![pos2(line_x, top), pos2(line_x, top + total_height)],
-                    stroke,
-                    style.color,
-                );
+                laid.rule([pos2(line_x, top), pos2(line_x, bottom)], line, stroke);
             }
             x += gap;
         }
-        if element
-            .attribute("frame")
-            .is_some_and(|frame| frame != "none")
-        {
+        for (room, from, to) in [
+            (left, pos2(0.0, top), pos2(0.0, bottom)),
+            (right, pos2(width, top), pos2(width, bottom)),
+            (above, pos2(0.0, top), pos2(width, top)),
+            (below, pos2(0.0, bottom), pos2(width, bottom)),
+        ] {
+            if room > 0.0 {
+                laid.rule([from, to], "solid", stroke);
+            }
+        }
+        if frame != "none" && left + right + above + below <= 0.0 {
             laid = framed(laid, em * 0.2, style.color);
         }
         laid

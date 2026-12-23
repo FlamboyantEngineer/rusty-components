@@ -281,3 +281,84 @@ fn lengths_in_the_source_are_bounded() {
         assert!(height < most, "{source}: {height}");
     }
 }
+
+/// The straight lines drawn: their two ends and color.
+fn drawn_lines(harness: &Harness<'_, Shown>) -> Vec<([egui::Pos2; 2], egui::Color32)> {
+    fn collect(shape: &egui::Shape, out: &mut Vec<([egui::Pos2; 2], egui::Color32)>) {
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "egui's shapes: this reads only the ones math draws rules with"
+        )]
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, out)),
+            egui::Shape::LineSegment { points, stroke } => out.push((*points, stroke.color)),
+            egui::Shape::Path(path) => {
+                if let (&[from, to], egui::epaint::ColorMode::Solid(color)) =
+                    (path.points.as_slice(), &path.stroke.color)
+                {
+                    out.push(([from, to], *color));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &harness.output().shapes {
+        collect(&clipped.shape, &mut out);
+    }
+    out
+}
+
+// RC-MATH-PREVIEW-1.4: an array draws its rules between its cells and around them, and a dashed
+// one in dashes.
+#[test]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "LaTeX groups, not format arguments"
+)]
+fn arrays_draw_their_rules() {
+    let drawn = |source| {
+        let mut harness = preview(source, 10_000);
+        harness.run();
+        assert_eq!(harness.state().status, MathStatus::Ready);
+        let math = harness.get_by_role(Role::Math).rect();
+        let lines = drawn_lines(&harness);
+        for (points, _) in &lines {
+            for point in points {
+                assert!(math.expand(2.0).contains(*point), "{source}: {point}");
+            }
+        }
+        let upright = lines.iter().filter(|([a, b], _)| (a.x - b.x).abs() < 0.1);
+        (upright.count(), lines.len())
+    };
+    assert_eq!(drawn(r"\begin{array}{cc}a & b\end{array}"), (0, 0));
+    assert_eq!(drawn(r"\begin{array}{c|c}a & b\end{array}"), (1, 1));
+    // The bottom rule leaves no empty row to be ruled.
+    let grid = r"\begin{array}{|c|c|}\hline a & b \\ \hline c & d \\ \hline\end{array}";
+    assert_eq!(drawn(grid), (3, 6));
+    let (dashes, _) = drawn(r"\begin{array}{c:c}a & b \\ c & d\end{array}");
+    assert!(dashes > 3, "{dashes}");
+}
+
+// RC-MATH-PREVIEW-1.4: the colors of a source draw, those of operators included.
+#[test]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "LaTeX groups, not format arguments"
+)]
+fn colors_in_the_source_draw() {
+    let mut harness = preview(r"\color{red}a + b = c", 10_000);
+    harness.run();
+    let mut red = String::new();
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Text(text) = &clipped.shape {
+            for section in &text.galley.job.sections {
+                if section.format.color == egui::Color32::RED {
+                    red += &text.galley.job.text;
+                }
+            }
+        }
+    }
+    assert_eq!(red.replace(' ', ""), "a+b=c");
+}
+

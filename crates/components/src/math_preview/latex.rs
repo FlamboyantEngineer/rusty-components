@@ -7,6 +7,7 @@ use std::error::Error as _;
 use pulldown_latex::{Parser, RenderConfig, Storage, config::DisplayMode, mathml::push_mathml};
 
 use super::{MathDisplay, MathTypeset, guard};
+use crate::common::append;
 
 /// Typesets LaTeX to MathML with `pulldown-latex`: the source's first error, by its reason, when
 /// it does not typeset.
@@ -48,7 +49,7 @@ fn parse(source: &str, display: MathDisplay) -> MathTypeset {
     };
     let mut mathml = String::new();
     match push_mathml(&mut mathml, events.into_iter(), config) {
-        Ok(()) => MathTypeset::Ready(with_alignment(&mathml)),
+        Ok(()) => MathTypeset::Ready(with_attributes(&mathml)),
         Err(error) => MathTypeset::Invalid(sentence(&error.to_string())),
     }
 }
@@ -66,42 +67,216 @@ fn sentence(reason: &str) -> String {
     out
 }
 
-/// `pulldown-latex` says how environments align through classes its stylesheet reads, which the
-/// allow-list drops: says the same with `columnalign` and `columnspacing`.
-fn with_alignment(mathml: &str) -> String {
-    const ALIGNED: &str =
-        " columnalign=\"right left\" columnspacing=\"0em 2em 0em 2em 0em 2em 0em\"";
-    const CLASS: &str = " class=\"";
+/// `pulldown-latex` says colors through `style`, and how environments align and where their rules
+/// stand through classes its stylesheet reads. The allow-list drops both: says the same with
+/// `mathcolor`, `mathbackground` and the attributes of `mtable` (RC-MATH-PREVIEW-1.4).
+fn with_attributes(mathml: &str) -> String {
     let mut out = String::with_capacity(mathml.len());
     let mut rest = mathml;
     // Text escapes its `<`, so one always opens a tag; only a tag's own attributes are read.
     while let Some(open) = rest.find('<') {
-        let end = rest
-            .get(open..)
-            .unwrap_or_default()
-            .find('>')
-            .map_or(rest.len(), |at| open + at);
-        let tag = rest.get(open..end).unwrap_or_default();
-        out.push_str(rest.get(..open).unwrap_or_default());
-        rest = rest.get(end..).unwrap_or_default();
-        let class = tag.split_once(CLASS).and_then(|(before, after)| {
-            let (classes, after) = after.split_once('"')?;
-            Some((before, classes, after))
-        });
-        let Some((before, classes, after)) = class else {
-            out.push_str(tag);
+        let (text, tagged) = rest.split_at(open);
+        let (tag, after) = tagged.split_at(tagged.find('>').unwrap_or(tagged.len()));
+        out.push_str(text);
+        rest = after;
+        if let Some(row) = rule_row(tag, after) {
+            // It only draws the rule, which its table says.
+            rest = after.get(row..).unwrap_or_default();
             continue;
-        };
-        out.push_str(before);
-        if classes.split_whitespace().any(|c| c == "menv-alignlike") {
-            out.push_str(ALIGNED);
-        } else if classes.split_whitespace().any(|c| c == "menv-cells-left") {
-            out.push_str(" columnalign=\"left\"");
         }
-        out.push_str(after);
+        let (before, style, after_style) = split_attribute(tag, "style");
+        out.push_str(before);
+        for declaration in style.split("; ") {
+            let color = [
+                ("color: ", "mathcolor"),
+                ("background-color: ", "mathbackground"),
+            ]
+            .iter()
+            .find_map(|(property, name)| {
+                Some((name, hex_color(declaration.strip_prefix(property)?)?))
+            });
+            if let Some((name, color)) = color {
+                append(&mut out, format_args!(" {name}=\"{color}\""));
+            }
+        }
+        let (before, classes, after_classes) = split_attribute(after_style, "class");
+        out.push_str(before);
+        out.push_str(after_classes);
+        if tag.starts_with("<mtable") {
+            table_attributes(&mut out, classes, after);
+        }
     }
     out.push_str(rest);
     out
+}
+
+/// A tag up to its attribute `name`, the attribute's value, and the rest of the tag, which is all
+/// of it without the attribute.
+fn split_attribute<'t>(tag: &'t str, name: &str) -> (&'t str, &'t str, &'t str) {
+    tag.split_once(&format!(" {name}=\""))
+        .and_then(|(before, after)| {
+            let (value, after) = after.split_once('"')?;
+            Some((before, value, after))
+        })
+        .unwrap_or(("", "", tag))
+}
+
+/// `rgb(255 0 0)` as `#ff0000`.
+fn hex_color(value: &str) -> Option<String> {
+    let channels = value.strip_prefix("rgb(")?.strip_suffix(')')?;
+    let mut color = String::from("#");
+    for channel in channels.split(' ') {
+        append(
+            &mut color,
+            format_args!("{:02x}", channel.parse::<u8>().ok()?),
+        );
+    }
+    Some(color)
+}
+
+/// The rule a class draws on the side its name starts with (`menv-left-`): `solid` or `dashed`.
+fn rule_of<'c>(classes: &'c str, side: &str) -> Option<&'c str> {
+    classes
+        .split_whitespace()
+        .find_map(|class| class.strip_prefix(side))
+        .filter(|line| matches!(*line, "solid" | "dashed"))
+}
+
+/// The rule above a row: `menv-hline` or `menv-hdashline`.
+fn rule_above(row: &str) -> Option<&'static str> {
+    match split_attribute(row, "class").1 {
+        "menv-hline" => Some("solid"),
+        "menv-hdashline" => Some("dashed"),
+        _ => None,
+    }
+}
+
+/// How far a row that only draws the rule above it reaches in `after`, which starts at the `>` of
+/// its tag `row`: the row of each rule but the last of several in one place, and the empty row
+/// under a table's last rule. `None` for any other tag.
+fn rule_row(row: &str, after: &str) -> Option<usize> {
+    if !row.starts_with("<mtr") || rule_above(row).is_none() {
+        return None;
+    }
+    let mut rest = after.strip_prefix('>')?;
+    let mut numbered = true;
+    while let Some(cell) = rest.strip_prefix("<mtd") {
+        let (tag, after) = cell.split_once('>')?;
+        numbered &= tag == " class=\"menv-nonumber\"";
+        rest = after.strip_prefix("</mtd>")?;
+    }
+    let rest = rest.strip_prefix("</mtr>")?;
+    (numbered || rest.starts_with("</mtable>")).then(|| after.len() - rest.len())
+}
+
+/// Writes the attributes of an `mtable` with `classes`, whose rows and cells follow in `content`.
+fn table_attributes(out: &mut String, classes: &str, content: &str) {
+    let has = |class: &str| classes.split_whitespace().any(|c| c == class);
+    let table = TableRules::read(content);
+    if has("menv-alignlike") {
+        out.push_str(" columnalign=\"right left\" columnspacing=\"0em 2em 0em 2em 0em 2em 0em\"");
+    } else if has("menv-cells-left") {
+        out.push_str(" columnalign=\"left\"");
+    } else if has("menv-cells-right") {
+        out.push_str(" columnalign=\"right\"");
+    } else {
+        write_list(out, "columnalign", &table.aligns, "center");
+    }
+    write_list(out, "columnlines", &table.column_lines, "none");
+    write_list(out, "rowlines", &table.row_lines, "none");
+    write_list(out, "frame", &table.frame, "");
+}
+
+/// Writes a list attribute, unless every entry is the `default`.
+fn write_list(out: &mut String, name: &str, values: &[&str], default: &str) {
+    if values.iter().any(|value| *value != default) {
+        append(out, format_args!(" {name}=\"{}\"", values.join(" ")));
+    }
+}
+
+/// How a table's cells align and where its rules stand, as the attributes of `mtable` say it.
+#[derive(Default)]
+struct TableRules<'m> {
+    aligns: Vec<&'static str>,
+    /// Between each two columns.
+    column_lines: Vec<&'m str>,
+    /// Between each two rows.
+    row_lines: Vec<&'m str>,
+    /// The rules around the table, by side: MathML's `frame` knows only all four.
+    frame: Vec<&'static str>,
+}
+
+impl<'m> TableRules<'m> {
+    /// Reads the rows and cells of a table's own, not those of a table in a cell.
+    fn read(content: &'m str) -> Self {
+        let mut table = Self::default();
+        let mut rows = 0;
+        // The classes of a row's cells, and those of the longest row: each row repeats the
+        // columns' as far as it goes.
+        let mut cells: Vec<&str> = Vec::new();
+        let mut columns: Vec<&str> = Vec::new();
+        let mut depth = 0;
+        let mut rest = content;
+        while let Some((_, tagged)) = rest.split_once('<') {
+            let (tag, after) = tagged.split_at(tagged.find('>').unwrap_or(tagged.len()));
+            rest = after;
+            match tag.split(' ').next().unwrap_or_default() {
+                "mtable" => depth += 1,
+                "/mtable" if depth == 0 => break,
+                "/mtable" => depth -= 1,
+                "mtr" if depth == 0 => {
+                    let above = rule_above(tag);
+                    if let Some(row) = rule_row(&format!("<{tag}"), after) {
+                        rest = after.get(row..).unwrap_or_default();
+                        if rest.starts_with("</mtable>") {
+                            table.frame.push("below");
+                        }
+                        continue;
+                    }
+                    if rows > 0 {
+                        table.row_lines.push(above.unwrap_or("none"));
+                    } else if above.is_some() {
+                        table.frame.push("above");
+                    }
+                    rows += 1;
+                    cells.clear();
+                }
+                "mtd" if depth == 0 => {
+                    cells.push(split_attribute(tag, "class").1);
+                    if cells.len() > columns.len() {
+                        columns.clone_from(&cells);
+                    }
+                }
+                _ => {}
+            }
+        }
+        table.read_columns(&columns);
+        table
+    }
+
+    fn read_columns(&mut self, columns: &[&'m str]) {
+        for classes in columns {
+            let has = |class: &str| classes.split_whitespace().any(|c| c == class);
+            self.aligns.push(if has("cell-left") {
+                "left"
+            } else if has("cell-right") {
+                "right"
+            } else {
+                "center"
+            });
+        }
+        for &[left, right] in columns.array_windows() {
+            let line = rule_of(left, "menv-right-").or_else(|| rule_of(right, "menv-left-"));
+            self.column_lines.push(line.unwrap_or("none"));
+        }
+        let edge = |cell: Option<&&'m str>, side| cell.and_then(|c| rule_of(c, side)).is_some();
+        if edge(columns.first(), "menv-left-") {
+            self.frame.push("lhs");
+        }
+        if edge(columns.last(), "menv-right-") {
+            self.frame.push("rhs");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -275,5 +450,80 @@ mod tests {
             "{aligned}"
         );
         assert!(!aligned.contains("class="), "{aligned}");
+    }
+
+    fn ready(source: &str) -> String {
+        match render_latex_math(source, MathDisplay::Display) {
+            MathTypeset::Ready(mathml) => mathml,
+            MathTypeset::Invalid(reason) => reason,
+            MathTypeset::Pending => String::new(),
+        }
+    }
+
+    // RC-MATH-PREVIEW-1.4: the colors of a source reach the markup as attributes.
+    #[test]
+    fn colors_become_attributes() {
+        for (source, expected) in [
+            (r"\color{red}x", "<mi mathcolor=\"#ff0000\">x</mi>"),
+            (r"\textcolor{#0af0c1}{x}", "mathcolor=\"#0af0c1\""),
+            (r"\colorbox{yellow}{x}", "mathbackground=\"#ffff00\""),
+            (r"\fcolorbox{red}{yellow}{x}", "mathbackground=\"#ffff00\""),
+        ] {
+            let mathml = ready(source);
+            assert!(mathml.contains(expected), "{source}: {mathml}");
+            assert!(!mathml.contains("style="), "{source}: {mathml}");
+        }
+    }
+
+    // RC-MATH-PREVIEW-1.4: an array says its alignment and rules, each kind of them, and keeps
+    // no row or class that only drew one.
+    #[test]
+    fn arrays_say_their_alignment_and_rules() {
+        for (columns, body, expected) in [
+            ("lr", r"a & b", "columnalign=\"left right\""),
+            ("cc", r"a & b", ""),
+            ("c|c", r"a & b", "columnlines=\"solid\""),
+            ("c:c", r"a & b", "columnlines=\"dashed\""),
+            ("c||c", r"a & b", "columnlines=\"solid solid\""),
+            (
+                "r|cl",
+                r"a & b & c",
+                "columnalign=\"right center left\" columnlines=\"solid none\"",
+            ),
+            ("|c|c|", r"a & b", "columnlines=\"solid\" frame=\"lhs rhs\""),
+            ("c", r"a \\ \hline b", "rowlines=\"solid\""),
+            ("c", r"a \\ \hdashline b \\ c", "rowlines=\"dashed none\""),
+            ("c", r"a \\ \hline\hline b", "rowlines=\"solid\""),
+            (
+                "c",
+                r"\hline a \\ \hline b \\ \hline",
+                "rowlines=\"solid\" frame=\"above below\"",
+            ),
+            ("c|c", r"a \\ b & c", "columnlines=\"solid\""),
+        ] {
+            let mathml = ready(&format!(
+                "\\begin{{array}}{{{columns}}}{body}\\end{{array}}"
+            ));
+            let table = mathml.split_once("<mtable").map_or("", |(_, table)| table);
+            let attributes = table
+                .split_once('>')
+                .map_or("", |(attributes, _)| attributes);
+            assert_eq!(attributes.trim(), expected, "{columns} {body}: {mathml}");
+            assert!(!mathml.contains("class="), "{mathml}");
+            assert_eq!(
+                mathml.matches("<mtr").count(),
+                body.matches(r"\\").count() + usize::from(!body.ends_with("hline")),
+                "{mathml}"
+            );
+        }
+        let right = ready(r"\begin{matrix*}[r]a & b\end{matrix*}");
+        assert!(right.contains("<mtable columnalign=\"right\""), "{right}");
+        // A table in a cell keeps its rules to itself.
+        let nested = ready(r"\begin{array}{cc}\begin{array}{c|c}a & b\end{array} & c\end{array}");
+        assert!(nested.contains("<mtable><mtr>"), "{nested}");
+        assert!(
+            nested.contains("<mtable columnlines=\"solid\">"),
+            "{nested}"
+        );
     }
 }
