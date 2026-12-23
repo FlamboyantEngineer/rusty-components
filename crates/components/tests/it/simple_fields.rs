@@ -1054,3 +1054,32 @@ fn read_only_inline_field_changes_nothing() {
     assert_eq!(harness.state().commits, Vec::<String>::new());
     assert_eq!(harness.state().cancels, 0);
 }
+
+// RC-INLINE-TEXT-FIELD-1.3, 1.5: Escape with a changed draft stops at the field; with nothing to
+// put back it goes on, so the dialog around the field closes.
+#[test]
+fn escape_in_an_unchanged_inline_field_closes_its_dialog() {
+    for (typed, open) in [("!", true), ("", false)] {
+        let mut harness = Harness::new_ui_state(
+            |ui, (open, cancels): &mut (bool, u32)| {
+                let _ = Dialog::new("rename")
+                    .title("Rename")
+                    .show(ui.ctx(), open, |ui, _| {
+                        let edit = InlineTextField::new("Caption", "lake").show(ui);
+                        *cancels += u32::from(edit.cancelled);
+                    });
+            },
+            (true, 0),
+        );
+        harness.run();
+        let field = harness.get_by_role_and_label(Role::TextInput, "Caption");
+        field.focus();
+        if !typed.is_empty() {
+            field.type_text(typed);
+        }
+        harness.run();
+        harness.key_press(Key::Escape);
+        harness.run();
+        assert_eq!(*harness.state(), (open, 1), "typed {typed:?}");
+    }
+}
