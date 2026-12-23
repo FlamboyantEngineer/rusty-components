@@ -1062,3 +1062,65 @@ fn enter_that_adds_a_tag_does_not_submit() {
     harness.run();
     assert_eq!(*harness.state(), (vec!["draft".to_owned()], 0));
 }
+
+// RC-PROBLEM-LIST-1.1: a problem out of view keeps its room, its button and its name, and its text
+// is not laid out again.
+#[test]
+fn a_problem_list_lays_out_the_problems_in_view() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut problems: Vec<Problem> = (0..200)
+        .map(|n| {
+            Problem::new(format!("p{n}"), format!("Row {n} has no amount"))
+                .label(format!("Row {n}"))
+        })
+        .collect();
+    let frame = |problems: &[Problem]| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(400.0, 200.0),
+            )),
+            ..egui::RawInput::default()
+        };
+        let mut height = 0.0;
+        let mut out = ctx.run_ui(input, |ui| {
+            let area = egui::ScrollArea::vertical().show(ui, |ui| {
+                let _ = ProblemList::new().problems(problems).actions(true).show(ui);
+            });
+            height = area.content_size.y;
+        });
+        out.textures_delta.clear();
+        let nodes = out
+            .platform_output
+            .accesskit_update
+            .map_or_else(Vec::new, |update| update.nodes);
+        let named = nodes
+            .iter()
+            .filter(|(_, node)| node.role() == Role::Button && node.label().is_some())
+            .count();
+        #[expect(
+            clippy::redundant_closure_for_method_calls,
+            reason = "The method alone is not general enough over the lifetime of the fonts"
+        )]
+        let laid_out = ctx.fonts(|fonts| fonts.num_galleys_in_cache());
+        (height, named, laid_out)
+    };
+    let (first_height, _, all) = frame(&problems);
+    frame(&problems);
+    frame(&problems);
+    let (height, named, few) = frame(&problems);
+    assert!(
+        (height - first_height).abs() < 0.5,
+        "{height} for {first_height}"
+    );
+    assert_eq!(named, 200, "every problem is a button with a name");
+    assert!(few < all / 4, "{few} of {all} texts were laid out");
+    // A text that changes while it is out of view takes its new room at once.
+    problems[150] = Problem::new(
+        "p150",
+        "Several words in a row that take more lines. ".repeat(8),
+    );
+    let (longer, _, _) = frame(&problems);
+    assert!(longer > height + 30.0, "{longer} after {height}");
+}
