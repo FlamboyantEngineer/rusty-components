@@ -205,3 +205,49 @@ The 16 Clippy checks passed in 463.16 s. The verification batch passed
 in a total of 362.39 s. Both previews accepted all outputs. The next invocation
 cleaned 14,743,902,262 bytes in 3.41 s and passed all 1,078 reduced tests
 again in 96.06 s.
+
+## Windows storage follow-up, December 22, 2026
+
+On `39ba030`, with Python 3.13.2, Cargo 1.100.1, offline dependencies and two build jobs,
+the existing private outputs totaled 7,591,205,667 logical bytes. The intermediate root
+held 7,432,297,658 bytes and the artifact root held 158,908,009 bytes. Overlapping categories
+included 1,288,695,344 bytes of WASM output, 1,130,926,188 bytes of incremental files and
+1,804,746,752 bytes of PDBs. The component unit had 180 executables for 104 names and
+three feature variants of the library. This checkout uses one integration harness. No
+separate example, release or web-profile outputs were present in the original tree.
+
+```powershell
+$env:CARGO_BUILD_JOBS='2'
+$env:CARGO_NET_OFFLINE='true'
+py -3 -B tools/test-clean-build.py
+py -3 -B tools/clean-build.py --preview
+py -3 -B tools/clean-build.py --clean
+py -3 -B tools/clean-build.py smoke
+py -3 -B tools/clean-build.py --preview
+py -3 -B tools/clean-build.py --clean
+```
+
+All 22 fixtures in the full run passed, including two actual cold fixture builds. A subsequent
+focused run passed the existing escape checks and a new target and profile fixture. It
+verified that both flag forms and `CARGO_BUILD_TARGET` reject unsafe input before cleanup.
+After preview,
+the initial cleanup took 41.76 s. Volume free space increased by 7,697,850,368 bytes
+during this interval. Other processes used the same volume, so this measurement includes
+unrelated activity. A concurrent preview refused to run during the smoke batch.
+
+| Check under one lease | Seconds | Logical bytes after stage |
+| --- | ---: | ---: |
+| No default features | 111.49 | 229,732,662 |
+| Workspace | 243.49 | 755,435,578 |
+| WASM lab library | 196.62 | 1,277,011,470 |
+
+The cold batch passed in 553.34 s including stage inspections. A warm top-level run
+would violate the cold-build requirement. The final preview matched the batch output.
+Cleaning this new output took 26.70 s and measured a separate volume increase of
+849,498,112 bytes. No generated Cargo files remained. SHA-256 inventories matched for
+preview evidence (474,779 bytes), the legacy reference checkout and helper (50,896,415 bytes),
+`dist/` (121,040,315 bytes) and component test sources.
+
+These checks covered the Windows smoke batch and isolated packaging fixtures. They did
+not rerun the full `verify`, lint, WSL or web distribution gates. The installed wasm-bindgen
+version matched the lockfile at 0.2.130.

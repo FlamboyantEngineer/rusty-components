@@ -66,6 +66,7 @@ class CleanBuild(unittest.TestCase):
         tree = m.LEGACY / f"tree-preview-{run}"
         self.seed(tree / "light.png")
         self.seed(tree / "example.rs")
+        self.seed(tree / "build.log")
         paths = [self.seed(root / rel) for root in [m.OUT, m.WORK, m.LEGACY]
                  for rel in ["debug/build/wasm-bindgen/0123456789abcdef/out/artifact.rlib",
                              "debug/incremental/foo/stale.o", "release/old.pdb",
@@ -93,8 +94,82 @@ class CleanBuild(unittest.TestCase):
         self.assertTrue(sentinel.exists())
         self.assertFalse(tree.exists())
         self.assertTrue(all(p.read_text() == "stale" for p in protected))
-        for name in ["light.png", "example.rs"]:
+        for name in ["light.png", "example.rs", "build.log"]:
             self.assertTrue((m.EVIDENCE / tree.name / name).exists())
+        self.assertEqual((m.EVIDENCE / f"check-{run}.log").read_text(), "stale")
+
+    def test_budget_is_soft_cleanup_is_explicit_and_preview_only_reads(self):
+        m = self.m
+        stale = self.seed(m.WORK / "debug/stale.o")
+        logs = io.StringIO()
+        with patch.dict(os.environ, {"RC_BUILD_BUDGET_GIB": "0.000000001"}), \
+                contextlib.redirect_stderr(logs), patch.object(m, "stage") as launch:
+            m.main(["--preview"])
+            self.assertTrue(stale.exists())
+            self.assertFalse((m.STATE / "active").exists())
+            m.main(["--clean"])
+            self.assertFalse(stale.exists())
+            self.assertIn("over budget", logs.getvalue())
+            self.assertIn("Volume free-space change", self.console.getvalue())
+            launch.assert_not_called()
+
+    def test_stage_space_and_budget_rechecked_without_nested_cleanup(self):
+        m = self.m
+        out = m.OUT / "debug/new.rlib"
+        warnings = io.StringIO()
+        calls = []
+        real_cargo = m.cargo
+
+        def observe(args, *pos, **kwargs):
+            if args[0] != "check":
+                return real_cargo(args, *pos, **kwargs)
+            self.assertTrue((m.STATE / "active").exists())
+            self.assertEqual(out.is_file(), bool(calls))
+            self.seed(out)
+            calls.append(args)
+
+        usage = shutil.disk_usage(self.root)
+        with patch.object(m, "cargo", observe), patch.object(m, "clean", wraps=m.clean) as clean, \
+                patch.dict(os.environ, {"RC_BUILD_BUDGET_GIB": "0.000000001",
+                                        "RC_BUILD_MIN_FREE_GIB": "2"}), \
+                patch.object(shutil, "disk_usage", return_value=usage._replace(free=3 * m.GIB)) as disk, \
+                contextlib.redirect_stderr(warnings):
+            m.main(["smoke"])
+            clean.assert_called_once()
+            self.assertEqual(calls, m.batch("smoke"))
+            self.assertIn("below 20 GiB", warnings.getvalue())
+            self.assertIn("over budget", warnings.getvalue())
+            disk.return_value = usage._replace(free=m.GIB)
+            with self.assertRaisesRegex(m.Unsafe, "insufficient space"):
+                m.main(["check"])
+            self.assertEqual(len(calls), 3)
+            self.assertFalse((m.STATE / "active").exists())
+
+    def test_untagged_pending_and_bad_settings_leave_output_alone(self):
+        m = self.m
+        stale = self.seed(m.TRASH / ("old-" + "a" * 32) / "debug/stale.rlib")
+        with self.assertRaisesRegex(m.Unsafe, "staging tag"):
+            m.main(["--clean"])
+        self.assertTrue(stale.exists())
+        for value in ["0", "-1", "NaN", "inf", "bad"]:
+            with patch.dict(os.environ, {"RC_BUILD_MIN_FREE_GIB": value}):
+                with self.assertRaises((m.Unsafe, ValueError)):
+                    m.main(["check"])
+                self.assertTrue(stale.exists())
+
+    def test_lint_avoids_per_feature_incrementals_and_honors_overrides(self):
+        m = self.m
+        with patch.dict(os.environ, {"CARGO_PROFILE_DEV_DEBUG": "2"}), \
+                patch.object(m.subprocess, "run") as run:
+            os.environ.pop("CARGO_PROFILE_DEV_INCREMENTAL", None)
+            m.cargo(["check"])
+            self.assertNotIn("CARGO_PROFILE_DEV_INCREMENTAL", run.call_args.kwargs["env"])
+            m.cargo(["clippy"], compact=True)
+            self.assertEqual(run.call_args.kwargs["env"]["CARGO_PROFILE_DEV_INCREMENTAL"], "false")
+            self.assertEqual(run.call_args.kwargs["env"]["CARGO_PROFILE_DEV_DEBUG"], "2")
+            os.environ["CARGO_PROFILE_DEV_INCREMENTAL"] = "true"
+            m.cargo(["clippy"], compact=True)
+            self.assertEqual(run.call_args.kwargs["env"]["CARGO_PROFILE_DEV_INCREMENTAL"], "true")
 
     def test_two_real_builds_cold_with_shared_overrides(self):
         m = self.m
@@ -177,9 +252,12 @@ class CleanBuild(unittest.TestCase):
         locked = self.seed(m.WORK / "debug/fixture.exe")
         if os.name == "nt":
             with locked.open("rb"), patch.object(m, "stage") as stage:
+                with self.assertRaisesRegex(m.Unsafe, "busy artifact"):
+                    m.main(["--preview"])
                 with self.assertRaises((OSError, m.Unsafe, subprocess.CalledProcessError)):
                     m.main(["build"])
                 stage.assert_not_called()
+                self.assertTrue(locked.is_file())
         else:
             import fcntl
             with locked.open("rb") as file, patch.object(m, "stage") as stage:
@@ -188,10 +266,11 @@ class CleanBuild(unittest.TestCase):
                     m.main(["build"])
                 stage.assert_not_called()
 
-    def test_linux_bindings_are_private_to_the_generating_unit(self):
+    def test_generated_sources_are_private_to_the_generating_unit(self):
         m = self.m
         key = "91bc149c23d7b15d"
         for unit, name, data in [("glutin_glx_sys", "glx_extra_bindings.rs", "bindings"),
+                                 ("serde", "private.rs", "#[doc(hidden)]\npub mod __private230 {}"),
                                  ("x11-dl", "config.rs", "pub mod config { pub mod libdir {\n}\n}")]:
             split = self.seed(m.WORK / "debug/build" / unit / key / "out" / name, data)
             legacy = self.seed(m.LEGACY / "release/build" / f"{unit}-{key}" / "out" / name, data)
@@ -205,7 +284,7 @@ class CleanBuild(unittest.TestCase):
                         stage.assert_not_called()
                         self.assertTrue(split.exists() and legacy.exists() and other.exists())
                         other.unlink()
-                if unit == "x11-dl":
+                if unit in {"x11-dl", "serde"}:
                     self.seed(split, "fn user_source() {}")
                     with self.assertRaises(m.Unsafe):
                         m.main(["build"])
@@ -382,12 +461,51 @@ fn main() {
                 self.assertEqual("--remove-name-section" in flags, not args)
                 self.assertEqual("--remove-producers-section" in flags, not args)
                 self.assertEqual((self.root / "dist/web/index.html").read_text(), "fixture")
+            dest = self.root / "dist/web/index.html"
+            dest.unlink()
+            protected = self.seed(self.root / "outside/keep.html", "important")
+            os.link(protected, dest)
+            with self.assertRaisesRegex(m.Unsafe, "unsafe web destination"):
+                m.web([])
+            self.assertEqual(protected.read_text(), "important")
 
     def test_refuse_escaping_args(self):
         for args in [["check", "--config", "extra.toml"], ["build", "--target-dir=../"],
+                     ["rustc", "--", "--emit=llvm-ir=../outside"],
+                     ["rustc", "--", "--codegen=incremental=../outside"],
+                     ["rustc", "--", "-C", "incremental=../outside"],
+                     ["check", "--manifest-path", str(self.root / "src/../Cargo.toml")],
                      ["doc", "--manifest-path", "../Cargo.toml"], ["rustc", "--", "-o", "../dir"]]:
             with self.subTest(args=args), self.assertRaises(self.m.Unsafe):
                 self.m.main(args)
+
+    def test_target_and_profile_are_validated_before_cleanup(self):
+        m = self.m
+        stale = self.seed(m.WORK / "debug/keep.o")
+        with patch.object(m, "clean") as clean, patch.object(m, "stage") as stage, \
+                patch.dict(os.environ):
+            os.environ.pop("CARGO_BUILD_TARGET", None)
+            for option, invalid in [
+                    ("--target", ["../custom.json", r"C:\shared\target.json",
+                                  "x86_64-unknown-linux-gnu.json", "unknown-unknown-unknown"]),
+                    ("--profile", ["../debug", "custom", "release/other"])]:
+                cases = [[option], [option + "="]]
+                for value in invalid:
+                    cases.extend(([option, value], [option + "=" + value]))
+                for case in cases:
+                    with self.subTest(case=case), self.assertRaises(m.Unsafe):
+                        m.main(["check", *case])
+            os.environ["CARGO_BUILD_TARGET"] = "../custom.json"
+            with self.assertRaises(m.Unsafe):
+                m.main(["smoke"])
+            clean.assert_not_called()
+            stage.assert_not_called()
+            self.assertTrue(stale.is_file())
+            self.assertFalse((m.STATE / "active").exists())
+        for profile in ["dev", "release", "bench", "test", "web"]:
+            m.validate(["check", "--profile", profile, "--target=wasm32-unknown-unknown"])
+            m.validate(["check", "--profile=" + profile, "--target", "thumbv8m.main-none-eabi"])
+        m.validate(["run", "--", "--profile=personal", "--target=../app-data.json"])
 
     def test_protected_file_appearing_during_handoff_is_preserved(self):
         m = self.m

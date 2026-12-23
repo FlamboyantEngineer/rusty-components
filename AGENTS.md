@@ -13,6 +13,11 @@ invocation owns one clean workspace until its last stage exits. See [BUILDING.md
 for PowerShell syntax, output ownership and troubleshooting. Keep new scratch work and reports
 in the OS temporary directory. Never place sources, baselines, checkouts or tools in Cargo output.
 
+Use `python3 tools/clean-build.py smoke` for a single cold batch of reduced, workspace and
+WASM checks. Keep the full gates below. Inspect `--preview` before using `--clean` to release
+disk space without compiling. Respect the 8 GiB soft budget and low-space warnings. Never
+prune intermediate files between stages or share this workspace's private build directories.
+
 Before every commit, run these checks and confirm that all pass. Use `py -3` in place of `python3` in PowerShell.
 
 ```sh
