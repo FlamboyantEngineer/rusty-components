@@ -435,7 +435,7 @@ fn rc_state_machine_view_5_4_the_context_menu_key_asks_for_the_menu() {
     let mut harness = sequence(owner());
     harness.run();
     for (label, asked) in [
-        ("Draft", "menu draft true"),
+        ("Review", "menu review true"),
         ("rework", "menu transition rework true"),
     ] {
         harness.get_by_role_and_label(Role::Button, label).focus();

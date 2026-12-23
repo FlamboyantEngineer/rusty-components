@@ -975,6 +975,8 @@ fn nodes_and_edges_out_of_view_draw_nothing() {
                 let _ = DiagramCanvas::new("Plan", &mut nodes, &mut edges)
                     .selection(&mut selection)
                     .default_viewport(DiagramViewport::default())
+                    // The map shows every node.
+                    .minimap(false)
                     .show(ui);
             });
         harness.run();

@@ -1248,12 +1248,12 @@ pub(super) fn lines(
     let scale = axis.scale;
     let mut marks: Vec<(MarkId, bool)> = Vec::new();
     for kind in MarkKind::ALL {
-        let lines = linked.lines(kind).iter();
-        marks.extend(lines.map(|line| ((kind, line.id.clone()), line.permanent)));
+        let of_kind = linked.lines(kind).iter();
+        marks.extend(of_kind.map(|line| ((kind, line.id.clone()), line.permanent)));
     }
     let value_of = |linked: &LinkedMemory, (kind, id): &MarkId| {
-        let mut lines = linked.lines(*kind).iter();
-        lines
+        let mut of_kind = linked.lines(*kind).iter();
+        of_kind
             .find(|line| line.id == *id)
             .map(|line| (line.value, line.name().to_owned()))
     };

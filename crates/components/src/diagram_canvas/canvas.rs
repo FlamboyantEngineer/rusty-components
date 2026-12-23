@@ -491,6 +491,9 @@ fn paint_edge_label(
         LABEL_LINE * view.scale,
     );
     let rect = Rect::from_center_size(at, size);
+    if !rect.intersects(view.painter.clip_rect()) {
+        return rect;
+    }
     view.painter.rect_filled(
         rect,
         rusty_theme::radius(theme.tokens.radius_sm * view.scale),

@@ -393,7 +393,7 @@ mod tests {
             Reference::line("day", "Release", Date::parse("2026-03-05").expect("a date")),
         ];
         assert_eq!(
-            values_summary(2, Spread::of([3.0, 48.0, 12.0]), &references, false),
+            values_summary(2, Spread::of([3.0, 48.0, 12.0]), &references, 45.0),
             "2 series, 3 values, from 3 to 48. Marked: Target: 40 and Normal: 10 to 20"
         );
     }

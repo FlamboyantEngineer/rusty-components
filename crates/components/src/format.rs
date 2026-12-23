@@ -211,7 +211,7 @@ mod tests {
         assert_eq!(number_in(0.0015, 0.0), "0.0015");
         assert_eq!(number_in(1.0001, 0.0001), "1.0001");
         assert_eq!(number_in(1000.0002, 0.0001), "1,000.0002");
-        assert_eq!(number_in(1234.567_89, 500.0), "1,234.568");
+        assert_eq!(number_in(1_234.567_89, 500.0), "1,234.568");
         assert_eq!(number_in(0.1 + 0.2, 0.0), "0.3");
         assert_eq!(number_in(-0.0, 1.0), "0");
         assert_eq!(number_in(1e18, 1e-9), "1,000,000,000,000,000,000");
@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn readings_keep_twelve_digits() {
         assert_eq!(reading(1.0001), "1.0001");
-        assert_eq!(reading(-1234.567_890_123_4), "-1,234.56789012");
+        assert_eq!(reading(-1_234.567_890_123_4), "-1,234.56789012");
         assert_eq!(reading(0.1 + 0.2), "0.3");
         assert_eq!(reading(0.0), "0");
         assert_eq!(reading(-0.0), "0");
