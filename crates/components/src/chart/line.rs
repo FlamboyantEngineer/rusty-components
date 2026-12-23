@@ -11,11 +11,11 @@ use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::path;
 use super::scale::{Linear, tick_count, time_ticks};
 use super::{
-    Options, Reference, Spread, XValue, finite_length, format, frame_options, series_color,
-    values_summary,
+    Options, Reference, Spread, XValue, format, frame_options, series_color, values_summary,
 };
 use crate::Date;
 use crate::Tone;
+use crate::layout::length_or;
 
 /// One series of a line chart: points of an x (a number or a day) and a y; a y that is not a
 /// finite number is missing and breaks the line.
@@ -176,7 +176,7 @@ impl LineChart {
     /// The drawing's height in points, 240 by default; one that is not finite or is below zero
     /// leaves it as it was.
     pub fn height(mut self, height: f32) -> Self {
-        self.height = finite_length(height, self.height);
+        self.height = length_or(height, self.height);
         self
     }
 

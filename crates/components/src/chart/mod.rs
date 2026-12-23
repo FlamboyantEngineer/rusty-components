@@ -177,16 +177,6 @@ pub fn series_color(theme: &Theme, slot: usize, tone: Option<Tone>) -> Color32 {
     }
 }
 
-/// A length a host sets, or the `default` when it is not a finite number of at least zero: a chart
-/// told to fill an endless room keeps its own size (RC-CHART-4.6).
-fn finite_length(length: f32, default: f32) -> f32 {
-    if length.is_finite() && length >= 0.0 {
-        length
-    } else {
-        default
-    }
-}
-
 /// Whether two readings are the same number, give or take rounding.
 fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= f64::EPSILON * a.abs().max(b.abs())

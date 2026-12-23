@@ -8,9 +8,10 @@ use rusty_theme::{Theme, Weight};
 
 use super::frame::{self, Parts, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
-use super::{Options, Spread, finite_length, format, frame_options, series_color};
+use super::{Options, Spread, format, frame_options, series_color};
 use crate::Tone;
 use crate::common::galley;
+use crate::layout::length_or;
 use crate::segmented_bar::segment_shares;
 
 /// One segment of a donut: a slice when its value is finite and positive.
@@ -83,7 +84,7 @@ impl DonutChart {
     /// The drawing's diameter, 160 by default; one that is not finite or is below zero leaves it as
     /// it was.
     pub fn diameter(mut self, diameter: f32) -> Self {
-        self.diameter = finite_length(diameter, self.diameter);
+        self.diameter = length_or(diameter, self.diameter);
         self
     }
 
