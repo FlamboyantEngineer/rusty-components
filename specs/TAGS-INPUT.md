@@ -23,7 +23,9 @@ locale collation (similar tags compare by the text matching fold: case and accen
   field shows why whatever its validation mode, while the input still holds that text. Given tags
   that repeat show the duplicate message.
 - **1.4** Backspace in the empty input, and Left with the caret at the start, move focus to the
-  last tag; Right on the last tag returns to the input. Removing a tag focuses the input.
+  last tag; Right on the last tag returns to the input. Removing a tag focuses the input. A held
+  Backspace (a repeated key) stays where it is: one held to clear the text stops at the empty
+  input, and one held from the empty input stops at the last tag, so it never removes a tag.
 - **1.5** A paste holding a delimiter or line break adds its parts in place of the selection; other
   pastes type. `add_on_blur` adds the typed text when focus leaves the field.
   A text that assistive technology sets without focus is added at once.

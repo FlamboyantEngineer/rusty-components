@@ -422,6 +422,8 @@ impl<'a> TagsInput<'a> {
                 Event::Key {
                     key: Key::Backspace,
                     pressed: true,
+                    // A key held to clear the text stops here.
+                    repeat: false,
                     modifiers,
                     ..
                 } if modifiers.is_none() && text.is_empty() => keys.to_last_tag = true,

@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use egui::{
-    Color32, CornerRadius, FontId, Id, IdSalt, Key, Modifiers, Rect, Response, Sense, Stroke,
-    StrokeKind, TextEdit, Ui, accesskit, pos2,
+    Color32, CornerRadius, Event, FontId, Id, IdSalt, Key, Modifiers, Rect, Response, Sense,
+    Stroke, StrokeKind, TextEdit, Ui, accesskit, pos2,
     text::{LayoutJob, TextFormat, TextWrapping},
     vec2,
 };
@@ -623,6 +623,22 @@ impl TagsLayout<'_, '_> {
         {
             out.open_edit = Some(index);
             return;
+        }
+        // In a tags input a held Backspace began in the text: it removes no tag
+        // (RC-TAGS-INPUT-1.4).
+        if self.focus_after_remove.is_some() {
+            ui.input_mut(|input| {
+                input.events.retain(|event| {
+                    !matches!(
+                        event,
+                        Event::Key {
+                            key: Key::Backspace,
+                            repeat: true,
+                            ..
+                        }
+                    )
+                });
+            });
         }
         if self.removable
             && ui.input_mut(|input| {
