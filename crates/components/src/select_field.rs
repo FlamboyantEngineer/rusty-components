@@ -1385,7 +1385,7 @@ fn settle_rows(memory: &mut Memory, navigable: &[Row<'_>], rows: &mut Vec<Row<'_
     if memory.highlight.is_none() && memory.open && !memory.filter.is_empty() {
         memory.highlight = step_key(navigable, None, 1);
     }
-    if !rows.iter().any(|row| row.key().is_some()) {
+    if !crate::picker::lists_options(rows) {
         rows.push(Row::Message(strings::NO_RESULTS.to_owned()));
     }
 }

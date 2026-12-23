@@ -719,8 +719,8 @@ impl Combobox<'_> {
                 (shown_for(&query), create_text, can_create)
             };
         let mut rows = rows_of(&shown, can_create.then_some(create_text.as_str()));
-        let navigable = self.settle_rows(&mut rows, &mut memory);
-        let popup_open = memory.open && editable && (navigable || self.allows_empty_collection);
+        let listed = self.settle_rows(&mut rows, &mut memory);
+        let popup_open = memory.open && editable && (listed || self.allows_empty_collection);
         let frame_rect = Rect::from_min_size(
             top_left,
             vec2(width, (entry_height + pad_block * 2.0).max(height)),
@@ -940,8 +940,8 @@ impl Combobox<'_> {
     /// it highlights by itself, and no highlight the list no longer shows. Tells whether a row
     /// can be picked.
     fn settle_rows(&self, rows: &mut Vec<Row<'_>>, memory: &mut Memory) -> bool {
-        let navigable = rows.iter().any(|row| row.key().is_some());
-        if !navigable {
+        let listed = crate::picker::lists_options(rows);
+        if !listed {
             let message = if self.loading {
                 strings::LOADING.to_owned()
             } else {
@@ -961,7 +961,7 @@ impl Combobox<'_> {
         {
             memory.highlight = None;
         }
-        navigable
+        listed
     }
 
     /// Picks a row (RC-COMBOBOX-2.4, RC-COMBOBOX-3.1, RC-COMBOBOX-3.2): the create row offers

@@ -604,3 +604,25 @@ fn a_repeated_id_is_switched_off_at_once() {
     harness.run();
     assert_eq!(harness.state().values, ["apple"]);
 }
+
+// RC-COMBOBOX-2.6: a list whose options are all disabled is not an empty one: it opens and shows
+// them.
+#[test]
+fn a_list_of_disabled_options_is_not_empty() {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut Option<String>| {
+            let quince = PickerOption::new("a", "Quince").disabled(true);
+            let _ = Combobox::single("fruit", value)
+                .label("Fruit")
+                .items([quince])
+                .allows_empty_collection(false)
+                .show(ui);
+        },
+        None,
+    );
+    harness.run();
+    harness.get_by_label("Show suggestions").click();
+    harness.run();
+    assert!(harness.query_by_label("Quince").is_some());
+    assert!(harness.query_by_label("No results").is_none());
+}

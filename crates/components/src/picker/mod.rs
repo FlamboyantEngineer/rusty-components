@@ -307,6 +307,13 @@ impl Row<'_> {
     }
 }
 
+/// Whether `rows` hold an option or the add row, disabled options too: a list without one says it
+/// is empty.
+pub(crate) fn lists_options(rows: &[Row<'_>]) -> bool {
+    rows.iter()
+        .any(|row| matches!(row, Row::Option(_) | Row::Create(_)))
+}
+
 /// The rows of `entries`: section headings and options in order.
 pub(crate) fn entry_rows(entries: &[PickerEntry]) -> Vec<Row<'_>> {
     let mut rows = Vec::new();
