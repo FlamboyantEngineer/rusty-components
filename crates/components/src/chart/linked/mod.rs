@@ -570,7 +570,7 @@ impl LinkedLineChart {
         // Following the stream is the chart's move, not the reader's.
         let visible = |view: &ViewState| extent.map(|e| view.visible(self.view.scale, e));
         let visible_before = visible(&view);
-        let table = |_: &frame::Memory| self.table();
+        let table = || self.table();
         let parts = Parts {
             summary: self.describe(),
             empty: extent.is_none() || self.channels.is_empty(),

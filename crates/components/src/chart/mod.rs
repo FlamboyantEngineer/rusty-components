@@ -268,26 +268,27 @@ struct Options {
 }
 
 impl Options {
-    /// The legend's items, one per `(id, label, tone)` series in slot order, when the legend
-    /// shows: as set, else `by_default` (RC-CHART-2.1).
+    /// The legend's items, one per series in slot order, when the legend shows: as set, else
+    /// `by_default` (RC-CHART-2.1).
     ///
     /// `lines` draws each swatch as a line, dashed for a neutral series, as a line chart draws
     /// them (RC-CHART-2.4); otherwise each is a square.
-    fn legend(
+    fn legend<S: Series>(
         &self,
         theme: &Theme,
         by_default: bool,
         lines: bool,
-        series: &mut dyn Iterator<Item = (&str, &str, Option<Tone>)>,
+        series: &[S],
     ) -> Option<Vec<frame::LegendItem>> {
         self.show_legend.unwrap_or(by_default).then(|| {
             series
+                .iter()
                 .enumerate()
-                .map(|(slot, (id, label, tone))| frame::LegendItem {
-                    id: id.to_owned(),
-                    label: label.to_owned(),
-                    color: series_color(theme, slot, tone),
-                    swatch: match (lines, tone) {
+                .map(|(slot, series)| frame::LegendItem {
+                    id: series.id().to_owned(),
+                    label: series.label().to_owned(),
+                    color: series_color(theme, slot, series.tone()),
+                    swatch: match (lines, series.tone()) {
                         (false, _) => frame::Swatch::Square,
                         (true, Some(Tone::Neutral)) => frame::Swatch::Dashed,
                         (true, _) => frame::Swatch::Line,
@@ -296,6 +297,40 @@ impl Options {
                 .collect()
         })
     }
+}
+
+/// What the legend tells a chart's series apart by.
+trait Series {
+    fn id(&self) -> &str;
+    fn label(&self) -> &str;
+    fn tone(&self) -> Option<Tone>;
+}
+
+/// Reads [`Series`] from a series' fields of the same names.
+macro_rules! series {
+    ($series:ty) => {
+        impl crate::chart::Series for $series {
+            fn id(&self) -> &str {
+                &self.id
+            }
+
+            fn label(&self) -> &str {
+                &self.label
+            }
+
+            fn tone(&self) -> Option<Tone> {
+                self.tone
+            }
+        }
+    };
+}
+use series;
+
+/// The series the legend does not hide, each with its slot.
+fn shown<'a, S: Series>(series: &'a [S], memory: &frame::Memory) -> Vec<(usize, &'a S)> {
+    let all = series.iter().enumerate();
+    all.filter(|(_, series)| !memory.is_hidden(series.id()))
+        .collect()
 }
 
 /// Adds the shared frame options to a chart builder.

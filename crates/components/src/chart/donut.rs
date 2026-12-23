@@ -8,7 +8,7 @@ use rusty_theme::{Theme, Weight};
 
 use super::frame::{self, Parts, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
-use super::{Options, Spread, format, frame_options, series_color};
+use super::{Options, Spread, format, frame_options, series, series_color};
 use crate::Tone;
 use crate::common::galley;
 use crate::layout::length_or;
@@ -23,6 +23,8 @@ pub struct DonutSegment {
     tone: Option<Tone>,
     value: f64,
 }
+
+series!(DonutSegment);
 
 impl DonutSegment {
     /// A segment named `label`, keyed by `id`.
@@ -122,17 +124,9 @@ impl DonutChart {
                     format::percent(*share)
                 )
             });
-        let legend = self.options.legend(
-            &theme,
-            true,
-            false,
-            &mut self
-                .segments
-                .iter()
-                .map(|segment| (segment.id.as_str(), segment.label.as_str(), segment.tone)),
-        );
+        let legend = self.options.legend(&theme, true, false, &self.segments);
         let (_, listed) = self::shares(self.segments.iter());
-        let table = |_: &frame::Memory| Table {
+        let table = || Table {
             columns: vec![
                 self.category_label.clone(),
                 "Value".to_owned(),

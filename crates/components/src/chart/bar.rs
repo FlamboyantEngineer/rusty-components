@@ -8,7 +8,9 @@ use rusty_theme::Theme;
 use super::frame::{self, Parts, RefAxis, Side, Table, Tick};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{Band, Linear, tick_count};
-use super::{Options, Reference, Spread, format, frame_options, series_color, values_summary};
+use super::{
+    Options, Reference, Spread, format, frame_options, series, series_color, values_summary,
+};
 use crate::Tone;
 use crate::layout::length_or;
 
@@ -21,6 +23,8 @@ pub struct BarSeries {
     tone: Option<Tone>,
     values: Vec<f64>,
 }
+
+series!(BarSeries);
 
 impl BarSeries {
     /// A series named `label`, keyed by `id`, with one value per category.
@@ -172,12 +176,7 @@ impl BarChart {
         let id = ui.make_persistent_id(self.id_salt);
         let memory = frame::Memory::load(ui, id, &self.options);
         let theme = Theme::of(ui);
-        let shown: Vec<(usize, &BarSeries)> = self
-            .series
-            .iter()
-            .enumerate()
-            .filter(|(_, series)| !memory.is_hidden(&series.id))
-            .collect();
+        let shown = super::shown(&self.series, &memory);
         let values = Spread::of(
             shown
                 .iter()
@@ -186,16 +185,9 @@ impl BarChart {
                 .filter(|value| value.is_finite()),
         );
         let span = self.span();
-        let legend = self.options.legend(
-            &theme,
-            self.series.len() > 1 || !memory.hidden.is_empty(),
-            false,
-            &mut self
-                .series
-                .iter()
-                .map(|series| (series.id.as_str(), series.label.as_str(), series.tone)),
-        );
-        let table = |_: &frame::Memory| Table {
+        let several = self.series.len() > 1 || !memory.hidden.is_empty();
+        let legend = self.options.legend(&theme, several, false, &self.series);
+        let table = || Table {
             columns: std::iter::once(self.category_label.clone())
                 .chain(self.series.iter().map(|series| series.label.clone()))
                 .collect(),
@@ -277,30 +269,19 @@ impl BarChart {
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
         let vertical = self.orientation == BarOrientation::Vertical;
-        let width = ui.available_width();
         // The plot leaves 8 above, 24 below and 16 to the right (RC-CHART-4.6).
         let (top, bottom, right) = (8.0, 24.0, 16.0);
         let extent = self.extent(shown);
         let fixed = (self.min_value, self.max_value);
-        let (values, left) = if vertical {
-            let length = self.height - top - bottom;
-            let scale = Linear::bounded(extent, fixed, (length, 0.0), tick_count(length, 40.0));
-            let left = frame::widest_label(ui, scale.ticks().into_iter().map(|t| scale.label(t)));
-            (scale, left + 12.0)
+        let (values, _, plot) = if vertical {
+            frame::value_axis(ui, extent, fixed, self.height, (top, right, bottom))
         } else {
             let left = frame::widest_label(ui, self.categories.iter().cloned()) + 12.0;
-            let length = (width - left - right).max(1.0);
+            let length = (ui.available_width() - left - right).max(1.0);
             let scale = Linear::bounded(extent, fixed, (0.0, length), tick_count(length, 80.0));
-            (scale, left)
-        };
-        let (_, plot) = frame::plot_rect(ui, self.height, (top, right, bottom, left));
-        let values = Linear {
-            range: if vertical {
-                (plot.max.y, plot.min.y)
-            } else {
-                (plot.min.x, plot.max.x)
-            },
-            ..values
+            let (rect, plot) = frame::plot_rect(ui, self.height, (top, right, bottom, left));
+            let range = (plot.min.x, plot.max.x);
+            (Linear { range, ..scale }, rect, plot)
         };
         let bands = Band::new(
             self.categories.len(),

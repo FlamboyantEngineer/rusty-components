@@ -11,7 +11,7 @@ use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::path;
 use super::scale::{Linear, tick_count, time_ticks};
 use super::{
-    Options, Reference, Spread, XValue, format, frame_options, series_color, values_summary,
+    Options, Reference, Spread, XValue, format, frame_options, series, series_color, values_summary,
 };
 use crate::Date;
 use crate::Tone;
@@ -27,6 +27,8 @@ pub struct LineSeries {
     tone: Option<Tone>,
     points: Vec<(XValue, f64)>,
 }
+
+series!(LineSeries);
 
 impl LineSeries {
     /// A series named `label`, keyed by `id`.
@@ -329,15 +331,8 @@ impl LineChart {
         let values = read
             .iter()
             .fold(Spread::EMPTY, |spread, series| spread.merge(series.values));
-        let legend = self.options.legend(
-            &theme,
-            self.series.len() > 1 || !memory.hidden.is_empty(),
-            true,
-            &mut self
-                .series
-                .iter()
-                .map(|series| (series.id.as_str(), series.label.as_str(), series.tone)),
-        );
+        let several = self.series.len() > 1 || !memory.hidden.is_empty();
+        let legend = self.options.legend(&theme, several, true, &self.series);
         let spans = self.spans(&memory, &read, dates);
         let mut summary = values_summary(read.len(), values, &self.references, spans.1);
         let marked: Vec<String> = self
@@ -353,7 +348,7 @@ impl LineChart {
             };
             summary = format!("{summary}{joiner}{}", super::join_list(&marked));
         }
-        let table = |_: &frame::Memory| self.table(dates, spans);
+        let table = || self.table(dates, spans);
         let parts = Parts {
             summary,
             empty: values.count == 0,
@@ -381,21 +376,10 @@ impl LineChart {
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
         // The plot leaves 8 above, 24 below and 24 to the right (RC-CHART-4.6).
-        let (top, bottom, right) = (8.0, 24.0, 24.0);
-        let length = self.height - top - bottom;
-        let values = Linear::bounded(
-            (spread.low.min(0.0), spread.high.max(0.0)),
-            (self.min_value, self.max_value),
-            (length, 0.0),
-            tick_count(length, 40.0),
-        );
-        let left =
-            frame::widest_label(ui, values.ticks().into_iter().map(|t| values.label(t))) + 12.0;
-        let (rect, plot) = frame::plot_rect(ui, self.height, (top, right, bottom, left));
-        let values = Linear {
-            range: (plot.max.y, plot.min.y),
-            ..values
-        };
+        let margins = (8.0, 24.0, 24.0);
+        let extent = (spread.low.min(0.0), spread.high.max(0.0));
+        let fixed = (self.min_value, self.max_value);
+        let (values, rect, plot) = frame::value_axis(ui, extent, fixed, self.height, margins);
         let (x_low, x_high) = read
             .iter()
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), series| {

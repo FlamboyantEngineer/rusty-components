@@ -11,7 +11,7 @@ use super::channel::{LinkedChannel, Sample, Target};
 use super::state::{Radix, StateStyle};
 use super::{Layer, LinkedLayout, LinkedLineChart, LinkedMemory, YDrag};
 use crate::MenuItem;
-use crate::chart::frame::{self, RefAxis, Side, Tick};
+use crate::chart::frame::{self, RefAxis, Side};
 use crate::chart::path;
 use crate::chart::viewport::{self, Axis, AxisScale, ViewState};
 use crate::chart::{XValue, series_color};
@@ -847,11 +847,7 @@ pub(super) fn paint_lane(
     let plot = lane.plot;
     let overlay = chart.layout == LinkedLayout::Overlay;
     let format_x = chart.view.format_x.as_deref();
-    let x_ticks: Vec<Tick> = axis
-        .ticks(format_x)
-        .into_iter()
-        .filter_map(|(value, label)| axis.map(value).map(|position| Tick { position, label }))
-        .collect();
+    let x_ticks = axis.tick_marks(axis.ticks(format_x));
     let mut offset = 0.0;
     // Rows draw their own names, separators and one x axis (RC-CHART-17.5).
     let y_axes = if chart.layout == LinkedLayout::Rows {
@@ -864,10 +860,7 @@ pub(super) fn paint_lane(
             continue;
         };
         let y = y_axis(channel, linked, plot);
-        let ticks: Vec<Tick> = y_ticks(channel, &y)
-            .into_iter()
-            .filter_map(|(value, label)| y.map(value).map(|position| Tick { position, label }))
-            .collect();
+        let ticks = y.tick_marks(y_ticks(channel, &y));
         let axis_box = Rect::from_x_y_ranges(plot.min.x - offset..=plot.max.x, plot.y_range());
         let color = overlay.then(|| channel_color(chart, theme, index));
         frame::paint_axis_in(ui, axis_box, Side::Left, &ticks, place == 0, color);

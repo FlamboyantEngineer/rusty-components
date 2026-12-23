@@ -8,7 +8,7 @@ use rusty_theme::Theme;
 use super::frame::{self, Parts, Side, Table};
 use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{Linear, tick_count};
-use super::{Options, Spread, format, frame_options, series_color, values_summary};
+use super::{Options, Spread, format, frame_options, series, series_color, values_summary};
 use crate::Tone;
 use crate::layout::length_or;
 
@@ -54,6 +54,8 @@ pub struct ScatterSeries {
     tone: Option<Tone>,
     points: Vec<ScatterPoint>,
 }
+
+series!(ScatterSeries);
 
 impl ScatterSeries {
     /// A series named `label`, keyed by `id`.
@@ -182,12 +184,7 @@ impl ScatterChart {
         let id = ui.make_persistent_id(self.id_salt);
         let memory = frame::Memory::load(ui, id, &self.options);
         let theme = Theme::of(ui);
-        let shown: Vec<(usize, &ScatterSeries)> = self
-            .series
-            .iter()
-            .enumerate()
-            .filter(|(_, series)| !memory.is_hidden(&series.id))
-            .collect();
+        let shown = super::shown(&self.series, &memory);
         let ys = Spread::of(
             shown
                 .iter()
@@ -195,15 +192,8 @@ impl ScatterChart {
                 .filter(|point| point.drawn())
                 .map(|point| point.y),
         );
-        let legend = self.options.legend(
-            &theme,
-            self.series.len() > 1 || !memory.hidden.is_empty(),
-            false,
-            &mut self
-                .series
-                .iter()
-                .map(|series| (series.id.as_str(), series.label.as_str(), series.tone)),
-        );
+        let several = self.series.len() > 1 || !memory.hidden.is_empty();
+        let legend = self.options.legend(&theme, several, false, &self.series);
         let (across, up) = self.spans();
         let blank = |value: f64, span: f64| {
             if value.is_finite() {
@@ -212,7 +202,7 @@ impl ScatterChart {
                 String::new()
             }
         };
-        let table = |_: &frame::Memory| Table {
+        let table = || Table {
             columns: vec![
                 "Point".to_owned(),
                 "Series".to_owned(),
@@ -262,26 +252,15 @@ impl ScatterChart {
         shown: &[(usize, &ScatterSeries)],
     ) -> Option<frame::ValueRef> {
         let theme = Theme::of(ui);
-        let (top, bottom, right) = (8.0, 24.0, 24.0);
         let drawn = || {
             shown
                 .iter()
                 .flat_map(|(_, series)| series.points.iter())
                 .filter(|point| point.drawn())
         };
-        let length = self.height - top - bottom;
-        let ys = Linear::bounded(
-            extent(drawn().map(|point| point.y)),
-            self.y_range,
-            (length, 0.0),
-            tick_count(length, 40.0),
-        );
-        let left = frame::widest_label(ui, ys.ticks().into_iter().map(|t| ys.label(t))) + 12.0;
-        let (_, plot) = frame::plot_rect(ui, self.height, (top, right, bottom, left));
-        let ys = Linear {
-            range: (plot.max.y, plot.min.y),
-            ..ys
-        };
+        let extent_y = extent(drawn().map(|point| point.y));
+        let margins = (8.0, 24.0, 24.0);
+        let (ys, _, plot) = frame::value_axis(ui, extent_y, self.y_range, self.height, margins);
         let xs = Linear::bounded(
             extent(drawn().map(|point| point.x)),
             self.x_range,

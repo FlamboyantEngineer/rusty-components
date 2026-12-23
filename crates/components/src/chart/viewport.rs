@@ -8,6 +8,7 @@ use egui::{
 };
 use rusty_theme::Theme;
 
+use super::frame::Tick;
 use super::scale::{Linear, fraction, tick_count};
 use super::{Spread, format};
 
@@ -67,6 +68,14 @@ impl Axis {
             return Some(f32::midpoint(left, right));
         }
         Some(left + fraction(shown, (low, high)) as f32 * (right - left))
+    }
+
+    /// `ticks` with their places, as an axis paints them; one the scale cannot show is left out.
+    pub fn tick_marks(&self, ticks: Vec<(f64, String)>) -> Vec<Tick> {
+        let ticks = ticks.into_iter();
+        ticks
+            .filter_map(|(value, label)| self.map(value).map(|position| Tick { position, label }))
+            .collect()
     }
 
     /// The source value at `position`.

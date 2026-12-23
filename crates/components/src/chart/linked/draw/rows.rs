@@ -68,9 +68,7 @@ fn row_ticks(
                 .to_vec()
         }
     };
-    ends.into_iter()
-        .filter_map(|(value, label)| axis.map(value).map(|position| Tick { position, label }))
-        .collect()
+    axis.tick_marks(ends)
 }
 
 pub(in super::super) fn draw(
@@ -142,11 +140,7 @@ pub(in super::super) fn draw(
     };
     // One x axis under the last row, its grid through every row; a rule between rows.
     let format_x = chart.view.format_x.as_deref();
-    let ticks: Vec<Tick> = axis
-        .ticks(format_x)
-        .into_iter()
-        .filter_map(|(value, label)| axis.map(value).map(|position| Tick { position, label }))
-        .collect();
+    let ticks = axis.tick_marks(axis.ticks(format_x));
     frame::paint_axis(ui, all, Side::Bottom, &ticks, true);
     let painter = ui.painter();
     for (index, lane) in lanes.iter().enumerate() {

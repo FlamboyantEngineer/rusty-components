@@ -267,7 +267,7 @@ impl CalendarHeatmap {
             }
             _ => "No data".to_owned(),
         };
-        let table = |_: &frame::Memory| Table {
+        let table = || Table {
             columns: vec!["Date".to_owned(), "Value".to_owned()],
             rows: self
                 .asked()

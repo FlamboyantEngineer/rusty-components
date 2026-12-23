@@ -10,6 +10,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use super::scale::{Linear, tick_count};
 use super::{Options, Reference, XValue};
 use crate::common::{dashed_line, focus_visible, galley, paint_focus_halo};
 use crate::{Glyph, ProseColumn, ProseRow, ProseTable};
@@ -124,7 +125,7 @@ pub(crate) struct Parts<'a> {
     pub summary: String,
     pub empty: bool,
     pub legend: Option<Vec<LegendItem>>,
-    pub table: &'a dyn Fn(&Memory) -> Table,
+    pub table: &'a dyn Fn() -> Table,
 }
 
 /// Draws the frame around `body`, which draws the values and returns the active one.
@@ -163,7 +164,7 @@ pub(crate) fn show(
             );
         }
         if memory.table {
-            table(ui, label, &(parts.table)(&memory));
+            table(ui, label, &(parts.table)());
         } else {
             // The legend stays over an empty drawing, so a hidden series can be shown again.
             if let Some(items) = &parts.legend {
@@ -541,6 +542,25 @@ pub(crate) fn widest_label(ui: &Ui, labels: impl IntoIterator<Item = String>) ->
         .map(|label| galley(ui, label, font.clone()).size().x)
         .fold(0.0, f32::max)
         .ceil()
+}
+
+/// The value axis up the left side of a chart `height` tall, over `extent` unless the host fixed
+/// its ends: a tick about every 40, and its labels 12 off the plot, which leaves the `margins` of
+/// the other sides (top, right, bottom). Returns the scale, the chart's whole
+/// area and its plot (RC-CHART-4.6).
+pub(crate) fn value_axis(
+    ui: &mut Ui,
+    extent: (f64, f64),
+    fixed: (Option<f64>, Option<f64>),
+    height: f32,
+    (top, right, bottom): (f32, f32, f32),
+) -> (Linear, Rect, Rect) {
+    let length = height - top - bottom;
+    let scale = Linear::bounded(extent, fixed, (length, 0.0), tick_count(length, 40.0));
+    let left = widest_label(ui, scale.ticks().into_iter().map(|t| scale.label(t))) + 12.0;
+    let (rect, plot) = plot_rect(ui, height, (top, right, bottom, left));
+    let range = (plot.max.y, plot.min.y);
+    (Linear { range, ..scale }, rect, plot)
 }
 
 /// Draws an upright or level line dashed by `(dash, gap)` from its first end, over what the
