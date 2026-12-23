@@ -298,7 +298,6 @@ pub(crate) struct ControlEvents {
     pub emoji: Option<String>,
     pub menu: Option<ComposerMenuEvent>,
     pub action: Option<ComposerAction>,
-    pub action_button: Option<egui::Id>,
 }
 
 /// The composer's controls, handed to the closures that lay its row out
@@ -623,7 +622,6 @@ impl ComposerControls<'_> {
                 node.set_keyboard_shortcut(chord);
             });
         }
-        self.events.action_button = Some(response.id);
         if response.clicked() {
             if state.stop {
                 self.events.stop = true;

@@ -8,6 +8,7 @@ use crate::{
     Button, EmojiPicker, Glyph, Placement, PlacementAlign, Variant,
     common::{focus_visible, galley, paint_focus_halo},
     install_color_emoji,
+    strings::grouped,
     tooltip::tooltip,
 };
 
@@ -94,19 +95,6 @@ pub struct ReactionResponse {
     /// The emoji the reader toggled this frame, and whether they now react with it
     /// (`onToggle`).
     pub toggled: Option<(String, bool)>,
-}
-
-/// A number in English digits and grouping: `1,234`.
-fn grouped(value: u64) -> String {
-    let digits = value.to_string();
-    let mut out = String::new();
-    for (position, digit) in digits.chars().enumerate() {
-        if position > 0 && (digits.len() - position).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
 }
 
 /// A chip's name: the emoji, the count and the first names (RC-REACTION-BAR-1.2), such as

@@ -94,6 +94,13 @@ pub struct ThreadComment {
 }
 
 impl ThreadComment {
+    /// Why its last edit or deletion failed.
+    fn failure(&self) -> String {
+        self.error
+            .clone()
+            .unwrap_or_else(|| strings::ACTION_FAILED.to_owned())
+    }
+
     /// A comment `id` by `author` reading `text`.
     pub fn new(id: impl Into<String>, author: CommentAuthor, text: impl Into<String>) -> Self {
         Self {
@@ -945,12 +952,9 @@ impl<'a> CommentThread<'a> {
                     .size(Size::Sm)
                     .pending(self.resolve_pending);
                 if self.resolve_icon_only {
-                    button = Button::icon(glyph, "")
-                        .variant(Variant::Ghost)
+                    button = Button::icon(glyph, text)
                         .size(Size::Sm)
-                        .pending(self.resolve_pending)
-                        .name(text)
-                        .tooltip(text);
+                        .pending(self.resolve_pending);
                 }
                 // One id for both, so Resolve keeps its focus as it turns into Reopen.
                 let place = UiBuilder::new().scope_id(id.with("resolve"));
@@ -967,11 +971,8 @@ impl<'a> CommentThread<'a> {
                 });
             }
             if has_menu {
-                let trigger = Button::icon(Glyph::EllipsisHorizontal, "")
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm)
-                    .name(strings::MORE_ACTIONS)
-                    .tooltip(strings::MORE_ACTIONS);
+                let trigger =
+                    Button::icon(Glyph::EllipsisHorizontal, strings::MORE_ACTIONS).size(Size::Sm);
                 let menu = self.menu.clone();
                 let mut chosen = None;
                 child.push_id(id.with("menu"), |ui| {
@@ -1011,11 +1012,7 @@ impl<'a> CommentThread<'a> {
                 }
             }
             if self.closable {
-                let close = Button::icon(Glyph::XMark, "")
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm)
-                    .name(strings::CLOSE)
-                    .tooltip(strings::CLOSE);
+                let close = Button::icon(Glyph::XMark, strings::CLOSE).size(Size::Sm);
                 if child
                     .push_id(id.with("close"), |ui| ui.add(close))
                     .inner
@@ -1359,11 +1356,8 @@ impl<'a> CommentThread<'a> {
                         .max_rect(rect)
                         .layout(Layout::left_to_right(Align::Center)),
                 );
-                let trigger = Button::icon(Glyph::EllipsisHorizontal, "")
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm)
-                    .name(strings::COMMENT_ACTIONS)
-                    .tooltip(strings::COMMENT_ACTIONS);
+                let trigger = Button::icon(Glyph::EllipsisHorizontal, strings::COMMENT_ACTIONS)
+                    .size(Size::Sm);
                 let mut chosen = None;
                 child.push_id(comment_id.with("menu"), |ui| {
                     DropdownMenu::from_button(trigger).show(ui, |menu| {
@@ -1409,13 +1403,7 @@ impl<'a> CommentThread<'a> {
                         }
                     }
                     if memory.delete_failed.contains(&comment.id) {
-                        InlineError::new(
-                            comment
-                                .error
-                                .clone()
-                                .unwrap_or_else(|| strings::ACTION_FAILED.to_owned()),
-                        )
-                        .show(ui);
+                        InlineError::new(comment.failure()).show(ui);
                     }
                 });
             });
@@ -1431,12 +1419,7 @@ impl<'a> CommentThread<'a> {
                         .tone(Tone::Danger)
                         .confirm_label(strings::DELETE)
                         .pending(pending)
-                        .error(failed.then(|| {
-                            comment
-                                .error
-                                .clone()
-                                .unwrap_or_else(|| strings::ACTION_FAILED.to_owned())
-                        }))
+                        .error(failed.then(|| comment.failure()))
                         .show(ui.ctx(), &mut open);
                 match outcome {
                     Some(ConfirmOutcome::Confirm) if !pending => {
@@ -1496,13 +1479,7 @@ impl<'a> CommentThread<'a> {
             editor.failed = false;
         }
         if editor.failed {
-            InlineError::new(
-                comment
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| strings::ACTION_FAILED.to_owned()),
-            )
-            .show(ui);
+            InlineError::new(comment.failure()).show(ui);
         }
         if let Some(text) = shown.submitted {
             editor.awaiting = Some(text.clone());
