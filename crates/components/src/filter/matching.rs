@@ -105,22 +105,49 @@ fn decimal(value: crate::Decimal) -> f64 {
     value.to_string().parse().unwrap_or(f64::NAN)
 }
 
+/// What a number or a day is held against.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Bounds<T> {
+    /// Between two bounds, each included when given.
+    Within(Option<T>, Option<T>),
+    /// On the operator's side of one bound, else equal to it.
+    Compare(FilterOperator, T),
+}
+
+impl<T: PartialOrd> Bounds<T> {
+    fn holds(&self, value: &T) -> bool {
+        match self {
+            Self::Within(min, max) => {
+                min.as_ref().is_none_or(|min| value >= min)
+                    && max.as_ref().is_none_or(|max| value <= max)
+            }
+            Self::Compare(operator, bound) => value.partial_cmp(bound).is_some_and(|order| {
+                if matches!(operator, FilterOperator::LessThan | FilterOperator::Before) {
+                    order.is_lt()
+                } else if *operator == FilterOperator::AtMost {
+                    order.is_le()
+                } else if matches!(
+                    operator,
+                    FilterOperator::GreaterThan | FilterOperator::After
+                ) {
+                    order.is_gt()
+                } else if *operator == FilterOperator::AtLeast {
+                    order.is_ge()
+                } else {
+                    order.is_eq()
+                }
+            }),
+        }
+    }
+}
+
 /// A compiled test of one scalar record value.
 pub(crate) enum ScalarTest {
     List(Vec<String>),
     Boolean(bool),
-    Number {
-        operator: FilterOperator,
-        min: Option<f64>,
-        max: Option<f64>,
-        bound: f64,
-        range: bool,
-    },
-    Date {
-        operator: FilterOperator,
-        start: Option<Date>,
-        end: Option<Date>,
-    },
+    Number(Bounds<f64>),
+    /// `None`, a day that cannot be read, holds for nothing.
+    Date(Option<Bounds<Date>>),
     Text {
         operator: FilterOperator,
         needle: String,
@@ -134,30 +161,19 @@ impl ScalarTest {
         match (value_kind(field.kind, operator), &condition.value) {
             (ValueKind::List, FilterValue::List(values)) => Self::List(values.clone()),
             (ValueKind::Boolean, FilterValue::Boolean(value)) => Self::Boolean(*value),
-            (ValueKind::Number, FilterValue::Number(value)) => Self::Number {
-                operator,
-                min: None,
-                max: None,
-                bound: decimal(*value),
-                range: false,
-            },
-            (ValueKind::NumberRange, FilterValue::NumberRange(bounds)) => Self::Number {
-                operator,
-                min: bounds.min.map(decimal),
-                max: bounds.max.map(decimal),
-                bound: f64::NAN,
-                range: true,
-            },
-            (ValueKind::Date, FilterValue::Date(day)) => Self::Date {
-                operator,
-                start: real_day(day),
-                end: None,
-            },
-            (ValueKind::DateRange, FilterValue::DateRange(range)) => Self::Date {
-                operator,
-                start: real_day(&range.start),
-                end: real_day(&range.end),
-            },
+            (ValueKind::Number, FilterValue::Number(value)) => {
+                Self::Number(Bounds::Compare(operator, decimal(*value)))
+            }
+            (ValueKind::NumberRange, FilterValue::NumberRange(bounds)) => Self::Number(
+                Bounds::Within(bounds.min.map(decimal), bounds.max.map(decimal)),
+            ),
+            (ValueKind::Date, FilterValue::Date(day)) => {
+                Self::Date(real_day(day).map(|day| Bounds::Compare(operator, day)))
+            }
+            (ValueKind::DateRange, FilterValue::DateRange(range)) => {
+                let ends = real_day(&range.start).zip(real_day(&range.end));
+                Self::Date(ends.map(|(start, end)| Bounds::Within(Some(start), Some(end))))
+            }
             (ValueKind::Text, FilterValue::Text(text)) => Self::Text {
                 operator,
                 needle: fold(text),
@@ -179,13 +195,7 @@ impl ScalarTest {
                 values.contains(&text)
             }
             Self::Boolean(wanted) => *value == FilterRecordValue::Boolean(*wanted),
-            Self::Number {
-                operator,
-                min,
-                max,
-                bound,
-                range,
-            } => {
+            Self::Number(bounds) => {
                 let number = match value {
                     FilterRecordValue::Number(number) if number.is_finite() => *number,
                     FilterRecordValue::Text(text) => match plain_number(text) {
@@ -197,50 +207,15 @@ impl ScalarTest {
                     | FilterRecordValue::Boolean(_)
                     | FilterRecordValue::List(_) => return false,
                 };
-                if *range {
-                    return min.is_none_or(|min| number >= min)
-                        && max.is_none_or(|max| number <= max);
-                }
-                #[expect(
-                    clippy::float_cmp,
-                    reason = "the filter compares a typed value with the bound the reader typed, exactly, as ui-components does"
-                )]
-                match operator {
-                    FilterOperator::LessThan => number < *bound,
-                    FilterOperator::AtMost => number <= *bound,
-                    FilterOperator::GreaterThan => number > *bound,
-                    FilterOperator::AtLeast => number >= *bound,
-                    FilterOperator::Contains
-                    | FilterOperator::NotContains
-                    | FilterOperator::Equals
-                    | FilterOperator::NotEquals
-                    | FilterOperator::StartsWith
-                    | FilterOperator::Before
-                    | FilterOperator::After
-                    | FilterOperator::Between
-                    | FilterOperator::AnyOf
-                    | FilterOperator::NoneOf
-                    | FilterOperator::Empty
-                    | FilterOperator::NotEmpty => number == *bound,
-                }
+                bounds.holds(&number)
             }
-            Self::Date {
-                operator,
-                start,
-                end,
-            } => {
+            Self::Date(bounds) => {
                 let FilterRecordValue::Text(text) = value else {
                     return false;
                 };
-                let (Some(day), Some(start)) = (record_day(text, zone), start) else {
-                    return false;
-                };
-                match (operator, end) {
-                    (_, Some(end)) => day >= *start && day <= *end,
-                    (FilterOperator::Before, None) => day < *start,
-                    (FilterOperator::After, None) => day > *start,
-                    _ => day == *start,
-                }
+                record_day(text, zone)
+                    .zip(bounds.as_ref())
+                    .is_some_and(|(day, bounds)| bounds.holds(&day))
             }
             Self::Text { operator, needle } => {
                 let text = match value {
@@ -249,22 +224,12 @@ impl ScalarTest {
                     FilterRecordValue::Boolean(flag) => flag.to_string(),
                     FilterRecordValue::Null | FilterRecordValue::List(_) => return false,
                 };
-                match operator {
-                    FilterOperator::Equals | FilterOperator::NotEquals => text == *needle,
-                    FilterOperator::StartsWith => text.starts_with(needle.as_str()),
-                    FilterOperator::Contains
-                    | FilterOperator::NotContains
-                    | FilterOperator::LessThan
-                    | FilterOperator::AtMost
-                    | FilterOperator::GreaterThan
-                    | FilterOperator::AtLeast
-                    | FilterOperator::Before
-                    | FilterOperator::After
-                    | FilterOperator::Between
-                    | FilterOperator::AnyOf
-                    | FilterOperator::NoneOf
-                    | FilterOperator::Empty
-                    | FilterOperator::NotEmpty => text.contains(needle.as_str()),
+                if matches!(operator, FilterOperator::Equals | FilterOperator::NotEquals) {
+                    text == *needle
+                } else if *operator == FilterOperator::StartsWith {
+                    text.starts_with(needle.as_str())
+                } else {
+                    text.contains(needle.as_str())
                 }
             }
         }
@@ -292,26 +257,13 @@ impl ConditionTest {
         if !condition.is_complete(field) {
             return Self::All;
         }
-        match condition.operator {
-            FilterOperator::Empty => Self::Empty(true),
-            FilterOperator::NotEmpty => Self::Empty(false),
-            operator @ (FilterOperator::Contains
-            | FilterOperator::NotContains
-            | FilterOperator::Equals
-            | FilterOperator::NotEquals
-            | FilterOperator::StartsWith
-            | FilterOperator::LessThan
-            | FilterOperator::AtMost
-            | FilterOperator::GreaterThan
-            | FilterOperator::AtLeast
-            | FilterOperator::Before
-            | FilterOperator::After
-            | FilterOperator::Between
-            | FilterOperator::AnyOf
-            | FilterOperator::NoneOf) => Self::Scalar {
-                test: ScalarTest::new(condition, field),
-                negated: operator.negated(),
-            },
+        let operator = condition.operator;
+        if matches!(operator, FilterOperator::Empty | FilterOperator::NotEmpty) {
+            return Self::Empty(operator == FilterOperator::Empty);
+        }
+        Self::Scalar {
+            test: ScalarTest::new(condition, field),
+            negated: operator.negated(),
         }
     }
 
