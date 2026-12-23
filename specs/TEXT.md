@@ -32,6 +32,12 @@
   border is a pixel thicker; named to assistive technology as `Ctrl+K`. Key names read as
   ui-components reads them: a single letter upper case, `Esc` as `Escape`, `Up` as `ArrowUp`.
 
+- **1.2** A shortcut reads as the platform writes it, here and wherever a widget shows one (menu
+  rows, the command palette, the rich text toolbar): `Ctrl` is the primary modifier, Command on a
+  Mac and Control elsewhere, `Control` the Control key everywhere. A Mac draws `⌃⌥⇧⌘` without
+  separators (`⇧⌘K`), or their names joined by `+` while the fonts lack them; other platforms
+  `Ctrl+Shift+K` (UIC-SHORTCUT-1.1, 1.2). Text without a modifier shows as written.
+
 ## RC-SEPARATOR-1 Separator
 
 - **1.1** A one-pixel border-colored rule across the width (or the row's height), with an

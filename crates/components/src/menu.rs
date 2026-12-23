@@ -189,7 +189,8 @@ impl Widget for MenuItem {
         let end_text = self
             .shortcut
             .as_ref()
-            .or(self.trailing.as_ref())
+            .map(|written| crate::common::chord::chord_text(ui.ctx(), written))
+            .or_else(|| self.trailing.clone())
             .map(|text| {
                 galley(
                     ui,

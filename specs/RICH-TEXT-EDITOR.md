@@ -141,7 +141,7 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   "Text formatting" or its `label`) of undo and redo, the block type select, the marks (bold,
   italic, underline, strike, code), the link button and the bullet, numbered and task lists and
   the quote, with separators between the groups. Each command is a small icon button with a
-  tooltip naming its shortcut; marks, lists and the quote are toggle buttons, pressed while
+  tooltip naming its shortcut in the platform's notation (RC-SHORTCUT-1.2); marks, lists and the quote are toggle buttons, pressed while
   active; a button is disabled while its command cannot run and left out when the schema lacks
   its types. A press runs the command and returns focus, and the selection, to the document. The
   toolbar, with a caller's controls in it, is one Tab stop whose arrows walk its controls

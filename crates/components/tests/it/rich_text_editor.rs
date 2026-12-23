@@ -713,3 +713,48 @@ fn the_format_toolbar_is_one_tab_stop() {
         ]
     );
 }
+
+// RC-RICH-TEXT-EDITOR-6.1, RC-SHORTCUT-1.2: a tool's tooltip names the keys of the platform, which
+// are the ones that run it.
+#[test]
+fn a_tools_tooltip_names_the_platforms_keys() {
+    use egui::os::OperatingSystem;
+    for (os, modifiers) in [
+        (
+            OperatingSystem::Mac,
+            Modifiers::MAC_CMD | Modifiers::COMMAND,
+        ),
+        (
+            OperatingSystem::Windows,
+            Modifiers::CTRL | Modifiers::COMMAND,
+        ),
+    ] {
+        let mut harness = Harness::new_ui_state(
+            move |ui, page: &mut Page| {
+                ui.ctx().set_os(os);
+                let _ = RichTextEditor::new("Notes", &mut page.doc)
+                    .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
+                    .show(ui);
+            },
+            Page::default(),
+        );
+        focus(&mut harness);
+        type_text(&mut harness, "word");
+        press(&mut harness, modifiers, Key::A);
+        press(&mut harness, modifiers, Key::B);
+        assert_eq!(
+            content(&harness)[0]["content"][0]["marks"][0]["type"],
+            "bold"
+        );
+        press(&mut harness, Modifiers::NONE, Key::ArrowRight);
+        harness.get_by_label("Bold").hover();
+        harness.run_steps(20);
+        let bold = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::B);
+        let bold = harness.ctx.format_shortcut(&bold);
+        assert_eq!(bold.contains("Ctrl"), os == OperatingSystem::Windows);
+        assert!(
+            harness.query_by_label(&format!("Bold ({bold})")).is_some(),
+            "{bold}"
+        );
+    }
+}

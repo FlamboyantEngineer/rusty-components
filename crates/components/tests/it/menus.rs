@@ -414,6 +414,34 @@ fn arrows_move_between_the_menus_of_a_bar() {
     assert_eq!(focused(&harness).as_deref(), Some("View inner"));
 }
 
+/// Whether the frame drew `text` as one piece.
+fn drew<S>(harness: &Harness<'_, S>, text: &str) -> bool {
+    harness.output().shapes.iter().any(
+        |shape| matches!(&shape.shape, egui::Shape::Text(drawn) if drawn.galley.text() == text),
+    )
+}
+
+// RC-MENU-2.2, RC-SHORTCUT-1.2: a row's shortcut reads as the platform writes it.
+#[test]
+fn a_rows_shortcut_follows_the_platform() {
+    use egui::os::OperatingSystem;
+    for os in [OperatingSystem::Mac, OperatingSystem::Windows] {
+        let mut harness = harness((), move |ui, ()| {
+            ui.ctx().set_os(os);
+            let _ = DropdownMenu::new("Pick").show(ui, |menu| {
+                let _ = menu.add(MenuItem::new("Undo").shortcut("Ctrl+Z"));
+                let _ = menu.add(MenuItem::new("Rename").shortcut("F2"));
+            });
+        });
+        click(&mut harness, "Pick");
+        let undo = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
+        let undo = harness.ctx.format_shortcut(&undo);
+        assert_eq!(undo.contains("Ctrl"), os == OperatingSystem::Windows);
+        assert!(drew(&harness, &undo), "{undo}");
+        assert!(drew(&harness, "F2"));
+    }
+}
+
 // RC-MENU-5.4: a bar is one Tab stop, at the title that had focus last; Left and Right walk the
 // titles, wrapping, and Home and End go to the first and last.
 #[test]

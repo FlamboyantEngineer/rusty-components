@@ -136,7 +136,7 @@ fn format_buttons(
             continue;
         }
         let enabled = controller.can(&item.command);
-        let tooltip = item.tooltip();
+        let tooltip = item.platform_tooltip(ui.ctx());
         let configure = |button: Button| {
             button
                 .size(Size::Sm)

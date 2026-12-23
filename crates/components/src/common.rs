@@ -1,5 +1,6 @@
 //! What several widgets share: tones, focus rings, overlay frames and text layout, and the
-//! helpers in its modules: accessibility information compiled once ([`access`]), typed temporary
+//! helpers in its modules: accessibility information compiled once ([`access`]), chords in the
+//! platform's notation ([`chord`]), typed temporary
 //! memory and a keyed memo ([`memory`]), the target of a file drop ([`file_drop`]), a field's
 //! Enter and Escape ([`keys`]), its keys and caret around egui's text edit ([`typing`]), presses
 //! ([`press`]), drags ([`drag`]) scrolling to what takes focus ([`reveal`]) and bars that
@@ -7,6 +8,7 @@
 
 pub(crate) mod access;
 pub(crate) mod auto_scroll;
+pub(crate) mod chord;
 pub(crate) mod drag;
 pub(crate) mod drop_spot;
 pub(crate) mod file_drop;
