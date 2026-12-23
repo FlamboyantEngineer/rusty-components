@@ -116,6 +116,7 @@ struct Host {
     percent: f64,
     drawing: bool,
     errors: Vec<String>,
+    page_errors: Vec<(usize, String)>,
     zoom_changes: Vec<(PdfZoom, f64)>,
     page_changes: Vec<usize>,
     position: Option<PdfPosition>,
@@ -161,6 +162,7 @@ impl Host {
             percent: 0.0,
             drawing: false,
             errors: Vec::new(),
+            page_errors: Vec::new(),
             zoom_changes: Vec::new(),
             page_changes: Vec::new(),
             position: None,
@@ -237,6 +239,7 @@ fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
             host.percent = response.zoom_percent;
             host.drawing = response.drawing;
             host.errors.extend(response.error);
+            host.page_errors.extend(response.page_error);
             host.zoom_changes.extend(response.zoom_changed);
             host.page_changes.extend(response.page_changed);
             if let Some(position) = response.visible_position {
@@ -1340,4 +1343,98 @@ fn rc_pdf_viewer_1_9_a_file_without_pages_fails() {
     let mut harness = harness(Host::new(Some(file)), vec2(640.0, 480.0));
     wait(&mut harness, |host| host.status != PdfStatus::Loading);
     assert!(matches!(harness.state().status, PdfStatus::Failed(_)));
+}
+
+/// A file whose one page holds an image far larger than its data, which fails to draw.
+fn failing_page_pdf() -> Arc<[u8]> {
+    page_pdf(
+        "/MediaBox [0 0 300 400] /Resources << /XObject << /I 5 0 R >> >>",
+        "300 0 0 400 0 0 cm /I Do",
+        [
+            "<< /Type /XObject /Subtype /Image /Width 2147483647 /Height 2147483647 \
+          /BitsPerComponent 8 /ColorSpace /DeviceGray /Length 3 >>\nstream\nabc\nendstream"
+                .to_owned(),
+        ],
+    )
+}
+
+#[test]
+fn rc_pdf_viewer_2_6_a_page_that_fails_offers_retry() {
+    let mut harness = open(Host::new(Some(failing_page_pdf())));
+    wait(&mut harness, |host| !host.drawing);
+    harness.run_steps(4);
+    assert!(
+        harness
+            .query_by_label_contains("Page 1 could not be drawn.")
+            .is_some()
+    );
+    // The failure is reported once, however many frames show it.
+    assert_eq!(harness.state().page_errors.len(), 1);
+    assert_eq!(
+        harness.state().page_errors.first().map(|error| error.0),
+        Some(0)
+    );
+    // The document itself stays open.
+    assert_eq!(harness.state().status, PdfStatus::Open);
+    harness.get_by_role_and_label(Role::Button, "Retry").click();
+    wait(&mut harness, |host| host.page_errors.len() == 2);
+    assert!(
+        harness
+            .query_by_label_contains("Page 1 could not be drawn.")
+            .is_some()
+    );
+}
+
+/// A wheel turn with Ctrl or Command over the middle of the viewer.
+fn zoom_wheel(harness: &mut Harness<'static, Host>, unit: egui::MouseWheelUnit, delta: f32) {
+    harness.event(egui::Event::PointerMoved(egui::pos2(400.0, 350.0)));
+    harness.event(egui::Event::MouseWheel {
+        unit,
+        delta: vec2(0.0, delta),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::COMMAND,
+    });
+    harness.run_steps(3);
+}
+
+#[test]
+fn rc_pdf_viewer_3_4_ctrl_and_the_wheel_step_the_zoom() {
+    let mut harness = open(Host::new(Some(report())));
+    // Point deltas add up into whole 100-point notches: 60 does nothing yet, 120 is one notch up.
+    zoom_wheel(&mut harness, egui::MouseWheelUnit::Point, 60.0);
+    assert_eq!(harness.state().zoom, PdfZoom::PageWidth);
+    zoom_wheel(&mut harness, egui::MouseWheelUnit::Point, 60.0);
+    assert_eq!(harness.state().zoom, PdfZoom::Percent(150.0));
+    // A line delta steps once per event, down zooming out.
+    zoom_wheel(&mut harness, egui::MouseWheelUnit::Line, -3.0);
+    assert_eq!(harness.state().zoom, PdfZoom::Percent(125.0));
+    // egui's own interface zoom never saw the wheel.
+    assert!((harness.ctx.zoom_factor() - 1.0).abs() < f32::EPSILON);
+}
+
+#[test]
+fn rc_pdf_viewer_6_1_the_controls_are_a_named_toolbar_in_order() {
+    let harness = open_wide(Host::new(Some(report())));
+    let toolbar = harness.get_by_role_and_label(Role::Toolbar, "Report controls");
+    let pages = harness
+        .get_by_role_and_label(Role::Document, "Report")
+        .rect();
+    assert!(
+        toolbar.rect().bottom() <= pages.top() + 0.5,
+        "the controls sit above the pages"
+    );
+    let left = |role: Role, label: &str| harness.get_by_role_and_label(role, label).rect().left();
+    let order = [
+        left(Role::Button, "Sidebar"),
+        left(Role::Button, "Zoom in"),
+        left(Role::Button, "Fit page width"),
+        left(Role::Button, "Previous page"),
+        left(Role::SearchInput, "Find in document"),
+        left(Role::Button, "More options"),
+    ];
+    assert!(
+        order.array_windows().all(|&[before, after]| before < after),
+        "{order:?}"
+    );
 }

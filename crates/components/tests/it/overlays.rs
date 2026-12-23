@@ -1090,3 +1090,179 @@ fn only_the_primary_button_swipes_a_toast_or_a_drawer_away() {
         |harness| harness.state().to_string(),
     );
 }
+
+/// A press at `pos` and its release.
+fn press_at(harness: &mut Harness<'_, impl Sized>, pos: Pos2) {
+    harness.event(Event::PointerMoved(pos));
+    for pressed in [true, false] {
+        harness.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run();
+    }
+}
+
+/// An open dialog with the ways out given, and why it closed.
+fn closable(
+    alert: bool,
+    (escape_off, outside_off): (bool, bool),
+    pending: bool,
+) -> Harness<'static, DialogSeen> {
+    spinning(
+        DialogSeen {
+            open: true,
+            ..DialogSeen::default()
+        },
+        move |ui, seen| {
+            let mut dialog = Dialog::new("rules")
+                .title("Rename")
+                .alert(alert)
+                .escape_dismiss_disabled(escape_off)
+                .show_close_button(true);
+            if outside_off {
+                dialog = dialog.outside_dismiss_disabled(true);
+            }
+            let response = dialog
+                .primary_action(DialogAction::new("Rename").pending(pending))
+                .show(ui.ctx(), &mut seen.open, |ui, _| {
+                    ui.label("A new name");
+                });
+            if response.closed.is_some() {
+                seen.closed = response.closed;
+            }
+        },
+    )
+}
+
+// RC-DIALOG-2.2, RC-DIALOG-4.2: each dismissal can be refused on its own, an alert dialog refuses
+// outside presses, and the close button is named "Close".
+#[test]
+fn each_way_out_can_be_refused() {
+    let corner = Pos2::new(4.0, 4.0);
+    let mut escape_off = closable(false, (true, false), false);
+    escape_off.key_press(Key::Escape);
+    escape_off.run_steps(PASSES);
+    assert!(escape_off.state().open, "Escape is refused");
+    press_at(&mut escape_off, corner);
+    assert_eq!(escape_off.state().closed, Some(CloseReason::Outside));
+
+    let mut outside_off = closable(false, (false, true), false);
+    press_at(&mut outside_off, corner);
+    assert!(outside_off.state().open, "an outside press is refused");
+    outside_off.key_press(Key::Escape);
+    outside_off.run_steps(PASSES);
+    assert_eq!(outside_off.state().closed, Some(CloseReason::Escape));
+
+    let mut alert = closable(true, (false, false), false);
+    let _ = alert.get_by_role_and_label(Role::AlertDialog, "Rename");
+    press_at(&mut alert, corner);
+    assert!(
+        alert.state().open,
+        "an alert dialog refuses outside presses"
+    );
+    alert.get_by_role_and_label(Role::Button, "Close").click();
+    alert.run_steps(PASSES);
+    assert_eq!(alert.state().closed, Some(CloseReason::CloseButton));
+}
+
+// RC-DIALOG-2.4: while an action is pending, neither Escape, an outside press nor Cancel closes
+// the dialog.
+#[test]
+fn a_pending_action_holds_the_dialog_open() {
+    let mut harness = closable(false, (false, false), true);
+    harness.key_press(Key::Escape);
+    harness.run_steps(PASSES);
+    press_at(&mut harness, Pos2::new(4.0, 4.0));
+    harness.run_steps(PASSES);
+    for way_out in ["Cancel", "Close"] {
+        let button = harness.get_by_role_and_label(Role::Button, way_out);
+        assert!(
+            button.accesskit_node().is_disabled(),
+            "{way_out} is disabled"
+        );
+        button.click();
+        harness.run_steps(PASSES);
+    }
+    assert!(harness.state().open);
+    assert_eq!(harness.state().closed, None);
+}
+
+// RC-DIALOG-5.6, RC-DIALOG-6.3: the caller's footer content comes before the actions; the content
+// can run the primary action and close the dialog.
+#[test]
+fn the_content_runs_the_primary_action_and_closes() {
+    let mut harness = harness(
+        DialogSeen {
+            open: true,
+            ..DialogSeen::default()
+        },
+        |ui, seen| {
+            let response = Dialog::new("export")
+                .title("Export")
+                .footer_content(|ui| {
+                    ui.label("3 files");
+                })
+                .primary_action(DialogAction::new("Export"))
+                .show(ui.ctx(), &mut seen.open, |ui, control| {
+                    if ui.button("Export now").clicked() {
+                        control.run_primary_action();
+                    }
+                    if ui.button("Done").clicked() {
+                        control.close();
+                    }
+                });
+            seen.actions.extend(response.action);
+            if response.closed.is_some() {
+                seen.closed = response.closed;
+            }
+        },
+    );
+    let note = harness.get_by_label("3 files").rect();
+    let cancel = harness.get_by_role_and_label(Role::Button, "Cancel").rect();
+    assert!(note.max.x <= cancel.min.x, "{note:?} {cancel:?}");
+    harness
+        .get_by_role_and_label(Role::Button, "Export now")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().actions, [DialogActionKind::Primary]);
+    assert!(harness.state().open);
+    harness.get_by_role_and_label(Role::Button, "Done").click();
+    harness.run();
+    assert!(!harness.state().open);
+    assert_eq!(harness.state().closed, Some(CloseReason::Content));
+}
+
+// RC-DIALOG-21.5, RC-DIALOG-21.6: a third action sits between Cancel and confirm; a pending
+// confirmation refuses presses, and an error is an alert.
+#[test]
+fn a_confirmation_with_a_third_action_pending_and_failed() {
+    let mut harness = spinning(
+        (true, Vec::<ConfirmOutcome>::new()),
+        |ui, (open, outcomes)| {
+            outcomes.extend(
+                ConfirmDialog::new("leave", "Leave with unsaved changes?")
+                    .confirm_label("Save")
+                    .secondary_action_label("Don't save")
+                    .pending(true)
+                    .error(Some("Could not save"))
+                    .show(ui.ctx(), open),
+            );
+        },
+    );
+    let x = |label: &str| {
+        harness
+            .get_by_role_and_label(Role::Button, label)
+            .rect()
+            .center()
+            .x
+    };
+    assert!(x("Cancel") < x("Don't save") && x("Don't save") < x("Save"));
+    let _ = harness.get_by_role_and_label(Role::Alert, "Could not save");
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run_steps(PASSES);
+    assert_eq!(harness.state().1, []);
+    assert!(harness.state().0);
+}

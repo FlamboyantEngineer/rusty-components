@@ -113,6 +113,32 @@ class Check(unittest.TestCase):
         self.assertEqual(self.findings("requirement-without-test"),
                          [("specs/WIDGET.md", 0, "RC-WIDGET-1.4")])
 
+    def test_shorthand_after_an_id_names_requirements(self):
+        self.seed("specs/WIDGET.md", SPEC + "- **1.4** to **1.6** Four to six.\n")
+        self.seed("crates/widgets/tests/it/widget.rs",
+                  "// RC-WIDGET-1.1, 1.2 and 1.3\n#[test]\nfn one() { assert!(true); }\n"
+                  "// RC-WIDGET-1.4 to 1.5, 1.9\n#[test]\nfn two() { assert!(true); }\n")
+        self.assertEqual(self.findings("requirement-without-test"),
+                         [("specs/WIDGET.md", 0, "RC-WIDGET-1.6")])
+        self.assertEqual(self.findings("unknown-requirement-id"),
+                         [("crates/widgets/tests/it/widget.rs", 4, "RC-WIDGET-1.9")])
+
+    def test_a_range_may_repeat_its_area(self):
+        self.seed("specs/WIDGET.md", SPEC + "- **1.4** to **1.6** Four to six.\n")
+        self.seed("crates/widgets/tests/it/widget.rs",
+                  "// RC-WIDGET-1.1 to RC-WIDGET-1.5\n#[test]\nfn one() { assert!(true); }\n")
+        self.assertEqual(self.findings("requirement-without-test"),
+                         [("specs/WIDGET.md", 0, "RC-WIDGET-1.6")])
+
+    def test_test_names_spell_ids_in_pairs(self):
+        self.seed("specs/WIDGET.md", SPEC + "- **1.4** to **1.6** Four to six.\n")
+        self.seed("crates/widgets/tests/it/widget.rs",
+                  "#[test]\nfn rc_widget_1_1_1_2_1_3_one() { assert!(true); }\n"
+                  "#[test]\nfn rc_widget_1_4_1_5() { assert!(true); }\n"
+                  "#[test]\nfn rc_widget_1_6_1_odd() { assert!(true); }\n")
+        self.assertEqual(self.findings("requirement-without-test"),
+                         [("specs/WIDGET.md", 0, "RC-WIDGET-1.6")])
+
     def test_weakened_lints_and_mocking_crates(self):
         self.seed("Cargo.toml", MANIFEST + 'missing_errors_doc = "allow"\n')
         self.seed("crates/widgets/Cargo.toml", MEMBER + '\n[lints.rust]\ndead_code = "allow"\n')
