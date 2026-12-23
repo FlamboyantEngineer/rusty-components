@@ -12,11 +12,8 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use egui::{
-    Event, Id, IdSalt, ImeEvent, Key, Layout, Margin, Modifiers, Rect, Response, Sense, Shape,
-    Stroke, TextEdit, Ui, UiBuilder,
-    text::{CCursor, CCursorRange},
-    text_edit::TextEditState,
-    vec2,
+    Event, Id, IdSalt, Key, Layout, Margin, Modifiers, Rect, Response, Sense, Shape, Stroke,
+    TextEdit, Ui, UiBuilder, text::CCursorRange, text_edit::TextEditState, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -29,7 +26,7 @@ pub use insert::{ComposerInsertion, ComposerInsertions, InsertOutcome};
 pub use keys::ComposerShortcuts;
 pub use message::{ComposerMessage, MessageToken, TokenKind, TokenTrigger};
 
-use crate::completion::set_caret;
+use crate::completion::{Answer, composing_key, set_caret, set_selection};
 use crate::composer_drafts;
 use crate::{
     Announcer, Submission,
@@ -37,8 +34,8 @@ use crate::{
     picker::{PickerAvatar, PickerOption},
     strings,
     token_text::{
-        Token, TokenLook, byte_index, char_index, follow_tokens, pill_shapes, repair_announced,
-        snap_caret, token_job,
+        Token, TokenLook, byte_index, follow_tokens, pill_shapes, repair_announced, snap_caret,
+        token_job,
     },
 };
 use controls::{ActionState, ControlEvents};
@@ -670,7 +667,17 @@ impl<'a> MessageComposer<'a> {
         }
         let draft_before = draft.clone();
         let edit_before = memory.edit_text.clone();
-        let replying = self.pending && !editing;
+        let pass = Pass {
+            ids,
+            enabled,
+            editing,
+            submitting,
+            busy,
+            replying: self.pending && !editing,
+            touch,
+            marks,
+            now,
+        };
         // What the box shows: the message being edited, else the draft.
         let mut message = if editing {
             memory.edit_text.clone()
@@ -686,20 +693,11 @@ impl<'a> MessageComposer<'a> {
         }
         let keys = if memory.text_focused && enabled {
             let rules = KeyRules {
+                pass,
                 list_open: memory.active.is_some() || memory.list_message,
-                replying,
-                touch,
-                editing,
-                marks,
                 arrows_free: self.arrows_free(&memory, &message, editing),
             };
-            self.read_keys(
-                ui,
-                ids.control,
-                &mut memory,
-                &mut message,
-                (&rules, submitting),
-            )
+            self.read_keys(ui, &mut memory, &mut message, &rules)
         } else {
             Keys::default()
         };
@@ -707,17 +705,7 @@ impl<'a> MessageComposer<'a> {
         if let Some(marker) = keys.wrap {
             wrap_selection(ui, ids.control, &mut message, marker);
         }
-        let insertions = self.take_insertions(
-            ui,
-            &ids,
-            &mut memory,
-            &mut message,
-            InsertGate {
-                enabled,
-                editing,
-                submitting,
-            },
-        );
+        let insertions = self.take_insertions(ui, &pass, &mut memory, &mut message);
 
         // The frame and what it holds.
         let theme = Theme::of(ui);
@@ -740,17 +728,10 @@ impl<'a> MessageComposer<'a> {
         }
 
         // The text box (RC-MESSAGE-COMPOSER-1.1, 4.2): pills laid out by `token_text`.
-        let list_open = memory.active.is_some() || memory.list_message;
         let text_before = message.text.clone();
         let pills = pill_tokens(&message);
         let mut text = message.text.clone();
-        let input = self.text_box(
-            &mut inner,
-            ids.control,
-            (enabled, list_open),
-            (&pills, &text_before),
-            &mut text,
-        );
+        let input = self.text_box(&mut inner, &pass, (&pills, &text_before), &mut text);
         crate::common::reveal_focus(&input);
         let text_focused = input.has_focus();
         let pills = follow_text_edit(
@@ -764,12 +745,11 @@ impl<'a> MessageComposer<'a> {
             follow_selection(ui, ids.control, &mut memory, &message, &pills);
         let ran = self.complete(
             ui,
-            &ids,
+            &pass,
             (&mut memory, &mut message),
             &Completing {
                 caret,
                 active: text_focused && enabled,
-                enabled,
                 keys: keys.list,
                 anchor: input.rect,
                 openers: &openers,
@@ -777,9 +757,8 @@ impl<'a> MessageComposer<'a> {
         );
 
         // The row of controls (RC-MESSAGE-COMPOSER-1.5, 6).
-        let action =
-            self.action_state(ui, &message, (editing, submitting, busy), (replying, touch));
-        let events = self.controls_row(ui, &mut inner, &mut memory, frame.inner, action);
+        let action = self.action_state(ui, &message, &pass);
+        let events = self.controls_row(&mut inner, &pass, &mut memory, frame.inner, action);
         announcer.show(&mut inner);
 
         // Files dragged over and dropped on the composer (RC-MESSAGE-COMPOSER-3.2).
@@ -801,27 +780,10 @@ impl<'a> MessageComposer<'a> {
         };
         ui.allocate_rect(root, Sense::hover());
         memory.root = root;
-        self.paint_frame(
-            ui,
-            (frame_slot, root),
-            (text_focused, drop_target),
-            (editing, enabled),
-        );
+        self.paint_frame(ui, &pass, (frame_slot, root), (text_focused, drop_target));
 
-        let attach = control_insertions(
-            ui,
-            &ids,
-            &mut message,
-            &events,
-            (enabled, marks, self.max_length),
-        );
-        let sent = self.send(
-            ui,
-            ids.control,
-            &mut memory,
-            &message,
-            (keys.chord, events.send, (editing, submitting, enabled), now),
-        );
+        let attach = control_insertions(ui, &pass, &mut message, &events, self.max_length);
+        let sent = self.send(ui, &pass, &mut memory, &message, (keys.chord, events.send));
         let cancelled = editing && (keys.escape || events.cancel);
 
         // Back to the draft or the edit; recall ends at the reader's first change.
@@ -1033,11 +995,11 @@ impl<'a> MessageComposer<'a> {
     fn read_keys(
         &mut self,
         ui: &Ui,
-        control_id: Id,
         memory: &mut Memory,
         message: &mut ComposerMessage,
-        (rules, submitting): (&KeyRules, bool),
+        rules: &KeyRules,
     ) -> Keys {
+        let control_id = rules.pass.ids.control;
         let mut keys = Keys::default();
         let mut taken = Vec::new();
         let mut choice_at = None;
@@ -1054,7 +1016,7 @@ impl<'a> MessageComposer<'a> {
                     if keys.list.choose {
                         choice_at = Some(index);
                     }
-                    taken.push(pressed);
+                    taken.push((pressed.0, pressed.1));
                 }
             }
         });
@@ -1077,8 +1039,8 @@ impl<'a> MessageComposer<'a> {
         }
         // The host sees pasted text first (RC-MESSAGE-COMPOSER-4.12).
         if let Some(hook) = self.paste.as_mut()
-            && !rules.editing
-            && !submitting
+            && !rules.pass.editing
+            && !rules.pass.submitting
             && paste_through(ui, control_id, message, hook)
         {
             memory.selection = None;
@@ -1115,11 +1077,16 @@ impl<'a> MessageComposer<'a> {
     fn take_insertions(
         &mut self,
         ui: &Ui,
-        ids: &Ids,
+        pass: &Pass,
         memory: &mut Memory,
         message: &mut ComposerMessage,
-        gate: InsertGate,
     ) -> Vec<(u64, InsertOutcome)> {
+        let ids = &pass.ids;
+        let gate = InsertGate {
+            enabled: pass.enabled,
+            editing: pass.editing,
+            submitting: pass.submitting,
+        };
         let mut insertions = Vec::new();
         let Some(queue) = self.insertions.as_deref_mut() else {
             return insertions;
@@ -1172,11 +1139,11 @@ impl<'a> MessageComposer<'a> {
     fn text_box(
         &self,
         inner: &mut Ui,
-        control_id: Id,
-        (enabled, list_open): (bool, bool),
+        pass: &Pass,
         (pills, read): (&[Token], &str),
         text: &mut String,
     ) -> Response {
+        let (control_id, enabled) = (pass.ids.control, pass.enabled);
         let theme = Theme::of(inner);
         let font = theme.control_font(Size::Md, Weight::Regular);
         let color = if enabled { theme.text() } else { theme.muted() };
@@ -1220,10 +1187,6 @@ impl<'a> MessageComposer<'a> {
                         if !pills.is_empty() {
                             edit = edit.layouter(&mut layouter);
                         }
-                        if list_open {
-                            // Tab chooses from the open list rather than leaving.
-                            edit = edit.lock_focus(true);
-                        }
                         if let Some(limit) = max_length {
                             edit = edit.char_limit(limit);
                         }
@@ -1251,10 +1214,11 @@ impl<'a> MessageComposer<'a> {
     fn complete(
         &mut self,
         ui: &Ui,
-        ids: &Ids,
+        pass: &Pass,
         (memory, message): (&mut Memory, &mut ComposerMessage),
         completing: &Completing<'_>,
     ) -> Option<String> {
+        let ids = &pass.ids;
         crate::completion::hold_dismissal(
             &mut memory.dismissed,
             completing.keys.dismiss,
@@ -1298,11 +1262,13 @@ impl<'a> MessageComposer<'a> {
             !completing.openers.is_empty(),
             list_shown,
             active_row,
-            completing.enabled,
+            pass.enabled,
         );
-        if !list_shown {
+        if list_shown {
+            crate::completion::hold_tab(ui, ids.control);
+        } else {
             memory.active = None;
-            if completing.keys.choose {
+            if completing.keys.enter {
                 // The list closed before its key arrived: the Enter breaks the line.
                 let at = completing.caret.unwrap_or(message.text.len());
                 message.replace(at, at, "\n");
@@ -1327,7 +1293,11 @@ impl<'a> MessageComposer<'a> {
 
     /// What an opener's list offers for `query`, and the kind of pill it makes. `None` keeps
     /// the list closed.
-    fn answer(&mut self, opener: Opener, query: &str) -> (TokenKind, Option<TriggerAnswer>) {
+    fn answer(
+        &mut self,
+        opener: Opener,
+        query: &str,
+    ) -> (TokenKind, Option<Answer<ComposerSuggestion>>) {
         match opener {
             Opener::BuiltIn(kind) => {
                 let source = if kind == TokenKind::Command {
@@ -1341,18 +1311,19 @@ impl<'a> MessageComposer<'a> {
                     .cloned()
                     .collect();
                 // A built-in list with nothing to offer stays closed.
-                let answer = (!found.is_empty()).then_some(TriggerAnswer::Ready(found));
+                let answer = (!found.is_empty()).then_some(Answer::Ready(found));
                 (kind, answer)
             }
             Opener::Host(index) => {
-                let answer = self
-                    .triggers
-                    .get_mut(index)
-                    .map(|trigger| (trigger.completions)(query));
-                // A spaced query nobody matches stops the search.
-                let closes = matches!(&answer, Some(TriggerAnswer::Ready(found))
-                    if found.is_empty() && query.contains(' '));
-                (TokenKind::Trigger, answer.filter(|_| !closes))
+                let answer = self.triggers.get_mut(index).map(|trigger| {
+                    match (trigger.completions)(query) {
+                        TriggerAnswer::Loading => Answer::Loading,
+                        TriggerAnswer::Ready(found) => Answer::Ready(found),
+                        TriggerAnswer::Failed => Answer::Failed,
+                    }
+                });
+                let answer = answer.filter(|answer| !answer.ends(query));
+                (TokenKind::Trigger, answer)
             }
         }
     }
@@ -1364,15 +1335,10 @@ impl<'a> MessageComposer<'a> {
         ids: &Ids,
         memory: &mut Memory,
         completing: &Completing<'_>,
-        (opener, kind, answer): (Opener, TokenKind, TriggerAnswer),
+        (opener, kind, answer): (Opener, TokenKind, Answer<ComposerSuggestion>),
         (at, caret): (usize, usize),
     ) -> Listed {
-        let (found, message) = match answer {
-            TriggerAnswer::Ready(found) if found.is_empty() => (found, Some(strings::NO_RESULTS)),
-            TriggerAnswer::Ready(found) => (found, None),
-            TriggerAnswer::Loading => (Vec::new(), Some(strings::LOADING)),
-            TriggerAnswer::Failed => (Vec::new(), Some(strings::ACTION_FAILED)),
-        };
+        let (found, message) = answer.rows();
         let list_label = match opener {
             Opener::Host(index) => self
                 .triggers
@@ -1423,14 +1389,13 @@ impl<'a> MessageComposer<'a> {
     }
 
     /// What the send button shows and whether it acts.
-    fn action_state(
-        &self,
-        ui: &Ui,
-        message: &ComposerMessage,
-        (editing, submitting, busy): (bool, bool, bool),
-        (replying, touch): (bool, bool),
-    ) -> ActionState {
-        let enabled = self.enabled && ui.is_enabled();
+    fn action_state(&self, ui: &Ui, message: &ComposerMessage, pass: &Pass) -> ActionState {
+        let &Pass {
+            enabled,
+            editing,
+            submitting,
+            ..
+        } = pass;
         let has_text = !message.is_blank();
         let can_send = enabled
             && !submitting
@@ -1445,10 +1410,10 @@ impl<'a> MessageComposer<'a> {
             stop,
             spinner: !editing && self.pending && !self.stoppable && !self.allows_pending_submit,
             can_send,
-            busy,
+            busy: pass.busy,
             chord: self
                 .shortcuts
-                .advertised(replying, touch)
+                .advertised(pass.replying, pass.touch)
                 .map(|s| ui.ctx().format_shortcut(&s)),
         }
     }
@@ -1457,19 +1422,19 @@ impl<'a> MessageComposer<'a> {
     /// "+" menu and the send button, compact when they do not fit.
     fn controls_row(
         &mut self,
-        ui: &Ui,
         inner: &mut Ui,
+        pass: &Pass,
         memory: &mut Memory,
         inner_rect: Rect,
         action: ActionState,
     ) -> ControlEvents {
-        let theme = Theme::of(ui);
+        let theme = Theme::of(inner);
         let own_menu = !self.menu_sections.is_empty() && !memory.host_menu;
         let mut controls = ComposerControls {
             chat: self.chat,
             assistant: self.assistant,
             compact: memory.compact,
-            enabled: self.enabled && ui.is_enabled(),
+            enabled: pass.enabled,
             accepts_files: self.accepts_files,
             own_sections: &self.menu_sections,
             root: memory.root,
@@ -1512,10 +1477,10 @@ impl<'a> MessageComposer<'a> {
         if (end_width - memory.end_width).abs() > 0.5 {
             let first = memory.end_width <= 0.0;
             memory.end_width = end_width;
-            crate::common::lay_out_again(ui.ctx(), first, "a message composer's end controls");
+            crate::common::lay_out_again(inner.ctx(), first, "a message composer's end controls");
         }
         memory.host_menu = controls.placed_menu;
-        follow_compact(ui, memory, start_width + GAP + end_width, row.width());
+        follow_compact(inner, memory, start_width + GAP + end_width, row.width());
         controls.events
     }
 
@@ -1524,9 +1489,9 @@ impl<'a> MessageComposer<'a> {
     fn paint_frame(
         &self,
         ui: &Ui,
+        pass: &Pass,
         (slot, root): (egui::layers::ShapeIdx, Rect),
         (text_focused, drop_target): (bool, bool),
-        (editing, enabled): (bool, bool),
     ) {
         let theme = Theme::of(ui);
         let corner = rusty_theme::radius(if self.chat {
@@ -1541,7 +1506,7 @@ impl<'a> MessageComposer<'a> {
             FrameState {
                 focused: text_focused,
                 status: ValidationStatus::Valid,
-                disabled: !enabled,
+                disabled: !pass.enabled,
                 ..FrameState::default()
             },
         );
@@ -1557,7 +1522,7 @@ impl<'a> MessageComposer<'a> {
                 4.0,
                 3.0,
             ));
-        } else if editing && !text_focused {
+        } else if pass.editing && !text_focused {
             shapes.push(Shape::rect_stroke(
                 root,
                 corner,
@@ -1572,15 +1537,10 @@ impl<'a> MessageComposer<'a> {
     fn send(
         &self,
         ui: &Ui,
-        control_id: Id,
+        pass: &Pass,
         memory: &mut Memory,
         message: &ComposerMessage,
-        (chord, pressed, (editing, submitting, enabled), now): (
-            Option<Chord>,
-            bool,
-            (bool, bool, bool),
-            f64,
-        ),
+        (chord, pressed): (Option<Chord>, bool),
     ) -> Sends {
         let mut sends = Sends::default();
         let send = match chord {
@@ -1589,18 +1549,19 @@ impl<'a> MessageComposer<'a> {
             Some(Chord::SendNow) => !self.submit_now && self.allows_pending_submit,
             None => pressed,
         };
-        let sendable = enabled && !submitting && (!message.is_blank() || self.allows_empty_submit);
+        let sendable =
+            pass.enabled && !pass.submitting && (!message.is_blank() || self.allows_empty_submit);
         let awaiting = |sent| Awaiting {
             text: message.clone(),
             owner: self.persist_key.clone(),
             sent,
-            since: now,
+            since: pass.now,
         };
-        if chord == Some(Chord::SendNow) && self.submit_now && sendable && !editing {
+        if chord == Some(Chord::SendNow) && self.submit_now && sendable && !pass.editing {
             sends.submitted_now = Some(message.clone());
             memory.awaiting = Some(awaiting(Sent::Message));
         } else if send && sendable {
-            if editing {
+            if pass.editing {
                 sends.saved = Some(message.clone());
                 memory.awaiting = Some(awaiting(Sent::Edit));
             } else if !self.pending || self.allows_pending_submit {
@@ -1610,7 +1571,7 @@ impl<'a> MessageComposer<'a> {
             }
         }
         if pressed {
-            ui.memory_mut(|m| m.request_focus(control_id));
+            ui.memory_mut(|m| m.request_focus(pass.ids.control));
         }
         sends
     }
@@ -1635,6 +1596,24 @@ impl Ids {
     }
 }
 
+/// What holds for the whole of a composer's pass, worked out before its steps.
+#[derive(Clone, Copy)]
+struct Pass {
+    ids: Ids,
+    enabled: bool,
+    editing: bool,
+    /// A sent message waits for the host's answer.
+    submitting: bool,
+    /// It has waited long enough to show (RC-MESSAGE-COMPOSER-3.9).
+    busy: bool,
+    /// A reply runs, and no edit.
+    replying: bool,
+    touch: bool,
+    /// Pills are offered, and with them Markdown as typed.
+    marks: bool,
+    now: f64,
+}
+
 /// Where the composer's frame starts, how wide it is, and the room inside it.
 struct Frame {
     top_left: egui::Pos2,
@@ -1657,12 +1636,8 @@ struct Keys {
 
 /// What decides which keys the composer takes.
 struct KeyRules {
+    pass: Pass,
     list_open: bool,
-    replying: bool,
-    touch: bool,
-    editing: bool,
-    /// Pills are offered, and with them Markdown as typed.
-    marks: bool,
     arrows_free: bool,
 }
 
@@ -1671,45 +1646,31 @@ impl KeyRules {
     fn take(
         &self,
         shortcuts: &ComposerShortcuts,
-        (key, modifiers): (Key, Modifiers),
+        (key, modifiers, repeat): (Key, Modifiers, bool),
         keys: &mut Keys,
     ) -> bool {
         let bare = modifiers.is_none();
-        if self.list_key(key, bare, &mut keys.list) {
+        let pass = &self.pass;
+        // The open list's keys come first (RC-MESSAGE-COMPOSER-4.4).
+        if self.list_open && keys.list.take(key, bare) {
             return true;
         }
-        if let Some(hit) = shortcuts.chord(key, modifiers, self.replying, self.touch) {
-            let hit = if self.editing { Chord::Send } else { hit };
-            keys.chord.get_or_insert(hit);
-        } else if key == Key::Escape && self.editing {
+        if let Some(hit) = shortcuts.chord(key, modifiers, pass.replying, pass.touch) {
+            // A chord held down sends once: its repeats are taken and do nothing.
+            if !repeat {
+                let hit = if pass.editing { Chord::Send } else { hit };
+                keys.chord.get_or_insert(hit);
+            }
+        } else if key == Key::Escape && pass.editing {
             keys.escape = true;
         } else if matches!(key, Key::ArrowUp | Key::ArrowDown) && bare && self.arrows_free {
             keys.arrow = Some(key == Key::ArrowUp);
-        } else if self.marks
+        } else if pass.marks
             && modifiers.matches_exact(Modifiers::COMMAND)
             && matches!(key, Key::B | Key::I)
         {
             // Markdown as typed (RC-MESSAGE-COMPOSER-4.6).
             keys.wrap = Some(if key == Key::B { "**" } else { "_" });
-        } else {
-            return false;
-        }
-        true
-    }
-
-    /// The open list's keys, which come first (RC-MESSAGE-COMPOSER-4.4).
-    fn list_key(&self, key: Key, bare: bool, list: &mut crate::completion::ListKeys) -> bool {
-        if !self.list_open {
-            return false;
-        }
-        if bare && matches!(key, Key::Enter | Key::Tab) {
-            list.choose = true;
-        } else if bare && key == Key::ArrowDown {
-            list.step = 1;
-        } else if bare && key == Key::ArrowUp {
-            list.step = -1;
-        } else if key == Key::Escape {
-            list.dismiss = true;
         } else {
             return false;
         }
@@ -1722,7 +1683,6 @@ struct Completing<'o> {
     caret: Option<usize>,
     /// The text box has focus in an enabled composer.
     active: bool,
-    enabled: bool,
     keys: crate::completion::ListKeys,
     /// The text box's rect, where the list opens before the composer's frame is known.
     anchor: Rect,
@@ -1744,31 +1704,6 @@ struct Sends {
     submitted: Option<ComposerMessage>,
     submitted_now: Option<ComposerMessage>,
     saved: Option<ComposerMessage>,
-}
-
-/// The key a key event presses, unless an input method is composing; follows the composition.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's input events: this reads only the ones it names, and egui adds more"
-)]
-fn composing_key(event: &Event, composing: &mut bool) -> Option<(Key, Modifiers)> {
-    match event {
-        Event::Ime(ImeEvent::Preedit { text, .. }) => {
-            *composing = !text.is_empty();
-            None
-        }
-        Event::Ime(ImeEvent::Commit(_)) => {
-            *composing = false;
-            None
-        }
-        Event::Key {
-            key,
-            pressed: true,
-            modifiers,
-            ..
-        } if !*composing => Some((*key, *modifiers)),
-        _ => None,
-    }
 }
 
 /// An edit that cut into a pill takes the whole pill, announced (RC-MESSAGE-COMPOSER-4.3); the
@@ -1845,12 +1780,13 @@ fn follow_compact(ui: &Ui, memory: &mut Memory, content_width: f32, row_width: f
 /// for the host's file chooser.
 fn control_insertions(
     ui: &Ui,
-    ids: &Ids,
+    pass: &Pass,
     message: &mut ComposerMessage,
     events: &ControlEvents,
-    (enabled, marks, max_length): (bool, bool, Option<usize>),
+    max_length: Option<usize>,
 ) -> bool {
-    if enabled {
+    let ids = &pass.ids;
+    if pass.enabled {
         let text = events.emoji.clone().or(match &events.action {
             Some(ComposerAction::InsertText(text)) => Some(text.clone()),
             Some(
@@ -1867,7 +1803,7 @@ fn control_insertions(
             ids.hold_focus(ui);
         }
         if let Some(ComposerAction::InsertPill(token)) = &events.action {
-            insert_pill(ui, ids.control, message, token.clone(), marks);
+            insert_pill(ui, ids.control, message, token.clone(), pass.marks);
             // The menu hands focus back to its button as it closes.
             ui.memory_mut(|m| m.request_focus(ids.control));
             ids.hold_focus(ui);
@@ -2012,16 +1948,6 @@ fn selection_bytes(ui: &Ui, control_id: Id, text: &str) -> (usize, usize) {
             let [a, b] = range.sorted_cursors();
             (byte_index(text, a.index.0), byte_index(text, b.index.0))
         })
-}
-
-/// Selects bytes `from..to`.
-fn set_selection(ui: &Ui, control_id: Id, text: &str, from: usize, to: usize) {
-    let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
-    state.cursor.set_char_range(Some(CCursorRange::two(
-        CCursor::new(char_index(text, from)),
-        CCursor::new(char_index(text, to)),
-    )));
-    state.store(ui.ctx(), control_id);
 }
 
 /// Inserts `insert` in place of the selection (at the end without one), as far as the length

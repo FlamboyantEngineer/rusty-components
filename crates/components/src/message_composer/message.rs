@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use crate::completion::spaced;
 use crate::text_mask::MaskEdit;
 
 /// What a pill stands for.
@@ -172,17 +173,13 @@ impl ComposerMessage {
     /// and returns the byte after the space.
     pub(crate) fn insert_token(&mut self, at: usize, to: usize, mut token: MessageToken) -> usize {
         let pill = token.text();
-        let reuse = self.text.get(to..).unwrap_or_default().starts_with(' ');
-        let inserted = if reuse {
-            pill.clone()
-        } else {
-            format!("{pill} ")
-        };
-        self.replace(at, to, &inserted);
         token.range = at..at + pill.len();
+        let end = token.range.end;
+        let inserted = spaced(pill, self.text.get(to..).unwrap_or_default());
+        self.replace(at, to, &inserted);
         let index = self.tokens.partition_point(|t| t.range.start < at);
         self.tokens.insert(index, token);
-        at + pill.len() + 1
+        end + 1
     }
 
     /// Replaces `from..to` with `fragment`, whose pills lie in its own text, and returns the byte

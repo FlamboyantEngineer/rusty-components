@@ -25,7 +25,8 @@ classes and caller attributes.
   platform (the button names the platform's own), reports the
   whole draft once in `submitted`, whitespace included. Enter alone breaks the line; a blank
   draft submits nothing; a key that belongs to an input method composition neither submits nor
-  cancels, and a composition ends when focus leaves the text box. A submit from the button moves focus to the text box.
+  cancels, and a composition ends when focus leaves the text box. The chord held down submits
+  once. A submit from the button moves focus to the text box.
 - **1.3** Pending and failed submits: the frames after a submit, `submission(Pending)` keeps the
   composer pending: the submit button spins and refuses presses, the chord submits nothing,
   there is no Cancel and the text box, drawn at 80 % opacity, stays editable. A submit seen

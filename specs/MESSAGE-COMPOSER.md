@@ -38,7 +38,9 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
   chord takes breaks the line, so Shift+Enter does by default. The first chord of the action in
   use shows in the button's tooltip and keyboard shortcut. Blank text is not sent and the button
   is disabled but stays focusable, unless `allows_empty_submit`. A key that belongs to an IME
-  composition is left to it. Pressing the button keeps focus in the text box.
+  composition is left to it. A chord held down sends once: its repeats do nothing, so the Enter
+  that picked a completion never sends the message too. Pressing the button keeps focus in the
+  text box.
 - **1.3** Pending and stopping: while `pending` the composer sends nothing (unless
   `allows_pending_submit`) and the text stays editable. With `stoppable` the button is Stop (the
   stop glyph) and reports `stopped`; without it the button shows its spinner.

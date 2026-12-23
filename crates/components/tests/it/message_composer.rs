@@ -948,3 +948,77 @@ fn host_controls_read_compact_and_enabled() {
     assert_eq!(narrow.state().compact, Some(true));
     assert_eq!(narrow.state().controls_enabled, Some(false));
 }
+
+/// Holds Enter for `repeats` more key events, a frame each, after a first press.
+fn hold_enter(harness: &mut Harness<'_, Host>, modifiers: Modifiers, repeats: usize) {
+    for step in 0..=repeats {
+        harness.event(egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: step > 0,
+            modifiers,
+        });
+        harness.run_steps(2);
+    }
+}
+
+// RC-MESSAGE-COMPOSER-1.2: the Enter that picked a completion, held a moment too long, does not
+// send the message, and a held chord sends once.
+#[test]
+fn a_held_enter_never_sends_after_a_completion() {
+    let mut state = host();
+    state.rich = true;
+    let mut harness = harness(state);
+    harness.run_steps(2);
+    type_message(&mut harness, "Hi @An");
+    harness.run_steps(2);
+    hold_enter(&mut harness, Modifiers::NONE, 4);
+    assert_eq!(harness.state().draft.text, "Hi @Ana Lopez ");
+    assert_eq!(harness.state().sent, Vec::<String>::new());
+    harness.event(egui::Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    });
+    hold_enter(&mut harness, Modifiers::NONE, 0);
+    assert_eq!(harness.state().sent, ["Hi @Ana Lopez "]);
+}
+
+// RC-MESSAGE-COMPOSER-1.2, 3.10: a held chord queues or sends now once, and its repeats never
+// send what is typed meanwhile; a held Shift+Enter keeps breaking lines.
+#[test]
+fn a_held_chord_sends_once() {
+    for modifiers in [Modifiers::NONE, Modifiers::COMMAND] {
+        let mut state = host();
+        state.pending = true;
+        state.queues = true;
+        let mut harness = harness(state);
+        harness.run_steps(2);
+        type_message(&mut harness, "one");
+        hold_enter(&mut harness, modifiers, 1);
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .type_text("two");
+        harness.run_steps(2);
+        harness.event(egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: true,
+            modifiers,
+        });
+        harness.run_steps(2);
+        let host = harness.state();
+        assert_eq!(host.sent.len() + host.sent_now.len(), 1, "{modifiers:?}");
+        assert_eq!(host.draft.text, "two", "{modifiers:?}");
+    }
+    let mut harness = harness(host());
+    harness.run_steps(2);
+    type_message(&mut harness, "a");
+    hold_enter(&mut harness, Modifiers::SHIFT, 2);
+    assert_eq!(harness.state().draft.text, "a\n\n\n");
+}
+

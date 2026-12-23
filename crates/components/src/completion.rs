@@ -5,10 +5,11 @@
 use egui::accesskit::HasPopup;
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
-use egui::{Context, Id, Rect, Ui};
+use egui::{Context, Event, EventFilter, Id, ImeEvent, Key, Modifiers, Rect, Ui};
 use rusty_theme::Size;
 
 use crate::picker::{PickerOption, Row, RowKey, list};
+use crate::strings;
 use crate::token_text::char_index;
 
 /// The keys the open list took this frame.
@@ -18,8 +19,56 @@ pub(crate) struct ListKeys {
     pub step: isize,
     /// Enter or Tab: pick the active option.
     pub choose: bool,
+    /// The choosing key is Enter, which breaks the line when no option is there to pick.
+    pub enter: bool,
     /// Escape: close the list at this text and caret.
     pub dismiss: bool,
+}
+
+impl ListKeys {
+    /// Takes a key the open list answers, `bare` without modifiers. Returns whether it did.
+    pub(crate) fn take(&mut self, key: Key, bare: bool) -> bool {
+        if bare && matches!(key, Key::Enter | Key::Tab) {
+            self.choose = true;
+            self.enter = key == Key::Enter;
+        } else if bare && key == Key::ArrowDown {
+            self.step = 1;
+        } else if bare && key == Key::ArrowUp {
+            self.step = -1;
+        } else if key == Key::Escape {
+            self.dismiss = true;
+        } else {
+            return false;
+        }
+        true
+    }
+}
+
+/// The key a key event presses and whether it repeats one held down, unless an input method is
+/// composing; follows the composition.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's input events: this reads only the ones it names, and egui adds more"
+)]
+pub(crate) fn composing_key(event: &Event, composing: &mut bool) -> Option<(Key, Modifiers, bool)> {
+    match event {
+        Event::Ime(ImeEvent::Preedit { text, .. }) => {
+            *composing = !text.is_empty();
+            None
+        }
+        Event::Ime(ImeEvent::Commit(_)) => {
+            *composing = false;
+            None
+        }
+        Event::Key {
+            key,
+            pressed: true,
+            repeat,
+            modifiers,
+            ..
+        } if !*composing => Some((*key, *modifiers, *repeat)),
+        _ => None,
+    }
 }
 
 /// Holds a dismissal while the text and the caret stay where it happened; `dismiss` starts one.
@@ -37,6 +86,32 @@ pub(crate) fn hold_dismissal(
         .is_some_and(|(shown, at)| Some(*at) != caret || shown != text)
     {
         *dismissed = None;
+    }
+}
+
+/// What the host answers for a query, of either composer.
+pub(crate) enum Answer<T> {
+    Loading,
+    Ready(Vec<T>),
+    Failed,
+}
+
+impl<T> Answer<T> {
+    /// Nobody matches a query of several words: the search stops.
+    pub(crate) fn ends(&self, query: &str) -> bool {
+        matches!(self, Self::Ready(found) if found.is_empty()) && query.contains(' ')
+    }
+
+    /// What was found, and the message the list shows in place of options.
+    pub(crate) fn rows(self) -> (Vec<T>, Option<&'static str>) {
+        match self {
+            Self::Ready(found) => {
+                let message = found.is_empty().then_some(strings::NO_RESULTS);
+                (found, message)
+            }
+            Self::Loading => (Vec::new(), Some(strings::LOADING)),
+            Self::Failed => (Vec::new(), Some(strings::ACTION_FAILED)),
+        }
     }
 }
 
@@ -142,11 +217,42 @@ pub(crate) fn describe(
     });
 }
 
+/// Keeps Tab for the open list of the text box `control_id`: egui moves focus on Tab before the
+/// next pass's keys are read. Called after the text box, which says itself what it keeps.
+pub(crate) fn hold_tab(ui: &Ui, control_id: Id) {
+    ui.memory_mut(|memory| {
+        memory.set_focus_lock_filter(
+            control_id,
+            EventFilter {
+                tab: true,
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                escape: false,
+            },
+        );
+    });
+}
+
+/// `pill` with a space after it, unless `rest`, the text it goes before, starts with one. The
+/// caret goes after that space.
+pub(crate) fn spaced(mut pill: String, rest: &str) -> String {
+    if !rest.starts_with(' ') {
+        pill.push(' ');
+    }
+    pill
+}
+
 /// Puts the caret of the text box `control_id` at byte `at` of `text`.
 pub(crate) fn set_caret(ui: &Ui, control_id: Id, text: &str, at: usize) {
+    set_selection(ui, control_id, text, at, at);
+}
+
+/// Selects bytes `from..to` of `text`, the text of the text box `control_id`.
+pub(crate) fn set_selection(ui: &Ui, control_id: Id, text: &str, from: usize, to: usize) {
     let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
-    state
-        .cursor
-        .set_char_range(Some(CCursorRange::one(CCursor::new(char_index(text, at)))));
+    state.cursor.set_char_range(Some(CCursorRange::two(
+        CCursor::new(char_index(text, from)),
+        CCursor::new(char_index(text, to)),
+    )));
     state.store(ui.ctx(), control_id);
 }
