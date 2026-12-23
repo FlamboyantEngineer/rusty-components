@@ -42,7 +42,8 @@ pub struct MediaItem {
     pub caption: Option<String>,
     /// A smaller image for the thumbnail strip; an image's `src` without one.
     pub thumbnail_url: Option<String>,
-    /// Where the file downloads from; the viewer then offers Download.
+    /// Where the file downloads from; the viewer then offers Download
+    /// (RC-MEDIA-VIEWER-4.2).
     pub download_url: Option<String>,
 }
 
@@ -212,7 +213,8 @@ impl<'a> MediaViewer<'a> {
         self
     }
 
-    /// Download reports `downloaded` instead of opening the address.
+    /// Download reports `downloaded` instead of opening the address, and is offered
+    /// for addresses that only the host can save.
     pub fn host_downloads(mut self, host: bool) -> Self {
         self.host_downloads = host;
         self
@@ -574,7 +576,9 @@ fn header_actions(
             turns.set((turns.get() + 1) % 4);
         }
     }
-    if let Some(url) = &item.download_url {
+    if let Some(url) = &item.download_url
+        && crate::safe_url::offers_download(url, host_downloads)
+    {
         let button =
             Button::icon(Glyph::ArrowDownTray, strings::download_file(&item.name)).size(Size::Sm);
         if ui.add(button).clicked() {

@@ -40,6 +40,14 @@ pub(crate) fn is_openable_url(url: &str, schemes: &[&str]) -> bool {
     opens(url, schemes, cfg!(target_arch = "wasm32"))
 }
 
+/// Whether Download can be offered for `url`: opening it saves a web address's file, but shows
+/// the content of a `data:` or `blob:` one as a page, and one of egui's own means nothing outside
+/// it; those only the host can save (RC-ATTACHMENT-1.8, RC-MEDIA-VIEWER-4.2). Outside a web page
+/// the platform would take a relative one for a file of its own.
+pub(crate) fn offers_download(url: &str, host_downloads: bool) -> bool {
+    host_downloads || is_openable_url(url, &["http", "https"])
+}
+
 fn opens(url: &str, schemes: &[&str], in_page: bool) -> bool {
     if url.chars().any(char::is_control) || url.trim_start().starts_with('\\') {
         return false;
