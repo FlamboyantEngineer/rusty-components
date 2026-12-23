@@ -243,7 +243,9 @@ impl<'a> MaskedTextField<'a> {
         if *self.value != raw {
             self.value.clone_from(&raw);
         }
-        let committed = response.committed.as_ref().map(|text| mask.unmask(text));
+        // What the mask kept, which is not the text the field committed when focus left a
+        // composition the mask refuses (RC-MASKED-TEXT-FIELD-2.3).
+        let committed = response.committed.is_some().then(|| raw.clone());
         MaskedTextFieldResponse {
             complete: mask.is_complete(&raw),
             changed,
