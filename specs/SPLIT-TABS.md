@@ -13,7 +13,8 @@ splitters of a [SplitView](SPLIT.md). The layout is plain data the caller keeps 
   side (`Horizontal`) or stacked (`Vertical`), each child's share in percent (equal by default).
   Ids are unique and a tab belongs to one view. A view shows its `selected` tab when it holds it,
   else its first. A split draws as a resizable `SplitView` with a percent pane per child; the new
-  shares apply when a splitter drag ends or a key moves it, and the splitter keeps its focus.
+  shares apply when a splitter drag ends or a key moves it, and the splitter keeps its focus. A
+  child keeps at least 10%, or half an equal share with more than five of them.
   Shares the caller changes show at once. With the `persistence` feature the layout serializes.
 - **1.2** `move_tab` moves a tab beside a tab (`SplitTabsDrop::Tab`), to the end of a view
   (`Group`) or into a new view on one side of a view (`Split`), and selects it where it lands;
@@ -50,10 +51,10 @@ splitters of a [SplitView](SPLIT.md). The layout is plain data the caller keeps 
   others and Close all entries; the surface removes them from the layout, closing the views they
   empty, and reports them in `SplitTabsResponse::removed`. A view without tabs draws no tab list
   and shows `empty` text, centred, muted, small; its body still takes dragged tabs.
-- **2.5** Selecting a tab sets its view's `selected`. `.size` sets every view's tab size. The
   When closing tabs empties a view and focus goes with it, focus moves to the selected tab of the
   view before it (after it, for the first view), or to the body of the empty view that stays, which
   is no Tab stop. Focus elsewhere stays there.
+- **2.5** Selecting a tab sets its view's `selected`. `.size` sets every view's tab size. The
   response is `changed()` when the layout changed and reports the applied move in `moved`.
 - **2.6** Each tab's panel has widget state of its own: a scroll position, a caret or a draft in
   one tab's panel never shows in another's, and is there again when its tab is selected again, in

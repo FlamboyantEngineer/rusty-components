@@ -356,3 +356,32 @@ fn closing_a_view_from_the_menu_or_by_its_mark() {
     assert_eq!(elsewhere.state().removed, vec!["Later"]);
     assert_eq!(focused(&elsewhere).as_deref(), Some("Drafts"));
 }
+
+// RC-SPLIT-TABS-1.1: twelve views each keep their share and can be resized.
+#[test]
+fn many_views_in_a_row_keep_their_room() {
+    let names = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
+    let views = names.map(|name| SplitTabsNode::group(name, vec![name]));
+    let layout = SplitTabsNode::split("root", Orientation::Horizontal, views.to_vec());
+    let mut harness = harness(layout);
+    harness.set_size(egui::vec2(1400.0, 300.0));
+    harness.run();
+    let lefts: Vec<f32> = names
+        .iter()
+        .map(|name| tab_rect(&harness, name).left())
+        .collect();
+    let steps: Vec<f32> = lefts.array_windows().map(|[a, b]| b - a).collect();
+    let equal = 1400.0 / 12.0;
+    assert!(
+        steps.iter().all(|step| (step - equal).abs() < 2.0),
+        "{lefts:?}"
+    );
+    let splitter = harness.get_all_by_role(Role::Splitter).next();
+    splitter.expect("a splitter between the views").focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    let after = tab_rect(&harness, "B").left();
+    assert!(after > lefts[1] + 10.0, "{after} from {}", lefts[1]);
+    assert!((tab_rect(&harness, "C").left() - lefts[2]).abs() < 2.0);
+}

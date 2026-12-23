@@ -328,8 +328,10 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
         let shares = split.shares();
         let mut view = SplitView::new((self.root, &split.id)).orientation(split.orientation);
         for child in &split.children {
-            view = view.pane(Pane::percent(child.id()));
+            view = view.pane(Pane::percent(child.id()).min(least));
         }
+        // Never more than half an equal share, so many views still resize.
+        let least = (50.0 / split.children.len().max(1) as f32).min(10.0);
         let view = view.sizes(shares);
         let out = view.show(ui, |ui, pane| {
             if let Some(child) = split.children.iter().find(|child| child.id() == pane) {
