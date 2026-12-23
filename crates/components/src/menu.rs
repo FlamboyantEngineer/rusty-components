@@ -1413,11 +1413,15 @@ pub(crate) fn pointer_context_menu<R>(
 
 /// Consumes either keyboard shortcut for the focused item's context menu.
 pub(crate) fn context_menu_shortcut(response: &Response, focused: bool) -> bool {
-    focused
-        && response.ctx.input_mut(|input| {
-            input.consume_key(Modifiers::SHIFT, Key::F10)
-                || input.consume_key(Modifiers::NONE, Key::Menu)
-        })
+    focused && context_menu_keys(&response.ctx)
+}
+
+/// Consumes Shift+F10 or the Context Menu key.
+pub(crate) fn context_menu_keys(ctx: &egui::Context) -> bool {
+    ctx.input_mut(|input| {
+        input.consume_key(Modifiers::SHIFT, Key::F10)
+            || input.consume_key(Modifiers::NONE, Key::Menu)
+    })
 }
 
 pub(crate) fn keyed_context_menu_id(response: &Response) -> egui::Id {

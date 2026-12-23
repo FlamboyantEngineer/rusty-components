@@ -503,11 +503,7 @@ impl Strip<'_> {
         } else {
             None
         };
-        let menu = has_menu
-            && ui.input_mut(|input| {
-                input.consume_key(Modifiers::SHIFT, Key::F10)
-                    || input.consume_key(Modifiers::NONE, Key::Menu)
-            });
+        let menu = has_menu && crate::menu::context_menu_keys(ui.ctx());
         let usable = |at: &usize| !self.is_disabled(*at);
         let step = ui.input(|input| {
             if input.modifiers.alt {

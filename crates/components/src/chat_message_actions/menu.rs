@@ -1,6 +1,6 @@
 //! A message's commands in a context menu (`ChatMessageActionsMenu`, RC-CHAT-MESSAGE-ACTIONS-4).
 
-use egui::{Key, Modifiers, Response};
+use egui::Response;
 
 use super::{
     ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse, ChatMessageMenuAction,
@@ -21,11 +21,7 @@ impl ChatMessageActions<'_> {
                 ctx.read_response(focused)
                     .is_some_and(|response| rect.contains(response.rect.center()))
             });
-            let open_keys = focus_inside
-                && ctx.input_mut(|input| {
-                    input.consume_key(Modifiers::SHIFT, Key::F10)
-                        || input.consume_key(Modifiers::NONE, Key::Menu)
-                });
+            let open_keys = focus_inside && crate::menu::context_menu_keys(&ctx);
             let mut state = self.state(&ctx);
             let rating = self.shown_rating(&state);
             let chosen =

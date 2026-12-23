@@ -427,3 +427,32 @@ fn rc_state_machine_view_6_4_an_empty_sequence_shows_a_focusable_note() {
     assert!(harness.query_by_role(Role::Note).is_none());
     harness.get_by_role_and_label(Role::Button, "First");
 }
+
+// RC-STATE-MACHINE-VIEW-5.4, 6.4: the Context Menu key asks for the menu as Shift+F10 does, on a
+// state, on a transition and on the note of an empty sequence.
+#[test]
+fn rc_state_machine_view_5_4_the_context_menu_key_asks_for_the_menu() {
+    let mut harness = sequence(owner());
+    harness.run();
+    for (label, asked) in [
+        ("Draft", "menu draft true"),
+        ("rework", "menu transition rework true"),
+    ] {
+        harness.get_by_role_and_label(Role::Button, label).focus();
+        harness.run();
+        harness.key_press(Key::Menu);
+        harness.run();
+        assert_eq!(take_log(&mut harness), [asked]);
+    }
+    let mut start = owner();
+    start.states.clear();
+    let mut harness = sequence(start);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Note, "Flow states")
+        .focus();
+    harness.run();
+    harness.key_press(Key::Menu);
+    harness.run();
+    assert_eq!(take_log(&mut harness), ["menu background true"]);
+}

@@ -482,10 +482,7 @@ impl ChatList<'_> {
                 list.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
             }
             if rows.get(index).is_some_and(|&row| self.has_menu(row))
-                && list.input_mut(|input| {
-                    input.consume_key(Modifiers::SHIFT, Key::F10)
-                        || input.consume_key(Modifiers::NONE, Key::Menu)
-                })
+                && crate::menu::context_menu_keys(&list)
             {
                 keyed_menu = Some(index);
             }
