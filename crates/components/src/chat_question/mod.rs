@@ -99,6 +99,13 @@ impl Kept {
             self.clicked_link = link;
         }
     }
+
+    /// Whether the reader's draft answers `item`.
+    fn answered(&self, item: &ChatQuestionItem) -> bool {
+        self.drafts
+            .get(&item.id)
+            .is_some_and(|draft| is_answered(item, draft))
+    }
 }
 
 /// The value standing for Other among a question's options.
@@ -322,14 +329,7 @@ impl<'a> ChatQuestion<'a> {
             counter.as_str(),
             theme.font(tokens.font_size_sm, Weight::Regular),
         );
-        let answered: Vec<bool> = questions
-            .iter()
-            .map(|item| {
-                kept.drafts
-                    .get(&item.id)
-                    .is_some_and(|draft| is_answered(item, draft))
-            })
-            .collect();
+        let answered: Vec<bool> = questions.iter().map(|item| kept.answered(item)).collect();
         let labels: Vec<(usize, String)> = questions
             .iter()
             .enumerate()
@@ -395,20 +395,11 @@ impl<'a> ChatQuestion<'a> {
         let questions = &self.data.questions;
         let submitting = self.request == QuestionRequest::Pending;
         let count = questions.len();
-        let all_answered = questions.iter().all(|item| {
-            kept.drafts
-                .get(&item.id)
-                .is_some_and(|draft| is_answered(item, draft))
-        });
+        let all_answered = questions.iter().all(|item| kept.answered(item));
         let (step, enter) = shown.unwrap_or((0, false));
         let last = step + 1 >= count;
-        let shown_answered = shown.is_some_and(|_| {
-            questions.get(step).is_some_and(|question| {
-                kept.drafts
-                    .get(&question.id)
-                    .is_some_and(|draft| is_answered(question, draft))
-            })
-        });
+        let shown_answered =
+            shown.is_some() && questions.get(step).is_some_and(|item| kept.answered(item));
         let stepped = count > 1;
         let has_actions = stepped || self.answerable || self.dismissible;
         if !has_actions {
@@ -475,12 +466,7 @@ impl<'a> ChatQuestion<'a> {
         });
         // Enter in an answer field goes on as the primary button would (RC-CHAT-QUESTION-2.4).
         if enter && editable && shown_answered {
-            if let Some(open) = questions.iter().position(|item| {
-                !kept
-                    .drafts
-                    .get(&item.id)
-                    .is_some_and(|draft| is_answered(item, draft))
-            }) {
+            if let Some(open) = questions.iter().position(|item| !kept.answered(item)) {
                 go = Some(if last { open } else { step + 1 });
             } else if last {
                 submit = true;

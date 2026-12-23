@@ -45,13 +45,14 @@ pub(super) fn draw(
     let last_of_group = matches!(position, GroupPosition::Single | GroupPosition::Last);
     let placement = time_placement(display, written || message.deleted, last_of_group);
     let (variant, width) = message_look(chat, origin);
+    let line = thinking(chat, message);
     let caret = display.streaming_caret
         && chat.preset != super::ChatPreset::Standard
         && !sent
         && streaming
         && message.status_text.is_none()
         && matches!(message.parts.last(), Some(ChatPart::Text(text)) if !text.text.trim().is_empty())
-        && thinking(chat, message, assistant).is_none();
+        && line.is_none();
 
     // The commands (RC-CHAT-2.1).
     let text = read_message_text(message);
@@ -129,7 +130,6 @@ pub(super) fn draw(
         });
     }
 
-    let line = thinking(chat, message, assistant);
     let expansion = state.expansions.entry(message.id.clone()).or_default();
     let shown = view.show(ui, |ui| {
         let parts = shown_parts(chat, message);
@@ -138,11 +138,11 @@ pub(super) fn draw(
             .text_format(chat.text_format)
             .math(chat.math)
             .images(chat.images)
-            .approvable(chat.commands.approve && drives_assistant(chat))
-            .deniable(chat.commands.deny && drives_assistant(chat))
-            .always_allowable(chat.commands.always && drives_assistant(chat))
-            .answers_questions(chat.commands.answer && drives_assistant(chat))
-            .dismisses_questions(chat.commands.dismiss && drives_assistant(chat))
+            .approvable(chat.commands.approve && chat.drives_assistant())
+            .deniable(chat.commands.deny && chat.drives_assistant())
+            .always_allowable(chat.commands.always && chat.drives_assistant())
+            .answers_questions(chat.commands.answer && chat.drives_assistant())
+            .dismisses_questions(chat.commands.dismiss && chat.drives_assistant())
             .animated_tool_glyphs(chat.animated_tool_glyphs)
             .question_answered_mark(chat.question_mark)
             .expansion(expansion);
@@ -163,7 +163,7 @@ pub(super) fn draw(
             part_view = part_view.expands_activity(expands);
         }
         // Apply shows only when the host takes code (`onApplyCode`).
-        if drives_assistant(chat)
+        if chat.drives_assistant()
             && let Some(label) = chat.apply_code.as_deref()
         {
             part_view = part_view.apply_code(Some(label));
@@ -237,12 +237,6 @@ fn assistant_preset(chat: &Chat<'_>) -> bool {
     chat.preset == super::ChatPreset::Assistant
 }
 
-/// Whether the chat may drive an assistant: a standard chat leaves out approvals, questions,
-/// feedback and Apply (RC-CHAT-1.6).
-fn drives_assistant(chat: &Chat<'_>) -> bool {
-    chat.preset != super::ChatPreset::Standard
-}
-
 /// The variant and width of a message from `origin`: the host's, else the preset's, else a
 /// bubble at the message's own width; an assistant's replies are plain under its preset and the
 /// reader's stay in bubbles (RC-CHAT-1.6). A notice keeps the defaults.
@@ -295,7 +289,7 @@ fn assistant_work(part: &ChatPart) -> bool {
 /// Whether the chat shows the message: a standard chat leaves out one that holds nothing but an
 /// assistant's work, unless there is something else to tell about it (RC-CHAT-1.6).
 pub(super) fn is_shown(chat: &Chat<'_>, message: &ChatMessageData) -> bool {
-    drives_assistant(chat)
+    chat.drives_assistant()
         || message.parts.is_empty()
         || !message.parts.iter().all(assistant_work)
         || matches!(message.status, ChatStatus::Streaming | ChatStatus::Error)
@@ -308,7 +302,7 @@ pub(super) fn is_shown(chat: &Chat<'_>, message: &ChatMessageData) -> bool {
 /// The parts a message shows: a standard chat draws no reasoning, tool calls, questions or
 /// plans (RC-CHAT-1.6).
 fn shown_parts<'m>(chat: &Chat<'_>, message: &'m ChatMessageData) -> Cow<'m, [ChatPart]> {
-    if drives_assistant(chat) || !message.parts.iter().any(assistant_work) {
+    if chat.drives_assistant() || !message.parts.iter().any(assistant_work) {
         return Cow::Borrowed(&message.parts);
     }
     Cow::Owned(
@@ -349,7 +343,7 @@ fn actions_of<'m>(
     if offered && commands.copy && complete && has_text {
         actions = actions.copy_text(text);
     }
-    if offered && commands.ratings && complete && author_is_assistant && drives_assistant(chat) {
+    if offered && commands.ratings && complete && author_is_assistant && chat.drives_assistant() {
         actions = actions
             .ratings(true)
             .feedback_reasons_of(&chat.feedback_reasons);
@@ -368,11 +362,10 @@ fn actions_of<'m>(
 fn thinking(
     chat: &Chat<'_>,
     message: &ChatMessageData,
-    assistant: bool,
 ) -> Option<(Option<String>, StatusLineActivity)> {
     let streaming = message.status == ChatStatus::Streaming;
     let sent = message.author_id.as_deref() == Some(chat.current_user);
-    if !streaming || sent || awaits_reader(message) || !drives_assistant(chat) {
+    if !streaming || sent || awaits_reader(message) || !chat.drives_assistant() {
         return None;
     }
     let until = chat.thinking_until.unwrap_or(if assistant_preset(chat) {
@@ -380,7 +373,6 @@ fn thinking(
     } else {
         ThinkingUntil::Text
     });
-    let _ = assistant;
     if message.parts.is_empty() {
         return Some((None, StatusLineActivity::Thinking));
     }

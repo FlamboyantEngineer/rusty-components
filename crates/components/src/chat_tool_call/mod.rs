@@ -6,6 +6,7 @@ mod approval;
 mod body;
 mod format;
 
+use crate::chat_activity::Choice;
 use crate::common::focus_within;
 use egui::{
     Align2, Color32, CornerRadius, FontId, Frame, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2,
@@ -193,8 +194,7 @@ pub struct ToolCallResponse {
 /// What a call keeps between frames.
 #[derive(Clone, Default)]
 struct Kept {
-    seeded: bool,
-    choice: Option<bool>,
+    choice: Choice,
     /// The deny form's reason while the form is open.
     reason: Option<String>,
     /// The card's rect last frame, to tell whether focus is inside it.
@@ -314,22 +314,8 @@ impl<'a> ChatToolCall<'a> {
         let data = self.data;
         let id = ui.make_persistent_id(("chat-tool-call", &data.id));
         let mut kept: Kept = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-        let first = !kept.seeded;
-        kept.seeded = true;
-        let mut own = if first {
-            self.default_expanded
-        } else {
-            kept.choice
-        };
-        let choice: &mut Option<bool> = match self.choice {
-            Some(choice) => {
-                if first && self.default_expanded.is_some() {
-                    *choice = self.default_expanded;
-                }
-                choice
-            }
-            None => &mut own,
-        };
+        let mut own = kept.choice;
+        let choice = own.follow(self.choice, self.default_expanded);
         let pending = data.approval_pending();
         let ctx = ui.ctx().clone();
         // egui drops focus on Escape before the pass: read it against last frame's focus too.

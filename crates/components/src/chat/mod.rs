@@ -1503,14 +1503,18 @@ impl<'a> Chat<'a> {
             .map_or_else(|| id.to_owned(), |p| p.name.clone())
     }
 
-    /// The header's line: who is typing, else the status text of the reply that streams.
-    fn header_status(&self) -> Option<String> {
-        let names: Vec<String> = self
-            .typing
+    /// The names of the others who are typing.
+    fn typing_names(&self) -> Vec<String> {
+        self.typing
             .iter()
             .filter(|id| id.as_str() != self.current_user)
             .map(|id| self.name_of(id))
-            .collect();
+            .collect()
+    }
+
+    /// The header's line: who is typing, else the status text of the reply that streams.
+    fn header_status(&self) -> Option<String> {
+        let names = self.typing_names();
         if !names.is_empty() {
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
             return Some(strings::chat_typing(&names));
@@ -1657,12 +1661,7 @@ impl<'a> Chat<'a> {
         );
         // The bottom block, measured for the next frame's transcript height.
         let top = column.cursor().min.y;
-        let names: Vec<String> = self
-            .typing
-            .iter()
-            .filter(|id| id.as_str() != self.current_user)
-            .map(|id| self.name_of(id))
-            .collect();
+        let names = self.typing_names();
         // While nobody types the line takes no room (`.ui-chat__typing[data-empty]`).
         if !names.is_empty() {
             column.add(ChatTypingIndicator::new(names));

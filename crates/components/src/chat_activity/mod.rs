@@ -124,11 +124,34 @@ struct Expansion<'a> {
     automatic: bool,
 }
 
+/// The reader's choice to open or close a disclosure, kept where the caller holds none.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Choice {
+    choice: Option<bool>,
+    seeded: bool,
+}
+
+impl Choice {
+    /// The choice to follow: the caller's `held` one, else this; the first frame sets it to
+    /// `default`, when there is one.
+    pub(crate) fn follow<'c>(
+        &'c mut self,
+        held: Option<&'c mut Option<bool>>,
+        default: Option<bool>,
+    ) -> &'c mut Option<bool> {
+        let first = !std::mem::replace(&mut self.seeded, true);
+        let choice = held.unwrap_or(&mut self.choice);
+        if first && default.is_some() {
+            *choice = default;
+        }
+        choice
+    }
+}
+
 /// What an expansion keeps between frames when the caller holds no choice.
 #[derive(Clone, Copy, Default)]
 struct Kept {
-    choice: Option<bool>,
-    seeded: bool,
+    choice: Choice,
     /// The panel's rect last frame, to tell whether focus is inside it.
     panel: Option<Rect>,
 }
@@ -152,18 +175,8 @@ impl Expansion<'_> {
             automatic,
         } = self;
         let mut kept: Kept = ui.data(|data| data.get_temp(id)).unwrap_or_default();
-        let first = !kept.seeded;
-        kept.seeded = true;
-        let mut own = if first { default_expanded } else { kept.choice };
-        let choice: &mut Option<bool> = match choice {
-            Some(choice) => {
-                if first && default_expanded.is_some() {
-                    *choice = default_expanded;
-                }
-                choice
-            }
-            None => &mut own,
-        };
+        let mut own = kept.choice;
+        let choice = own.follow(choice, default_expanded);
         let focus_within = crate::common::focus_within(ui.ctx(), kept.panel);
         let mut open = choice.unwrap_or((automatic && active) || focus_within);
         let before = open;
