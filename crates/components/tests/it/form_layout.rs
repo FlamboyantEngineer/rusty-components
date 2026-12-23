@@ -632,3 +632,22 @@ fn clicking_and_focusing_select_nodes() {
         "the selected group is not on the selected fill inside its own border"
     );
 }
+
+// RC-FORM-LAYOUT-1.3: of two nodes with one id at different levels, removing and moving take the
+// first in document order, the one finding and changing take, and nothing gets lost.
+#[test]
+fn a_repeated_node_id_means_the_first_in_document_order() {
+    let group =
+        |id: &str, children: Vec<FormLayoutNode>| FormLayoutNode::new(id, "row").children(children);
+    let mut layout = vec![group("g", vec![text("a", "Inner")]), text("a", "Outer")];
+    let removed = rusty_components::remove_form_layout_node(&mut layout, "a");
+    let label = removed.and_then(|node| node.label);
+    assert_eq!(label.as_deref(), Some("Inner"));
+    assert_eq!(ids(&layout), ["g", "a"]);
+
+    let nested = group("a", vec![group("s", vec![text("t", "Text")])]);
+    let mut layout = vec![group("g", vec![text("a", "Inner")]), nested];
+    let place = FormLayoutPlace::new(Some("s"), 0);
+    assert!(move_form_layout_node(&mut layout, "a", &place));
+    assert_eq!(ids(&layout), ["g", "a", "s", "a", "t"]);
+}
