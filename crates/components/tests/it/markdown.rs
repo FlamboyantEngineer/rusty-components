@@ -698,3 +698,35 @@ fn rc_markdown_2_14_images_show_or_become_links() {
         .any(|(text, _, _, italics)| text.contains("Seed tray") && italics);
     assert!(italic, "the image link is not italic");
 }
+
+// RC-FOCUS-1.4: a held Enter follows a link in text once; the next press follows it again.
+#[test]
+fn a_held_enter_follows_a_link_in_text_once() {
+    let mut harness = Harness::new_ui(|ui| {
+        Markdown::new("text", "See [the guide](https://example.com/a).").show(ui);
+    });
+    harness
+        .get_by_role_and_label(Role::Link, "the guide")
+        .focus();
+    harness.run();
+    let mut opened = 0;
+    for step in 0..8 {
+        harness.input_mut().events.push(egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: step != 6,
+            repeat: (1..6).contains(&step),
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+        opened += harness
+            .output()
+            .platform_output
+            .commands
+            .iter()
+            .filter(|command| matches!(command, egui::OutputCommand::OpenUrl(_)))
+            .count();
+    }
+    assert_eq!(opened, 2);
+}
+
