@@ -1037,18 +1037,27 @@ const DASH: (f32, f32) = (5.0, 3.0);
 /// The trace's runs, keeping each pixel column's first, lowest, highest and last sample
 /// (RC-CHART-15.1).
 pub(super) fn trace(window: &[Sample], x: &Axis, y: &Axis) -> Vec<Vec<Pos2>> {
-    let placed: Vec<Option<Pos2>> = window
-        .iter()
-        .map(|sample| {
-            let point = pos2(x.map(sample.x)?, y.map(sample.y)?);
-            sample.y.is_finite().then_some(point)
-        })
-        .collect();
-    path::runs(&placed, Option::is_some)
-        .into_iter()
-        .filter(|(_, run)| run.len() > 1)
-        .map(|(_, run)| thin(&run.iter().flatten().copied().collect::<Vec<_>>()))
-        .collect()
+    let place = |sample: &Sample| {
+        let point = pos2(x.map(sample.x)?, y.map(sample.y)?);
+        sample.y.is_finite().then_some(point)
+    };
+    // Placed and thinned in one pass: a capture may hold far more samples than the plot columns.
+    let mut runs = Vec::new();
+    let mut run = path::Thinned::new();
+    let mut end = |run: path::Thinned<Pos2, f32>| {
+        if run.len() > 1 {
+            runs.push(run.finish());
+        }
+    };
+    for sample in window {
+        if let Some(point) = place(sample) {
+            run.push(point, point.x.floor(), f64::from(point.y));
+        } else {
+            end(std::mem::replace(&mut run, path::Thinned::new()));
+        }
+    }
+    end(run);
+    runs
 }
 
 /// Whether a layer of `len` points is dense enough to thin on a plot `columns` wide: more than
