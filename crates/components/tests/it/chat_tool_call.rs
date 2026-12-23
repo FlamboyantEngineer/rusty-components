@@ -243,3 +243,21 @@ fn approve_keys_follow_the_platform() {
         assert_eq!(harness.state().approved, 1, "{modifiers:?}");
     }
 }
+
+// RC-CHAT-TOOL-CALL-4.1: a call that asks for approval without telling more about it still shows
+// its buttons, so the reader can answer.
+#[test]
+fn asks_without_approval_data() {
+    let call = ToolCallData {
+        approval: None,
+        ..asking()
+    };
+    let mut harness = harness(host(call));
+    harness.run_steps(2);
+    harness.get_by_role_and_label(Role::Button, "Deny");
+    harness
+        .get_by_role_and_label(Role::Button, "Approve")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().approved, 1);
+}

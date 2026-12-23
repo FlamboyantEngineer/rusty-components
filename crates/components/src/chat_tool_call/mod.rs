@@ -369,6 +369,9 @@ impl<'a> ChatToolCall<'a> {
             denied: None,
             always_allowed: false,
         };
+        // A call may ask without telling more about its approval.
+        let untold = ToolApproval::default();
+        let approval = data.approval.as_ref().unwrap_or(&untold);
         let shown = ui.push_id(id, |ui| {
             if !row {
                 ui.set_max_width(ui.available_width().min(560.0));
@@ -395,9 +398,7 @@ impl<'a> ChatToolCall<'a> {
                 if open {
                     body::show(ui, data, row, self.body);
                 }
-                if let Some(approval) = &data.approval
-                    && (pending || approval.decision.is_some())
-                {
+                if pending || approval.decision.is_some() {
                     let actions = approval::Actions {
                         approve: self.approve,
                         deny: self.deny,
