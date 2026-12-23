@@ -1928,3 +1928,32 @@ fn a_confirmation_that_opens_pending_has_focus() {
         assert_eq!(focused(&harness).as_deref(), Some(expected));
     }
 }
+
+// RC-HOVER-CARD-1.6: a card goes with its trigger: it does not flash up when the trigger returns.
+#[test]
+fn a_hover_card_does_not_come_back_with_its_trigger() {
+    let mut harness = harness(true, |ui, drawn| {
+        if *drawn {
+            let trigger = ui.add(Button::new("Pick"));
+            let _ = rusty_components::HoverCard::new("c").show(&trigger, |ui| {
+                ui.label("About");
+            });
+        }
+    });
+    let at = harness.get_by_label("Pick").rect().center();
+    harness.hover_at(at);
+    harness.run_steps(PASSES);
+    assert!(shown(&harness, "About"));
+    *harness.state_mut() = false;
+    harness.run_steps(PASSES);
+    harness.hover_at(pos2(800.0, 600.0));
+    harness.run_steps(PASSES);
+    *harness.state_mut() = true;
+    for _ in 0..PASSES {
+        harness.step();
+        assert!(!shown(&harness, "About"));
+    }
+    harness.hover_at(at);
+    harness.run_steps(PASSES);
+    assert!(shown(&harness, "About"), "it still opens");
+}

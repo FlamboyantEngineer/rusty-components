@@ -12,6 +12,8 @@
 - **1.4** A disabled hover card never opens.
 - **1.5** A held card (the caller's `isOpen`) opens at once and stays open whatever the
   pointer does, until Escape closes it.
+- **1.6** An open card goes with its trigger: one whose trigger is not drawn any more (its page
+  changed) is closed when the trigger comes back, and no other card opens at once for it.
 
 ## RC-HOVER-CARD-2 Panel
 
