@@ -1260,3 +1260,29 @@ fn the_count_of_new_messages_forgets_those_removed() {
     harness.run_steps(4);
     harness.get_by_role_and_label(Role::Button, "1 new message");
 }
+
+// RC-CHAT-TRANSCRIPT-1.5: a press on the log stops the glide where it is, so what the reader
+// presses does not move away; one beside the log does not.
+#[test]
+fn a_press_stops_the_glide() {
+    for (pressed, stops) in [
+        (egui::pos2(300.0, 150.0), true),
+        (egui::pos2(300.0, 450.0), false),
+    ] {
+        let mut harness = sent_question(20);
+        harness.run_steps(9);
+        harness.event(egui::Event::PointerMoved(pressed));
+        harness.event(egui::Event::PointerButton {
+            pos: pressed,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(1);
+        let at = top_of(&harness, "My question");
+        assert!(at > 100.0, "in mid glide: {at}");
+        harness.run_steps(30);
+        let top = top_of(&harness, "My question");
+        assert_eq!((top - at).abs() < 1.0, stops, "{at} -> {top}");
+    }
+}

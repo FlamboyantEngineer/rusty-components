@@ -665,6 +665,7 @@ impl<'a> ChatTranscript<'a> {
         if moved >= 1.0 && !clamped {
             follow_reader(&mut memory, at_bottom);
         }
+        stop_at_press(ui, &mut memory, log_rect, at_bottom);
         if at_bottom {
             memory.unseen.clear();
         }
@@ -1617,7 +1618,18 @@ struct Measured<'m> {
     actual_top: &'m dyn Fn(&str) -> Option<f32>,
 }
 
-/// The reader's own scroll stops a glide (`readerInputs`): the view follows only from the
+/// A press on the log stops a glide too, which keeps what the reader presses under the pointer.
+fn stop_at_press(ui: &Ui, memory: &mut Memory, log_rect: Rect, at_bottom: bool) {
+    if memory.glide.is_some()
+        && ui.input(|input| input.pointer.any_pressed())
+        && ui.rect_contains_pointer(log_rect)
+    {
+        follow_reader(memory, at_bottom);
+        memory.place = None;
+    }
+}
+
+/// The reader's own scroll or press stops a glide (`readerInputs`): the view follows only from the
 /// bottom, and lets go of the anchor and of a row to center elsewhere.
 fn follow_reader(memory: &mut Memory, at_bottom: bool) {
     memory.glide = None;
