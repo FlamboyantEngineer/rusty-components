@@ -2,10 +2,10 @@
 //! weighing a bounded number of candidates per block (after ui-components'
 //! `compare-blocks-pairing.ts`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::{
-    Alignment, ChangeRun,
+    Alignment, ChangeRun, DocumentBlock,
     likeness::{WordReader, WordSequence, kept_characters},
 };
 use crate::diff::{DiffKind, DiffWork, diff_words_with, split_words};
@@ -123,20 +123,20 @@ fn could_be_similar(old: &Entry, new: &Entry) -> bool {
 
 /// Each block's entry, read once, on first use.
 struct TokenCache<'b> {
-    texts: Vec<&'b str>,
+    blocks: &'b [DocumentBlock],
     entries: HashMap<usize, Entry>,
 }
 
 impl<'b> TokenCache<'b> {
-    fn new(texts: Vec<&'b str>) -> Self {
+    fn new(blocks: &'b [DocumentBlock]) -> Self {
         Self {
-            texts,
+            blocks,
             entries: HashMap::new(),
         }
     }
 
     fn get(&mut self, index: usize, reader: &mut WordReader) -> &Entry {
-        let text = self.texts.get(index).copied().unwrap_or_default();
+        let text = self.blocks.get(index).map_or("", |block| &block.text);
         self.entries.entry(index).or_insert_with(|| Entry {
             length: text.len(),
             counts: count_tokens(text),
@@ -200,16 +200,16 @@ fn find_candidates(
 pub(super) fn pair_similar(alignment: &mut Alignment<'_>, run: &ChangeRun) -> Vec<(usize, usize)> {
     let old_blocks = alignment.old_blocks;
     let new_blocks = alignment.new_blocks;
-    let moved_from: HashSet<usize> = alignment.moved_from.keys().copied().collect();
+    let moved_from = &alignment.moved_from;
     let is_candidate = |new_index: usize| {
         new_blocks
             .get(new_index)
             .is_some_and(|block| block.id.is_none())
-            && !moved_from.contains(&new_index)
+            && !moved_from.contains_key(&new_index)
     };
     let mut reader = WordReader::default();
-    let mut old_tokens = TokenCache::new(old_blocks.iter().map(|b| b.text.as_str()).collect());
-    let mut new_tokens = TokenCache::new(new_blocks.iter().map(|b| b.text.as_str()).collect());
+    let mut old_tokens = TokenCache::new(old_blocks);
+    let mut new_tokens = TokenCache::new(new_blocks);
     // The run's positions of the inserted blocks free to pair that hold each word, in order.
     let mut words: HashMap<String, Vec<usize>> = HashMap::new();
     for (position, &new_index) in run.inserted.iter().enumerate() {
