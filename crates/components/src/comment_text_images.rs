@@ -3,11 +3,12 @@
 //! RC-COMMENT-THREAD-3.6, after ui-components' `comment-text-images.tsx`).
 
 use egui::{
-    Id, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, accesskit::Role,
-    load::TexturePoll, pos2, vec2,
+    Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, accesskit::Role, load::TexturePoll,
+    pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::dashed_rect;
 use crate::{
     CommentImageData, CommentImageSegment, CommentImageSize, MediaItem, MediaViewer, is_image_line,
     parse_comment_images, strings,
@@ -252,17 +253,9 @@ fn paint_picture(ui: &Ui, rect: Rect, texture: Option<egui::load::SizedTexture>,
 /// `.ui-comment-text__image[data-missing]`: the alt text, else `imageMissing`, muted in a dashed
 /// border.
 pub(crate) fn paint_missing_frame(ui: &Ui, rect: Rect, theme: &Theme) {
-    let outer = rect.expand(0.5);
-    let corners = [
-        outer.left_top(),
-        outer.right_top(),
-        outer.right_bottom(),
-        outer.left_bottom(),
-        outer.left_top(),
-    ];
     let stroke = Stroke::new(1.0, theme.border());
     ui.painter()
-        .extend(Shape::dashed_line(&corners, stroke, 3.0, 3.0));
+        .extend(dashed_rect(rect.expand(0.5), stroke, 3.0, 3.0));
 }
 
 /// What a missing image says: its alt text, else `imageMissing`.

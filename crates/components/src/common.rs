@@ -304,6 +304,22 @@ pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
     })
 }
 
+/// The closed outline of `rect`, for a dashed border.
+pub(crate) fn rect_outline(rect: Rect) -> [egui::Pos2; 5] {
+    [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+        rect.left_top(),
+    ]
+}
+
+/// The outline of `rect` dashed all the way round from its top left corner.
+pub(crate) fn dashed_rect(rect: Rect, stroke: Stroke, dash: f32, gap: f32) -> Vec<egui::Shape> {
+    egui::Shape::dashed_line(&rect_outline(rect), stroke, dash, gap)
+}
+
 /// A dashed line along `path`, whose segments run level or upright. A segment that reaches far out
 /// of `clip` is cut near it, a whole number of dashes from its start: a line as long as a year
 /// axis would otherwise make millions of dashes.

@@ -4,12 +4,12 @@
 
 use egui::load::TexturePoll;
 use egui::{
-    ImageSource, Rect, Response, Role, Sense, Shape, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, vec2,
+    ImageSource, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::button::Button;
-use crate::common::galley;
+use crate::common::{dashed_rect, galley};
 
 /// Where an image's request stands (RC-IMAGE-1.3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -253,7 +253,10 @@ impl Image {
                     };
                     if ui.is_rect_visible(rect) {
                         if status == ImageStatus::Error {
-                            paint_dashed_box(ui, rect, theme.border());
+                            // `border: 1px dashed`.
+                            let stroke = Stroke::new(1.0, theme.border());
+                            ui.painter()
+                                .extend(dashed_rect(rect.shrink(0.5), stroke, 3.0, 3.0));
                         }
                         if let Some(text) = text {
                             let galley =
@@ -306,22 +309,4 @@ impl Image {
             retried,
         }
     }
-}
-
-/// `border: 1px dashed`.
-fn paint_dashed_box(ui: &Ui, rect: Rect, color: egui::Color32) {
-    let rect = rect.shrink(0.5);
-    let points = [
-        rect.left_top(),
-        rect.right_top(),
-        rect.right_bottom(),
-        rect.left_bottom(),
-        rect.left_top(),
-    ];
-    ui.painter().extend(Shape::dashed_line(
-        &points,
-        Stroke::new(1.0, color),
-        3.0,
-        3.0,
-    ));
 }

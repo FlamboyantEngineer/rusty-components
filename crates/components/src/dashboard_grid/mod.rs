@@ -17,7 +17,7 @@ pub use layout::{
 
 use crate::{
     Glyph, MenuEntry,
-    common::{dashed_line, drag_dropped, focus_visible, paint_focus_halo},
+    common::{dashed_line, drag_dropped, focus_visible, paint_focus_halo, rect_outline},
     layout::size_or,
     overlay::announcer::{Announcer, Politeness},
     strings,
@@ -500,14 +500,7 @@ impl Run<'_> {
         }
         if self.editable {
             // `outline: 1px dashed var(--ref-border-strong); outline-offset: 2px`.
-            let outer = rect.expand(OUTLINE_OFFSET + 0.5);
-            let corners = [
-                outer.left_top(),
-                outer.right_top(),
-                outer.right_bottom(),
-                outer.left_bottom(),
-                outer.left_top(),
-            ];
+            let corners = rect_outline(rect.expand(OUTLINE_OFFSET + 0.5));
             let stroke = Stroke::new(1.0, self.theme.border_strong());
             painter.extend(dashed_line(ui.clip_rect(), &corners, stroke, 3.0, 3.0));
         }

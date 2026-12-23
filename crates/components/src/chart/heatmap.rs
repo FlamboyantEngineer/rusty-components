@@ -4,9 +4,7 @@ use crate::common::access;
 use std::collections::BTreeMap;
 use std::hash::Hash;
 
-use egui::{
-    Color32, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
-};
+use egui::{Color32, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
 use rusty_theme::{Theme, Weight};
 
 use super::frame::{self, Parts, Table};
@@ -14,7 +12,7 @@ use super::marks::{self, Hit, Mark, Nav, Tip};
 use super::scale::{finite_end, fraction};
 use super::{Options, Spread, format, frame_options};
 use crate::Date;
-use crate::common::galley;
+use crate::common::{dashed_rect, galley};
 use crate::layout::length_or;
 
 /// A day's state.
@@ -557,7 +555,7 @@ fn paint_swatch(
     match state {
         DayState::Missing => {
             painter.rect_filled(square, corner, fill);
-            dashed_outline(painter, square.shrink(0.5), border);
+            painter.extend(dashed_rect(square.shrink(0.5), border, 2.0, 2.0));
         }
         DayState::Absent => {
             painter.rect(
@@ -574,18 +572,6 @@ fn paint_swatch(
     }
 }
 
-/// A rectangle's outline dashed 2 2, as `stroke-dasharray: 2 2` draws it.
-fn dashed_outline(painter: &egui::Painter, edge: Rect, border: Stroke) {
-    let outline = [
-        edge.left_top(),
-        edge.right_top(),
-        edge.right_bottom(),
-        edge.left_bottom(),
-        edge.left_top(),
-    ];
-    painter.extend(Shape::dashed_line(&outline, border, 2.0, 2.0));
-}
-
 /// A day's square as the SVG cell draws it: square corners and a 1px stroke on its edge,
 /// dashed when missing, the whole cell faded when absent.
 fn paint_square(
@@ -600,7 +586,7 @@ fn paint_square(
     match state {
         DayState::Missing => {
             painter.rect_filled(square, corner, fill);
-            dashed_outline(painter, square, border);
+            painter.extend(dashed_rect(square, border, 2.0, 2.0));
         }
         DayState::Absent => {
             painter.rect(

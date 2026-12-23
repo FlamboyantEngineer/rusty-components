@@ -2,8 +2,8 @@
 //! (`calendar-event.tsx`, `calendar-event-handles.tsx`, `calendar-event-menu.tsx`).
 
 use egui::{
-    Color32, CornerRadius, Key, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui,
-    WidgetInfo, pos2, vec2,
+    Color32, CornerRadius, Key, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+    pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     Date,
-    common::{focus_visible, paint_focus_halo},
+    common::{dashed_rect, focus_visible, paint_focus_halo},
     fit::hold_arrows,
     strings,
 };
@@ -416,20 +416,8 @@ fn paint(ui: &Ui, run: &Run<'_>, drawn: &Drawn, look: Look, preview: bool) {
     }
     if preview {
         // `[data-preview] { outline: 2px dashed var(--ref-accent); outline-offset: -2px }`.
-        let inner = rect.shrink(1.0);
-        let points = vec![
-            inner.left_top(),
-            inner.right_top(),
-            inner.right_bottom(),
-            inner.left_bottom(),
-            inner.left_top(),
-        ];
-        painter.extend(Shape::dashed_line(
-            &points,
-            Stroke::new(2.0, theme.accent()),
-            4.0,
-            3.0,
-        ));
+        let stroke = Stroke::new(2.0, theme.accent());
+        painter.extend(dashed_rect(rect.shrink(1.0), stroke, 4.0, 3.0));
     } else if look.focused {
         paint_focus_halo(ui.painter(), rect, radius, theme);
     }
