@@ -2,8 +2,8 @@
 //! whole-card action, collapse and adaptive presentations (`specs/CARD.md`).
 
 use egui::{
-    CursorIcon, Id, IdSalt, Margin, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
-    Vec2, WidgetInfo, pos2, vec2,
+    CursorIcon, Id, IdSalt, Margin, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -432,12 +432,12 @@ impl<'a> Card<'a> {
         let radius = if self.flush { 0.0 } else { tokens.radius_lg };
         let corner = rusty_theme::radius(radius);
         let fill = match self.variant {
+            // `.ui-card[data-selected] { background: color-mix(accent var(--ref-tint), canvas) }`.
+            _ if self.selected => theme.tint(theme.accent(), tokens.tint),
             CardVariant::Default => theme.raised(),
             CardVariant::Panel => theme.surface(),
         };
-        let border = if self.selected {
-            theme.accent()
-        } else if (self.interactive || has_action) && hovered {
+        let border = if !self.selected && (self.interactive || has_action) && hovered {
             theme.border_strong()
         } else {
             theme.border()
@@ -661,15 +661,6 @@ impl<'a> Card<'a> {
             })
         });
         let rect = shown.response.rect;
-        if self.selected {
-            // .ui-card[data-selected] { box-shadow: inset 0 0 0 1px accent }
-            ui.painter().rect_stroke(
-                rect.shrink(1.0),
-                corner,
-                Stroke::new(1.0, theme.accent()),
-                StrokeKind::Inside,
-            );
-        }
         if let Some(press) = &card_press {
             if press.clicked() {
                 activated = true;

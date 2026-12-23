@@ -50,8 +50,8 @@ caller attributes and hook classes.
   conflicts resolved", "Conflict resolved" or "No conflicts", politely live.
 - **3.2** "Previous conflict" and "Next conflict" icon buttons move between conflicts: Next goes
   to the first before any move; each disables (staying focusable) at its end and without
-  conflicts. Moving makes the conflict current, tints its rows with the selected color, rings its
-  block in the accent and focuses its textarea; a take action, an edit or focusing a textarea also
+  conflicts. Moving makes the conflict current, tints its rows with the selected color, doubles
+  its block's frame in the block's own tone and focuses its textarea; a take action, an edit or focusing a textarea also
   makes its conflict current. The current conflict resets with the texts.
 
 ## RC-MERGE-VIEW-4 Accessibility

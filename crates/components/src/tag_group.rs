@@ -794,24 +794,18 @@ fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> egui::Paint
             rusty_theme::Theme::mix(theme.canvas(), tone_fill, theme.tokens.tint_border),
         )
     };
-    let border = if look.selected {
-        theme.accent()
-    } else if look.hovered {
+    let fill = if look.selected {
+        theme.tint(theme.accent(), theme.tokens.tint)
+    } else {
+        fill
+    };
+    let border = if look.hovered {
         theme.border_strong()
     } else {
         border
     };
     painter.rect_filled(rect, corner, fill);
     painter.rect_stroke(rect, corner, Stroke::new(1.0, border), StrokeKind::Inside);
-    if look.selected {
-        // `box-shadow: inset 0 0 0 1px var(--ref-accent)`.
-        painter.rect_stroke(
-            rect.shrink(1.0),
-            corner,
-            Stroke::new(1.0, border),
-            StrokeKind::Inside,
-        );
-    }
     if look.ring {
         // `outline: var(--ref-focus-ring); outline-offset: 1px`.
         paint_focus_halo(ui.painter(), rect.expand(1.0), corner, theme);

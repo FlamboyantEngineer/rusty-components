@@ -520,7 +520,7 @@ impl<'a> CommentThread<'a> {
         self
     }
 
-    /// The thread whose anchor is current: an accent border.
+    /// The thread whose anchor is current: raised, with the shared shadow.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -754,20 +754,24 @@ impl<'a> CommentThread<'a> {
             .label
             .clone()
             .unwrap_or_else(|| strings::COMMENT_THREAD.to_owned());
+        // A selected thread lifts: `[data-selected] { background: raised; box-shadow: shadow }`.
         let fill = if self.resolved {
             theme.canvas()
+        } else if self.selected {
+            theme.raised()
         } else {
             theme.surface()
         };
-        let border = if self.selected {
-            theme.accent()
+        let shadow = if self.selected {
+            rusty_theme::shadow(&theme)
         } else {
-            theme.border()
+            egui::Shadow::NONE
         };
         // `.ui-comment-thread { gap: 8px; padding: 10px; border: 1px; border-radius }`.
         let frame = Frame::new()
             .fill(fill)
-            .stroke(Stroke::new(1.0, border))
+            .shadow(shadow)
+            .stroke(Stroke::new(1.0, theme.border()))
             .corner_radius(rusty_theme::radius(tokens.radius))
             .inner_margin(Margin::same(10));
         let builder = UiBuilder::new()
@@ -786,15 +790,6 @@ impl<'a> CommentThread<'a> {
                 });
                 // Resolve, Retry and Cancel go once pressed; a control near them takes the focus.
                 crate::focus::recover(ui, id, shown.response.rect, None);
-                if self.selected {
-                    // `box-shadow: 0 0 0 1px accent`.
-                    ui.painter().rect_stroke(
-                        shown.response.rect.expand(1.0),
-                        rusty_theme::radius(tokens.radius + 1.0),
-                        Stroke::new(1.0, theme.accent()),
-                        egui::StrokeKind::Inside,
-                    );
-                }
             })
             .response;
         out.response = response;

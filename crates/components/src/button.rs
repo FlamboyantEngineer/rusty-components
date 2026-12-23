@@ -238,7 +238,7 @@ impl Button {
     }
 
     /// Draws the button as the current entry of a set, such as a pagination's page: the
-    /// selection fill under an accent border (labs/reference/pagination.css `[data-current]`).
+    /// selection fill (labs/reference/pagination.css `[data-current]`).
     pub(crate) fn current(mut self, current: bool) -> Self {
         self.current = current;
         self
@@ -326,25 +326,17 @@ impl Button {
             ),
             Variant::Link => (transparent, transparent, theme.accent_ink()),
         };
-        // As in the stylesheet, selection fills only the variants without a fill of their own,
-        // and borders those that keep the default border.
-        if self.selected {
-            if matches!(
+        // As in the stylesheet, selection fills only the variants without a fill of their own.
+        if self.selected
+            && matches!(
                 self.variant,
                 Variant::Secondary | Variant::Destructive | Variant::Chip
-            ) {
-                fill = theme.selected();
-            }
-            if matches!(
-                self.variant,
-                Variant::Secondary | Variant::Outline | Variant::Tertiary | Variant::Chip
-            ) {
-                border = theme.accent();
-            }
+            )
+        {
+            fill = theme.selected();
         }
         if self.current {
             fill = theme.selected();
-            border = theme.accent();
             text = theme.text();
         }
         if !self.enabled || self.pending {

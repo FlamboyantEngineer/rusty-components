@@ -1064,20 +1064,21 @@ fn paint_labels(
             continue;
         };
         let rect = label_rect(pass, route);
-        let marked = Some(transition.id.as_str()) == selected_transition
-            || Some(transition.from.as_str()) == selected;
+        let outgoing = Some(transition.from.as_str()) == selected;
         let corner = rusty_theme::radius(theme.tokens.radius_sm);
         painter.rect(
             rect,
             corner,
             if response.hovered() {
                 theme.raised()
+            } else if Some(transition.id.as_str()) == selected_transition {
+                theme.selected()
             } else {
                 theme.surface()
             },
             Stroke::new(
                 1.0,
-                if marked {
+                if outgoing {
                     theme.accent()
                 } else {
                     theme.border_strong()

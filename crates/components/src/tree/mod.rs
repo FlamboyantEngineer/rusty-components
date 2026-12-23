@@ -161,7 +161,7 @@ pub enum ExpandGlyph {
 /// How the current row is marked (RC-TREE-3.7).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CurrentMark {
-    /// An accent tint and outline.
+    /// An accent tint.
     #[default]
     Tint,
     /// A strong label.
@@ -528,15 +528,6 @@ impl<'a> Tree<'a> {
         let corner = CornerRadius::from(tokens.radius);
         if marks.current && self.current_mark == CurrentMark::Tint {
             painter.rect_filled(rect, corner, theme.tint(theme.accent(), tokens.tint));
-            painter.rect_stroke(
-                rect,
-                corner,
-                Stroke::new(
-                    1.0,
-                    Theme::mix(Color32::TRANSPARENT, theme.accent(), tokens.tint_border),
-                ),
-                StrokeKind::Inside,
-            );
         } else if marks.selected && self.selected_mark == SelectedMark::Tint {
             painter.rect_filled(rect, corner, theme.selected());
         } else if row.is_pointer_button_down_on() && !marks.disabled {

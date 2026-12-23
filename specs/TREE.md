@@ -59,7 +59,7 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   selects. The owner's trailing controls act on their own.
 - **3.4** A `link` row reports `action` on a press or Enter.
 - **3.5** `current` marks its row `aria-current` (`page` on a link row, `true` otherwise).
-- **3.7** `marks` draws the current row with an accent tint and outline (the default), a strong or
+- **3.7** `marks` draws the current row with an accent tint (the default), a strong or
   underlined label, or an accent dot or caret, and selected rows with the selected fill (the
   default) or a muted dot or caret; dots and carets sit in a slot every row reserves. A `new` row
   is described as "New" and draws a 6 px success dot after its label.

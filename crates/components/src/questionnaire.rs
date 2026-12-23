@@ -686,8 +686,6 @@ fn choices(
             let selected = held.contains(&option.value);
             let border = if look.invalid {
                 tokens.danger.color()
-            } else if selected {
-                theme.accent()
             } else {
                 theme.border()
             };

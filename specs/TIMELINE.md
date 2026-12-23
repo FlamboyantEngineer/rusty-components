@@ -70,8 +70,9 @@ right-to-left axes.
   draw. `can_change(item, kind)` decides moves and (on bars) resizes.
 - **2.4** A press on an item gives it focus, so its keys work at once. With a `selection` mode,
   pressing an item (a click, Enter or Space) toggles it: `Single`
-  replaces the selection or empties it, `Multiple` adds or removes the item. A selected item has a
-  2 px accent border.
+  replaces the selection or empties it, `Multiple` adds or removes the item. A selected item
+  deepens its own tone (a bar to `tint_strong`, a milestone to `tint_solid`); one in conflict keeps
+  its danger border.
 
 ## RC-TIMELINE-3 Table view
 

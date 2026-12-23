@@ -954,11 +954,11 @@ impl Canvas<'_> {
         });
         let dragging = self.dragging == Some(node.id.as_str());
         // `.ui-form-layout-designer__node { padding: 4px 6px 6px; border: 1px solid border;
-        // background: surface }`, `[data-selected] { border-color: accent; background: selected }`.
-        let (fill, border) = if selected {
-            (theme.selected(), theme.accent())
+        // background: surface }`, `[data-selected] { background: selected }`.
+        let fill = if selected {
+            theme.selected()
         } else {
-            (theme.surface(), theme.border())
+            theme.surface()
         };
         let frame = Frame::new()
             .inner_margin(Margin {
@@ -971,7 +971,7 @@ impl Canvas<'_> {
             .stroke(if node.locked {
                 Stroke::NONE
             } else {
-                Stroke::new(1.0, border)
+                Stroke::new(1.0, theme.border())
             })
             .corner_radius(rusty_theme::radius(tokens.radius));
         let response = ui
@@ -1011,7 +1011,7 @@ impl Canvas<'_> {
         if node.locked {
             // `[data-locked] { border-style: dashed }`.
             let mut shapes = Vec::new();
-            dashed_frame(&mut shapes, rect, Stroke::new(1.0, border));
+            dashed_frame(&mut shapes, rect, Stroke::new(1.0, theme.border()));
             painter.extend(shapes);
         }
         // `[data-position='before'] { box-shadow: inset 0 3px 0 accent }`, and after at the

@@ -427,3 +427,41 @@ fn rc_state_machine_view_6_4_an_empty_sequence_shows_a_focusable_note() {
     assert!(harness.query_by_role(Role::Note).is_none());
     harness.get_by_role_and_label(Role::Button, "First");
 }
+
+// RC-STATE-MACHINE-VIEW-4.4: the selected transition's label takes the selected fill; one leaving
+// the selected state the accent frame.
+#[test]
+fn rc_state_machine_view_4_4_marks_the_selected_and_the_outgoing_labels() {
+    let label = |state: Option<&str>, transition: Option<&str>| {
+        let mut harness = sequence(Owner {
+            selected: state.map(str::to_owned),
+            selected_transition: transition.map(str::to_owned),
+            ..owner()
+        });
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let place = harness
+            .get_by_role_and_label(Role::Button, "submit")
+            .rect()
+            .center();
+        let shapes = harness.output().shapes.iter();
+        let marks = shapes.filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.stroke.width > 0.0
+                && rect.rect.contains(place)
+                && rect.rect.height() < 40.0
+            {
+                Some((
+                    rect.fill == theme.selected(),
+                    rect.stroke.color == theme.accent(),
+                ))
+            } else {
+                None
+            }
+        });
+        marks.collect::<Vec<_>>()
+    };
+    assert_eq!(label(None, None), [(false, false)]);
+    assert_eq!(label(None, Some("submit")), [(true, false)]);
+    assert_eq!(label(Some("draft"), None), [(false, true)]);
+}

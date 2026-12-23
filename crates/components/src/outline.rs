@@ -5,8 +5,8 @@ use crate::fit::{Typeahead, TypeaheadFold};
 use std::collections::HashMap;
 
 use egui::{
-    CornerRadius, FontSelection, Key, Response, Role, Sense, Stroke, StrokeKind, TextWrapMode, Ui,
-    WidgetInfo, WidgetText, pos2, vec2,
+    CornerRadius, FontSelection, Key, Response, Role, Sense, TextWrapMode, Ui, WidgetInfo,
+    WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -653,19 +653,6 @@ impl<'a> Outline<'a> {
                     };
                     if let Some(fill) = fill {
                         painter.rect_filled(rect, corner, fill);
-                    }
-                    if is_current {
-                        let accent = Theme::mix(
-                            egui::Color32::TRANSPARENT,
-                            theme.accent(),
-                            theme.tokens.tint_border,
-                        );
-                        painter.rect_stroke(
-                            rect,
-                            corner,
-                            Stroke::new(1.0, accent),
-                            StrokeKind::Inside,
-                        );
                     }
                     let mut x = rect.min.x + 8.0; // .ui-outline__link padding-inline
                     let right = rect.max.x - 8.0;

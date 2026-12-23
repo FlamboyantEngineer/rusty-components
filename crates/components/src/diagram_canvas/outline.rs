@@ -2,7 +2,7 @@
 //! (RC-DIAGRAM-CANVAS-6.4).
 
 use crate::common::access;
-use egui::{Margin, RichText, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder};
+use egui::{Margin, RichText, Role, Sense, Stroke, Ui, UiBuilder};
 use rusty_theme::Weight;
 
 use super::canvas::Pass;
@@ -163,18 +163,7 @@ pub(super) fn show(
                 if selected {
                     ui.painter().set(
                         background,
-                        egui::Shape::Vec(vec![
-                            egui::Shape::rect_filled(rect, 0.0, theme.selected()),
-                            egui::Shape::rect_stroke(
-                                rect,
-                                0.0,
-                                Stroke::new(
-                                    1.0,
-                                    theme.accent().gamma_multiply(theme.tokens.tint_border),
-                                ),
-                                StrokeKind::Inside,
-                            ),
-                        ]),
+                        egui::Shape::rect_filled(rect, 0.0, theme.selected()),
                     );
                 }
                 if focus_visible(&response) {

@@ -622,7 +622,7 @@ fn draw_node(
     }
 }
 
-/// A node's box: raised, outlined in the accent when selected, dashed while a connection starts
+/// A node's box: raised, tinted with the accent when selected, dashed while a connection starts
 /// from it, lifted while it moves.
 fn paint_node_box(
     state: &Pass<'_>,
@@ -641,13 +641,14 @@ fn paint_node_box(
     if view.preview.contains_key(&node.id) {
         painter.add(rusty_theme::shadow(theme).as_shape(screen, corner));
     }
-    let border = if selected {
-        theme.accent()
+    let border = theme.border_strong();
+    let fill = if selected {
+        theme.tint(theme.accent(), theme.tokens.tint)
     } else {
-        theme.border_strong()
+        theme.raised()
     };
     if !state.bare {
-        painter.rect_filled(screen, corner, theme.raised());
+        painter.rect_filled(screen, corner, fill);
     }
     if source {
         let mut shapes = Vec::new();
@@ -655,15 +656,6 @@ fn paint_node_box(
         painter.extend(shapes);
     } else if !state.bare {
         painter.rect_stroke(screen, corner, Stroke::new(1.0, border), StrokeKind::Inside);
-    }
-    if selected && !state.bare {
-        // `box-shadow: 0 0 0 1px var(--ref-accent)`.
-        painter.rect_stroke(
-            screen,
-            corner,
-            Stroke::new(1.0, border),
-            StrokeKind::Outside,
-        );
     }
 }
 

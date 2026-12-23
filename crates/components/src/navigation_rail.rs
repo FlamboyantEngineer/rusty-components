@@ -1,8 +1,8 @@
 //! The collapsible side navigation of an application (`specs/NAVIGATION-RAIL.md`).
 
 use egui::{
-    Color32, CornerRadius, EventFilter, FontSelection, Id, Key, Rect, Response, Role, Sense,
-    Stroke, StrokeKind, TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, pos2, vec2,
+    CornerRadius, EventFilter, FontSelection, Id, Key, Rect, Response, Role, Sense, Stroke,
+    TextWrapMode, Ui, UiBuilder, WidgetInfo, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -233,8 +233,6 @@ impl RailUi<'_> {
             let corner = CornerRadius::from(tokens.radius);
             if current {
                 painter.rect_filled(rect, corner, theme.selected());
-                let accent = Theme::mix(Color32::TRANSPARENT, theme.accent(), tokens.tint_border);
-                painter.rect_stroke(rect, corner, Stroke::new(1.0, accent), StrokeKind::Inside);
             } else if response.hovered() {
                 painter.rect_filled(rect, corner, theme.hover());
             }

@@ -23,7 +23,7 @@ cards as a navigable, selectable collection.
 - **2.1** `variant` `Panel` draws on the muted surface.
 - **2.2** `density` `Comfortable`, `Compact` or `Tight` give the card one interior padding (10,
   8, or 4 × 6 px) and gaps (8, 8, 4 px) in place of the parts' insets and rules.
-- **2.3** `selected` draws a 2 px accent edge.
+- **2.3** `selected` fills the card with the accent tint over the canvas; its border stays.
 - **2.4** `interactive` (or an action) strengthens the border under the pointer; `flush` squares
   the corners; `fill` lets the body own its interior with no inset.
 - **2.6** `size` `Sm` uses 8 × 12 px insets (6 × 12 px for the footer) and the md title.

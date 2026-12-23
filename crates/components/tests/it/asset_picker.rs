@@ -355,3 +355,29 @@ fn a_delay_without_end_never_searches() {
         assert_eq!(searches, if delay.is_nan() { 2 } else { 1 }, "{delay}");
     }
 }
+
+// RC-ASSET-PICKER-1.2: the chosen item has the selected fill, and its border stays.
+#[test]
+fn the_chosen_result_takes_the_selected_fill() {
+    let mut harness = picker(owner());
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Row, "Forest trail")
+        .click();
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let borders = harness.output().shapes.iter().filter_map(|clipped| {
+        if let egui::Shape::Rect(rect) = &clipped.shape {
+            Some((rect.fill == theme.selected(), rect.stroke.color))
+        } else {
+            None
+        }
+    });
+    let borders: Vec<_> = borders.collect();
+    assert!(borders.iter().any(|(selected, _)| *selected));
+    assert!(
+        borders
+            .iter()
+            .all(|(_, color)| *color != theme.accent_ink())
+    );
+}

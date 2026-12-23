@@ -313,17 +313,12 @@ impl<'a> ReactionBar<'a> {
         } else {
             theme.canvas()
         };
-        let border = if reacted {
-            theme.accent()
-        } else {
-            theme.border()
-        };
         let painter = ui.painter();
         painter.rect(
             rect,
             corner,
             fill,
-            Stroke::new(1.0, border),
+            Stroke::new(1.0, theme.border()),
             StrokeKind::Inside,
         );
         let emoji_width = emoji.size().x;

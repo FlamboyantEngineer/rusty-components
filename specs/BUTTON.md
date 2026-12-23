@@ -17,7 +17,7 @@ Reference: ui-components `specs/BUTTON.md`, `labs/reference/button.css`.
   never resizes, stays focusable, is dimmed as a disabled one and ignores clicks.
 - **1.6** A disabled button is dimmed to the disabled opacity and ignores clicks.
 - **1.7** Selected fills the variants without a fill of their own (secondary, destructive,
-  chip) with the selected color and borders the bordered ones with the accent.
+  chip) with the selected color; every variant keeps its border.
 - **1.8** `focusable_when_disabled` keeps a disabled button in the Tab order so its tooltip can
   explain why it is unavailable; it still ignores clicks.
 - **1.9** `tooltip` shows its own text on hover and focus, in place of an icon-only button's

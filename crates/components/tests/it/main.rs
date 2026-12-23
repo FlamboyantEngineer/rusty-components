@@ -160,6 +160,8 @@ mod rich_text_export;
 mod right_to_left;
 mod scroll_collections;
 mod select_field;
+#[cfg(all(feature = "canvas", feature = "conversation", feature = "data-views"))]
+mod selection_fill;
 mod settings_dialog;
 mod shell;
 #[cfg(feature = "charts")]

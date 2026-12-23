@@ -409,7 +409,18 @@ impl<'a> AssetPicker<'a> {
                         };
                         let width = ui.available_width();
                         // `.ui-asset-picker__item { padding: 4px; gap: 4px }`.
-                        let frame = egui::Frame::new().inner_margin(4.0).show(ui, |ui| {
+                        // `[data-selected] { background: var(--ref-selected) }`.
+                        let fill = if slot.selected {
+                            theme.selected()
+                        } else {
+                            egui::Color32::TRANSPARENT
+                        };
+                        let radius = rusty_theme::radius(tokens.radius);
+                        let frame = egui::Frame::new()
+                            .inner_margin(4.0)
+                            .fill(fill)
+                            .corner_radius(radius);
+                        let frame = frame.show(ui, |ui| {
                             let inner = (width - 8.0).max(0.0);
                             ui.set_width(inner);
                             ui.spacing_mut().item_spacing.y = 4.0;
@@ -436,13 +447,7 @@ impl<'a> AssetPicker<'a> {
                             ui.painter().galley(rect.min, name, theme.text());
                         });
                         let rect = frame.response.rect;
-                        let radius = rusty_theme::radius(tokens.radius);
-                        // `[data-selected] { border-color: accent-ink; box-shadow: 0 0 0 1px }`.
-                        let stroke = if slot.selected {
-                            Stroke::new(2.0, tokens.accent_ink.color())
-                        } else {
-                            Stroke::new(1.0, theme.border())
-                        };
+                        let stroke = Stroke::new(1.0, theme.border());
                         ui.painter()
                             .rect_stroke(rect, radius, stroke, egui::StrokeKind::Inside);
                     });

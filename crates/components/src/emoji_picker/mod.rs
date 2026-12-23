@@ -1226,14 +1226,8 @@ impl<'a> EmojiPicker<'a> {
             let corner = CornerRadius::from(theme.tokens.radius_sm);
             let painter = ui.painter();
             if tone == current {
-                // `background: var(--ref-selected); box-shadow: inset 0 0 0 1px var(--ref-accent)`.
+                // `background: var(--ref-selected)`.
                 painter.rect_filled(cell, corner, theme.selected());
-                painter.rect_stroke(
-                    cell,
-                    corner,
-                    Stroke::new(1.0, theme.accent()),
-                    egui::StrokeKind::Inside,
-                );
             } else if response.hovered() {
                 painter.rect_filled(cell, corner, theme.hover());
             }

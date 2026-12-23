@@ -101,7 +101,8 @@ own at `SequenceContextMenu::anchor`.
   state is washed with the accent (`--ref-tint`) and reads toggled. Routes are 1.5-point
   `--ref-border-strong`, routes leaving the selected state and the selected transition 2-point
   `--ref-accent`, painted over the others; labels sit over every route on `--ref-surface`
-  (`--ref-raised` hovered) with a `--ref-border-strong` frame, `--ref-accent` when marked. Every
+  (`--ref-raised` hovered) with a `--ref-border-strong` frame, `--ref-accent` when it leaves the
+  selected state; the selected transition's label is filled with `--ref-selected`. Every
   state's description reads current, initial (`initial`, by default the first state) and final
   as in 1.2.
 - **4.5** The layout is measured each pass from the state content and label text, so a content

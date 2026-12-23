@@ -621,7 +621,7 @@ fn clicking_and_focusing_select_nodes() {
     let drawn = harness.output().shapes.iter().any(|clipped| {
         if let egui::Shape::Rect(rect) = &clipped.shape {
             rect.fill == theme.selected()
-                && rect.stroke.color == theme.accent()
+                && rect.stroke.color == theme.border()
                 && rect.rect.contains_rect(names)
         } else {
             false
@@ -629,6 +629,6 @@ fn clicking_and_focusing_select_nodes() {
     });
     assert!(
         drawn,
-        "the selected group is not on the selected fill with an accent border"
+        "the selected group is not on the selected fill inside its own border"
     );
 }

@@ -640,11 +640,11 @@ impl<'a> MergeView<'a> {
         });
         let rect = shown.response.rect;
         if current {
-            // `box-shadow: 0 0 0 2px accent`.
+            // The current conflict doubles its frame: `box-shadow: 0 0 0 1px` of its tone.
             ui.painter().rect_stroke(
                 rect,
                 rusty_theme::radius(tokens.radius),
-                Stroke::new(2.0, theme.accent()),
+                Stroke::new(1.0, tone),
                 StrokeKind::Outside,
             );
         }
