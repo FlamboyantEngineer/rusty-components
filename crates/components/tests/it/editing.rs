@@ -1,7 +1,7 @@
 //! Behaviour of the editing fields (inline edit, tag group, tags input), driven by role and label
 //! with keys and clicks as a user would.
 
-use egui::{Key, Role};
+use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},

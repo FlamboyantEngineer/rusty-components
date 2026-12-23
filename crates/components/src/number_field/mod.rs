@@ -339,13 +339,13 @@ impl<'a> NumberField<'a> {
             .unwrap_or_else(|| egui::IdSalt::new(&self.label));
         field
             .show(ui, salt, |ui, context| {
-                let out = self.control(ui, context.id, context.control_id);
+                let (out, actual) = self.control(ui, context.id, context.control_id);
                 let report = FieldReport {
                     validation: out.validation.clone(),
                     note: None,
                     control_id: Some(context.control_id),
                     read_only: self.read_only,
-                    actual: None,
+                    actual,
                     focus_id: None,
                 };
                 (out, report)
@@ -360,8 +360,13 @@ impl<'a> NumberField<'a> {
     }
 
     /// The input between its adornments and step buttons, with the typing, committing and
-    /// stepping of the draft.
-    fn control(&mut self, ui: &mut Ui, id: Id, control_id: Id) -> NumberFieldResponse {
+    /// stepping of the draft; and the validation its value has while its form still hides it.
+    fn control(
+        &mut self,
+        ui: &mut Ui,
+        id: Id,
+        control_id: Id,
+    ) -> (NumberFieldResponse, Option<Validation>) {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let editable = ui.is_enabled() && !self.read_only;
@@ -584,8 +589,10 @@ impl<'a> NumberField<'a> {
         let committed = committed_of(&draft);
         let dirty = editable && *self.value != committed;
 
-        let validation = self.validate(&draft, parsed);
         let focused = ui.memory(|memory| memory.has_focus(control_id));
+        // The form around the field says when its validation shows (RC-FORM-1.4).
+        let shown = crate::field_value::validation_shown(ui, id, None, changed, focused);
+        let (validation, actual) = crate::form::split(shown, self.validate(&draft, parsed));
         let frame = control_frame_shapes(
             group,
             &theme,
@@ -607,13 +614,14 @@ impl<'a> NumberField<'a> {
         if changed {
             response.mark_changed();
         }
-        NumberFieldResponse {
+        let out = NumberFieldResponse {
             response,
             committed: out_committed,
             entered: enter && parsed.is_ok(),
             validation,
             dirty,
-        }
+        };
+        (out, actual)
     }
 
     /// A value set from outside the input replaces the text (RC-NUMBER-FIELD-2.4).

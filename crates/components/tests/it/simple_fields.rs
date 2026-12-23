@@ -8,9 +8,9 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    AddonAlign, BooleanField, BooleanVariant, Choice, ChoiceGroup, InlineTextField, InputGroup,
-    InputGroupText, Issue, MultiChoiceGroup, Rating, RatingField, RatingStep, SearchField,
-    SearchLabelLayout, Size, Textarea, ValidationStatus, rating_pick,
+    AddonAlign, BooleanField, BooleanVariant, Choice, ChoiceGroup, Dialog, InlineTextField,
+    InputGroup, InputGroupText, Issue, MultiChoiceGroup, Rating, RatingField, RatingStep,
+    SearchField, SearchLabelLayout, Size, Textarea, ValidationStatus, rating_pick,
 };
 
 fn focus_and_type<S>(harness: &mut Harness<'_, S>, role: Role, label: &str, text: &str) {

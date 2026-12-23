@@ -311,13 +311,16 @@ impl<'a> RichTextEditor<'a> {
                 Stroke::new(1.0, theme.border()),
             );
         }
+        let missing = self.required
+            && memory.empty
+            && crate::field_value::validation_was_shown(ui, context.id, None);
         let options = SurfaceOptions {
             id: context.control_id,
             label: &context.label,
             placeholder: self.placeholder.as_deref(),
             read_only: self.read_only,
             disabled: !enabled,
-            invalid: self.invalid || (self.required && memory.empty),
+            invalid: self.invalid || missing,
             required: self.required,
             max_height: self.max_height,
         };
@@ -375,7 +378,13 @@ impl<'a> RichTextEditor<'a> {
         }
         memory.had_focus = focused;
 
-        let validation = Validation::decide(self.required, memory.empty, Vec::new(), false);
+        // The form around the field says when its validation shows (RC-FORM-1.4).
+        let changed = surface.changed || restored;
+        let shown = crate::field_value::validation_shown(ui, context.id, None, changed, focused);
+        let (validation, actual) = crate::form::split(
+            shown,
+            Validation::decide(self.required, memory.empty, Vec::new(), false),
+        );
         let status = if self.invalid {
             ValidationStatus::Invalid
         } else {
@@ -399,12 +408,13 @@ impl<'a> RichTextEditor<'a> {
             validation: validation.clone(),
             control_id: Some(context.control_id),
             read_only: self.read_only,
+            actual,
             ..FieldReport::default()
         };
         (
             RichTextEditorResponse {
                 response: surface.response,
-                changed: surface.changed || restored,
+                changed,
                 committed: committed_now,
                 restored,
                 validation,

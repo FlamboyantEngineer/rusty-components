@@ -9,9 +9,10 @@ use egui_kittest::{
 
 use rusty_components::{
     Accordion, BooleanField, BooleanVariant, Button, Checkbox, Choice, ChoiceGroup, Decimal,
-    Disclosure, Form, Issue, LabelLayout, MultiChoiceGroup, MultiDateField, NumberField,
-    PeriodField, PinInput, Problem, ProblemList, PropertySection, Radio, RatingField,
-    RelativeDateField, Section, Severity, Switch, TagsInput, TextField, ValidationMode,
+    Disclosure, Form, Issue, LabelLayout, MaskedTextField, MultiChoiceGroup, MultiDateField,
+    NumberField, PeriodField, PinInput, Problem, ProblemList, PropertySection, Radio, RatingField,
+    RelativeDateField, RichTextDocument, RichTextEditor, Section, Severity, Switch, TagsInput,
+    TextField, ValidationMode,
 };
 
 /// A host of one form: a required name, a code of at least three characters and a read-only
@@ -1061,4 +1062,53 @@ fn enter_that_adds_a_tag_does_not_submit() {
     harness.key_press(Key::Enter);
     harness.run();
     assert_eq!(*harness.state(), (vec!["draft".to_owned()], 0));
+}
+
+/// The marks and messages of two required, empty fields that keep a draft of their own.
+fn required_drafts() -> Harness<'static, Vec<String>> {
+    Harness::new_ui_state(
+        |ui, blockers: &mut Vec<String>| {
+            let response = Form::new("drafts").show(ui, |ui, form| {
+                let _ = NumberField::new("Amount", &mut None)
+                    .required(true)
+                    .show(ui);
+                let _ = RichTextEditor::new("Notes", &mut RichTextDocument::empty())
+                    .required(true)
+                    .show(ui);
+                if ui.add(Button::new("Save")).clicked() {
+                    form.submit();
+                }
+            });
+            *blockers = response.blockers.into_iter().map(|b| b.label).collect();
+        },
+        Vec::new(),
+    )
+}
+
+// RC-FORM-1.4, RC-FIELD-3.3: an empty required number field and rich text editor say nothing
+// before the first submit, which they block, and both say why after it.
+#[test]
+fn number_and_rich_text_fields_wait_for_the_submit() {
+    let mut harness = required_drafts();
+    harness.run();
+    let marked = |harness: &Harness<'_, Vec<String>>| {
+        [
+            (Role::TextInput, "Amount"),
+            (Role::MultilineTextInput, "Notes"),
+        ]
+        .map(|(role, label)| {
+            let node = harness.get_by_role_and_label(role, label);
+            node.accesskit_node().data().invalid().is_some()
+        })
+    };
+    let messages = |harness: &Harness<'_, Vec<String>>| {
+        harness.query_all_by_label("A value is required.").count()
+    };
+    assert_eq!(*harness.state(), ["Amount", "Notes"]);
+    assert_eq!(marked(&harness), [false, false]);
+    assert_eq!(messages(&harness), 0);
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!(marked(&harness), [true, true]);
+    assert_eq!(messages(&harness), 2);
 }

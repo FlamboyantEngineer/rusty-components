@@ -97,7 +97,8 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   selection and select-all) and refuses every edit; a disabled one is dimmed and takes no
   focus. `invalid` marks the field invalid. A required editor is invalid while its document is
   empty: nothing but structure (whitespace-only text, line breaks, and empty paragraphs, lists,
-  quotes or code blocks); any other leaf, such as a divider, counts as content.
+  quotes or code blocks); any other leaf, such as a divider, counts as content. In a
+  [form](FORM.md) that shows when the form's mode says (RC-FORM-1.4), else from the start.
 - **4.2** When the value changes to a document other than the one shown, the editor replaces
   its document as one undo step. The field commits when focus leaves it (`committed` in the
   response) while the value differs from the committed one; `committed(&document)` lets the caller

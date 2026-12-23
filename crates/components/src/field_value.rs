@@ -19,7 +19,10 @@ pub(crate) fn validation_shown(
     let (mut shown, was_within): (bool, bool) =
         crate::form::kept(ui, id.with("shown")).unwrap_or((false, false));
     shown |= crate::form::starts_showing(mode, changed, was_within && !focus_within);
-    ui.data_mut(|data| data.insert_temp(id.with("shown"), (shown, focus_within)));
+    // Nothing to come back to: the field would start the same (RC-FIELD-6.6).
+    let settled = !shown && !focus_within;
+    let state = (shown, focus_within);
+    crate::common::memory::keep_settled(ui.ctx(), id.with("shown"), state, settled);
     crate::form::shows(ui, mode, shown)
 }
 
