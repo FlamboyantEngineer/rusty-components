@@ -93,6 +93,7 @@ mod expression_field;
 #[cfg(feature = "data-views")]
 mod facet_list;
 mod features;
+mod field_records;
 #[cfg(feature = "conversation")]
 mod file_drops;
 mod file_upload;

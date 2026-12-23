@@ -220,8 +220,10 @@ paragraphs that changed).
 ## RC-CODE-EDITOR-11 Field behaviour
 
 - **11.1** The field commits its text when focus leaves the field (moving between the text and
-  the toolbar buttons does not) and reports it in `committed`; `committed(&text)` lets the caller
-  hold the committed value. While the text differs from it the field is dirty and, with
+  the toolbar buttons does not) and reports it in `committed`; a text that assistive technology
+  sets without focus commits at once. `committed(&text)` lets the caller hold the committed value;
+  without it a text the caller changes while no part of the field has focus (another record, a late
+  load) is the committed one from then on. While the text differs from it the field is dirty and, with
   `show_restore_button(true)`, the toolbar offers "Restore <label>", which puts the committed text
   back and returns focus to the text.
 - **11.3** A read-only field keeps its text and line numbers visible and refuses edits; a disabled

@@ -373,7 +373,10 @@ impl<'a> NumberField<'a> {
         let draft_id = id.with("draft");
         let mut draft: Draft = crate::form::kept(ui, draft_id).unwrap_or_default();
         let given = self.committed;
-        if draft.own_committed == Committed::Own {
+        // A value that changed while no edit was under way (another record, a late load) is the
+        // committed one from then on (RC-NUMBER-FIELD-4.3).
+        let idle = !draft.focused && !ui.memory(|memory| memory.has_focus(control_id));
+        if idle || draft.own_committed == Committed::Own {
             draft.own_committed = Committed::Is(*self.value);
         }
         let committed_of = |draft: &Draft| match (given, draft.own_committed) {

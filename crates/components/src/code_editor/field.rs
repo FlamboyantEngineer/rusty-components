@@ -11,7 +11,7 @@ use super::{CodeDiagnostic, CodeEditor, CodeHover, CodeWrap, edit::normalize_lin
 use crate::{
     Button, Completion, CompletionAnswer, CompletionRequest, Density, Field, FieldContext,
     FieldReport, Issue, JsonSchema, LabelLayout, Severity, Validation, ValidationMode, Variant,
-    field_value::{TextCheck, restore_button, smaller},
+    field_value::{Baseline, Settled, Step, TextCheck, restore_button, smaller},
     json, strings,
 };
 
@@ -157,10 +157,8 @@ struct Memory {
     json: Option<Arc<JsonReading>>,
     /// What checking it found.
     check: Option<KeptCheck>,
-    /// The committed value while the caller does not control it.
-    committed: Option<String>,
-    /// Focus was inside the field (its text or its buttons) last frame.
-    focus_within: bool,
+    /// The committed value while the caller does not control it, and the focus of the edit.
+    baseline: Baseline<String>,
 }
 
 /// A labelled code editor holding a string field's value, as ui-components' `CodeEditor` in its
@@ -449,13 +447,11 @@ impl<'a> CodeField<'a> {
         if self.value.contains('\r') {
             *self.value = normalize_line_breaks(self.value);
         }
-        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
-            committed: Some(self.value.clone()),
-            ..Memory::default()
-        });
-        let committed = self.committed.map_or_else(
-            || memory.committed.clone().unwrap_or_default(),
-            str::to_owned,
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
+        let committed = memory.baseline.begin(
+            self.value,
+            self.committed.map(str::to_owned),
+            ui.memory(|memory| memory.has_focus(context.control_id)),
         );
         let is_json = self.language.as_deref() == Some("json");
         let schema = self.schema.filter(|_| is_json);
@@ -579,20 +575,19 @@ impl<'a> CodeField<'a> {
         let focus_within = response.has_focus()
             || toolbar_focused.get()
             || ui.memory(|memory| memory.has_focus(context.control_id));
-        let left = memory.focus_within && !focus_within;
-        commit |= left;
-        let committed_value = (commit && !locked && *self.value != committed).then(|| {
-            let value = self.value.clone();
-            if self.committed.is_none() {
-                memory.committed = Some(value.clone());
-            }
-            value
-        });
-        let committed_now = match (&committed_value, self.committed) {
-            (Some(value), None) => value.clone(),
-            _ => committed,
-        };
-        let dirty = !locked && *self.value != committed_now;
+        let Settled {
+            committed, dirty, ..
+        } = memory.baseline.settle(
+            self.value,
+            Step {
+                differs: *self.value != committed,
+                now: commit,
+                edited: shown.changed,
+                focus_within,
+                locked,
+                given: self.committed.is_some(),
+            },
+        );
 
         // RC-CODE-EDITOR-9.1: the JSON check runs before the caller's; else the caller's first
         // error diagnostic makes the field invalid.
@@ -638,7 +633,6 @@ impl<'a> CodeField<'a> {
             Validation::decide(self.required, self.value.trim().is_empty(), issues, false),
         );
 
-        memory.focus_within = focus_within;
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
         if changed {
             response.mark_changed();
@@ -656,7 +650,7 @@ impl<'a> CodeField<'a> {
             CodeFieldResponse {
                 response,
                 changed,
-                committed: committed_value,
+                committed,
                 reverted,
                 dirty,
                 validation,

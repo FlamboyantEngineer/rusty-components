@@ -8,13 +8,11 @@ use rusty_theme::{Size, Theme};
 
 use super::view::{self, SurfaceOptions};
 use super::{RichTextController, RichTextDocument};
-use crate::button::Button;
 use crate::field::{
     Field, FieldContext, FieldReport, FrameState, LabelLayout, Validation, ValidationStatus,
     control_frame_shapes,
 };
-use crate::glyph::Glyph;
-use crate::strings;
+use crate::field_value::{Baseline, Step, restore_button};
 
 /// Draws chrome with the editor's controller: the toolbar row, or what follows the document.
 type Chrome<'a> = Box<dyn FnMut(&mut Ui, &mut RichTextController<'_>) + 'a>;
@@ -77,8 +75,8 @@ pub struct RichTextEditorResponse {
 /// What the field keeps between frames.
 #[derive(Clone, Debug, Default)]
 struct Memory {
-    committed: Option<RichTextDocument>,
-    had_focus: bool,
+    /// The committed document while the caller gives none, and the focus of the edit.
+    baseline: Baseline<RichTextDocument>,
     /// The value `dirty` and `empty` were worked out for.
     checked: Option<RichTextDocument>,
     dirty: bool,
@@ -247,15 +245,12 @@ impl<'a> RichTextEditor<'a> {
     ) -> (RichTextEditorResponse, FieldReport) {
         let theme = Theme::of(ui);
         let memory_id = context.id.with("state");
-        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
-            committed: Some(self.value.clone()),
-            ..Memory::default()
-        });
-        let committed = self
-            .committed
-            .cloned()
-            .or_else(|| memory.committed.clone())
-            .unwrap_or_default();
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
+        let committed = memory.baseline.begin(
+            self.value,
+            self.committed.cloned(),
+            ui.memory(|memory| memory.has_focus(context.control_id)),
+        );
 
         // The frame: its shapes go in once the focus and dirty state are known.
         let frame_slot = ui.painter().add(Shape::Noop);
@@ -344,16 +339,15 @@ impl<'a> RichTextEditor<'a> {
         }
 
         let mut own = frame;
+        let mut restore_focused = false;
         // The restore button puts the committed document back.
         if self.show_restore_button && memory.dirty && enabled && !self.read_only {
             // Beside the frame's top end, where it never covers the document.
             let at = Rect::from_min_size(pos2(frame.right() + 4.0, frame.top()), vec2(28.0, 28.0));
             let mut beside = ui.new_child(UiBuilder::new().max_rect(at));
-            let restore = beside.add(
-                Button::icon(Glyph::ArrowPath, strings::restore_value(&context.label))
-                    .size(Size::Sm),
-            );
+            let restore = restore_button(&mut beside, context.id, &context.label, Size::Md);
             own |= restore.rect;
+            restore_focused = restore.has_focus();
             if restore.clicked() {
                 *self.value = committed;
                 memory.dirty = false;
@@ -364,19 +358,24 @@ impl<'a> RichTextEditor<'a> {
             }
         }
 
+        crate::focus::recover(ui, context.id, own, Some(context.control_id));
+
         // Focus leaving the field commits (RC-RICH-TEXT-EDITOR-4.2).
         // The press outside leaves, not the click it ends in (RC-FIELD-6.4).
-        let mut focused = surface.response.has_focus() || focus_inside;
+        let mut focused = surface.response.has_focus() || focus_inside || restore_focused;
         focused &= !crate::common::group_left_on_press(ui, focused, own);
-        let mut committed_now = None;
-        if memory.had_focus && !focused && memory.dirty {
-            committed_now = Some(self.value.clone());
-            if self.committed.is_none() {
-                memory.committed = Some(self.value.clone());
-                memory.dirty = false;
-            }
-        }
-        memory.had_focus = focused;
+        let settled = memory.baseline.settle(
+            self.value,
+            Step {
+                differs: memory.dirty,
+                now: false,
+                edited: surface.changed,
+                focus_within: focused,
+                locked: !editable,
+                given: self.committed.is_some(),
+            },
+        );
+        memory.dirty = settled.dirty;
 
         // The form around the field says when its validation shows (RC-FORM-1.4).
         let changed = surface.changed || restored;
@@ -415,7 +414,7 @@ impl<'a> RichTextEditor<'a> {
             RichTextEditorResponse {
                 response: surface.response,
                 changed,
-                committed: committed_now,
+                committed: settled.committed,
                 restored,
                 validation,
             },

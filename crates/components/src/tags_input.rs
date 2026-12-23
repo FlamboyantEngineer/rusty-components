@@ -14,7 +14,7 @@ use crate::{
     FieldContext, FieldReport, Issue, SelectionMode, Tone, Validation,
     common::keys::{CommitRule, commit_keys},
     field::{FrameState, frame_shapes},
-    field_value::{FieldOptions, field_option_setters, restore_button, validation_shown},
+    field_value::{Baseline, FieldOptions, field_option_setters, restore_button, validation_shown},
     input_group::{BareText, bare_edit},
     strings,
     tag_group::{GAP, Tag, TagEditing, TagLook, TagsLayout, flow},
@@ -214,12 +214,12 @@ struct InputKeys {
 
 #[derive(Clone, Debug, Default)]
 struct Memory {
-    committed: Option<Vec<String>>,
+    /// The committed tags while the caller does not give them, and the focus of the edit.
+    baseline: Baseline<Vec<String>>,
     text: String,
     /// The tag the field refused and the input text that still holds it.
     attempt: Option<(String, String)>,
     edit: Option<OpenEdit>,
-    focus_within: bool,
     input_focused: bool,
     editor_focused: bool,
     /// The text edit of the tag being edited.
@@ -501,7 +501,7 @@ impl<'a> TagsInput<'a> {
         if self.committed.is_some() {
             return (Some(value), committed);
         }
-        memory.committed = Some(value.clone());
+        memory.baseline.keep(&value);
         (Some(value.clone()), value)
     }
 
@@ -591,13 +591,11 @@ impl<'a> TagsInput<'a> {
         let memory_id = context.id.with("tags");
         let input_id = context.control_id;
         let tags_id = context.id.with("tag-list");
-        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
-            committed: Some(self.value.clone()),
-            ..Memory::default()
-        });
-        let committed = self.committed.map_or_else(
-            || memory.committed.clone().unwrap_or_default(),
-            <[String]>::to_vec,
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
+        let committed = memory.baseline.begin(
+            self.value,
+            self.committed.map(<[String]>::to_vec),
+            ui.memory(|memory| memory.has_focus(input_id)),
         );
         let locked = self.options.read_only || !enabled;
         let mut text = self
@@ -850,7 +848,7 @@ impl<'a> TagsInput<'a> {
 
         let input_focused = input.has_focus();
         let focus_within = input_focused || outcome.focused || editor_focused;
-        if memory.focus_within
+        if memory.baseline.focus_within
             && !focus_within
             && self.add_on_blur
             && !locked
@@ -927,7 +925,7 @@ impl<'a> TagsInput<'a> {
         memory.input_focused = input_focused;
         memory.editor_focused = editor_focused;
         memory.editor_id = outcome.editor.as_ref().map(|editor| editor.id);
-        memory.focus_within = focus_within;
+        memory.baseline.focus_within = focus_within;
         if let Some(controlled) = self.text.as_deref_mut() {
             controlled.clone_from(&text);
         }

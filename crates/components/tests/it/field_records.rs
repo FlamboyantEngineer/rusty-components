@@ -1,0 +1,255 @@
+//! One field over records shown in turn: what a field takes as committed when the value it shows
+//! is another record's, and what it commits when no focus is there to leave it.
+
+use egui::{Event, Key, Role, Ui};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use rusty_components::{
+    Button, CodeField, DateTimeField, Decimal, ExpressionField, FormatToolbar, NumberField,
+    PinInput, RichTextDocument, RichTextEditor, TagsInput, TextField,
+};
+use serde_json::json;
+
+/// Two records of one value each, one of them shown, and what the field over them reported.
+struct Records<T> {
+    values: [T; 2],
+    shown: usize,
+    commits: Vec<T>,
+    changes: usize,
+}
+
+/// Draws the field over a value, with its restore button; tells whether it changed and committed.
+type Show<T> = fn(&mut Ui, &mut T) -> (bool, bool);
+
+fn records<T: Clone + 'static>(values: [T; 2], show: Show<T>) -> Harness<'static, Records<T>> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, records: &mut Records<T>| {
+            for (at, name) in ["First", "Second"].into_iter().enumerate() {
+                if ui.add(Button::new(name)).clicked() {
+                    records.shown = at;
+                }
+            }
+            let value = &mut records.values[records.shown];
+            let (changed, committed) = show(ui, value);
+            records.changes += usize::from(changed);
+            if committed {
+                records.commits.push(value.clone());
+            }
+        },
+        Records {
+            values,
+            shown: 0,
+            commits: Vec::new(),
+            changes: 0,
+        },
+    );
+    harness.run();
+    harness
+}
+
+/// Shows the second record, which is no edit: nothing to restore, and focusing the field and
+/// leaving it commits nothing.
+fn assert_another_record_is_no_edit<T: Clone + PartialEq + std::fmt::Debug + 'static>(
+    values: &[T; 2],
+    (role, label): (Role, &str),
+    show: Show<T>,
+) {
+    let mut harness = records(values.clone(), show);
+    harness
+        .get_by_role_and_label(Role::Button, "Second")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Restore Field")
+            .is_none(),
+        "another record is no edit"
+    );
+    harness.get_by_role_and_label(role, label).focus();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "First").focus();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().commits, [], "leaving commits nothing");
+    assert_eq!(harness.state().values, *values, "both records stand");
+}
+
+fn code_field(ui: &mut Ui, value: &mut String) -> (bool, bool) {
+    let shown = CodeField::new("Field", value)
+        .show_restore_button(true)
+        .show(ui);
+    (shown.changed, shown.committed.is_some())
+}
+
+fn document(text: &str) -> RichTextDocument {
+    RichTextDocument::from_json(json!({
+        "type": "doc",
+        "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": text }] }],
+    }))
+    .unwrap_or_default()
+}
+
+fn rich_text(ui: &mut Ui, value: &mut RichTextDocument) -> (bool, bool) {
+    let shown = RichTextEditor::new("Field", value)
+        .show_restore_button(true)
+        .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
+        .show(ui);
+    (shown.changed, shown.committed.is_some())
+}
+
+// RC-CODE-EDITOR-11.1: a text changed while no edit was under way is the committed one.
+#[test]
+fn a_code_field_takes_another_records_text_as_committed() {
+    assert_another_record_is_no_edit(
+        &["alpha", "beta"].map(str::to_owned),
+        (Role::MultilineTextInput, "Field"),
+        code_field,
+    );
+}
+
+// RC-PIN-INPUT-2.7: a code changed while no edit was under way is the committed one.
+#[test]
+fn a_pin_input_takes_another_records_code_as_committed() {
+    assert_another_record_is_no_edit(
+        &["12", "34"].map(str::to_owned),
+        (Role::TextInput, "Character 2 of 2"),
+        |ui, value| {
+            let shown = PinInput::new("Field", value, 2)
+                .show_restore_button(true)
+                .show(ui);
+            (shown.changed, shown.committed.is_some())
+        },
+    );
+}
+
+// RC-RICH-TEXT-EDITOR-4.2: a document changed while no edit was under way is the committed one.
+#[test]
+fn a_rich_text_editor_takes_another_records_document_as_committed() {
+    assert_another_record_is_no_edit(
+        &["alpha", "beta"].map(document),
+        (Role::MultilineTextInput, "Field"),
+        rich_text,
+    );
+}
+
+// RC-TAGS-INPUT-1.1: tags changed while no edit was under way are the committed ones.
+#[test]
+fn a_tags_input_takes_another_records_tags_as_committed() {
+    assert_another_record_is_no_edit(
+        &["a", "b"].map(|tag| vec![tag.to_owned()]),
+        (Role::TextInput, "Field"),
+        |ui, value| {
+            let shown = TagsInput::new("Field", value)
+                .show_restore_button(true)
+                .show(ui);
+            (shown.changed, shown.committed.is_some())
+        },
+    );
+}
+
+// RC-DATE-TIME-FIELD-1.3: a date changed while no edit was under way is the committed one.
+#[test]
+fn a_date_field_takes_another_records_date_as_committed() {
+    assert_another_record_is_no_edit(
+        &["2026-03-05", "2026-04-06"].map(|date| Some(date.to_owned())),
+        (Role::SpinButton, "Day, Field"),
+        |ui, value| {
+            let shown = DateTimeField::date("Field", value).show(ui);
+            (shown.changed, shown.committed)
+        },
+    );
+}
+
+// RC-NUMBER-FIELD-4.3: a number changed while no edit was under way is the committed one.
+#[test]
+fn a_number_field_takes_another_records_number_as_committed() {
+    assert_another_record_is_no_edit(
+        &[1, 2].map(|number| Some(Decimal::from(number))),
+        (Role::TextInput, "Field"),
+        |ui, value| {
+            let shown = NumberField::new("Field", value).show(ui);
+            (shown.response.changed(), shown.committed)
+        },
+    );
+}
+
+// RC-CODE-EDITOR-11.1: an edit of the second record goes back to that record's text.
+#[test]
+fn restore_puts_back_the_shown_records_text() {
+    let mut harness = records(["alpha", "beta"].map(str::to_owned), code_field);
+    harness
+        .get_by_role_and_label(Role::Button, "Second")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Field")
+        .focus();
+    harness.run();
+    harness.event(Event::Text("x".to_owned()));
+    harness.run();
+    assert_ne!(harness.state().values[1], "beta");
+    harness
+        .get_by_role_and_label(Role::Button, "Restore Field")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().values, ["alpha", "beta"]);
+}
+
+/// Sets the first record's text as assistive technology does, without focus: it commits at once.
+fn assert_a_set_text_commits(role: Role, show: Show<String>) {
+    let mut harness = records(["alpha", "beta"].map(str::to_owned), show);
+    harness
+        .get_by_role_and_label(role, "Field")
+        .set_text_value_accesskit("zeta");
+    harness.run();
+    assert_eq!(harness.state().values[0], "zeta", "the text set");
+    assert_eq!(harness.state().commits, ["zeta"], "and committed");
+}
+
+// RC-TEXT-FIELD-2.1, RC-EXPRESSION-FIELD-1.3, RC-CODE-EDITOR-11.1: a text that assistive
+// technology sets without focus commits at once.
+#[test]
+fn a_text_set_without_focus_commits() {
+    assert_a_set_text_commits(Role::TextInput, |ui, value| {
+        let shown = TextField::new("Field", value).show(ui);
+        (shown.changed, shown.committed.is_some())
+    });
+    assert_a_set_text_commits(Role::TextInput, |ui, value| {
+        let shown = ExpressionField::new("Field", value).show(ui);
+        (shown.changed, shown.committed.is_some())
+    });
+    assert_a_set_text_commits(Role::MultilineTextInput, code_field);
+}
+
+// RC-RICH-TEXT-EDITOR-4.2: Tab reaches the restore button of an edited document, which stays,
+// and Enter on it puts the document back and returns to the text.
+#[test]
+fn the_keyboard_reaches_the_rich_text_restore_button() {
+    let mut harness = records(["alpha", "beta"].map(document), |ui, value| {
+        let shown = RichTextEditor::new("Field", value)
+            .show_restore_button(true)
+            .show(ui);
+        (shown.changed, shown.committed.is_some())
+    });
+    let text = harness.get_by_role_and_label(Role::MultilineTextInput, "Field");
+    text.focus();
+    text.type_text("x");
+    harness.run();
+    assert_ne!(harness.state().values[0], document("alpha"));
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(harness.state().commits, [], "still inside the field");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Restore Field")
+            .is_focused()
+    );
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().values[0], document("alpha"));
+    assert!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Field")
+            .is_focused()
+    );
+}

@@ -17,7 +17,10 @@ use crate::{
         FieldContext, FieldReport, FrameState, Issue, Validation, ValidationStatus, Validity,
         control_frame_shapes,
     },
-    field_value::{FieldOptions, field_option_setters},
+    field_value::{
+        Baseline, FieldOptions, Settled, Step, TextCheck, field_option_setters, restore_button,
+        smaller,
+    },
     strings,
 };
 
@@ -591,10 +594,8 @@ type Adornment<'a> = Box<dyn FnMut(&mut Ui) + 'a>;
 /// What a text field keeps between frames.
 #[derive(Clone, Default)]
 struct Memory {
-    /// The committed value while the caller does not control it.
-    committed: Option<String>,
-    /// Focus was inside the field (its text or its buttons) last frame.
-    focus_within: bool,
+    /// The committed value while the caller does not control it, and the focus of the edit.
+    baseline: Baseline<String>,
     /// The text had focus last frame.
     control_focused: bool,
     /// An input method composition is running.
@@ -826,18 +827,11 @@ impl<'a> TextField<'a> {
         let control_id = context.control_id;
         let memory_id = context.id.with("state");
         let locked = self.options.read_only || !enabled;
-        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
-            committed: Some(self.value.clone()),
-            ..Memory::default()
-        });
-        // A value that changed while no edit was under way (another record, a late load) is the
-        // committed one from then on (RC-TEXT-FIELD-2.1).
-        if !memory.focus_within && !ui.memory(|memory| memory.has_focus(control_id)) {
-            memory.committed = Some(self.value.clone());
-        }
-        let committed = self.committed.map_or_else(
-            || memory.committed.clone().unwrap_or_default(),
-            str::to_owned,
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
+        let committed = memory.baseline.begin(
+            self.value,
+            self.committed.map(str::to_owned),
+            ui.memory(|memory| memory.has_focus(control_id)),
         );
         let masked_kind = self.kind == TextFieldType::Password;
 
@@ -860,8 +854,7 @@ impl<'a> TextField<'a> {
         let dirty_before = !locked && *self.value != committed;
         let show_restore = self.options.show_restore_button && dirty_before;
         let reveal_id = context.id.with("reveal");
-        let restore_id = context.id.with("restore");
-        let button_size = smaller(self.options.size);
+        let field_size = self.options.size;
         let label = self.options.label.clone();
         let mut reveal_clicked = None;
         let mut restore_clicked = None;
@@ -882,7 +875,7 @@ impl<'a> TextField<'a> {
                         ui.add(
                             Button::icon(glyph, name.clone())
                                 .variant(Variant::Ghost)
-                                .size(button_size)
+                                .size(smaller(field_size))
                                 .enabled(enabled),
                         )
                     })
@@ -893,16 +886,7 @@ impl<'a> TextField<'a> {
                 reveal_clicked = Some(response);
             }
             if show_restore {
-                let response = ui
-                    .push_id(restore_id, |ui| {
-                        ui.add(
-                            Button::icon(Glyph::ArrowPath, strings::restore_value(&label))
-                                .variant(Variant::Ghost)
-                                .size(button_size),
-                        )
-                    })
-                    .inner;
-                restore_clicked = Some(response);
+                restore_clicked = Some(restore_button(ui, context.id, &label, field_size));
             }
         };
         let mut start_adornment = self.start_adornment.take();
@@ -943,6 +927,7 @@ impl<'a> TextField<'a> {
             Some(&mut start),
             Some(&mut end),
         );
+        crate::focus::recover(ui, context.id, ui.min_rect(), Some(control_id));
         let mut response = response;
         let mut changed = response.changed();
         let edited = changed;
@@ -1002,26 +987,21 @@ impl<'a> TextField<'a> {
             || restore_clicked.as_ref().is_some_and(Response::has_focus)
             || ui.memory(|memory| memory.has_focus(control_id));
         // Leaving the field commits; moving between its text and its buttons does not.
-        // A text assistive technology sets has no focus to leave later: it commits at once.
-        let left = memory.focus_within && !focus_within;
-        if left || edited && !focus_within {
-            commit = true;
-        }
-
-        let committed_value = if commit && !locked && *self.value != committed {
-            let value = self.value.clone();
-            if self.committed.is_none() {
-                memory.committed = Some(value.clone());
-            }
-            Some(value)
-        } else {
-            None
-        };
-        let committed_now = match (&committed_value, self.committed) {
-            (Some(value), None) => value.clone(),
-            _ => committed,
-        };
-        let dirty = !locked && *self.value != committed_now;
+        let Settled {
+            committed,
+            dirty,
+            left,
+        } = memory.baseline.settle(
+            self.value,
+            Step {
+                differs: *self.value != committed,
+                now: commit,
+                edited,
+                focus_within,
+                locked,
+                given: self.committed.is_some(),
+            },
+        );
 
         if let Some(below) = self.below.as_mut() {
             below(ui, self.value);
@@ -1062,19 +1042,15 @@ impl<'a> TextField<'a> {
 
         crate::common::typing::leave_text(ui.ctx(), control_id, self.value);
         memory.control_focused = control_focused;
-        memory.focus_within = focus_within;
         if memory.status != validation.status {
             // The border shows the new status on the next frame.
             memory.status = validation.status;
             ui.ctx().request_repaint();
         }
         // Nothing to come back to: the field would start the same (RC-FIELD-6.6).
-        let settled = !(memory.focus_within
-            || memory.control_focused
-            || memory.composing
-            || memory.shown
-            || memory.revealed)
-            && memory.committed.as_ref() == Some(&*self.value);
+        let settled =
+            !(memory.control_focused || memory.composing || memory.shown || memory.revealed)
+                && memory.baseline.is_start(self.value);
         crate::common::memory::keep_settled(ui.ctx(), memory_id, memory, settled);
         if changed {
             response.mark_changed();
@@ -1092,7 +1068,7 @@ impl<'a> TextField<'a> {
             TextFieldResponse {
                 response,
                 changed,
-                committed: committed_value,
+                committed,
                 reverted,
                 dirty,
                 validation,
@@ -1100,15 +1076,6 @@ impl<'a> TextField<'a> {
             },
             report,
         )
-    }
-}
-
-/// The size one step below, which the field's buttons take (`xs` stays `xs`).
-fn smaller(size: Size) -> Size {
-    match size {
-        Size::Xs | Size::Sm => Size::Xs,
-        Size::Md => Size::Sm,
-        Size::Lg => Size::Md,
     }
 }
 

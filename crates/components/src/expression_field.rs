@@ -13,7 +13,7 @@ use crate::{
     CodeDiagnostic, CodeEditor, CodeTokenizer, Completion, FieldContext, FieldReport, Issue,
     Validation,
     code_editor::CodeCompletionSource,
-    field_value::{FieldOptions, TextCheck, field_option_setters},
+    field_value::{Baseline, FieldOptions, Settled, Step, TextCheck, field_option_setters},
     strings,
 };
 
@@ -84,10 +84,8 @@ impl ExpressionResult {
 /// What the field keeps between frames.
 #[derive(Clone, Debug, Default)]
 struct Memory {
-    /// The committed source while the caller does not control it.
-    committed: Option<String>,
-    /// Focus was inside the field last frame.
-    focus_within: bool,
+    /// The committed source while the caller does not control it, and the focus of the edit.
+    baseline: Baseline<String>,
     /// The width the unit and actions took last frame.
     trailing: f32,
 }
@@ -267,20 +265,11 @@ impl<'a> ExpressionField<'a> {
         let theme = Theme::of(ui);
         let memory_id = context.id.with("state");
         let locked = options.read_only || !enabled;
-        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
-            committed: Some(value.clone()),
-            ..Memory::default()
-        });
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let had_focus = ui.memory(|m| m.has_focus(context.control_id));
-        // A source that changed while no edit was under way (another record, a late load) is the
-        // committed one from then on (RC-EXPRESSION-FIELD-1.3).
-        if !memory.focus_within && !had_focus {
-            memory.committed = Some(value.clone());
-        }
-        let committed = controlled.map_or_else(
-            || memory.committed.clone().unwrap_or_default(),
-            str::to_owned,
-        );
+        let committed = memory
+            .baseline
+            .begin(value, controlled.map(str::to_owned), had_focus);
 
         // The source row: the editor takes the room the unit and actions left last frame.
         let width = options.width.unwrap_or_else(|| ui.available_width());
@@ -341,8 +330,8 @@ impl<'a> ExpressionField<'a> {
 
         // RC-EXPRESSION-FIELD-1.3: Enter (no completion list open) commits and submits the form;
         // Escape on a changed source restores the committed one and goes no further.
-        let mut commit = !locked && shown.submitted.is_some();
-        if commit {
+        let now = !locked && shown.submitted.is_some();
+        if now {
             crate::form::request_submit(ui);
         }
         let escape = ui.input(|input| input.key_pressed(Key::Escape));
@@ -357,18 +346,19 @@ impl<'a> ExpressionField<'a> {
         // Leaving the field commits.
         crate::common::leave_on_press(&response, ui.min_rect());
         let focus_within = response.has_focus() || ui.memory(|m| m.has_focus(context.control_id));
-        commit |= memory.focus_within && !focus_within;
-        let committed_value = (commit && !locked && *value != committed).then(|| {
-            if controlled.is_none() {
-                memory.committed = Some(value.clone());
-            }
-            value.clone()
-        });
-        let committed_now = match (&committed_value, controlled) {
-            (Some(source), None) => source.clone(),
-            _ => committed,
-        };
-        let dirty = !locked && *value != committed_now;
+        let Settled {
+            committed, dirty, ..
+        } = memory.baseline.settle(
+            value,
+            Step {
+                differs: *value != committed,
+                now,
+                edited: shown.changed,
+                focus_within,
+                locked,
+                given: controlled.is_some(),
+            },
+        );
 
         if let Some(result) = result {
             // The result describes the editor.
@@ -394,7 +384,6 @@ impl<'a> ExpressionField<'a> {
             shown_now,
             Validation::decide(options.required, value.trim().is_empty(), issues, false),
         );
-        memory.focus_within = focus_within;
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
         if changed {
             response.mark_changed();
@@ -412,7 +401,7 @@ impl<'a> ExpressionField<'a> {
             ExpressionFieldResponse {
                 response,
                 changed,
-                committed: committed_value,
+                committed,
                 reverted,
                 dirty,
                 validation,

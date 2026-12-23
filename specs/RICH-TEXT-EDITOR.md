@@ -101,8 +101,10 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   [form](FORM.md) that shows when the form's mode says (RC-FORM-1.4), else from the start.
 - **4.2** When the value changes to a document other than the one shown, the editor replaces
   its document as one undo step. The field commits when focus leaves it (`committed` in the
-  response) while the value differs from the committed one; `committed(&document)` lets the caller
-  hold the committed document. The field is dirty while the value differs from it, and
+  response) while the value differs from the committed one; moving between the document, the
+  toolbar and the restore button does not leave it. `committed(&document)` lets the caller hold the
+  committed document; without it a document the caller changes while no part of the field has focus
+  (another record, a late load) is the committed one from then on. The field is dirty while the value differs from it, and
   `show_restore_button` shows a restore button that puts it back.
 
 ## RC-RICH-TEXT-EDITOR-5 Commands and controller
