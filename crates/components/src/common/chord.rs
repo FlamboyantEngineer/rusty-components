@@ -33,7 +33,7 @@ impl Modifier {
         match self {
             Self::Primary if notation == Notation::Names => Self::Control,
             Self::Primary => Self::Meta,
-            other => other,
+            Self::Control | Self::Alt | Self::Shift | Self::Meta => self,
         }
     }
 

@@ -394,14 +394,12 @@ fn tab_goes_round_from_a_toolbar_at_the_edge_of_the_page() {
 
 /// The scrolling control whose text starts with `name`.
 #[cfg(all(feature = "compare", feature = "math"))]
-fn scroller<'t>(harness: &'t Harness<'_>, name: &str, role: Role) -> egui_kittest::Node<'t> {
-    let reads = |node: &egui_kittest::Node<'t>| {
-        let node = node.accesskit_node();
+fn scroller<'t>(harness: &'t Harness<'_>, name: &'t str, role: Role) -> egui_kittest::Node<'t> {
+    let by = egui_kittest::kittest::By::new().role(role);
+    harness.get(by.predicate(move |node| {
         let text = node.label().or_else(|| node.value());
         text.is_some_and(|text| text.starts_with(name))
-    };
-    let mut nodes = harness.query_all_by_role(role);
-    nodes.find(reads).expect("the scroller is there")
+    }))
 }
 
 /// Whether the control with focus keeps it while `keys` scroll it, with a button on every side.

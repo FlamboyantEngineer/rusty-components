@@ -1175,7 +1175,7 @@ fn escape_on_a_tooltip_reaches_the_dialog_around_it() {
     let mut harness = harness(true, |ui, open: &mut bool| {
         let ctx = ui.ctx().clone();
         Dialog::new("d").title("Order").show(&ctx, open, |ui, _| {
-            let _ = ui.add(Button::new("Send")).tooltip("Sends it today");
+            ui.add(Button::new("Send").tooltip("Sends it today"));
         });
     });
     while focused(&harness).as_deref() != Some("Send") {

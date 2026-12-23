@@ -2,7 +2,7 @@
 //! engine makes room for that size, which ends the application when there is none
 //! (RC-PDF-VIEWER-1.9).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use hayro::hayro_syntax::content::{TypedIter, ops::TypedInstruction};
 use hayro::hayro_syntax::object::dict::keys;
@@ -112,7 +112,7 @@ pub(crate) fn draws_too_many_forms(page: &Page<'_>) -> bool {
         if level.is_empty() {
             return false;
         }
-        let mut next: FormDraws<'_> = HashMap::new();
+        let mut next: FormDraws<'_> = BTreeMap::new();
         for (id, (times, form, resources)) in level {
             drawn = drawn.saturating_add(times);
             if drawn > MAX_FORM_DRAWS {
@@ -121,8 +121,10 @@ pub(crate) fn draws_too_many_forms(page: &Page<'_>) -> bool {
             let inside = read.entry(id).or_insert_with(|| {
                 let own = form.dict().get::<Dict<'_>>(keys::RESOURCES);
                 let resources = own.map_or(resources, Resources::new);
-                form.decoded_data()
-                    .map_or_else(|_| HashMap::new(), |content| forms_in(&content, &resources))
+                form.decoded_data().map_or_else(
+                    |_| BTreeMap::new(),
+                    |content| forms_in(&content, &resources),
+                )
             });
             for (id, (each, form, resources)) in &*inside {
                 let entry = next
@@ -138,10 +140,10 @@ pub(crate) fn draws_too_many_forms(page: &Page<'_>) -> bool {
 
 /// The forms a content stream draws: how many times, and the resources it draws them with, which
 /// a form without its own uses.
-type FormDraws<'a> = HashMap<ObjectIdentifier, (u64, Stream<'a>, Resources<'a>)>;
+type FormDraws<'a> = BTreeMap<ObjectIdentifier, (u64, Stream<'a>, Resources<'a>)>;
 
 fn forms_in<'a>(content: &[u8], resources: &Resources<'a>) -> FormDraws<'a> {
-    let mut forms = HashMap::new();
+    let mut forms = BTreeMap::new();
     let mut instructions = TypedIter::new(content);
     while let Some(instruction) = instructions.next() {
         if let TypedInstruction::XObject(drawn) = instruction

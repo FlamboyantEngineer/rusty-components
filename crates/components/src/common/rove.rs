@@ -149,7 +149,9 @@ impl Bar {
         previous: Option<Id>,
         mut kept: Kept,
     ) -> Kept {
-        let control = controls[at];
+        let Some(&control) = controls.get(at) else {
+            return kept;
+        };
         let entered = memory::load::<Kept>(ctx, self.id).is_none_or(|before| !before.inside);
         // Tab comes back in at the control focus was on last.
         if entered && tabbed_in(ctx) {
@@ -181,9 +183,10 @@ impl Bar {
         if claims && !out_of_text {
             return kept;
         }
-        if let Some(target) = self.target(ctx, controls.len(), at) {
-            focus_by_key(ctx, controls[target].id);
-            kept.stop = Some(controls[target].id);
+        let target = self.target(ctx, controls.len(), at);
+        if let Some(target) = target.and_then(|target| controls.get(target)) {
+            focus_by_key(ctx, target.id);
+            kept.stop = Some(target.id);
             kept.caret = None;
             return kept;
         }

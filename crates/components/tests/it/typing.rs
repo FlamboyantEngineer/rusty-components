@@ -501,11 +501,13 @@ struct Pages {
 }
 
 fn document(text: &str) -> RichTextDocument {
-    RichTextDocument::from_json(serde_json::json!({
+    let read = RichTextDocument::from_json(serde_json::json!({
         "type": "doc",
         "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": text }] }],
-    }))
-    .expect("the schema reads it")
+    }));
+    let document = read.unwrap_or_else(|_| RichTextDocument::empty());
+    assert_eq!(text_of(&document), text, "the schema reads the document");
+    document
 }
 
 fn text_of(document: &RichTextDocument) -> String {
@@ -542,7 +544,7 @@ fn choose(harness: &mut Harness<'_, Pages>) {
         .get_by_role_and_label(Role::Button, "Second")
         .click();
     harness.run();
-    assert_eq!(harness.state().shown, 1);
+    assert_eq!(harness.state().shown, 1, "the second record shows");
 }
 
 // RC-FIELD-6.4: a document commits to the record it was edited in.

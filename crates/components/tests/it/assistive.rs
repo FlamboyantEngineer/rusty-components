@@ -198,7 +198,8 @@ fn assert_holds<S>(harness: &Harness<'_, S>, role: Role, label: &str, inner: Rol
         .filter_map(|node| node.accesskit_node().label())
         .collect();
     assert_eq!(inside, names, "{label}");
-    assert_eq!(harness.query_all_by_role(inner).count(), names.len());
+    let all = harness.query_all_by_role(inner).count();
+    assert_eq!(all, names.len(), "{label} holds every one of them");
 }
 
 // RC-TABS-1.11: the tab list has a name and holds its tabs, and the chosen one is selected.

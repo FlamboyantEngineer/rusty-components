@@ -169,8 +169,8 @@ impl DonutChart {
                 let inner = outer * 0.6;
                 let mut start = 0.0f32;
                 let mut marks = Vec::new();
-                for (row_place, (slot, segment)) in shown.iter().enumerate() {
-                    let end = (start + shares[row_place] as f32).min(1.0);
+                for (row_place, ((slot, segment), share)) in shown.iter().zip(&shares).enumerate() {
+                    let end = (start + *share as f32).min(1.0);
                     let color = series_color(&theme, *slot, segment.tone);
                     marks.push(Mark {
                         key: (segment.id.clone(), (0, 0)),
@@ -189,9 +189,16 @@ impl DonutChart {
                     start = end;
                 }
                 let describe = |at: usize| {
-                    let segment = shown[at].1;
+                    let (Some((_, segment)), Some(share)) = (shown.get(at), shares.get(at)) else {
+                        let tip = Tip {
+                            title: None,
+                            label: String::new(),
+                            value: String::new(),
+                        };
+                        return (String::new(), tip);
+                    };
                     let value = format::number(segment.amount());
-                    let percent = format::percent(shares[at]);
+                    let percent = format::percent(*share);
                     let name = format!("{}: {value}, {percent}", segment.label);
                     let tip = Tip {
                         title: None,

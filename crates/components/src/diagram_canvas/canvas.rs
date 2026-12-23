@@ -159,7 +159,11 @@ fn dot_places(whole: Rangef, shown: Rangef) -> impl Iterator<Item = f32> {
     let first = whole.min + DOT_SPACING / 2.0;
     let index = |at: f32| ((at - first) / DOT_SPACING).ceil().max(0.0);
     let from = index(shown.min - 1.0);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Whole and not negative.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "whole and not negative"
+    )]
     let count = (index((shown.max + 1.0).min(whole.max)) - from).max(0.0) as u16;
     (0..count).map(move |step| first + (from + f32::from(step)) * DOT_SPACING)
 }

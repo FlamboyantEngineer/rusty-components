@@ -33,9 +33,12 @@ fn copied(harness: &mut Harness<'_, Host>, label: &str) -> Option<String> {
         .platform_output
         .commands
         .iter()
-        .find_map(|command| match command {
-            egui::OutputCommand::CopyText(text) => Some(text.clone()),
-            _ => None,
+        .find_map(|command| {
+            if let egui::OutputCommand::CopyText(text) = command {
+                Some(text.clone())
+            } else {
+                None
+            }
         })
 }
 
@@ -118,19 +121,19 @@ fn overflowing_code_takes_focus() {
 /// Every painted text section of the last frame: its text, colour and whether it is italic.
 fn painted_sections(harness: &Harness<'_, Host>) -> Vec<(String, egui::Color32, bool)> {
     fn collect(shape: &egui::Shape, out: &mut Vec<(String, egui::Color32, bool)>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, out)),
-            egui::Shape::Text(text) => {
-                let job = &text.galley.job;
-                for section in &job.sections {
-                    out.push((
-                        job.text[section.byte_range.start.0..section.byte_range.end.0].to_owned(),
-                        section.format.color,
-                        section.format.italics,
-                    ));
-                }
+        if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                collect(shape, out);
             }
-            _ => {}
+        } else if let egui::Shape::Text(text) = shape {
+            let job = &text.galley.job;
+            for section in &job.sections {
+                out.push((
+                    job.text[section.byte_range.start.0..section.byte_range.end.0].to_owned(),
+                    section.format.color,
+                    section.format.italics,
+                ));
+            }
         }
     }
     let mut out = Vec::new();
@@ -272,11 +275,14 @@ fn only_the_primary_button_drags_the_code_sideways() {
         },
         |harness| {
             let shapes = &harness.output().shapes;
-            let left = shapes.iter().find_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(text) if text.galley.text().starts_with("xxx") => {
+            let left = shapes.iter().find_map(|clipped| {
+                if let egui::Shape::Text(text) = &clipped.shape
+                    && text.galley.text().starts_with("xxx")
+                {
                     Some(text.pos.x)
+                } else {
+                    None
                 }
-                _ => None,
             });
             format!("{left:?}")
         },

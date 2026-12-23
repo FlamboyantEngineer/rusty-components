@@ -825,10 +825,12 @@ fn rc_diagram_canvas_6_4_an_outline_entry_says_where_it_is() {
 /// The number of dots, circles of radius 1, painted in the last frame.
 fn dots(harness: &Harness<'_, impl Sized>) -> usize {
     fn count(shape: &egui::Shape) -> usize {
-        match shape {
-            egui::Shape::Circle(circle) => usize::from(circle.radius <= 1.0),
-            egui::Shape::Vec(shapes) => shapes.iter().map(count).sum(),
-            _ => 0,
+        if let egui::Shape::Circle(circle) = shape {
+            usize::from(circle.radius <= 1.0)
+        } else if let egui::Shape::Vec(shapes) = shape {
+            shapes.iter().map(count).sum()
+        } else {
+            0
         }
     }
     let shapes = &harness.output().shapes;
