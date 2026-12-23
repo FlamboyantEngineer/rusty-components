@@ -8,13 +8,13 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
-    Button, Date, FieldReport, Glyph, Issue, Placement, PlacementAlign, Validation, Validity,
-    Variant,
+    Date, FieldReport, Issue, Placement, PlacementAlign, Validation, Validity,
     common::{focus_visible, galley, paint_focus_halo, press::pressed_within},
+    date_time_field::page_header,
     field::FrameState,
     field_value::{self, FieldOptions, field_option_setters},
-    overlay::{Float, left_popup},
-    picker::{paint_trigger, popup_frame},
+    overlay::left_popup,
+    picker::{field_popup, paint_trigger},
     strings,
 };
 
@@ -415,17 +415,8 @@ impl<'a> PeriodField<'a> {
 
         // The grid's popover.
         if memory.open {
-            let float = Float {
-                anchor: Some(trigger_rect),
-                placement: Placement::BOTTOM.align(PlacementAlign::Start),
-                offset: 4.0,
-                cross_offset: 0.0,
-                flip: true,
-                arrow: false,
-                max_width: 640.0,
-                min_width: 0.0,
-                frame: popup_frame(&theme),
-            };
+            let below = Placement::BOTTOM.align(PlacementAlign::Start);
+            let float = field_popup(&theme, trigger_rect, below);
             let mut picked = None;
             let mut moved = None;
             let page_before = memory.page;
@@ -440,55 +431,16 @@ impl<'a> PeriodField<'a> {
                             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
                             // `grid-template-columns: repeat(3, 64px); gap: 4px`.
                             let grid_width = 3.0 * 64.0 + 2.0 * 4.0;
-                            ui.allocate_ui_with_layout(
-                                vec2(grid_width, 28.0),
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    ui.set_width(grid_width);
-                                    let page = memory.page;
-                                    let previous_allowed = page > page_of(first);
-                                    let next_allowed = page < page_of(last);
-                                    let previous = ui.add(
-                                        Button::icon(Glyph::ChevronLeft, strings::PREVIOUS)
-                                            .variant(Variant::Ghost)
-                                            .size(Size::Sm)
-                                            .focusable_when_disabled(true)
-                                            .enabled(previous_allowed),
-                                    );
-                                    let heading = granularity.heading(page);
-                                    let text = galley(
-                                        ui,
-                                        heading.as_str(),
-                                        theme.font(tokens.font_size_md, Weight::Strong),
-                                    );
-                                    let room = ui.available_width() - previous.rect.width();
-                                    let (rect, response) = ui.allocate_exact_size(
-                                        vec2(room.max(0.0), 28.0),
-                                        Sense::hover(),
-                                    );
-                                    response.widget_info(|| {
-                                        WidgetInfo::labeled(Role::Heading, true, &heading)
-                                    });
-                                    ui.painter().galley(
-                                        rect.center() - text.size() / 2.0,
-                                        text,
-                                        theme.text(),
-                                    );
-                                    let next = ui.add(
-                                        Button::icon(Glyph::ChevronRight, strings::NEXT)
-                                            .variant(Variant::Ghost)
-                                            .size(Size::Sm)
-                                            .focusable_when_disabled(true)
-                                            .enabled(next_allowed),
-                                    );
-                                    if previous.clicked() && previous_allowed {
-                                        memory.page -= 12;
-                                    }
-                                    if next.clicked() && next_allowed {
-                                        memory.page += 12;
-                                    }
-                                },
+                            let page = memory.page;
+                            let (step, _) = page_header(
+                                ui,
+                                &theme,
+                                grid_width,
+                                &granularity.heading(page),
+                                [page > page_of(first), page < page_of(last)],
+                                false,
                             );
+                            memory.page += step * 12;
                             if memory.page != page_before {
                                 memory.focus = (memory.page..memory.page + 12)
                                     .find(|index| allowed(*index))

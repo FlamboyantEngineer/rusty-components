@@ -21,8 +21,8 @@ use crate::{
     },
     field::{FrameState, control_frame_shapes},
     field_value::{self, FieldOptions, field_option_setters},
-    overlay::{Float, left_popup},
-    picker::popup_frame,
+    overlay::left_popup,
+    picker::field_popup,
     strings,
 };
 
@@ -440,18 +440,10 @@ impl<'a> ColorField<'a> {
         // The picker.
         if memory.open {
             self.follow_value(&mut memory, readable);
-            let float = Float {
-                anchor: Some(frame_rect),
-                placement: Placement::BOTTOM.align(PlacementAlign::Start),
-                offset: 4.0,
-                cross_offset: 0.0,
-                flip: true,
-                arrow: false,
-                max_width: 640.0,
-                min_width: 0.0,
-                // `.ui-color-field__popover { padding: 12px }`.
-                frame: popup_frame(&theme).inner_margin(egui::Margin::same(12)),
-            };
+            let below = Placement::BOTTOM.align(PlacementAlign::Start);
+            let mut float = field_popup(&theme, frame_rect, below);
+            // `.ui-color-field__popover { padding: 12px }`.
+            float.frame = float.frame.inner_margin(egui::Margin::same(12));
             let mut panel = picker::Panel {
                 id: id.with("picker"),
                 label: self.options.label.clone(),

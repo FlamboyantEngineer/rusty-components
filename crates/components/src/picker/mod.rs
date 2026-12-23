@@ -15,9 +15,10 @@ use rusty_theme::{Size, Theme, Weight};
 use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
 
 use crate::{
-    Glyph, TextMatch, TextMatchQuery,
+    Glyph, Placement, TextMatch, TextMatchQuery,
     common::galley,
     field::{FrameState, control_frame_shapes},
+    overlay::Float,
 };
 
 /// One choice in a picker: an id the value holds, the label it shows and optional parts
@@ -720,6 +721,21 @@ pub(crate) fn popup_frame(theme: &Theme) -> egui::Frame {
         rusty_theme::radius(theme.tokens.radius),
         egui::Margin::ZERO,
     )
+}
+
+/// The popup of a field, 4 px from its trigger `anchor`: as wide as its content, up to 640 px.
+pub(crate) fn field_popup(theme: &Theme, anchor: Rect, placement: Placement) -> Float {
+    Float {
+        anchor: Some(anchor),
+        placement,
+        offset: 4.0,
+        cross_offset: 0.0,
+        flip: true,
+        arrow: false,
+        max_width: 640.0,
+        min_width: 0.0,
+        frame: popup_frame(theme),
+    }
 }
 
 /// Draws a field's trigger that holds a text: its frame, into the slot kept behind it, and

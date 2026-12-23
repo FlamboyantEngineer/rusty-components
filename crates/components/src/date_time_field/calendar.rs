@@ -10,8 +10,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Button, Date, Glyph, Placement, Variant,
     common::{focus_visible, galley, paint_focus_halo, press::pressed_within},
-    overlay::Float,
-    picker::popup_frame,
+    picker::field_popup,
     strings,
 };
 
@@ -40,6 +39,50 @@ pub(crate) fn day_name(date: Date) -> String {
 pub(crate) fn writable_days() -> (Date, Date) {
     let day = |year, month, day| Date::new(year, month, day).unwrap_or(Date::from_days(0));
     (day(1, 1, 1), day(9999, 12, 31))
+}
+
+/// The header of a page of days or periods, `width` wide: previous, the heading, next. A page
+/// that is not `offered` cannot be stepped to. Gives the step taken, -1, 0 or 1, and whether a
+/// button has focus.
+pub(crate) fn page_header(
+    ui: &mut Ui,
+    theme: &Theme,
+    width: f32,
+    heading: &str,
+    offered: [bool; 2],
+    disabled: bool,
+) -> (i64, bool) {
+    let button = |ui: &mut Ui, glyph, name: &str, offered: bool| {
+        ui.add(
+            Button::icon(glyph, name)
+                .variant(Variant::Ghost)
+                .size(Size::Sm)
+                .focusable_when_disabled(!disabled)
+                .enabled(offered && !disabled),
+        )
+    };
+    let [has_previous, has_next] = offered;
+    ui.allocate_ui_with_layout(
+        vec2(width, 28.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_width(width);
+            let previous = button(ui, Glyph::ChevronLeft, strings::PREVIOUS, has_previous);
+            let font = theme.font(theme.tokens.font_size_md, Weight::Strong);
+            let text = galley(ui, heading, font);
+            let room = ui.available_width() - previous.rect.width();
+            let (rect, response) =
+                ui.allocate_exact_size(vec2(room.max(0.0), 28.0), Sense::hover());
+            response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, heading));
+            ui.painter()
+                .galley(rect.center() - text.size() / 2.0, text, theme.text());
+            let next = button(ui, Glyph::ChevronRight, strings::NEXT, has_next);
+            let step = i64::from(next.clicked() && has_next)
+                - i64::from(previous.clicked() && has_previous);
+            (step, previous.has_focus() || next.has_focus())
+        },
+    )
+    .inner
 }
 
 /// What the calendar is given.
@@ -91,17 +134,7 @@ pub(crate) struct Shown {
 impl Calendar<'_> {
     pub(crate) fn show(self, ctx: &Context) -> Shown {
         let theme = Theme::of_ctx(ctx);
-        let float = Float {
-            anchor: Some(self.anchor),
-            placement: self.placement,
-            offset: 4.0,
-            cross_offset: 0.0,
-            flip: true,
-            arrow: false,
-            max_width: 640.0,
-            min_width: 0.0,
-            frame: popup_frame(&theme),
-        };
+        let float = field_popup(&theme, self.anchor, self.placement);
         let mut shown = self.shown();
         let ((), rect, _, _) = float.show(ctx, self.id.with("popover"), Order::Foreground, |ui| {
             crate::overlay::describe(ui, Role::Dialog, self.label);
@@ -249,46 +282,19 @@ impl Calendar<'_> {
         let (min, max) = self.limits();
         let has_previous = shown.view.month_start(0) > min;
         let has_next = shown.view.month_start(1) <= max;
-        ui.allocate_ui_with_layout(
-            vec2(width, 28.0),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.set_width(width);
-                let previous = ui.add(
-                    Button::icon(Glyph::ChevronLeft, strings::PREVIOUS)
-                        .variant(Variant::Ghost)
-                        .size(Size::Sm)
-                        .focusable_when_disabled(!self.disabled)
-                        .enabled(has_previous && !self.disabled),
-                );
-                let heading = month_heading(shown.view);
-                let text = galley(
-                    ui,
-                    heading.as_str(),
-                    theme.font(theme.tokens.font_size_md, Weight::Strong),
-                );
-                let room = ui.available_width() - previous.rect.width();
-                let (rect, response) =
-                    ui.allocate_exact_size(vec2(room.max(0.0), 28.0), Sense::hover());
-                response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &heading));
-                ui.painter()
-                    .galley(rect.center() - text.size() / 2.0, text, theme.text());
-                let next = ui.add(
-                    Button::icon(Glyph::ChevronRight, strings::NEXT)
-                        .variant(Variant::Ghost)
-                        .size(Size::Sm)
-                        .focusable_when_disabled(!self.disabled)
-                        .enabled(has_next && !self.disabled),
-                );
-                shown.has_focus |= previous.has_focus() || next.has_focus();
-                let step = i64::from(next.clicked() && has_next)
-                    - i64::from(previous.clicked() && has_previous);
-                if step != 0 {
-                    shown.view = shown.view.month_start(step);
-                    shown.focus = self.reachable(same_day_in(shown.focus, shown.view));
-                }
-            },
+        let (step, has_focus) = page_header(
+            ui,
+            theme,
+            width,
+            &month_heading(shown.view),
+            [has_previous, has_next],
+            self.disabled,
         );
+        shown.has_focus |= has_focus;
+        if step != 0 {
+            shown.view = shown.view.month_start(step);
+            shown.focus = self.reachable(same_day_in(shown.focus, shown.view));
+        }
     }
 
     /// `.ui-date-time-field__calendar-grid`: weekday headers and 28 px day cells 1 px apart.

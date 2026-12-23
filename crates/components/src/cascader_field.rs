@@ -14,8 +14,8 @@ use crate::{
     field::{FrameState, control_frame_shapes},
     field_value::{self, FieldOptions, field_option_setters},
     fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
-    overlay::{Float, height_left, left_popup},
-    picker::popup_frame,
+    overlay::{height_left, left_popup},
+    picker::field_popup,
     strings,
 };
 
@@ -617,17 +617,9 @@ impl<'a> CascaderField<'a> {
                 }
             }
         }
-        let float = Float {
-            anchor: Some(anchor),
-            placement: Placement::BOTTOM.align(PlacementAlign::Start),
-            offset: 4.0,
-            cross_offset: 0.0,
-            flip: true,
-            arrow: false,
-            max_width: ui.ctx().content_rect().width() - 16.0,
-            min_width: 0.0,
-            frame: popup_frame(&theme),
-        };
+        let below = Placement::BOTTOM.align(PlacementAlign::Start);
+        let mut float = field_popup(&theme, anchor, below);
+        float.max_width = ui.ctx().content_rect().width() - 16.0;
         let mut chosen = None;
         let mut moves: Option<Move> = None;
         let mut retry = None;
