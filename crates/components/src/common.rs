@@ -583,7 +583,6 @@ pub(crate) fn remembered_trail(ui: &Ui, id: egui::Id) -> f32 {
         .map_or(0.0, |memory| memory.trail)
 }
 
-/// Runs `add` where it can lay its parts out from its top left corner, `ui.cursor().min`. That is
 /// Keeps the trailing width of a [`row_with_trail`] of `id` whose caller stacks the parts in a
 /// narrow room, so that it puts them side by side again once they fit.
 pub(crate) fn remember_trail(ui: &Ui, id: egui::Id, trail: f32) {
@@ -594,6 +593,7 @@ pub(crate) fn remember_trail(ui: &Ui, id: egui::Id, trail: f32) {
     }
 }
 
+/// Runs `add` where it can lay its parts out from its top left corner, `ui.cursor().min`. That is
 /// the next place only in a layout that runs to the right or down: in one that runs to the left or
 /// up the corner is infinitely far away. There `add` gets a `Ui` of its own, with the room the
 /// layout has left, placed by the size `add` took the pass before: next to the widget before it,
@@ -603,6 +603,14 @@ pub(crate) fn upright<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     if ui.cursor().min.is_finite() {
         return add(ui);
     }
+    let (key, last, builder) = upright_begin(ui);
+    let shown = ui.scope_builder(builder, add);
+    upright_end(ui, key, last, shown.response.rect.size());
+    shown.inner
+}
+
+/// The parts of [`upright`] that do not depend on its closure, compiled once.
+fn upright_begin(ui: &Ui) -> (egui::Id, Option<egui::Vec2>, egui::UiBuilder) {
     let key = ui
         .unique_id()
         .with(("rusty-components/upright", ui.next_auto_id()));
@@ -610,18 +618,16 @@ pub(crate) fn upright<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let builder = egui::UiBuilder::new()
         .max_rect(upright_rect(ui, last))
         .layout(egui::Layout::top_down(egui::Align::Min));
-    let shown = ui.scope_builder(builder, add);
-    let size = shown.response.rect.size();
+    (key, last, builder)
+}
+
+/// Keeps the size [`upright`]'s content took, and lays the pass out again when it changed.
+fn upright_end(ui: &Ui, key: egui::Id, last: Option<egui::Vec2>, size: egui::Vec2) {
     if last.is_none_or(|last| (last - size).abs().max_elem() > 0.5) {
         memory::store(ui.ctx(), key, size);
-        if last.is_none() {
-            ui.ctx()
-                .request_discard("a widget in a layout from the end");
-        } else {
-            ui.ctx().request_repaint();
-        }
+        let reason = "a widget in a layout from the end";
+        lay_out_again(ui.ctx(), last.is_none(), reason);
     }
-    shown.inner
 }
 
 /// The room left in a layout that runs left or up, moved so that a widget of `size` at its top left
