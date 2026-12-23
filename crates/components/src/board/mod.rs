@@ -15,7 +15,10 @@ pub use moves::{BoardColumnMove, BoardMove, BoardPosition, apply_board_move, app
 
 use crate::{
     Button, DragHandle, EmptyState, ExpandToggle, Glyph, Variant,
-    common::{auto_scroll::auto_scroll, galley, paint_focus_inset, size_or, touch},
+    common::{
+        auto_scroll::{auto_scroll, auto_scroll_around},
+        galley, paint_focus_inset, size_or, touch,
+    },
     focus_visible, strings,
 };
 
@@ -289,6 +292,8 @@ struct Drag {
     key: String,
     origin: Pos2,
     moved: bool,
+    /// Points the host around the board has still to scroll.
+    owed: f32,
 }
 
 /// Where a dragged card would land.
@@ -621,6 +626,11 @@ impl<T> Board<'_, T> {
                 }
             });
         let _ = scroll;
+        let drags = [&mut memory.drag, &mut memory.column_drag];
+        if let Some(drag) = drags.into_iter().flatten().find(|drag| drag.moved) {
+            let drawn = Rect::from_min_max(start, ui.min_rect().max);
+            auto_scroll_around(ui, drawn, &mut drag.owed);
+        }
 
         // Drops (RC-BOARD-2.2, 3.1).
         if released {
@@ -828,6 +838,7 @@ impl<T> Board<'_, T> {
                     key: column.id.clone(),
                     origin: response.rect.center(),
                     moved: false,
+                    owed: 0.0,
                 });
             }
         } else {
@@ -845,6 +856,7 @@ impl<T> Board<'_, T> {
                         key: column.id.clone(),
                         origin,
                         moved: false,
+                        owed: 0.0,
                     });
                 }
                 column_keys(ui, &handle, self.columns, index, true, out, memory);
@@ -1101,6 +1113,7 @@ impl<T> Board<'_, T> {
                     key: key.to_owned(),
                     origin,
                     moved: false,
+                    owed: 0.0,
                 });
                 *dragged_now = true;
             }

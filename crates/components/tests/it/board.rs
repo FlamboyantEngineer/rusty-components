@@ -248,7 +248,7 @@ fn alt_arrows_move_a_card_and_keep_its_focus() {
     assert_eq!(harness.state().moves.len(), count);
 }
 
-fn press(harness: &mut Harness<'_, Desk>, at: Pos2, pressed: bool) {
+fn press(harness: &mut Harness<'_, impl Sized>, at: Pos2, pressed: bool) {
     harness.event(Event::PointerButton {
         pos: at,
         button: PointerButton::Primary,
@@ -452,6 +452,112 @@ fn a_card_held_at_the_edge_scrolls_to_the_columns_out_of_view() {
         .map(|moved| moved.column.as_str())
         .collect();
     assert_eq!(moved, ["done"]);
+}
+
+/// A board of 30 cards in one column with a list of its own after it, both in host scroll areas
+/// when `inside` is set, else only the list. The state is the offsets of the two areas and the
+/// moves.
+fn tall_board(inside: bool) -> Harness<'static, (f32, f32, Vec<BoardMove>)> {
+    let columns = [BoardColumn::new("todo", "To do")];
+    let cards: Vec<String> = (0..30).map(|n| format!("card {n}")).collect();
+    Harness::builder()
+        .with_size(egui::vec2(400.0, 600.0))
+        .build_ui_state(
+            move |ui, state: &mut (f32, f32, Vec<BoardMove>)| {
+                let mut draw = |ui: &mut egui::Ui, height: f32| {
+                    ui.set_max_height(height);
+                    let response = Board::new(
+                        "Chores",
+                        &columns,
+                        &cards,
+                        |card: &String| card.clone(),
+                        |_: &String| "todo".to_owned(),
+                    )
+                    .reorder(true)
+                    .show(ui, |ui, card, _| {
+                        ui.label(card.as_str());
+                    });
+                    state.2.extend(response.moved);
+                };
+                if inside {
+                    state.0 = egui::ScrollArea::vertical()
+                        .id_salt("host")
+                        .max_height(300.0)
+                        .show(ui, |ui| draw(ui, 300.0))
+                        .state
+                        .clamped_offset()
+                        .y;
+                } else {
+                    let place =
+                        egui::Rect::from_min_size(ui.cursor().min, egui::vec2(380.0, 300.0));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
+                        ui.set_clip_rect(place);
+                        draw(ui, 300.0);
+                    });
+                }
+                let place =
+                    egui::Rect::from_min_size(egui::pos2(8.0, 400.0), egui::vec2(380.0, 150.0));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
+                    state.1 = egui::ScrollArea::vertical()
+                        .id_salt("other")
+                        .max_height(150.0)
+                        .show(ui, |ui| ui.allocate_space(egui::vec2(100.0, 2000.0)))
+                        .state
+                        .clamped_offset()
+                        .y;
+                });
+            },
+            (0.0, 0.0, Vec::new()),
+        )
+}
+
+#[test]
+fn a_card_held_at_the_edge_scrolls_the_host_around_the_board() {
+    // RC-DRAG-HANDLE-1.5
+    for inside in [true, false] {
+        let mut harness = tall_board(inside);
+        harness.run();
+        let from = harness
+            .get_by_role_and_label(Role::Row, "card 1")
+            .rect()
+            .center();
+        harness.event(Event::PointerMoved(from));
+        harness.step();
+        press(&mut harness, from, true);
+        harness.step();
+        let edge = egui::pos2(from.x, 300.0);
+        harness.event(Event::PointerMoved(edge));
+        for _ in 0..200 {
+            harness.step();
+        }
+        let (host, other, _) = harness.state();
+        assert!(other.abs() < 0.1, "another area stays: {other}");
+        if !inside {
+            continue;
+        }
+        assert!(*host > 200.0, "the host scrolled: {host}");
+        press(&mut harness, edge, false);
+        harness.run();
+        let moves = &harness.state().2;
+        assert_eq!(moves.len(), 1);
+        assert_eq!(moves[0].key, "card 1");
+        assert_eq!(moves[0].target.as_deref(), Some("card 29"));
+        // And back up.
+        let from = harness
+            .get_by_role_and_label(Role::Row, "card 28")
+            .rect()
+            .center();
+        harness.event(Event::PointerMoved(from));
+        harness.step();
+        press(&mut harness, from, true);
+        harness.step();
+        harness.event(Event::PointerMoved(egui::pos2(from.x, 10.0)));
+        for _ in 0..200 {
+            harness.step();
+        }
+        let host = harness.state().0;
+        assert!(host < 5.0, "the start came back: {host}");
+    }
 }
 
 fn focused(harness: &Harness<'_, Desk>, card: &str) -> bool {
