@@ -284,10 +284,11 @@ fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, current: bool) -> Res
     let tokens = theme.tokens;
     let mark_side = size.mark_size(tokens);
     let (_, mark, mut response) = mark_row(ui, size, Vec2::splat(mark_side), 6.0, label, &theme);
-    if response.clicked() && !current {
+    let picked = crate::form::flips(ui, &response);
+    if picked && !current {
         response.mark_changed();
     }
-    let selected = current || response.clicked();
+    let selected = current || picked;
     let enabled = ui.is_enabled();
     crate::common::access::widget_info(&response, &|| {
         WidgetInfo::selected(Role::RadioButton, enabled, selected, label.text())

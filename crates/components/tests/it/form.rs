@@ -10,8 +10,8 @@ use egui_kittest::{
 use rusty_components::{
     Accordion, BooleanField, BooleanVariant, Button, Checkbox, Choice, ChoiceGroup, Decimal,
     Disclosure, Form, Issue, LabelLayout, MultiChoiceGroup, MultiDateField, NumberField,
-    PeriodField, PinInput, Problem, ProblemList, PropertySection, RatingField, RelativeDateField,
-    Section, Severity, Switch, TagsInput, TextField, ValidationMode,
+    PeriodField, PinInput, Problem, ProblemList, PropertySection, Radio, RatingField,
+    RelativeDateField, Section, Severity, Switch, TagsInput, TextField, ValidationMode,
 };
 
 /// A host of one form: a required name, a code of at least three characters and a read-only
@@ -755,6 +755,60 @@ fn enter_on_a_checkbox_submits_the_form() {
         assert!(on[index], "Space flips {label}");
         assert_eq!(state.2, index as u32 + 1);
     }
+}
+
+// RC-FORM-1.9, RC-CHOICE-1.1, RC-CHOICE-GROUP-2.4, RC-RATING-FIELD-2.4: Enter on a radio or on a
+// checkbox of a group submits the form and picks nothing; Space picks it.
+#[test]
+fn enter_on_a_choice_submits_the_form() {
+    type State = (u8, Option<u8>, Vec<u8>, Option<f64>, u32);
+    let mut harness = Harness::new_ui_state(
+        |ui, (plain, one, many, rating, submitted): &mut State| {
+            let form = Form::new("choices").show(ui, |ui, _| {
+                ui.add(Radio::new(plain, 1, "Plain"));
+                let _ = ChoiceGroup::new("One of", one)
+                    .choice(Choice::new(1, "Red"))
+                    .show(ui);
+                let _ = MultiChoiceGroup::new("Many of", many)
+                    .select_all("All")
+                    .choice(Choice::new(1, "Monday"))
+                    .choice(Choice::new(2, "Tuesday"))
+                    .show(ui);
+                let _ = RatingField::new("Rating", rating).show(ui);
+            });
+            *submitted += u32::from(form.submitted);
+        },
+        State::default(),
+    );
+    for (index, (role, label)) in [
+        (Role::RadioButton, "Plain"),
+        (Role::RadioButton, "Red"),
+        (Role::CheckBox, "Monday"),
+        (Role::CheckBox, "All"),
+        (Role::RadioButton, "1 out of 5"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        harness.get_by_role_and_label(role, label).focus();
+        harness.run();
+        let before = harness.state().clone();
+        harness.key_press(Key::Enter);
+        harness.run();
+        let entered = harness.state().clone();
+        assert_eq!(entered.4, index as u32 + 1, "{label} submits");
+        assert_eq!(
+            (entered.0, entered.1, &entered.2, entered.3),
+            (before.0, before.1, &before.2, before.3),
+            "{label} keeps its value"
+        );
+        harness.key_press(Key::Space);
+        harness.run();
+        assert_eq!(harness.state().4, index as u32 + 1);
+    }
+    let (plain, one, many, rating, _) = harness.state();
+    assert_eq!((*plain, *one, many.as_slice()), (1, Some(1), &[1, 2][..]));
+    assert_eq!(*rating, Some(1.0));
 }
 
 fn press_label(harness: &mut Harness<'_, impl Sized>, label: &str) {

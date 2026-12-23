@@ -30,6 +30,8 @@ in place of a choice's root).
 - **2.3** A disabled choice is skipped by the arrows; a disabled group disables every radio. A
   read-only group keeps its radios focusable and its selection shown, draws unselected rings
   dashed, and refuses every pick: the arrows only move focus.
+- **2.4** Space picks the focused radio or toggles the focused checkbox (RC-CHOICE-GROUP-4). Enter
+  leaves the value, and submits the form around the group (RC-FORM-1.9).
 
 ## RC-CHOICE-GROUP-3 Field behaviour
 

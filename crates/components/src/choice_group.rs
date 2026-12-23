@@ -307,7 +307,7 @@ fn radios<K: Clone + PartialEq + Hash>(
             response.widget_info(|| {
                 WidgetInfo::selected(Role::RadioButton, enabled, is_selected, choice.label.text())
             });
-            if response.clicked() && !state.locked {
+            if crate::form::flips(ui, &response) && !state.locked {
                 pick = Some(Some(choice.value.clone()));
                 ui.memory_mut(|memory| memory.request_focus(choice_id));
             }
@@ -724,7 +724,7 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
             });
         }
         focus_within |= response.has_focus();
-        if response.clicked() && !state.locked {
+        if crate::form::flips(ui, &response) && !state.locked {
             // Ticks every enabled choice, or clears them all once all are ticked; disabled and
             // unlisted values stay as they are, in order.
             let mut next: Vec<K> = value
@@ -783,7 +783,7 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
                 WidgetInfo::selected(Role::CheckBox, enabled, checked, choice.label.text())
             });
             focus_within |= response.has_focus();
-            if response.clicked() && !state.locked {
+            if crate::form::flips(ui, &response) && !state.locked {
                 let next = if checked {
                     value
                         .iter()

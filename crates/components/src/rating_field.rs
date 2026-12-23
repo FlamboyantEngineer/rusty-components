@@ -3,8 +3,7 @@
 //! `Rating`).
 
 use egui::{
-    CursorIcon, Id, Key, PointerButton, Rect, Response, Role, Sense, Ui, Widget, WidgetInfo,
-    accesskit, pos2, vec2,
+    CursorIcon, Id, Key, Rect, Response, Role, Sense, Ui, Widget, WidgetInfo, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme};
 
@@ -318,7 +317,7 @@ impl RatingLook {
             if response.hovered() && !state.locked {
                 preview = Some(*rating);
             }
-            if response.clicked_by(PointerButton::Primary) || response.clicked() {
+            if crate::form::flips(ui, &response) {
                 if !state.locked {
                     pick = Some(Some(*rating));
                 }
