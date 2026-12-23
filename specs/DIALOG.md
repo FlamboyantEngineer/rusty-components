@@ -52,7 +52,9 @@
 
 ## RC-DIALOG-6 Keyboard
 
-- **6.1** Control+Enter (Command+Enter on macOS) runs the primary action when it can run.
+- **6.1** Control+Enter (Command+Enter on macOS) runs the primary action when it can run, once
+  however long it is held, and does nothing to the control that has focus: no button is pressed
+  and no list, menu or calendar opens. A text box reads its keys first.
 - **6.3** `DialogControl::run_primary_action` runs it from the content as a press would, and
   `DialogControl::close` closes the dialog.
 

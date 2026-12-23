@@ -429,7 +429,7 @@ impl<'a> Dialog<'a> {
             .data(|data| data.get_temp::<(u64, InitialFocus)>(opened_id))
             .unwrap_or_default();
         let focus_button = initial == InitialFocus::None && pass == opened + 1;
-        stack_touch(ctx, id);
+        let on_top = stack_touch(ctx, id);
         let theme = Theme::of_ctx(ctx);
         let screen = ctx.content_rect();
         let opacity = fade(ctx, id);
@@ -445,6 +445,14 @@ impl<'a> Dialog<'a> {
             close_clicked: false,
         };
         let primary_ready = self.primary_ready();
+        let take_submit = || {
+            ctx.input_mut(|input| crate::common::press::take(input, Modifiers::COMMAND, Key::Enter))
+        };
+        // Taken before the content, so the control that has focus, which egui presses on any
+        // Enter, is left alone; a text box reads its keys first (RC-DIALOG-6.1).
+        if on_top && self.primary.is_some() && !ctx.text_edit_focused() {
+            control.run_primary = take_submit();
+        }
         // A pending action holds it open against every dismissal (RC-DIALOG-2.4).
         let dismiss = self.dismissible();
         let escape_dismiss = self.escape_dismiss;
@@ -499,10 +507,7 @@ impl<'a> Dialog<'a> {
             false
         };
         let top = super::stack_touch(ctx, id);
-        if top
-            && primary_ready
-            && ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Enter))
-        {
+        if top && primary_ready && take_submit() {
             control.run_primary = true;
         }
         if control.run_primary && primary_ready && parts.action.is_none() {
