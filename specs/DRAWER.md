@@ -26,7 +26,8 @@
 
 ## RC-DRAWER-4 Naming
 
-- **4.1** The title is a heading that names the drawer.
+- **4.1** The title is a level 2 heading that names the drawer; headings in its content start at
+  level 3.
 - **4.2** The footer follows the body and may close the drawer through its `Close`.
 
 Differences from ui-components: no snap points and no nested drawer stack; egui has no reading

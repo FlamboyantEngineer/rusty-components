@@ -15,6 +15,7 @@ use super::model::{
 };
 use crate::common::access::accesskit_node;
 use crate::common::{focus_by_key, focus_visible, live_region, paint_focus_halo, row_with_trail};
+use crate::heading::Heading;
 use crate::text_match::match_job;
 use crate::{
     Button, EmptyState, Glyph, SearchField, Size, TextMatchQuery, Tree, TreeNode, TreeState,
@@ -626,18 +627,7 @@ fn page_header(
                 )
                 .clicked();
         }
-        let title = ui.add(
-            Label::new(
-                egui::RichText::new(&section.label)
-                    .font(theme.font(tokens.font_size_lg, Weight::Strong))
-                    .color(theme.text()),
-            )
-            .wrap(),
-        );
-        crate::common::access::widget_info(&title, &|| {
-            egui::WidgetInfo::labeled(egui::Role::Heading, true, &section.label)
-        });
-        accesskit_node(ui.ctx(), title.id, &mut |node| node.set_level(2));
+        let title = ui.add(Heading::new(&section.label, 2));
         // `tabindex={-1}`: a focus stop only while it has the focus it was given.
         match focus {
             Some(FocusRing::Shown) => focus_by_key(ui.ctx(), title.id),

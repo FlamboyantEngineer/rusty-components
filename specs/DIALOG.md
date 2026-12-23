@@ -35,7 +35,8 @@
 
 ## RC-DIALOG-4 Naming
 
-- **4.1** The title names the dialog; without one, `label` does. The description describes it.
+- **4.1** The title, a level 2 heading, names the dialog; without one, `label` does. Headings in
+  the content start at level 3. The description describes it.
 - **4.2** The close button is an icon button named "Close".
 - **4.3** A tone draws its glyph before the title (info, success and warning by default; `icon`
   replaces or removes it), and danger makes the primary action destructive.

@@ -1,6 +1,7 @@
 //! Tour (`specs/TOUR.md`).
 
-use crate::common::{access::info_labeled, memory};
+use crate::common::memory;
+use crate::heading::Heading;
 use crate::strings;
 use egui::{Color32, Context, CornerRadius, Id, Margin, Order, Rect, Stroke, Ui, accesskit::Role};
 use rusty_theme::{Size, Theme, Weight};
@@ -266,15 +267,8 @@ fn dialog(
     ui.spacing_mut().item_spacing.y = 8.0;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        let title = ui.add(
-            egui::Label::new(
-                egui::RichText::new(&step.title)
-                    .font(theme.font(tokens.font_size, Weight::Strong))
-                    .color(theme.text()),
-            )
-            .wrap(),
-        );
-        info_labeled(&title, Role::Heading, true, &step.title);
+        let font = theme.font(tokens.font_size, Weight::Strong);
+        ui.add(Heading::new(&step.title, 2).font(font));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             muted_text(ui, &progress, tokens.font_size_sm);
         });

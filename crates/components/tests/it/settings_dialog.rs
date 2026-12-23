@@ -2,10 +2,7 @@
 //! would.
 
 use egui::{Response, Role, Ui, pos2, vec2};
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Button, Input, SettingsApplyMode, SettingsDialog, SettingsDialogState, SettingsItem,
     SettingsPage, SettingsPane, SettingsSection, SettingsView, SettingsViewState, Switch,
@@ -330,6 +327,7 @@ fn scroll_page(harness: &mut Harness<'_, ViewLab>) {
     harness.hover_at(pos2(600.0, 300.0));
     harness.run();
     harness.event(egui::Event::MouseWheel {
+        source: egui::MouseWheelSource::Wheel,
         unit: egui::MouseWheelUnit::Point,
         delta: vec2(0.0, -600.0),
         phase: egui::TouchPhase::Move,

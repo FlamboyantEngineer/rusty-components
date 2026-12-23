@@ -1,6 +1,7 @@
 //! Popover (`specs/POPOVER.md`).
 
 use crate::common::access::accesskit_node;
+use crate::heading::with_section_level;
 use crate::strings;
 use egui::{Color32, Context, Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
 use rusty_theme::Theme;
@@ -184,7 +185,9 @@ impl Popover {
         let mut content = Some(content);
         let mut inner = None;
         let shown = self.show_open_dyn(ctx, open, trigger, anchor, &mut |ui, close| {
-            inner = content.take().map(|content| content(ui, close));
+            inner = content
+                .take()
+                .map(|content| with_section_level(ui, 2, |ui| content(ui, close)));
         });
         PopoverResponse {
             open: shown.open,

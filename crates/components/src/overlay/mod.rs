@@ -1094,17 +1094,12 @@ pub(crate) fn title_row(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         let font = theme.font(font_size, rusty_theme::Weight::Strong);
-        let label =
-            egui::Label::new(egui::RichText::new(title).font(font).color(theme.text())).wrap();
         let reserve = if close.is_some() { 32.0 } else { 0.0 };
         ui.allocate_ui_with_layout(
             vec2((ui.available_width() - reserve).max(40.0), 0.0),
             egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
             |ui| {
-                let response = ui.add(label);
-                widget_info(&response, &|| {
-                    WidgetInfo::labeled(Role::Heading, true, title)
-                });
+                ui.add(crate::heading::Heading::new(title, 2).font(font));
             },
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

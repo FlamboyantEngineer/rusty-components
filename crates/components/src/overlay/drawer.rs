@@ -1,12 +1,12 @@
 //! Drawer (`specs/DRAWER.md`).
 
-use crate::common::access::widget_info;
+use crate::heading::{Heading, with_section_level};
 use crate::strings;
 use egui::{
     Context, CornerRadius, Id, Margin, Order, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder,
     accesskit::Role, pos2, vec2,
 };
-use rusty_theme::{Size, Theme, Weight};
+use rusty_theme::{Size, Theme};
 
 use super::{Close, CloseReason, Edge, Focus, InitialFocus, blocking_layer, settle, stack_touch};
 use crate::{Button, Glyph, Variant};
@@ -138,7 +138,9 @@ impl<'a> Drawer<'a> {
         let mut content = Some(content);
         let mut inner = None;
         let shown = self.show_dyn(ctx, open, &mut |ui, close| {
-            inner = content.take().map(|content| content(ui, close));
+            inner = content
+                .take()
+                .map(|content| with_section_level(ui, 2, |ui| content(ui, close)));
         });
         DrawerResponse {
             closed: shown.closed,
@@ -323,17 +325,7 @@ impl<'a> Drawer<'a> {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 12.0;
                         if let Some(title) = &self.title {
-                            let response = ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(title)
-                                        .font(theme.font(tokens.font_size_lg, Weight::Strong))
-                                        .color(theme.text()),
-                                )
-                                .wrap(),
-                            );
-                            widget_info(&response, &|| {
-                                egui::WidgetInfo::labeled(Role::Heading, true, title)
-                            });
+                            ui.add(Heading::new(title, 2));
                         }
                         if self.close_button {
                             ui.with_layout(

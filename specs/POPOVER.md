@@ -37,5 +37,6 @@
 
 ## RC-POPOVER-3 Naming
 
-- **3.1** The title is the dialog's name; without one, `label` names it.
+- **3.1** The title is a level 2 heading and the dialog's name; without one, `label` names it.
+  Headings in the content start at level 3.
 - **3.2** The close button is an icon button named "Close".

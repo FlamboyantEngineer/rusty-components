@@ -1426,7 +1426,7 @@ fn a_spent_opener_in_a_dialog_keeps_focus_in_it() {
 fn refusing(ui: &mut egui::Ui, kind: &str, open: &mut bool, text: &mut String) {
     let ctx = ui.ctx().clone();
     let anchor = ui.add(Button::new("Anchor")).rect;
-    let field = |ui: &mut egui::Ui| {
+    let mut field = |ui: &mut egui::Ui| {
         ui.add(Button::new("First"));
         ui.add(Input::new(text).label("Name"));
         DropdownMenu::new("Menu").show(ui, |menu| {
@@ -1694,7 +1694,8 @@ fn every_toast_of_a_pile_is_announced() {
     });
     harness.run_steps(PASSES);
     for title in ["One", "Two", "Three", "Four"] {
-        let node = harness.get_by_role_and_label(Role::Alert, &format!("{title} Saved"));
+        let label = format!("{title} Saved");
+        let node = harness.get_by_role_and_label(Role::Alert, &label);
         let node = node.accesskit_node();
         assert_eq!(node.live(), egui::accesskit::Live::Assertive, "{title}");
     }
@@ -1787,4 +1788,54 @@ fn a_press_just_below_a_short_dialog_closes_it() {
     assert!(*harness.state(), "the footer's padding is the panel's");
     click_at(&mut harness, pos2(400.0, save.bottom() + 40.0));
     assert!(!*harness.state());
+}
+
+// RC-DIALOG-4.1, RC-DRAWER-4.1, RC-POPOVER-3.1, RC-TOUR-1.2: a title is a heading of level 2, and
+// headings in the content start at 3 whatever section the overlay was opened from.
+#[test]
+fn overlay_titles_are_headings_of_level_two() {
+    let level = |harness: &Harness<'_, bool>, label: &str| {
+        let heading = harness.get_by_role_and_label(Role::Heading, label);
+        heading.accesskit_node().data().level()
+    };
+    for kind in ["dialog", "drawer", "popover"] {
+        let harness = harness(true, move |ui, open| {
+            rusty_components::heading::with_section_level(ui, 4, |ui| {
+                let ctx = ui.ctx().clone();
+                let inside = |ui: &mut egui::Ui| {
+                    rusty_components::EmptyState::new("Nothing here").show(ui, |_| {});
+                };
+                match kind {
+                    "dialog" => {
+                        Dialog::new("d")
+                            .title("Title")
+                            .show(&ctx, open, |ui, _| inside(ui));
+                    }
+                    "drawer" => {
+                        Drawer::new("d")
+                            .title("Title")
+                            .show(&ctx, open, |ui, _| inside(ui));
+                    }
+                    _ => {
+                        Popover::new("d").title("Title").show_open(
+                            &ctx,
+                            open,
+                            None,
+                            Rect::ZERO,
+                            |ui, _| inside(ui),
+                        );
+                    }
+                }
+                rusty_components::EmptyState::new("Page").show(ui, |_| {});
+            });
+        });
+        assert_eq!(level(&harness, "Title"), Some(2), "{kind}");
+        assert_eq!(level(&harness, "Nothing here"), Some(3), "{kind}");
+        assert_eq!(level(&harness, "Page"), Some(5), "{kind}");
+    }
+    let tour = harness(true, |ui, open| {
+        let steps = [TourStep::new("Title", "Text")];
+        Tour::new("t", &steps).show(ui.ctx(), open, &mut 0);
+    });
+    assert_eq!(level(&tour, "Title"), Some(2));
 }

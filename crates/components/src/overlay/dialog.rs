@@ -1,6 +1,7 @@
 //! Dialog, sheet and confirmation dialog (`specs/DIALOG.md`).
 
-use crate::common::access::{accesskit_node, info_labeled, widget_info};
+use crate::common::access::{accesskit_node, info_labeled};
+use crate::heading::{Heading, with_section_level};
 use crate::strings;
 use egui::{
     Align2, Area, Color32, Context, Id, Key, Margin, Modifiers, Order, Rect, Response, ScrollArea,
@@ -404,7 +405,9 @@ impl<'a> Dialog<'a> {
         let mut content = Some(content);
         let mut inner = None;
         let shown = self.show_dyn(ctx, open, &mut |ui, control| {
-            inner = content.take().map(|content| content(ui, control));
+            inner = content
+                .take()
+                .map(|content| with_section_level(ui, 2, |ui| content(ui, control)));
         });
         DialogResponse {
             action: shown.action,
@@ -708,18 +711,7 @@ impl<'a> Dialog<'a> {
                                 };
                                 icon.paint(ui.painter(), rect, color);
                             }
-                            let response = ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(title)
-                                        .font(theme.font(tokens.font_size_lg, Weight::Strong))
-                                        .color(theme.text()),
-                                )
-                                .wrap(),
-                            );
-                            let title = title.clone();
-                            widget_info(&response, &|| {
-                                egui::WidgetInfo::labeled(Role::Heading, true, &title)
-                            });
+                            ui.add(Heading::new(title, 2));
                         });
                     }
                     if let Some(description) = &description {
