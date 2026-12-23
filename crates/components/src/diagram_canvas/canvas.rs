@@ -2,7 +2,10 @@
 //! palette above it (RC-DIAGRAM-CANVAS-1 to 5).
 
 use crate::common::access;
-use std::collections::{BTreeSet, HashMap};
+use std::{
+    cell::OnceCell,
+    collections::{BTreeSet, HashMap},
+};
 
 use egui::{
     Align2, CursorIcon, Id, Key, Modifiers, Painter, Pos2, Rangef, Rect, Role, Sense, Shape,
@@ -11,14 +14,14 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use super::model::{
-    DiagramDirection, diagram_bounds, find_connected_node, node_links, snap_to_grid,
+    DiagramDirection, DiagramLinks, diagram_bounds, find_connected_node, snap_to_grid,
     spread_parallel_edges,
 };
 use super::route::{port_point, route_diagram_edge};
 use super::{
-    Connecting, DiagramConnection, DiagramEdge, DiagramEdgeEnd, DiagramEdgeRouting, DiagramNode,
-    DiagramNodeAddRequest, DiagramNodeState, DiagramPaletteItem, DiagramPort, DiagramViewport,
-    MAX_ZOOM, MIN_ZOOM, Memory, Moving, effective_selection, node_id, select,
+    Connecting, DiagramConnection, DiagramEdge, DiagramEdgeEnd, DiagramEdgeRouting, DiagramLink,
+    DiagramNode, DiagramNodeAddRequest, DiagramNodeState, DiagramPaletteItem, DiagramPort,
+    DiagramViewport, MAX_ZOOM, MIN_ZOOM, Memory, Moving, effective_selection, node_id, select,
 };
 use crate::{
     SelectionMode,
@@ -179,6 +182,9 @@ struct DrawnEdge {
     label: Option<Rect>,
 }
 
+/// The nodes a node leads to and comes from, by its id.
+type LinksOf<'a> = dyn Fn(&str) -> (Vec<DiagramLink>, Vec<DiagramLink>) + 'a;
+
 /// One port as drawn this pass, for dropping a connection on it.
 struct DrawnPort {
     node: String,
@@ -247,12 +253,19 @@ pub(super) fn show(
     // Nodes (RC-DIAGRAM-CANVAS-1.2, 4, 6).
     refocus_removed(ui, state, &view, nodes);
     let refocus = state.memory.refocus.take();
+    // Gathered only for a screen reader, by the first node it describes.
+    let links = OnceCell::new();
+    let links_of = |id: &str| {
+        links
+            .get_or_init(|| DiagramLinks::of(nodes, edges))
+            .of_node(id)
+    };
     for node in nodes.iter() {
         draw_node(
             ui,
             state,
             &view,
-            (node, nodes, edges),
+            (node, nodes, &links_of),
             refocus.as_deref(),
             &mut found,
         );
@@ -586,7 +599,7 @@ fn draw_node(
     ui: &mut Ui,
     state: &mut Pass<'_>,
     view: &View,
-    (node, nodes, edges): (&DiagramNode, &[DiagramNode], &[DiagramEdge]),
+    (node, nodes, links_of): (&DiagramNode, &[DiagramNode], &LinksOf<'_>),
     refocus: Option<&str>,
     found: &mut Found,
 ) {
@@ -597,7 +610,7 @@ fn draw_node(
     let corner = rusty_theme::radius(state.theme.tokens.radius * view.scale);
     paint_node_box(state, view, node, (screen, corner), selected);
     let response = node_content(ui, state, view, node, (id, screen), selected);
-    describe_node(ui.ctx(), id, node, (nodes, edges), selected);
+    describe_node(ui.ctx(), id, node, links_of, selected);
     if focus_visible(&response) {
         paint_focus_halo(&view.painter, screen, corner, state.theme);
     }
@@ -726,12 +739,12 @@ fn describe_node(
     ctx: &egui::Context,
     id: Id,
     node: &DiagramNode,
-    (nodes, edges): (&[DiagramNode], &[DiagramEdge]),
+    links_of: &LinksOf<'_>,
     selected: bool,
 ) {
     access::accesskit_node(ctx, id, &mut |builder| {
         builder.set_role_description(strings::DIAGRAM_NODE);
-        let (outgoing, incoming) = node_links(&node.id, nodes, edges);
+        let (outgoing, incoming) = links_of(&node.id);
         let mut description: Vec<String> = Vec::new();
         if let Some(text) = &node.description {
             description.push(text.clone());
@@ -739,7 +752,7 @@ fn describe_node(
         if selected {
             description.push(strings::DIAGRAM_SELECTED.to_owned());
         }
-        let list = |links: &[super::DiagramLink]| {
+        let list = |links: &[DiagramLink]| {
             links
                 .iter()
                 .map(|link| link.text.as_str())
