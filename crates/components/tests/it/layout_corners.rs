@@ -7,10 +7,7 @@ use egui::{
     Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, Scene, Sense, Shape, Ui,
     emath::TSTransform, pos2, vec2,
 };
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     ActionOverflow, ActionRow, ActionRowResponse, Button, Carousel, DragTrigger, Label, ListView,
     ListViewEntry, ListViewItem, Marker, MarkerVariant, NavigationRail, Orientation, Pane,

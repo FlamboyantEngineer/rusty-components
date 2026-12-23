@@ -298,15 +298,7 @@ impl ActionRow {
         let gap = if size == Size::Lg { 4.0 } else { 2.0 };
         let keys: Vec<Id> = actions.iter().map(|action| id.with(&action.id)).collect();
         let mut widths = Widths::load(ui.ctx(), id);
-        for (action, &key) in actions.iter().zip(&keys) {
-            if widths.get(key).is_none() {
-                let button = action.button(size);
-                let width = measure(ui, key, |ui| {
-                    ui.add(button);
-                });
-                widths.record(key, width);
-            }
-        }
+        measure_new(ui, &mut widths, size, actions, &keys);
         let sizes: Vec<f32> = keys
             .iter()
             .map(|k| widths.get(*k).unwrap_or(height))
@@ -582,6 +574,19 @@ impl Shown<'_> {
             (Some(id), _, _) | (None, false, Some(id)) => Some(id),
             (None, true, _) => Some("\u{0}more".to_owned()),
             (None, false, None) => None,
+        }
+    }
+}
+
+/// Measures the actions whose widths are not known yet.
+fn measure_new(ui: &mut Ui, widths: &mut Widths, size: Size, actions: &[RowAction], keys: &[Id]) {
+    for (action, &key) in actions.iter().zip(keys) {
+        if widths.get(key).is_none() {
+            let button = action.button(size);
+            let width = measure(ui, key, |ui| {
+                ui.add(button);
+            });
+            widths.record(key, width);
         }
     }
 }
