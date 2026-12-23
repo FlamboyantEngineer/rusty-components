@@ -233,6 +233,10 @@ impl<'n> TreeIndex<'n> {
 
     /// The chosen nodes of `value`: with propagation, a branch is chosen exactly when all its
     /// children are, and its own id counts only when branches are choosable.
+    #[expect(
+        clippy::iter_over_hash_type,
+        reason = "a set union does not depend on the order it is built in"
+    )]
     pub(crate) fn chosen(&self, value: &[String], propagation: bool) -> HashSet<usize> {
         let mut chosen: HashSet<usize> = value.iter().filter_map(|id| self.find(id)).collect();
         if propagation {

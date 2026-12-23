@@ -539,7 +539,7 @@ impl LinkedChannel {
     pub(crate) fn axis_format(&self) -> Option<&dyn Fn(f64) -> String> {
         self.format_y
             .as_deref()
-            .map(|format_y| format_y as &dyn Fn(f64) -> String)
+            .map(|format_y| -> &dyn Fn(f64) -> String { format_y })
     }
 
     /// The y axis's full range: `y_range`, else the samples, limits, reference, band, threshold

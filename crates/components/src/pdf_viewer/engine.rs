@@ -491,10 +491,11 @@ impl Engine {
             return;
         };
         match &self.thread {
-            Some(thread) => {
-                let _ = thread.jobs.send(work.job(open));
-                self.waiting.push(work);
+            // A worker that hung up answers nothing: the work fails at once.
+            Some(thread) if thread.jobs.send(work.job(open)).is_err() => {
+                self.given_up.push(work.failed(open.lifetime));
             }
+            Some(_) => self.waiting.push(work),
             // No worker could take over from the last one.
             None => self.given_up.push(work.failed(open.lifetime)),
         }
@@ -584,8 +585,14 @@ impl Engine {
         self.given_up.push(work.failed(lifetime));
         let waiting = std::mem::take(&mut self.waiting);
         if work != Work::Open {
-            // Without another worker the rest fails as it is asked for.
-            let _ = self.begin(ctx);
+            // Without another worker (one that cannot start leaves none) the rest fails as it is
+            // asked for.
+            if self.begin(ctx).is_err() {
+                debug_assert!(
+                    self.thread.is_none(),
+                    "a worker that failed to start is not kept"
+                );
+            }
             for other in waiting.into_iter().filter(|other| *other != work) {
                 self.submit(other);
             }
@@ -636,6 +643,13 @@ impl Engine {
     }
 
     /// Keeps only these drawings wanted: the others are skipped if not yet started.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(
+            clippy::needless_pass_by_ref_mut,
+            reason = "the native engine drops waiting work too; the web one has none waiting"
+        )
+    )]
     pub(crate) fn retain(&mut self, keep: impl Fn(&RenderKey) -> bool) {
         #[cfg(not(target_arch = "wasm32"))]
         self.waiting
@@ -678,7 +692,6 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use std::fmt::Write as _;
 
     use super::*;
 
@@ -760,7 +773,10 @@ mod tests {
         }
         let mut file = "%PDF-1.4\n".to_owned();
         for (index, object) in objects.iter().enumerate() {
-            let _ = write!(file, "{} 0 obj\n{object}\nendobj\n", index + 1);
+            crate::common::append(
+                &mut file,
+                format_args!("{} 0 obj\n{object}\nendobj\n", index + 1),
+            );
         }
         file += "trailer\n<< /Root 1 0 R >>\n%%EOF\n";
         Arc::from(file.into_bytes())

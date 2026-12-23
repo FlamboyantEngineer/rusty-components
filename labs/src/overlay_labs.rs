@@ -310,7 +310,7 @@ pub fn popover(ui: &mut Ui, state: &mut OverlayState) {
 }
 
 /// Hover cards.
-pub fn hover_card(ui: &mut Ui, state: &mut OverlayState) {
+pub fn hover_card(ui: &mut Ui, state: &OverlayState) {
     let _ = state;
     section(
         ui,

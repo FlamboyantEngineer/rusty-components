@@ -1,8 +1,6 @@
 //! The geometry of drawn signatures: smoothed stroke paths and standalone SVG output
 //! (after ui-components' `signature-path.ts`).
 
-use std::fmt::Write as _;
-
 use egui::Pos2;
 
 /// A signature drawn with a pointer: one SVG path per stroke, in a `width` by `height` space.
@@ -146,7 +144,10 @@ pub fn format_signature_svg(drawing: &DrawnSignature) -> String {
     let (width, height) = (drawing.width, drawing.height);
     let mut paths = String::new();
     for path in &drawing.paths {
-        let _ = write!(paths, "<path d=\"{}\"/>", escape_attribute(path));
+        crate::common::append(
+            &mut paths,
+            format_args!("<path d=\"{}\"/>", escape_attribute(path)),
+        );
     }
     format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {height}\" \
@@ -165,7 +166,7 @@ pub fn format_signature_data_url(drawing: &DrawnSignature) -> String {
         if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
             url.push(char::from(byte));
         } else {
-            let _ = write!(url, "%{byte:02X}");
+            crate::common::append(&mut url, format_args!("%{byte:02X}"));
         }
     }
     url

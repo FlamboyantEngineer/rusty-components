@@ -651,7 +651,7 @@ fn state_rect(pass: &Pass<'_, '_>, index: usize) -> Rect {
 /// The state buttons: one tab stop over the enabled states, arrows between them, activation
 /// apart from selection, and context menu requests (RC-STATE-MACHINE-VIEW-5.1, 5.2, 5.4).
 fn state_row(
-    ui: &mut Ui,
+    ui: &Ui,
     pass: &Pass<'_, '_>,
     memory: &mut Memory,
     tab_stop: Option<&str>,
@@ -800,7 +800,7 @@ fn label_rect(pass: &Pass<'_, '_>, route: &super::sequence_layout::Route) -> Rec
 /// The transition labels: a focusable button per named transition, in the caller's order
 /// (RC-STATE-MACHINE-VIEW-4.3, 5.1).
 fn label_responses(
-    ui: &mut Ui,
+    ui: &Ui,
     pass: &Pass<'_, '_>,
     selected: &mut Option<String>,
     result: &mut StateMachineSequenceResponse,

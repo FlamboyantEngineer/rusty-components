@@ -240,7 +240,7 @@ impl<'a> MathPreview<'a> {
         let (status, stale, shown) = match &outcome {
             _ if self.source.trim().is_empty() => (MathStatus::Empty, false, None),
             Outcome::Ready(math) => (MathStatus::Ready, false, math.clone()),
-            Outcome::Pending => (MathStatus::Pending, last.is_some(), last.clone()),
+            Outcome::Pending => (MathStatus::Pending, last.is_some(), last),
             Outcome::Invalid { .. } => (MathStatus::Invalid, false, None),
         };
         let response = match (&outcome, &shown) {

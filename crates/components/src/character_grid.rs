@@ -516,7 +516,10 @@ impl<'a> CharacterGrid<'a> {
     }
 
     /// The scrolling grid of headed sections; returns the character a click or Enter chose.
-    #[allow(clippy::too_many_arguments)] // the grid draws from the shared frame state
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the grid draws from the shared frame state"
+    )]
     fn grid(
         &self,
         ui: &mut Ui,

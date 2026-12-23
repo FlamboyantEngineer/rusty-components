@@ -721,7 +721,6 @@ fn dragging_a_header_moves_its_column() {
     harness.event(button(from, true));
     harness.run();
     for step in 1..=4 {
-        #[allow(clippy::cast_precision_loss)]
         let at = from + (to - from) * (step as f32 / 4.0);
         harness.event(Event::PointerMoved(at));
         harness.run();
@@ -1236,7 +1235,6 @@ fn dragging_a_row_drops_it_where_the_line_shows() {
     harness.event(button(from, true));
     harness.run();
     for step in 1..=4 {
-        #[allow(clippy::cast_precision_loss)]
         let at = from + (to - from) * (step as f32 / 4.0);
         harness.event(Event::PointerMoved(at));
         harness.run();
@@ -1309,7 +1307,6 @@ fn editing_table(rows: Vec<Fruit>) -> Harness<'static, Ledger> {
                         ("name", CellValue::Text(text)) => row.name.clone_from(text),
                         ("color", CellValue::Text(text)) if text == "Green" => row.color = "Green",
                         ("color", CellValue::Text(_)) => row.color = "Red",
-                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                         ("weight", CellValue::Number(number)) => row.weight = Some(*number as u32),
                         _ => {}
                     }

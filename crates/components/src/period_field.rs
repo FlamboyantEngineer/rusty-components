@@ -284,7 +284,6 @@ impl<'a> PeriodField<'a> {
     }
 
     /// The trigger, and the open grid.
-    #[allow(clippy::too_many_lines)]
     fn control(
         self,
         ui: &mut Ui,

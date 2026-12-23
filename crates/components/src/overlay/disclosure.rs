@@ -172,7 +172,10 @@ impl<'a> Disclosure<'a> {
 }
 
 /// The trigger row: indicator, title and the caller's actions (RC-DISCLOSURE-1.1).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn trigger(
     ui: &mut Ui,
     id: Id,

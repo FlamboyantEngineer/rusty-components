@@ -366,7 +366,7 @@ struct StateMarks {
 /// accent while current, washed with it while selected, framed twice when final, with a dot
 /// before it when initial (RC-STATE-MACHINE-VIEW-1.2).
 fn paint_state(
-    ui: &mut Ui,
+    ui: &Ui,
     theme: &Theme,
     node: &DiagramNode,
     state: DiagramNodeState,

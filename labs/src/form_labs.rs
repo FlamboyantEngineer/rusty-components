@@ -237,7 +237,7 @@ fn passage(ui: &mut Ui, text: &str, matches: &[Range<usize>], current: Option<us
     let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
     let mut job = LayoutJob::default();
     let mut at = 0;
-    let plain = egui::TextFormat::simple(font.clone(), theme.text());
+    let plain = egui::TextFormat::simple(font, theme.text());
     for (index, range) in matches.iter().enumerate() {
         job.append(&text[at..range.start], 0.0, plain.clone());
         let background = if Some(index) == current {

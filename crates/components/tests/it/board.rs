@@ -248,7 +248,7 @@ fn alt_arrows_move_a_card_and_keep_its_focus() {
     assert_eq!(harness.state().moves.len(), count);
 }
 
-fn press(harness: &mut Harness<'_, impl Sized>, at: Pos2, pressed: bool) {
+fn press(harness: &Harness<'_, impl Sized>, at: Pos2, pressed: bool) {
     harness.event(Event::PointerButton {
         pos: at,
         button: PointerButton::Primary,
@@ -437,13 +437,13 @@ fn a_card_held_at_the_edge_scrolls_to_the_columns_out_of_view() {
     let edge = egui::pos2(390.0, from.y);
     harness.event(Event::PointerMoved(from));
     harness.step();
-    press(&mut harness, from, true);
+    press(&harness, from, true);
     harness.step();
     harness.event(Event::PointerMoved(edge));
     for _ in 0..120 {
         harness.step();
     }
-    press(&mut harness, edge, false);
+    press(&harness, edge, false);
     harness.run();
     let moved: Vec<&str> = harness
         .state()

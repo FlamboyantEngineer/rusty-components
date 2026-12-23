@@ -45,7 +45,7 @@ impl<T> Run<'_, '_, T> {
     /// A group header row on the surface: the expand button, the heading and the row count under
     /// the first data column, and each later column's aggregate; it takes focus but is never
     /// selected, dragged or activated (RC-TABLE-13.2, RC-TABLE-13.3).
-    pub(super) fn group_header_row(&mut self, ui: &mut Ui, at: usize, rect: Rect) {
+    pub(super) fn group_header_row(&mut self, ui: &Ui, at: usize, rect: Rect) {
         let theme = self.theme;
         let tokens = theme.tokens;
         let Some(head_at) = self.page[at].group else {

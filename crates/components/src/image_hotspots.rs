@@ -319,7 +319,7 @@ impl<'a> ImageHotspots<'a> {
 
 /// Draws the image over the canvas, or the failure alert (RC-IMAGE-HOTSPOTS-1.7).
 fn paint_image(
-    ui: &mut Ui,
+    ui: &Ui,
     id: egui::Id,
     source: &str,
     alt: &str,
@@ -376,13 +376,7 @@ fn hotspot_id(id: egui::Id, hotspot: &Hotspot) -> egui::Id {
 
 /// One hotspot: a frame in its tone over its part of the image, and its message below. Returns
 /// whether it was pressed (RC-IMAGE-HOTSPOTS-1.4 to 1.6).
-fn hotspot_button(
-    ui: &mut Ui,
-    id: egui::Id,
-    hotspot: &Hotspot,
-    canvas: Rect,
-    theme: &Theme,
-) -> bool {
+fn hotspot_button(ui: &Ui, id: egui::Id, hotspot: &Hotspot, canvas: Rect, theme: &Theme) -> bool {
     let rect = hotspot.rect.clamped().on(canvas);
     let response = ui.interact(rect, hotspot_id(id, hotspot), Sense::click());
     if response.gained_focus() {

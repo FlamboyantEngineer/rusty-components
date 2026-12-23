@@ -315,7 +315,7 @@ impl<'a> DashboardGrid<'a> {
         let shown = if reflowed {
             reflow_dashboard_layout(&base, columns, shown_columns)
         } else {
-            preview.clone().unwrap_or_else(|| base.clone())
+            preview.unwrap_or_else(|| base.clone())
         };
         // A pointer preview never reorders the tiles: they go in the reading order of the layout
         // shown without it, the gesture's tile last so it draws over the others.
@@ -376,7 +376,6 @@ impl<'a> DashboardGrid<'a> {
             {
                 let cell = |offset: f32, step: f32, count: u32| {
                     // Whole cells inside the grid.
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                     let whole = (offset / step).floor().max(0.0) as u32;
                     whole.min(count.saturating_sub(1))
                 };
@@ -720,7 +719,6 @@ impl Run<'_> {
         {
             let travel = pointer - gesture.start;
             // Whole cells nearest the pointer's travel.
-            #[allow(clippy::cast_possible_truncation)]
             let cells = (
                 (travel.x / self.step.x).round() as i64,
                 (travel.y / self.step.y).round() as i64,

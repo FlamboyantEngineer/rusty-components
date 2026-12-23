@@ -881,7 +881,10 @@ impl<'a> EmojiPicker<'a> {
 
     /// The labelled grid of `entries`: one tab stop, its rows drawn only while in view; returns
     /// the emoji a click or Enter chose (RC-EMOJI-PICKER-1.3, RC-EMOJI-PICKER-1.6).
-    #[allow(clippy::too_many_arguments)] // the grid draws from the shared frame state
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the grid draws from the shared frame state"
+    )]
     fn grid(
         &self,
         ui: &mut Ui,
@@ -1162,14 +1165,7 @@ impl<'a> EmojiPicker<'a> {
     }
 
     /// The skin tone radio group: a raised hand in each tone.
-    fn skin_tones(
-        &self,
-        ui: &mut Ui,
-        id: Id,
-        theme: &Theme,
-        memory: &mut PickerMemory,
-        rect: Rect,
-    ) {
+    fn skin_tones(&self, ui: &Ui, id: Id, theme: &Theme, memory: &mut PickerMemory, rect: Rect) {
         let drawn_art = self.drawn_art();
         let group = ui.interact(rect, id.with("tones"), Sense::hover());
         widget_info(&group, &|| {

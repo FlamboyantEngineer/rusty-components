@@ -563,7 +563,10 @@ impl<'a> TransferList<'a> {
     }
 
     /// One side: header, reorder buttons, filter and list. Returns its height.
-    #[allow(clippy::too_many_arguments)] // The pane draws one side of the shared frame state.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "The pane draws one side of the shared frame state"
+    )]
     fn pane(
         &self,
         ui: &mut Ui,

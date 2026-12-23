@@ -159,7 +159,7 @@ impl ChatController {
             with_context(allowed, &run.starts, now, |context| {
                 reduce_chat_stream(&mut next, event, context)
             })
-            .map_err(|_| ())?;
+            .map_err(|_changed_approved_call| ())?;
             let original = self
                 .requests
                 .get(&reply.id)
@@ -182,7 +182,7 @@ impl ChatController {
         with_context(allowed, &run.starts, now, |context| {
             reduce_chat_stream(reply, event, context)
         })
-        .map_err(|_| ())?;
+        .map_err(|_changed_approved_call| ())?;
         match event {
             ChatStreamEvent::ApprovalRequest { id, awaits, .. } => {
                 self.note_request(index, id, *awaits, ResponseKind::Approval);

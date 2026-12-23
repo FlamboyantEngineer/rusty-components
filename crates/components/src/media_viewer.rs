@@ -534,7 +534,10 @@ impl<'a> MediaViewer<'a> {
 
 /// The header's position, zoom and rotate controls for an image, and Download
 /// (RC-MEDIA-VIEWER-1.2, 2.1, 2.2, 4.2).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn header_actions(
     ui: &mut Ui,
     item: &MediaItem,
@@ -593,7 +596,10 @@ fn header_actions(
 
 /// The image fitted, zoomed and turned in the zoomable viewport, its loading status, or the
 /// failure with Retry (RC-MEDIA-VIEWER-2).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn image_stage(
     ui: &mut Ui,
     view_id: Id,

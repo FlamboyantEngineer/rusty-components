@@ -289,7 +289,6 @@ impl CalendarHeatmap {
         )
     }
 
-    #[allow(clippy::too_many_lines)]
     fn draw(
         &self,
         ui: &mut Ui,

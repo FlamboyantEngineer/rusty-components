@@ -428,7 +428,6 @@ impl<'a> Outline<'a> {
         }
     }
 
-    #[allow(clippy::too_many_lines)] // one pass over the entries: keys, layout and painting
     fn show_entries(
         &self,
         ui: &mut Ui,

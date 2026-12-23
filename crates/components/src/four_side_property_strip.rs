@@ -437,7 +437,10 @@ impl Strip<'_> {
 
     /// One side's text box: as wide as its value from 40 to 96 pixels, dashed while linked,
     /// danger while wrong.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+    )]
     fn side_box(
         &self,
         ui: &mut Ui,
@@ -540,7 +543,7 @@ impl Strip<'_> {
 
     /// `|----icon----|`: ticks up to the linked boxes and a rule through the centred toggle;
     /// returns whether the toggle was pressed.
-    fn bracket(ui: &mut Ui, id: Id, rect: Rect, name: &str, linked: bool) -> bool {
+    fn bracket(ui: &Ui, id: Id, rect: Rect, name: &str, linked: bool) -> bool {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let button_size = Size::Sm.control_height(tokens);

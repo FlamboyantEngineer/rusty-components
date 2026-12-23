@@ -2,8 +2,6 @@
 //! the markup a renderer answers, the MathML Core elements and presentation attributes that
 //! survive it, and the standalone markup that copies as an equation.
 
-use std::fmt::Write as _;
-
 /// The MathML Core presentation elements kept; any other element is dropped with its content.
 const ELEMENTS: &[&str] = &[
     "math",
@@ -457,7 +455,10 @@ pub fn math_markup(math: &MathElement, source: Option<&str>) -> String {
     let mut out = format!("<math xmlns=\"{MATHML_NAMESPACE}\"");
     for (name, value) in math.attributes() {
         if name != "xmlns" {
-            let _ = write!(out, " {name}=\"{}\"", escape(value, true));
+            crate::common::append(
+                &mut out,
+                format_args!(" {name}=\"{}\"", escape(value, true)),
+            );
         }
     }
     out.push('>');
@@ -465,10 +466,12 @@ pub fn math_markup(math: &MathElement, source: Option<&str>) -> String {
         Some(source) => {
             out.push_str("<semantics><mrow>");
             write_children(&mut out, math.children());
-            let _ = write!(
-                out,
-                "</mrow><annotation encoding=\"{TEX_ENCODING}\">{}</annotation></semantics>",
-                escape(source, false)
+            crate::common::append(
+                &mut out,
+                format_args!(
+                    "</mrow><annotation encoding=\"{TEX_ENCODING}\">{}</annotation></semantics>",
+                    escape(source, false)
+                ),
             );
         }
         None => write_children(&mut out, math.children()),
@@ -492,14 +495,14 @@ fn write_children(out: &mut String, children: &[MathNode]) {
                 out.push('<');
                 out.push_str(&element.name);
                 for (name, value) in element.attributes() {
-                    let _ = write!(out, " {name}=\"{}\"", escape(value, true));
+                    crate::common::append(out, format_args!(" {name}=\"{}\"", escape(value, true)));
                 }
                 if element.children.is_empty() {
                     out.push_str("/>");
                 } else {
                     out.push('>');
                     write_children(out, &element.children);
-                    let _ = write!(out, "</{}>", element.name);
+                    crate::common::append(out, format_args!("</{}>", element.name));
                 }
             }
         }

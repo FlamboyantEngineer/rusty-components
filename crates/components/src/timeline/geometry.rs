@@ -95,6 +95,7 @@ pub(crate) fn step(date: Date, scale: TimelineScale, count: i64) -> Date {
 
 /// The first and last day the chart supports (`planningDateRange`): a year inside each end of the
 /// four-digit years, so every unit around a supported day is a real date (RC-TIMELINE-1.2).
+#[expect(clippy::expect_used, reason = "both ends are constant, real dates")]
 pub(crate) fn supported_days() -> (Date, Date) {
     let day = |year, month, day| Date::new(year, month, day).expect("a real day");
     (day(2, 1, 1), day(9998, 12, 31))
@@ -181,7 +182,6 @@ pub(crate) fn days_in_view(
     width: f32,
 ) -> (Date, Date) {
     let day_at = |x: f32| {
-        #[allow(clippy::cast_possible_truncation)] // Days of the axis.
         let days = (x / scale.pixels_per_day()).floor() as i64;
         first.add_days(days).clamp(first, last)
     };
@@ -219,7 +219,6 @@ pub(crate) fn scale_cells(
     while at <= last.min(view.1) {
         let (start, next) = unit_of(at);
         let end = next.min(last.add_days(1));
-        #[allow(clippy::cast_precision_loss)] // Day counts far below 2^24.
         let (x, width) = (
             (at.days() - first.days()) as f32 * pixels,
             (end.days() - at.days()) as f32 * pixels,
@@ -244,7 +243,6 @@ pub(crate) enum Placement {
 
 /// The pixel offset of the start of `date`.
 pub(crate) fn offset(first: Date, date: Date, scale: TimelineScale) -> f32 {
-    #[allow(clippy::cast_precision_loss)] // Day counts far below 2^24.
     let days = (date.days() - first.days()) as f32;
     days * scale.pixels_per_day()
 }

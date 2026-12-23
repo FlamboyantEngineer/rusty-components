@@ -411,7 +411,10 @@ impl Typeahead {
     }
 
     /// [`Typeahead::step`] for text typed at `now`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+    )]
     fn search<'a>(
         &mut self,
         typed: &str,

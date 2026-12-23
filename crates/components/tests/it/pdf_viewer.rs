@@ -54,18 +54,20 @@ fn write_pdf(objects: &[String]) -> Arc<[u8]> {
     let mut offsets = Vec::new();
     for (id, object) in objects.iter().enumerate().skip(1) {
         offsets.push(body.len());
-        let _ = write!(body, "{id} 0 obj\n{object}\nendobj\n");
+        write!(body, "{id} 0 obj\n{object}\nendobj\n").expect("writing to a String cannot fail");
     }
     let xref = body.len();
-    let _ = write!(body, "xref\n0 {}\n0000000000 65535 f \n", objects.len());
+    write!(body, "xref\n0 {}\n0000000000 65535 f \n", objects.len())
+        .expect("writing to a String cannot fail");
     for offset in offsets {
-        let _ = writeln!(body, "{offset:010} 00000 n ");
+        writeln!(body, "{offset:010} 00000 n ").expect("writing to a String cannot fail");
     }
-    let _ = write!(
+    write!(
         body,
         "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
         objects.len()
-    );
+    )
+    .expect("writing to a String cannot fail");
     Arc::from(body.into_bytes())
 }
 
@@ -580,7 +582,7 @@ fn find(harness: &mut Harness<'static, Host>, text: &str) {
     });
 }
 
-fn pointer(harness: &mut Harness<'static, Host>, at: Pos2, button: PointerButton, pressed: bool) {
+fn pointer(harness: &Harness<'static, Host>, at: Pos2, button: PointerButton, pressed: bool) {
     harness.event(Event::PointerButton {
         pos: at,
         button,
@@ -623,7 +625,7 @@ fn on_first_page(harness: &mut Harness<'static, Host>) -> impl Fn(Pos2) -> Pos2 
         .clicks
         .last()
         .expect("the click reports its page spot");
-    assert_eq!(spot.page, 0);
+    assert_eq!(spot.page, 0, "the probe lands on the first page");
     move |point: Pos2| probe + (point - spot.point) * spot.scale
 }
 

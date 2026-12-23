@@ -648,7 +648,7 @@ impl<'a> FindBar<'a> {
             accesskit::Role::Status,
             accesskit::Live::Polite,
         );
-        let read = status.clone();
+        let read = status;
         accesskit_node(ui.ctx(), status_id, &mut |node| {
             node.set_label(read.as_str());
         });

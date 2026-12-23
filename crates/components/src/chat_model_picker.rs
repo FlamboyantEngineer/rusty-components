@@ -463,7 +463,6 @@ impl<'a> ChatModelPicker<'a> {
     }
 
     /// Draws the trigger, and the menu while open.
-    #[allow(clippy::too_many_lines)]
     pub fn show(self, ui: &mut Ui) -> ChatModelPickerResponse {
         let mut out = ChatModelPickerResponse::default();
         let id = ui.make_persistent_id(self.id_salt);

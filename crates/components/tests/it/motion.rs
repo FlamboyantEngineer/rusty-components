@@ -366,7 +366,7 @@ fn transitions_of_parts_gone_leave_nothing_behind() {
         |ui, page: &mut usize| {
             for row in 0..4 {
                 ui.push_id((*page, row), |ui| {
-                    let _ = ui.add(Button::new("Open"));
+                    let _open = ui.add(Button::new("Open"));
                     let _ = ui.add(Checkbox::new(&mut true, "Keep"));
                     let _ = ui.add(Switch::new(&mut true, "Wrap"));
                 });

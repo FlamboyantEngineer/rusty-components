@@ -600,7 +600,7 @@ pub(crate) fn interact_chip(
 /// and on a link reference a primary click and Enter too. Call it before the chip's links take
 /// their presses. Answers the destination followed.
 pub(crate) fn chip_context_menus(
-    ui: &mut Ui,
+    ui: &Ui,
     theme: &Theme,
     galley: &Galley,
     origin: Pos2,
@@ -732,7 +732,7 @@ fn link_items(
 /// Paints a chip's icons and runs its icon links and links menu; answers the destination
 /// followed.
 pub(crate) fn paint_icons(
-    ui: &mut Ui,
+    ui: &Ui,
     theme: &Theme,
     galley: &Galley,
     origin: Pos2,

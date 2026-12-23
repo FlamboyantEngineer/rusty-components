@@ -164,6 +164,10 @@ impl RunShared {
     }
 
     /// Ends the reply: every open waiter fails, and so does every later one.
+    #[expect(
+        clippy::iter_over_hash_type,
+        reason = "every waiter fails; the order they fail in is not observable"
+    )]
     pub(super) fn end(&self) {
         self.ended.store(true, Ordering::SeqCst);
         let mut wakers = Vec::new();
@@ -482,8 +486,14 @@ impl UploadAttempt {
         if !settles && self.settled.load(Ordering::SeqCst) {
             return;
         }
-        let _ = self.reports.send((self.id.clone(), self.serial, report));
-        self.wake.wake();
+        // A controller that is gone has nobody to wake.
+        if self
+            .reports
+            .send((self.id.clone(), self.serial, report))
+            .is_ok()
+        {
+            self.wake.wake();
+        }
     }
 }
 

@@ -87,7 +87,7 @@ impl<T> Run<'_, '_, T> {
 
     /// The summary row: a strong cell of each column's footer, on the surface under a border,
     /// named `Summary`; it takes focus but is never selected or activated (RC-TABLE-12.1).
-    pub(super) fn footer_row(&mut self, ui: &mut Ui, rect: Rect) {
+    pub(super) fn footer_row(&mut self, ui: &Ui, rect: Rect) {
         let theme = self.theme;
         let spot = Spot {
             row: self.footer_spot_row(),

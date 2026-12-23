@@ -511,7 +511,10 @@ impl<'a> MergeView<'a> {
 
     /// `.ui-merge-view__block[data-kind='conflict']`: its title and state, the take actions and
     /// the editor of its result (RC-MERGE-VIEW-2.2 to 2.4). Answers whether it changed.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+    )]
     fn conflict_block(
         &self,
         ui: &mut Ui,
@@ -692,9 +695,12 @@ fn map_offset(offset: f32, source: &[f32], target: &[f32]) -> f32 {
 
 /// One side's rows of a chunk: its lines, then hatched fillers up to the chunk's rows. Answers
 /// the widest line's width.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn paint_chunk(
-    ui: &mut Ui,
+    ui: &Ui,
     theme: &Theme,
     font: &FontId,
     id: Id,

@@ -52,8 +52,8 @@ impl SystemFont {
     pub fn find() -> Option<Self> {
         let mut known = fontdb::Database::new();
         for path in KNOWN_PATHS {
-            // A path this system lacks is skipped.
-            let _ = known.load_font_file(path);
+            // A path this system lacks loads no face and is skipped.
+            known.load_font_source(fontdb::Source::File((*path).into()));
         }
         Self::first(known).or_else(|| {
             let mut installed = fontdb::Database::new();

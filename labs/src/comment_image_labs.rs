@@ -57,7 +57,6 @@ impl ImageLabState {
             if !matches!(run.upload.status, ImageUploadStatus::Uploading(_)) {
                 continue;
             }
-            #[allow(clippy::cast_possible_truncation)] // A share from 0 to 1.
             let share = ((now - run.started) / UPLOAD_SECONDS) as f32;
             run.upload.status = if share < 1.0 {
                 ui.ctx().request_repaint();

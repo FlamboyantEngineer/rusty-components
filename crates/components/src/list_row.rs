@@ -500,6 +500,10 @@ impl ListUi<'_> {
     /// # Panics
     ///
     /// Never: the row calls `trailing` exactly once.
+    #[expect(
+        clippy::expect_used,
+        reason = "row_dyn calls the trailing closure exactly once"
+    )]
     pub fn row_with<R>(
         &mut self,
         row: ListRow<'_>,
@@ -835,6 +839,10 @@ impl List {
     /// # Panics
     ///
     /// Never: the list calls `content` exactly once.
+    #[expect(
+        clippy::expect_used,
+        reason = "show_dyn calls the content closure exactly once"
+    )]
     pub fn show<R>(
         self,
         ui: &mut Ui,

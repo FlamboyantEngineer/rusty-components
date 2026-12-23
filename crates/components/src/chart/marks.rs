@@ -254,7 +254,7 @@ fn step(marks: &[Mark], current: usize, nav: Nav, ui: &Ui) -> Option<usize> {
 /// Registers the values as named images, moves the keyboard's value, finds the hovered one and
 /// shows the active value's tooltip. Paint the values after, with the returned state.
 pub(crate) fn interact(
-    ui: &mut Ui,
+    ui: &Ui,
     chart: Id,
     memory: &mut Memory,
     marks: &[Mark],

@@ -487,7 +487,6 @@ impl DateTimeField<'_> {
     }
 
     /// The segments, step buttons or calendar button, and the open calendar.
-    #[allow(clippy::too_many_lines)]
     fn control(
         mut self,
         ui: &mut Ui,
@@ -640,11 +639,7 @@ impl DateTimeField<'_> {
                     name.push_str(", ");
                 }
                 name.push_str(&self.options.label);
-                let value_text = if placeholder {
-                    String::new()
-                } else {
-                    text.clone()
-                };
+                let value_text = if placeholder { String::new() } else { text };
                 crate::common::reveal_focus(&response);
                 response.widget_info(|| {
                     let mut info = WidgetInfo::labeled(Role::SpinButton, editable, &name);

@@ -48,8 +48,8 @@ fn control(ui: &mut Ui, setting: &SettingsItem, values: &mut Values) -> Response
 
 fn page(page: &mut SettingsPage<'_, '_, Values>) {
     page.ui().label("Built in a custom layout.");
-    assert!(page.setting("name"));
-    assert!(!page.setting("missing"));
+    assert!(page.setting("name"), "a known setting is drawn");
+    assert!(!page.setting("missing"), "an unknown setting is not");
 }
 
 #[derive(Default)]

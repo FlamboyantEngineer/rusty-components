@@ -364,7 +364,10 @@ impl<'a> RedlineCompare<'a> {
 
     /// `.ui-redline-compare__rows`: every row of a short comparison, and the rows in view of a
     /// long one, the others standing in by last frame's height (RC-REDLINE-COMPARE-2.5).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+    )]
     fn rows(
         &mut self,
         ui: &mut Ui,

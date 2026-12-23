@@ -159,7 +159,10 @@ pub(crate) fn panel_frame(theme: &Theme, padding: Margin) -> Frame {
     crate::common::raised_frame(theme, rusty_theme::radius(theme.tokens.radius_lg), padding)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 /// The panel's place against `anchor`: its side, flipped to the opposite one when it does not fit
 /// and `flip` is on and that one fits or has more room; then shifted to keep `padding` inside
 /// `container` (RC-OVERLAY-1.1). A panel taller than its side is cut to it: its content scrolls
@@ -498,7 +501,7 @@ impl Focus {
     /// Names the layer `ui` draws on as the overlay's dialog node (see [`describe`]), and adds the
     /// overlay's own focus stop, of no size, at the current place in `ui`. Focus moves through it
     /// on open, so with [`InitialFocus::First`] the next stop (the body's first) takes it.
-    pub(crate) fn anchor(&self, ui: &mut Ui, role: Role, label: &str, initial: InitialFocus) {
+    pub(crate) fn anchor(&self, ui: &Ui, role: Role, label: &str, initial: InitialFocus) {
         let anchor_id = self.anchor_id();
         let state = ui.data(|data| data.get_temp::<FocusState>(self.id));
         // Focus moves on through the anchor: asked before the anchor registers, egui hands focus
@@ -616,6 +619,10 @@ pub(crate) fn trap_focus(ctx: &Context, layer: LayerId) {
 /// A full-viewport layer of `order` for a blocking overlay: a backdrop painted with `scrim` that
 /// takes presses outside the panel, and the content on top. Returns the content's result and
 /// whether the backdrop was clicked.
+#[expect(
+    clippy::expect_used,
+    reason = "blocking_layer_dyn calls the content closure exactly once"
+)]
 pub(crate) fn blocking_layer<R>(
     ctx: &Context,
     id: Id,
@@ -740,6 +747,10 @@ impl Float {
     /// Draws the panel at `rect` inside `ui` (a layer of its own or a blocking layer), invisible
     /// on the pass its size is still unknown. Returns the content's result and the drawn
     /// rectangle.
+    #[expect(
+        clippy::expect_used,
+        reason = "draw_dyn calls the content closure exactly once"
+    )]
     pub(crate) fn draw<R>(
         self,
         ui: &mut Ui,
@@ -845,6 +856,10 @@ impl Float {
 
     /// [`Float::show`] for a panel that stays while the reader works beside it, such as a toolbar
     /// over a selection: Escape belongs to what is around it.
+    #[expect(
+        clippy::expect_used,
+        reason = "show_dyn calls the content closure exactly once"
+    )]
     pub(crate) fn show_beside<R>(
         self,
         ctx: &Context,

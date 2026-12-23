@@ -208,10 +208,13 @@ pub(super) fn draw(
 }
 
 /// The viewport, gutters and menus of one plot; returns its x axis.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 pub(super) fn lane_view(
     chart: &LinkedLineChart,
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     index: usize,
     lane: &Lane,
@@ -244,7 +247,7 @@ pub(super) fn lane_view(
 /// The strips left of the plot that zoom and move each y axis (RC-CHART-15.7, 15.8).
 fn gutters(
     chart: &LinkedLineChart,
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     lane: &Lane,
     widths: &[f32],
@@ -659,10 +662,13 @@ fn toggle_size(ui: &Ui, label: &str, theme: &Theme) -> egui::Vec2 {
 }
 
 /// A legend toggle that shows or hides one layer of a channel.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn toggle(
     chart: &LinkedLineChart,
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     (index, layer): (usize, Layer),
     label: &str,
@@ -772,7 +778,7 @@ fn legend_width(chart: &LinkedLineChart, ui: &Ui) -> f32 {
 /// The overlay's vertical legend: a group of layer toggles per channel (RC-CHART-15.5).
 fn overlay_legend(
     chart: &LinkedLineChart,
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     rect: Rect,
     linked: &mut LinkedMemory,
@@ -807,10 +813,13 @@ fn overlay_legend(
 }
 
 /// Paints one plot: axes, references, bands, traces, levels and points.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 pub(super) fn paint_lane(
     chart: &LinkedLineChart,
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     lane: &mut Lane,
     widths: &[f32],
@@ -1098,10 +1107,13 @@ fn inside_dashes(mut line: Vec<Pos2>, plot: Rect) -> Vec<Pos2> {
 
 /// A channel's fixed points: labelled circles that select their readout row. Returns where their
 /// labels are.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn points(
     chart: &LinkedLineChart,
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     index: usize,
     x: &Axis,
@@ -1192,10 +1204,13 @@ fn snap(chart: &LinkedLineChart, channels: &[usize], raw: f64, axis: &Axis) -> f
 }
 
 /// The cursors and markers: draggable, focusable sliders across every plot (RC-CHART-15.2).
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 pub(super) fn lines(
     chart: &LinkedLineChart,
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     lanes: &[Lane],
     axis: &Axis,
@@ -1440,7 +1455,10 @@ fn slider_text(
 
 /// Arrows move the focused line a hundredth of the view (Shift, a tenth), snapping toward
 /// samples ahead; Home and End take it to the view's edges; Delete removes it.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn move_by_keys(
     chart: &LinkedLineChart,
     ui: &Ui,

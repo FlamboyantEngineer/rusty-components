@@ -679,7 +679,7 @@ impl<'a> PdfViewer<'a> {
                 },
             )
             .inner;
-        self.keys(ui, id, &mut inner, &levels, rect, &mut out);
+        self.keys(ui, id, &mut inner, &levels, rect, &out);
         let response = response.interact(Sense::hover());
         let ready = inner.phase == Phase::Open;
         if ready {
@@ -743,7 +743,7 @@ impl<'a> PdfViewer<'a> {
 
     /// Requests a zoom: the caller's value or the viewer's own takes it, and it is reported
     /// (RC-PDF-VIEWER-3.1).
-    fn request_zoom(&mut self, inner: &mut Inner, zoom: PdfZoom, out: &mut Report) {
+    fn request_zoom(&mut self, inner: &mut Inner, zoom: PdfZoom, out: &Report) {
         if let Some(held) = self.zoom.as_deref_mut() {
             *held = zoom;
         } else {
@@ -911,7 +911,7 @@ impl<'a> PdfViewer<'a> {
         inner: &mut Inner,
         levels: &[f64],
         ready: bool,
-        out: &mut Report,
+        out: &Report,
     ) {
         let mut percent = inner.applied.unwrap_or(100.0).round();
         let zoom = ZoomControl::new(&mut percent)
@@ -1379,12 +1379,12 @@ impl<'a> PdfViewer<'a> {
     /// (RC-PDF-VIEWER-3.4, 3.5, 4.6).
     fn keys(
         &mut self,
-        ui: &mut Ui,
+        ui: &Ui,
         id: Id,
         inner: &mut Inner,
         levels: &[f64],
         rect: Rect,
-        out: &mut Report,
+        out: &Report,
     ) {
         if inner.phase != Phase::Open {
             return;

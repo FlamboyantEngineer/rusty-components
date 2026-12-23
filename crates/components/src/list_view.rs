@@ -278,7 +278,6 @@ enum Line<'a> {
 /// A list of rows on a grid: selection, actions, sections, typeahead, reordering and long or
 /// incrementally loaded lists (`ListView`, RC-LIST-ROW-3).
 #[must_use = "show it with `view.show(ui, ..)`"]
-#[allow(clippy::struct_excessive_bools)] // Each flag is one ui-components prop.
 pub struct ListView {
     id_salt: IdSalt,
     label: String,
@@ -557,7 +556,6 @@ impl ListView {
             let (top, height): (f32, f32) = ui
                 .data(|data| data.get_temp(offset_key))
                 .unwrap_or((0.0, 0.0));
-            #[allow(clippy::cast_precision_loss)] // Row counts stay far below 2^24.
             let row_top = index as f32 * self.row_height;
             if row_top < top || row_top + self.row_height > top + height {
                 crate::scroll_region::land_jump(ui);
@@ -745,7 +743,10 @@ impl ListView {
             });
     }
 
-    #[allow(clippy::too_many_arguments)] // One line of the list, with the frame's shared state.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "One line of the list, with the frame's shared state"
+    )]
     fn draw_line<'s>(
         &self,
         ui: &mut Ui,
@@ -766,7 +767,7 @@ impl ListView {
         }
     }
 
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // A row's parts in order.
+    #[expect(clippy::too_many_arguments, reason = "A row's parts in order")]
     fn draw_item<'s>(
         &self,
         ui: &mut Ui,

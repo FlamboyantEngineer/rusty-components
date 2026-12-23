@@ -256,11 +256,7 @@ impl<'a> ChatQuestion<'a> {
         }
         if pending && !kept.announced {
             kept.announced = true;
-            Announcer::new(id.with("announce")).announce(
-                ui.ctx(),
-                name.clone(),
-                Politeness::Polite,
-            );
+            Announcer::new(id.with("announce")).announce(ui.ctx(), name, Politeness::Polite);
         }
         Announcer::new(id.with("announce")).show(ui);
         kept.was_pending = pending;

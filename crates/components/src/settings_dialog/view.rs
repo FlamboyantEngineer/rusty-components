@@ -327,7 +327,6 @@ impl<'a> SettingsView<'a> {
         self.show_dyn(ui, state, values, &mut control, Some(&mut page))
     }
 
-    #[allow(clippy::too_many_lines)] // one pass: the parts placed by width, then the responses
     fn show_dyn<V>(
         self,
         ui: &mut Ui,
@@ -447,7 +446,7 @@ impl<'a> SettingsView<'a> {
                 } else {
                     page.map(|page| page.id.as_str())
                 };
-                let mut tree = Tree::new(id.with("tree"), label.clone())
+                let mut tree = Tree::new(id.with("tree"), label)
                     .actions(true)
                     .current(current)
                     .max_height(nav_rect.height());

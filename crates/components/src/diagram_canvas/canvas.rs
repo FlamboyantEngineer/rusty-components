@@ -883,7 +883,7 @@ fn apply_moves(
 }
 
 /// The key a focused node received, if one of its keys.
-fn node_key(ui: &mut Ui, editing: bool) -> Option<NodeKey> {
+fn node_key(ui: &Ui, editing: bool) -> Option<NodeKey> {
     ui.input_mut(|input| {
         let shift = input.modifiers.shift;
         let alt = input.modifiers.alt;
@@ -1124,7 +1124,7 @@ fn distance_to_segment(point: Pos2, a: Pos2, b: Pos2) -> f32 {
 /// The overview of every node and the part in view; a press or drag centres the view there
 /// (RC-DIAGRAM-CANVAS-3.5).
 fn minimap(
-    ui: &mut Ui,
+    ui: &Ui,
     state: &mut Pass<'_>,
     nodes: &[DiagramNode],
     shown: &BTreeSet<String>,

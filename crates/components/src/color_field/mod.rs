@@ -235,7 +235,6 @@ impl<'a> ColorField<'a> {
     }
 
     /// The trigger or the typing group, and the open picker.
-    #[allow(clippy::too_many_lines)]
     fn control(
         mut self,
         ui: &mut Ui,
@@ -298,9 +297,9 @@ impl<'a> ColorField<'a> {
                     text.as_str()
                 },
                 if text.is_empty() {
-                    control_font.clone()
+                    control_font
                 } else {
-                    value_font.clone()
+                    value_font
                 },
             );
             let width = (9.0 + side + 6.0 + shown.size().x + 9.0).min(ui.available_width());
@@ -317,7 +316,7 @@ impl<'a> ColorField<'a> {
             );
             let label = self.options.label.clone();
             let current = if text.is_empty() {
-                placeholder.clone()
+                placeholder
             } else {
                 text.clone()
             };

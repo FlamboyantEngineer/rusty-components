@@ -436,7 +436,7 @@ fn input_edits_its_value() {
     let mut harness = Harness::new_ui_state(
         |ui, value: &mut String| {
             let _ = ui.add(Input::new(value).label("Search").placeholder("Find…"));
-            let _ = ui.add(Button::new("Go"));
+            let _go = ui.add(Button::new("Go"));
         },
         String::new(),
     );
@@ -705,8 +705,12 @@ fn visit_second(texts: [&str; 2], field: RecordField) {
     harness.run();
     harness.get_by_role_and_label(Role::Button, "First").focus();
     harness.run();
-    assert_eq!(harness.state().texts, texts);
-    assert_eq!(harness.state().commits, Vec::<String>::new());
+    assert_eq!(harness.state().texts, texts, "Escape restored the text");
+    assert_eq!(
+        harness.state().commits,
+        Vec::<String>::new(),
+        "leaving after Escape commits nothing"
+    );
 }
 
 // RC-TEXT-FIELD-2.1: a value that changes while the field is not being edited is the committed

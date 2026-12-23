@@ -33,7 +33,13 @@ pub(super) struct Bitmap {
 
 impl Bitmap {
     /// A transparent square `side` pixels across.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(
+            dead_code,
+            reason = "the browser draws glyphs whole; only the native rasterizer builds bitmaps"
+        )
+    )]
     pub fn empty(side: usize) -> Self {
         Self {
             width: side,
@@ -44,7 +50,13 @@ impl Bitmap {
 
     /// Copies the RGBA rows of `source`, `width` pixels wide, with its top left corner at `x`,
     /// `y`, leaving out what falls outside.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(
+            dead_code,
+            reason = "the browser draws glyphs whole; only the native rasterizer builds bitmaps"
+        )
+    )]
     pub fn blit(&mut self, source: &[u8], width: usize, x: i32, y: i32) {
         for (at, pixel) in source.as_chunks::<4>().0.iter().enumerate() {
             let (Ok(column), Ok(row)) = (i32::try_from(at % width), i32::try_from(at / width))

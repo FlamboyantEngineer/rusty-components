@@ -103,7 +103,10 @@ fn radius_u8(radius: f32) -> u8 {
     r
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn row(
     ui: &mut Ui,
     queue: &[ChatQueuedMessage],

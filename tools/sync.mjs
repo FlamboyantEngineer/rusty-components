@@ -303,7 +303,7 @@ pub enum Glyph {
     Outline(&'static str, &'static str),
     /// A bytes URI and an encoded image drawn in its original colors.
     Image(&'static str, &'static [u8]),
-${glyphs.map(({ name }) => `    #[allow(missing_docs)]\n    ${name},`).join('\n')}
+${glyphs.map(({ name, source }) => `    /// ui-components' \`${source.replace(/(Path|Strokes)$/, '')}\`.\n    ${name},`).join('\n')}
 }
 
 impl Glyph {

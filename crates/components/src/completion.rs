@@ -51,7 +51,7 @@ pub(crate) struct Shown {
 /// Shows `options` under `anchor` as the text box's suggestions, named `label`, `message` in place of options
 /// when there are none. `active` is the active option's key, kept while it is offered, else the
 /// first; the arrow keys step it round. A press inside the list returns focus to `control_id`.
-#[allow(clippy::too_many_arguments, reason = "the list's parts, all needed")]
+#[expect(clippy::too_many_arguments, reason = "the list's parts, all needed")]
 pub(crate) fn suggestions(
     ui: &Ui,
     control_id: Id,

@@ -37,30 +37,21 @@ SKIP = {".rc-build", "target", "node_modules", "dist"}
 # workspace lint table instead (Cargo.toml), where `-D warnings` rejects it outright. Each line
 # says what the lint catches; keep the list sorted.
 CLIPPY_RATCHET = {
-    "clippy::allow_attributes": "`#[allow]` that should be `#[expect]`, which fails once unneeded",
-    "clippy::allow_attributes_without_reason": "a suppression that does not say why",
-    "clippy::assertions_on_result_states": "`assert!(r.is_ok())`, which hides the error",
     "clippy::cognitive_complexity": "a function too tangled to review",
-    "clippy::collection_is_never_read": "a collection that is filled and never read",
     "clippy::expect_used": "a panic in library code where the type could prove the value",
     "clippy::indexing_slicing": "an index that panics when out of range",
-    "clippy::iter_over_hash_type": "an iteration order that changes between runs",
-    "clippy::let_underscore_must_use": "a result that must be used, dropped silently",
-    "clippy::literal_string_with_formatting_args": "`{name}` in a string that is not formatted",
-    "clippy::map_err_ignore": "an error replaced without its cause",
-    "clippy::missing_assert_message": "an assertion that does not say what failed",
-    "clippy::needless_collect": "a collection built only to be iterated",
-    "clippy::needless_pass_by_ref_mut": "`&mut` for a value that is never changed",
     "clippy::panic": "a panic in library code",
     "clippy::panic_in_result_fn": "a function that returns errors and panics too",
-    "clippy::redundant_clone": "a copy nobody needs",
     "clippy::string_slice": "a byte slice of a string, which panics inside a character",
-    "clippy::suspicious_operation_groupings": "an expression that mixes up its operands",
     "clippy::unwrap_used": "a panic in library code where the type could prove the value",
-    "clippy::use_debug": "`{:?}` output where a reader sees it",
     "clippy::wildcard_enum_match_arm": "a `_` arm that swallows variants added later",
-    "trivial_casts": "a cast to the type the value has",
 }
+
+# A test states its expectations by panicking: clippy.toml lets `#[test]` functions panic, unwrap,
+# expect and index, and these lints do not count in test files (tests/, `tests.rs`), where the
+# helpers the tests call are not marked as tests.
+TEST_PANICS = {"clippy::expect_used", "clippy::indexing_slicing", "clippy::panic",
+               "clippy::panic_in_result_fn", "clippy::unwrap_used"}
 
 # The lints the workspace turns off. Turning another off weakens a gate: change this list only
 # with the reviewer's agreement, in the same pull request.
@@ -322,6 +313,8 @@ def clippy_findings(path):
             continue
         rel = Path(span["file_name"].replace("\\", "/"))
         rel = (rel.relative_to(ROOT) if rel.is_absolute() else rel).as_posix()
+        if code in TEST_PANICS and is_test_path(rel):
+            continue
         key = (code, rel, span["line_start"], span["column_start"])
         if key not in seen:
             seen.add(key)

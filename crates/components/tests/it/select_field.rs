@@ -148,13 +148,13 @@ fn keys_open_move_and_pick() {
 fn between_buttons(read_only: bool) -> Harness<'static, Picks> {
     Harness::new_ui_state(
         move |ui, picks: &mut Picks| {
-            let _ = ui.button("Before");
+            let _before = ui.button("Before");
             let response = SelectField::single("Fruit", &mut picks.value)
                 .options(fruits())
                 .read_only(read_only)
                 .show(ui);
             record(picks, &response);
-            let _ = ui.button("After");
+            let _after = ui.button("After");
         },
         Picks::default(),
     )
@@ -444,11 +444,11 @@ fn required_reports_an_empty_value() {
 // RC-SELECT-FIELD-1.3: a read-only or disabled select does not open.
 #[test]
 fn read_only_and_disabled_do_not_open() {
-    for build in [
-        (|select: SelectField<'_>| select.read_only(true))
-            as fn(SelectField<'_>) -> SelectField<'_>,
+    let builds: [fn(SelectField<'_>) -> SelectField<'_>; 2] = [
+        |select| select.read_only(true),
         |select| select.enabled(false),
-    ] {
+    ];
+    for build in builds {
         let mut harness = single(build);
         harness.state_mut().value = Some("pear".to_owned());
         harness.run();

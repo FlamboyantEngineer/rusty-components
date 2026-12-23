@@ -21,11 +21,11 @@ impl TextureLoader for Stripe {
     }
 
     fn load(&self, ctx: &Context, uri: &str, _: TextureOptions, _: SizeHint) -> TextureLoadResult {
-        assert_eq!(uri, URI);
+        assert_eq!(uri, URI, "only the stripe is asked for");
         let BytesPoll::Ready { bytes, .. } = ctx.try_load_bytes(uri)? else {
             panic!("expected inline data");
         };
-        assert_eq!(bytes.as_ref(), b"stripe");
+        assert_eq!(bytes.as_ref(), b"stripe", "the inline bytes arrive");
         Ok(TexturePoll::Ready {
             texture: SizedTexture::new(TextureId::User(42), vec2(32.0, 16.0)),
         })

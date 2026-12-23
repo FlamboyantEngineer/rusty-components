@@ -310,7 +310,6 @@ impl SelectField<'_> {
     }
 
     /// The select: its trigger, clear button, chips and open list.
-    #[allow(clippy::too_many_lines)]
     fn control(
         mut self,
         ui: &mut Ui,
@@ -1085,7 +1084,7 @@ impl SelectField<'_> {
             } else {
                 theme.text()
             };
-            let mut font = font.clone();
+            let mut font = font;
             if missing {
                 font = theme.font(font.size, Weight::Regular);
             }

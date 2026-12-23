@@ -318,7 +318,7 @@ impl InsertMenu {
 }
 
 /// Draws the open list; answers the command chosen.
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "one frame of the slash menu's state"
 )]

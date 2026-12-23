@@ -206,7 +206,6 @@ impl ActionRow {
         self.show_inner(ui, actions, Some(Box::new(lead)))
     }
 
-    #[allow(clippy::too_many_lines)]
     fn show_inner(
         self,
         ui: &mut Ui,
@@ -499,7 +498,7 @@ impl ActionRow {
                 focus_now = Some(key);
             }
         }
-        let mut known = keys.clone();
+        let mut known = keys;
         known.push(lead_key);
         widths.retain(&known);
         widths.store(ui.ctx(), id);

@@ -428,7 +428,7 @@ impl Panel {
         };
         let mut text = match &self.draft {
             Some((draft, text)) if *draft == key => text.clone(),
-            _ => formatted.clone(),
+            _ => formatted,
         };
         let name = channel.map_or(strings::HEX_COLOR, Channel::name);
         let invalid = key == HEX && self.hex_issue;

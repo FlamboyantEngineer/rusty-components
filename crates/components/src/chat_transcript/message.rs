@@ -562,7 +562,7 @@ impl<'a> ChatMessage<'a> {
                 .visuals()
                 .override_text_color
                 .unwrap_or_else(|| theme.text());
-            job.append(text, 0.0, egui::TextFormat::simple(font.clone(), color));
+            job.append(text, 0.0, egui::TextFormat::simple(font, color));
             let width = ui.available_width();
             let label = ui.add(egui::Label::new(job.clone()).wrap());
             if caret {
@@ -606,7 +606,6 @@ impl<'a> ChatMessage<'a> {
     }
 
     // One copy of the body for every caller's closure (generic shell).
-    #[allow(clippy::too_many_lines)]
     fn show_content(
         mut self,
         ui: &mut Ui,
@@ -1203,7 +1202,7 @@ impl<'a> ChatMessage<'a> {
     /// A grouped message's time beside its bubble.
     fn side_time(
         &self,
-        ui: &mut Ui,
+        ui: &Ui,
         theme: &Theme,
         bubble: Rect,
         sent: bool,

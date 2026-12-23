@@ -252,7 +252,7 @@ fn read_only_items_and_refused_resizes_stay_put() {
     );
 }
 
-fn press(harness: &mut Harness<'_, Plan>, at: Pos2, pressed: bool) {
+fn press(harness: &Harness<'_, Plan>, at: Pos2, pressed: bool) {
     harness.event(Event::PointerButton {
         pos: at,
         button: PointerButton::Primary,
@@ -314,9 +314,9 @@ fn dragging_moves_by_whole_days_and_reports_once() {
         .center();
     harness.event(Event::PointerMoved(from));
     harness.run();
-    press(&mut harness, from, true);
+    press(&harness, from, true);
     harness.event(Event::PointerMoved(from + egui::vec2(1.0, 0.0)));
-    press(&mut harness, from + egui::vec2(1.0, 0.0), false);
+    press(&harness, from + egui::vec2(1.0, 0.0), false);
     harness.run();
     assert_eq!(harness.state().changes.len(), 2);
     assert_eq!(
@@ -574,12 +574,12 @@ fn a_drag_given_up_does_not_start_again() {
         harness.run();
         harness.event(Event::PointerMoved(at + egui::vec2(10.0, 0.0)));
         harness.run();
-        press(&mut harness, at, false);
+        press(&harness, at, false);
         harness.run();
         assert_eq!(harness.state().changes, [], "{case}");
         // The next press drags again.
         hold_drag(&mut harness, "Sketches");
-        press(&mut harness, at, false);
+        press(&harness, at, false);
         harness.run();
         assert_eq!(harness.state().changes.len(), 1, "{case}");
     }
@@ -596,7 +596,7 @@ fn a_drag_ends_with_the_chart() {
     let at = hold_drag(&mut harness, "Sketches");
     harness.state_mut().view = TimelineView::Table;
     harness.run();
-    press(&mut harness, at, false);
+    press(&harness, at, false);
     harness.run();
     harness.state_mut().view = TimelineView::Chart;
     harness.run();

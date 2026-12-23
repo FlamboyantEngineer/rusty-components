@@ -1,8 +1,6 @@
 //! The values a date time field holds: ISO 8601 texts read into dates and times and written back
 //! in each mode's canonical form (RC-DATE-TIME-FIELD-1.2).
 
-use std::fmt::Write as _;
-
 use crate::Date;
 
 /// What a date time field edits (`mode`).
@@ -223,10 +221,10 @@ pub(crate) fn display_time(time: Time, granularity: Granularity, cycle: HourCycl
         HourCycle::H24 => format!("{hour:02}"),
     };
     if granularity >= Granularity::Minute {
-        let _ = write!(text, ":{:02}", time.minute);
+        crate::common::append(&mut text, format_args!(":{:02}", time.minute));
     }
     if granularity == Granularity::Second {
-        let _ = write!(text, ":{:02}", time.second);
+        crate::common::append(&mut text, format_args!(":{:02}", time.second));
     }
     if let Some(period) = period {
         text.push(' ');

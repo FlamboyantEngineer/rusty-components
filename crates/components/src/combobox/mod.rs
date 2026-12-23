@@ -410,7 +410,6 @@ impl Events {
 
 impl Combobox<'_> {
     /// Draws the combobox and its open list.
-    #[allow(clippy::too_many_lines)]
     pub fn show(self, ui: &mut Ui) -> ComboboxResponse {
         crate::common::upright(ui, |ui| self.show_upright(ui))
     }
@@ -681,7 +680,7 @@ impl Combobox<'_> {
                 if let Some((option, rest)) = completion(&source, &query) {
                     if !rest.is_empty() {
                         text.push_str(rest);
-                        let mut state = output.state.clone();
+                        let mut state = output.state;
                         state.cursor.set_char_range(Some(CCursorRange::two(
                             CCursor::new(query.chars().count()),
                             CCursor::new(text.chars().count()),

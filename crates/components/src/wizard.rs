@@ -250,7 +250,6 @@ impl<'a> Wizard<'a> {
     }
 
     /// The body of [`Self::show`], compiled once.
-    #[allow(clippy::too_many_lines)]
     fn show_dyn(
         self,
         ui: &mut Ui,
@@ -277,7 +276,7 @@ impl<'a> Wizard<'a> {
             memory = WizardMemory {
                 current: memory.current,
                 shown: memory.shown,
-                workflow: workflow.clone(),
+                workflow,
                 ..WizardMemory::default()
             };
         }

@@ -102,7 +102,6 @@ fn with_alignment(mathml: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::fmt::Write as _;
 
     use super::*;
 
@@ -191,7 +190,10 @@ mod tests {
             let mut source = String::from("\\def\\a{\\sqrt}");
             for pair in names.as_bytes().windows(2) {
                 let (from, to) = (char::from(pair[0]), char::from(pair[1]));
-                let _ = write!(source, "\\def\\{to}{{\\{from}{}}}", "\\sqrt".repeat(30));
+                crate::common::append(
+                    &mut source,
+                    format_args!("\\def\\{to}{{\\{from}{}}}", "\\sqrt".repeat(30)),
+                );
             }
             source + "\\z x"
         };
@@ -235,6 +237,10 @@ mod tests {
     // RC-MATH-PREVIEW-1.4: environments say how they align, and text that reads like a class
     // stays text.
     #[test]
+    #[expect(
+        clippy::literal_string_with_formatting_args,
+        reason = "LaTeX groups, not format arguments"
+    )]
     fn classes_become_alignment_only_inside_tags() {
         let ready = |source: &str| match render_latex_math(source, MathDisplay::Display) {
             MathTypeset::Ready(mathml) => mathml,

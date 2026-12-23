@@ -343,7 +343,7 @@ fn a_page_comes_back_with_its_rows() {
     harness.state_mut().loading = true;
     harness.run();
     assert_eq!(harness.state().state.page, 4, "while the rows load");
-    harness.state_mut().rows = rows.clone();
+    harness.state_mut().rows = rows;
     harness.state_mut().loading = false;
     harness.run();
     row_y(&harness, "p");
@@ -567,7 +567,8 @@ fn replaces(table: Table<'_, Item>) -> Table<'_, Item> {
 #[test]
 fn shift_and_an_arrow_extend_the_selection() {
     // RC-TABLE-3.1
-    for configure in [toggles as Configure, replaces] {
+    let configures: [Configure; 2] = [toggles, replaces];
+    for configure in configures {
         let mut harness = show(sheet(colors(), configure));
         press_row(&mut harness, "b", Modifiers::NONE);
         key(&mut harness, Modifiers::SHIFT, Key::ArrowDown);

@@ -62,7 +62,7 @@ impl EffortSlider<'_> {
         let width = 256.0;
         ui.add_space(6.0);
         let header_font = theme.font(tokens.font_size_sm, Weight::Regular);
-        let label = galley(ui, strings::CHAT_EFFORT, header_font.clone());
+        let label = galley(ui, strings::CHAT_EFFORT, header_font);
         let value = galley(
             ui,
             self.names.get(self.index).copied().unwrap_or_default(),
@@ -124,7 +124,6 @@ impl EffortSlider<'_> {
         };
         if moved.is_none() {
             // The efforts are few: an index fits in f64 and back.
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let asked = reach
                 .asked(&response, self.index as f64)
                 .map(|step| step.round() as usize);
@@ -254,7 +253,6 @@ impl EffortSlider<'_> {
         }
         let ratio = ((x - run.min.x) / run.width()).clamp(0.0, 1.0);
         // Rounded to the nearest step: an index of at most a few dozen fits in f32.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let step = (ratio * last as f32).round() as usize;
         Some(step.min(last))
     }

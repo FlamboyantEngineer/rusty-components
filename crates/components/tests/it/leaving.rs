@@ -145,7 +145,7 @@ fn show(opener: Opener, ui: &mut egui::Ui, state: &mut State) {
                 .label("Panel")
                 .non_modal(true)
                 .show(&trigger, |ui, _| {
-                    let _ = ui.button("Inside");
+                    let _inside = ui.button("Inside");
                 })
                 .open
         }
@@ -157,7 +157,7 @@ fn harness(opener: Opener) -> Harness<'static, State> {
         .with_size(egui::vec2(700.0, 700.0))
         .build_ui_state(
             move |ui, state: &mut State| {
-                let _ = ui.button("Before");
+                let _before = ui.button("Before");
                 egui::ScrollArea::vertical()
                     .max_height(500.0)
                     .vertical_scroll_offset(state.scroll)
@@ -166,7 +166,7 @@ fn harness(opener: Opener) -> Harness<'static, State> {
                         show(opener, ui, state);
                         ui.add_space(1500.0);
                     });
-                let _ = ui.button("After");
+                let _after = ui.button("After");
             },
             State::default(),
         )

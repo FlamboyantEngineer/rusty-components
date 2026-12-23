@@ -121,7 +121,7 @@ fn takes_focus(ui: &Ui, id: egui::Id) -> bool {
 }
 
 /// Draws one event and handles its press, menu, drags and keys.
-pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
+pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     let event = &run.events[drawn.placed.index];
     let id = run.event_id(drawn);
     let changes = drawn.shape.changes();
@@ -239,7 +239,6 @@ pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
             };
             let minutes = if drag.timed {
                 // 40 pixels an hour: 10 pixels a step of 15 minutes.
-                #[allow(clippy::cast_possible_truncation)] // A few hundred steps.
                 let steps = (travel.y / 10.0).round() as i64;
                 steps * STEP_MINUTES
             } else {
@@ -548,8 +547,4 @@ fn wrapped(
 }
 
 /// Minutes in a day, as drawn on a time grid.
-pub(super) const DAY_MINUTES: f32 = {
-    #[allow(clippy::cast_precision_loss)] // 1440.
-    let minutes = DAY as f32;
-    minutes
-};
+pub(super) const DAY_MINUTES: f32 = DAY as f32;

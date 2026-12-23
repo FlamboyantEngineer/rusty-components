@@ -439,7 +439,7 @@ impl ViewState {
 /// Returns the axis of the visible range across `x_range` and the surface's response, whose
 /// context menu the chart fills.
 pub(crate) fn viewport(
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     label: &str,
     rect: Rect,

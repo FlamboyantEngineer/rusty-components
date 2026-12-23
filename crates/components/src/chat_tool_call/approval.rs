@@ -48,7 +48,10 @@ pub(super) struct Shown {
 
 /// Draws the approval after the disclosure, under a rule, 8 by 10 px in. `held` keeps the buttons
 /// of a just resolved approval, disabled, while focus stays in it.
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 pub(super) fn show(
     ui: &mut Ui,
     id: Id,

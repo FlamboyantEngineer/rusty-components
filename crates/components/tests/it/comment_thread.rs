@@ -345,7 +345,7 @@ fn host_composer_replaces_the_reply_box() {
                     .resolved(*resolved)
                     .reply(ReplyOptions::default())
                     .composer(|ui| {
-                        let _ = ui.button("Host composer");
+                        let _host_composer = ui.button("Host composer");
                     })
                     .width(480.0)
                     .show(ui);
@@ -379,14 +379,14 @@ fn tab_walks_through_a_collapsible_thread() {
         .with_size(egui::vec2(600.0, 600.0))
         .build_ui_state(
             move |ui, open: &mut bool| {
-                let _ = ui.button("before");
+                let _before = ui.button("before");
                 CommentThread::new("thread", &comments)
                     .label("Section names")
                     .quote("the second step")
                     .collapsible(true)
                     .expanded(open)
                     .show(ui);
-                let _ = ui.button("after");
+                let _after = ui.button("after");
             },
             true,
         );

@@ -97,6 +97,10 @@ struct Entry {
 
 /// Whether two texts could reach the similarity threshold, checked without a diff: a word diff
 /// keeps at most the shorter text, and at most the tokens both texts hold, as often as both do.
+#[expect(
+    clippy::iter_over_hash_type,
+    reason = "a sum of shared lengths does not depend on the order it is added in"
+)]
 fn could_be_similar(old: &Entry, new: &Entry) -> bool {
     let needed = SIMILARITY_THRESHOLD * (old.length + new.length) as f64;
     if ((2 * old.length.min(new.length)) as f64) < needed {
@@ -152,6 +156,10 @@ struct Candidate {
 /// pair, and those holding one of its words that few inserted blocks hold, at most
 /// `MAX_CANDIDATES`, the nearest ones; those holding more of its few-held words first, then the
 /// nearer ones.
+#[expect(
+    clippy::iter_over_hash_type,
+    reason = "hits are counted per position; the order of the words does not change the counts"
+)]
 fn find_candidates(
     counts: &TokenCounts,
     words: &HashMap<String, Vec<usize>>,
@@ -185,6 +193,10 @@ fn find_candidates(
 /// Pairs the deleted and inserted blocks of a run that have no ids and read alike, in order:
 /// each deleted block takes a similar inserted block after the last one taken, the likeliest
 /// first. Answers the pairs as positions in the run's deleted and inserted lists.
+#[expect(
+    clippy::iter_over_hash_type,
+    reason = "each word's list is ordered by position, whatever order the words come in"
+)]
 pub(super) fn pair_similar(alignment: &mut Alignment<'_>, run: &ChangeRun) -> Vec<(usize, usize)> {
     let old_blocks = alignment.old_blocks;
     let new_blocks = alignment.new_blocks;

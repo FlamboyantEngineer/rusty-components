@@ -1496,7 +1496,7 @@ pub struct MenubarUi<'u> {
 
 impl MenubarUi<'_> {
     /// Opens the menu beside the open one when a key asked for it, with the next pass.
-    fn step(&mut self) {
+    fn step(&self) {
         let ui = &*self.ui;
         let step = ui.data_mut(|data| data.remove_temp::<BarStep>(self.bar_id.with("step")));
         let open: Option<Id> = ui.data(|data| data.get_temp(self.bar_id));

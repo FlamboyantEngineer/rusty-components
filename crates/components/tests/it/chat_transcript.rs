@@ -450,7 +450,7 @@ fn sent_question(count: usize) -> Harness<'static, Host> {
     harness
 }
 
-fn wheel(harness: &mut Harness<'_, Host>, delta: f32) {
+fn wheel(harness: &Harness<'_, Host>, delta: f32) {
     harness.event(egui::Event::PointerMoved(egui::pos2(300.0, 150.0)));
     harness.event(egui::Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
@@ -509,12 +509,12 @@ fn scrolling_back_down_stops_at_the_conversation() {
     let mut harness = sent_question(20);
     harness.run_steps(45);
     for _ in 0..6 {
-        wheel(&mut harness, 120.0);
+        wheel(&harness, 120.0);
         harness.run_steps(2);
     }
     harness.run_steps(30);
     for _ in 0..10 {
-        wheel(&mut harness, -400.0);
+        wheel(&harness, -400.0);
         harness.run_steps(2);
     }
     harness.run_steps(30);
@@ -528,7 +528,7 @@ fn scrolling_back_down_stops_at_the_conversation() {
 fn the_reader_stops_the_glide() {
     let mut harness = sent_question(20);
     harness.run_steps(6);
-    wheel(&mut harness, 60.0);
+    wheel(&harness, 60.0);
     harness.run_steps(40);
     let top = top_of(&harness, "My question");
     assert!(top > 100.0, "{top}");
