@@ -116,7 +116,8 @@ adds at once).
   node or port going away, gives it up at once.
 - **5.3** `palette(items)` shows a group named "Palette" of buttons (`DiagramPaletteItem`: kind,
   label, optional glyph), disabled outside edit mode. Pressing one reports `node_add` with the
-  middle of the view; dragging it onto the viewport (which shows a `--ref-accent` drop outline)
+  middle of the view; dragging it, its label under the pointer, onto the viewport (which shows a
+  `--ref-accent` drop outline)
   reports the drop point, both in diagram points snapped to the grid.
 
 ## RC-DIAGRAM-CANVAS-6 Accessibility

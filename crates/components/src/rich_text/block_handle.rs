@@ -1,15 +1,13 @@
 //! `BlockHandle` (RC-RICH-TEXT-EDITOR-9): the grip and menu button beside the top-level block
 //! under the pointer or holding the selection, as ui-components' `block-handle.tsx`.
 
-use egui::{
-    CursorIcon, Key, LayerId, Layout, Order, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2,
-};
+use egui::{CursorIcon, Key, Layout, Order, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 use rusty_theme::{Size, Theme};
 
 use super::engine::BlockId;
 use super::{BlockDirection, RichTextCommand, RichTextController, block_items, wrap_items};
 use crate::button::Button;
-use crate::common::drag;
+use crate::common::{drag, layer::painter_over};
 use crate::glyph::Glyph;
 use crate::menu::{DropdownMenu, MenuItem};
 
@@ -294,10 +292,8 @@ fn grip(
             .is_some_and(|(index, _)| *gap != index && *gap != index + 1)
     });
     if let Some((_, y)) = moves {
-        let painter = ui.ctx().layer_painter(LayerId::new(
-            Order::Foreground,
-            controller.content().with("drop-indicator"),
-        ));
+        let id = controller.content().with("drop-indicator");
+        let painter = painter_over(ui, Order::Foreground, id);
         painter.hline(
             surface.left() + 4.0..=surface.right() - 4.0,
             y,

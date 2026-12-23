@@ -5,13 +5,14 @@
 mod layout;
 
 use egui::{
-    Align2, Id, LayerId, Layout, Order, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
-    UiBuilder, WidgetText, pos2, vec2,
+    Align2, Id, Layout, Order, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 pub use layout::{SplitTabsDrop, SplitTabsGroup, SplitTabsMove, SplitTabsNode, SplitTabsSplit};
 
+use crate::common::layer::{from_screen, painter_over};
 use crate::{
     DropPosition, Orientation, Pane, SplitView, Tabs,
     common::galley,
@@ -455,11 +456,9 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
     fn drop_target(&self, ui: &Ui, layout: &SplitTabsNode<T>) -> Option<SplitTabsDrop<T>> {
         let (source, key, _) = self.dragging.as_ref()?;
         // Also where a finger lifted, in the frame that ends the pointer.
-        let pointer = ui.input(|input| input.pointer.interact_pos())?;
+        let pointer = from_screen(ui, ui.input(|input| input.pointer.interact_pos())?);
         let theme = Theme::of(ui);
-        let layer = ui
-            .ctx()
-            .layer_painter(LayerId::new(Order::Foreground, self.root.with("drop")));
+        let layer = painter_over(ui, Order::Foreground, self.root.with("drop"));
         paint_ghost(ui, &layer, pointer, (self.tab_label)(key));
         let (drop, mark) = self.placed.iter().find_map(|view| {
             if let Some(strip) = view.strip
