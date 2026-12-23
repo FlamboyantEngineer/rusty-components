@@ -1,10 +1,6 @@
 //! Group header rows (RC-TABLE-13.2 to 13.4).
 
-use egui::{
-    Rect, Sense, Stroke, Ui, WidgetInfo, accesskit, pos2,
-    text::{LayoutJob, TextFormat},
-    vec2,
-};
+use egui::{Rect, Sense, Stroke, Ui, WidgetInfo, accesskit, pos2, vec2};
 use rusty_theme::Weight;
 
 use super::{Lane, PADDING, Part, Run, Spot};
@@ -192,16 +188,10 @@ impl<T> Run<'_, '_, T> {
     fn paint_count(&self, ui: &Ui, clip: Rect, left_center: egui::Pos2, count: usize) {
         let theme = self.theme;
         let tokens = theme.tokens;
-        let mut job = LayoutJob::default();
-        job.append(
-            &count.to_string(),
-            0.0,
-            TextFormat::simple(
-                theme.font(tokens.font_size_sm, Weight::Medium),
-                theme.text(),
-            ),
-        );
-        let galley = ui.painter().layout_job(job);
+        let font = theme.font(tokens.font_size_sm, Weight::Medium);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(count.to_string(), font, theme.text());
         let width = (galley.size().x + 2.0 * COUNT_PADDING).max(COUNT_MIN_WIDTH);
         let pill = Rect::from_min_size(
             pos2(left_center.x, left_center.y - COUNT_HEIGHT / 2.0),

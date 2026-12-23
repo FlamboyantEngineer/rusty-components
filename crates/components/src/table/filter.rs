@@ -143,7 +143,7 @@ pub(super) fn set_options(
 
 /// The width of the filter dialog's fields: `.ui-table__column-filter-dialog { min-width: 240px }`
 /// less the dialog's padding.
-const FIELD_WIDTH: f32 = 216.0;
+pub(super) const FIELD_WIDTH: f32 = 216.0;
 
 /// The field of the filter's type, then the Clear filter button; edits land in `value` at once.
 /// Says whether the value changed.

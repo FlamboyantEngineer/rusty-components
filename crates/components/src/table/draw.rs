@@ -17,7 +17,7 @@ use rusty_theme::{Size, Theme, Weight};
 use super::{
     CellChange, CellWrap, ColumnFilter, RowMark, SortDirection, Table, TableColumn, TableResponse,
     TableSlot, TableState,
-    filter::{filter_fields, prune, set_options},
+    filter::{FIELD_WIDTH, filter_fields, prune, set_options},
     group::{GroupBy, GroupHead, Grouped, Grouping, group_rows},
     history::Step,
     layout::{ColumnPin, ColumnPosition, arrange_columns, group_runs, move_column, step_column},
@@ -59,8 +59,6 @@ const WRAP_PADDING: f32 = 8.0;
 const SORT_GAP: f32 = 4.0;
 /// `.ui-table__column-filter { margin-inline-start: 2px }`.
 const FILTER_GAP: f32 = 2.0;
-/// `.ui-table__column-filter-dialog { min-width: 240px }`, less the dialog's padding.
-const FILTER_DIALOG_WIDTH: f32 = 216.0;
 /// `.ui-table__filter { max-width: 280px }`.
 const FILTER_WIDTH: f32 = 280.0;
 /// `.ui-table { gap: 8px }` between the toolbar, the grid and the pages.
@@ -1448,12 +1446,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 node.set_busy();
             }
         });
-        self.finish(ui);
+        self.finish();
         response
     }
 
     /// Moves the tab stop where a key or press sent it, remembering it by key.
-    fn finish(&mut self, ui: &Ui) {
+    fn finish(&mut self) {
         let rows = self.body_count();
         let Some(spot) = self.next.or(self.current) else {
             return;
@@ -1482,7 +1480,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             part: spot.part,
             at: spot.row,
         });
-        let _ = ui;
     }
 
     fn draw(
@@ -3097,8 +3094,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .title(title)
             .placement(Placement::BOTTOM.align(PlacementAlign::Start))
             .show_open(ui.ctx(), &mut open, Some(&response), rect, |ui, _close| {
-                // `.ui-table__column-filter-dialog { min-width: 240px }`.
-                ui.set_min_width(FILTER_DIALOG_WIDTH);
+                ui.set_min_width(FIELD_WIDTH);
                 filter_fields(ui, &header, &kind, &options, now, &mut value)
             });
         if shown.inner == Some(true) {
@@ -3844,7 +3840,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             }
             Press::History(step) => {
                 if let Some(history) = self.table.history.as_deref_mut() {
-                    history.ask(step);
+                    match step {
+                        Step::Undo => history.undo(),
+                        Step::Redo => history.redo(),
+                    }
                 }
             }
             Press::All => {
