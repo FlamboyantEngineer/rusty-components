@@ -234,3 +234,41 @@ fn a_section_headers_actions_come_back_beside_the_title() {
     harness.run();
     assert_eq!(harness.get_by_label("Action 1").rect(), beside);
 }
+
+// RC-NAVIGATION-RAIL-2.2, 2.5: links of one label in two groups, or twice in one, are links of
+// their own.
+#[test]
+fn rail_links_of_one_label_keep_apart() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 500.0))
+        .build_ui_state(
+            |ui, pressed: &mut Vec<String>| {
+                let _ = NavigationRail::new("rail", "Main", &mut false).show(ui, |rail| {
+                    for group in ["Water", "Soil"] {
+                        rail.group(group, None, |rail| {
+                            for nth in 1..=2 {
+                                if rail.item(RailItem::new("Overview")).clicked() {
+                                    pressed.push(format!("{group} {nth}"));
+                                }
+                            }
+                        });
+                    }
+                });
+            },
+            Vec::new(),
+        );
+    harness.run();
+    for group in ["Water", "Soil"] {
+        harness.get_by_role_and_label(Role::Button, group).click();
+        harness.run();
+    }
+    let places: Vec<Pos2> = harness
+        .get_all_by_role_and_label(Role::Link, "Overview")
+        .map(|link| link.rect().center())
+        .collect();
+    assert_eq!(places.len(), 4);
+    for place in places {
+        click_at(&mut harness, place);
+    }
+    assert_eq!(*harness.state(), ["Water 1", "Water 2", "Soil 1", "Soil 2"]);
+}

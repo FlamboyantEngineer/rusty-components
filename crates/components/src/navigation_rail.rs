@@ -87,9 +87,9 @@ pub struct NavigationRailResponse {
 pub struct RailUi<'u> {
     /// The body's ui, for content of the caller's own.
     pub ui: &'u mut Ui,
-    rail: Id,
+    /// The rail's id, or the open group's inside it.
+    parent: Id,
     collapsed: bool,
-    in_panel: bool,
     order: Vec<Id>,
     response: NavigationRailResponse,
     expand_rail: bool,
@@ -133,7 +133,7 @@ impl RailUi<'_> {
             count,
             current,
         } = item;
-        let id = self.rail.with(("item", &label, self.in_panel));
+        let id = self.place("item", &label);
         let response = self.entry(id, &label, icon, count, current, None);
         crate::common::access::accesskit_node(self.ui.ctx(), response.id, &mut |node| {
             if current {
@@ -154,7 +154,7 @@ impl RailUi<'_> {
         icon: Option<Glyph>,
         add: impl FnOnce(&mut RailUi<'_>),
     ) -> Response {
-        let id = self.rail.with(("group", label));
+        let id = self.place("group", label);
         let mut open: bool = self.ui.data(|data| data.get_temp(id)).unwrap_or(false);
         let shown_open = open && !self.collapsed;
         let response = self.entry(id, label, icon, None, false, Some(shown_open));
@@ -169,17 +169,14 @@ impl RailUi<'_> {
             self.ui.data_mut(|data| data.insert_temp(id, open));
         }
         if shown_open {
-            let was_panel = self.in_panel;
-            self.in_panel = true;
             self.ui.horizontal(|ui| {
                 ui.add_space(16.0); // .ui-navigation-rail__group-panel list padding-inline-start
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     let mut nested = RailUi {
                         ui,
-                        rail: self.rail,
+                        parent: id,
                         collapsed: self.collapsed,
-                        in_panel: true,
                         order: std::mem::take(&mut self.order),
                         response: std::mem::take(&mut self.response),
                         expand_rail: self.expand_rail,
@@ -190,9 +187,21 @@ impl RailUi<'_> {
                     self.expand_rail = nested.expand_rail;
                 });
             });
-            self.in_panel = was_panel;
         }
         response
+    }
+
+    /// The id of the entry `label` of the group or the rail being built: entries of one label are
+    /// told apart by their order.
+    fn place(&self, kind: &str, label: &str) -> Id {
+        let mut nth = 0_usize;
+        loop {
+            let id = self.parent.with((kind, label, nth));
+            if !self.order.contains(&id) {
+                return id;
+            }
+            nth += 1;
+        }
     }
 
     fn entry(
@@ -477,9 +486,8 @@ impl<'a> NavigationRail<'a> {
                                     ui.spacing_mut().item_spacing.y = 2.0; // list gap: 2px
                                     let mut rail_ui = RailUi {
                                         ui,
-                                        rail: id,
+                                        parent: id,
                                         collapsed,
-                                        in_panel: false,
                                         order: Vec::new(),
                                         response: NavigationRailResponse::default(),
                                         expand_rail: false,
