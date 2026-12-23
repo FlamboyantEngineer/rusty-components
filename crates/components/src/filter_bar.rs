@@ -243,6 +243,8 @@ impl<'a> FilterBar<'a> {
         // RC-FILTER-BAR-2.4: removing and clearing move focus to the add button.
         if let Some(index) = removed {
             conditions.remove(index);
+            // The next condition on the field takes this one's place in `open`.
+            open = None;
             changed = true;
             memory.focus_add = true;
         }
