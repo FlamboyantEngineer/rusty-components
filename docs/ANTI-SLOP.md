@@ -52,7 +52,6 @@ findings, and 619 of the source rules below, 3,811 in all). Rather than turn the
 | --- | ---: | ---: | --- |
 | `indexing_slicing` | 1,602 | 0 | an index that panics when out of range, in code that runs every frame |
 | `string_slice` | 328 | 0 | a byte slice of a string panics inside a multi-byte character |
-| `cognitive_complexity` | 32 | 32 | a function too tangled to review |
 | `expect_used`, `unwrap_used`, `panic`, `panic_in_result_fn` | 36, 10, 4, 1 | 0 | a panic in library code |
 
 A byte range of a string or a slice reads with `get(range)`, and an empty string or slice
@@ -76,7 +75,8 @@ Fixed and moved to the workspace table: `allow_attributes` (360), `allow_attribu
 (353), `needless_pass_by_ref_mut` (57), `let_underscore_must_use` (50), `redundant_clone` (42) and
 ten more with 1 to 11 each. `wildcard_enum_match_arm` (262) followed: arms name the
 library's own variants, and a match over an egui enum (input events, keys, shapes, which egui
-extends) carries a reasoned `#[expect]`. A `write!` into a `String` goes through `common::append`, which
+extends) carries a reasoned `#[expect]`. `cognitive_complexity` (32) followed too: each tangled
+function became named steps, a pass's shared values gathered in a struct its steps take. A `write!` into a `String` goes through `common::append`, which
 states once why its result cannot fail.
 
 The ratchet fails on:

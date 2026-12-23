@@ -37,7 +37,6 @@ SKIP = {".rc-build", "target", "node_modules", "dist"}
 # workspace lint table instead (Cargo.toml), where `-D warnings` rejects it outright. Each line
 # says what the lint catches; keep the list sorted.
 CLIPPY_RATCHET = {
-    "clippy::cognitive_complexity": "a function too tangled to review",
     "clippy::expect_used": "a panic in library code where the type could prove the value",
     "clippy::indexing_slicing": "an index that panics when out of range",
     "clippy::panic": "a panic in library code",

@@ -1,13 +1,4 @@
 {
- "clippy::cognitive_complexity": {
-  "crates/components/src/chat_transcript/mod.rs": 1,
-  "crates/components/src/combobox/mod.rs": 1,
-  "crates/components/src/date_time_field/mod.rs": 1,
-  "crates/components/src/diagram_canvas/canvas.rs": 1,
-  "crates/components/src/message_composer/mod.rs": 1,
-  "crates/components/src/select_field.rs": 1,
-  "crates/components/src/tags_input.rs": 1
- },
  "requirement-without-test": {
   "specs/ACTION-ROW.md": 6,
   "specs/ANNOTATION-LAYER.md": 7,
