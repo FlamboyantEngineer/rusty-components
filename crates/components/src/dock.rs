@@ -14,7 +14,7 @@ use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::glyph::Glyph;
 use crate::layout::{bound, finite_area, length_or};
 use crate::overlay::Edge;
-use crate::split::{KeyStep, paint_handle};
+use crate::split::{Moves, describe_separator, paint_handle, resize};
 use crate::tabs::Tabs;
 use crate::text::{Badge, BadgeVariant};
 
@@ -928,65 +928,49 @@ impl<'a> DockPanel<'a> {
         let response = crate::common::drag::primary(response);
         // The size it is drawn at, which the frame may hold below the kept one.
         let drawn = state.size.clamp(self.min_size, max);
-        let start_id = id.with("start");
+        let opens = id.with("opens");
         if response.drag_started() {
-            ui.data_mut(|data| data.insert_temp(start_id, (drawn, collapsed)));
-        }
-        if response.dragged() {
-            let (start, was_collapsed): (f32, bool) = ui
-                .data(|data| data.get_temp(start_id))
-                .unwrap_or((drawn, collapsed));
-            let travel = crate::common::drag::travel(&response).map_or(0.0, |travel| travel[axis]);
-            if travel.abs() > 0.0 {
-                if was_collapsed {
-                    state.expanded = true;
-                }
-                let next = (start + self.position.growth() * travel).clamp(self.min_size, max);
-                if (next - state.size).abs() > f32::EPSILON {
-                    state.size = next;
-                    events.size_changed = true;
-                }
-            }
-        }
-        if response.drag_stopped() {
-            events.size_changed_end = true;
+            ui.data_mut(|data| data.insert_temp(opens, collapsed));
         }
         // Expanded, the separator is in the tab order; arrows step 10 px, Shift+arrows 2: the
         // split's keys over a 200 px extent.
-        if response.has_focus() && !collapsed {
-            let growth = self.position.growth();
-            let next = match crate::split::key_step(ui, id, axis, 200.0, 0.05, 0.01) {
-                Some(KeyStep::By(step)) => Some(drawn + growth * step),
-                Some(KeyStep::ToMin) => Some(self.min_size),
-                Some(KeyStep::ToMax) => Some(max),
-                Some(KeyStep::Toggle) | None => None,
-            };
-            if let Some(next) = next {
-                state.size = next.clamp(self.min_size, max);
-                events.size_changed = true;
-                events.size_changed_end = true;
-            }
-        }
         let reach = crate::common::access::Adjustable {
             min: f64::from(self.min_size),
             max: f64::from(max),
             step: 10.0,
         };
-        if !collapsed && let Some(asked) = reach.asked(&response, f64::from(drawn)) {
-            state.size = asked as f32;
+        let moves = Moves {
+            sign: self.position.growth(),
+            units_per_pixel: 1.0,
+            extent: 200.0,
+        };
+        let next = resize(ui, &response, axis, drawn, reach, moves);
+        if response.dragged() {
+            let travel = crate::common::drag::travel(&response).map_or(0.0, |travel| travel[axis]);
+            if travel.abs() > 0.0 {
+                if ui.data(|data| data.get_temp(opens)).unwrap_or(collapsed) {
+                    state.expanded = true;
+                }
+                if let Some(next) = next
+                    && (next - state.size).abs() > f32::EPSILON
+                {
+                    state.size = next;
+                    events.size_changed = true;
+                }
+            }
+        } else if let Some(next) = next
+            && !collapsed
+        {
+            state.size = next;
             events.size_changed = true;
             events.size_changed_end = true;
         }
-        let value = f64::from(state.size.clamp(self.min_size, max));
-        crate::common::access::widget_info(&response, &|| {
-            let mut info =
-                WidgetInfo::labeled(Role::Splitter, true, format!("Resize {}", self.label));
-            info.value = Some(value);
-            info
-        });
-        if !collapsed {
-            reach.describe(&response, value);
+        if response.drag_stopped() {
+            events.size_changed_end = true;
         }
+        let value = f64::from(state.size.clamp(self.min_size, max));
+        let label = format!("Resize {}", self.label);
+        describe_separator(&response, &label, value, (!collapsed).then_some(reach));
         // An opaque fill distinct from the surfaces beside it, with the split's lines and grip.
         let fill = Theme::mix(theme.surface(), theme.text(), 0.06);
         paint_handle(ui, handle, axis, Size::Md, &response, fill, draggable);

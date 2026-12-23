@@ -276,52 +276,23 @@ impl egui::Widget for ResizeHandle<'_> {
         } else {
             min
         };
-        let start_id = response.id.with("start");
-        if response.drag_started() {
-            ui.data_mut(|data| data.insert_temp(start_id, now));
-        }
-        let mut next = None;
-        if response.dragged() {
-            let start: f32 = ui.data(|data| data.get_temp(start_id)).unwrap_or(now);
-            next = crate::common::drag::travel(&response)
-                .map(|travel| start + sign * travel[axis] * self.units_per_pixel);
-        }
-        if response.has_focus() {
-            let step = key_step(ui, response.id, axis, self.extent, STEP, 0.01);
-            match step {
-                Some(KeyStep::By(step)) => next = Some(now + sign * step),
-                Some(KeyStep::ToMin) => next = Some(min),
-                Some(KeyStep::ToMax) => next = Some(max),
-                Some(KeyStep::Toggle) | None => {}
-            }
-            if step.is_some() {
-                // The arrow keys resize: egui's own directional focus move must not take them.
-                ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
-            }
-        }
         let reach = Adjustable {
             min: f64::from(min),
             max: f64::from(max),
             step: f64::from(self.extent * STEP),
         };
-        if let Some(asked) = reach.asked(&response, f64::from(*self.value)) {
-            next = Some(asked as f32);
+        let moves = Moves {
+            sign,
+            units_per_pixel: self.units_per_pixel,
+            extent: self.extent,
+        };
+        if let Some(next) = resize(ui, &response, axis, now, reach, moves)
+            && ((next - now).abs() > f32::EPSILON || !self.value.is_finite())
+        {
+            *self.value = next;
+            response.mark_changed();
         }
-        if let Some(next) = next {
-            let next = next.clamp(min, max);
-            if (next - now).abs() > f32::EPSILON || !self.value.is_finite() {
-                *self.value = next;
-                response.mark_changed();
-            }
-        }
-        let value = f64::from(*self.value);
-        let label = self.label.clone();
-        crate::common::access::widget_info(&response, &|| {
-            let mut info = WidgetInfo::labeled(Role::Splitter, ui.is_enabled(), &label);
-            info.value = Some(value);
-            info
-        });
-        reach.describe(&response, value);
+        describe_separator(&response, &self.label, f64::from(*self.value), Some(reach));
         if ui.is_rect_visible(rect) {
             paint_handle(
                 ui,
@@ -334,6 +305,68 @@ impl egui::Widget for ResizeHandle<'_> {
             );
         }
         response
+    }
+}
+
+/// How a separator's moves change the size it resizes.
+#[derive(Clone, Copy)]
+pub(crate) struct Moves {
+    /// 1 when the size grows as the separator goes right or down, else -1.
+    pub sign: f32,
+    pub units_per_pixel: f32,
+    /// The length whose part one key press moves.
+    pub extent: f32,
+}
+
+/// The size a drag, a key or assistive technology asks of the separator `response` this pass, from
+/// the size `now` and within `reach` (RC-SPLIT-1.2, 1.3, RC-DOCK-PANEL-3).
+pub(crate) fn resize(
+    ui: &Ui,
+    response: &Response,
+    axis: usize,
+    now: f32,
+    reach: Adjustable,
+    moves: Moves,
+) -> Option<f32> {
+    let (min, max) = (reach.min as f32, reach.max as f32);
+    let start_id = response.id.with("start");
+    if response.drag_started() {
+        ui.data_mut(|data| data.insert_temp(start_id, now));
+    }
+    let mut next = None;
+    if response.dragged() {
+        let start: f32 = ui.data(|data| data.get_temp(start_id)).unwrap_or(now);
+        next = crate::common::drag::travel(response)
+            .map(|travel| start + moves.sign * travel[axis] * moves.units_per_pixel);
+    }
+    if response.has_focus() && response.sense.is_focusable() {
+        next = match key_step(ui, response.id, axis, moves.extent, STEP, 0.01) {
+            Some(KeyStep::By(step)) => Some(now + moves.sign * step),
+            Some(KeyStep::ToMin) => Some(min),
+            Some(KeyStep::ToMax) => Some(max),
+            Some(KeyStep::Toggle) | None => next,
+        };
+    }
+    if let Some(asked) = reach.asked(response, f64::from(now)) {
+        next = Some(asked as f32);
+    }
+    next.map(|next| next.clamp(min, max))
+}
+
+/// Tells assistive technology the separator's name and value, and its bounds where it can move.
+pub(crate) fn describe_separator(
+    response: &Response,
+    label: &str,
+    value: f64,
+    reach: Option<Adjustable>,
+) {
+    crate::common::access::widget_info(response, &|| {
+        let mut info = WidgetInfo::labeled(Role::Splitter, response.enabled(), label);
+        info.value = Some(value);
+        info
+    });
+    if let Some(reach) = reach {
+        reach.describe(response, value);
     }
 }
 
@@ -729,15 +762,10 @@ impl SplitView {
             let sized = sized_pane(&self.panes, index);
             let value = shown.sizes.get(sized).copied().unwrap_or_default();
             let room = value + percent_space;
-            crate::common::access::widget_info(&response, &|| {
-                let id_at = |at: usize| self.panes.get(at).map_or("", |pane| pane.id.as_str());
-                let label = format!("Resize {} and {}", id_at(index), id_at(index + 1));
-                let mut info = WidgetInfo::labeled(Role::Splitter, true, &label);
-                info.value = Some(f64::from(value));
-                info
-            });
-            separator_reach(&shown, &self.panes, index, room, length)
-                .describe(&response, f64::from(value));
+            let id_at = |at: usize| self.panes.get(at).map_or("", |pane| pane.id.as_str());
+            let label = format!("Resize {} and {}", id_at(index), id_at(index + 1));
+            let reach = separator_reach(&shown, &self.panes, index, room, length);
+            describe_separator(&response, &label, f64::from(value), Some(reach));
             paint_handle(
                 ui,
                 rect,
