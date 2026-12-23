@@ -840,3 +840,36 @@ fn a_table_with_every_column_hidden_draws_no_rows() {
     assert_eq!(harness.query_all_by_role(Role::CheckBox).count(), 0);
     assert_eq!(harness.query_all_by_role(Role::Row).count(), 0);
 }
+
+fn multiple(table: Table<'_, Item>) -> Table<'_, Item> {
+    table.selection_mode(SelectionMode::Multiple)
+}
+
+#[test]
+fn a_space_in_a_search_leaves_the_selection() {
+    // RC-TABLE-3.4: typing a name with a space in it selects nothing.
+    let cities = vec![
+        item("Apple", "Red"),
+        item("New Delhi", "Blue"),
+        item("New York", "Red"),
+    ];
+    let mut harness = show(sheet(cities, multiple));
+    press_row(&mut harness, "Apple", Modifiers::NONE);
+    for letter in "New York".chars() {
+        if letter == ' ' {
+            harness.key_down(Key::Space);
+        }
+        harness.event(Event::Text(letter.to_string()));
+        harness.step();
+        if letter == ' ' {
+            harness.key_up(Key::Space);
+            harness.step();
+        }
+    }
+    assert!(focused_row(&harness, "New York"));
+    assert_eq!(selected(&harness), ["Apple"]);
+    // Once the search is over, a space toggles the row again.
+    harness.run_steps(20);
+    key(&mut harness, Modifiers::NONE, Key::Space);
+    assert_eq!(selected(&harness), ["Apple", "New York"]);
+}

@@ -1482,6 +1482,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let header_top = if self.table.sticky_header {
             origin.y + viewport.min.y
         } else {
+        self.hold_typed_space(ui);
             origin.y
         };
         let body_top = origin.y + header;
@@ -3591,6 +3592,24 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         let header = self.columns().get(self.row_header);
         let names: Vec<Option<String>> = self
+    /// Takes a space typed during a search from the focused row or cell, which it would press
+    /// (RC-TABLE-3.4).
+    fn hold_typed_space(&self, ui: &Ui) {
+        let Some(spot) = self.current.filter(|spot| spot.part == Part::Cell) else {
+            return;
+        };
+        let Some(node) = spot.row.checked_sub(1).and_then(|at| self.node(at)) else {
+            return;
+        };
+        let id = match spot.lane.and_then(|lane| self.lane(lane)) {
+            Some(lane) => self.cell_id(&node.key, lane),
+            None => self.row_id(&node.key),
+        };
+        if self.memory.editing.is_none() && ui.memory(|memory| memory.has_focus(id)) {
+            self.memory.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
+        }
+    }
+
             .page
             .iter()
             .map(|node| {

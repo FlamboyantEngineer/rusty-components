@@ -114,7 +114,7 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
   moves into the row's cells and Left back out to the row. In cells, Left and Right move between
   cells, Home and End to the row's first and last cell, and Ctrl+Home and Ctrl+End to the first
   and last row. Typed letters move focus to the next row of the page whose row header starts with
-  them, selecting nothing. Up from the first row reaches the header row, where Left and Right move between
+  them, selecting nothing; a space typed while a search runs belongs to it. Up from the first row reaches the header row, where Left and Right move between
   headers and resizers. A pointer press focuses its row. The focused row or cell is drawn with
   the inset focus ring when the keyboard moved there, follows its row through sorts and pages, and
   the row now at its place takes over when it goes.
