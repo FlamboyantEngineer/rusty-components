@@ -5,8 +5,8 @@ use crate::common::access;
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{
-    Align2, CursorIcon, Id, Key, Modifiers, Pos2, Rangef, Rect, Role, Sense, Shape, Stroke,
-    StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Align2, CursorIcon, Id, Key, Modifiers, Painter, Pos2, Rangef, Rect, Role, Sense, Shape,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -194,10 +194,6 @@ enum NodeKey {
     Zoom(bool),
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one pass over the viewport: wheel, edges, nodes, ports, marquee and minimap"
-)]
 pub(super) fn show(
     ui: &mut Ui,
     state: &mut Pass<'_>,
@@ -205,8 +201,6 @@ pub(super) fn show(
     edges: &mut Vec<DiagramEdge>,
     held: Option<DiagramViewport>,
 ) {
-    let theme = state.theme;
-    let ctx = ui.ctx().clone();
     let width = ui.available_width().max(1.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, state.height), Sense::hover());
     let first_pass = state.memory.size.is_none();
@@ -219,45 +213,115 @@ pub(super) fn show(
     let background = drag::primary(ui.interact(rect, viewport_id, Sense::CLICK | Sense::DRAG))
         .on_hover_cursor(CursorIcon::Grab);
     let painter = ui.painter_at(rect);
-    let radius = rusty_theme::radius(theme.tokens.radius);
-    painter.rect_filled(rect, radius, theme.canvas());
-    // `radial-gradient(var(--ref-border) 1px, transparent 1px)` every 20px.
-    // Only the dots in view: a host may make the viewport far taller than its window.
-    let shown_rect = rect.intersect(ui.clip_rect());
-    for y in dot_places(rect.y_range(), shown_rect.y_range()) {
-        for x in dot_places(rect.x_range(), shown_rect.x_range()) {
-            painter.circle_filled(pos2(x, y), 1.0, theme.border());
-        }
-    }
-
-    // The wheel pans, and zooms around the pointer with Ctrl or Command (RC-DIAGRAM-CANVAS-3.1,
-    // 3.2).
-    if ui.rect_contains_pointer(rect) {
-        let (zoom_delta, scroll, hover) = ui.input(|input| {
-            (
-                input.zoom_delta(),
-                input.smooth_scroll_delta,
-                input.pointer.hover_pos(),
-            )
-        });
-        if (zoom_delta - 1.0).abs() > f32::EPSILON
-            && let Some(at) = hover
-        {
-            let zoom = (state.viewport.zoom * zoom_delta).clamp(MIN_ZOOM, MAX_ZOOM);
-            *state.viewport = state.viewport.zoomed(zoom, at - rect.min.to_vec2());
-        } else if scroll != Vec2::ZERO {
-            state.viewport.x += scroll.x;
-            state.viewport.y += scroll.y;
-            ui.input_mut(|input| input.smooth_scroll_delta = Vec2::ZERO);
-        }
-    }
-
-    let shown = effective_selection(state.selection, state.mode, nodes, edges);
+    paint_dots(ui, &painter, state.theme, rect);
+    wheel(ui, state, rect);
     let modifiers = ui.input(|input| input.modifiers);
-    let toggles = modifiers.shift || modifiers.command || modifiers.ctrl;
+    let view = View {
+        painter,
+        rect,
+        viewport: *state.viewport,
+        scale: state.viewport.zoom / 100.0,
+        preview: preview(state),
+        shown: effective_selection(state.selection, state.mode, nodes, edges),
+        toggles: modifiers.shift || modifiers.command || modifiers.ctrl,
+    };
 
-    // Where nodes are drawn: a move under way shows where they would go.
-    let preview: HashMap<String, Pos2> = state
+    // Edges, under the nodes (RC-DIAGRAM-CANVAS-2).
+    let drawn_edges = draw_edges(state, &view, nodes, edges);
+
+    // A press on the background or an edge (RC-DIAGRAM-CANVAS-4.1, 4.2, 5.2).
+    let mut found = Found::default();
+    if state.memory.focus_inside
+        && ui.input(|input| input.key_pressed(Key::Escape))
+        && state.memory.connecting.take().is_some()
+    {
+        found
+            .announce
+            .push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
+    }
+    if background.clicked() {
+        press_background(ui, state, &view, (&background, &drawn_edges), &mut found);
+    }
+    drag_background(state, &view, &background, nodes, modifiers.shift);
+
+    // Nodes (RC-DIAGRAM-CANVAS-1.2, 4, 6).
+    refocus_removed(ui, state, &view, nodes);
+    let refocus = state.memory.refocus.take();
+    for node in nodes.iter() {
+        draw_node(
+            ui,
+            state,
+            &view,
+            (node, nodes, edges),
+            refocus.as_deref(),
+            &mut found,
+        );
+    }
+    state.memory.focus_node = found.focus_node.take();
+    state.memory.focus_inside = found.focus_inside;
+    if let Some(at) = found.port_release {
+        release_connection(state, &view, nodes, at, &mut found);
+    }
+    paint_overlays(ui, state, &view, nodes);
+    finish(ui, state, &view, (nodes, edges), found);
+}
+
+/// Where a pass draws: the viewport's rect and view, where nodes are drawn and what is selected.
+struct View {
+    painter: Painter,
+    rect: Rect,
+    viewport: DiagramViewport,
+    scale: f32,
+    /// Where nodes are drawn: a move under way shows where they would go.
+    preview: HashMap<String, Pos2>,
+    /// The selection as shown.
+    shown: BTreeSet<String>,
+    /// A press toggles its item in the selection (Shift, Ctrl or Command held).
+    toggles: bool,
+}
+
+impl View {
+    /// Where a node is drawn, in diagram coordinates.
+    fn rect_of(&self, node: &DiagramNode) -> Rect {
+        let box_ = node.rect();
+        self.preview
+            .get(&node.id)
+            .map_or(box_, |at| Rect::from_min_size(*at, box_.size()))
+    }
+
+    fn to_screen(&self, point: Pos2) -> Pos2 {
+        self.rect.min + self.viewport.to_view(point).to_vec2()
+    }
+
+    fn screen_rect(&self, box_: Rect) -> Rect {
+        Rect::from_min_max(self.to_screen(box_.min), self.to_screen(box_.max))
+    }
+
+    /// A point on screen, in diagram coordinates.
+    fn to_diagram(&self, at: Pos2) -> Pos2 {
+        self.viewport.to_diagram(at - self.rect.min.to_vec2())
+    }
+}
+
+/// What the parts of a pass found, for the pass to finish.
+#[derive(Default)]
+struct Found {
+    announce: Vec<String>,
+    focus_inside: bool,
+    focus_node: Option<(String, Pos2)>,
+    keyed: Option<(String, NodeKey)>,
+    /// The node whose move ended.
+    drag_end: Option<String>,
+    /// The node, and port, a connection ends on.
+    finish: Option<(String, Option<String>)>,
+    ports: Vec<DrawnPort>,
+    /// Where a drag from a port was let go.
+    port_release: Option<Pos2>,
+}
+
+/// Where the nodes being moved would go.
+fn preview(state: &Pass<'_>) -> HashMap<String, Pos2> {
+    state
         .memory
         .moving
         .as_ref()
@@ -266,20 +330,58 @@ pub(super) fn show(
                 .into_iter()
                 .collect()
         })
-        .unwrap_or_default();
-    let rect_of = |node: &DiagramNode| {
-        let mut box_ = node.rect();
-        if let Some(at) = preview.get(&node.id) {
-            box_ = Rect::from_min_size(*at, box_.size());
-        }
-        box_
-    };
-    let viewport = *state.viewport;
-    let scale = viewport.zoom / 100.0;
-    let to_screen = |point: Pos2| rect.min + viewport.to_view(point).to_vec2();
-    let screen_rect = |box_: Rect| Rect::from_min_max(to_screen(box_.min), to_screen(box_.max));
+        .unwrap_or_default()
+}
 
-    // Edges, under the nodes (RC-DIAGRAM-CANVAS-2).
+/// The viewport's fill and its dots: `radial-gradient(var(--ref-border) 1px, transparent 1px)`
+/// every 20px. Only the dots in view: a host may make the viewport far taller than its window.
+fn paint_dots(ui: &Ui, painter: &Painter, theme: &Theme, rect: Rect) {
+    painter.rect_filled(
+        rect,
+        rusty_theme::radius(theme.tokens.radius),
+        theme.canvas(),
+    );
+    let shown_rect = rect.intersect(ui.clip_rect());
+    for y in dot_places(rect.y_range(), shown_rect.y_range()) {
+        for x in dot_places(rect.x_range(), shown_rect.x_range()) {
+            painter.circle_filled(pos2(x, y), 1.0, theme.border());
+        }
+    }
+}
+
+/// The wheel pans, and zooms around the pointer with Ctrl or Command (RC-DIAGRAM-CANVAS-3.1,
+/// 3.2).
+fn wheel(ui: &Ui, state: &mut Pass<'_>, rect: Rect) {
+    if !ui.rect_contains_pointer(rect) {
+        return;
+    }
+    let (zoom_delta, scroll, hover) = ui.input(|input| {
+        (
+            input.zoom_delta(),
+            input.smooth_scroll_delta,
+            input.pointer.hover_pos(),
+        )
+    });
+    if (zoom_delta - 1.0).abs() > f32::EPSILON
+        && let Some(at) = hover
+    {
+        let zoom = (state.viewport.zoom * zoom_delta).clamp(MIN_ZOOM, MAX_ZOOM);
+        *state.viewport = state.viewport.zoomed(zoom, at - rect.min.to_vec2());
+    } else if scroll != Vec2::ZERO {
+        state.viewport.x += scroll.x;
+        state.viewport.y += scroll.y;
+        ui.input_mut(|input| input.smooth_scroll_delta = Vec2::ZERO);
+    }
+}
+
+/// Draws every edge whose ends exist, and returns them as drawn for hit testing.
+fn draw_edges(
+    state: &Pass<'_>,
+    view: &View,
+    nodes: &[DiagramNode],
+    edges: &[DiagramEdge],
+) -> Vec<DrawnEdge> {
+    let theme = state.theme;
     let by_id: HashMap<&str, &DiagramNode> =
         nodes.iter().map(|node| (node.id.as_str(), node)).collect();
     let offsets = spread_parallel_edges(edges);
@@ -291,13 +393,13 @@ pub(super) fn show(
                 .map(DiagramPort::place)
         });
         DiagramEdgeEnd {
-            rect: rect_of(node),
+            rect: view.rect_of(node),
             port: place,
         }
     };
+    let label_font = theme.font(theme.tokens.font_size_sm * view.scale, Weight::Regular);
     let mut drawn_edges = Vec::new();
-    let label_font = theme.font(theme.tokens.font_size_sm * scale, Weight::Regular);
-    for edge in edges.iter() {
+    for edge in edges {
         let (Some(source), Some(target)) = (
             by_id.get(edge.source.as_str()),
             by_id.get(edge.target.as_str()),
@@ -310,7 +412,7 @@ pub(super) fn show(
             state.routing,
             offsets.get(&edge.id).copied().unwrap_or(0.0),
         );
-        let selected = shown.contains(&edge.id);
+        let selected = view.shown.contains(&edge.id);
         let color = if selected {
             theme.accent()
         } else {
@@ -319,34 +421,27 @@ pub(super) fn show(
         let points: Vec<Pos2> = route
             .points(CURVE_STEPS)
             .into_iter()
-            .map(to_screen)
+            .map(|point| view.to_screen(point))
             .collect();
-        let width = if selected { 2.5 } else { 1.5 } * scale;
-        painter.add(Shape::line(points.clone(), Stroke::new(width, color)));
-        painter.add(Shape::convex_polygon(
-            route.arrow.iter().map(|point| to_screen(*point)).collect(),
+        let width = if selected { 2.5 } else { 1.5 } * view.scale;
+        view.painter
+            .add(Shape::line(points.clone(), Stroke::new(width, color)));
+        view.painter.add(Shape::convex_polygon(
+            route
+                .arrow
+                .iter()
+                .map(|point| view.to_screen(*point))
+                .collect(),
             color,
             Stroke::NONE,
         ));
         let label = edge.label.as_ref().map(|text| {
-            let ink = if selected {
-                theme.accent_ink()
-            } else {
-                theme.muted()
-            };
-            let galley = painter.layout_no_wrap(text.clone(), label_font.clone(), ink);
-            let size = vec2(
-                galley.size().x + LABEL_PADDING * 2.0 * scale,
-                LABEL_LINE * scale,
-            );
-            let at = Rect::from_center_size(to_screen(route.label), size);
-            painter.rect_filled(
-                at,
-                rusty_theme::radius(theme.tokens.radius_sm * scale),
-                theme.canvas(),
-            );
-            painter.galley(at.center() - galley.size() / 2.0, galley, ink);
-            at
+            paint_edge_label(
+                view,
+                theme,
+                (text, &label_font),
+                (view.to_screen(route.label), selected),
+            )
         });
         drawn_edges.push(DrawnEdge {
             id: edge.id.clone(),
@@ -354,47 +449,94 @@ pub(super) fn show(
             label,
         });
     }
+    drawn_edges
+}
 
-    // A press on the background or an edge (RC-DIAGRAM-CANVAS-4.1, 4.2, 5.2).
-    let mut announce = Vec::new();
-    if state.memory.focus_inside
-        && ui.input(|input| input.key_pressed(Key::Escape))
-        && state.memory.connecting.take().is_some()
-    {
-        announce.push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
-    }
-    let mut focus_inside = false;
-    if background.clicked() {
-        state.memory.viewport_active = true;
-        let at = background.interact_pointer_pos();
-        let hit = at.and_then(|at| {
-            drawn_edges.iter().rev().find(|edge| {
-                edge.label.is_some_and(|label| label.contains(at))
-                    || edge.points.array_windows().any(|&[first, second]| {
-                        distance_to_segment(at, first, second) <= EDGE_HIT * scale
-                    })
-            })
-        });
-        if let Some(edge) = hit {
-            select(state.selection, &shown, state.mode, &edge.id, toggles);
-        } else {
-            if state.memory.connecting.take().is_some() {
-                announce.push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
-            }
-            state.selection.clear();
+/// An edge's label on the canvas fill, centred on `at`; returns where it is drawn.
+fn paint_edge_label(
+    view: &View,
+    theme: &Theme,
+    (text, font): (&str, &egui::FontId),
+    (at, selected): (Pos2, bool),
+) -> Rect {
+    let ink = if selected {
+        theme.accent_ink()
+    } else {
+        theme.muted()
+    };
+    let galley = view
+        .painter
+        .layout_no_wrap(text.to_owned(), font.clone(), ink);
+    let size = vec2(
+        galley.size().x + LABEL_PADDING * 2.0 * view.scale,
+        LABEL_LINE * view.scale,
+    );
+    let rect = Rect::from_center_size(at, size);
+    view.painter.rect_filled(
+        rect,
+        rusty_theme::radius(theme.tokens.radius_sm * view.scale),
+        theme.canvas(),
+    );
+    view.painter
+        .galley(rect.center() - galley.size() / 2.0, galley, ink);
+    rect
+}
+
+/// A press on the background selects the edge under it, else clears the selection and any
+/// connection under way, and takes focus off the canvas.
+fn press_background(
+    ui: &Ui,
+    state: &mut Pass<'_>,
+    view: &View,
+    (background, drawn_edges): (&egui::Response, &[DrawnEdge]),
+    found: &mut Found,
+) {
+    state.memory.viewport_active = true;
+    let at = background.interact_pointer_pos();
+    let hit = at.and_then(|at| {
+        drawn_edges.iter().rev().find(|edge| {
+            edge.label.is_some_and(|label| label.contains(at))
+                || edge.points.array_windows().any(|&[first, second]| {
+                    distance_to_segment(at, first, second) <= EDGE_HIT * view.scale
+                })
+        })
+    });
+    if let Some(edge) = hit {
+        select(
+            state.selection,
+            &view.shown,
+            state.mode,
+            &edge.id,
+            view.toggles,
+        );
+    } else {
+        if state.memory.connecting.take().is_some() {
+            found
+                .announce
+                .push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
         }
-        ctx.memory_mut(|memory| {
-            if let Some(focused) = memory.focused() {
-                memory.surrender_focus(focused);
-            }
-        });
+        state.selection.clear();
     }
-    if background.drag_started() {
-        let origin = drag::origin(&background);
-        if modifiers.shift && state.mode == SelectionMode::Multiple {
-            let start = origin.unwrap_or(rect.min) - rect.min.to_vec2();
-            state.memory.marquee = Some((start, start));
+    ui.ctx().memory_mut(|memory| {
+        if let Some(focused) = memory.focused() {
+            memory.surrender_focus(focused);
         }
+    });
+}
+
+/// A drag on the background pans the view, or with Shift draws a marquee that selects the nodes
+/// it touches.
+fn drag_background(
+    state: &mut Pass<'_>,
+    view: &View,
+    background: &egui::Response,
+    nodes: &[DiagramNode],
+    shift: bool,
+) {
+    let rect = view.rect;
+    if background.drag_started() && shift && state.mode == SelectionMode::Multiple {
+        let start = drag::origin(background).unwrap_or(rect.min) - rect.min.to_vec2();
+        state.memory.marquee = Some((start, start));
     }
     if background.dragged() {
         if let Some((_, end)) = state.memory.marquee.as_mut() {
@@ -410,336 +552,447 @@ pub(super) fn show(
     if background.drag_stopped()
         && let Some((start, end)) = state.memory.marquee.take()
     {
-        let area = Rect::from_two_pos(viewport.to_diagram(start), viewport.to_diagram(end));
-        let touched: BTreeSet<String> = nodes
+        let area = Rect::from_two_pos(
+            view.viewport.to_diagram(start),
+            view.viewport.to_diagram(end),
+        );
+        *state.selection = nodes
             .iter()
-            .filter(|node| rect_of(node).intersects(area))
+            .filter(|node| view.rect_of(node).intersects(area))
             .map(|node| node.id.clone())
             .collect();
-        *state.selection = touched;
     }
+}
 
-    // Nodes (RC-DIAGRAM-CANVAS-1.2, 4, 6).
-    let focused = ctx.memory(egui::Memory::focused);
+/// When the host removed the node holding focus, focus moves to the one drawn nearest.
+fn refocus_removed(ui: &Ui, state: &mut Pass<'_>, view: &View, nodes: &[DiagramNode]) {
+    let focused = ui.ctx().memory(egui::Memory::focused);
     if let Some((key, at)) = state.memory.focus_node.clone()
         && focused.is_none_or(|id| id == node_id(state.id, &key))
         && !nodes.iter().any(|node| node.id == key)
     {
-        // The host removed the node holding focus: focus the one drawn nearest.
         let nearest = nodes.iter().min_by(|a, b| {
-            let da = (screen_rect(rect_of(a)).center() - at).length();
-            let db = (screen_rect(rect_of(b)).center() - at).length();
+            let da = (view.screen_rect(view.rect_of(a)).center() - at).length();
+            let db = (view.screen_rect(view.rect_of(b)).center() - at).length();
             da.total_cmp(&db)
         });
         state.memory.refocus = nearest.map(|node| node.id.clone());
     }
-    let refocus = state.memory.refocus.take();
-    let mut focus_node = None;
-    let mut keyed: Option<(String, NodeKey)> = None;
-    let mut drag_end: Option<String> = None;
-    let mut finish: Option<(String, Option<String>)> = None;
-    let mut ports_drawn: Vec<DrawnPort> = Vec::new();
-    let mut port_release: Option<Pos2> = None;
-    let node_font = theme.font(theme.tokens.font_size_md * scale, Weight::Regular);
-    for node in nodes.iter() {
-        let box_ = rect_of(node);
-        let screen = screen_rect(box_);
-        let id = node_id(state.id, &node.id);
-        let selected = shown.contains(&node.id);
-        let moving = preview.contains_key(&node.id);
-        let source = state
-            .memory
-            .connecting
-            .as_ref()
-            .is_some_and(|connecting| connecting.node == node.id);
-        let corner = rusty_theme::radius(theme.tokens.radius * scale);
-        if moving {
-            painter.add(rusty_theme::shadow(theme).as_shape(screen, corner));
-        }
-        let border = if selected {
-            theme.accent()
-        } else {
-            theme.border_strong()
-        };
-        if !state.bare {
-            painter.rect_filled(screen, corner, theme.raised());
-        }
-        if source {
-            let mut shapes = Vec::new();
-            crate::field::dashed_frame(&mut shapes, screen, Stroke::new(1.0, border));
-            painter.extend(shapes);
-        } else if !state.bare {
-            painter.rect_stroke(screen, corner, Stroke::new(1.0, border), StrokeKind::Inside);
-        }
-        if selected && !state.bare {
-            // `box-shadow: 0 0 0 1px var(--ref-accent)`.
-            painter.rect_stroke(
-                screen,
-                corner,
-                Stroke::new(1.0, border),
-                StrokeKind::Outside,
-            );
-        }
+}
 
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .scope_id(id)
-                .max_rect(screen)
-                .sense(Sense::FOCUSABLE | Sense::CLICK | Sense::DRAG)
-                .accessibility_role(Role::Group)
-                .accessibility_label(node.label.clone()),
-        );
-        child.set_clip_rect(screen.intersect(rect).intersect(ui.clip_rect()));
-        child.expand_to_include_rect(screen);
-        let inner = screen.shrink2(NODE_PADDING * scale);
-        let node_state = DiagramNodeState {
-            selected,
-            editing: state.editing,
-            scale,
-            rect: screen,
-            viewport: rect.intersect(ui.clip_rect()),
-        };
-        if let Some(content) = state.content.as_deref_mut() {
-            child.scope_builder(
-                UiBuilder::new()
-                    .max_rect(inner)
-                    .layout(egui::Layout::top_down(egui::Align::Min)),
-                |ui| content(ui, node, node_state),
-            );
-        } else {
-            let mut job = egui::text::LayoutJob::simple_singleline(
-                node.label.clone(),
-                node_font.clone(),
-                theme.text(),
-            );
-            job.wrap = egui::text::TextWrapping::truncate_at_width(inner.width().max(1.0));
-            let galley = child.fonts_mut(|fonts| fonts.layout_job(job));
-            let at = pos2(inner.left(), inner.center().y - galley.size().y / 2.0);
-            child.painter().galley(at, galley, theme.text());
+/// One node: its box, its content, its focus and keys, its move and its ports.
+fn draw_node(
+    ui: &mut Ui,
+    state: &mut Pass<'_>,
+    view: &View,
+    (node, nodes, edges): (&DiagramNode, &[DiagramNode], &[DiagramEdge]),
+    refocus: Option<&str>,
+    found: &mut Found,
+) {
+    let box_ = view.rect_of(node);
+    let screen = view.screen_rect(box_);
+    let id = node_id(state.id, &node.id);
+    let selected = view.shown.contains(&node.id);
+    let corner = rusty_theme::radius(state.theme.tokens.radius * view.scale);
+    paint_node_box(state, view, node, (screen, corner), selected);
+    let response = node_content(ui, state, view, node, (id, screen), selected);
+    describe_node(ui.ctx(), id, node, (nodes, edges), selected);
+    if focus_visible(&response) {
+        paint_focus_halo(&view.painter, screen, corner, state.theme);
+    }
+    if refocus == Some(node.id.as_str()) {
+        response.request_focus();
+    }
+    if response.has_focus() {
+        found.focus_inside = true;
+        found.focus_node = Some((node.id.clone(), screen.center()));
+        state.memory.viewport_active = false;
+        if response.gained_focus() {
+            reveal(state.viewport, screen, view.rect);
         }
-        let response = drag::primary(child.response());
-        // Gives the group node its bounds in the accessibility tree.
-        access::widget_info(&response, &|| {
-            WidgetInfo::labeled(Role::Group, true, &node.label)
-        });
-        // The description names every link, so it is built only when a screen reader asks
-        // (egui runs this closure only then).
-        access::accesskit_node(&ctx, id, &mut |builder| {
-            builder.set_role_description(strings::DIAGRAM_NODE);
-            let (outgoing, incoming) = node_links(&node.id, nodes, edges);
-            let mut description: Vec<String> = Vec::new();
-            if let Some(text) = &node.description {
-                description.push(text.clone());
-            }
-            if selected {
-                description.push(strings::DIAGRAM_SELECTED.to_owned());
-            }
-            let list = |links: &[super::DiagramLink]| {
-                links
-                    .iter()
-                    .map(|link| link.text.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
-            if !outgoing.is_empty() {
-                description.push(strings::diagram_outgoing(&list(&outgoing)));
-            }
-            if !incoming.is_empty() {
-                description.push(strings::diagram_incoming(&list(&incoming)));
-            }
-            if !description.is_empty() {
-                builder.set_description(description.join(" "));
-            }
-        });
-        if focus_visible(&response) {
-            paint_focus_halo(&painter, screen, corner, theme);
-        }
-        if refocus.as_deref() == Some(node.id.as_str()) {
-            response.request_focus();
-        }
-        if response.has_focus() {
-            focus_inside = true;
-            focus_node = Some((node.id.clone(), screen.center()));
-            state.memory.viewport_active = false;
-            if response.gained_focus() {
-                reveal(state.viewport, screen, rect);
-            }
-            if keyed.is_none() {
-                keyed = node_key(ui, state.editing).map(|key| (node.id.clone(), key));
-            }
-        }
-        if response.clicked() {
-            if state.editing && state.memory.connecting.is_some() {
-                finish = Some((node.id.clone(), None));
-            } else {
-                select(state.selection, &shown, state.mode, &node.id, toggles);
-            }
-        }
-        if state.editing && response.drag_started() && state.memory.connecting.is_none() {
-            if !shown.contains(&node.id) {
-                select(state.selection, &shown, state.mode, &node.id, false);
-            }
-            let group: Vec<String> = if shown.contains(&node.id) {
-                shown.iter().cloned().collect()
-            } else {
-                vec![node.id.clone()]
-            };
-            let origins = nodes
-                .iter()
-                .filter(|other| group.contains(&other.id))
-                .map(|other| (other.id.clone(), other.rect().min))
-                .collect();
-            state.memory.moving = Some(Moving {
-                node: node.id.clone(),
-                origins,
-                delta: Vec2::ZERO,
-            });
-        }
-        if response.dragged()
-            && let Some(moving) = state.memory.moving.as_mut()
-            && moving.node == node.id
-        {
-            moving.delta += response.drag_delta() / scale;
-        }
-        if response.drag_stopped()
-            && state
-                .memory
-                .moving
-                .as_ref()
-                .is_some_and(|moving| moving.node == node.id)
-        {
-            drag_end = Some(node.id.clone());
-        }
-
-        // Ports: buttons in edit mode, marks otherwise (RC-DIAGRAM-CANVAS-1.3, 5.1, 5.2).
-        for port in &node.ports {
-            let at = to_screen(port_point(box_, port.place()));
-            let is_source = state
-                .memory
-                .connecting
-                .as_ref()
-                .is_some_and(|c| c.node == node.id && c.port == port.id);
-            if !state.editing {
-                paint_port(&painter, theme, at, PORT_MARK * scale, false, false);
-                continue;
-            }
-            let port_rect = Rect::from_center_size(at, Vec2::splat(PORT_BUTTON * scale));
-            let port_id = id.with(("port", &port.id));
-            let response = ui
-                .interact(
-                    port_rect,
-                    port_id,
-                    Sense::FOCUSABLE | Sense::CLICK | Sense::DRAG,
-                )
-                .on_hover_cursor(CursorIcon::Crosshair);
-            let response = drag::primary(response);
-            let name = strings::diagram_port_label(&node.label, &port.label);
-            access::widget_info(&response, &|| {
-                WidgetInfo::labeled(Role::Button, true, &name)
-            });
-            paint_port(
-                &painter,
-                theme,
-                at,
-                PORT_BUTTON * scale,
-                is_source,
-                response.hovered(),
-            );
-            if focus_visible(&response) {
-                paint_focus_halo(&painter, port_rect, rusty_theme::radius(PORT_BUTTON), theme);
-            }
-            ports_drawn.push(DrawnPort {
-                node: node.id.clone(),
-                port: port.id.clone(),
-                rect: port_rect,
-            });
-            focus_inside |= response.has_focus();
-            if response.clicked() {
-                match state.memory.connecting.clone() {
-                    Some(connecting)
-                        if connecting.node == node.id && connecting.port == port.id =>
-                    {
-                        state.memory.connecting = None;
-                        announce.push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
-                    }
-                    Some(_) => finish = Some((node.id.clone(), Some(port.id.clone()))),
-                    None => {
-                        state.memory.connecting = Some(Connecting {
-                            node: node.id.clone(),
-                            port: port.id.clone(),
-                            pointer: None,
-                        });
-                        announce.push(strings::diagram_connecting(&name));
-                    }
-                }
-            }
-            if response.drag_started() {
-                state.memory.connecting = Some(Connecting {
-                    node: node.id.clone(),
-                    port: port.id.clone(),
-                    pointer: response
-                        .interact_pointer_pos()
-                        .map(|p| viewport.to_diagram(p - rect.min.to_vec2())),
-                });
-            }
-            if response.dragged()
-                && let Some(connecting) = state.memory.connecting.as_mut()
-                && let Some(pointer) = response.interact_pointer_pos()
-            {
-                connecting.pointer = Some(viewport.to_diagram(pointer - rect.min.to_vec2()));
-            }
-            if response.drag_stopped() {
-                port_release = response
-                    .interact_pointer_pos()
-                    .or_else(|| ctx.pointer_latest_pos());
-            }
+        if found.keyed.is_none() {
+            found.keyed = node_key(ui, state.editing).map(|key| (node.id.clone(), key));
         }
     }
-    state.memory.focus_node = focus_node;
-    state.memory.focus_inside = focus_inside;
+    follow_node_pointer(state, view, (node, nodes), &response, found);
 
-    // A connection dragged from a port ends on the port or node under the pointer.
-    if let Some(at) = port_release {
-        let on_port = ports_drawn.iter().rev().find(|port| port.rect.contains(at));
-        let on_node = nodes
-            .iter()
-            .rev()
-            .find(|node| screen_rect(rect_of(node)).contains(at));
-        let on_source = |port: &DrawnPort| {
+    // Ports: buttons in edit mode, marks otherwise (RC-DIAGRAM-CANVAS-1.3, 5.1, 5.2).
+    for port in &node.ports {
+        draw_port(ui, state, view, (node, port, box_, id), found);
+    }
+}
+
+/// A node's box: raised, outlined in the accent when selected, dashed while a connection starts
+/// from it, lifted while it moves.
+fn paint_node_box(
+    state: &Pass<'_>,
+    view: &View,
+    node: &DiagramNode,
+    (screen, corner): (Rect, egui::CornerRadius),
+    selected: bool,
+) {
+    let theme = state.theme;
+    let painter = &view.painter;
+    let source = state
+        .memory
+        .connecting
+        .as_ref()
+        .is_some_and(|connecting| connecting.node == node.id);
+    if view.preview.contains_key(&node.id) {
+        painter.add(rusty_theme::shadow(theme).as_shape(screen, corner));
+    }
+    let border = if selected {
+        theme.accent()
+    } else {
+        theme.border_strong()
+    };
+    if !state.bare {
+        painter.rect_filled(screen, corner, theme.raised());
+    }
+    if source {
+        let mut shapes = Vec::new();
+        crate::field::dashed_frame(&mut shapes, screen, Stroke::new(1.0, border));
+        painter.extend(shapes);
+    } else if !state.bare {
+        painter.rect_stroke(screen, corner, Stroke::new(1.0, border), StrokeKind::Inside);
+    }
+    if selected && !state.bare {
+        // `box-shadow: 0 0 0 1px var(--ref-accent)`.
+        painter.rect_stroke(
+            screen,
+            corner,
+            Stroke::new(1.0, border),
+            StrokeKind::Outside,
+        );
+    }
+}
+
+/// A node's group, holding the host's content or its label; returns the group's response.
+fn node_content(
+    ui: &mut Ui,
+    state: &mut Pass<'_>,
+    view: &View,
+    node: &DiagramNode,
+    (id, screen): (Id, Rect),
+    selected: bool,
+) -> egui::Response {
+    let theme = state.theme;
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .scope_id(id)
+            .max_rect(screen)
+            .sense(Sense::FOCUSABLE | Sense::CLICK | Sense::DRAG)
+            .accessibility_role(Role::Group)
+            .accessibility_label(node.label.clone()),
+    );
+    child.set_clip_rect(screen.intersect(view.rect).intersect(ui.clip_rect()));
+    child.expand_to_include_rect(screen);
+    let inner = screen.shrink2(NODE_PADDING * view.scale);
+    let node_state = DiagramNodeState {
+        selected,
+        editing: state.editing,
+        scale: view.scale,
+        rect: screen,
+        viewport: view.rect.intersect(ui.clip_rect()),
+    };
+    if let Some(content) = state.content.as_deref_mut() {
+        child.scope_builder(
+            UiBuilder::new()
+                .max_rect(inner)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+            |ui| content(ui, node, node_state),
+        );
+    } else {
+        let node_font = theme.font(theme.tokens.font_size_md * view.scale, Weight::Regular);
+        let mut job =
+            egui::text::LayoutJob::simple_singleline(node.label.clone(), node_font, theme.text());
+        job.wrap = egui::text::TextWrapping::truncate_at_width(inner.width().max(1.0));
+        let galley = child.fonts_mut(|fonts| fonts.layout_job(job));
+        let at = pos2(inner.left(), inner.center().y - galley.size().y / 2.0);
+        child.painter().galley(at, galley, theme.text());
+    }
+    let response = drag::primary(child.response());
+    // Gives the group node its bounds in the accessibility tree.
+    access::widget_info(&response, &|| {
+        WidgetInfo::labeled(Role::Group, true, &node.label)
+    });
+    response
+}
+
+/// A node's description names every link, so it is built only when a screen reader asks (egui
+/// runs this closure only then).
+fn describe_node(
+    ctx: &egui::Context,
+    id: Id,
+    node: &DiagramNode,
+    (nodes, edges): (&[DiagramNode], &[DiagramEdge]),
+    selected: bool,
+) {
+    access::accesskit_node(ctx, id, &mut |builder| {
+        builder.set_role_description(strings::DIAGRAM_NODE);
+        let (outgoing, incoming) = node_links(&node.id, nodes, edges);
+        let mut description: Vec<String> = Vec::new();
+        if let Some(text) = &node.description {
+            description.push(text.clone());
+        }
+        if selected {
+            description.push(strings::DIAGRAM_SELECTED.to_owned());
+        }
+        let list = |links: &[super::DiagramLink]| {
+            links
+                .iter()
+                .map(|link| link.text.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        if !outgoing.is_empty() {
+            description.push(strings::diagram_outgoing(&list(&outgoing)));
+        }
+        if !incoming.is_empty() {
+            description.push(strings::diagram_incoming(&list(&incoming)));
+        }
+        if !description.is_empty() {
+            builder.set_description(description.join(" "));
+        }
+    });
+}
+
+/// A press on a node selects it or ends a connection on it; a drag moves it with the selection.
+fn follow_node_pointer(
+    state: &mut Pass<'_>,
+    view: &View,
+    (node, nodes): (&DiagramNode, &[DiagramNode]),
+    response: &egui::Response,
+    found: &mut Found,
+) {
+    if response.clicked() {
+        if state.editing && state.memory.connecting.is_some() {
+            found.finish = Some((node.id.clone(), None));
+        } else {
+            select(
+                state.selection,
+                &view.shown,
+                state.mode,
+                &node.id,
+                view.toggles,
+            );
+        }
+    }
+    if state.editing && response.drag_started() && state.memory.connecting.is_none() {
+        start_move(state, &view.shown, node, nodes);
+    }
+    if response.dragged()
+        && let Some(moving) = state.memory.moving.as_mut()
+        && moving.node == node.id
+    {
+        moving.delta += response.drag_delta() / view.scale;
+    }
+    if response.drag_stopped()
+        && state
+            .memory
+            .moving
+            .as_ref()
+            .is_some_and(|moving| moving.node == node.id)
+    {
+        found.drag_end = Some(node.id.clone());
+    }
+}
+
+/// Starts moving a node, with the rest of the selection when it is selected.
+fn start_move(
+    state: &mut Pass<'_>,
+    shown: &BTreeSet<String>,
+    node: &DiagramNode,
+    nodes: &[DiagramNode],
+) {
+    if !shown.contains(&node.id) {
+        select(state.selection, shown, state.mode, &node.id, false);
+    }
+    let group: Vec<String> = if shown.contains(&node.id) {
+        shown.iter().cloned().collect()
+    } else {
+        vec![node.id.clone()]
+    };
+    let origins = nodes
+        .iter()
+        .filter(|other| group.contains(&other.id))
+        .map(|other| (other.id.clone(), other.rect().min))
+        .collect();
+    state.memory.moving = Some(Moving {
+        node: node.id.clone(),
+        origins,
+        delta: Vec2::ZERO,
+    });
+}
+
+/// One port: a mark, or in edit mode a button that starts, ends or cancels a connection.
+fn draw_port(
+    ui: &Ui,
+    state: &mut Pass<'_>,
+    view: &View,
+    (node, port, box_, id): (&DiagramNode, &DiagramPort, Rect, Id),
+    found: &mut Found,
+) {
+    let theme = state.theme;
+    let at = view.to_screen(port_point(box_, port.place()));
+    if !state.editing {
+        paint_port(
+            &view.painter,
+            theme,
+            at,
+            PORT_MARK * view.scale,
+            false,
+            false,
+        );
+        return;
+    }
+    let is_source = state
+        .memory
+        .connecting
+        .as_ref()
+        .is_some_and(|c| c.node == node.id && c.port == port.id);
+    let port_rect = Rect::from_center_size(at, Vec2::splat(PORT_BUTTON * view.scale));
+    let response = ui
+        .interact(
+            port_rect,
+            id.with(("port", &port.id)),
+            Sense::FOCUSABLE | Sense::CLICK | Sense::DRAG,
+        )
+        .on_hover_cursor(CursorIcon::Crosshair);
+    let response = drag::primary(response);
+    let name = strings::diagram_port_label(&node.label, &port.label);
+    access::widget_info(&response, &|| {
+        WidgetInfo::labeled(Role::Button, true, &name)
+    });
+    paint_port(
+        &view.painter,
+        theme,
+        at,
+        PORT_BUTTON * view.scale,
+        is_source,
+        response.hovered(),
+    );
+    if focus_visible(&response) {
+        paint_focus_halo(
+            &view.painter,
+            port_rect,
+            rusty_theme::radius(PORT_BUTTON),
+            theme,
+        );
+    }
+    found.ports.push(DrawnPort {
+        node: node.id.clone(),
+        port: port.id.clone(),
+        rect: port_rect,
+    });
+    found.focus_inside |= response.has_focus();
+    if response.clicked() {
+        press_port(state, (node, port), &name, found);
+    }
+    if response.drag_started() {
+        state.memory.connecting = Some(Connecting {
+            node: node.id.clone(),
+            port: port.id.clone(),
+            pointer: response
+                .interact_pointer_pos()
+                .map(|pointer| view.to_diagram(pointer)),
+        });
+    }
+    if response.dragged()
+        && let Some(connecting) = state.memory.connecting.as_mut()
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        connecting.pointer = Some(view.to_diagram(pointer));
+    }
+    if response.drag_stopped() {
+        found.port_release = response
+            .interact_pointer_pos()
+            .or_else(|| ui.ctx().pointer_latest_pos());
+    }
+}
+
+/// A press on a port starts a connection, ends one on it, or cancels the one it started.
+fn press_port(
+    state: &mut Pass<'_>,
+    (node, port): (&DiagramNode, &DiagramPort),
+    name: &str,
+    found: &mut Found,
+) {
+    match state.memory.connecting.clone() {
+        Some(connecting) if connecting.node == node.id && connecting.port == port.id => {
+            state.memory.connecting = None;
+            found
+                .announce
+                .push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
+        }
+        Some(_) => found.finish = Some((node.id.clone(), Some(port.id.clone()))),
+        None => {
+            state.memory.connecting = Some(Connecting {
+                node: node.id.clone(),
+                port: port.id.clone(),
+                pointer: None,
+            });
+            found.announce.push(strings::diagram_connecting(name));
+        }
+    }
+}
+
+/// A connection dragged from a port ends on the port or node under the pointer.
+fn release_connection(
+    state: &mut Pass<'_>,
+    view: &View,
+    nodes: &[DiagramNode],
+    at: Pos2,
+    found: &mut Found,
+) {
+    let on_port = found.ports.iter().rev().find(|port| port.rect.contains(at));
+    let on_node = nodes
+        .iter()
+        .rev()
+        .find(|node| view.screen_rect(view.rect_of(node)).contains(at));
+    let on_source =
+        |port: &DrawnPort| {
             state.memory.connecting.as_ref().is_some_and(|connecting| {
                 connecting.node == port.node && connecting.port == port.port
             })
         };
-        match (on_port, on_node) {
-            // Back on the port it started from, as pressing that port twice.
-            (Some(port), _) if on_source(port) => {
-                state.memory.connecting = None;
-                announce.push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
-            }
-            (Some(port), _) => finish = Some((port.node.clone(), Some(port.port.clone()))),
-            (None, Some(node)) => finish = Some((node.id.clone(), None)),
-            (None, None) => {
-                state.memory.connecting = None;
-                announce.push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
-            }
-        }
+    let finish = match (on_port, on_node) {
+        // Back on the port it started from, as pressing that port twice.
+        (Some(port), _) if on_source(port) => None,
+        (Some(port), _) => Some((port.node.clone(), Some(port.port.clone()))),
+        (None, Some(node)) => Some((node.id.clone(), None)),
+        (None, None) => None,
+    };
+    if finish.is_some() {
+        found.finish = finish;
+    } else {
+        state.memory.connecting = None;
+        found
+            .announce
+            .push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
     }
+}
 
+/// What lies over the nodes: a connection being dragged, the marquee, the empty message, the
+/// minimap, a palette item about to drop, and the viewport's border.
+fn paint_overlays(ui: &Ui, state: &mut Pass<'_>, view: &View, nodes: &[DiagramNode]) {
+    let theme = state.theme;
+    let rect = view.rect;
+    let painter = &view.painter;
     // The preview of a connection being dragged.
     if let Some(connecting) = &state.memory.connecting
         && let Some(pointer) = connecting.pointer
-        && let Some(node) = by_id.get(connecting.node.as_str())
+        && let Some(node) = nodes.iter().find(|node| node.id == connecting.node)
         && let Some(port) = node.ports.iter().find(|port| port.id == connecting.port)
     {
-        let from = to_screen(port_point(rect_of(node), port.place()));
+        let from = view.to_screen(port_point(view.rect_of(node), port.place()));
         painter.extend(Shape::dashed_line(
-            &[from, to_screen(pointer)],
+            &[from, view.to_screen(pointer)],
             Stroke::new(1.5, theme.accent()),
             4.0,
             3.0,
         ));
     }
-
     // The marquee.
     if let Some((start, end)) = state.memory.marquee {
         let area = Rect::from_two_pos(rect.min + start.to_vec2(), rect.min + end.to_vec2());
@@ -751,7 +1004,6 @@ pub(super) fn show(
             StrokeKind::Inside,
         );
     }
-
     if nodes.is_empty() {
         painter.text(
             rect.center(),
@@ -761,48 +1013,60 @@ pub(super) fn show(
             theme.muted(),
         );
     }
-
     if state.minimap && !nodes.is_empty() {
-        minimap(ui, state, nodes, &shown, rect);
+        minimap(ui, state, nodes, &view.shown, rect);
     }
-
-    // The palette drop: released over the viewport adds a node there.
-    if let Some(kind) = state.memory.palette_drag.clone() {
-        let latest = ctx.pointer_latest_pos();
-        let over = latest.is_some_and(|at| rect.contains(at));
-        if over {
-            painter.rect_stroke(
-                rect.shrink(3.0),
-                radius,
-                Stroke::new(2.0, theme.accent()),
-                StrokeKind::Inside,
-            );
-        }
-        if ui.input(|input| input.pointer.primary_released()) {
-            if over && let Some(at) = latest {
-                let point = viewport.to_diagram(at - rect.min.to_vec2());
-                state.node_add = Some(add_request(&kind, point, state.grid));
-            }
-            state.memory.palette_drag = None;
-        }
-    }
+    palette_drop(ui, state, view);
     painter.rect_stroke(
         rect,
-        radius,
+        rusty_theme::radius(theme.tokens.radius),
         Stroke::new(1.0, theme.border()),
         StrokeKind::Inside,
     );
+}
 
-    // Finish what the pass asked for: connections, moves, keys.
-    if let Some((target, target_port)) = finish
+/// The palette drop: released over the viewport adds a node there.
+fn palette_drop(ui: &Ui, state: &mut Pass<'_>, view: &View) {
+    let Some(kind) = state.memory.palette_drag.clone() else {
+        return;
+    };
+    let theme = state.theme;
+    let latest = ui.ctx().pointer_latest_pos();
+    let over = latest.is_some_and(|at| view.rect.contains(at));
+    if over {
+        view.painter.rect_stroke(
+            view.rect.shrink(3.0),
+            rusty_theme::radius(theme.tokens.radius),
+            Stroke::new(2.0, theme.accent()),
+            StrokeKind::Inside,
+        );
+    }
+    if ui.input(|input| input.pointer.primary_released()) {
+        if over && let Some(at) = latest {
+            state.node_add = Some(add_request(&kind, view.to_diagram(at), state.grid));
+        }
+        state.memory.palette_drag = None;
+    }
+}
+
+/// Finishes what the pass asked for: connections, moves, keys.
+fn finish(
+    ui: &Ui,
+    state: &mut Pass<'_>,
+    view: &View,
+    (nodes, edges): (&mut Vec<DiagramNode>, &mut Vec<DiagramEdge>),
+    mut found: Found,
+) {
+    if let Some((target, target_port)) = found.finish.take()
         && let Some(connecting) = state.memory.connecting.take()
     {
         let label = |key: &str| {
-            by_id
-                .get(key)
+            nodes
+                .iter()
+                .find(|node| node.id == key)
                 .map_or_else(|| key.to_owned(), |node| node.label.clone())
         };
-        announce.push(strings::diagram_connected(
+        found.announce.push(strings::diagram_connected(
             &label(&connecting.node),
             &label(&target),
         ));
@@ -813,32 +1077,40 @@ pub(super) fn show(
             target_port,
         });
     }
-    drop(by_id);
-    if let Some(_node) = drag_end
+    if found.drag_end.is_some()
         && let Some(moving) = state.memory.moving.take()
         && moving.delta != Vec2::ZERO
     {
         let moved = shift_origins(&moving.origins, &moving.node, moving.delta, state.grid);
         // A drag that ends where it began is no move.
         if moved != moving.origins {
-            apply_moves(state, nodes, &moved, &mut announce);
+            apply_moves(state, nodes, &moved, &mut found.announce);
             reveal_moved(state, nodes, &moving.node);
         }
     }
-    if let Some((key, action)) = keyed {
-        node_action(ui, state, nodes, edges, &shown, &key, action, &mut announce);
+    if let Some((key, action)) = found.keyed.take() {
+        node_action(
+            ui,
+            state,
+            nodes,
+            edges,
+            &view.shown,
+            &key,
+            action,
+            &mut found.announce,
+        );
     }
     if state.memory.viewport_active
-        && ctx.memory(egui::Memory::focused).is_none()
+        && ui.ctx().memory(egui::Memory::focused).is_none()
         && state.editing
         && ui.input_mut(|input| {
             input.consume_key(Modifiers::NONE, Key::Delete)
                 || input.consume_key(Modifiers::NONE, Key::Backspace)
         })
     {
-        remove(state, nodes, edges, &shown, None, &mut announce);
+        remove(state, nodes, edges, &view.shown, None, &mut found.announce);
     }
-    state.announcements.extend(announce);
+    state.announcements.extend(found.announce);
 }
 
 /// Every origin moved by the shift that takes the `anchor` node to its snapped place `delta` away:

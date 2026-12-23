@@ -205,6 +205,13 @@ struct OpenEdit {
 }
 
 /// What a tags input keeps between frames.
+/// What the input's keys asked for: text to enter as tags, or the focus on the last tag.
+#[derive(Default)]
+struct InputKeys {
+    entered: Option<String>,
+    to_last_tag: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 struct Memory {
     committed: Option<Vec<String>>,
@@ -375,10 +382,203 @@ impl<'a> TagsInput<'a> {
         .inner
     }
 
+    /// Reads the input's keys and paste before the text edit sees them (RC-TAGS-INPUT-1.4):
+    /// Enter enters the text, or with nothing typed goes on to the form around the field; a
+    /// paste the rules split enters its tags; Backspace in an empty input and Left at its start
+    /// go to the last tag.
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "egui's input events: this reads only the ones it names, and egui adds more"
     )]
+    fn input_keys(
+        &self,
+        ui: &Ui,
+        input_id: Id,
+        text: &str,
+        (reads_keys, composing): (bool, &mut bool),
+    ) -> InputKeys {
+        let mut keys = InputKeys::default();
+        let entry = CommitRule {
+            plain_enter: true,
+            ..CommitRule::default()
+        };
+        if commit_keys(ui, reads_keys, composing, entry).enter {
+            if text.trim().is_empty() {
+                crate::form::request_submit(ui);
+            } else {
+                keys.entered = Some(text.to_owned());
+            }
+        }
+        if !reads_keys {
+            return keys;
+        }
+        let caret_at_start = TextEditState::load(ui.ctx(), input_id)
+            .and_then(|state| state.cursor.char_range())
+            .is_none_or(|range| range.primary.index.0 == 0 && range.secondary.index.0 == 0);
+        let events = ui.input(|input| input.events.clone());
+        let mut drop_paste = false;
+        for event in &events {
+            match event {
+                Event::Key {
+                    key: Key::Backspace,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if modifiers.is_none() && text.is_empty() => keys.to_last_tag = true,
+                Event::Key {
+                    key: Key::ArrowLeft,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if modifiers.is_none() && caret_at_start => keys.to_last_tag = true,
+                Event::Paste(pasted) if self.rules.splits(pasted) => {
+                    let (start, end) = selection_bytes(ui, input_id, text);
+                    keys.entered = Some(format!(
+                        "{}{pasted}{}",
+                        text.get(..start).unwrap_or_default(),
+                        text.get(end..).unwrap_or_default()
+                    ));
+                    drop_paste = true;
+                }
+                _ => {}
+            }
+        }
+        if drop_paste {
+            ui.input_mut(|input| {
+                input
+                    .events
+                    .retain(|event| !matches!(event, Event::Paste(_)));
+            });
+        }
+        if keys.entered.is_some() {
+            ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+        }
+        keys.to_last_tag &= !self.value.is_empty();
+        if keys.to_last_tag {
+            ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::ArrowLeft));
+        }
+        keys
+    }
+
+    /// Opens an edit of the tag at `opened`, else follows the open edit's `draft`: a new draft
+    /// clears the refusal it had.
+    fn follow_edit(&self, memory: &mut Memory, opened: Option<usize>, draft: Option<String>) {
+        if let Some(index) = opened
+            && let Some(tag) = self.value.get(index)
+        {
+            memory.edit = Some(OpenEdit {
+                index,
+                tag: tag.clone(),
+                draft: tag.clone(),
+                issue: None,
+                focus: true,
+            });
+        } else if let Some(edit) = memory.edit.as_mut() {
+            edit.focus = false;
+            if let Some(draft) = draft
+                && draft != edit.draft
+            {
+                edit.draft = draft;
+                edit.issue = None;
+            }
+        }
+    }
+
+    /// Commits the tags when `commits`, kept as the committed ones unless the caller keeps those.
+    /// Gives the tags committed now, if any, and the committed tags after it.
+    fn commit(
+        &self,
+        memory: &mut Memory,
+        commits: bool,
+        committed: Vec<String>,
+    ) -> (Option<Vec<String>>, Vec<String>) {
+        if !commits {
+            return (None, committed);
+        }
+        let value = self.value.clone();
+        if self.committed.is_some() {
+            return (Some(value), committed);
+        }
+        memory.committed = Some(value.clone());
+        (Some(value.clone()), value)
+    }
+
+    /// The restore button in `rect`: a press restores the committed tags. Tells whether it did.
+    fn restore(&mut self, ui: &mut Ui, id: Id, rect: Rect, committed: &[String]) -> bool {
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        let pressed =
+            restore_button(&mut child, id, &self.options.label, self.options.size).clicked();
+        if pressed {
+            committed.clone_into(self.value);
+        }
+        pressed
+    }
+
+    /// Enters `entered` as tags by the rules, the last kept as text when `keep_last`; the input
+    /// keeps what is left, and a refused tag is remembered with it. Gives whether tags were
+    /// added and whether one was refused.
+    fn enter(
+        &mut self,
+        memory: &mut Memory,
+        text: &mut String,
+        entered: &str,
+        keep_last: bool,
+    ) -> (bool, bool) {
+        let entry = self.rules.resolve(entered, keep_last, self.value);
+        let added = !entry.added.is_empty();
+        self.value.extend(entry.added.iter().cloned());
+        text.clone_from(&entry.input);
+        memory.attempt = entry.rejected.map(|tag| (tag, entry.input.clone()));
+        (added, memory.attempt.is_some())
+    }
+
+    /// Ends the open `edit` (RC-TAGS-INPUT-2.2): an accepted draft replaces its tag, unless the
+    /// rules refuse it, which by a key keeps the edit open with the issue; by a key the tag then
+    /// takes the focus. Gives whether the tags changed and whether a refusal shows.
+    fn finish_edit(
+        &mut self,
+        ui: &Ui,
+        memory: &mut Memory,
+        edit: &OpenEdit,
+        (accept, by_key): (bool, bool),
+        tags_id: Id,
+    ) -> (bool, bool) {
+        let result = if accept {
+            self.rules.replace(self.value, edit.index, &edit.draft)
+        } else {
+            Ok(None)
+        };
+        match result {
+            Ok(next) => {
+                memory.edit = None;
+                if by_key {
+                    memory.focus_tag = Some(edit.index);
+                    ui.ctx().request_repaint();
+                }
+                let changed = next.is_some();
+                if let Some(next) = next {
+                    *self.value = next;
+                }
+                (changed, false)
+            }
+            Err(issue) if by_key => {
+                if let Some(open) = memory.edit.as_mut() {
+                    open.issue = Some(issue);
+                }
+                ui.memory_mut(|m| m.request_focus(tags_id.with(("editor", edit.index))));
+                (false, true)
+            }
+            Err(_) => {
+                memory.edit = None;
+                (false, false)
+            }
+        }
+    }
+
     fn control(
         mut self,
         ui: &mut Ui,
@@ -416,83 +616,15 @@ impl<'a> TagsInput<'a> {
         let mut focus_tag: Option<usize> = memory.focus_tag.take();
 
         // The input's keys and paste, read before the text edit sees them (RC-TAGS-INPUT-1.4).
-        let mut to_last_tag = false;
-        let mut enter_text: Option<String> = None;
-        let entry = CommitRule {
-            plain_enter: true,
-            ..CommitRule::default()
-        };
         let reads_keys = memory.input_focused && !locked;
-        if commit_keys(ui, reads_keys, &mut memory.composing, entry).enter {
-            // With nothing typed Enter goes on to the form around the field.
-            if text.trim().is_empty() {
-                crate::form::request_submit(ui);
-            } else {
-                enter_text = Some(text.clone());
-            }
+        let keys = self.input_keys(ui, input_id, &text, (reads_keys, &mut memory.composing));
+        if keys.to_last_tag {
+            focus_tag = Some(self.value.len() - 1);
         }
-        if reads_keys {
-            let caret_at_start = TextEditState::load(ui.ctx(), input_id)
-                .and_then(|state| state.cursor.char_range())
-                .is_none_or(|range| range.primary.index.0 == 0 && range.secondary.index.0 == 0);
-            let events = ui.input(|input| input.events.clone());
-            let mut drop_paste = false;
-            for event in &events {
-                match event {
-                    Event::Key {
-                        key: Key::Backspace,
-                        pressed: true,
-                        modifiers,
-                        ..
-                    } if modifiers.is_none() && text.is_empty() => to_last_tag = true,
-                    Event::Key {
-                        key: Key::ArrowLeft,
-                        pressed: true,
-                        modifiers,
-                        ..
-                    } if modifiers.is_none() && caret_at_start => to_last_tag = true,
-                    Event::Paste(pasted) if self.rules.splits(pasted) => {
-                        let (start, end) = selection_bytes(ui, input_id, &text);
-                        enter_text = Some(format!(
-                            "{}{pasted}{}",
-                            text.get(..start).unwrap_or_default(),
-                            text.get(end..).unwrap_or_default()
-                        ));
-                        drop_paste = true;
-                    }
-                    _ => {}
-                }
-            }
-            if drop_paste {
-                ui.input_mut(|input| {
-                    input
-                        .events
-                        .retain(|event| !matches!(event, Event::Paste(_)));
-                });
-            }
-            if enter_text.is_some() {
-                ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
-            }
-            if to_last_tag && !self.value.is_empty() {
-                ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::ArrowLeft));
-                focus_tag = Some(self.value.len() - 1);
-            }
-        }
+        let mut enter_text = keys.entered;
 
         // The tag editor's keys: Enter accepts, Escape restores the tag (RC-TAGS-INPUT-2.2).
-        let mut finish: Option<(bool, bool)> = None;
-        if let Some(editor) = memory.editor_id {
-            crate::common::typing::settle_composition(ui.ctx(), editor);
-        }
-        if memory.editor_focused && memory.edit.is_some() {
-            ui.input_mut(|input| {
-                if input.consume_key(Modifiers::NONE, Key::Enter) {
-                    finish = Some((true, true));
-                } else if input.consume_key(Modifiers::NONE, Key::Escape) {
-                    finish = Some((false, true));
-                }
-            });
-        }
+        let mut finish = editor_keys(ui, &memory);
 
         // The frame: `padding: 2px 4px 2px 6px`, tags and input `height: control-height - 6px`,
         // the input `min-width: 80px; padding: 0 2px`, wrapping onto more lines.
@@ -660,115 +792,55 @@ impl<'a> TagsInput<'a> {
         if let Some(entered) = enter_text.take() {
             let keep_last =
                 !set && entered == text && self.rules.splits(&entered) && entered != before;
-            let entry = self.rules.resolve(&entered, keep_last, self.value);
-            if !entry.added.is_empty() {
-                self.value.extend(entry.added.iter().cloned());
-                changed = true;
-                commit = true;
-            }
-            text.clone_from(&entry.input);
-            memory.attempt = entry.rejected.map(|tag| (tag, entry.input.clone()));
-            if memory.attempt.is_some() {
-                reveal = true;
-            }
+            let (added, refused) = self.enter(&mut memory, &mut text, &entered, keep_last);
+            changed |= added;
+            commit |= added;
+            reveal |= refused;
         }
 
         // The tags' outcome: removal, the arrow back to the input, opening an edit.
         if !outcome.removed.is_empty() && !locked {
-            let removed: BTreeSet<usize> = outcome
-                .removed
-                .iter()
-                .filter_map(|key| key.parse().ok())
-                .collect();
-            let mut index = 0;
-            self.value.retain(|_| {
-                let keep = !removed.contains(&index);
-                index += 1;
-                keep
-            });
+            remove_tags(self.value, &outcome.removed);
             changed = true;
             commit = true;
         }
         if outcome.leave_end {
             focus_input = true;
         }
-        if let Some(index) = outcome.open_edit
-            && self.allows_editing
-            && !locked
-            && let Some(tag) = self.value.get(index)
-        {
-            memory.edit = Some(OpenEdit {
-                index,
-                tag: tag.clone(),
-                draft: tag.clone(),
-                issue: None,
-                focus: true,
-            });
-        } else if let Some(edit) = memory.edit.as_mut() {
-            edit.focus = false;
-            if let Some(draft) = draft
-                && draft != edit.draft
-            {
-                edit.draft = draft;
-                edit.issue = None;
-            }
-        }
+        let opened = outcome.open_edit.filter(|_| self.allows_editing && !locked);
+        self.follow_edit(&mut memory, opened, draft);
         let editor_focused = outcome.editor.as_ref().is_some_and(Response::has_focus);
         if finish.is_none() && memory.editor_focused && !editor_focused && memory.edit.is_some() {
             // Leaving the editor accepts the draft, or restores the tag when it is refused.
             finish = Some((true, false));
         }
-        if let Some((accept, by_key)) = finish
+        if let Some(finish) = finish
             && let Some(edit) = memory.edit.clone()
         {
-            let result = if accept {
-                self.rules.replace(self.value, edit.index, &edit.draft)
-            } else {
-                Ok(None)
-            };
-            match result {
-                Ok(next) => {
-                    if let Some(next) = next {
-                        *self.value = next;
-                        changed = true;
-                        commit = true;
-                    }
-                    memory.edit = None;
-                    if by_key {
-                        memory.focus_tag = Some(edit.index);
-                        ui.ctx().request_repaint();
-                    }
-                }
-                Err(issue) if by_key => {
-                    reveal = true;
-                    if let Some(open) = memory.edit.as_mut() {
-                        open.issue = Some(issue);
-                    }
-                    ui.memory_mut(|m| m.request_focus(tags_id.with(("editor", edit.index))));
-                }
-                Err(_) => memory.edit = None,
-            }
+            let (edited, refused) = self.finish_edit(ui, &mut memory, &edit, finish, tags_id);
+            changed |= edited;
+            commit |= edited;
+            reveal |= refused;
         }
 
         // The restore button after the frame, while the tags differ from the committed ones.
         let dirty_before = !locked && *self.value != committed;
-        let mut restored = false;
-        if self.options.show_restore_button && dirty_before && enabled {
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_size(
-                        pos2(top_left.x + width + 4.0, top_left.y),
-                        vec2(restore_space, control_height),
-                    ))
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        let restored = self.options.show_restore_button
+            && dirty_before
+            && enabled
+            && self.restore(
+                ui,
+                context.id,
+                Rect::from_min_size(
+                    pos2(top_left.x + width + 4.0, top_left.y),
+                    vec2(restore_space, control_height),
+                ),
+                &committed,
             );
-            if restore_button(&mut child, context.id, &self.options.label, size).clicked() {
-                self.value.clone_from(&committed);
-                memory.edit = None;
-                changed = true;
-                restored = true;
-                focus_input = true;
-            }
+        if restored {
+            memory.edit = None;
+            changed = true;
+            focus_input = true;
         }
         if focus_input {
             ui.memory_mut(|m| m.request_focus(input_id));
@@ -782,15 +854,11 @@ impl<'a> TagsInput<'a> {
             && !locked
             && !text.trim().is_empty()
         {
-            let entry = self.rules.resolve(&text, false, self.value);
-            if !entry.added.is_empty() {
-                self.value.extend(entry.added.iter().cloned());
-                changed = true;
-                commit = true;
-            }
-            text.clone_from(&entry.input);
-            memory.attempt = entry.rejected.map(|tag| (tag, entry.input.clone()));
-            reveal |= memory.attempt.is_some();
+            let entered = text.clone();
+            let (added, refused) = self.enter(&mut memory, &mut text, &entered, false);
+            changed |= added;
+            commit |= added;
+            reveal |= refused;
         }
 
         // Validation: a refused entry, else a refused edit, else a repeated given tag.
@@ -823,18 +891,8 @@ impl<'a> TagsInput<'a> {
             ),
         );
 
-        let committed_value = if commit && !locked {
-            if self.committed.is_none() {
-                memory.committed = Some(self.value.clone());
-            }
-            Some(self.value.clone())
-        } else {
-            None
-        };
-        let committed_now = match (&committed_value, self.committed) {
-            (Some(value), None) => value.clone(),
-            _ => committed,
-        };
+        let (committed_value, committed_now) =
+            self.commit(&mut memory, commit && !locked, committed);
         let dirty = !locked && *self.value != committed_now;
         ui.painter().set(
             frame_slot,
@@ -914,6 +972,37 @@ fn selection_bytes(ui: &Ui, id: Id, text: &str) -> (usize, usize) {
             let (a, b) = (range.primary.index.0, range.secondary.index.0);
             (byte(a.min(b)), byte(a.max(b)))
         })
+}
+
+/// The tag editor's keys (RC-TAGS-INPUT-2.2): Enter accepts the edit and Escape restores the
+/// tag, both keeping the focus. Gives whether the edit is kept and the focus stays.
+fn editor_keys(ui: &Ui, memory: &Memory) -> Option<(bool, bool)> {
+    if let Some(editor) = memory.editor_id {
+        crate::common::typing::settle_composition(ui.ctx(), editor);
+    }
+    if !memory.editor_focused || memory.edit.is_none() {
+        return None;
+    }
+    ui.input_mut(|input| {
+        if input.consume_key(Modifiers::NONE, Key::Enter) {
+            Some((true, true))
+        } else if input.consume_key(Modifiers::NONE, Key::Escape) {
+            Some((false, true))
+        } else {
+            None
+        }
+    })
+}
+
+/// Removes the tags whose keys, their places, a press removed.
+fn remove_tags(value: &mut Vec<String>, removed: &[String]) {
+    let removed: BTreeSet<usize> = removed.iter().filter_map(|key| key.parse().ok()).collect();
+    let mut index = 0;
+    value.retain(|_| {
+        let keep = !removed.contains(&index);
+        index += 1;
+        keep
+    });
 }
 
 #[cfg(test)]

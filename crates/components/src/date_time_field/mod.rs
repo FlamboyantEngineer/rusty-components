@@ -9,8 +9,11 @@ mod relative;
 mod segments;
 mod value;
 
+use std::sync::Arc;
+
 use egui::{
-    Event, FocusDirection, Id, ImeEvent, Key, Rect, Response, Sense, Shape, Ui, Vec2, WidgetInfo,
+    Event, FocusDirection, FontId, Galley, Id, ImeEvent, Key, Pos2, Rect, Response, Sense, Shape,
+    Ui, Vec2, WidgetInfo,
     accesskit::{Action, Role},
     pos2, vec2,
 };
@@ -489,10 +492,6 @@ impl DateTimeField<'_> {
     }
 
     /// The segments, step buttons or calendar button, and the open calendar.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "egui's input events: this reads only the ones it names, and egui adds more"
-    )]
     fn control(
         mut self,
         ui: &mut Ui,
@@ -500,355 +499,266 @@ impl DateTimeField<'_> {
         first_id: Id,
     ) -> (Outcome, Validation, Option<Validation>) {
         let theme = Theme::of(ui);
-        let tokens = theme.tokens;
         let memory_id = id.with("date-time");
-        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
-        let editable = self.options.enabled && !self.options.read_only && ui.is_enabled();
-        let disabled = !self.options.enabled || !ui.is_enabled();
-        let cycle = self.hour_cycle;
-        let pieces = pieces(self.mode, self.granularity, cycle);
-        let kinds = kinds(&pieces);
-        let range = matches!(self.value, Value::Range(_));
-        let part_count = if range { 2 } else { 1 };
-        let now = self.now.map(|now| clock(now, self.granularity));
+        let pass = self.pass(ui, id, first_id);
+        let mut run = Run {
+            memory: crate::form::kept(ui, memory_id).unwrap_or_default(),
+            ..Run::default()
+        };
 
         // The segments follow the value whenever it changes outside them (RC-DATE-TIME-FIELD-1.2).
         let key = self.value.key();
-        if memory.synced.as_ref() != Some(&key) {
-            let moments = self.moments_of(&key);
-            memory.unreadable = !key.is_empty() && moments.is_none();
-            memory.parts = Default::default();
-            for (part, moment) in memory.parts.iter_mut().zip(moments.iter().flatten()) {
-                *part = Part::of(*moment, cycle);
-            }
-            memory.typed = None;
-            memory.synced = Some(key.clone());
-        }
+        self.sync(&mut run.memory, &key, pass.cycle);
         let committed = self
             .committed
             .clone()
-            .or_else(|| memory.committed.clone())
+            .or_else(|| run.memory.committed.clone())
             .unwrap_or_else(|| key.clone());
-        memory.committed.get_or_insert_with(|| key.clone());
-        let mut open_changed = None;
-        if memory.open && (!editable || crate::overlay::left_open(ui.ctx(), memory_id)) {
-            memory.open = false;
-            memory.anchor = None;
-            open_changed = Some(false);
+        run.memory.committed.get_or_insert_with(|| key.clone());
+        if run.memory.open && (!pass.editable || crate::overlay::left_open(ui.ctx(), memory_id)) {
+            run.memory.open = false;
+            run.memory.anchor = None;
+            run.open_changed = Some(false);
         }
 
-        let height = self.options.size.control_height(tokens);
-        let font = theme.control_font(self.options.size, Weight::Regular);
-        let top_left = ui.cursor().min;
+        let row = Row {
+            top_left: ui.cursor().min,
+            height: self.options.size.control_height(theme.tokens),
+            font: theme.control_font(self.options.size, Weight::Regular),
+        };
         let frame_shape = ui.painter().add(Shape::Noop);
-        let center = top_left.y + height / 2.0;
-        // `.ui-date-time-field__group { padding: 0 4px 0 8px; column-gap: 4px }`.
-        let mut x = top_left.x + 8.0;
-        let mut edited = false;
-        let mut enter = false;
-        let mut field_focus = false;
-        let mut first_response = None;
-        let order: Vec<(usize, Kind)> = (0..part_count)
+        pass.read_typing(ui, &mut run);
+        let (x, segment_ids, first_response) = self.segments(ui, &pass, &mut run, &row);
+        // The step buttons of a time, or the calendar button of a date.
+        let (x, button) = if self.mode == DateTimeMode::Time {
+            (pass.time_steps(ui, &mut run, &row, x + 4.0), None)
+        } else {
+            let (x, button) = pass.calendar_button(ui, &mut run, &row, x + 4.0);
+            (x, Some(button))
+        };
+        let frame_rect = Rect::from_min_max(row.top_left, pos2(x, row.top_left.y + row.height));
+        let filled = self.follow_segments(&pass, &mut run);
+        self.follow_calendar(
+            ui,
+            &pass,
+            &mut run,
+            (frame_rect, button.as_ref()),
+            (filled.complete.as_deref(), &key),
+        );
+        pass.close_on_leave(ui, &mut run, frame_rect, button.as_ref());
+        let (validation, actual, did_commit) =
+            self.settle(ui, &pass, &mut run, frame_rect, &filled);
+        self.describe_segments(ui, segment_ids, &validation);
+
+        let dirty = self.value.key() != committed;
+        ui.painter().set(
+            frame_shape,
+            Shape::Vec(control_frame_shapes(
+                frame_rect,
+                &theme,
+                FrameState {
+                    focused: run.field_focus || run.memory.open,
+                    dirty,
+                    status: validation.status,
+                    read_only: self.options.read_only,
+                    disabled: pass.disabled,
+                },
+            )),
+        );
+        ui.allocate_rect(frame_rect, Sense::hover());
+        let open = run.memory.open;
+        if let Some(first) = &first_response {
+            ui.ctx()
+                .accesskit_node_builder(first.id, |node| node.set_expanded(open));
+        }
+        crate::overlay::note_open(ui.ctx(), memory_id, open);
+        ui.data_mut(|data| data.insert_temp(memory_id, run.memory));
+        let response =
+            first_response.unwrap_or_else(|| ui.interact(frame_rect, id, Sense::hover()));
+        (
+            Outcome {
+                response,
+                changed: run.changed,
+                committed: did_commit,
+                open_changed: run.open_changed,
+                open,
+            },
+            validation,
+            actual,
+        )
+    }
+
+    /// What this pass of the control goes by.
+    fn pass(&self, ui: &Ui, id: Id, first_id: Id) -> Pass {
+        let pieces = pieces(self.mode, self.granularity, self.hour_cycle);
+        let kinds = kinds(&pieces);
+        let range = matches!(self.value, Value::Range(_));
+        let part_count = if range { 2 } else { 1 };
+        let order = (0..part_count)
             .flat_map(|part| kinds.iter().map(move |kind| (part, *kind)))
             .collect();
-        let segment_id = |at: (usize, Kind)| {
-            if order.first() == Some(&at) {
-                first_id
-            } else {
-                id.with(("segment", at.0, at.1.name()))
-            }
-        };
-        let focused_segment = |ui: &Ui| {
-            let focused = ui.memory(egui::Memory::focused)?;
-            order.iter().copied().find(|at| segment_id(*at) == focused)
-        };
-        let focused_at = focused_segment(ui);
-        if focused_at != memory.focused {
-            // A segment starts afresh whenever it takes focus (RC-DATE-TIME-FIELD-5.1).
-            memory.typed = None;
-            memory.focused = focused_at;
+        let enabled = self.options.enabled && ui.is_enabled();
+        Pass {
+            id,
+            first_id,
+            enabled,
+            editable: enabled && !self.options.read_only,
+            disabled: !enabled,
+            cycle: self.hour_cycle,
+            now: self.now.map(|now| clock(now, self.granularity)),
+            pieces,
+            kinds,
+            range,
+            part_count,
+            order,
         }
-        if editable && let Some(at) = focused_at {
-            let typing = Typing {
-                order: &order,
-                cycle,
-                now,
-            };
-            let typed = typing.read(ui, at, &mut memory);
-            edited |= typed.edited;
-            enter |= typed.enter;
-            if typed.at != at {
-                memory.focused = Some(typed.at);
-                ui.memory_mut(|m| m.request_focus(segment_id(typed.at)));
-            }
+    }
+
+    /// Shows `key` in the segments when the value changed outside them (RC-DATE-TIME-FIELD-1.2).
+    fn sync(&self, memory: &mut Memory, key: &str, cycle: HourCycle) {
+        if memory.synced.as_deref() == Some(key) {
+            return;
         }
-        let mut segment_ids: Vec<Id> = Vec::new();
-        for part in 0..part_count {
+        let moments = self.moments_of(key);
+        memory.unreadable = !key.is_empty() && moments.is_none();
+        memory.parts = Default::default();
+        for (part, moment) in memory.parts.iter_mut().zip(moments.iter().flatten()) {
+            *part = Part::of(*moment, cycle);
+        }
+        memory.typed = None;
+        memory.synced = Some(key.to_owned());
+    }
+
+    /// Lays out and draws the segments and literals of each part.
+    fn segments(
+        &self,
+        ui: &Ui,
+        pass: &Pass,
+        run: &mut Run,
+        row: &Row,
+    ) -> (f32, Vec<Id>, Option<Response>) {
+        // `.ui-date-time-field__group { padding: 0 4px 0 8px; column-gap: 4px }`.
+        let mut x = row.top_left.x + 8.0;
+        let mut segment_ids = Vec::new();
+        let mut first_response = None;
+        for part in 0..pass.part_count {
             if part == 1 {
-                // `.ui-date-time-field__separator { padding: 0 4px }`, hidden from assistive
-                // technology.
-                let text = galley(ui, "–", font.clone());
-                ui.painter().galley(
-                    pos2(x + 4.0, center - text.size().y / 2.0),
-                    text.clone(),
-                    theme.muted(),
-                );
-                x += text.size().x + 8.0;
+                x += paint_separator(ui, row, x);
             }
-            for piece in &pieces {
+            for piece in &pass.pieces {
                 let kind = match piece {
                     Piece::Literal(text) => {
-                        let text = galley(ui, *text, font.clone());
-                        let color = if disabled {
-                            theme.muted()
-                        } else {
-                            theme.text()
-                        };
-                        ui.painter().galley(
-                            pos2(x, center - text.size().y / 2.0),
-                            text.clone(),
-                            color,
-                        );
-                        x += text.size().x;
+                        x += paint_literal(ui, text, row, (x, pass.disabled));
                         continue;
                     }
                     Piece::Segment(kind) => *kind,
                 };
-                let segment_id = segment_id((part, kind));
-                segment_ids.push(segment_id);
-                let typed = memory
-                    .typed
-                    .as_ref()
-                    .filter(|(at, typed_kind, _)| *at == part && *typed_kind == kind)
-                    .map(|(_, _, digits)| digits.as_str());
-                let Some((text, placeholder)) = memory
-                    .parts
-                    .get(part)
-                    .map(|shown| shown.text(kind, typed, cycle))
-                else {
+                segment_ids.push(pass.segment_id((part, kind)));
+                let Some(response) = self.segment(ui, pass, run, (part, kind), (row, x)) else {
                     continue;
                 };
-                let shown = galley(ui, text.as_str(), font.clone());
-                // `.ui-date-time-field__segment { padding: 0 1px }`.
-                let rect = Rect::from_min_size(
-                    pos2(x, center - shown.size().y / 2.0 - 1.0),
-                    vec2(shown.size().x + 2.0, shown.size().y + 2.0),
-                );
-                x = rect.right();
-                let sense = if self.options.enabled && ui.is_enabled() {
-                    Sense::click()
-                } else {
-                    Sense::hover()
-                };
-                let response = ui.interact(rect, segment_id, sense);
-                let mut name = format!("{}, ", kind.name());
-                if range {
-                    name.push_str(if part == 0 {
-                        strings::START_DATE
-                    } else {
-                        strings::END_DATE
-                    });
-                    name.push_str(", ");
-                }
-                name.push_str(&self.options.label);
-                let value_text = if placeholder { String::new() } else { text };
-                crate::common::reveal_focus(&response);
-                response.widget_info(|| {
-                    let mut info = WidgetInfo::labeled(Role::SpinButton, editable, &name);
-                    info.current_text_value = Some(value_text.clone());
-                    info
-                });
-                if editable {
-                    ui.ctx().accesskit_node_builder(segment_id, |node| {
-                        node.add_action(Action::Increment);
-                        node.add_action(Action::Decrement);
-                    });
-                    let steps = crate::common::access::asked_steps(&response);
-                    if steps != 0 {
-                        let fallback = now.map_or(0, |now| start_of(kind, now, cycle));
-                        if let Some(shown) = memory.parts.get_mut(part) {
-                            shown.step(kind, steps, cycle, fallback);
-                        }
-                        memory.typed = None;
-                        edited = true;
-                    }
-                }
-                if response.clicked() {
-                    response.request_focus();
-                }
-                let focused = response.has_focus();
-                field_focus |= focused;
-                if focused && kind.is_time() {
-                    memory.last_time = Some((part, kind));
-                }
-                if focused && editable {
-                    crate::fit::ask_for_keyboard(ui, rect, egui::IMEPurpose::Normal);
-                }
-                // The wheel over a time segment steps it, one step a notch
-                // (RC-DATE-TIME-FIELD-4.6).
-                if editable && kind.is_time() && response.hovered() {
-                    let notches: i64 = ui.input(|input| {
-                        input
-                            .events
-                            .iter()
-                            .filter_map(|event| match event {
-                                Event::MouseWheel { delta, .. }
-                                    if delta.y.abs() > delta.x.abs() =>
-                                {
-                                    Some(if delta.y > 0.0 { 1 } else { -1 })
-                                }
-                                _ => None,
-                            })
-                            .sum()
-                    });
-                    if notches != 0 {
-                        let fallback = now.map_or(0, |now| start_of(kind, now, cycle));
-                        if let Some(shown) = memory.parts.get_mut(part) {
-                            shown.step(kind, notches, cycle, fallback);
-                        }
-                        ui.input_mut(|input| {
-                            input.smooth_scroll_delta = Vec2::ZERO;
-                        });
-                        response.request_focus();
-                        edited = true;
-                    }
-                }
-                if ui.is_rect_visible(rect) {
-                    let painter = ui.painter();
-                    let keyed = focused && editable;
-                    if keyed {
-                        // `[data-focused] { background: var(--ref-accent) }`.
-                        painter.rect_filled(
-                            rect,
-                            rusty_theme::radius(tokens.radius_xs),
-                            theme.accent(),
-                        );
-                    }
-                    let color = if keyed {
-                        theme.on_fill()
-                    } else if placeholder || disabled {
-                        theme.muted()
-                    } else {
-                        theme.text()
-                    };
-                    painter.galley(rect.min + vec2(1.0, 1.0), shown, color);
-                }
+                x = response.rect.right();
                 if first_response.is_none() {
                     first_response = Some(response);
                 }
             }
         }
+        (x, segment_ids, first_response)
+    }
 
-        // The step buttons of a time, or the calendar button of a date.
-        x += 4.0;
-        let mut toggle_open = false;
-        let mut button = None;
-        if self.mode == DateTimeMode::Time {
-            // `.ui-date-time-field__steps { margin-inline-start: 4px; padding-block: 1px }`,
-            // 16 px wide steps, out of the tab order.
-            let steps = Rect::from_min_size(pos2(x, top_left.y + 2.0), vec2(16.0, height - 4.0));
-            for (later, glyph, name) in [
-                (true, Glyph::ChevronUp, strings::TIME_LATER),
-                (false, Glyph::ChevronDown, strings::TIME_EARLIER),
-            ] {
-                let rect = if later {
-                    Rect::from_min_max(steps.min, pos2(steps.right(), steps.center().y))
-                } else {
-                    Rect::from_min_max(pos2(steps.left(), steps.center().y), steps.max)
-                };
-                let response = ui.interact(
-                    rect,
-                    id.with(("step", later)),
-                    if editable {
-                        Sense::CLICK
-                    } else {
-                        Sense::hover()
-                    },
-                );
-                response.widget_info(|| WidgetInfo::labeled(Role::Button, editable, name));
-                if response.clicked() {
-                    let (part, kind) = memory.last_time.unwrap_or((0, Kind::Hour));
-                    let fallback = now.map_or(0, |now| start_of(kind, now, cycle));
-                    if let Some(shown) = memory.parts.get_mut(part) {
-                        shown.step(kind, if later { 1 } else { -1 }, cycle, fallback);
-                    }
-                    edited = true;
-                    if let Some(at) = memory.last_time {
-                        ui.memory_mut(|m| m.request_focus(segment_id(at)));
-                    }
-                }
-                if response.hovered() && editable {
-                    ui.painter().rect_filled(
-                        rect,
-                        rusty_theme::radius(tokens.radius_xs),
-                        theme.hover(),
-                    );
-                }
-                let color = if editable {
-                    theme.muted()
-                } else {
-                    theme.disabled(theme.muted())
-                };
-                glyph.paint(
-                    ui.painter(),
-                    Rect::from_center_size(rect.center(), Vec2::splat(tokens.icon_size_sm)),
-                    color,
-                );
-            }
-            x = steps.right() + 1.0;
+    /// One segment: a spin button that typing, the wheel and assistive steps move.
+    fn segment(
+        &self,
+        ui: &Ui,
+        pass: &Pass,
+        run: &mut Run,
+        (part, kind): (usize, Kind),
+        (row, x): (&Row, f32),
+    ) -> Option<Response> {
+        let typed = run
+            .memory
+            .typed
+            .as_ref()
+            .filter(|(at, typed_kind, _)| *at == part && *typed_kind == kind)
+            .map(|(_, _, digits)| digits.as_str());
+        let (text, placeholder) = run
+            .memory
+            .parts
+            .get(part)
+            .map(|shown| shown.text(kind, typed, pass.cycle))?;
+        let shown = galley(ui, text.as_str(), row.font.clone());
+        // `.ui-date-time-field__segment { padding: 0 1px }`.
+        let rect = Rect::from_min_size(
+            pos2(x, row.center() - shown.size().y / 2.0 - 1.0),
+            vec2(shown.size().x + 2.0, shown.size().y + 2.0),
+        );
+        let sense = if pass.enabled {
+            Sense::click()
         } else {
-            // `.ui-date-time-field__button`: a control height less 6 px, square.
-            let side = height - 6.0;
-            let rect = Rect::from_min_size(pos2(x, center - side / 2.0), Vec2::splat(side));
-            let response = ui.interact(
-                rect,
-                id.with("calendar-button"),
-                if self.options.enabled && ui.is_enabled() {
-                    Sense::click()
-                } else {
-                    Sense::hover()
-                },
-            );
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, editable, strings::CALENDAR));
-            field_focus |= response.has_focus();
-            if response.clicked() && editable {
-                toggle_open = true;
-            }
-            if (response.hovered() || memory.open) && editable {
-                ui.painter().rect_filled(
-                    rect,
-                    rusty_theme::radius(tokens.radius_sm),
-                    theme.hover(),
-                );
-            }
-            let color = if disabled {
-                theme.muted()
-            } else {
-                theme.text()
-            };
-            Glyph::Calendar.paint(
-                ui.painter(),
-                Rect::from_center_size(rect.center(), Vec2::splat(tokens.icon_size_lg)),
-                color,
-            );
-            if focus_visible(&response) {
-                paint_focus_halo(
-                    ui.painter(),
-                    rect,
-                    rusty_theme::radius(tokens.radius_sm),
-                    &theme,
-                );
-            }
-            button = Some(response);
-            x = rect.right() + 4.0;
+            Sense::hover()
+        };
+        let response = ui.interact(rect, pass.segment_id((part, kind)), sense);
+        let name = self.segment_name(pass.range, (part, kind));
+        let value_text = if placeholder { String::new() } else { text };
+        let editable = pass.editable;
+        crate::common::reveal_focus(&response);
+        response.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::SpinButton, editable, &name);
+            info.current_text_value = Some(value_text.clone());
+            info
+        });
+        if editable {
+            pass.assistive_steps(ui, run, &response, (part, kind));
         }
-        let frame_rect = Rect::from_min_max(top_left, pos2(x, top_left.y + height));
+        if response.clicked() {
+            response.request_focus();
+        }
+        let focused = response.has_focus();
+        run.field_focus |= focused;
+        if focused && kind.is_time() {
+            run.memory.last_time = Some((part, kind));
+        }
+        if focused && editable {
+            crate::fit::ask_for_keyboard(ui, rect, egui::IMEPurpose::Normal);
+        }
+        // The wheel over a time segment steps it, one step a notch (RC-DATE-TIME-FIELD-4.6).
+        if editable && kind.is_time() && response.hovered() {
+            pass.wheel_steps(ui, run, &response, (part, kind));
+        }
+        if ui.is_rect_visible(rect) {
+            paint_segment(
+                ui,
+                rect,
+                shown,
+                (focused && editable, placeholder || pass.disabled),
+            );
+        }
+        Some(response)
+    }
 
-        // The value the segments make (RC-DATE-TIME-FIELD-1.3, RC-DATE-TIME-FIELD-5).
-        let mut changed = false;
-        let fills: Vec<Fill> = (0..part_count)
-            .filter_map(|part| memory.parts.get(part))
-            .map(|part| part.fill(&kinds, cycle))
+    /// A segment's name: its kind, a range's end and the field's label.
+    fn segment_name(&self, range: bool, (part, kind): (usize, Kind)) -> String {
+        let mut name = format!("{}, ", kind.name());
+        if range {
+            name.push_str(if part == 0 {
+                strings::START_DATE
+            } else {
+                strings::END_DATE
+            });
+            name.push_str(", ");
+        }
+        name.push_str(&self.options.label);
+        name
+    }
+
+    /// The value the segments make (RC-DATE-TIME-FIELD-1.3, RC-DATE-TIME-FIELD-5).
+    fn follow_segments(&mut self, pass: &Pass, run: &mut Run) -> Made {
+        let fills: Vec<Fill> = run
+            .memory
+            .parts
+            .iter()
+            .take(pass.part_count)
+            .map(|part| part.fill(&pass.kinds, pass.cycle))
             .collect();
         let complete: Option<Vec<Moment>> = fills
             .iter()
@@ -859,266 +769,295 @@ impl DateTimeField<'_> {
             .collect();
         let all_empty = fills.iter().all(|fill| *fill == Fill::Empty);
         let incomplete = !all_empty && complete.is_none();
-        if edited {
+        if run.edited {
             if let Some(moments) = &complete {
-                changed = self.set_value(Some(moments));
+                run.changed = self.set_value(Some(moments));
             } else if all_empty {
-                changed = self.set_value(None);
+                run.changed = self.set_value(None);
             }
-            if changed || complete.is_some() || all_empty {
-                memory.unreadable = false;
+            if run.changed || complete.is_some() || all_empty {
+                run.memory.unreadable = false;
             }
-            memory.synced = Some(self.value.key());
+            run.memory.synced = Some(self.value.key());
         }
+        Made {
+            complete,
+            incomplete,
+        }
+    }
 
-        // The calendar.
-        let mut commit_now = false;
-        let mut pressed_inside = false;
-        let set_open = |memory: &mut Memory, open: bool, open_changed: &mut Option<bool>| {
-            if memory.open != open {
-                memory.open = open;
-                *open_changed = Some(open);
-                memory.anchor = None;
-            }
+    /// Opens, shows and closes the calendar, and takes what is picked in it.
+    fn follow_calendar(
+        &mut self,
+        ui: &Ui,
+        pass: &Pass,
+        run: &mut Run,
+        (frame_rect, button): (Rect, Option<&Response>),
+        (complete, key): (Option<&[Moment]>, &str),
+    ) {
+        if run.toggle_open {
+            self.toggle_calendar(pass, run);
+        }
+        if run.memory.open && ui.input(|input| input.key_pressed(Key::Escape)) {
+            run.set_open(false);
+            ui.memory_mut(|m| m.request_focus(pass.id.with("calendar-button")));
+        }
+        if !run.memory.open {
+            return;
+        }
+        let Some(button) = button else {
+            return;
         };
-        if toggle_open {
-            let open = !memory.open;
-            set_open(&mut memory, open, &mut open_changed);
-            if open {
-                let chosen = memory.parts[0]
-                    .fill(&kinds, cycle)
-                    .moment()
-                    .and_then(|moment| moment.date);
-                let start = chosen
-                    .or_else(|| now.and_then(|now| now.date))
-                    .or_else(|| self.bound(false).and_then(|bound| bound.date))
-                    .unwrap_or_else(|| Date::new(2000, 1, 1).unwrap_or(Date::from_days(0)));
-                memory.view = Some(start.month_start(0));
-                memory.focus_day = Some(start);
-                memory.focus_day_now = true;
-            }
-        }
-        if memory.open && ui.input(|input| input.key_pressed(Key::Escape)) {
-            set_open(&mut memory, false, &mut open_changed);
-            ui.memory_mut(|m| m.request_focus(id.with("calendar-button")));
-        }
-        if memory.open
-            && let Some(button) = &button
-        {
-            let group = frame_rect.union(button.rect);
-            let today = now.and_then(|now| now.date);
-            let selected = match (&self.value, &complete) {
-                (Value::Single(_), Some(moments)) => moments
-                    .first()
-                    .and_then(|moment| moment.date)
-                    .map(|date| (date, date)),
-                (Value::Range(_), Some(moments)) => moments
-                    .first()
-                    .and_then(|moment| moment.date)
-                    .zip(moments.get(1).and_then(|moment| moment.date))
-                    .map(|(start, end)| (start.min(end), start.max(end))),
-                _ => None,
-            };
-            let picking = memory.anchor.map(|anchor| {
-                let view = memory.view.unwrap_or(anchor);
-                let reach = |later| self.reach(anchor, view, later);
-                (anchor, reach(false), reach(true))
-            });
-            let preset_rows: Vec<(String, bool)> = self
-                .presets
-                .iter()
-                .map(|preset| {
-                    let accepted = self
-                        .preset_moments(preset)
-                        .is_some_and(|moments| self.refusal(&moments).is_none());
-                    (preset.label.clone(), accepted)
-                })
-                .collect();
-            let mut actions: Vec<(String, bool)> = Vec::new();
-            let quick = match self.mode {
-                DateTimeMode::Date => Some(strings::TODAY),
-                DateTimeMode::DateTime => Some(strings::NOW),
-                DateTimeMode::Time | DateTimeMode::DateRange => None,
-            };
-            let quick_moment = now.map(|now| match self.mode {
-                DateTimeMode::Date => Moment {
-                    date: now.date,
-                    time: None,
-                },
-                DateTimeMode::Time | DateTimeMode::DateTime | DateTimeMode::DateRange => now,
-            });
-            if let (Some(label), Some(moment)) = (quick, quick_moment) {
-                actions.push((label.to_owned(), self.refusal(&[moment]).is_none()));
-            }
-            if !self.options.required {
-                actions.push((strings::CLEAR.to_owned(), !key.is_empty()));
-            }
+        let (presets, actions, quick) = self.calendar_choices(pass, key);
+        let shown = {
             let allowed = |date: Date| self.day_allowed(date);
-            let shown = calendar::Calendar {
-                id,
-                anchor: group,
+            calendar::Calendar {
+                id: pass.id,
+                anchor: frame_rect.union(button.rect),
                 placement: crate::Placement::BOTTOM.align(crate::PlacementAlign::Start),
                 label: &self.options.label,
-                view: memory.view.unwrap_or(Date::from_days(0)),
-                focus: memory.focus_day.unwrap_or(Date::from_days(0)),
-                focus_now: std::mem::take(&mut memory.focus_day_now),
-                selected,
-                range,
-                today,
+                view: run.memory.view.unwrap_or(Date::from_days(0)),
+                focus: run.memory.focus_day.unwrap_or(Date::from_days(0)),
+                focus_now: std::mem::take(&mut run.memory.focus_day_now),
+                selected: self.selected_days(complete),
+                range: pass.range,
+                today: pass.now.and_then(|now| now.date),
                 bounds: (self.day_bound(false), self.day_bound(true)),
                 disabled: false,
                 allowed: &allowed,
-                picking,
+                picking: self.picking(&run.memory),
                 set: &[],
-                presets: &preset_rows,
+                presets: &presets,
                 actions: &actions,
             }
-            .show(ui.ctx());
-            memory.view = Some(shown.view);
-            memory.focus_day = Some(shown.focus);
-            memory.focus_day_now = shown.focus_next;
-            pressed_inside = shown.pressed_inside;
-            field_focus |= shown.has_focus;
-            if shown.focus_next {
-                ui.ctx().request_repaint();
-            }
-            let mut picked: Option<Vec<Moment>> = None;
-            if let Some(day) = shown.picked {
-                match (&self.value, memory.anchor) {
-                    (Value::Range(_), None) => memory.anchor = Some(day),
-                    (Value::Range(_), Some(anchor)) => {
-                        let at = |date: Date| Moment {
-                            date: Some(date),
-                            time: None,
-                        };
-                        picked = Some(vec![at(anchor.min(day)), at(anchor.max(day))]);
-                        memory.anchor = None;
-                    }
-                    (Value::Single(_), _) => {
-                        let time = self
-                            .mode
-                            .has_time()
-                            .then(|| memory.parts[0].time_or_midnight(cycle));
-                        picked = Some(vec![Moment {
-                            date: Some(day),
-                            time,
-                        }]);
-                    }
-                }
-            }
-            if let Some(preset) = shown.preset.and_then(|at| self.presets.get(at)) {
-                picked = self.preset_moments(preset);
-            }
-            let mut clear = false;
-            if let Some((action, _)) = shown.action.and_then(|at| actions.get(at)) {
-                if *action == strings::CLEAR {
-                    clear = true;
-                } else {
-                    picked = quick_moment.map(|moment| vec![moment]);
-                }
-            }
-            if let Some(moments) = picked.filter(|moments| self.refusal(moments).is_none()) {
-                for (part, moment) in memory.parts.iter_mut().zip(&moments) {
-                    *part = Part::of(*moment, cycle);
-                }
-                changed |= self.set_value(Some(&moments));
-                commit_now = true;
-            }
-            if clear {
-                memory.parts = Default::default();
-                changed |= self.set_value(None);
-                commit_now = true;
-            }
-            if commit_now {
-                memory.synced = Some(self.value.key());
-                memory.typed = None;
-                memory.unreadable = false;
-                set_open(&mut memory, false, &mut open_changed);
-                ui.memory_mut(|m| m.request_focus(id.with("calendar-button")));
-            }
+            .show(ui.ctx())
+        };
+        run.memory.view = Some(shown.view);
+        run.memory.focus_day = Some(shown.focus);
+        run.memory.focus_day_now = shown.focus_next;
+        run.pressed_inside = shown.pressed_inside;
+        run.field_focus |= shown.has_focus;
+        if shown.focus_next {
+            ui.ctx().request_repaint();
         }
-        let pressed_outside = ui.input(|input| {
-            input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pos| !frame_rect.contains(pos))
+        self.calendar_pick(ui, pass, run, &shown, (&actions, quick));
+    }
+
+    /// Opens the calendar on the chosen day, today or the first allowed one, or closes it.
+    fn toggle_calendar(&self, pass: &Pass, run: &mut Run) {
+        let open = !run.memory.open;
+        run.set_open(open);
+        if !open {
+            return;
+        }
+        let chosen = run.memory.parts[0]
+            .fill(&pass.kinds, pass.cycle)
+            .moment()
+            .and_then(|moment| moment.date);
+        let start = chosen
+            .or_else(|| pass.now.and_then(|now| now.date))
+            .or_else(|| self.bound(false).and_then(|bound| bound.date))
+            .unwrap_or_else(|| Date::new(2000, 1, 1).unwrap_or(Date::from_days(0)));
+        run.memory.view = Some(start.month_start(0));
+        run.memory.focus_day = Some(start);
+        run.memory.focus_day_now = true;
+    }
+
+    /// The days the calendar shows chosen: one day twice, or a range's ends in order.
+    fn selected_days(&self, complete: Option<&[Moment]>) -> Option<(Date, Date)> {
+        let moments = complete?;
+        let first = moments.first().and_then(|moment| moment.date);
+        match &self.value {
+            Value::Single(_) => first.map(|date| (date, date)),
+            Value::Range(_) => first
+                .zip(moments.get(1).and_then(|moment| moment.date))
+                .map(|(start, end)| (start.min(end), start.max(end))),
+        }
+    }
+
+    /// While a range is being chosen: its first day and the span the other end can reach.
+    fn picking(&self, memory: &Memory) -> Option<(Date, Date, Date)> {
+        memory.anchor.map(|anchor| {
+            let view = memory.view.unwrap_or(anchor);
+            let reach = |later| self.reach(anchor, view, later);
+            (anchor, reach(false), reach(true))
+        })
+    }
+
+    /// The calendar's presets and actions, each with whether it can be taken, and the moment the
+    /// quick action (Today or Now) sets.
+    fn calendar_choices(&self, pass: &Pass, key: &str) -> Choices {
+        let presets = self
+            .presets
+            .iter()
+            .map(|preset| {
+                let accepted = self
+                    .preset_moments(preset)
+                    .is_some_and(|moments| self.refusal(&moments).is_none());
+                (preset.label.clone(), accepted)
+            })
+            .collect();
+        let mut actions = Vec::new();
+        let quick = match self.mode {
+            DateTimeMode::Date => Some(strings::TODAY),
+            DateTimeMode::DateTime => Some(strings::NOW),
+            DateTimeMode::Time | DateTimeMode::DateRange => None,
+        };
+        let quick_moment = pass.now.map(|now| match self.mode {
+            DateTimeMode::Date => Moment {
+                date: now.date,
+                time: None,
+            },
+            DateTimeMode::Time | DateTimeMode::DateTime | DateTimeMode::DateRange => now,
         });
-        if memory.open && pressed_outside && !pressed_inside && open_changed.is_none() {
-            set_open(&mut memory, false, &mut open_changed);
+        if let (Some(label), Some(moment)) = (quick, quick_moment) {
+            actions.push((label.to_owned(), self.refusal(&[moment]).is_none()));
         }
+        if !self.options.required {
+            actions.push((strings::CLEAR.to_owned(), !key.is_empty()));
+        }
+        (presets, actions, quick_moment)
+    }
 
-        // The keyboard moving on and the button scrolling away close it too (RC-OVERLAY-1.7).
-        let own = ui.memory(|m| m.focused().filter(|_| field_focus));
-        if memory.open
-            && open_changed.is_none()
-            && let Some(button) = &button
-            && let Some(refocus) = abandoned(button, &[id.with("popover")], own.as_slice())
-        {
-            set_open(&mut memory, false, &mut open_changed);
-            if refocus {
-                button.request_focus();
+    /// Takes the day, preset or action picked in the calendar, and closes it on a pick.
+    fn calendar_pick(
+        &mut self,
+        ui: &Ui,
+        pass: &Pass,
+        run: &mut Run,
+        shown: &calendar::Shown,
+        (actions, quick): (&[(String, bool)], Option<Moment>),
+    ) {
+        let mut picked = shown
+            .picked
+            .and_then(|day| self.pick_day(pass, &mut run.memory, day));
+        if let Some(preset) = shown.preset.and_then(|at| self.presets.get(at)) {
+            picked = self.preset_moments(preset);
+        }
+        let mut clear = false;
+        if let Some((action, _)) = shown.action.and_then(|at| actions.get(at)) {
+            if *action == strings::CLEAR {
+                clear = true;
+            } else {
+                picked = quick.map(|moment| vec![moment]);
             }
         }
+        if let Some(moments) = picked.filter(|moments| self.refusal(moments).is_none()) {
+            for (part, moment) in run.memory.parts.iter_mut().zip(&moments) {
+                *part = Part::of(*moment, pass.cycle);
+            }
+            run.changed |= self.set_value(Some(&moments));
+            run.commit_now = true;
+        }
+        if clear {
+            run.memory.parts = Default::default();
+            run.changed |= self.set_value(None);
+            run.commit_now = true;
+        }
+        if run.commit_now {
+            run.memory.synced = Some(self.value.key());
+            run.memory.typed = None;
+            run.memory.unreadable = false;
+            run.set_open(false);
+            ui.memory_mut(|m| m.request_focus(pass.id.with("calendar-button")));
+        }
+    }
 
-        // Issues and commit: Enter, focus leaving the field, or a pick (RC-DATE-TIME-FIELD-1.3).
+    /// The moments a picked day sets: a range's first day only anchors it.
+    fn pick_day(&self, pass: &Pass, memory: &mut Memory, day: Date) -> Option<Vec<Moment>> {
+        let at = |date: Date| Moment {
+            date: Some(date),
+            time: None,
+        };
+        match (&self.value, memory.anchor) {
+            (Value::Range(_), None) => {
+                memory.anchor = Some(day);
+                None
+            }
+            (Value::Range(_), Some(anchor)) => {
+                memory.anchor = None;
+                Some(vec![at(anchor.min(day)), at(anchor.max(day))])
+            }
+            (Value::Single(_), _) => {
+                let time = self
+                    .mode
+                    .has_time()
+                    .then(|| memory.parts[0].time_or_midnight(pass.cycle));
+                Some(vec![Moment {
+                    date: Some(day),
+                    time,
+                }])
+            }
+        }
+    }
+
+    /// Issues and commit: Enter, focus leaving the field, or a pick (RC-DATE-TIME-FIELD-1.3).
+    fn settle(
+        &self,
+        ui: &Ui,
+        pass: &Pass,
+        run: &mut Run,
+        frame_rect: Rect,
+        filled: &Made,
+    ) -> (Validation, Option<Validation>, bool) {
         let key = self.value.key();
-        let mut own: Option<String> = None;
-        if memory.unreadable {
-            own = Some(strings::DATE_UNREADABLE.to_owned());
-        } else if incomplete && !commit_now {
-            own = Some(strings::DATE_INCOMPLETE.to_owned());
-        } else if let Some(moments) = self.moments_of(&key) {
-            own = self.refusal(&moments);
-        }
+        let own = self.own_issue(&run.memory, filled.incomplete && !run.commit_now, &key);
         // The press that leaves commits, not the click it ends in (RC-FIELD-6.4).
-        field_focus &= !crate::common::group_left_on_press(ui, field_focus, frame_rect);
-        let left = memory.had_focus && !field_focus && !memory.open;
-        memory.had_focus = field_focus || memory.open;
-        if (enter || left)
-            && !commit_now
-            && let Some(moments) = &complete
+        run.field_focus &= !crate::common::group_left_on_press(ui, run.field_focus, frame_rect);
+        let left = run.memory.had_focus && !run.field_focus && !run.memory.open;
+        run.memory.had_focus = run.field_focus || run.memory.open;
+        if (run.enter || left)
+            && !run.commit_now
+            && let Some(moments) = &filled.complete
         {
-            // The segments show what was saved: February 31 becomes February 28
-            // (RC-DATE-TIME-FIELD-5.3).
-            for (part, moment) in memory.parts.iter_mut().zip(moments) {
-                let corrected = Part::of(*moment, cycle);
-                if *part != corrected {
-                    *part = corrected;
-                    ui.ctx().request_repaint();
-                }
-            }
+            correct_parts(ui, &mut run.memory, moments, pass.cycle);
         }
-        let mut did_commit = false;
-        if (enter || left || commit_now) && own.is_none() && memory.committed.as_ref() != Some(&key)
-        {
-            memory.committed = Some(key.clone());
-            did_commit = true;
-        }
+        let did_commit = (run.enter || left || run.commit_now)
+            && own.is_none()
+            && run.memory.committed.as_ref() != Some(&key);
         let mode = crate::form::field_mode(ui, self.options.validation_mode);
-        if crate::form::starts_showing(mode, changed, left) {
-            memory.shown = true;
+        if crate::form::starts_showing(mode, run.changed, left) {
+            run.memory.shown = true;
         }
         let mut issues: Vec<Issue> = own.iter().map(Issue::error).collect();
         issues.extend(self.error.iter().map(Issue::error));
-        let empty = key.is_empty() && !incomplete;
+        let empty = key.is_empty() && !filled.incomplete;
+        if did_commit {
+            run.memory.committed = Some(key);
+        }
         let (validation, actual) = crate::form::split(
-            crate::form::shows(ui, mode, memory.shown),
+            crate::form::shows(ui, mode, run.memory.shown),
             Validation::decide(self.options.required, empty, issues, false),
         );
+        (validation, actual, did_commit)
+    }
 
-        // Every segment is described by the description and the message (RC-DATE-TIME-FIELD-1.1).
-        let described: Vec<String> = self
+    /// The field's own issue: an unreadable value, unfinished segments or a refused value.
+    fn own_issue(&self, memory: &Memory, incomplete: bool, key: &str) -> Option<String> {
+        if memory.unreadable {
+            Some(strings::DATE_UNREADABLE.to_owned())
+        } else if incomplete {
+            Some(strings::DATE_INCOMPLETE.to_owned())
+        } else {
+            self.moments_of(key)
+                .and_then(|moments| self.refusal(&moments))
+        }
+    }
+
+    /// Every segment is described by the description and the message (RC-DATE-TIME-FIELD-1.1).
+    fn describe_segments(&self, ui: &Ui, segment_ids: Vec<Id>, validation: &Validation) {
+        let described = self
             .options
             .description
             .iter()
             .chain(validation.message.as_ref())
             .cloned()
-            .collect();
+            .collect::<Vec<String>>()
+            .join(" ");
         let invalid = validation.is_invalid();
+        let (required, read_only) = (self.options.required, self.options.read_only);
         for segment in segment_ids {
-            let described = described.join(" ");
-            let (required, read_only) = (self.options.required, self.options.read_only);
+            let described = described.clone();
             ui.ctx().accesskit_node_builder(segment, |node| {
                 if !described.is_empty() {
                     node.set_description(described);
@@ -1134,43 +1073,6 @@ impl DateTimeField<'_> {
                 }
             });
         }
-        let dirty = key != committed;
-        ui.painter().set(
-            frame_shape,
-            Shape::Vec(control_frame_shapes(
-                frame_rect,
-                &theme,
-                FrameState {
-                    focused: field_focus || memory.open,
-                    dirty,
-                    status: validation.status,
-                    read_only: self.options.read_only,
-                    disabled,
-                },
-            )),
-        );
-        ui.allocate_rect(frame_rect, Sense::hover());
-        let open = memory.open;
-        if let Some(first) = &first_response {
-            let expanded = open;
-            ui.ctx()
-                .accesskit_node_builder(first.id, |node| node.set_expanded(expanded));
-        }
-        crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
-        let response =
-            first_response.unwrap_or_else(|| ui.interact(frame_rect, id, Sense::hover()));
-        (
-            Outcome {
-                response,
-                changed,
-                committed: did_commit,
-                open_changed,
-                open,
-            },
-            validation,
-            actual,
-        )
     }
 
     /// The moments a preset sets, written as a pick would be.
@@ -1182,6 +1084,349 @@ impl DateTimeField<'_> {
                 Some(vec![read(&range.start)?, read(&range.end)?])
             }
             _ => None,
+        }
+    }
+}
+
+/// What a pass of the control goes by.
+struct Pass {
+    id: Id,
+    first_id: Id,
+    /// Whether the field takes presses.
+    enabled: bool,
+    editable: bool,
+    disabled: bool,
+    cycle: HourCycle,
+    now: Option<Moment>,
+    pieces: Vec<Piece>,
+    kinds: Vec<Kind>,
+    range: bool,
+    part_count: usize,
+    /// Every segment in focus order: part, kind.
+    order: Vec<(usize, Kind)>,
+}
+
+/// What a pass of the control found so far, and the memory it changes.
+#[derive(Default)]
+struct Run {
+    memory: Memory,
+    edited: bool,
+    enter: bool,
+    field_focus: bool,
+    toggle_open: bool,
+    open_changed: Option<bool>,
+    changed: bool,
+    commit_now: bool,
+    pressed_inside: bool,
+}
+
+/// The control's row.
+struct Row {
+    top_left: Pos2,
+    height: f32,
+    font: FontId,
+}
+
+/// The value the segments make.
+struct Made {
+    complete: Option<Vec<Moment>>,
+    incomplete: bool,
+}
+
+/// The calendar's presets and actions, each with whether it can be taken, and the quick
+/// action's moment.
+type Choices = (Vec<(String, bool)>, Vec<(String, bool)>, Option<Moment>);
+
+impl Row {
+    fn center(&self) -> f32 {
+        self.top_left.y + self.height / 2.0
+    }
+}
+
+impl Run {
+    fn set_open(&mut self, open: bool) {
+        if self.memory.open != open {
+            self.memory.open = open;
+            self.open_changed = Some(open);
+            self.memory.anchor = None;
+        }
+    }
+}
+
+impl Pass {
+    fn segment_id(&self, at: (usize, Kind)) -> Id {
+        if self.order.first() == Some(&at) {
+            self.first_id
+        } else {
+            self.id.with(("segment", at.0, at.1.name()))
+        }
+    }
+
+    fn focused_segment(&self, ui: &Ui) -> Option<(usize, Kind)> {
+        let focused = ui.memory(egui::Memory::focused)?;
+        self.order
+            .iter()
+            .copied()
+            .find(|at| self.segment_id(*at) == focused)
+    }
+
+    /// Reads the keys typed into the focused segment and moves focus where they lead.
+    fn read_typing(&self, ui: &Ui, run: &mut Run) {
+        let focused_at = self.focused_segment(ui);
+        if focused_at != run.memory.focused {
+            // A segment starts afresh whenever it takes focus (RC-DATE-TIME-FIELD-5.1).
+            run.memory.typed = None;
+            run.memory.focused = focused_at;
+        }
+        let Some(at) = focused_at.filter(|_| self.editable) else {
+            return;
+        };
+        let typing = Typing {
+            order: &self.order,
+            cycle: self.cycle,
+            now: self.now,
+        };
+        let typed = typing.read(ui, at, &mut run.memory);
+        run.edited |= typed.edited;
+        run.enter |= typed.enter;
+        if typed.at != at {
+            run.memory.focused = Some(typed.at);
+            ui.memory_mut(|m| m.request_focus(self.segment_id(typed.at)));
+        }
+    }
+
+    /// Steps a segment by `delta`, from the clock's reading when it is empty.
+    fn step(&self, run: &mut Run, (part, kind): (usize, Kind), delta: i64) {
+        let fallback = self.now.map_or(0, |now| start_of(kind, now, self.cycle));
+        if let Some(shown) = run.memory.parts.get_mut(part) {
+            shown.step(kind, delta, self.cycle, fallback);
+        }
+        run.edited = true;
+    }
+
+    /// Offers assistive technology the increment and decrement actions, and takes them.
+    fn assistive_steps(&self, ui: &Ui, run: &mut Run, response: &Response, at: (usize, Kind)) {
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.add_action(Action::Increment);
+            node.add_action(Action::Decrement);
+        });
+        let steps = crate::common::access::asked_steps(response);
+        if steps != 0 {
+            self.step(run, at, steps);
+            run.memory.typed = None;
+        }
+    }
+
+    /// Steps a time segment one step a wheel notch (RC-DATE-TIME-FIELD-4.6).
+    fn wheel_steps(&self, ui: &Ui, run: &mut Run, response: &Response, at: (usize, Kind)) {
+        let notches = wheel_notches(ui);
+        if notches == 0 {
+            return;
+        }
+        self.step(run, at, notches);
+        ui.input_mut(|input| {
+            input.smooth_scroll_delta = Vec2::ZERO;
+        });
+        response.request_focus();
+    }
+
+    /// The step buttons of a time, from `x`: `.ui-date-time-field__steps { margin-inline-start:
+    /// 4px; padding-block: 1px }`, 16 px wide steps, out of the tab order.
+    fn time_steps(&self, ui: &Ui, run: &mut Run, row: &Row, x: f32) -> f32 {
+        let steps =
+            Rect::from_min_size(pos2(x, row.top_left.y + 2.0), vec2(16.0, row.height - 4.0));
+        for (later, glyph, name) in [
+            (true, Glyph::ChevronUp, strings::TIME_LATER),
+            (false, Glyph::ChevronDown, strings::TIME_EARLIER),
+        ] {
+            let rect = if later {
+                Rect::from_min_max(steps.min, pos2(steps.right(), steps.center().y))
+            } else {
+                Rect::from_min_max(pos2(steps.left(), steps.center().y), steps.max)
+            };
+            let sense = if self.editable {
+                Sense::CLICK
+            } else {
+                Sense::hover()
+            };
+            let response = ui.interact(rect, self.id.with(("step", later)), sense);
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, self.editable, name));
+            if response.clicked() {
+                let at = run.memory.last_time.unwrap_or((0, Kind::Hour));
+                self.step(run, at, if later { 1 } else { -1 });
+                if let Some(at) = run.memory.last_time {
+                    ui.memory_mut(|m| m.request_focus(self.segment_id(at)));
+                }
+            }
+            paint_step(ui, rect, glyph, (response.hovered(), self.editable));
+        }
+        steps.right() + 1.0
+    }
+
+    /// The calendar button of a date, from `x`: `.ui-date-time-field__button`, a control height
+    /// less 6 px, square.
+    fn calendar_button(&self, ui: &Ui, run: &mut Run, row: &Row, x: f32) -> (f32, Response) {
+        let theme = Theme::of(ui);
+        let side = row.height - 6.0;
+        let rect = Rect::from_min_size(pos2(x, row.center() - side / 2.0), Vec2::splat(side));
+        let sense = if self.enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let response = ui.interact(rect, self.id.with("calendar-button"), sense);
+        response
+            .widget_info(|| WidgetInfo::labeled(Role::Button, self.editable, strings::CALENDAR));
+        run.field_focus |= response.has_focus();
+        run.toggle_open = response.clicked() && self.editable;
+        let radius = rusty_theme::radius(theme.tokens.radius_sm);
+        if (response.hovered() || run.memory.open) && self.editable {
+            ui.painter().rect_filled(rect, radius, theme.hover());
+        }
+        let color = if self.disabled {
+            theme.muted()
+        } else {
+            theme.text()
+        };
+        Glyph::Calendar.paint(
+            ui.painter(),
+            Rect::from_center_size(rect.center(), Vec2::splat(theme.tokens.icon_size_lg)),
+            color,
+        );
+        if focus_visible(&response) {
+            paint_focus_halo(ui.painter(), rect, radius, &theme);
+        }
+        (rect.right() + 4.0, response)
+    }
+
+    /// Closes the calendar on a press outside the field, the keyboard moving on or the button
+    /// scrolling away (RC-OVERLAY-1.7).
+    fn close_on_leave(&self, ui: &Ui, run: &mut Run, frame_rect: Rect, button: Option<&Response>) {
+        let pressed_outside = ui.input(|input| {
+            input.pointer.any_pressed()
+                && input
+                    .pointer
+                    .interact_pos()
+                    .is_some_and(|pos| !frame_rect.contains(pos))
+        });
+        if run.memory.open && pressed_outside && !run.pressed_inside && run.open_changed.is_none() {
+            run.set_open(false);
+        }
+        let field_focus = run.field_focus;
+        let own = ui.memory(|m| m.focused().filter(|_| field_focus));
+        if run.memory.open
+            && run.open_changed.is_none()
+            && let Some(button) = button
+            && let Some(refocus) = abandoned(button, &[self.id.with("popover")], own.as_slice())
+        {
+            run.set_open(false);
+            if refocus {
+                button.request_focus();
+            }
+        }
+    }
+}
+
+/// The separator between a range's parts: `.ui-date-time-field__separator { padding: 0 4px }`,
+/// hidden from assistive technology. Returns the width it takes.
+fn paint_separator(ui: &Ui, row: &Row, x: f32) -> f32 {
+    let theme = Theme::of(ui);
+    let text = galley(ui, "–", row.font.clone());
+    let width = text.size().x;
+    ui.painter().galley(
+        pos2(x + 4.0, row.center() - text.size().y / 2.0),
+        text,
+        theme.muted(),
+    );
+    width + 8.0
+}
+
+/// A literal between segments, at `x`. Returns its width.
+fn paint_literal(ui: &Ui, text: &'static str, row: &Row, (x, disabled): (f32, bool)) -> f32 {
+    let theme = Theme::of(ui);
+    let text = galley(ui, text, row.font.clone());
+    let width = text.size().x;
+    let color = if disabled {
+        theme.muted()
+    } else {
+        theme.text()
+    };
+    ui.painter()
+        .galley(pos2(x, row.center() - text.size().y / 2.0), text, color);
+    width
+}
+
+/// A segment's text, on the accent while the keyboard is in it.
+fn paint_segment(ui: &Ui, rect: Rect, shown: Arc<Galley>, (keyed, muted): (bool, bool)) {
+    let theme = Theme::of(ui);
+    let painter = ui.painter();
+    if keyed {
+        // `[data-focused] { background: var(--ref-accent) }`.
+        painter.rect_filled(
+            rect,
+            rusty_theme::radius(theme.tokens.radius_xs),
+            theme.accent(),
+        );
+    }
+    let color = if keyed {
+        theme.on_fill()
+    } else if muted {
+        theme.muted()
+    } else {
+        theme.text()
+    };
+    painter.galley(rect.min + vec2(1.0, 1.0), shown, color);
+}
+
+/// A step button's glyph, on the hover fill while hovered.
+fn paint_step(ui: &Ui, rect: Rect, glyph: Glyph, (hovered, editable): (bool, bool)) {
+    let theme = Theme::of(ui);
+    if hovered && editable {
+        ui.painter().rect_filled(
+            rect,
+            rusty_theme::radius(theme.tokens.radius_xs),
+            theme.hover(),
+        );
+    }
+    let color = if editable {
+        theme.muted()
+    } else {
+        theme.disabled(theme.muted())
+    };
+    glyph.paint(
+        ui.painter(),
+        Rect::from_center_size(rect.center(), Vec2::splat(theme.tokens.icon_size_sm)),
+        color,
+    );
+}
+
+/// The wheel's notches this pass, up positive, counting only mostly vertical turns.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's input events: this reads only the ones it names, and egui adds more"
+)]
+fn wheel_notches(ui: &Ui) -> i64 {
+    ui.input(|input| {
+        input
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                Event::MouseWheel { delta, .. } if delta.y.abs() > delta.x.abs() => {
+                    Some(if delta.y > 0.0 { 1 } else { -1 })
+                }
+                _ => None,
+            })
+            .sum()
+    })
+}
+
+/// The segments show what was saved: February 31 becomes February 28 (RC-DATE-TIME-FIELD-5.3).
+fn correct_parts(ui: &Ui, memory: &mut Memory, moments: &[Moment], cycle: HourCycle) {
+    for (part, moment) in memory.parts.iter_mut().zip(moments) {
+        let corrected = Part::of(*moment, cycle);
+        if *part != corrected {
+            *part = corrected;
+            ui.ctx().request_repaint();
         }
     }
 }

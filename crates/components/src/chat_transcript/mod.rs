@@ -401,49 +401,12 @@ impl<'a> ChatTranscript<'a> {
         };
         let announcer = Announcer::new(self.id.with("announcer"));
 
-        // A new conversation starts everything over (RC-CHAT-TRANSCRIPT-3.7).
-        if self.conversation.is_some() && self.conversation != memory.conversation {
-            memory = Memory::fresh(self.conversation);
-        }
-        let mut changes = classify(&memory.known, self.entries);
-        if changes.fresh && memory.started && !memory.known.is_empty() {
-            memory = Memory::fresh(self.conversation);
-            changes = classify(&memory.known, self.entries);
-        }
-        let quiet = !memory.started || self.loading_initial || memory.known.is_empty();
-        let glides = !motion::reduced(&ctx);
-        self.track_changes(&mut memory, &changes, quiet, glides.then_some(now));
-        memory.was_replying = self.replying;
-        if !self.loading_initial {
-            memory.started = true;
-        }
+        self.begin(&mut memory, &ctx, now);
 
-        // History loading announcements (RC-CHAT-TRANSCRIPT-4.1).
-        if self.loading_older && !memory.was_loading {
-            memory
-                .notices
-                .push(Notice::Status(strings::LOADING_OLDER_MESSAGES.to_owned()));
-        }
-        if !self.loading_older && memory.was_loading {
-            memory.load_requested = false;
-        }
-        memory.was_loading = self.loading_older;
+        self.follow_loading(&mut memory);
 
         // The highlighted message (RC-CHAT-TRANSCRIPT-4.3).
-        let highlighted = self
-            .highlighted
-            .filter(|key| self.entries.iter().any(|e| e.key == *key));
-        if highlighted.map(str::to_owned) != memory.highlighted {
-            memory.highlighted = highlighted.map(str::to_owned);
-            if let Some(key) = highlighted {
-                memory.following = false;
-                memory.anchor = None;
-                memory.focus_center = true;
-                memory.pending_focus = Some(key.to_owned());
-                // A search box stepping through matches keeps focus.
-                memory.quiet_focus = ctx.text_edit_focused().then(|| key.to_owned());
-            }
-        }
+        let highlighted = self.follow_highlight(&mut memory, &ctx);
 
         // Which message has focus, and the keyboard model (RC-CHAT-TRANSCRIPT-3).
         let focused = ctx.memory(egui::Memory::focused);
@@ -463,12 +426,7 @@ impl<'a> ChatTranscript<'a> {
         if !self.inert {
             self.keyboard(ui, &mut memory, &message_keys, focused_row, &mut out);
         }
-        if let Some(index) = focused_row {
-            memory.focus_key = self.key_owned(index);
-        } else if focused.is_some() && !self.focus_inside(&ctx, focused) {
-            memory.focus_key = None;
-        }
-        memory.last_focused = focused;
+        self.follow_focus_key(&mut memory, &ctx, (focused, focused_row));
 
         // The tab stop: the focused message while focus is in the feed, else the newest.
         let newest = message_keys.last().and_then(|&i| self.key_owned(i));
@@ -479,34 +437,12 @@ impl<'a> ChatTranscript<'a> {
             .or(newest);
 
         // Layout estimates.
-        let average = if memory.heights.is_empty() {
-            48.0
-        } else {
-            memory.heights.values().sum::<f32>() / memory.heights.len() as f32
-        };
-        let heights: Vec<f32> = self
-            .entries
-            .iter()
-            .map(|e| {
-                memory
-                    .heights
-                    .get(e.key.as_ref())
-                    .copied()
-                    .unwrap_or(average)
-            })
-            .collect();
-        let history = if self.has_older || self.loading_older {
-            HISTORY
-        } else {
-            0.0
-        };
-        let mut tops = Vec::with_capacity(heights.len());
-        let mut y = PADDING + history;
-        for height in &heights {
-            tops.push(y);
-            y += height + GAP;
-        }
-        let feed_bottom = if heights.is_empty() { y } else { y - GAP };
+        let Estimates {
+            heights,
+            tops,
+            feed_bottom,
+            history,
+        } = self.estimates(&memory);
 
         let height = self
             .height
@@ -535,58 +471,17 @@ impl<'a> ChatTranscript<'a> {
         // Where the view starts this frame.
         let max_offset = |content: f32| (content - viewport).max(0.0);
         let pending_index = memory.pending_focus.as_deref().and_then(index_of);
-        let mut offset = memory.offset;
-        if pending_index.is_some() || !(anchor_index.is_some() || memory.following) {
-            memory.glide = None;
-        }
-        if let Some(index) = pending_index {
-            offset = self.focus_offset(&memory, top_at(index), height_at(index), offset, viewport);
-        } else if let Some(index) = anchor_index {
-            offset = top_at(index) - PADDING;
-            if let Some(glide) = memory.glide.as_mut() {
-                offset = glide.at(offset, now).0;
-            }
-        } else if let Some(glide) = memory.glide.as_mut() {
-            offset = glide.at(max_offset(content_estimate), now).0;
-        } else if memory.following {
-            offset = max_offset(content_estimate);
-        } else if let Some((key, delta)) = &memory.place
-            && let Some(index) = index_of(key)
-        {
-            offset = top_at(index) - delta;
-        }
+        let offset = self.start_offset(
+            &mut memory,
+            (pending_index, anchor_index),
+            (&top_at, &height_at),
+            (viewport, max_offset(content_estimate)),
+            now,
+        );
         let offset_used = offset.clamp(0.0, max_offset(content_estimate));
 
         // Which rows to draw (RC-CHAT-TRANSCRIPT-1.6).
-        let mut forced: HashSet<usize> = HashSet::new();
-        for key in [
-            memory.focus_key.as_deref(),
-            memory.anchor.as_deref(),
-            memory.pending_focus.as_deref(),
-            highlighted,
-            self.kept,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if let Some(index) = index_of(key) {
-                forced.insert(index);
-                if let Some(before) = index.checked_sub(1)
-                    && self.is_part(before)
-                {
-                    forced.insert(before);
-                }
-            }
-        }
-        forced.extend(self.entries.len().saturating_sub(2)..self.entries.len());
-        for (index, entry) in self.entries.iter().enumerate() {
-            if entry
-                .message_ref()
-                .is_some_and(|m| m.status == ChatStatus::Streaming)
-            {
-                forced.insert(index);
-            }
-        }
+        let forced = self.forced_rows(&memory, highlighted);
         let shown = if self.virtualized {
             window(
                 &tops,
@@ -752,11 +647,7 @@ impl<'a> ChatTranscript<'a> {
         out.response = shown_frame.response;
 
         // Measurements.
-        for (entry, m) in self.entries.iter().zip(&measured) {
-            if let Some((_, h)) = m {
-                memory.heights.insert(entry.key.to_string(), *h);
-            }
-        }
+        self.remember_heights(&mut memory, &measured);
         let previous_limit = (memory.content - memory.viewport).max(0.0);
         memory.viewport = viewport;
         memory.content = content;
@@ -768,13 +659,7 @@ impl<'a> ChatTranscript<'a> {
         let clamped = offset_used > scrolled_to && scrolled_to >= previous_limit.min(limit) - 0.5;
         let at_bottom = scrolled_to >= limit - 2.0;
         if moved >= 1.0 && !clamped {
-            // The reader's own scroll stops a glide (`readerInputs`).
-            memory.glide = None;
-            memory.following = at_bottom;
-            if !at_bottom {
-                memory.anchor = None;
-            }
-            memory.pending_focus.take_if(|_| memory.focus_center);
+            follow_reader(&mut memory, at_bottom);
         }
         if at_bottom {
             memory.unseen = 0;
@@ -791,30 +676,18 @@ impl<'a> ChatTranscript<'a> {
             }
         }
         let gliding = memory.glide.is_some();
-        let target = if let Some(index) = memory.pending_focus.as_deref().and_then(index_of)
-            && let Some((top, h)) = measured_at(index)
-        {
-            Some(self.focus_offset(&memory, top, h, scrolled_to, viewport))
-        } else if let Some(top) = memory.anchor.as_deref().and_then(actual_top) {
-            if memory.following || moved < 1.0 {
-                Some(Self::glide_to(&mut memory, top - PADDING, now))
-            } else {
-                None
-            }
-        } else if memory.following {
-            Some(if gliding {
-                Self::glide_to(&mut memory, limit, now)
-            } else {
-                limit
-            })
-        } else if moved < 1.0
-            && let Some((key, delta)) = &memory.place
-            && let Some(top) = actual_top(key)
-        {
-            Some(top - delta)
-        } else {
-            None
+        let rows = Measured {
+            index_of: &index_of,
+            span_at: &measured_at,
+            actual_top: &actual_top,
         };
+        let target = self.settle_target(
+            &mut memory,
+            &rows,
+            (scrolled_to, moved < 1.0),
+            (viewport, limit),
+            now,
+        );
         if let Some(target) = target {
             let target = target.clamp(0.0, limit);
             if (target - scrolled_to).abs() > 0.5 {
@@ -839,34 +712,11 @@ impl<'a> ChatTranscript<'a> {
             .and_then(|(i, m)| Some((self.key_owned(i)?, (*m)?.0 - next)));
 
         // Focus a row asked for.
-        if let Some(key) = memory.pending_focus.clone()
-            && let Some(index) = index_of(&key)
-            && measured_at(index).is_some()
-        {
-            if memory.quiet_focus.as_deref() != Some(key.as_str()) {
-                crate::common::focus_in_place(&ctx, self.row_id(&key));
-            }
-            if (next - scrolled_to).abs() <= 0.5 {
-                // A message revealed at the bottom leaves the view following from there
-                // (RC-CHAT-TRANSCRIPT-1.2).
-                memory.following |= next >= limit - 2.0;
-                memory.pending_focus = None;
-                memory.quiet_focus = None;
-                memory.focus_top = false;
-                memory.focus_center = false;
-            }
-        }
+        self.focus_pending(&mut memory, &ctx, &rows, (next, scrolled_to, limit));
 
         // Older history near the top (RC-CHAT-TRANSCRIPT-4.1).
         if self.has_older && !self.loading_older && !self.inert {
-            if next < viewport {
-                if !memory.load_requested {
-                    memory.load_requested = true;
-                    out.load_older = true;
-                }
-            } else {
-                memory.load_requested = false;
-            }
+            out.load_older |= request_older(&mut memory, next < viewport);
         }
 
         // The overlays over the log: the unread bar, the jump button, the host's overlay.
@@ -908,26 +758,7 @@ impl<'a> ChatTranscript<'a> {
             }
         }
         if let Some(overlay) = self.overlay.take() {
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(log_rect)
-                    .layout(Layout::centered_and_justified(egui::Direction::TopDown)),
-            );
-            if self.inert {
-                child.painter().rect_filled(
-                    log_rect,
-                    0.0,
-                    Theme::mix(
-                        egui::Color32::TRANSPARENT,
-                        theme.canvas(),
-                        tokens.tint_solid,
-                    ),
-                );
-            }
-            child.with_layout(
-                Layout::centered_and_justified(egui::Direction::TopDown),
-                overlay,
-            );
+            show_overlay(ui, log_rect, overlay, self.inert);
         }
 
         // What the reader read (RC-CHAT-TRANSCRIPT-4.6).
@@ -938,21 +769,273 @@ impl<'a> ChatTranscript<'a> {
         }
 
         // Announcements, at most one a second (RC-CHAT-TRANSCRIPT-3.6).
-        if !memory.notices.is_empty() && !self.inert {
-            let wait = 1.0 - (now - memory.announced_at);
-            if wait <= 0.0 {
-                let text = group_notices(&memory.notices);
-                memory.notices.clear();
-                memory.announced_at = now;
-                announcer.announce(&ctx, text, Politeness::Polite);
-            } else {
-                ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
-            }
+        if !self.inert {
+            announce(&ctx, &mut memory, announcer, now);
         }
         announcer.show(ui);
 
         ctx.data_mut(|d| d.insert_temp(memory_id, memory));
         out
+    }
+
+    /// Starts a frame: a new conversation starts everything over (RC-CHAT-TRANSCRIPT-3.7), and
+    /// the entries' changes since last frame are recorded.
+    fn begin(&self, memory: &mut Memory, ctx: &egui::Context, now: f64) {
+        if self.conversation.is_some() && self.conversation != memory.conversation {
+            *memory = Memory::fresh(self.conversation);
+        }
+        let mut changes = classify(&memory.known, self.entries);
+        if changes.fresh && memory.started && !memory.known.is_empty() {
+            *memory = Memory::fresh(self.conversation);
+            changes = classify(&memory.known, self.entries);
+        }
+        let quiet = !memory.started || self.loading_initial || memory.known.is_empty();
+        let glides = !motion::reduced(ctx);
+        self.track_changes(memory, &changes, quiet, glides.then_some(now));
+        memory.was_replying = self.replying;
+        if !self.loading_initial {
+            memory.started = true;
+        }
+    }
+
+    /// Announces history loading, and lets a new load be asked for once it ends
+    /// (RC-CHAT-TRANSCRIPT-4.1).
+    fn follow_loading(&self, memory: &mut Memory) {
+        if self.loading_older && !memory.was_loading {
+            memory
+                .notices
+                .push(Notice::Status(strings::LOADING_OLDER_MESSAGES.to_owned()));
+        }
+        if !self.loading_older && memory.was_loading {
+            memory.load_requested = false;
+        }
+        memory.was_loading = self.loading_older;
+    }
+
+    /// The highlighted message, while the entries hold it: a new one stops following and takes
+    /// the focus, in the middle of the view, or quietly while a search box steps through
+    /// matches and keeps the focus.
+    fn follow_highlight(&self, memory: &mut Memory, ctx: &egui::Context) -> Option<&'a str> {
+        let highlighted = self
+            .highlighted
+            .filter(|key| self.entries.iter().any(|e| e.key == *key));
+        if highlighted.map(str::to_owned) == memory.highlighted {
+            return highlighted;
+        }
+        memory.highlighted = highlighted.map(str::to_owned);
+        if let Some(key) = highlighted {
+            memory.following = false;
+            memory.anchor = None;
+            memory.focus_center = true;
+            memory.pending_focus = Some(key.to_owned());
+            memory.quiet_focus = ctx.text_edit_focused().then(|| key.to_owned());
+        }
+        highlighted
+    }
+
+    /// Remembers the focused message, and forgets it once focus leaves the transcript.
+    fn follow_focus_key(
+        &self,
+        memory: &mut Memory,
+        ctx: &egui::Context,
+        (focused, focused_row): (Option<Id>, Option<usize>),
+    ) {
+        if let Some(index) = focused_row {
+            memory.focus_key = self.key_owned(index);
+        } else if focused.is_some() && !self.focus_inside(ctx, focused) {
+            memory.focus_key = None;
+        }
+        memory.last_focused = focused;
+    }
+
+    /// The layout's estimates: each row's height as measured, else the average, and the tops
+    /// they give below the history line.
+    fn estimates(&self, memory: &Memory) -> Estimates {
+        let average = if memory.heights.is_empty() {
+            48.0
+        } else {
+            memory.heights.values().sum::<f32>() / memory.heights.len() as f32
+        };
+        let heights: Vec<f32> = self
+            .entries
+            .iter()
+            .map(|e| {
+                memory
+                    .heights
+                    .get(e.key.as_ref())
+                    .copied()
+                    .unwrap_or(average)
+            })
+            .collect();
+        let history = if self.has_older || self.loading_older {
+            HISTORY
+        } else {
+            0.0
+        };
+        let mut tops = Vec::with_capacity(heights.len());
+        let mut y = PADDING + history;
+        for height in &heights {
+            tops.push(y);
+            y += height + GAP;
+        }
+        let feed_bottom = if heights.is_empty() { y } else { y - GAP };
+        Estimates {
+            heights,
+            tops,
+            feed_bottom,
+            history,
+        }
+    }
+
+    /// Where the view starts this frame: at a row to focus, at the anchor, gliding or following
+    /// to the end, or at the reader's place, up to `max`.
+    fn start_offset(
+        &self,
+        memory: &mut Memory,
+        (pending, anchor): (Option<usize>, Option<usize>),
+        (top_at, height_at): (&dyn Fn(usize) -> f32, &dyn Fn(usize) -> f32),
+        (viewport, max): (f32, f32),
+        now: f64,
+    ) -> f32 {
+        if pending.is_some() || !(anchor.is_some() || memory.following) {
+            memory.glide = None;
+        }
+        if let Some(index) = pending {
+            return self.focus_offset(
+                memory,
+                top_at(index),
+                height_at(index),
+                memory.offset,
+                viewport,
+            );
+        }
+        if let Some(index) = anchor {
+            let offset = top_at(index) - PADDING;
+            return memory
+                .glide
+                .as_mut()
+                .map_or(offset, |glide| glide.at(offset, now).0);
+        }
+        if let Some(glide) = memory.glide.as_mut() {
+            return glide.at(max, now).0;
+        }
+        if memory.following {
+            return max;
+        }
+        if let Some((key, delta)) = &memory.place
+            && let Some(index) = self.entries.iter().position(|e| e.key == key.as_str())
+        {
+            return top_at(index) - delta;
+        }
+        memory.offset
+    }
+
+    /// The rows drawn whatever the view shows (RC-CHAT-TRANSCRIPT-1.6): the focused, anchored,
+    /// asked-for, highlighted and kept messages with the part before each, the last two, and
+    /// the messages streaming.
+    fn forced_rows(&self, memory: &Memory, highlighted: Option<&str>) -> HashSet<usize> {
+        let mut forced: HashSet<usize> = HashSet::new();
+        for key in [
+            memory.focus_key.as_deref(),
+            memory.anchor.as_deref(),
+            memory.pending_focus.as_deref(),
+            highlighted,
+            self.kept,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Some(index) = self.entries.iter().position(|e| e.key == key) {
+                forced.insert(index);
+                if let Some(before) = index.checked_sub(1)
+                    && self.is_part(before)
+                {
+                    forced.insert(before);
+                }
+            }
+        }
+        forced.extend(self.entries.len().saturating_sub(2)..self.entries.len());
+        for (index, entry) in self.entries.iter().enumerate() {
+            if entry
+                .message_ref()
+                .is_some_and(|m| m.status == ChatStatus::Streaming)
+            {
+                forced.insert(index);
+            }
+        }
+        forced
+    }
+
+    /// Remembers the heights the drawn rows measured.
+    fn remember_heights(&self, memory: &mut Memory, measured: &[Option<(f32, f32)>]) {
+        for (entry, m) in self.entries.iter().zip(measured) {
+            if let Some((_, h)) = m {
+                memory.heights.insert(entry.key.to_string(), *h);
+            }
+        }
+    }
+
+    /// Where the view settles against what the rows measured: a row to focus, the anchor while
+    /// followed or still, the end while following, or the reader's place while `still`.
+    fn settle_target(
+        &self,
+        memory: &mut Memory,
+        rows: &Measured<'_>,
+        (scrolled_to, still): (f32, bool),
+        (viewport, limit): (f32, f32),
+        now: f64,
+    ) -> Option<f32> {
+        let gliding = memory.glide.is_some();
+        if let Some(index) = memory.pending_focus.as_deref().and_then(rows.index_of)
+            && let Some((top, h)) = (rows.span_at)(index)
+        {
+            return Some(self.focus_offset(memory, top, h, scrolled_to, viewport));
+        }
+        if let Some(top) = memory.anchor.as_deref().and_then(rows.actual_top) {
+            return (memory.following || still).then(|| Self::glide_to(memory, top - PADDING, now));
+        }
+        if memory.following {
+            return Some(if gliding {
+                Self::glide_to(memory, limit, now)
+            } else {
+                limit
+            });
+        }
+        if still
+            && let Some((key, delta)) = &memory.place
+            && let Some(top) = (rows.actual_top)(key)
+        {
+            return Some(top - delta);
+        }
+        None
+    }
+
+    /// Focuses the row asked for once it is measured, in place unless it is focused quietly;
+    /// once the view settles there, the ask is done, and a message revealed at the bottom
+    /// leaves the view following from there (RC-CHAT-TRANSCRIPT-1.2).
+    fn focus_pending(
+        &self,
+        memory: &mut Memory,
+        ctx: &egui::Context,
+        rows: &Measured<'_>,
+        (next, scrolled_to, limit): (f32, f32, f32),
+    ) {
+        let Some(key) = memory.pending_focus.clone() else {
+            return;
+        };
+        if (rows.index_of)(&key).and_then(rows.span_at).is_none() {
+            return;
+        }
+        if memory.quiet_focus.as_deref() != Some(key.as_str()) {
+            crate::common::focus_in_place(ctx, self.row_id(&key));
+        }
+        if (next - scrolled_to).abs() <= 0.5 {
+            memory.following |= next >= limit - 2.0;
+            memory.pending_focus = None;
+            memory.quiet_focus = None;
+            memory.focus_top = false;
+            memory.focus_center = false;
+        }
     }
 
     /// Records arrivals, older history, completions and failures (RC-CHAT-TRANSCRIPT-3.6, 4.4).
@@ -1450,4 +1533,85 @@ impl<'a> ChatTranscript<'a> {
         }
         None
     }
+}
+
+/// The layout's estimates of the rows' heights and tops, where the feed ends and the history
+/// line's height.
+struct Estimates {
+    heights: Vec<f32>,
+    tops: Vec<f32>,
+    feed_bottom: f32,
+    history: f32,
+}
+
+/// What the rows measured this frame, by place and by key.
+struct Measured<'m> {
+    index_of: &'m dyn Fn(&str) -> Option<usize>,
+    span_at: &'m dyn Fn(usize) -> Option<(f32, f32)>,
+    actual_top: &'m dyn Fn(&str) -> Option<f32>,
+}
+
+/// The reader's own scroll stops a glide (`readerInputs`): the view follows only from the
+/// bottom, and lets go of the anchor and of a row to center elsewhere.
+fn follow_reader(memory: &mut Memory, at_bottom: bool) {
+    memory.glide = None;
+    memory.following = at_bottom;
+    if !at_bottom {
+        memory.anchor = None;
+    }
+    memory.pending_focus.take_if(|_| memory.focus_center);
+}
+
+/// Asks once for older history while the view is `near_top` (RC-CHAT-TRANSCRIPT-4.1), and again
+/// after it left. Tells whether it asks now.
+fn request_older(memory: &mut Memory, near_top: bool) -> bool {
+    if !near_top {
+        memory.load_requested = false;
+        return false;
+    }
+    let asks = !memory.load_requested;
+    memory.load_requested = true;
+    asks
+}
+
+/// Announces the notices gathered, at most once a second (RC-CHAT-TRANSCRIPT-3.6).
+fn announce(ctx: &egui::Context, memory: &mut Memory, announcer: Announcer, now: f64) {
+    if memory.notices.is_empty() {
+        return;
+    }
+    let wait = 1.0 - (now - memory.announced_at);
+    if wait <= 0.0 {
+        let text = group_notices(&memory.notices);
+        memory.notices.clear();
+        memory.announced_at = now;
+        announcer.announce(ctx, text, Politeness::Polite);
+    } else {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
+    }
+}
+
+/// Shows the host's overlay over the log, centred, over a near solid canvas while the
+/// transcript is inert.
+fn show_overlay(ui: &mut Ui, log_rect: Rect, overlay: Slot<'_>, inert: bool) {
+    let theme = Theme::of(ui);
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(log_rect)
+            .layout(Layout::centered_and_justified(egui::Direction::TopDown)),
+    );
+    if inert {
+        child.painter().rect_filled(
+            log_rect,
+            0.0,
+            Theme::mix(
+                egui::Color32::TRANSPARENT,
+                theme.canvas(),
+                theme.tokens.tint_solid,
+            ),
+        );
+    }
+    child.with_layout(
+        Layout::centered_and_justified(egui::Direction::TopDown),
+        overlay,
+    );
 }
