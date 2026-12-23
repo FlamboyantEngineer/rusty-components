@@ -119,3 +119,26 @@ fn shows_refused_math_as_written() {
     assert!(harness.query_by_role(Role::Math).is_none());
     assert!(reads(&harness, "Area $x^2$ here"));
 }
+
+// RC-CHAT-PARTS-2.5, RC-MARKDOWN-2.3: math in a link is part of the link: it is named with the
+// source and pressed anywhere on it.
+#[test]
+fn math_in_a_link_belongs_to_the_link() {
+    for (source, name) in [
+        ("[$x^2$](https://example.com/a)", "x^2"),
+        ("[$x^2$ text](https://example.com/a)", "x^2 text"),
+        ("[the $x^2$](https://example.com/a)", "the x^2"),
+    ] {
+        let mut harness = harness(vec![text(source)], Options::default());
+        let link = harness.get_by_role_and_label(Role::Link, name);
+        let math = harness.get_by_role_and_label(Role::Math, "x^2").rect();
+        assert!(link.rect().contains_rect(math.shrink(1.0)), "{source}");
+        harness.hover_at(math.center());
+        harness.run_steps(2);
+        assert_eq!(
+            harness.output().platform_output.cursor_icon,
+            egui::CursorIcon::PointingHand,
+            "{source}"
+        );
+    }
+}

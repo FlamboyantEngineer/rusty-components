@@ -736,8 +736,8 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
         });
 }
 
-/// One run of inline content: text laid out with its styles, or an image drawn on its own line.
 /// A run of laid-out text and what draws over it: links, chip icons, chip menus and pills.
+#[derive(Default)]
 struct TextPiece {
     job: LayoutJob,
     links: Vec<InlineLink>,
@@ -748,6 +748,64 @@ struct TextPiece {
     rooms: Vec<math::MathRoom>,
 }
 
+/// Text being laid out, up to the next image or display math.
+#[derive(Default)]
+struct Run {
+    piece: TextPiece,
+    /// The characters in it.
+    chars: usize,
+    /// The links around what comes next, by their index in the piece; none for one in a link.
+    open_links: Vec<Option<usize>>,
+}
+
+impl Run {
+    fn append(&mut self, text: &str, format: TextFormat) {
+        self.piece.job.append(text, 0.0, format);
+        self.chars += text.chars().count();
+        self.extend_link(text);
+    }
+
+    /// Takes the characters so far into the open link, whose name `text` continues.
+    fn extend_link(&mut self, text: &str) {
+        if let Some(Some(index)) = self.open_links.last()
+            && let Some(link) = self.piece.links.get_mut(*index)
+        {
+            link.chars.end = self.chars;
+            link.text.push_str(text);
+        }
+    }
+
+    /// Starts a link, until `open_links` loses it; a link holds no other link.
+    fn open_link(&mut self, href: String, title: Option<String>, shows_address: bool) {
+        if self.in_link() {
+            self.open_links.push(None);
+            return;
+        }
+        self.open_links.push(Some(self.piece.links.len()));
+        self.piece.links.push(InlineLink {
+            chars: self.chars..self.chars,
+            href,
+            text: String::new(),
+            title,
+            shows_address,
+        });
+    }
+
+    fn in_link(&self) -> bool {
+        self.open_links.iter().any(Option::is_some)
+    }
+
+    /// Ends the piece, unless it is empty.
+    fn flush(&mut self, pieces: &mut Vec<Piece>) {
+        if !self.piece.job.text.is_empty() {
+            pieces.push(Piece::Text(std::mem::take(&mut self.piece)));
+            self.chars = 0;
+        }
+    }
+}
+
+/// One run of inline content: text laid out with its styles, or an image or math drawn on its
+/// own line.
 enum Piece {
     Text(TextPiece),
     Image {
@@ -902,16 +960,7 @@ fn layout_inlines(
         .override_text_color
         .unwrap_or_else(|| theme.text());
     let mut pieces = Vec::new();
-    let mut job = LayoutJob::default();
-    let mut links: Vec<InlineLink> = Vec::new();
-    let mut icons: Vec<ChipIcon> = Vec::new();
-    let mut menus: Vec<ChipMenu> = Vec::new();
-    let mut spans: Vec<ChipSpan> = Vec::new();
-    #[cfg(feature = "math")]
-    let mut rooms: Vec<math::MathRoom> = Vec::new();
-    let mut chars = 0;
-    // The link being laid out: its index in `links`.
-    let mut open_link: Vec<Option<usize>> = Vec::new();
+    let mut run = Run::default();
     let format = |style: InlineStyle, code: bool| {
         let font = if code {
             theme.mono(size * 0.9)
@@ -950,22 +999,6 @@ fn layout_inlines(
             ..TextFormat::default()
         }
     };
-    let append = |job: &mut LayoutJob,
-                  links: &mut Vec<InlineLink>,
-                  chars: &mut usize,
-                  open_link: &[Option<usize>],
-                  text: &str,
-                  format: TextFormat| {
-        let count = text.chars().count();
-        if let Some(Some(index)) = open_link.last()
-            && let Some(link) = links.get_mut(*index)
-        {
-            link.chars.end = *chars + count;
-            link.text.push_str(text);
-        }
-        *chars += count;
-        job.append(text, 0.0, format);
-    };
     // Walk the tree without recursion: each frame is the rest of a node list and its style.
     let mut stack: Vec<(std::slice::Iter<'_, MarkdownInline>, InlineStyle, bool)> =
         vec![(nodes.iter(), base, false)];
@@ -973,7 +1006,7 @@ fn layout_inlines(
         let style = *style;
         let Some(node) = iter.next() else {
             if let Some((_, _, true)) = stack.pop() {
-                open_link.pop();
+                run.open_links.pop();
             }
             continue;
         };
@@ -984,11 +1017,11 @@ fn layout_inlines(
                 } else {
                     text.as_str().into()
                 };
-                let in_link = open_link.iter().any(Option::is_some);
+                let in_link = run.in_link();
                 let count = if in_link { 0 } else { context.citations.len() };
                 let runs = split_token_markers(&text, context.pills.len());
-                for run in runs {
-                    let text = match run {
+                for piece in runs {
+                    let text = match piece {
                         TokenPiece::Text(text) => text,
                         TokenPiece::Token(index) => {
                             #[cfg(feature = "math")]
@@ -998,32 +1031,18 @@ fn layout_inlines(
                                 let typeset = math::typeset(ui, id, token, renderer);
                                 match typeset {
                                     Some(_) if token.display && !in_link => {
-                                        if !job.text.is_empty() {
-                                            pieces.push(Piece::Text(TextPiece {
-                                                job: std::mem::take(&mut job),
-                                                links: std::mem::take(&mut links),
-                                                icons: std::mem::take(&mut icons),
-                                                menus: std::mem::take(&mut menus),
-                                                spans: std::mem::take(&mut spans),
-                                                rooms: std::mem::take(&mut rooms),
-                                            }));
-                                            chars = 0;
-                                        }
+                                        run.flush(&mut pieces);
                                         pieces.push(Piece::Math(token.clone(), id));
                                     }
-                                    Some(typeset) => rooms.push(math::append_room(
+                                    Some(typeset) => math::append_room(
                                         ui,
                                         id.with("laid"),
                                         (&typeset, token),
-                                        (&mut job, &mut chars),
+                                        &mut run,
                                         &format(style, false),
-                                    )),
+                                    ),
                                     // `.ui-comment-text__math-source`: the source as written.
-                                    None => append(
-                                        &mut job,
-                                        &mut links,
-                                        &mut chars,
-                                        &open_link,
+                                    None => run.append(
                                         context
                                             .pills
                                             .get(index)
@@ -1044,19 +1063,14 @@ fn layout_inlines(
                                     label,
                                     presentation,
                                     !in_link,
-                                    &mut chars,
+                                    &mut run.chars,
                                 );
-                                if let Some(Some(open)) = open_link.last()
-                                    && let Some(link) = links.get_mut(*open)
-                                {
-                                    link.chars.end = chars;
-                                    link.text.push_str(&crate::message_reference::chip_text(
-                                        label,
-                                        presentation,
-                                    ));
-                                }
+                                run.extend_link(&crate::message_reference::chip_text(
+                                    label,
+                                    presentation,
+                                ));
                                 for section in &chip.job.sections {
-                                    job.append(
+                                    run.piece.job.append(
                                         chip.job
                                             .text
                                             .get(
@@ -1068,64 +1082,37 @@ fn layout_inlines(
                                         section.format.clone(),
                                     );
                                 }
-                                links.extend(chip.links);
-                                icons.extend(chip.icons);
-                                menus.extend(chip.menus);
-                                spans.extend(chip.spans);
+                                run.piece.links.extend(chip.links);
+                                run.piece.icons.extend(chip.icons);
+                                run.piece.menus.extend(chip.menus);
+                                run.piece.spans.extend(chip.spans);
                                 continue;
                             }
                             let Some((label, kind)) = context.pills.get(index) else {
                                 continue;
                             };
-                            append(
-                                &mut job,
-                                &mut links,
-                                &mut chars,
-                                &open_link,
-                                label,
-                                token_format(theme, *kind, format(style, false)),
-                            );
+                            run.append(label, token_format(theme, *kind, format(style, false)));
                             continue;
                         }
                     };
                     for piece in split_citation_markers(text, count) {
                         match piece {
-                            CitationPiece::Text(text) => append(
-                                &mut job,
-                                &mut links,
-                                &mut chars,
-                                &open_link,
-                                text,
-                                format(style, false),
-                            ),
+                            CitationPiece::Text(text) => run.append(text, format(style, false)),
                             CitationPiece::Marker(numbers) => {
                                 for number in numbers {
                                     // .ui-chat-citation { font-size: 0.75em; vertical-align: super;
                                     //   margin-inline-start: 1px }
                                     let marker = format!("[{number}]");
-                                    links.push(InlineLink {
-                                        chars: chars..chars,
-                                        href: format!("{CITATION_HREF}{number}"),
-                                        text: String::new(),
-                                        title: None,
-                                        // Its card says what it cites.
-                                        shows_address: false,
-                                    });
-                                    let index = links.len() - 1;
+                                    // Its card says what it cites.
+                                    run.open_link(format!("{CITATION_HREF}{number}"), None, false);
                                     let mut cited = format(style, false);
                                     cited.font_id = theme.font(size * 0.75, Weight::Medium);
                                     cited.color = theme.accent_ink();
                                     cited.valign = Align::TOP;
                                     cited.underline = Stroke::NONE;
-                                    job.append("", 1.0, cited.clone());
-                                    append(
-                                        &mut job,
-                                        &mut links,
-                                        &mut chars,
-                                        &[Some(index)],
-                                        &marker,
-                                        cited,
-                                    );
+                                    run.piece.job.append("", 1.0, cited.clone());
+                                    run.append(&marker, cited);
+                                    run.open_links.pop();
                                 }
                             }
                         }
@@ -1136,24 +1123,10 @@ fn layout_inlines(
                 // `.ui-markdown__code { padding: 0.1em 0.35em }`, as thin spaces either side.
                 let code = restore_pill_text(code.as_str(), &context.pills);
                 let padded = format!("\u{2009}{code}\u{2009}");
-                append(
-                    &mut job,
-                    &mut links,
-                    &mut chars,
-                    &open_link,
-                    &padded,
-                    format(style, true),
-                );
+                run.append(&padded, format(style, true));
             }
             MarkdownInline::LineBreak => {
-                append(
-                    &mut job,
-                    &mut links,
-                    &mut chars,
-                    &open_link,
-                    "\n",
-                    format(style, false),
-                );
+                run.append("\n", format(style, false));
             }
             MarkdownInline::Emphasis(children) => stack.push((
                 children.iter(),
@@ -1184,20 +1157,7 @@ fn layout_inlines(
                 title,
                 children,
             } => {
-                // A link holds no other link.
-                let nested = open_link.iter().any(Option::is_some);
-                if nested {
-                    open_link.push(None);
-                } else {
-                    links.push(InlineLink {
-                        chars: chars..chars,
-                        href: href.clone(),
-                        text: String::new(),
-                        title: title.clone(),
-                        shows_address: true,
-                    });
-                    open_link.push(Some(links.len() - 1));
-                }
+                run.open_link(href.clone(), title.clone(), true);
                 stack.push((
                     children.iter(),
                     InlineStyle {
@@ -1208,20 +1168,9 @@ fn layout_inlines(
                 ));
             }
             MarkdownInline::Image { src, alt, title } => {
-                let in_link = open_link.iter().any(Option::is_some);
+                let in_link = run.in_link();
                 if context.images == MarkupImagePolicy::Show && !in_link {
-                    if !job.text.is_empty() {
-                        pieces.push(Piece::Text(TextPiece {
-                            job: std::mem::take(&mut job),
-                            links: std::mem::take(&mut links),
-                            icons: std::mem::take(&mut icons),
-                            menus: std::mem::take(&mut menus),
-                            spans: std::mem::take(&mut spans),
-                            #[cfg(feature = "math")]
-                            rooms: std::mem::take(&mut rooms),
-                        }));
-                        chars = 0;
-                    }
+                    run.flush(&mut pieces);
                     if is_safe_url(src, &["http", "https"]) || !src.contains(':') {
                         pieces.push(Piece::Image {
                             src: src.clone(),
@@ -1233,14 +1182,7 @@ fn layout_inlines(
                         italic: true,
                         ..style
                     };
-                    append(
-                        &mut job,
-                        &mut links,
-                        &mut chars,
-                        &open_link,
-                        alt,
-                        format(shown, false),
-                    );
+                    run.append(alt, format(shown, false));
                 } else {
                     // `.ui-markdown__image-link`: a link to the source, named by its text.
                     let text = if alt.is_empty() {
@@ -1248,41 +1190,22 @@ fn layout_inlines(
                     } else {
                         alt.clone()
                     };
-                    links.push(InlineLink {
-                        chars: chars..chars,
-                        href: src.clone(),
-                        text: String::new(),
-                        title: title.clone(),
-                        shows_address: true,
-                    });
-                    let index = links.len() - 1;
+                    run.open_link(src.clone(), title.clone(), true);
                     let shown = InlineStyle {
                         italic: true,
                         link: true,
                         ..style
                     };
-                    append(
-                        &mut job,
-                        &mut links,
-                        &mut chars,
-                        &[Some(index)],
-                        &text,
-                        format(shown, false),
-                    );
+                    run.append(&text, format(shown, false));
+                    run.open_links.pop();
                 }
             }
         }
     }
-    if !job.text.is_empty() || pieces.is_empty() {
-        pieces.push(Piece::Text(TextPiece {
-            job,
-            links,
-            icons,
-            menus,
-            spans,
-            #[cfg(feature = "math")]
-            rooms,
-        }));
+    if pieces.is_empty() {
+        pieces.push(Piece::Text(run.piece));
+    } else {
+        run.flush(&mut pieces);
     }
     pieces
 }
