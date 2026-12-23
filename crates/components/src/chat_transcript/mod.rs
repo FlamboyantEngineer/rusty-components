@@ -361,7 +361,6 @@ impl<'a> ChatTranscript<'a> {
     }
 
     // One copy of the body for every caller's closure (generic shell).
-    #[allow(clippy::too_many_lines)]
     fn show_rows(
         mut self,
         ui: &mut Ui,

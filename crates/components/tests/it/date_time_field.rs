@@ -360,11 +360,9 @@ fn a_range_picks_two_days() {
 // RC-DATE-TIME-FIELD-1.5: read-only and disabled fields never open the calendar.
 #[test]
 fn locked_fields_stay_closed() {
-    for build in [
-        (|field: DateTimeField<'_>| field.read_only(true))
-            as fn(DateTimeField<'_>) -> DateTimeField<'_>,
-        |field| field.enabled(false),
-    ] {
+    let builds: [fn(DateTimeField<'_>) -> DateTimeField<'_>; 2] =
+        [|field| field.read_only(true), |field| field.enabled(false)];
+    for build in builds {
         let mut harness = single(date, build);
         harness
             .get_by_role_and_label(Role::Button, "Calendar")

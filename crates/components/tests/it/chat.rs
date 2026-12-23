@@ -1210,7 +1210,7 @@ fn rc_chat_4_2_prompts_join_text_parts_with_their_pills() {
     let mut first = message("m1", Some("me"), "2026-03-02T09:40:00Z", "Hi.");
     first.parts.push(ChatPart::Text(ChatTextPart {
         text: "@Ana look".to_owned(),
-        tokens: vec![mention.clone()],
+        tokens: vec![mention],
         ..ChatTextPart::default()
     }));
     let mut deleted = message("m2", Some("me"), "2026-03-02T09:41:00Z", "Gone.");

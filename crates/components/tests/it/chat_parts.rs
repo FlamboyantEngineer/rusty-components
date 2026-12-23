@@ -466,7 +466,7 @@ fn two_messages_in_one_place_keep_apart() {
                 let parts = [ChatPart::text(text)];
                 let _ = ChatParts::new(id, &parts).show(ui);
             }
-            let _ = ui.button("after");
+            let _after = ui.button("after");
         });
     harness.run_steps(3);
     let mut order = Vec::new();

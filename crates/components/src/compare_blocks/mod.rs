@@ -276,6 +276,10 @@ impl ComparedBlockRow {
     /// # Panics
     ///
     /// Never for a row `compare_blocks` made, which holds at least one block.
+    #[expect(
+        clippy::expect_used,
+        reason = "compare_blocks makes no row without a block"
+    )]
     pub fn block(&self) -> &DocumentBlock {
         self.new_block
             .as_ref()
@@ -378,6 +382,10 @@ fn segment_blocks(old_blocks: &[DocumentBlock], new_blocks: &[DocumentBlock]) ->
 /// Blocks deleted in one place and inserted in another with the same identity moved. Blank
 /// blocks without ids never count as moved, and neither does a block deleted and inserted in the
 /// same run of changes.
+#[expect(
+    clippy::iter_over_hash_type,
+    reason = "each list is reversed on its own; the order of the lists is not observable"
+)]
 fn find_moves(alignment: &mut Alignment<'_>, runs: &[&ChangeRun]) {
     // Each identity's inserted blocks and their run, last first, so `pop` takes the first.
     let mut waiting: HashMap<String, Vec<(usize, usize)>> = HashMap::new();

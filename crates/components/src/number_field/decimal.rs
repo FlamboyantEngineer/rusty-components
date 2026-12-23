@@ -365,7 +365,8 @@ impl FromStr for Decimal {
             return Err(DecimalError::TooLong);
         }
         let units = digits().fold(0i128, |units, byte| units * 10 + i128::from(byte - b'0'));
-        let scale = u32::try_from(fraction.len()).map_err(|_| DecimalError::TooLong)?;
+        let scale =
+            u32::try_from(fraction.len()).map_err(|_too_many_digits| DecimalError::TooLong)?;
         Ok(Self::from_scaled(
             if negative { -units } else { units },
             scale,

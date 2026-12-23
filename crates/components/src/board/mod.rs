@@ -304,7 +304,6 @@ struct Landing {
 
 impl<T> Board<'_, T> {
     /// Shows the board, drawing each card's content with `card(ui, item, collapsed)`.
-    #[allow(clippy::too_many_lines)] // One pass over headers, lanes and cells.
     pub fn show(self, ui: &mut Ui, card: impl FnMut(&mut Ui, &T, bool)) -> BoardResponse {
         crate::common::upright(ui, |ui| self.show_upright(ui, card))
     }
@@ -732,7 +731,7 @@ impl<T> Board<'_, T> {
     }
 
     /// One column header.
-    #[allow(clippy::too_many_arguments)] // The pass's shared state.
+    #[expect(clippy::too_many_arguments, reason = "The pass's shared state")]
     fn header(
         &mut self,
         ui: &mut Ui,
@@ -890,7 +889,6 @@ impl<T> Board<'_, T> {
     }
 
     /// A lane's header: its toggle, icon, title and count (RC-BOARD-1.3).
-    #[allow(clippy::too_many_arguments)] // The pass's shared state.
     fn lane_header(
         ui: &mut Ui,
         theme: &Theme,
@@ -953,7 +951,7 @@ impl<T> Board<'_, T> {
     }
 
     /// One card: its row, handle and content, its press, keys and drag.
-    #[allow(clippy::too_many_arguments)] // The pass's shared state.
+    #[expect(clippy::too_many_arguments, reason = "The pass's shared state")]
     fn card(
         &self,
         ui: &mut Ui,

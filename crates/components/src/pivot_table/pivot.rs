@@ -3,7 +3,7 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::rc::Rc;
 
 use crate::{CellValue, compare_cell_values};
@@ -84,7 +84,7 @@ fn write_json_text(text: &str, out: &mut String) {
             '\t' => out.push_str("\\t"),
             char if u32::from(char) < 0x20 => {
                 // Writing to a String cannot fail.
-                let _ = write!(out, "\\u{:04x}", u32::from(char));
+                crate::common::append(out, format_args!("\\u{:04x}", u32::from(char)));
             }
             char => out.push(char),
         }

@@ -120,7 +120,7 @@ fn capture(ui: &mut egui::Ui, seen: &mut Linked) {
     let samples = (0..=10).map(|i| (f64::from(i), f64::from(i % 5)));
     let response = LinkedLineChart::new("capture", "Capture")
         .channel(
-            LinkedChannel::new("v", "Voltage", samples.collect::<Vec<_>>())
+            LinkedChannel::new("v", "Voltage", samples)
                 .unit("V")
                 .threshold(2.5),
         )
@@ -167,7 +167,7 @@ fn a_cursors_name_keeps_clear_of_a_points_label() {
             let samples = (0..=10).map(|i| (f64::from(i), f64::from(i % 5)));
             let _ = LinkedLineChart::new("labels", "Capture")
                 .channel(
-                    LinkedChannel::new("v", "Voltage", samples.collect::<Vec<_>>())
+                    LinkedChannel::new("v", "Voltage", samples)
                         .y_range(0.0, 4.0)
                         .point("p", "Overshoot", 0.5, 3.8),
                 )

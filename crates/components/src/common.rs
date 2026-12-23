@@ -409,6 +409,10 @@ impl Trail {
 
     /// Draws the controls left to right in `rect`, centred across it, `gap` apart, measures them
     /// and remembers the width for the next frame. Returns what `draw` returned.
+    #[expect(
+        clippy::expect_used,
+        reason = "the trail calls its draw closure exactly once"
+    )]
     pub(crate) fn show<R>(
         self,
         ui: &mut Ui,
@@ -792,4 +796,14 @@ pub(crate) fn hold_strip_wheel<R>(
             }
         });
     }
+}
+
+/// Appends formatted text to `out`, as `write!` does. Writing to a `String` cannot fail: its
+/// `fmt::Write` implementation always answers `Ok`, so there is no error to drop.
+pub(crate) fn append(out: &mut String, args: std::fmt::Arguments<'_>) {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "String's fmt::Write never returns an error"
+    )]
+    let _ = std::fmt::Write::write_fmt(out, args);
 }

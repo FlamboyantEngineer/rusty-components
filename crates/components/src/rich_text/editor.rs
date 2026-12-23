@@ -350,7 +350,7 @@ impl<'a> RichTextEditor<'a> {
                     .size(Size::Sm),
             );
             if restore.clicked() {
-                *self.value = committed.clone();
+                *self.value = committed;
                 memory.dirty = false;
                 memory.empty = self.value.is_empty();
                 memory.checked = Some(self.value.clone());

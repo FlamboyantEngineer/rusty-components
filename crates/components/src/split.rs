@@ -870,7 +870,10 @@ fn separator_reach(
 }
 
 /// The state after a drag or key step on separator `index`, if it asked for a change.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn separator_edit(
     ui: &Ui,
     split: Id,

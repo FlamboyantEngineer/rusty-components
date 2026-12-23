@@ -162,13 +162,7 @@ impl<'a> DockUserMenu<'a> {
 
     /// Draws the foot's button in `root` (the menu's anchor, under the foot's border) and the
     /// menu while open. Returns whether a press opened the menu from a rail that may expand.
-    pub(crate) fn show(
-        self,
-        ui: &mut Ui,
-        panel: Id,
-        root: egui::Rect,
-        placement: Placement,
-    ) -> bool {
+    pub(crate) fn show(self, ui: &Ui, panel: Id, root: egui::Rect, placement: Placement) -> bool {
         let theme = Theme::of(ui);
         let ctx = ui.ctx().clone();
         let popup_id = popup_id(panel);

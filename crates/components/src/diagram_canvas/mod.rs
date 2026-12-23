@@ -435,7 +435,7 @@ impl<'a> DiagramCanvas<'a> {
             content: self
                 .content
                 .as_deref_mut()
-                .map(|f| f as &mut canvas::ContentFn<'_>),
+                .map(|f| -> &mut canvas::ContentFn<'_> { f }),
         };
 
         let group = ui

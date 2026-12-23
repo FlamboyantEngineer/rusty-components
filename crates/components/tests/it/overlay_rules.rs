@@ -1071,8 +1071,8 @@ fn a_popover_does_not_come_back_with_its_page() {
 #[test]
 fn one_tooltip_shows_at_a_time() {
     let mut harness = harness((), |ui, ()| {
-        let _ = ui.add(Button::new("One")).tooltip("First hint");
-        let _ = ui.add(Button::new("Two")).tooltip("Second hint");
+        let _one = ui.add(Button::new("One")).tooltip("First hint");
+        let _two = ui.add(Button::new("Two")).tooltip("Second hint");
     });
     press(&mut harness, Key::Tab);
     assert!(shown(&harness, "First hint"));

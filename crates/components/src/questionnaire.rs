@@ -289,7 +289,6 @@ impl<'a> Questionnaire<'a> {
     }
 
     /// Draws the questionnaire.
-    #[allow(clippy::too_many_lines)]
     pub fn show(self, ui: &mut Ui) -> QuestionnaireResponse {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
@@ -511,7 +510,6 @@ fn progress(ui: &mut Ui, theme: &Theme, position: usize, count: usize) {
     widget_info(&response, &|| {
         WidgetInfo::labeled(egui::Role::ProgressIndicator, true, strings::QUESTION_STEPS)
     });
-    #[allow(clippy::cast_precision_loss)]
     accesskit_node(ui.ctx(), response.id, &mut |node| {
         node.set_label(strings::QUESTION_STEPS);
         node.set_min_numeric_value(1.0);
@@ -639,7 +637,10 @@ fn item(
 
 /// `.ui-questionnaire__choices`: bordered options 6 apart, one chosen (radios) or several
 /// (checkboxes).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn choices(
     ui: &mut Ui,
     theme: &Theme,
@@ -664,7 +665,6 @@ fn choices(
         let line =
             ui.fonts_mut(|fonts| fonts.row_height(&theme.font(tokens.font_size, Weight::Regular)));
         let row = Size::Md.control_height(tokens);
-        #[allow(clippy::cast_possible_truncation)]
         let inset = (8.0 - (row - line) / 2.0).max(0.0).round() as i8;
         let indent = Size::Md.mark_size(tokens) + 6.0;
         let gap = ((row - line) / 2.0).max(0.0);
@@ -828,6 +828,6 @@ mod tests {
         let question = Question::input("q", "Q").required(true);
         let answers = Answers::new();
         assert!(blocks(&question, &answers));
-        assert!(!blocks(&question.clone().disabled(true), &answers));
+        assert!(!blocks(&question.disabled(true), &answers));
     }
 }

@@ -369,6 +369,10 @@ impl ChatController {
 
 impl Drop for ChatController {
     /// Stops the running reply and the uploads, as when the hook's component unmounts.
+    #[expect(
+        clippy::iter_over_hash_type,
+        reason = "every upload stops; the order they stop in is not observable"
+    )]
     fn drop(&mut self) {
         if let Some(run) = self.run.take() {
             run.shared.stop();

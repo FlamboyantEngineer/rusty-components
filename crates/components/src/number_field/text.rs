@@ -1,8 +1,6 @@
 //! How a number field writes and reads its decimal (RC-NUMBER-FIELD-2.2), after ui-components'
 //! `decimal-locale.ts` in English: `,` groups thousands, `.` is the decimal sign.
 
-use std::fmt::Write as _;
-
 use super::decimal::{Decimal, DecimalError};
 
 /// How the value is written: grouping and the fraction digits shown at least (`formatOptions`).
@@ -39,7 +37,7 @@ pub(crate) fn write(value: Decimal, format: Format) -> String {
     let shown = fraction.len().max(format.min_fraction_digits as usize);
     if shown > 0 {
         text.push('.');
-        let _ = write!(text, "{fraction:0<shown$}");
+        crate::common::append(&mut text, format_args!("{fraction:0<shown$}"));
     }
     text
 }
@@ -142,9 +140,11 @@ mod tests {
         let zeros = "0".repeat(40);
         assert_eq!(read(&format!("1.{zeros}")), Ok(Some(d("1"))));
         assert_eq!(read(&format!("0.{zeros}")), Ok(Some(d("0"))));
-        assert!(read(&format!(".{zeros}1")).is_err());
+        read(&format!(".{zeros}1")).expect_err("too many fraction digits are refused");
         for text in ["1,5", "12,50", "1,2345", "0.5,5", "-", ".", "abc"] {
-            assert!(read(text).is_err(), "{text} should be unreadable");
+            if let Ok(value) = read(text) {
+                panic!("{text} should be unreadable, read {value:?}");
+            }
         }
     }
 }

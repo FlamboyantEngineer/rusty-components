@@ -551,14 +551,12 @@ impl Run<'_, '_> {
     /// and ends at `end` past the pinned header, widened by the overscan.
     fn window(start: f32, end: f32, size: f32, count: usize) -> std::ops::Range<usize> {
         // Whole items, bounded by the item count.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let first = (start / size).floor().max(0.0) as usize;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let last = (end / size).ceil().max(0.0) as usize;
         first.saturating_sub(OVERSCAN)..last.saturating_add(OVERSCAN).min(count)
     }
 
-    fn draw(&mut self, ui: &mut Ui, origin: Pos2, viewport: Rect) {
+    fn draw(&mut self, ui: &Ui, origin: Pos2, viewport: Rect) {
         let m = self.matrix;
         let (cw, rh, header) = (m.column_width, m.row_height, self.header);
         let rows = Self::window(viewport.min.y, viewport.max.y - header, rh, m.rows.len());
@@ -569,7 +567,6 @@ impl Run<'_, '_> {
             m.columns.len(),
         );
         // A page is the rows the view shows below the header.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let page = ((viewport.height() - header) / rh).floor().max(1.0) as usize;
         self.page = page;
         let focused_id = ui.memory(egui::Memory::focused);
@@ -672,7 +669,7 @@ impl Run<'_, '_> {
         }
     }
 
-    fn cell(&mut self, ui: &mut Ui, part: Part, rect: Rect) {
+    fn cell(&mut self, ui: &Ui, part: Part, rect: Rect) {
         let spot = Self::spot(part);
         let id = self.cell_id(spot);
         let is_current = spot == self.current;

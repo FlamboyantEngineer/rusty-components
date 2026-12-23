@@ -547,7 +547,7 @@ fn capture() -> Capture {
         let y = 0.8 + 0.6 * (t * 1.3).cos() * (-t / 6.0).exp();
         (t, y, y - 0.08, y + 0.08)
     });
-    let voltage = LinkedChannel::new("voltage", "Voltage", voltage.collect::<Vec<_>>())
+    let voltage = LinkedChannel::new("voltage", "Voltage", voltage)
         .unit("V")
         .threshold(1.0)
         .baseline(0.5)
@@ -557,7 +557,7 @@ fn capture() -> Capture {
         }))
         .band([(0.0, -4.0, 5.0), (5.0, -1.5, 2.5), (10.0, -0.5, 1.5)])
         .point("p1", "Overshoot", 0.52, 4.0);
-    let current = LinkedChannel::with_limits("current", "Current", current.collect::<Vec<_>>())
+    let current = LinkedChannel::with_limits("current", "Current", current)
         .unit("A")
         .format_y(|value| format!("{value:.2}"));
     Capture(Arc::new(voltage), Arc::new(current))

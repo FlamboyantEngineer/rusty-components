@@ -281,7 +281,10 @@ impl<'a> PropertyRow<'a> {
     /// Lays the row out: label, control and trailing buttons on the first lines, then the
     /// inherited value and the description. Returns the row's rect, whether reset was pressed
     /// and the trailing width.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+    )]
     fn layout(
         self,
         ui: &mut Ui,

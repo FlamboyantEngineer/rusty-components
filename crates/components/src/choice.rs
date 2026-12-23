@@ -37,7 +37,7 @@ fn space_after_sibling(ui: &mut Ui, kind: &'static str) {
 }
 
 /// Remembers where the next sibling of `kind` would start (see [`space_after_sibling`]).
-fn note_sibling(ui: &mut Ui, kind: &'static str) {
+fn note_sibling(ui: &Ui, kind: &'static str) {
     let id = ui.scope_id().with(("rc-sibling", kind));
     let at = (ui.ctx().cumulative_pass_nr(), ui.cursor().min);
     crate::common::memory::keep_drawn(ui.ctx(), id, at);

@@ -1049,7 +1049,7 @@ impl Canvas<'_> {
     }
 
     /// The node's own keys, read while it has focus itself (not a field of its preview).
-    fn keys<D>(&mut self, ui: &mut Ui, node: &FormLayoutNode<D>) {
+    fn keys<D>(&mut self, ui: &Ui, node: &FormLayoutNode<D>) {
         let id = node.id.clone();
         let along = [
             (Key::ArrowUp, Along::Previous),

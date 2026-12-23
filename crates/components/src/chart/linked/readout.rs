@@ -134,7 +134,6 @@ fn rows(
 /// Draws the readings: a caption with |Δx|, a column per channel, a row per cursor, marker,
 /// fixed reference and point, and a footer of B − A and peak-to-peak. A row's name selects it
 /// and emphasizes what it measures.
-#[allow(clippy::too_many_lines)]
 pub(super) fn show(
     chart: &LinkedLineChart,
     ui: &mut Ui,

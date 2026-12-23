@@ -366,7 +366,6 @@ fn landscape() -> ColorImage {
 /// A landscape varied by `seed`: the hills' rhythm, the sun's place and the sky's tint.
 fn scene(seed: u32) -> ColorImage {
     let (width, height) = (320_usize, 180_usize);
-    #[allow(clippy::cast_precision_loss)] // A small seed.
     let shift = seed as f32;
     let tint = [
         (0.0, 0.0, 0.0),
@@ -464,7 +463,7 @@ impl ImageLoader for LabImages {
         let mut seen = self
             .first_seen
             .lock()
-            .map_err(|_| LoadError::Loading("lock".to_owned()))?;
+            .map_err(|_poisoned| LoadError::Loading("lock".to_owned()))?;
         let first = *seen.entry(uri.to_owned()).or_insert(now);
         if let Some(seed) = name
             .strip_prefix("badge/")

@@ -84,7 +84,7 @@ pub(crate) fn insert_pair(source: &str, selection: Range<usize>, typed: char) ->
     }
     let start = selection.start + typed.len_utf8();
     Some(edit(
-        selection.clone(),
+        selection,
         format!("{typed}{selected}{closer}"),
         start..start + selected.len(),
     ))

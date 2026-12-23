@@ -633,7 +633,7 @@ impl Field {
             (Some(message), _) => {
                 ui.add_space(gap);
                 let mut text = RichText::new(message)
-                    .font(font.clone())
+                    .font(font)
                     .color(fade(message_color))
                     .line_height(Some(line));
                 if validation.status == ValidationStatus::Pending {

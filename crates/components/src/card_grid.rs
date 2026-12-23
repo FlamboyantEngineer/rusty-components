@@ -128,7 +128,6 @@ impl CardGrid {
 
     /// The number of columns for `width`.
     fn columns(&self, width: f32) -> usize {
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         // A small positive count.
         let columns = ((width + self.gap) / (self.min_item_width + self.gap)).floor() as usize;
         columns.max(1)
@@ -147,7 +146,6 @@ impl CardGrid {
     }
 
     /// [`CardGrid::show`]'s body, compiled once for every caller's `content`.
-    #[allow(clippy::too_many_lines)] // Layout, presses, then keys.
     fn show_dyn(
         self,
         ui: &mut Ui,
@@ -187,7 +185,6 @@ impl CardGrid {
         }
         let width = ui.available_width();
         let columns = self.columns(width);
-        #[allow(clippy::cast_precision_loss)] // A small count.
         let cell_width = (width - self.gap * (columns as f32 - 1.0)) / columns as f32;
         let toggles = self.selection_mode != SelectionMode::None;
         let mut selection_changed = false;
@@ -196,14 +193,12 @@ impl CardGrid {
         let mut step: Option<Key> = None;
         let top = ui.cursor().min;
         let mut y = top.y;
-        let mut cell_rects = Vec::with_capacity(items.len());
         for (row_index, row) in items.chunks(columns).enumerate() {
             let mut row_height: f32 = 0.0;
             let heights_key = id.with(("row height", row_index));
             let last_height: f32 = ui.data(|data| data.get_temp(heights_key)).unwrap_or(0.0);
             for (column, item) in row.iter().enumerate() {
                 let index = row_index * columns + column;
-                #[allow(clippy::cast_precision_loss)] // A small count.
                 let x = top.x + column as f32 * (cell_width + self.gap);
                 let cell = Rect::from_min_size(pos2(x, y), vec2(cell_width, last_height.max(1.0)));
                 let item_id = id.with(("item", &item.key));
@@ -248,7 +243,6 @@ impl CardGrid {
                 let height = child.min_rect().height();
                 row_height = row_height.max(height);
                 let drawn = Rect::from_min_size(pos2(x, y), vec2(cell_width, height));
-                cell_rects.push(drawn);
                 if enabled {
                     let clicked = ui
                         .data_mut(|data| data.remove_temp::<bool>(check_id.with("clicked")))

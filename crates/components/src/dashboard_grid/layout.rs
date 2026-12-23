@@ -205,9 +205,7 @@ pub fn reflow_dashboard_layout(layout: &[DashboardItem], from: u32, to: u32) -> 
         // Rounds half away from zero, as `Math.round` does for these non-negative values.
         let scaled = (f64::from(value) * ratio).round();
         // The product of a u32 and a ratio of at most 1 fits a u32.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let whole = scaled as u32;
-        whole
+        scaled as u32
     };
     let scaled: Vec<DashboardItem> = layout
         .iter()
@@ -233,9 +231,7 @@ pub fn fit_columns(width: f32, min_width: f32, gap: f32) -> u32 {
     let fit = ((width + gap) / (min_width + gap) + 1e-4).floor();
     if fit.is_finite() && fit >= 1.0 {
         // Bounded by the width in pixels.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let whole = fit as u32;
-        whole
+        fit as u32
     } else {
         1
     }

@@ -63,7 +63,6 @@ pub(crate) fn reduced(ctx: &Context) -> bool {
 pub(crate) fn phase(ctx: &Context, period: f32) -> f32 {
     let period = f64::from(period.max(0.1));
     let time = ctx.input(|input| input.time);
-    #[expect(clippy::cast_possible_truncation)]
     let phase = (time.rem_euclid(period) / period) as f32;
     // The largest f64 below 1 rounds to 1 as an f32, which is the start of the next round.
     if phase >= 1.0 { 0.0 } else { phase }
@@ -118,9 +117,7 @@ pub(crate) fn mix(from: Color32, to: Color32, t: f32) -> Color32 {
     let channel = |a: u8, b: u8| {
         let value = f32::from(a) + (f32::from(b) - f32::from(a)) * t.clamp(0.0, 1.0);
         // The value lies between two u8 channels, so it fits.
-        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let byte = value.round() as u8;
-        byte
+        value.round() as u8
     };
     Color32::from_rgba_premultiplied(
         channel(from.r(), to.r()),

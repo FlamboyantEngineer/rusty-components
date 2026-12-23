@@ -391,8 +391,8 @@ fn long_select_scrolls_to_its_last_option() {
 #[test]
 fn tooltip_hides_on_press_and_escape() {
     let mut harness = Harness::new_ui(|ui| {
-        let _ = ui.add(Button::new("Save").tooltip("Saves the draft"));
-        let _ = ui.add(Button::new("Other"));
+        let _save = ui.add(Button::new("Save").tooltip("Saves the draft"));
+        let _other = ui.add(Button::new("Other"));
     });
     harness.key_press(Key::Tab);
     harness.run();

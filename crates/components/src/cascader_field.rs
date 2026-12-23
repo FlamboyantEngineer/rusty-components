@@ -316,7 +316,6 @@ impl<'a> CascaderField<'a> {
     }
 
     /// The trigger, and the open panels.
-    #[allow(clippy::too_many_lines)]
     fn control(
         self,
         ui: &mut Ui,
@@ -357,7 +356,7 @@ impl<'a> CascaderField<'a> {
             job.append(
                 &placeholder,
                 0.0,
-                egui::TextFormat::simple(font.clone(), theme.muted()),
+                egui::TextFormat::simple(font, theme.muted()),
             );
         } else {
             let text_color = if disabled {
@@ -590,10 +589,9 @@ impl<'a> CascaderField<'a> {
     }
 
     /// The row of panels; returns the path of a chosen leaf (RC-CASCADER-FIELD-2).
-    #[allow(clippy::too_many_lines)]
     fn panels(
         &self,
-        ui: &mut Ui,
+        ui: &Ui,
         id: Id,
         anchor: Rect,
         memory: &mut Memory,
@@ -783,7 +781,10 @@ impl<'a> CascaderField<'a> {
     }
 
     /// One level's options (RC-CASCADER-FIELD-1.2, RC-CASCADER-FIELD-2.1).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+    )]
     fn level_rows(
         &self,
         ui: &mut Ui,

@@ -180,6 +180,10 @@ impl ChatController {
     }
 
     /// Stops every upload still running and forgets them, so no late result arrives.
+    #[expect(
+        clippy::iter_over_hash_type,
+        reason = "every upload stops; the order they stop in is not observable"
+    )]
     pub(super) fn abort_uploads(&mut self) {
         for (_, upload) in self.uploads.drain() {
             upload.attempt.stop();

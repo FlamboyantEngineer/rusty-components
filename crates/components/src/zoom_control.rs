@@ -347,7 +347,6 @@ impl<'a> ZoomControl<'a> {
             step: 1.0,
         };
         // The stops are few: an index fits in f64 and back.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let mut target = reach
             .asked(&response, index as f64)
             .map(|stop| stop.round() as usize);

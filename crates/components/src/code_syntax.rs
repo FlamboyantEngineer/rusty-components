@@ -410,7 +410,10 @@ fn line_quoted() -> String {
     format!("{}|{}", line_string('"'), line_string('\''))
 }
 
-#[allow(clippy::expect_used)]
+#[expect(
+    clippy::expect_used,
+    reason = "the preset patterns are constants; a pattern that does not compile fails every code syntax test"
+)]
 fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("preset patterns compile")
 }
@@ -952,6 +955,6 @@ mod tests {
         let code = "x = \"open\ny = 1";
         let tokens = tokenize_code("python", code).expect("python");
         assert_eq!(kinds(code, &tokens)[0].0, "\"open");
-        assert!(CodeSyntax::new([("bad", "(")]).is_err());
+        CodeSyntax::new([("bad", "(")]).expect_err("an unclosed group is refused");
     }
 }

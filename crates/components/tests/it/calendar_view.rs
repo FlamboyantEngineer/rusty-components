@@ -134,7 +134,7 @@ fn when(harness: &Harness<'_, Book>, id: &str) -> CalendarWhen {
         .when
 }
 
-fn press(harness: &mut Harness<'_, Book>, at: Pos2, pressed: bool) {
+fn press(harness: &Harness<'_, Book>, at: Pos2, pressed: bool) {
     harness.event(Event::PointerButton {
         pos: at,
         button: PointerButton::Primary,
@@ -543,8 +543,8 @@ fn a_click_on_any_day_takes_focus_and_the_keys_go_on_from_it() {
             .rect();
         let at = egui::pos2(cell.center().x, cell.max.y - 3.0);
         harness.event(Event::PointerMoved(at));
-        press(&mut harness, at, true);
-        press(&mut harness, at, false);
+        press(&harness, at, true);
+        press(&harness, at, false);
         harness.run();
         assert!(
             harness

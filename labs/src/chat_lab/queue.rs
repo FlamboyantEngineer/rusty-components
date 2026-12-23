@@ -179,7 +179,7 @@ fn slow_echo(messages: &[ChatMessageData], _turn: usize) -> VecDeque<Step> {
     let reply = format!(
         "Noted: **{text}**{seen}. I'll take my time answering, so anything you send meanwhile waits in the queue and goes out next, in order."
     );
-    steps.extend(words(&reply).collect::<Vec<_>>());
+    steps.extend(words(&reply));
     steps.push_back(Step::Emit(ChatStreamEvent::Finish));
     steps
 }
@@ -194,7 +194,7 @@ fn slow_answer(messages: &[ChatMessageData], _turn: usize) -> VecDeque<Step> {
         "About **{}**: I answer slowly, so you can queue or steer meanwhile.",
         text.trim()
     );
-    steps.extend(words(&reply).collect::<Vec<_>>());
+    steps.extend(words(&reply));
     steps.push_back(Step::Emit(ChatStreamEvent::Finish));
     steps
 }
@@ -587,7 +587,7 @@ pub(crate) fn queue_files(ui: &mut Ui, lab: &mut ChatLab) {
                 files.saving = Some((queue, time + 2.0));
             }
             if let Some(message) = out.sent {
-                let mut parts = vec![message.text.clone()];
+                let mut parts = vec![message.text];
                 if files.has_map {
                     parts.push(MAP.1.to_owned());
                 }

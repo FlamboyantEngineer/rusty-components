@@ -545,7 +545,10 @@ impl<'a> CodeBlock<'a> {
 
     /// One line's text as a layout: a terminal prompt muted, output muted, and code coloured by
     /// its tokens' types, the published query's hits marked.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+    )]
     fn line_job(
         &self,
         theme: &Theme,

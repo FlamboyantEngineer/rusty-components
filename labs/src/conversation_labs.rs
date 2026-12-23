@@ -215,13 +215,12 @@ fn mention_card(ui: Option<&mut Ui>, mention: &CommentMention) -> bool {
     if mention.kind != "person" {
         return false;
     }
-    let mut people: Vec<(String, Option<String>)> = sample_mentions()
+    let mut people = sample_mentions()
         .into_iter()
         .filter(|c| c.kind == "person")
         .map(|c| (c.name, c.description))
-        .collect();
-    people.extend(lab_mentions().into_iter().map(|c| (c.label, c.description)));
-    let Some((name, role)) = people.into_iter().find(|(name, _)| *name == mention.name) else {
+        .chain(lab_mentions().into_iter().map(|c| (c.label, c.description)));
+    let Some((name, role)) = people.find(|(name, _)| *name == mention.name) else {
         return false;
     };
     if let Some(ui) = ui {
@@ -1774,7 +1773,6 @@ fn composer_sections(plan: bool) -> Vec<ComposerMenuSection> {
 }
 
 /// The message composer lab.
-#[allow(clippy::too_many_lines)]
 pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
     let now = ui.input(|input| input.time);
     let samples = state.composers.get_or_insert_with(ComposerSamples::new);
@@ -3582,11 +3580,16 @@ pub(crate) struct StreamSamples {
 const STREAM_APPROVAL: &str = "save";
 
 impl StreamSamples {
+    #[expect(
+        clippy::expect_used,
+        reason = "the scripted stream never changes an approved call"
+    )]
     fn new() -> Self {
         let script = stream_script();
         let mut finished = stream_reply();
         for event in &script {
-            let _ = rusty_components::reduce_chat_stream(&mut finished, event, &stream_context());
+            rusty_components::reduce_chat_stream(&mut finished, event, &stream_context())
+                .expect("the scripted stream never changes an approved call");
         }
         // The finished sample's reader approved the call, which then succeeded.
         approve_stream_call(
@@ -4188,6 +4191,10 @@ fn chat_reply_script(question: &str) -> Vec<rusty_components::ChatStreamEvent> {
 }
 
 /// The chat lab.
+#[expect(
+    clippy::expect_used,
+    reason = "the scripted stream never changes an approved call"
+)]
 pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
     let samples = state.chat.get_or_insert_with(ChatSamples::new);
     let participants = chat_participants();
@@ -4201,7 +4208,8 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                 && !script.is_empty()
             {
                 let event = script.remove(0);
-                let _ = rusty_components::reduce_chat_stream(reply, &event, &stream_context());
+                rusty_components::reduce_chat_stream(reply, &event, &stream_context())
+                    .expect("the scripted stream never changes an approved call");
             }
             *next = now + 0.06;
         }

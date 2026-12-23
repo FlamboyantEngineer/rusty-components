@@ -87,7 +87,7 @@ fn layer(review: Review) -> Harness<'static, Review> {
                                 annotation.id,
                                 if state.orphaned { " (orphaned)" } else { "" }
                             ));
-                            let _ = ui.button(format!("Reply {}", annotation.id));
+                            let _reply = ui.button(format!("Reply {}", annotation.id));
                         },
                     );
                 review.tops = response
@@ -248,8 +248,11 @@ fn rc_annotation_layer_2_1_lists_a_card_per_annotation_in_anchor_order() {
     let mut harness = layer(review());
     harness.run();
     let list = harness.get_by_role_and_label(Role::List, "Annotations");
-    let items: Vec<_> = list.query_all_by_role(Role::ListItem).collect();
-    assert_eq!(items.len(), 4);
+    assert_eq!(
+        list.query_all_by_role(Role::ListItem).count(),
+        4,
+        "one card per annotation"
+    );
     let order: Vec<f32> = ["Reply b", "Reply c", "Reply a", "Reply lost"]
         .iter()
         .map(|label| harness.get_by_label(label).rect().top())
@@ -371,7 +374,7 @@ fn rc_annotation_layer_1_5_an_anchor_clipped_out_of_view_draws_no_mark_but_keeps
                                 });
                         },
                         |ui, annotation, state| {
-                            let _ = ui.button(format!(
+                            let _reply = ui.button(format!(
                                 "Note {}{}",
                                 annotation.id,
                                 if state.orphaned { " (orphaned)" } else { "" }

@@ -336,7 +336,7 @@ fn menu(ui: &mut Ui, controller: &mut RichTextController<'_>, memory: &mut Memor
                         .glyph(item.glyph)
                         .enabled(controller.can(&item.command));
                     if menu.add(row).clicked() {
-                        chosen = Some(item.command.clone());
+                        chosen = Some(item.command);
                     }
                 }
             });

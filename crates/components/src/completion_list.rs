@@ -558,7 +558,7 @@ fn option_row(
         painter.galley(tag_rect.center() - tag.size() / 2.0, tag.clone(), *color);
     }
     x += look.kind_width;
-    painter.galley(pos2(x, top), label.clone(), theme.text());
+    painter.galley(pos2(x, top), label, theme.text());
     if let Some(description) = &row.description {
         let color = if active { theme.text() } else { theme.muted() };
         let right = rect.right() - 6.0;

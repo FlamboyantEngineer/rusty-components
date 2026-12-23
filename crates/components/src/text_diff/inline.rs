@@ -173,7 +173,7 @@ impl<'a> InlineTextDiff<'a> {
         let theme = Theme::of(ui);
         let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
         let mut job = LayoutJob::default();
-        let plain = TextFormat::simple(font.clone(), theme.text());
+        let plain = TextFormat::simple(font, theme.text());
         let mut reading = String::new();
         if self.view == InlineTextDiffView::Final {
             let text = self.final_text.map_or_else(

@@ -1639,7 +1639,7 @@ impl Lab {
             Self::Barcode => code_labs::barcode(ui, &mut state.codes),
             Self::Disclosure => overlay_labs::disclosure(ui, &mut state.overlay),
             Self::Popover => overlay_labs::popover(ui, &mut state.overlay),
-            Self::HoverCard => overlay_labs::hover_card(ui, &mut state.overlay),
+            Self::HoverCard => overlay_labs::hover_card(ui, &state.overlay),
             Self::Dialog => overlay_labs::dialog(ui, &mut state.overlay),
             Self::Drawer => overlay_labs::drawer(ui, &mut state.overlay),
             Self::Toast => overlay_labs::toast(ui, &mut state.overlay),
@@ -2291,7 +2291,7 @@ fn tooltips(ui: &mut Ui) {
         |ui| {
             row(ui, |ui| {
                 let _ = ui.add(Button::icon(Glyph::DocumentDuplicate, "Copy"));
-                let _ = ui.add(Button::new("Hover me")).tooltip("A short label");
+                let _hover_me = ui.add(Button::new("Hover me")).tooltip("A short label");
                 let info = ui.add(Button::new("Info tooltip"));
                 let _ = tooltip_with(
                     info,

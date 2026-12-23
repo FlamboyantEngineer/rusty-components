@@ -214,12 +214,7 @@ pub(super) fn append_room(
 
 /// Paints inline math in its rooms of `galley`, drawn at `origin`, each on the baseline of its
 /// row's text, and names each as math to assistive technology.
-pub(super) fn paint_rooms(
-    ui: &mut Ui,
-    (galley, origin): (&Galley, Pos2),
-    rooms: &[MathRoom],
-    id: Id,
-) {
+pub(super) fn paint_rooms(ui: &Ui, (galley, origin): (&Galley, Pos2), rooms: &[MathRoom], id: Id) {
     // Lengths written in the source never draw math outside its text (RC-MATH-PREVIEW-1.6).
     let text = galley.rect.translate(origin.to_vec2()).expand(2.0);
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(text));

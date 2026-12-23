@@ -1281,7 +1281,6 @@ fn sort_text(state: &TableState) -> String {
 
 /// The table: sorting, searching, selection, row actions, notices, widths, wrapping, marks,
 /// trailing actions, pages and windowed rows.
-#[allow(clippy::too_many_lines)] // One section per behaviour.
 pub fn table(ui: &mut Ui, state: &mut DataViewState) {
     let lab = &mut state.table;
     let fruit = &lab.fruit;
@@ -1802,7 +1801,6 @@ fn cell_editing(ui: &mut Ui, lab: &mut TableLab) {
                     }
                     ("weight", CellValue::Number(number)) => {
                         // Validated as a whole number from 1 to 999.
-                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                         let weight = *number as u32;
                         row.weight = weight;
                     }

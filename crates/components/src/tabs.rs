@@ -263,7 +263,7 @@ impl<'a, T: PartialEq + Clone> Tabs<'a, T> {
         let out = strip.show(
             ui,
             selected,
-            extra.as_mut().map(|extra| extra as &mut IndexMenu<'_>),
+            extra.as_mut().map(|extra| -> &mut IndexMenu<'_> { extra }),
         );
         let StripResponse {
             response: mut group,

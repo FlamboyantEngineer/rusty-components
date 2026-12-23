@@ -27,7 +27,12 @@ batch runs with `-D warnings`, so one finding fails CI. Among them:
 - **Claims the types cannot back:** `cfg_not_test` (a branch that runs only outside tests),
   `float_cmp_const`, `lossy_float_literal`, `as_underscore`, `fn_to_numeric_cast_any`,
   `trivial_numeric_casts`, `mem_forget`, `undocumented_unsafe_blocks` (`unsafe_code` is forbidden).
-- **Noise:** `str_to_string`, `unneeded_field_pattern`, `unnecessary_self_imports`,
+- **Silenced results and suppressions:** `let_underscore_must_use`, `map_err_ignore` (an error
+  dropped as `|_|`), `assertions_on_result_states`, `missing_assert_message`, `allow_attributes`
+  and `allow_attributes_without_reason` (`#[allow]`, or any suppression without its reason).
+- **Order and reads the code does not have:** `iter_over_hash_type`, `collection_is_never_read`,
+  `needless_collect`, `needless_pass_by_ref_mut`, `suspicious_operation_groupings`, `trivial_casts`.
+- **Noise:** `redundant_clone`, `use_debug`, `literal_string_with_formatting_args`, `str_to_string`, `unneeded_field_pattern`, `unnecessary_self_imports`,
   `redundant_lifetimes`, `single_use_lifetimes`, `unused_lifetimes`, `unused_macro_rules`,
   `redundant_test_prefix`.
 
@@ -43,19 +48,23 @@ findings, and 619 of the source rules below, 3,811 in all). Rather than turn the
 `tools/anti-slop/baseline.json` counts the findings by lint and file. `CLIPPY_RATCHET` in
 `check.py` lists them with what each catches:
 
-| Lint | Held | Why it is slop |
-| --- | ---: | --- |
-| `indexing_slicing` | 1,602 | an index that panics when out of range, in code that runs every frame |
-| `allow_attributes` | 360 | `#[allow]` stays after its reason is gone; `#[expect]` fails then |
-| `allow_attributes_without_reason` | 353 | a suppression that does not say why |
-| `string_slice` | 328 | a byte slice of a string panics inside a multi-byte character |
-| `wildcard_enum_match_arm` | 262 | a `_` arm silently takes variants added later |
-| `needless_pass_by_ref_mut` | 57 | `&mut` for a value that is never changed |
-| `redundant_clone` | 42 | a copy nobody needs |
-| `let_underscore_must_use` | 50 | a must-use result dropped without a word |
-| `cognitive_complexity` | 32 | a function too tangled to review |
-| `expect_used`, `unwrap_used`, `panic` | 36, 10, 4 | a panic in library code (tests may panic: `clippy.toml`) |
-| others | 56 | `iter_over_hash_type`, `missing_assert_message`, `needless_collect`, `trivial_casts`, `map_err_ignore`, `assertions_on_result_states`, `literal_string_with_formatting_args`, `panic_in_result_fn`, `suspicious_operation_groupings`, `collection_is_never_read`, `use_debug` |
+| Lint | Held at adoption | Held now | Why it is slop |
+| --- | ---: | ---: | --- |
+| `indexing_slicing` | 1,602 | 1,562 | an index that panics when out of range, in code that runs every frame |
+| `string_slice` | 328 | 328 | a byte slice of a string panics inside a multi-byte character |
+| `wildcard_enum_match_arm` | 262 | 262 | a `_` arm silently takes variants added later |
+| `cognitive_complexity` | 32 | 32 | a function too tangled to review |
+| `expect_used`, `unwrap_used`, `panic`, `panic_in_result_fn` | 36, 10, 4, 1 | 0 | a panic in library code |
+
+`#[test]` functions may panic, unwrap, expect and index (`clippy.toml`). The helpers they call are
+not marked as tests, so in test files (`tests/`, `tests.rs`) the ratchet does not count these five
+lints at all: a test states its expectations by panicking. In library code each remaining `expect`
+carries `#[expect(clippy::expect_used, reason = "...")]` naming the invariant.
+
+Fixed and moved to the workspace table: `allow_attributes` (360), `allow_attributes_without_reason`
+(353), `needless_pass_by_ref_mut` (57), `let_underscore_must_use` (50), `redundant_clone` (42) and
+ten more with 1 to 11 each. A `write!` into a `String` goes through `common::append`, which
+states once why its result cannot fail.
 
 The ratchet fails on:
 

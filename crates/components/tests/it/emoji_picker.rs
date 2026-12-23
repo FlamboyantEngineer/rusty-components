@@ -404,7 +404,11 @@ fn choose_toned_hand_and_find_a_sequence(mut harness: Harness<'_, Lab>) {
         .get_by_role_and_label(Role::RadioButton, "Dark")
         .click();
     harness.run();
-    assert_eq!(harness.state().tone, SkinTone::Dark);
+    assert_eq!(
+        harness.state().tone,
+        SkinTone::Dark,
+        "the chosen tone is kept"
+    );
     harness
         .get_by_role_and_label(Role::Tab, "People & Body")
         .click();
@@ -413,9 +417,17 @@ fn choose_toned_hand_and_find_a_sequence(mut harness: Harness<'_, Lab>) {
         .get_by_role_and_label(Role::Row, "waving hand")
         .click();
     harness.run();
-    assert_eq!(chosen_text(&harness), ["\u{1F44B}\u{1F3FF}"]);
+    assert_eq!(
+        chosen_text(&harness),
+        ["\u{1F44B}\u{1F3FF}"],
+        "the hand is chosen in the dark tone"
+    );
     // The recent key is the plain glyph, whatever the tone.
-    assert_eq!(harness.state().recent, ["\u{1F44B}"]);
+    assert_eq!(
+        harness.state().recent,
+        ["\u{1F44B}"],
+        "recents keep the plain glyph"
+    );
     harness
         .get_by_role_and_label(Role::SearchInput, "Search emoji")
         .focus();

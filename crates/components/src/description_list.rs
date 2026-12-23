@@ -194,8 +194,8 @@ impl DescriptionList {
                     );
                     let mut end = value_y + value.size().y;
                     let painter = ui.painter();
-                    painter.galley(pos2(left, y), label.clone(), theme.text());
-                    painter.galley(pos2(value_x, value_y), value.clone(), theme.text());
+                    painter.galley(pos2(left, y), label, theme.text());
+                    painter.galley(pos2(value_x, value_y), value, theme.text());
                     let secondary = (!row.secondary.is_empty()).then(|| {
                         let text = layout(
                             ui,

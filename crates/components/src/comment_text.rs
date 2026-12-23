@@ -508,7 +508,7 @@ fn text_block(
 /// Makes a mention chip with a card a button that opens it as a hover card (`PreviewTrigger`); a
 /// chip that wraps opens from its first row's part.
 fn mention_card(
-    ui: &mut Ui,
+    ui: &Ui,
     rect: Rect,
     chip_id: Id,
     mention: &CommentMention,

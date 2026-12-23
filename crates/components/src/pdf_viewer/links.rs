@@ -179,7 +179,7 @@ impl PdfViewer<'_> {
     /// its address or the page it goes to (RC-PDF-VIEWER-2.4). Only the links in view are there,
     /// with the one before and after each, and after the focused one, for Tab to go on to.
     pub(super) fn page_links(
-        ui: &mut Ui,
+        ui: &Ui,
         inner: &mut Inner,
         index: usize,
         page: Rect,

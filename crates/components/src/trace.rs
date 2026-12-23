@@ -190,7 +190,7 @@ impl TraceLine {
         let (mut title, _) = one_line(
             ui,
             &self.title,
-            font.clone(),
+            font,
             title_color,
             (min.x + max_width - x - reserved).max(0.0),
         );

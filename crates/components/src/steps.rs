@@ -383,7 +383,7 @@ impl Steps {
     #[expect(clippy::too_many_arguments, reason = "the two layouts place the parts")]
     fn step(
         &self,
-        ui: &mut Ui,
+        ui: &Ui,
         index: usize,
         step: &Step,
         status: StepStatus,

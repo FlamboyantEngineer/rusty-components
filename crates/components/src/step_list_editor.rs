@@ -642,7 +642,7 @@ impl<'a> StepListEditor<'a> {
     /// While a step is dragged, marks the step under the pointer and, on release, drops onto it
     /// (RC-STEP-LIST-EDITOR-2.4).
     fn drag_feedback(
-        ui: &mut Ui,
+        ui: &Ui,
         steps: &[EditorStep],
         rows: &[(String, Rect)],
         memory: &mut EditorMemory,

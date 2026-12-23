@@ -196,7 +196,6 @@ impl<'a> MultiDateField<'a> {
     }
 
     /// The framed calendar, then the tags; with the day that takes focus.
-    #[allow(clippy::too_many_lines)]
     fn control(
         self,
         ui: &mut Ui,

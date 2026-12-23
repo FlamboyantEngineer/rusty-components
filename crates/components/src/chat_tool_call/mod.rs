@@ -303,7 +303,6 @@ impl<'a> ChatToolCall<'a> {
     }
 
     /// Draws the call.
-    #[allow(clippy::too_many_lines)]
     pub fn show(self, ui: &mut Ui) -> ToolCallResponse {
         crate::common::upright(ui, |ui| self.show_upright(ui))
     }
@@ -542,7 +541,10 @@ fn paint_mark(ui: &Ui, mark: &StatusMark, rect: Rect, color: Color32) {
 /// The trigger: in a card the chevron, the status glyph and the summary over 6 by 10 px of
 /// padding, hovered with a fill; in a row the glyph, the summary and a small chevron after it,
 /// muted until hovered.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
+)]
 fn trigger(
     ui: &mut Ui,
     data: &ToolCallData,

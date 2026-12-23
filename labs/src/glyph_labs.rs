@@ -156,7 +156,6 @@ fn animated(ui: &mut Ui) {
                     ui.separator();
                     for frame in 0..8 {
                         let (rect, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
-                        #[allow(clippy::cast_precision_loss)]
                         let seconds = if glyph == AnimatedGlyph::Book {
                             // Sample the first turn (1.10–1.58 s) just before, at and after edge-on.
                             [1.10, 1.20, 1.30, 1.33, 1.34, 1.35, 1.42, 1.58][frame]
@@ -296,6 +295,10 @@ fn drawn(ui: &mut Ui) {
     );
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "encoding a constant three-pixel image in memory cannot fail"
+)]
 fn custom(ui: &mut Ui) {
     const PEAK: Glyph = Glyph::outline("peak", "M3 19 L12 4 L21 19 Z M8 11 L12 14 L16 11");
     // A small three-color sample encoded once, with the same colors in either theme.

@@ -215,7 +215,6 @@ impl<'a> AssetPicker<'a> {
     }
 
     /// Draws the picker.
-    #[allow(clippy::too_many_lines)] // Search, results, then actions.
     pub fn show(self, ui: &mut Ui) -> AssetPickerResponse {
         let id = match &self.id_salt {
             Some(salt) => ui.make_persistent_id(salt),

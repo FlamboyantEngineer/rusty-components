@@ -34,8 +34,8 @@ impl std::fmt::Display for InvalidDelimiter {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "a CSV delimiter is one character other than a quote or a line break, not {:?}",
-            self.0
+            "a CSV delimiter is one character other than a quote or a line break, not '{}'",
+            self.0.escape_debug()
         )
     }
 }
