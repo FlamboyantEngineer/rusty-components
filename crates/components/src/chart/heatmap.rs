@@ -4,7 +4,9 @@ use crate::common::access;
 use std::collections::BTreeMap;
 use std::hash::Hash;
 
-use egui::{Color32, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
+use egui::{
+    Color32, CornerRadius, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+};
 use rusty_theme::{Theme, Weight};
 
 use super::frame::{self, Parts, Table};
@@ -466,6 +468,8 @@ impl CalendarHeatmap {
             } else {
                 Stroke::new(1.0, theme.border())
             };
+            // As the SVG cell draws it: square corners and the stroke on its edge.
+            let (square, border) = ((square, CornerRadius::ZERO), (border, StrokeKind::Middle));
             paint_square(painter, square, mark.color, border, *day, &theme);
         }
         marks::active_ref(&marks, state)
@@ -510,18 +514,12 @@ impl CalendarHeatmap {
             .map(|(_, _, label)| galley(ui, label, font.clone()))
             .collect();
         let width = ui.available_width();
-        let mut places = Vec::with_capacity(texts.len());
-        let (mut x, mut y) = (0.0_f32, 0.0_f32);
-        for text in &texts {
-            let size = vec2(14.0 + 4.0 + text.size().x, line);
-            if x > 0.0 && x + size.x > width {
-                x = 0.0;
-                y += line + 4.0;
-            }
-            places.push(Rect::from_min_size(pos2(x, y), size));
-            x += size.x + 12.0;
-        }
-        let (bar, response) = ui.allocate_exact_size(vec2(width, y + line), Sense::hover());
+        let sizes: Vec<Vec2> = texts
+            .iter()
+            .map(|text| vec2(14.0 + 4.0 + text.size().x, line))
+            .collect();
+        let (places, height) = frame::wrap_items(&sizes, width);
+        let (bar, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         access::widget_info(&response, &|| {
             WidgetInfo::labeled(Role::List, true, "Scale")
         });
@@ -531,7 +529,10 @@ impl CalendarHeatmap {
             access::widget_info(&item, &|| WidgetInfo::labeled(Role::ListItem, true, &label));
             let square =
                 Rect::from_min_size(pos2(rect.min.x, rect.center().y - 7.0), Vec2::splat(14.0));
-            paint_swatch(ui.painter(), square, fill, state, theme);
+            // A 1px border inside small corners.
+            let corner = rusty_theme::radius(theme.tokens.radius_xs);
+            let border = (Stroke::new(1.0, theme.border()), StrokeKind::Inside);
+            paint_square(ui.painter(), (square, corner), fill, border, state, theme);
             ui.painter().galley(
                 pos2(square.max.x + 4.0, rect.center().y - text.size().y / 2.0),
                 text,
@@ -541,64 +542,32 @@ impl CalendarHeatmap {
     }
 }
 
-/// A scale swatch: a box with a 1px border inside it and small corners, dashed when missing,
-/// faded when absent.
-fn paint_swatch(
-    painter: &egui::Painter,
-    square: Rect,
-    fill: Color32,
-    state: DayState,
-    theme: &Theme,
-) {
-    let corner = rusty_theme::radius(theme.tokens.radius_xs);
-    let border = Stroke::new(1.0, theme.border());
-    match state {
-        DayState::Missing => {
-            painter.rect_filled(square, corner, fill);
-            painter.extend(dashed_rect(square.shrink(0.5), border, 2.0, 2.0));
-        }
-        DayState::Absent => {
-            painter.rect(
-                square,
-                corner,
-                theme.disabled(fill),
-                Stroke::new(1.0, theme.disabled(border.color)),
-                StrokeKind::Inside,
-            );
-        }
-        DayState::Value(_) => {
-            painter.rect(square, corner, fill, border, StrokeKind::Inside);
-        }
-    }
-}
-
-/// A day's square as the SVG cell draws it: square corners and a 1px stroke on its edge,
-/// dashed when missing, the whole cell faded when absent.
+/// A day's square or its swatch in the scale, dashed when missing and faded when absent.
 fn paint_square(
     painter: &egui::Painter,
-    square: Rect,
+    (square, corner): (Rect, CornerRadius),
     fill: Color32,
-    border: Stroke,
+    (border, kind): (Stroke, StrokeKind),
     state: DayState,
     theme: &Theme,
 ) {
-    let corner = egui::CornerRadius::ZERO;
     match state {
         DayState::Missing => {
             painter.rect_filled(square, corner, fill);
-            painter.extend(dashed_rect(square, border, 2.0, 2.0));
+            // `stroke-dasharray: 2 2` along the middle of the border.
+            let inset = match kind {
+                StrokeKind::Inside => border.width / 2.0,
+                StrokeKind::Middle => 0.0,
+                StrokeKind::Outside => -border.width / 2.0,
+            };
+            painter.extend(dashed_rect(square.shrink(inset), border, 2.0, 2.0));
         }
         DayState::Absent => {
-            painter.rect(
-                square,
-                corner,
-                theme.disabled(fill),
-                Stroke::new(border.width, theme.disabled(border.color)),
-                StrokeKind::Middle,
-            );
+            let border = Stroke::new(border.width, theme.disabled(border.color));
+            painter.rect(square, corner, theme.disabled(fill), border, kind);
         }
         DayState::Value(_) => {
-            painter.rect(square, corner, fill, border, StrokeKind::Middle);
+            painter.rect(square, corner, fill, border, kind);
         }
     }
 }

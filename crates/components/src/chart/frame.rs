@@ -291,6 +291,24 @@ fn empty(ui: &mut Ui, theme: &Theme) {
         .galley(rect.center() - text.size() / 2.0, text, theme.muted());
 }
 
+/// Items of `sizes` in rows that wrap at `width`, 12 apart and 4 between rows
+/// (`.ui-chart-legend { gap: 4px 12px }`): where each goes, and the height they take.
+pub(crate) fn wrap_items(sizes: &[Vec2], width: f32) -> (Vec<Rect>, f32) {
+    let mut places = Vec::with_capacity(sizes.len());
+    let (mut x, mut y, mut row_height) = (0.0f32, 0.0f32, 0.0f32);
+    for size in sizes {
+        if x > 0.0 && x + size.x > width {
+            x = 0.0;
+            y += row_height + 4.0;
+            row_height = 0.0;
+        }
+        places.push(Rect::from_min_size(pos2(x, y), *size));
+        x += size.x + 12.0;
+        row_height = row_height.max(size.y);
+    }
+    (places, y + row_height)
+}
+
 /// The series toggles: one tab stop, arrows between items, one series always shown
 /// (RC-CHART-2).
 fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme: &Theme) {
@@ -314,19 +332,8 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
         })
         .collect();
     let width = ui.available_width();
-    let mut places = Vec::with_capacity(sizes.len());
-    let (mut x, mut y, mut row_height) = (0.0f32, 0.0f32, 0.0f32);
-    for size in &sizes {
-        if x > 0.0 && x + size.x > width {
-            x = 0.0;
-            y += row_height + 4.0;
-            row_height = 0.0;
-        }
-        places.push(Rect::from_min_size(pos2(x, y), *size));
-        x += size.x + 12.0;
-        row_height = row_height.max(size.y);
-    }
-    let (bar, group) = ui.allocate_exact_size(vec2(width, y + row_height), Sense::hover());
+    let (places, height) = wrap_items(&sizes, width);
+    let (bar, group) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let group_id = id.with("legend");
     access::widget_info(&group, &|| {
         WidgetInfo::labeled(Role::Toolbar, true, "Legend")
