@@ -836,3 +836,34 @@ fn a_page_field_under_the_panel_is_not_inside_it() {
         );
     }
 }
+
+// RC-TRACE-2.1: a step's long title wraps clear of its chevron, which stays inside the trace, and
+// its trigger says whether it is expanded.
+#[test]
+fn a_long_trace_step_keeps_its_chevron_and_says_it_is_expanded() {
+    let title = "Read the notes of every garden in the valley before planting the beds";
+    let mut harness = Harness::builder()
+        .with_size(vec2(300.0, 300.0))
+        .build_ui(move |ui| {
+            Trace::new().show(ui, |trace| {
+                trace.collapsible(TraceLine::new(title), |ui| ui.label("Notes"));
+            });
+        });
+    for expanded in [false, true] {
+        harness.run();
+        let trigger = harness.get_by_role_and_label(Role::Button, title);
+        let node = trigger.accesskit_node();
+        assert_eq!(node.data().is_expanded(), Some(expanded));
+        assert_eq!(node.toggled(), None);
+        let rect = trigger.rect();
+        assert!(rect.right() <= 292.0, "{rect}");
+        // The chevron is the only glyph: the lines drawn outside the text.
+        for clipped in &harness.output().shapes {
+            let bounds = clipped.shape.visual_bounding_rect();
+            if bounds.is_positive() && bounds.width() < 290.0 {
+                assert!(bounds.right() <= rect.right() + 1.0, "{bounds} past {rect}");
+            }
+        }
+        trigger.click();
+    }
+}
