@@ -143,7 +143,9 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   the quote, with separators between the groups. Each command is a small icon button with a
   tooltip naming its shortcut; marks, lists and the quote are toggle buttons, pressed while
   active; a button is disabled while its command cannot run and left out when the schema lacks
-  its types. A press runs the command and returns focus, and the selection, to the document.
+  its types. A press runs the command and returns focus, and the selection, to the document. The
+  toolbar, with a caller's controls in it, is one Tab stop whose arrows walk its controls
+  (RC-FOCUS-1.6).
 - **6.2** The block type select ("Block type", no visible label) lists the text block types the
   schema supports (paragraph as "Text", headings 1 to 3, code block) with their glyphs, shows the
   type of the selected blocks, or its placeholder when they differ, and choosing one turns the

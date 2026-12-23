@@ -994,6 +994,9 @@ impl SelectField<'_> {
             }
             changed = true;
         }
+        if memory.open {
+            crate::common::rove::keep_arrows(ui.ctx(), trigger_id);
+        }
         // Without the lock egui moves focus to a neighbour on an arrow key, before the select reads
         // it (RC-SELECT-FIELD-3.1).
         ui.memory_mut(|m| {

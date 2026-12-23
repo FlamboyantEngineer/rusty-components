@@ -85,6 +85,8 @@ Reference: ui-components `specs/MENU.md`, `DROPDOWN-MENU.md`, `CONTEXT-MENU.md`,
 - **5.2** Arrow Right and Arrow Left in an open menu open the next and previous title's menu, wrapping,
   with focus on its first row; on a submenu row Arrow Right opens the submenu.
 - **5.3** Titles are menu triggers as RC-MENU-3.7 to 3.10 say.
+- **5.4** The bar is one Tab stop (RC-FOCUS-1.6): with no menu open, Left and Right move along the
+  titles, wrapping, and Home and End to the first and last.
 
 ## RC-SELECT-1 Select
 

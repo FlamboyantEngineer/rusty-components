@@ -630,6 +630,7 @@ impl Strip<'_> {
                     }
                     let mut keyed_menu = false;
                     if response.has_focus() && pick.is_none() {
+                        crate::common::rove::keep_arrows(ui.ctx(), id);
                         ui.memory_mut(|memory| {
                             memory.set_focus_lock_filter(
                                 id,

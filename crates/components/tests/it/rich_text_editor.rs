@@ -669,3 +669,47 @@ fn tab_reaches_every_editor_with_a_toolbar() {
         assert_eq!(selects, if read_only { 1 } else { 2 }, "{stops:?}");
     }
 }
+
+// RC-RICH-TEXT-EDITOR-6.1: the format toolbar is one Tab stop before its document, at the control
+// that had focus last; Left and Right walk its controls.
+#[test]
+fn the_format_toolbar_is_one_tab_stop() {
+    let mut harness = harness_with(Page {
+        toolbars: true,
+        ..Page::default()
+    });
+    let none = Modifiers::NONE;
+    let mut seen = Vec::new();
+    for (modifiers, key) in [
+        (none, Key::Tab),
+        (none, Key::ArrowRight),
+        (none, Key::ArrowRight),
+        (none, Key::Tab),
+        (Modifiers::SHIFT, Key::Tab),
+        (none, Key::ArrowLeft),
+        (none, Key::ArrowLeft),
+    ] {
+        press(&mut harness, modifiers, key);
+        let focused = harness
+            .root()
+            .children_recursive()
+            .find(egui_kittest::Node::is_focused);
+        seen.push(focused.and_then(|node| node.accesskit_node().label()));
+    }
+    let seen: Vec<&str> = seen
+        .iter()
+        .map(|name| name.as_deref().unwrap_or(""))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            "Block type",
+            "Bold",
+            "Italic",
+            "Notes",
+            "Italic",
+            "Bold",
+            "Block type"
+        ]
+    );
+}

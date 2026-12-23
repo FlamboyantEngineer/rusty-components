@@ -414,6 +414,58 @@ fn arrows_move_between_the_menus_of_a_bar() {
     assert_eq!(focused(&harness).as_deref(), Some("View inner"));
 }
 
+// RC-MENU-5.4: a bar is one Tab stop, at the title that had focus last; Left and Right walk the
+// titles, wrapping, and Home and End go to the first and last.
+#[test]
+fn a_menubar_is_one_tab_stop() {
+    let mut harness = harness((), |ui, ()| {
+        ui.add(Button::new("before"));
+        Menubar::new().show(ui, |bar| {
+            for title in ["File", "Edit", "View"] {
+                bar.menu(title, |menu| {
+                    let _ = menu.item("Row");
+                });
+            }
+        });
+        ui.add(Button::new("after"));
+    });
+    let mut walk = |keys: &[(Modifiers, Key)]| {
+        let mut seen = Vec::new();
+        for (modifiers, key) in keys {
+            harness.key_press_modifiers(*modifiers, *key);
+            harness.run_steps(PASSES);
+            seen.push(focused(&harness).unwrap_or_default());
+        }
+        seen
+    };
+    let key = |key| (Modifiers::NONE, key);
+    let back = (Modifiers::SHIFT, Key::Tab);
+    assert_eq!(
+        walk(&[key(Key::Tab), key(Key::Tab), key(Key::Tab), back]),
+        ["before", "File", "after", "File"]
+    );
+    assert_eq!(
+        walk(&[
+            key(Key::ArrowLeft),
+            key(Key::ArrowRight),
+            key(Key::ArrowRight),
+            key(Key::End),
+            key(Key::Home),
+        ]),
+        ["View", "File", "Edit", "View", "File"]
+    );
+    assert_eq!(
+        walk(&[
+            key(Key::ArrowRight),
+            key(Key::ArrowDown),
+            key(Key::Escape),
+            key(Key::Tab),
+            back
+        ]),
+        ["Edit", "Row", "Edit", "after", "Edit"]
+    );
+}
+
 /// The rows of a menu of four painted lit, by their height on the screen.
 fn lit<S>(harness: &Harness<'_, S>) -> Vec<String> {
     let hover = rusty_components::Theme::of_ctx(&harness.ctx).hover();

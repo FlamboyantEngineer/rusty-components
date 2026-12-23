@@ -1,6 +1,7 @@
-//! Scrolling to what takes focus (RC-FOCUS-1.3).
+//! Scrolling to what takes focus (RC-FOCUS-1.3), and focus that a widget moves for a key of the
+//! reader ([`focus_by_key`]).
 
-use egui::{Context, Event, FocusDirection, Id, Rect, Response, Ui};
+use egui::{Context, Event, FocusDirection, Id, LayerId, Rect, Response, Ui};
 
 use super::memory;
 
@@ -38,9 +39,7 @@ pub(crate) fn reveal_focus_at(response: &Response, rect: Rect) {
     struct Revealed(Id);
 
     let ctx = &response.ctx;
-    if ctx.plugin_opt::<Watcher>().is_none() {
-        ctx.add_plugin(Watcher);
-    }
+    install(ctx);
     if !response.has_focus() {
         return;
     }
@@ -81,6 +80,60 @@ struct Watched {
     itself: bool,
     /// When the reader last pressed a key, a button or the screen.
     acted: Option<f64>,
+    /// The widget [`focus_by_key`] moved focus to, until focus or a press goes elsewhere.
+    keyed: Option<Id>,
+    /// Focus that left its layer's last (or first) control by Tab in this pass.
+    turned: Option<(LayerId, Turn)>,
+}
+
+/// The way Tab leaves a layer's controls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Turn {
+    /// Past the last control: on to the first.
+    Forward,
+    /// Before the first control: on to the last.
+    Back,
+}
+
+fn install(ctx: &Context) {
+    if ctx.plugin_opt::<Watcher>().is_none() {
+        ctx.add_plugin(Watcher);
+    }
+}
+
+fn change(ctx: &Context, change: impl FnOnce(&mut Watched)) {
+    install(ctx);
+    let key = watched_id(ctx);
+    ctx.data_mut(|data| change(data.get_temp_mut_or_default::<Watched>(key)));
+}
+
+/// Moves focus to `id` for a key the reader pressed, so it shows its ring (RC-FOCUS-1.1); egui
+/// tells focus asked for by a widget from its own moves by key.
+pub(crate) fn focus_by_key(ctx: &Context, id: Id) {
+    ctx.memory_mut(|memory| {
+        memory.request_focus(id);
+        // Not egui's own move by the same key as well.
+        memory.move_focus(FocusDirection::None);
+    });
+    change(ctx, |watched| watched.keyed = Some(id));
+}
+
+/// Whether [`focus_by_key`] moved focus to the widget that has it.
+pub(super) fn keyed(response: &Response) -> bool {
+    response.has_focus() && keyed_to(&response.ctx, Some(response.id))
+}
+
+/// Whether [`focus_by_key`] moved focus to `focused`, the widget that has it.
+pub(super) fn keyed_to(ctx: &Context, focused: Option<Id>) -> bool {
+    focused.is_some()
+        && memory::load::<Watched>(ctx, watched_id(ctx))
+            .is_some_and(|watched| watched.keyed == focused)
+}
+
+/// Gives focus to the first (or last) control of `layer` at the end of the pass, when nothing took
+/// it until then.
+pub(crate) fn turn(ctx: &Context, layer: LayerId, turn: Turn) {
+    change(ctx, |watched| watched.turned = Some((layer, turn)));
 }
 
 fn watched_id(ctx: &Context) -> Id {
@@ -128,6 +181,22 @@ fn acted_lately(ctx: &Context, acted: Option<f64>) -> bool {
     acted.is_some_and(|acted| ctx.input(|input| input.time) - acted <= ACTED_FOR)
 }
 
+/// The first (or last) control of `layer` that takes focus.
+fn end_of(ctx: &Context, layer: LayerId, turn: Turn) -> Option<Id> {
+    ctx.viewport(|viewport| {
+        let mut controls = viewport
+            .this_pass
+            .widgets
+            .get_layer(layer)
+            .filter(|widget| widget.enabled && widget.sense.is_focusable())
+            .map(|widget| widget.id);
+        match turn {
+            Turn::Forward => controls.next(),
+            Turn::Back => controls.last(),
+        }
+    })
+}
+
 /// Notes at the end of each pass where focus went.
 struct Watcher;
 
@@ -139,9 +208,18 @@ impl egui::Plugin for Watcher {
     fn on_end_pass(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx();
         let key = watched_id(ctx);
-        let before = memory::load::<Watched>(ctx, key).unwrap_or_default();
+        let mut before = memory::load::<Watched>(ctx, key).unwrap_or_default();
+        if let Some((layer, turn)) = before.turned
+            && ctx.memory(|memory| memory.focused().is_none())
+            && let Some(next) = end_of(ctx, layer, turn)
+        {
+            ctx.memory_mut(|memory| memory.request_focus(next));
+            before.keyed = Some(next);
+            ctx.request_repaint();
+        }
         let acted = acted(ctx, before.acted);
         let focused = ctx.memory(egui::Memory::focused);
+        let pressed = ctx.input(|input| input.pointer.any_pressed());
         let itself = if focused == before.focused {
             before.itself
         } else {
@@ -151,6 +229,8 @@ impl egui::Plugin for Watcher {
             focused,
             itself,
             acted,
+            keyed: before.keyed.filter(|id| focused == Some(*id) && !pressed),
+            turned: None,
         };
         memory::store(ctx, key, now);
     }

@@ -6,7 +6,8 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, Dialog, NumberField, PinInput, ScrollRegion, SearchField, TextField,
+    Button, Dialog, Input, NumberField, PinInput, ScrollRegion, SearchField, SegmentedChoice,
+    TextField, Theme, ToolbarRow,
 };
 
 fn focused(harness: &Harness<'_, impl Sized>) -> Option<(String, Rect)> {
@@ -221,5 +222,126 @@ fn a_press_does_not_move_the_control_it_focuses() {
             .get_by_role_and_label(Role::TextInput, "Text")
             .rect(),
         before
+    );
+}
+
+/// A toolbar of every kind of control between two buttons.
+fn toolbar() -> Harness<'static, (String, i32)> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 200.0))
+        .build_ui_state(
+            |ui, (text, side): &mut (String, i32)| {
+                ui.add(Button::new("before"));
+                ToolbarRow::new("tools").label("Tools").show(ui, |row| {
+                    row.leading(|ui| {
+                        ui.add(Button::new("Undo"));
+                        ui.add(Button::new("Redo"));
+                        ui.add(Input::new(text).label("Name").width(80.0));
+                        ui.add(SegmentedChoice::new(side, [(0, "Left"), (1, "Right")]));
+                        ui.add(Button::new("Print"));
+                    });
+                    row.trailing(|ui| ui.add(Button::new("Share")));
+                });
+                ui.add(Button::new("after"));
+            },
+            ("ab".to_owned(), 0),
+        );
+    harness.run();
+    harness
+}
+
+/// The names focus is on after each of `keys`.
+fn walk<S>(harness: &mut Harness<'_, S>, keys: &[(Modifiers, Key)]) -> Vec<String> {
+    let mut seen = Vec::new();
+    for (modifiers, key) in keys {
+        harness.key_press_modifiers(*modifiers, *key);
+        harness.run_steps(4);
+        seen.push(focused(harness).map(|(label, _)| label).unwrap_or_default());
+    }
+    seen
+}
+
+const TAB: (Modifiers, Key) = (Modifiers::NONE, Key::Tab);
+const BACK: (Modifiers, Key) = (Modifiers::SHIFT, Key::Tab);
+const RIGHT: (Modifiers, Key) = (Modifiers::NONE, Key::ArrowRight);
+const LEFT: (Modifiers, Key) = (Modifiers::NONE, Key::ArrowLeft);
+
+// RC-FOCUS-1.6, RC-LAYOUT-2.6: a toolbar is one Tab stop, where focus was last; the arrows walk
+// its controls and stop at its ends.
+#[test]
+fn a_toolbar_is_one_tab_stop() {
+    let mut harness = toolbar();
+    assert_eq!(
+        walk(&mut harness, &[TAB, TAB, TAB, BACK, RIGHT, TAB, BACK, BACK]),
+        [
+            "before", "Undo", "after", "Undo", "Redo", "after", "Redo", "before"
+        ]
+    );
+    assert_eq!(
+        walk(&mut harness, &[TAB, LEFT, LEFT]),
+        ["Redo", "Undo", "Undo"]
+    );
+}
+
+// RC-FOCUS-1.1, RC-FOCUS-1.6: a control that an arrow or Tab brought focus to shows its ring.
+#[test]
+fn a_toolbar_shows_the_ring_of_the_control_with_focus() {
+    let mut harness = toolbar();
+    let ring = |harness: &Harness<'_, (String, i32)>, name: &str| {
+        let around = harness.get_by_label(name).rect().expand(6.0);
+        let color = Theme::of_ctx(&harness.ctx).focus();
+        harness.output().shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Rect(rect)
+                if rect.stroke.color == color && around.contains_rect(rect.rect))
+        })
+    };
+    walk(&mut harness, &[TAB, TAB, RIGHT]);
+    assert!(ring(&harness, "Redo"));
+    walk(&mut harness, &[TAB, BACK]);
+    assert!(ring(&harness, "Redo"));
+    assert!(!ring(&harness, "Undo"));
+}
+
+// RC-FOCUS-1.6: a text field and a group of radios keep the arrows; an arrow that points out of
+// the text, and Tab, go on to the next control, so every control is in reach.
+#[test]
+fn a_toolbar_leaves_the_arrows_to_controls_that_use_them() {
+    let mut harness = toolbar();
+    walk(&mut harness, &[TAB, TAB, RIGHT, RIGHT]);
+    assert_eq!(
+        focused(&harness).map(|(label, _)| label).as_deref(),
+        Some("Name")
+    );
+    walk(&mut harness, &[(Modifiers::NONE, Key::End)]);
+    assert_eq!(walk(&mut harness, &[LEFT, LEFT]), ["Name", "Name"]);
+    assert_eq!(walk(&mut harness, &[LEFT]), ["Redo"]);
+    assert_eq!(walk(&mut harness, &[RIGHT, TAB]), ["Name", "Left"]);
+    assert_eq!(walk(&mut harness, &[RIGHT]), ["Right"]);
+    assert_eq!(harness.state().1, 1);
+    assert_eq!(
+        walk(&mut harness, &[TAB, RIGHT, RIGHT, TAB, BACK]),
+        ["Print", "Share", "Share", "after", "Share"]
+    );
+}
+
+// RC-FOCUS-1.6: Tab goes round the page from a toolbar at its end, either way.
+#[test]
+fn tab_goes_round_from_a_toolbar_at_the_edge_of_the_page() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 200.0))
+        .build_ui(|ui| {
+            for name in ["first", "last"] {
+                ToolbarRow::new(name).show(ui, |row| {
+                    row.leading(|ui| {
+                        ui.add(Button::new(format!("{name} a")));
+                        ui.add(Button::new(format!("{name} b")));
+                    });
+                });
+            }
+        });
+    harness.run();
+    assert_eq!(
+        walk(&mut harness, &[TAB, TAB, TAB, BACK, BACK]),
+        ["first a", "last a", "first a", "last a", "first a"]
     );
 }

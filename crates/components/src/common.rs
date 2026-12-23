@@ -2,7 +2,8 @@
 //! helpers in its modules: accessibility information compiled once ([`access`]), typed temporary
 //! memory and a keyed memo ([`memory`]), the target of a file drop ([`file_drop`]), a field's
 //! Enter and Escape ([`keys`]), its keys and caret around egui's text edit ([`typing`]), presses
-//! ([`press`]), drags ([`drag`]) and scrolling to what takes focus ([`reveal`]).
+//! ([`press`]), drags ([`drag`]) scrolling to what takes focus ([`reveal`]) and bars that
+//! are one Tab stop ([`rove`]).
 
 pub(crate) mod access;
 pub(crate) mod auto_scroll;
@@ -13,6 +14,7 @@ pub(crate) mod keys;
 pub(crate) mod memory;
 pub(crate) mod press;
 mod reveal;
+pub(crate) mod rove;
 pub(crate) mod touch;
 pub(crate) mod typing;
 
@@ -129,6 +131,7 @@ pub fn focus_visible(response: &Response) -> bool {
     response
         .focused_via()
         .is_some_and(|direction| direction != FocusDirection::None)
+        || reveal::keyed(response)
 }
 
 /// Takes focus from the text edit of a field whose text commits when focus leaves it, as soon as
