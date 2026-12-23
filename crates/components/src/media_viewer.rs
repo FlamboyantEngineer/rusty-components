@@ -4,6 +4,7 @@
 //! through the caller's closure.
 
 use crate::common::access;
+use crate::common::reveal::RevealingScroll as _;
 use std::cell::{Cell, RefCell};
 
 use egui::accesskit::{AriaCurrent, Live, Role as AkRole};
@@ -792,7 +793,7 @@ fn thumbnails(ui: &mut Ui, id: Id, items: &[MediaItem], shown: usize) -> Option<
     let strip = egui::ScrollArea::horizontal()
         .id_salt(id.with("thumbnails"))
         .auto_shrink([false, true])
-        .show(ui, |ui| {
+        .show_revealing(ui, |ui| {
             ui.horizontal(|ui| {
                 // `.ui-media-viewer__thumbnails { gap: 6px; padding: 4px }`.
                 ui.spacing_mut().item_spacing.x = 6.0;

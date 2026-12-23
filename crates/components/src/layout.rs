@@ -7,6 +7,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, radius};
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove;
 
 /// The space `ui` has left, for a widget that fills it. A grid cell, a disclosure's body and the
@@ -612,7 +613,7 @@ impl ToolbarRow {
             .max_width(width)
             .min_scrolled_width(width)
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(ui, |ui| {
+            .show_revealing(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = item;
                     let mut bar = BarUi {

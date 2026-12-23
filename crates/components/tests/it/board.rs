@@ -542,7 +542,16 @@ fn a_card_held_at_the_edge_scrolls_the_host_around_the_board() {
         assert_eq!(moves.len(), 1);
         assert_eq!(moves[0].key, "card 1");
         assert_eq!(moves[0].target.as_deref(), Some("card 29"));
-        // And back up.
+        // And back up, from where the reader finds the last cards: the focus on the moved card
+        // has the page show it.
+        harness.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -5000.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(30);
         let from = harness
             .get_by_role_and_label(Role::Row, "card 28")
             .rect()

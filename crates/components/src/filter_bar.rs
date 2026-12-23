@@ -137,7 +137,11 @@ impl<'a> FilterBar<'a> {
         let mut added = None;
         let has_search = search.is_some();
         let focus_add = std::mem::take(&mut memory.focus_add);
-        let mut open = memory.open.clone();
+        // An editor left open with its page stays behind with it (RC-OVERLAY-3.6).
+        let mut open = memory
+            .open
+            .clone()
+            .filter(|_| !crate::overlay::left_open(ui.ctx(), id));
         // A controlled host that removed the open chip's condition closes its editor for good.
         if let Some((field, occurrence)) = &open
             && conditions
@@ -265,6 +269,7 @@ impl<'a> FilterBar<'a> {
         if memory.focus_add || changed {
             ui.ctx().request_repaint();
         }
+        crate::overlay::note_open(ui.ctx(), id, open.is_some());
         memory.open = open;
         ui.data_mut(|data| data.insert_temp(id, memory));
         FilterBarResponse {

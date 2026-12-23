@@ -8,6 +8,9 @@
   (`standalone(true)`, `isStandalone`) is medium weight and defaults to the hover underline; a
   link in text that is not always underlined is medium weight too. External links end in an
   arrow glyph. Disabled links are muted.
+- **1.3** An address that would run as script (`javascript:`, `vbscript:`) opens nothing, here and
+  wherever a widget opens an address its owner gave (a row, a card, a menu row); the press is
+  still reported.
 
 ## RC-BADGE-1 Badge
 

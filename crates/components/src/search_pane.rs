@@ -14,6 +14,7 @@ use rusty_theme::{Size, Theme, Weight};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, FindBar, FindOption, Glyph, Variant,
     common::{focus_visible, galley, live_region, paint_focus_inset},
@@ -804,7 +805,7 @@ impl ResultList<'_> {
             .id_salt(self.id.with("results"))
             .max_height(max_height.max(48.0))
             .auto_shrink([false, true])
-            .show(ui, |ui| self.rows(ui, theme, memory, first..last))
+            .show_revealing(ui, |ui| self.rows(ui, theme, memory, first..last))
             .inner;
         if last < count
             && ui

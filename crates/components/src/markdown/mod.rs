@@ -31,6 +31,7 @@ pub use parse::{
     MarkdownTable, parse_markdown,
 };
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     ChatSource, Checkbox, ColumnAlign, Image, MessageReferenceResolver, MessageToken, ProseColumn,
     ProseRow, ProseTable, Separator, TokenKind,
@@ -731,7 +732,7 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
     egui::ScrollArea::horizontal()
         .id_salt(key)
         .auto_shrink([false, true])
-        .show(ui, |ui| {
+        .show_revealing(ui, |ui| {
             ui.add(prose);
         });
 }

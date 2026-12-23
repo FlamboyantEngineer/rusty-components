@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use egui::{Id, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Size, Theme};
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, DropdownMenu, Glyph, MenuEntry, MenuItem, Variant,
     fit::{Widths, hold_arrows, kept_items, step_pressed, step_target},
@@ -254,7 +255,7 @@ impl ActionRow {
             ScrollArea::horizontal()
                 .id_salt(key.with("scroll"))
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(&mut child, |ui| {
+                .show_revealing(&mut child, |ui| {
                     ui.horizontal(|ui| lead(ui)).response.rect.width()
                 })
                 .inner

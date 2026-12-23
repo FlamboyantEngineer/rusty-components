@@ -457,3 +457,41 @@ fn two_values_over_one_field_sort_apart() {
         })
     );
 }
+
+// RC-PIVOT-TABLE-1.4, RC-PIVOT-TABLE-2.3: a format may change while the revision of the records
+// holds: the cells and the total both follow it.
+#[test]
+fn a_new_format_reaches_the_total_under_the_same_revision() {
+    let records = sales();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 900.0))
+        .build_ui_state(
+            move |ui, (unit, state): &mut (&'static str, PivotTableState)| {
+                let unit = *unit;
+                let fields = [
+                    PivotField::new("region", "Region"),
+                    PivotField::new("boxes", "Boxes")
+                        .format(move |boxes| format!("{unit} {boxes}")),
+                ];
+                let _ = PivotTable::new("Sales", &records, &fields, read)
+                    .revision(1)
+                    .show(ui, state);
+            },
+            (
+                "crates",
+                PivotTableState::new(layout(&["region"], &[], vec![boxes()])),
+            ),
+        );
+    harness.run();
+    let drawn = |harness: &Harness<'_, _>, text: &str| {
+        harness.output().shapes.iter().any(
+            |shape| matches!(&shape.shape, egui::Shape::Text(drawn) if drawn.galley.text() == text),
+        )
+    };
+    assert!(drawn(&harness, "crates 97") && drawn(&harness, "crates 167"));
+    harness.state_mut().0 = "pallets";
+    harness.run();
+    assert!(drawn(&harness, "pallets 97"), "a cell");
+    assert!(drawn(&harness, "pallets 167"), "the total");
+    assert!(!drawn(&harness, "crates 167"));
+}

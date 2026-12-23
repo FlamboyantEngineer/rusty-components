@@ -1162,3 +1162,135 @@ fn header_and_footer_lines() {
         "{footer:?} {primary:?}"
     );
 }
+
+/// A list of `count` rows, `Row 1` first, as `configure` sets it.
+fn numbered(
+    count: usize,
+    configure: fn(ListView) -> ListView,
+) -> Harness<'static, BTreeSet<String>> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui_state(
+            move |ui, selection: &mut BTreeSet<String>| {
+                let entries: Vec<ListViewEntry> = (1..=count)
+                    .map(|n| ListViewItem::new(format!("{n}"), format!("Row {n}")).into())
+                    .collect();
+                configure(ListView::new("numbered")).show(ui, &entries, selection, |_, _| ());
+            },
+            BTreeSet::new(),
+        );
+    harness.run();
+    harness.get_by_role_and_label(Role::Row, "Row 1").focus();
+    harness.run();
+    harness
+}
+
+fn chosen(harness: &Harness<'_, BTreeSet<String>>) -> Vec<String> {
+    harness.state().iter().cloned().collect()
+}
+
+// RC-LIST-ROW-3.3: Shift with an arrow and no row pressed yet starts the range at the first row
+// it reaches, and the next arrows extend it.
+#[test]
+fn shift_with_no_anchor_grows_a_range() {
+    let mut harness = numbered(5, |list| {
+        list.selection_mode(SelectionMode::Multiple)
+            .selection_behavior(SelectionBehavior::Replace)
+    });
+    for expected in [&["2"][..], &["2", "3"], &["2", "3", "4"]] {
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+        harness.run();
+        assert_eq!(chosen(&harness), expected);
+    }
+}
+
+// RC-LIST-ROW-3.3: Enter selects as a press does on a row with nothing to act on.
+#[test]
+fn enter_selects_a_row_without_an_action() {
+    for behavior in [SelectionBehavior::Toggle, SelectionBehavior::Replace] {
+        let configure: fn(ListView) -> ListView = match behavior {
+            SelectionBehavior::Toggle => |list| list.selection_mode(SelectionMode::Multiple),
+            SelectionBehavior::Replace => |list| {
+                list.selection_mode(SelectionMode::Multiple)
+                    .selection_behavior(SelectionBehavior::Replace)
+            },
+        };
+        let mut harness = numbered(3, configure);
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(chosen(&harness), ["1"], "{behavior:?}");
+    }
+}
+
+// RC-LIST-ROW-3.1: Page Down and Page Up move focus by the rows in view, to the ends at most.
+#[test]
+fn page_keys_move_by_a_view_of_rows() {
+    for count in [40, 400] {
+        let mut harness = numbered(count, |list| list.max_height(200.0));
+        let row = |harness: &Harness<'_, _>| -> usize {
+            let label = focused_label(harness).expect("a focused row");
+            label.trim_start_matches("Row ").parse().expect("a number")
+        };
+        harness.key_press(Key::PageDown);
+        harness.run_steps(20);
+        let first = row(&harness);
+        assert!((4..=8).contains(&first), "Page Down went to {first}");
+        harness.key_press(Key::PageDown);
+        harness.run_steps(20);
+        assert_eq!(row(&harness), 2 * first - 1);
+        harness.key_press(Key::PageUp);
+        harness.run_steps(20);
+        assert_eq!(row(&harness), first);
+        harness.key_press(Key::PageUp);
+        harness.run_steps(20);
+        assert_eq!(row(&harness), 1);
+    }
+}
+
+// RC-DRAG-HANDLE-1.5, RC-LIST-ROW-3.5: a row held at the edge scrolls the page around a list that
+// has no height of its own.
+#[test]
+fn a_row_held_at_the_edge_scrolls_the_page_around_the_list() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui_state(
+            |ui, offset: &mut f32| {
+                let entries: Vec<ListViewEntry> = (1..=40)
+                    .map(|n| ListViewItem::new(format!("{n}"), format!("Row {n}")).into())
+                    .collect();
+                *offset = egui::ScrollArea::vertical()
+                    .max_height(200.0)
+                    .show(ui, |ui| {
+                        ui.set_max_height(3000.0);
+                        ListView::new("numbered")
+                            .reorder(Some(DragTrigger::Row))
+                            .show(ui, &entries, &mut BTreeSet::new(), |_, _| ());
+                    })
+                    .state
+                    .clamped_offset()
+                    .y;
+            },
+            0.0,
+        );
+    harness.run();
+    let from = harness
+        .get_by_role_and_label(Role::Row, "Row 2")
+        .rect()
+        .center();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(Event::PointerMoved(from));
+    harness.step();
+    harness.event(button(from, true));
+    harness.step();
+    let edge = pos2(from.x, 204.0);
+    harness.event(Event::PointerMoved(edge));
+    harness.run_steps(120);
+    assert!(*harness.state() > 100.0, "scrolled {}", harness.state());
+    harness.event(button(edge, false));
+    harness.run();
+}

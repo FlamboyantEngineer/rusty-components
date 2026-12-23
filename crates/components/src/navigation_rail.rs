@@ -6,6 +6,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::layout::{bound, finite_area, length_or};
 use crate::{
     Badge, Button, Glyph, Orientation, ResizeHandle, Variant,
@@ -471,7 +472,7 @@ impl<'a> NavigationRail<'a> {
                             egui::ScrollArea::vertical()
                                 .id_salt(id.with("body"))
                                 .auto_shrink([false, false])
-                                .show(ui, |ui| {
+                                .show_revealing(ui, |ui| {
                                     ui.spacing_mut().item_spacing.y = 2.0; // list gap: 2px
                                     let mut rail_ui = RailUi {
                                         ui,

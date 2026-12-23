@@ -9,6 +9,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight, radius};
 
 use crate::button::{Button, Variant};
+use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, galley, memory, paint_focus_inset};
 use crate::dock_user_menu::{DockUserMenu, FOOT, Placement, RAIL_FOOT};
 use crate::glyph::Glyph;
@@ -720,7 +721,7 @@ impl<'a> DockPanel<'a> {
         let scrolled = scroll
             .id_salt("launchers")
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(&mut strip_ui, |ui| {
+            .show_revealing(&mut strip_ui, |ui| {
                 if vertical {
                     ui.spacing_mut().item_spacing.y = 2.0;
                 } else {

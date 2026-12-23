@@ -470,6 +470,8 @@ struct Opening {
     /// The row to start on, once the rows can take focus.
     start: Option<Start>,
     reveal: Option<Id>,
+    /// The row that had focus last, which a search moves on from.
+    row: Option<Id>,
     typeahead: Typeahead,
 }
 
@@ -558,6 +560,13 @@ impl Level {
         Opening::change(ui.ctx(), layer.id, |opening| {
             self.reveal = opening.reveal.take();
         });
+        // A space typed during a search is a letter of it, not a press on the focused row.
+        if focused.is_some()
+            && let Some(opening) = Opening::get(ui.ctx(), layer.id)
+            && opening.row == focused
+        {
+            opening.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
+        }
         let id = Self::id(layer);
         ui.data_mut(|data| data.insert_temp(id, self));
         content(&mut Menu::new(ui, size));
@@ -606,6 +615,8 @@ impl Level {
         let ctx = ui.ctx();
         let popup = ui.layer_id().id;
         let mut opening = Opening::get(ctx, popup).unwrap_or_default();
+        let focused = ctx.memory(egui::Memory::focused);
+        let at = rows.iter().position(|row| Some(row.id) == focused);
         let target = if let Some(start) = opening.start.take() {
             let checked = rows.iter().position(|row| row.checked);
             match start {
@@ -614,8 +625,6 @@ impl Level {
                 Start::Checked { keyed } => checked.or(keyed.then_some(0)),
             }
         } else {
-            let focused = ctx.memory(egui::Memory::focused);
-            let at = rows.iter().position(|row| Some(row.id) == focused);
             let deepest = MenuState::is_deepest_open_sub_menu(ctx, popup);
             if at.is_none()
                 && !(deepest && matches!(self.focus, MenuFocus::None | MenuFocus::Trigger))
@@ -624,6 +633,7 @@ impl Level {
             }
             self.step(ui, rows, at, &mut opening.typeahead)
         };
+        opening.row = target.or(at).and_then(|at| rows.get(at)).map(|row| row.id);
         if let Some(row) = target.and_then(|target| rows.get(target)) {
             opening.reveal = Some(row.id);
             ctx.memory_mut(|memory| {

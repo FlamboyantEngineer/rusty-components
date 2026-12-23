@@ -56,7 +56,8 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   hidden, but for the messages of live regions.
 - **3.5** An overlay the host stops drawing, instead of telling it to close, is closed: focus returns
   as above, and showing it again is a new opening.
-- **3.6** The list, calendar, picker or panel a field or a navigation menu keeps open goes with it:
+- **3.6** The list, calendar, picker or panel a field, a table's column filter, a filter bar or
+  a navigation menu keeps open goes with it:
   one that is not drawn any more (its page changed) is closed when it comes back, and a field reports
   it closed. An item a caller holds open (`NavigationMenu::show_with`) stays the caller's.
 - **3.7** What a field opens beside its options is one dialog, named by the field, that holds its

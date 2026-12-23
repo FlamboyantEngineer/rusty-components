@@ -1,7 +1,12 @@
 //! Scrolling to what takes focus (RC-FOCUS-1.3), and focus that a widget moves for a key of the
 //! reader ([`focus_by_key`]).
 
-use egui::{Context, Event, FocusDirection, Id, LayerId, Rect, Response, Ui};
+use std::ops::Range;
+
+use egui::{
+    Context, Event, FocusDirection, Id, LayerId, Rect, Response, ScrollArea, Ui, Vec2,
+    scroll_area::ScrollAreaOutput, style::ScrollAnimation,
+};
 
 use super::memory;
 
@@ -68,14 +73,126 @@ pub(crate) fn reveal_focus_at(response: &Response, rect: Rect) {
         return;
     }
     let animation = if crate::motion::reduced(ctx) {
-        egui::style::ScrollAnimation::none()
+        ScrollAnimation::none()
     } else {
         ctx.global_style().scroll_animation
     };
+    ask(ctx, Some(Asked { rect, animation }));
     response
         .clone()
         .with_new_rect(rect)
         .scroll_to_me_animation(None, animation);
+}
+
+/// The place [`reveal_focus_at`] asked the scroll area around it to show.
+#[derive(Clone, Copy)]
+struct Asked {
+    rect: Rect,
+    animation: ScrollAnimation,
+}
+
+/// Keeps what was asked for in this pass, or forgets it, and answers what was kept before.
+fn ask(ctx: &Context, asked: Option<Asked>) -> Option<Asked> {
+    let key = Id::unique(("rusty-components/asked-reveal", ctx.viewport_id()));
+    ctx.data_mut(|data| {
+        std::mem::replace(data.get_temp_mut_or_default::<Option<Asked>>(key), asked)
+    })
+}
+
+/// A scroll area of a widget's own that stands in a page. egui's area takes every place asked for
+/// inside it, also one it has no way to scroll to; these show the area and hand a control that
+/// took focus inside on to the views around the widget (RC-FOCUS-1.3).
+pub(crate) trait RevealingScroll: Sized {
+    /// [`ScrollArea::show`].
+    fn show_revealing<R>(
+        self,
+        ui: &mut Ui,
+        content: impl FnOnce(&mut Ui) -> R,
+    ) -> ScrollAreaOutput<R>;
+
+    /// [`ScrollArea::show_viewport`].
+    #[cfg(feature = "data-views")]
+    fn show_viewport_revealing<R>(
+        self,
+        ui: &mut Ui,
+        content: impl FnOnce(&mut Ui, Rect) -> R,
+    ) -> ScrollAreaOutput<R>;
+
+    /// [`ScrollArea::show_rows`].
+    fn show_rows_revealing<R>(
+        self,
+        ui: &mut Ui,
+        height: f32,
+        rows: usize,
+        content: impl FnOnce(&mut Ui, Range<usize>) -> R,
+    ) -> ScrollAreaOutput<R>;
+}
+
+impl RevealingScroll for ScrollArea {
+    fn show_revealing<R>(
+        self,
+        ui: &mut Ui,
+        content: impl FnOnce(&mut Ui) -> R,
+    ) -> ScrollAreaOutput<R> {
+        let before = ask(ui.ctx(), None);
+        let output = self.show(ui, content);
+        pass_on(ui, output.inner_rect, before);
+        output
+    }
+
+    #[cfg(feature = "data-views")]
+    fn show_viewport_revealing<R>(
+        self,
+        ui: &mut Ui,
+        content: impl FnOnce(&mut Ui, Rect) -> R,
+    ) -> ScrollAreaOutput<R> {
+        let before = ask(ui.ctx(), None);
+        let output = self.show_viewport(ui, content);
+        pass_on(ui, output.inner_rect, before);
+        output
+    }
+
+    fn show_rows_revealing<R>(
+        self,
+        ui: &mut Ui,
+        height: f32,
+        rows: usize,
+        content: impl FnOnce(&mut Ui, Range<usize>) -> R,
+    ) -> ScrollAreaOutput<R> {
+        let before = ask(ui.ctx(), None);
+        let output = self.show_rows(ui, height, rows, content);
+        pass_on(ui, output.inner_rect, before);
+        output
+    }
+}
+
+/// Asks the views around `ui` for what was asked for inside the area just shown, where that area
+/// leaves it in its `view`; with nothing asked for, what was asked `before` the area stands.
+fn pass_on(ui: &Ui, view: Rect, before: Option<Asked>) {
+    let inside = ask(ui.ctx(), None).map(|asked| Asked {
+        rect: moved_into(asked.rect, view),
+        ..asked
+    });
+    if let Some(Asked { rect, animation }) = inside {
+        ui.scroll_to_rect_animation(rect, None, animation);
+    }
+    ask(ui.ctx(), inside.or(before));
+}
+
+/// `rect` where the scroll to it leaves it: moved the least way into `view`.
+fn moved_into(rect: Rect, view: Rect) -> Rect {
+    let shift = |start: f32, end: f32, from: f32, to: f32| {
+        if end - start > to - from || start < from {
+            from - start
+        } else {
+            (to - end).min(0.0)
+        }
+    };
+    let moved = rect.translate(Vec2::new(
+        shift(rect.left(), rect.right(), view.left(), view.right()),
+        shift(rect.top(), rect.bottom(), view.top(), view.bottom()),
+    ));
+    moved.intersect(view)
 }
 
 /// Who has focus at the end of a pass, and how it got there.

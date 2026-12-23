@@ -7,8 +7,8 @@
 //! the text.
 
 use egui::{
-    Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Margin, OpenUrl, Pos2, Rect, Response,
-    Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Margin, Pos2, Rect, Response, Sense,
+    Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
     accesskit::Role,
     epaint::text::{CharIndex, cursor::CCursor},
     pos2,
@@ -813,10 +813,8 @@ fn menu_id(button: &Response) -> Id {
     button.id.with("links-menu")
 }
 
-/// Follows `href` through egui's `open_url`.
+/// Follows `href` as any link of a host (RC-LINK-1.3).
 fn open(ui: &Ui, href: &str, external: bool) {
-    ui.ctx().open_url(OpenUrl {
-        url: href.to_owned(),
-        new_tab: external || crate::safe_url::leaves_page(href),
-    });
+    let new_tab = external || crate::safe_url::leaves_page(href);
+    crate::common::press::open_link(ui.ctx(), href, new_tab);
 }

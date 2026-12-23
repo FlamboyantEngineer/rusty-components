@@ -14,6 +14,7 @@ use rusty_theme::{Size, Theme, Weight};
 pub use moves::{BoardColumnMove, BoardMove, BoardPosition, apply_board_move, apply_column_move};
 
 use crate::common::flag;
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, DragHandle, EmptyState, ExpandToggle, Glyph, Variant,
     common::{
@@ -476,7 +477,7 @@ impl<T> Board<'_, T> {
         let scroll = ScrollArea::horizontal()
             .id_salt(id.with("viewport"))
             .auto_shrink([false, true])
-            .show(ui, |ui| {
+            .show_revealing(ui, |ui| {
                 ui.set_min_width(total_width);
                 ui.spacing_mut().item_spacing.y = GAP;
                 let (header_row, _) =

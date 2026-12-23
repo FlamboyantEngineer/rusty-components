@@ -165,7 +165,7 @@ impl Widget for Link {
         if response.clicked()
             && let Some(url) = &self.url
         {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+            crate::common::press::open_link(ui.ctx(), url, true);
         }
         if enabled {
             response.on_hover_cursor(CursorIcon::PointingHand)

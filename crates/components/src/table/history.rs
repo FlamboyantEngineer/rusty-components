@@ -90,11 +90,6 @@ impl EditHistory {
         self.pending.take()
     }
 
-    /// Asks for `step` from the table's keys.
-    pub(super) fn ask(&mut self, step: Step) {
-        self.pending = Some(step);
-    }
-
     /// Steps entries from the top of one side until one applies: `apply` returns the changes of
     /// an entry it could apply, and an entry none of whose cells apply is dropped. The applied
     /// part moves to the other side and is returned.

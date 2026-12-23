@@ -16,6 +16,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, Glyph, Variant,
     common::{focus_visible, memory::memo, paint_focus_inset},
@@ -240,7 +241,7 @@ impl<'a> RedlineCompare<'a> {
                     .id_salt(id.with("scroll"))
                     .max_height(self.max_height)
                     .auto_shrink([false, true])
-                    .show(ui, |ui| {
+                    .show_revealing(ui, |ui| {
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                         self.rows(
                             ui,

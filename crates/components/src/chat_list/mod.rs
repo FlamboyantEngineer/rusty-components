@@ -18,6 +18,7 @@ pub use model::{
 };
 use row::{MIN_HEIGHT, PAD_X, RowPaint, paint_row, row_height, row_label, time_text, veil};
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, paint_focus_inset};
 use crate::relative_time::Clock;
 use crate::text_match::{MatchOptions, TextMatchQuery, normalize_match_text};
@@ -521,7 +522,7 @@ impl ChatList<'_> {
             .id_salt(id.with("body"))
             .auto_shrink([false, false])
             .max_height(body.height())
-            .show(&mut body_ui, |ui| {
+            .show_revealing(&mut body_ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 let inner_width = ui.available_width();
                 if let Some(heading) = &heading {

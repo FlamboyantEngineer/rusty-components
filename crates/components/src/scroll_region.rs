@@ -11,6 +11,7 @@ use egui::{
 };
 use rusty_theme::Theme;
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, paint_focus_halo};
 
 /// The axes a region scrolls on.
@@ -331,7 +332,7 @@ impl ScrollRegion {
                 area = area.stick_to_bottom(false);
             }
         }
-        let output = area.show(ui, |ui| content(ui));
+        let output = area.show_revealing(ui, |ui| content(ui));
         ui.spacing_mut().scroll.kinetic = kinetic;
         let viewport = output.inner_rect;
         let content_size = output.content_size;

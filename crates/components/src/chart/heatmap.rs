@@ -1,6 +1,7 @@
 //! Calendar heatmap (RC-CHART-11).
 
 use crate::common::access;
+use crate::common::reveal::RevealingScroll as _;
 use std::collections::BTreeMap;
 use std::hash::Hash;
 
@@ -334,7 +335,7 @@ impl CalendarHeatmap {
         if size.x > ui.available_width() {
             return egui::ScrollArea::horizontal()
                 .id_salt(id.with("days"))
-                .show(ui, |ui| {
+                .show_revealing(ui, |ui| {
                     self.squares(
                         ui,
                         id,

@@ -11,6 +11,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use self::salts::Salt;
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     DropPosition, Glyph,
     common::{drag_dropped, focus_visible, galley, paint_focus_inset, touch},
@@ -656,7 +657,7 @@ impl Strip<'_> {
         let strip = ScrollArea::horizontal()
             .id_salt(group.id.with("scroll"))
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
-            .show(&mut strip_ui, |ui| {
+            .show_revealing(&mut strip_ui, |ui| {
                 let (inner, _) =
                     ui.allocate_exact_size(vec2(total.max(list.width()), height), Sense::hover());
                 let mut x = inner.min.x;

@@ -23,6 +23,7 @@ pub use inline::{
 };
 pub use rows::{TextDiffChange, TextDiffCounts, TextDiffLine};
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, Glyph, Variant,
     common::{focus_visible, memory::memo, paint_focus_inset},
@@ -199,7 +200,7 @@ impl<'a> TextDiff<'a> {
                     .id_salt(id.with("scroll"))
                     .max_height(max_height)
                     .auto_shrink([false, true])
-                    .show(ui, |ui| {
+                    .show_revealing(ui, |ui| {
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                         self.body(ui, &theme, id, &diffed, &mut state);
                     });

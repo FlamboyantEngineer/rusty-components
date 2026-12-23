@@ -2,6 +2,7 @@
 //! palette above it (RC-DIAGRAM-CANVAS-1 to 5).
 
 use crate::common::access;
+use crate::common::layer::{from_screen, painter_over};
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{
@@ -121,16 +122,15 @@ pub(super) fn palette(ui: &mut Ui, state: &mut Pass<'_>, items: &[DiagramPalette
                     && let Some(pointer) = ui.ctx().pointer_latest_pos()
                 {
                     // The item follows the pointer while dragged.
-                    let painter = ui.ctx().layer_painter(egui::LayerId::new(
-                        egui::Order::Tooltip,
-                        state.id.with("palette-ghost"),
-                    ));
+                    let at = from_screen(ui, pointer);
+                    let ghost = state.id.with("palette-ghost");
+                    let painter = painter_over(ui, egui::Order::Tooltip, ghost);
                     let font = state
                         .theme
                         .font(state.theme.tokens.font_size_md, Weight::Regular);
                     let galley =
                         painter.layout_no_wrap(item.label.clone(), font, state.theme.text());
-                    let rect = Rect::from_min_size(pointer + vec2(12.0, 12.0), galley.size())
+                    let rect = Rect::from_min_size(at + vec2(12.0, 12.0), galley.size())
                         .expand2(vec2(10.0, 3.0));
                     painter.rect(
                         rect,

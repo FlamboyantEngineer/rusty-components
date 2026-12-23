@@ -34,8 +34,8 @@ splitters of a [SplitView](SPLIT.md). The layout is plain data the caller keeps 
 
 - **2.1** Every tab drags as a reorderable tab (RC-TABS-2.1). Dropped on another view's row, a
   tab lands beside the tab under the pointer, on that tab's half under the pointer; along its own
-  row it reorders as in Tabs. While a tab drags, a chip of its label follows the pointer.
-  Escape abandons the drag.
+  row it reorders as in Tabs. While a tab drags, a chip of its label follows the pointer,
+  also in a zoomed scene, at its scale. Escape abandons the drag.
 - **2.2** Over a view's body a dragged tab lands in one of five zones: within a quarter of the
   width or height from an edge, the nearest edge (left, right, top, bottom), elsewhere the center.
   The center moves the tab to the end of the view; an edge splits the view, the tab in a new view

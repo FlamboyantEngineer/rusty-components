@@ -3,7 +3,8 @@
 
 mod model;
 
-use crate::fit::{Step, Typeahead, TypeaheadFold, nearest_remaining_by, step_target};
+use crate::common::reveal::RevealingScroll as _;
+use crate::fit::{Step, Typeahead, TypeaheadFold, nearest_remaining_by, page_target, step_target};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -29,7 +30,7 @@ use crate::{
 
 pub use model::RevealMiss;
 use model::{
-    Filtered, Visit, filter_shown, indeterminate, match_ancestors, preorder, propagate, sections,
+    FilterMatch, Filtered, Visit, filter_shown, indeterminate, preorder, propagate, sections,
 };
 
 /// Seconds within which typed letters search together.
@@ -244,13 +245,6 @@ struct TreeMemory {
     /// Where a range of selected rows starts.
     anchor: Option<String>,
     rename: Option<Rename>,
-}
-
-/// What a filter shows, and the branches that lead to its matches (RC-TREE-6.1).
-#[derive(Debug)]
-struct FilterMatch {
-    shown: BTreeSet<usize>,
-    ancestors: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -673,12 +667,7 @@ impl<'a> Tree<'a> {
             .then(|| {
                 let inputs = (&filter, Filtered(&visits));
                 memo(ui.ctx(), id.with("shown"), &inputs, || {
-                    filter_shown(&visits, &filter).map(|shown| {
-                        Arc::new(FilterMatch {
-                            shown,
-                            ancestors: match_ancestors(&visits, &filter),
-                        })
-                    })
+                    filter_shown(&visits, &filter).map(Arc::new)
                 })
             })
             .flatten();
@@ -777,7 +766,8 @@ impl<'a> Tree<'a> {
             stop: stop.as_deref(),
             mixed: &mixed,
             shown,
-            nodes,
+            visits: &visits,
+            rows: &rows,
             has_branches: self.expansion_menu && visits.iter().any(|visit| visit.node.expandable()),
         };
         let total = lines.len();
@@ -808,9 +798,7 @@ impl<'a> Tree<'a> {
                 match *line {
                     Line::Heading(ref label) => Self::heading(ui, pass.id, rect, label, &theme),
                     Line::Row { visit, expanded } => {
-                        self.row(
-                            ui, pass, &visits, &rows, visit, expanded, rect, &theme, actions,
-                        );
+                        self.row(ui, pass, visit, expanded, rect, &theme, actions);
                     }
                     Line::Loader { visit } => {
                         if let Some(visit) = visits.get(visit) {
@@ -820,19 +808,19 @@ impl<'a> Tree<'a> {
                 }
             }
         };
-        let outer = if let Some(height) = self.max_height {
-            ScrollArea::vertical()
-                .id_salt(id.with("scroll"))
-                .max_height(height)
-                .auto_shrink([false, true])
-                .show(ui, |ui| draw(ui, &mut pass))
-                .inner_rect
-        } else {
-            ui.scope(|ui| draw(ui, &mut pass)).response.rect
-        };
+        // Bounded by its own height or its container's, the tree scrolls (RC-TREE-4.5).
+        let mut area = ScrollArea::vertical()
+            .id_salt(id.with("scroll"))
+            .auto_shrink([false, true]);
+        if let Some(height) = self.max_height.filter(|height| height.is_finite()) {
+            area = area.max_height(height);
+        }
+        let outer = area.show_revealing(ui, |ui| draw(ui, &mut pass)).inner_rect;
         // Keys of the focused row (RC-TREE-3.1, 5.2, 6.2, 7.1).
         if let Some(focused) = *pass.focused {
-            self.keys(ui, &mut pass, &visits, &rows, focused);
+            let view = outer.intersect(ui.clip_rect()).height();
+            let page = (view / row_height).floor().max(1.0) as usize;
+            self.keys(ui, &mut pass, focused, page);
         }
         memory.focused = focused_row
             .and_then(|focused| visits.get(focused))
@@ -848,13 +836,9 @@ impl<'a> Tree<'a> {
         {
             memory.pending_focus = None;
         }
-        response.focused = focused_row
-            .and_then(|focused| visits.get(focused))
-            .map(|visit| visit.node.id.clone());
-        if let Some(focused) = focused_row
-            && memory.pending_focus.is_none()
-        {
-            memory.stop = visits.get(focused).map(|visit| visit.node.id.clone());
+        response.focused.clone_from(&memory.focused);
+        if focused_row.is_some() && memory.pending_focus.is_none() {
+            memory.stop.clone_from(&memory.focused);
         } else if !memory.stop.as_ref().is_some_and(shown_row) {
             memory.stop.clone_from(&stop);
         }
@@ -1005,14 +989,13 @@ impl<'a> Tree<'a> {
         &self,
         ui: &mut Ui,
         pass: &mut Pass<'_, '_>,
-        visits: &[Visit<'_>],
-        rows: &[usize],
         index: usize,
         expanded: bool,
         rect: Rect,
         theme: &Theme,
         actions: &mut dyn FnMut(&mut Ui, &TreeNode),
     ) {
+        let visits = pass.visits;
         let Some(visit) = visits.get(index) else {
             return;
         };
@@ -1262,7 +1245,7 @@ impl<'a> Tree<'a> {
                 pass.memory.pending_focus = Some(node.id.clone());
                 ui.ctx().request_repaint();
             }
-            self.press(ui, pass, visits, rows, index, expanded);
+            self.press(ui, pass, index, expanded);
         }
         if !node.disabled && row.double_clicked() && self.replaces() && self.actions {
             pass.response.action = Some(node.id.clone());
@@ -1336,14 +1319,8 @@ impl<'a> Tree<'a> {
     }
 
     /// Selects the row at `index` alone, or with `shift` the rows from the anchor to it.
-    fn replace_selected(
-        &self,
-        pass: &mut Pass<'_, '_>,
-        visits: &[Visit<'_>],
-        rows: &[usize],
-        index: usize,
-        shift: bool,
-    ) {
+    fn replace_selected(&self, pass: &mut Pass<'_, '_>, index: usize, shift: bool) {
+        let (visits, rows) = (pass.visits, pass.rows);
         let Some(id) = visits.get(index).map(|visit| &visit.node.id) else {
             return;
         };
@@ -1373,7 +1350,7 @@ impl<'a> Tree<'a> {
             pass.memory.anchor = Some(id.clone());
             let mut one = BTreeSet::from([id.clone()]);
             if self.propagates() {
-                propagate(pass.nodes, &mut one, id, true);
+                propagate(pass.visits, &mut one, id, true);
             }
             one
         };
@@ -1383,15 +1360,8 @@ impl<'a> Tree<'a> {
         }
     }
 
-    fn press(
-        &self,
-        ui: &Ui,
-        pass: &mut Pass<'_, '_>,
-        visits: &[Visit<'_>],
-        rows: &[usize],
-        index: usize,
-        expanded: bool,
-    ) {
+    fn press(&self, ui: &Ui, pass: &mut Pass<'_, '_>, index: usize, expanded: bool) {
+        let visits = pass.visits;
         let Some(node) = visits.get(index).map(|visit| visit.node) else {
             return;
         };
@@ -1400,7 +1370,7 @@ impl<'a> Tree<'a> {
             if modifiers.command && self.selection_mode == SelectionMode::Multiple {
                 self.toggle_selected(pass, &node.id);
             } else {
-                self.replace_selected(pass, visits, rows, index, modifiers.shift);
+                self.replace_selected(pass, index, modifiers.shift);
             }
         } else if self.selects() && !self.actions {
             self.toggle_selected(pass, &node.id);
@@ -1423,7 +1393,7 @@ impl<'a> Tree<'a> {
                 }
             }
             SelectionMode::Multiple if self.propagation => {
-                propagate(pass.nodes, &mut pass.state.selected, id, on);
+                propagate(pass.visits, &mut pass.state.selected, id, on);
             }
             SelectionMode::Multiple => {
                 if on {
@@ -1499,14 +1469,8 @@ impl<'a> Tree<'a> {
     }
 
     /// Keys on the focused row.
-    fn keys(
-        &self,
-        ui: &Ui,
-        pass: &mut Pass<'_, '_>,
-        visits: &[Visit<'_>],
-        rows: &[usize],
-        focused: usize,
-    ) {
+    fn keys(&self, ui: &Ui, pass: &mut Pass<'_, '_>, focused: usize, page: usize) {
+        let (visits, rows) = (pass.visits, pass.rows);
         let Some(node) = visits.get(focused).map(|visit| visit.node) else {
             return;
         };
@@ -1515,6 +1479,10 @@ impl<'a> Tree<'a> {
         let place = rows.iter().position(|row| *row == focused).unwrap_or(0);
         let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         let press = |key| ui.input_mut(|input| press::take(input, Modifiers::NONE, key));
+
+        // With Ctrl or Cmd they move focus alone (RC-TREE-3.2).
+        let moves =
+            |key| pressed(key) || ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, key));
         let expanded = pass.expanded_set().contains(&node.id);
         // Disabled rows are passed over.
         let usable = |place: usize| {
@@ -1526,14 +1494,20 @@ impl<'a> Tree<'a> {
             step_target(step, place, rows.len(), usable).and_then(|place| rows.get(place).copied())
         };
         let mut target = None;
-        if pressed(Key::ArrowDown) {
+        let paged = [(Key::PageDown, true), (Key::PageUp, false)]
+            .into_iter()
+            .find(|(key, _)| moves(*key));
+        if moves(Key::ArrowDown) {
             target = to(Step::Next);
-        } else if pressed(Key::ArrowUp) {
+        } else if moves(Key::ArrowUp) {
             target = to(Step::Previous);
-        } else if pressed(Key::Home) {
+        } else if moves(Key::Home) {
             target = to(Step::First);
-        } else if pressed(Key::End) {
+        } else if moves(Key::End) {
             target = to(Step::Last);
+        } else if let Some((_, down)) = paged {
+            target = page_target(down, place, page, rows.len(), usable)
+                .and_then(|place| rows.get(place).copied());
         } else if pressed(Key::ArrowRight) {
             if node.expandable() && !node.disabled {
                 if expanded {
@@ -1563,7 +1537,7 @@ impl<'a> Tree<'a> {
             if self.actions || node.link {
                 pass.response.action = Some(node.id.clone());
             } else if self.replaces() {
-                self.replace_selected(pass, visits, rows, focused, false);
+                self.replace_selected(pass, focused, false);
             } else if self.selects() {
                 self.toggle_selected(pass, &node.id);
             } else if node.expandable() {
@@ -1591,13 +1565,13 @@ impl<'a> Tree<'a> {
                 model::settle_branches(visits, &mut pass.state.selected);
             }
             pass.response.selection_changed = true;
-        } else if let Some(found) = Self::type_ahead(ui, pass, visits, rows, place) {
+        } else if let Some(found) = Self::type_ahead(ui, pass, place) {
             target = Some(found);
         }
         if let Some(target) = target {
             let modifiers = ui.input(|input| input.modifiers);
             if self.replaces() && !modifiers.command {
-                self.replace_selected(pass, visits, rows, target, modifiers.shift);
+                self.replace_selected(pass, target, modifiers.shift);
             }
             let Some(target_id) = visits.get(target).map(|visit| visit.node.id.clone()) else {
                 return;
@@ -1608,13 +1582,8 @@ impl<'a> Tree<'a> {
         }
     }
 
-    fn type_ahead(
-        ui: &Ui,
-        pass: &mut Pass<'_, '_>,
-        visits: &[Visit<'_>],
-        rows: &[usize],
-        place: usize,
-    ) -> Option<usize> {
+    fn type_ahead(ui: &Ui, pass: &mut Pass<'_, '_>, place: usize) -> Option<usize> {
+        let (visits, rows) = (pass.visits, pass.rows);
         if pass.memory.rename.is_some() {
             return None;
         }
@@ -1677,7 +1646,9 @@ struct Pass<'p, 'n> {
     mixed: &'p BTreeSet<String>,
     /// The visits the filter shows, while there is one.
     shown: Option<&'p BTreeSet<usize>>,
-    nodes: &'n [TreeNode],
+    /// Every node, and the places of those drawn as rows, in order.
+    visits: &'p [Visit<'n>],
+    rows: &'p [usize],
     /// Whether the rows' menus offer Expand all and Collapse all (RC-TREE-3.10).
     has_branches: bool,
 }
@@ -1809,7 +1780,7 @@ impl Pass<'_, '_> {
     /// Ends a row's menu with Expand all and Collapse all, each disabled while it would change
     /// nothing (RC-TREE-3.10).
     fn push_expansion_entries(&self, entries: &mut Vec<MenuEntry>) {
-        let branches = model::branches(self.nodes);
+        let branches = model::branches(self.visits);
         let expanded = self.expanded_set();
         let can_expand = branches.loaded.iter().any(|id| !expanded.contains(*id));
         let can_collapse = branches.all.iter().any(|id| expanded.contains(*id));
@@ -1835,7 +1806,7 @@ impl Pass<'_, '_> {
             COLLAPSE_ALL_KEY => false,
             _ => return false,
         };
-        let branches = model::branches(self.nodes);
+        let branches = model::branches(self.visits);
         let set = if self.shown.is_some() {
             &mut self.memory.filter_expanded
         } else {

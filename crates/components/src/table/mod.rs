@@ -384,6 +384,31 @@ pub struct TableResponse {
     pub retry: bool,
 }
 
+impl TableResponse {
+    /// Nothing happened in the grid of `response`.
+    fn of(response: Response) -> Self {
+        Self {
+            response,
+            sort_changed: false,
+            query_changed: false,
+            page_changed: false,
+            selection_changed: false,
+            selection_pressed: false,
+            row_action: None,
+            widths_changed: false,
+            layout_changed: false,
+            filter_changed: false,
+            row_move: None,
+            groups_changed: false,
+            expanded_changed: false,
+            load_more: false,
+            cells_changed: Vec::new(),
+            reveal: None,
+            retry: false,
+        }
+    }
+}
+
 /// Why [`Table::reveal`] found no row to show (RC-TABLE-19.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableRevealMiss {
@@ -447,6 +472,7 @@ pub struct Table<'a, T> {
     reorder: Option<DragTrigger>,
     can_move: Option<RowTest<'a, T>>,
     revision: Option<u64>,
+    live_footers: bool,
     now: Option<f64>,
 }
 
@@ -502,6 +528,7 @@ impl<'a, T> Table<'a, T> {
             reorder: None,
             can_move: None,
             revision: None,
+            live_footers: false,
             now: None,
         }
     }
@@ -685,6 +712,13 @@ impl<'a, T> Table<'a, T> {
     /// without it the table works it out on every frame.
     pub fn revision(mut self, revision: u64) -> Self {
         self.revision = Some(revision);
+        self
+    }
+
+    /// Asks each column's `footer` in every pass, also while the revision holds: for footers that
+    /// only write what is worked out already.
+    pub(crate) fn live_footers(mut self) -> Self {
+        self.live_footers = true;
         self
     }
 

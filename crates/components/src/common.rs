@@ -3,8 +3,8 @@
 //! platform's notation ([`chord`]), typed temporary
 //! memory and a keyed memo ([`memory`]), the target of a file drop ([`file_drop`]), a field's
 //! Enter and Escape ([`keys`]), its keys and caret around egui's text edit ([`typing`]), presses
-//! ([`press`]), drags ([`drag`]) scrolling to what takes focus ([`reveal`]) and bars that
-//! are one Tab stop ([`rove`]).
+//! ([`press`]), drags ([`drag`]), painting above a layer ([`layer`]), scrolling to what takes focus
+//! ([`reveal`]) and bars that are one Tab stop ([`rove`]).
 
 pub(crate) mod access;
 pub(crate) mod auto_scroll;
@@ -13,9 +13,10 @@ pub(crate) mod drag;
 pub(crate) mod drop_spot;
 pub(crate) mod file_drop;
 pub(crate) mod keys;
+pub(crate) mod layer;
 pub(crate) mod memory;
 pub(crate) mod press;
-mod reveal;
+pub(crate) mod reveal;
 pub(crate) mod rove;
 pub(crate) mod touch;
 pub(crate) mod typing;

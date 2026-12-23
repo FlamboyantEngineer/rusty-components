@@ -4,15 +4,19 @@
 use std::fmt;
 
 use egui::{
-    Frame, IdSalt, Margin, Rect, Response, RichText, Sense, Stroke, Ui, WidgetInfo, accesskit,
-    pos2, vec2,
+    Frame, Id, IdSalt, Margin, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, WidgetInfo,
+    accesskit, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     Glyph, Heading, Problem, Severity,
-    common::{focus_visible, galley, live_region, paint_focus_halo},
+    common::{
+        focus_visible, galley, live_region,
+        memory::{keep_drawn, recall_drawn},
+        paint_focus_halo,
+    },
     heading::next_level,
     strings,
 };
@@ -99,9 +103,9 @@ impl<'a> ProblemList<'a> {
             &form_problems
         };
         let id = ui.make_persistent_id(self.id_salt.unwrap_or_else(|| IdSalt::new("problem-list")));
-        let pending: Option<egui::Id> = ui.data_mut(|data| {
+        let pending: Option<Id> = ui.data_mut(|data| {
             let target = data.get_temp(id.with("focus"));
-            data.remove::<egui::Id>(id.with("focus"));
+            data.remove::<Id>(id.with("focus"));
             target
         });
         if let Some(target) = pending {
@@ -186,7 +190,7 @@ impl<'a> ProblemList<'a> {
     }
 
     /// One problem: its glyph, its label and message, a button when it leads somewhere.
-    fn item(&self, ui: &mut Ui, theme: &Theme, id: egui::Id, problem: &Problem) -> Option<String> {
+    fn item(&self, ui: &mut Ui, theme: &Theme, id: Id, problem: &Problem) -> Option<String> {
         let tokens = theme.tokens;
         let font = theme.font(tokens.font_size_md, Weight::Regular);
         let strong = theme.font(tokens.font_size_md, Weight::Strong);
@@ -202,48 +206,61 @@ impl<'a> ProblemList<'a> {
                 strings::WARNING_LEAD,
             ),
         };
-        let label = problem
-            .label_of()
-            .map(|label| galley(ui, format!("{label}:"), strong.clone()));
         let width = ui.available_width();
         // `.ui-icon`: 16 pixels.
         let icon = 16.0;
         // `.ui-problem-list__jump { padding: 2px 4px; gap: 6px }`.
         let text_width = (width - 8.0 - icon - 6.0).max(0.0);
-        let label_width = label.as_ref().map_or(0.0, |label| label.size().x + 6.0);
-        let message = ui.fonts_mut(|fonts| {
-            let mut job = egui::text::LayoutJob::default();
-            job.wrap.max_width = text_width;
-            if label_width > 0.0 {
+        let item_id = id.with(("problem", problem.id()));
+        // A row out of view takes the room its text took last, without laying it out again.
+        let text = Id::unique((
+            problem.label_of(),
+            problem.message(),
+            &font,
+            width.to_bits(),
+            ui.ctx().pixels_per_point().to_bits(),
+        ));
+        let place = ui.cursor().min;
+        let kept = recall_drawn::<(Id, Vec2)>(ui.ctx(), item_id)
+            .filter(|(of, _)| *of == text)
+            .map(|(_, size)| size);
+        let hidden = kept
+            .filter(|size| !ui.is_rect_visible(Rect::from_min_size(place, vec2(width, size.y))));
+        let (size, texts) = if let Some(size) = hidden {
+            (size, None)
+        } else {
+            let label = problem
+                .label_of()
+                .map(|label| galley(ui, format!("{label}:"), strong.clone()));
+            let label_width = label.as_ref().map_or(0.0, |label| label.size().x + 6.0);
+            let message = ui.fonts_mut(|fonts| {
+                let mut job = egui::text::LayoutJob::default();
+                job.wrap.max_width = text_width;
+                if label_width > 0.0 {
+                    job.append(
+                        "",
+                        label_width,
+                        egui::TextFormat::simple(font.clone(), theme.text()),
+                    );
+                }
                 job.append(
-                    "",
-                    label_width,
+                    problem.message(),
+                    0.0,
                     egui::TextFormat::simple(font.clone(), theme.text()),
                 );
+                fonts.layout_job(job)
+            });
+            let content_width = 8.0 + icon + 6.0 + label_width + message.size().x;
+            let size = vec2(content_width.min(width), message.size().y.max(icon) + 4.0);
+            if kept != Some(size) {
+                keep_drawn(ui.ctx(), item_id, (text, size));
             }
-            job.append(
-                problem.message(),
-                0.0,
-                egui::TextFormat::simple(font.clone(), theme.text()),
-            );
-            fonts.layout_job(job)
-        });
-        let height = message.size().y.max(icon) + 4.0;
-        let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+            (size, Some((label, label_width, message)))
+        };
+        let (rect, _) = ui.allocate_exact_size(vec2(width, size.y), Sense::hover());
         let target = problem.target_of();
         let pressable = target.is_some() || self.actions;
-        let item_id = id.with(("problem", problem.id()));
-        let name = [
-            Some(lead.to_owned()),
-            problem.label_of().map(str::to_owned),
-            Some(problem.message().to_owned()),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" ");
-        let content_width = 8.0 + icon + 6.0 + label_width + message.size().x;
-        let hit = Rect::from_min_size(rect.min, vec2(content_width.min(width), height));
+        let hit = Rect::from_min_size(rect.min, size);
         let response = crate::common::press::once(ui.interact(
             hit,
             item_id,
@@ -258,7 +275,11 @@ impl<'a> ProblemList<'a> {
         } else {
             egui::Role::ListItem
         };
-        widget_info(&response, &|| WidgetInfo::labeled(role, true, &name));
+        widget_info(&response, &|| {
+            let name = [Some(lead), problem.label_of(), Some(problem.message())];
+            let name: Vec<&str> = name.into_iter().flatten().collect();
+            WidgetInfo::labeled(role, true, name.join(" "))
+        });
         let mut chosen = None;
         if pressable && response.clicked() {
             if let Some(target) = target {
@@ -269,6 +290,9 @@ impl<'a> ProblemList<'a> {
             }
             chosen = Some(problem.id().to_owned());
         }
+        let Some((label, label_width, message)) = texts else {
+            return chosen;
+        };
         let painter = ui.painter();
         let top = rect.min.y + 2.0;
         Glyph::paint(

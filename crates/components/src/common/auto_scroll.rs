@@ -1,8 +1,6 @@
 //! Scrolling while a drag is held at the edge of what scrolls (RC-DRAG-HANDLE-1.5).
 
-#[cfg(feature = "data-views")]
-use egui::{Rangef, UiKind};
-use egui::{Rect, Ui, Vec2, Vec2b, style::ScrollAnimation, vec2};
+use egui::{Rangef, Rect, Ui, UiKind, Vec2, Vec2b, style::ScrollAnimation, vec2};
 
 /// How near an edge the pointer scrolls, in points.
 const EDGE: f32 = 24.0;
@@ -51,7 +49,6 @@ pub(crate) fn auto_scroll(ui: &Ui, view: Rect, content: Rect, axes: Vec2b) {
 ///
 /// It asks for a place to come into view, which only an area around `ui` answers: a scroll delta
 /// no area around it takes would move the next one drawn.
-#[cfg(feature = "data-views")]
 pub(crate) fn auto_scroll_around(ui: &Ui, content: Rect, owed: &mut f32) {
     let hosted = ui
         .stack()

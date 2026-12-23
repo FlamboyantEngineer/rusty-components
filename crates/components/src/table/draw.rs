@@ -17,23 +17,25 @@ use rusty_theme::{Size, Theme, Weight};
 use super::{
     CellChange, CellWrap, ColumnFilter, RowMark, SortDirection, Table, TableColumn, TableResponse,
     TableSlot, TableState,
-    filter::{filter_fields, prune, set_options},
+    filter::{FIELD_WIDTH, filter_fields, prune, set_options},
     group::{GroupBy, GroupHead, Grouped, Grouping, group_rows},
     history::Step,
     layout::{ColumnPin, ColumnPosition, arrange_columns, group_runs, move_column, step_column},
     order::{OrderCache, order_rows},
-    reorder,
     rows::next_sort,
     sizing::{ColumnWidth, Track, track_widths},
-    tree::{Forest, Node, NodeKind, RowPin, detail_key, lay_out},
+    tree::{Forest, Node, NodeKind, RowLayout, RowPin, detail_key},
 };
+use crate::common::reveal::RevealingScroll as _;
 use crate::{
     ColumnAlign, DragTrigger, DropPosition, DropdownMenu, EmptyState, EmptyVariant, Glyph,
     InlineError, Pagination, Placement, PlacementAlign, Popover, SearchField, SelectionBehavior,
     SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
     common::{
-        auto_scroll::auto_scroll, drag_abandoned, drag_dropped, drop_spot, focus_visible,
+        auto_scroll::{auto_scroll, auto_scroll_around},
+        drag_abandoned, drag_dropped, drop_spot, focus_visible, lay_out_again,
+        memory::{keep_drawn, recall_drawn},
         paint_focus_inset, press, touch,
     },
     fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold, hold_arrows, one_line},
@@ -56,8 +58,6 @@ const WRAP_PADDING: f32 = 8.0;
 const SORT_GAP: f32 = 4.0;
 /// `.ui-table__column-filter { margin-inline-start: 2px }`.
 const FILTER_GAP: f32 = 2.0;
-/// `.ui-table__column-filter-dialog { min-width: 240px }`, less the dialog's padding.
-const FILTER_DIALOG_WIDTH: f32 = 216.0;
 /// `.ui-table__filter { max-width: 280px }`.
 const FILTER_WIDTH: f32 = 280.0;
 /// `.ui-table { gap: 8px }` between the toolbar, the grid and the pages.
@@ -160,9 +160,13 @@ struct Memory {
     typeahead: Typeahead,
     /// The column whose filter dialog is open.
     filter_open: Option<String>,
+    /// The options of the set filter whose dialog is open, kept while the owner's revision holds.
+    filter_options: Option<(OptionsKey, Vec<String>)>,
     /// The rows a pointer drag moves, and the spot it would drop them at.
     row_drag: Option<Vec<String>>,
     row_drop: Option<usize>,
+    /// What is left to scroll the views around the table by, for a row held at their edge.
+    owed: f32,
     key_drag: Option<KeyDrag>,
     /// Each detail row's measured height, by its key.
     detail_heights: std::collections::BTreeMap<String, f32>,
@@ -177,28 +181,31 @@ struct Memory {
     editing: Option<editing::Editing>,
     /// The rows' filtered and sorted order, kept while the owner's revision holds.
     order: Option<Arc<OrderCache>>,
+    /// The keys of the rows presented in that order.
+    reached: Option<Reached>,
     /// The summary row's texts by column id, worked out under that kept order (RC-TABLE-12.1).
     footers: Option<(Arc<OrderCache>, BTreeMap<String, String>)>,
 }
 
-#[derive(Debug, Default)]
-struct Outcome {
-    sort_changed: bool,
-    page_changed: bool,
-    selection_changed: bool,
-    selection_pressed: bool,
-    row_action: Option<String>,
-    widths_changed: bool,
-    layout_changed: bool,
-    filter_changed: bool,
-    expanded_changed: bool,
-    row_move: Option<super::TableMove>,
-    cells_changed: Vec<super::CellChange>,
-    reveal: Option<Result<(), super::TableRevealMiss>>,
-    load_more: bool,
-    groups_changed: bool,
-    retry: bool,
+/// The keys of the rows a kept order presents while the rows of `expanded` are open.
+#[derive(Clone, Debug)]
+struct Reached {
+    order: Arc<OrderCache>,
+    expanded: BTreeSet<String>,
+    keys: ReachedKeys,
 }
+
+/// The keys of every row the table presents, on any page, in order, and those select all reaches
+/// when rows nest: these and the ones under closed rows (RC-TABLE-3.1).
+#[derive(Clone, Debug)]
+struct ReachedKeys {
+    presented: Arc<[String]>,
+    selectable: Option<Arc<[String]>>,
+}
+
+/// What the options of a set filter are listed from: the owner's revision, the number of rows and
+/// the column.
+type OptionsKey = (u64, usize, String);
 
 /// Records the commits of this pass in the table's edit history, then applies the step it waits
 /// for: each change whose row is still among the rows, nested ones included, and enabled, whose
@@ -309,7 +316,7 @@ pub(super) fn show<T>(
             });
         }
 
-        let presented = present(&table, state, &mut memory.order);
+        let presented = present(&table, state, &mut memory);
         let page_count = presented.pages;
         let mut run = Run::new(
             &mut table,
@@ -320,14 +327,14 @@ pub(super) fn show<T>(
             id,
             presented.page,
         );
-        run.presented = presented.keys;
-        run.selectable = presented.selectable;
+        run.presented = presented.keys.presented;
+        run.selectable = presented.keys.selectable;
         run.footer_rows = presented.top;
         run.groups = presented.groups;
         run.out.sort_changed = dropped;
         run.reveal(&presented.kept, &presented.page_roots);
         let response = run.grid(ui, &mut cell);
-        let mut out = std::mem::take(&mut run.out);
+        let mut out = run.out;
         step_history(&mut table, &mut out.cells_changed);
 
         if let Some(count) = page_count {
@@ -367,25 +374,10 @@ pub(super) fn show<T>(
         ui.ctx().request_repaint();
     }
     crate::common::memory::put_state(ui.ctx(), id, memory);
-    TableResponse {
-        response,
-        sort_changed: done.sort_changed,
-        query_changed,
-        page_changed: done.page_changed,
-        selection_changed: done.selection_changed,
-        selection_pressed: done.selection_pressed,
-        row_action: done.row_action,
-        widths_changed: done.widths_changed,
-        layout_changed: done.layout_changed || layout_changed,
-        filter_changed: done.filter_changed,
-        expanded_changed: done.expanded_changed,
-        row_move: done.row_move,
-        cells_changed: done.cells_changed,
-        reveal: done.reveal,
-        load_more: done.load_more,
-        groups_changed: done.groups_changed,
-        retry: done.retry,
-    }
+    done.response = response;
+    done.query_changed = query_changed;
+    done.layout_changed |= layout_changed;
+    done
 }
 
 /// The toolbar's columns menu: a checkable item per hideable column, in display order, that
@@ -438,13 +430,13 @@ fn columns_menu<T>(ui: &mut Ui, id: Id, table: &Table<'_, T>, state: &mut TableS
 fn present<'a, T>(
     table: &Table<'a, T>,
     state: &mut TableState,
-    cache: &mut Option<Arc<OrderCache>>,
+    memory: &mut Memory,
 ) -> Presented<'a, T> {
     let mut forest = Forest::build(table.rows, table.child_rows.as_ref());
-    let (pinned_top, pinned_bottom) = order_rows(table, state, &mut forest, cache);
-    let roots = forest.roots.clone();
+    let (pinned_top, pinned_bottom) = order_rows(table, state, &mut forest, &mut memory.order);
+    let roots = forest.roots.as_slice();
     let (page_roots, pages) = match table.page_size {
-        None => (roots.clone(), None),
+        None => (roots, None),
         Some(size) => {
             let count = table.row_count.unwrap_or(roots.len());
             let pages = count.div_ceil(size).max(1);
@@ -452,12 +444,12 @@ fn present<'a, T>(
             state.page = state.page.max(1);
             let shown = state.page.min(pages);
             if table.row_count.is_some() {
-                (roots.clone(), Some(pages))
+                (roots, Some(pages))
             } else {
                 let start = (shown - 1) * size;
                 let end = (start + size).min(roots.len());
                 (
-                    roots.get(start.min(end)..end).unwrap_or_default().to_vec(),
+                    roots.get(start.min(end)..end).unwrap_or_default(),
                     Some(pages),
                 )
             }
@@ -467,8 +459,15 @@ fn present<'a, T>(
     let has_detail = table.has_detail.as_deref();
     let groupings = resolve_groupings(table, state);
     let mut groups = Vec::new();
-    let page = if groupings.is_empty() {
-        lay_out(&forest, &page_roots, key, has_detail, &state.expanded)
+    let layout = RowLayout {
+        forest: &forest,
+        key,
+        has_detail,
+        expanded: &state.expanded,
+    };
+    let mut nodes = Vec::new();
+    if groupings.is_empty() {
+        layout.add(page_roots, 0, None, &mut nodes);
     } else {
         // Group keys avoid every row key, drawn or not (RC-TABLE-13.1).
         let mut reserved: BTreeSet<String> = forest.rows.iter().map(|row| key(row)).collect();
@@ -478,7 +477,6 @@ fn present<'a, T>(
             .collect();
         let grouped = group_rows(&positioned, &groupings, &mut reserved, &mut groups);
         let depth = groupings.len();
-        let mut nodes = Vec::new();
         let mut stack: Vec<(&Grouped, Option<String>)> =
             grouped.iter().rev().map(|item| (item, None)).collect();
         while let Some((item, parent)) = stack.pop() {
@@ -512,18 +510,11 @@ fn present<'a, T>(
                     }
                 }
                 Grouped::Row(at) => {
-                    for mut node in lay_out(&forest, &[*at], key, has_detail, &state.expanded) {
-                        node.level += depth;
-                        if node.parent.is_none() {
-                            node.parent.clone_from(&parent);
-                        }
-                        nodes.push(node);
-                    }
+                    layout.add(&[*at], depth, parent.as_deref(), &mut nodes);
                 }
             }
         }
-        nodes
-    };
+    }
     let (kept, page_root_keys) = if table.reveal.is_some() {
         let kept = forest
             .walk(&forest.roots, |_| true)
@@ -560,54 +551,77 @@ fn present<'a, T>(
     let page: Vec<Node<'a, T>> = pinned_top
         .iter()
         .filter_map(|at| pinned_node(at, RowPin::Top))
-        .chain(page)
+        .chain(nodes)
         .chain(
             pinned_bottom
                 .iter()
                 .filter_map(|at| pinned_node(at, RowPin::Bottom)),
         )
         .collect();
-    let walked = forest.walk(&roots, |at| {
-        forest
-            .row(at)
-            .is_some_and(|row| state.expanded.contains(&key(row)))
-    });
-    let presented = pinned_top
-        .iter()
-        .copied()
-        .chain(walked.into_iter().map(|(at, _)| at))
-        .chain(pinned_bottom.iter().copied())
-        .filter_map(|at| forest.row(at).map(key))
-        .collect();
-    // Select all reaches the rows under closed rows too (RC-TABLE-3.1).
-    let selectable = (table.child_rows.is_some()
-        && table.selection_mode == SelectionMode::Multiple)
-        .then(|| {
-            let walked = forest.walk(&roots, |_| true);
-            pinned_top
-                .iter()
-                .copied()
-                .chain(walked.into_iter().map(|(at, _)| at))
-                .chain(pinned_bottom.iter().copied())
-                .filter_map(|at| forest.row(at).map(key))
-                .collect()
-        });
-    let top = pinned_top
-        .iter()
-        .chain(&roots)
-        .chain(&pinned_bottom)
-        .filter_map(|at| forest.row(*at))
-        .collect();
+    let keys = reach(table, state, &forest, [&pinned_top, &pinned_bottom], memory);
+    let top = if table.columns.iter().any(|column| column.footer.is_some()) {
+        pinned_top
+            .iter()
+            .chain(roots)
+            .chain(&pinned_bottom)
+            .filter_map(|at| forest.row(*at))
+            .collect()
+    } else {
+        Vec::new()
+    };
     Presented {
         kept,
         page_roots: page_root_keys,
         page,
-        keys: presented,
-        selectable,
+        keys,
         top,
         pages,
         groups,
     }
+}
+
+/// The keys the rows of `forest` give between the ones `pinned` at each edge, those of the last pass
+/// while the kept order and the open rows are the same.
+fn reach<T>(
+    table: &Table<'_, T>,
+    state: &TableState,
+    forest: &Forest<'_, T>,
+    [top, bottom]: [&[usize]; 2],
+    memory: &mut Memory,
+) -> ReachedKeys {
+    // Select all reaches the rows under closed rows too (RC-TABLE-3.1).
+    let nests = table.child_rows.is_some() && table.selection_mode == SelectionMode::Multiple;
+    if let (Some(order), Some(reached)) = (&memory.order, &memory.reached)
+        && Arc::ptr_eq(order, &reached.order)
+        && reached.expanded == state.expanded
+        && reached.keys.selectable.is_some() == nests
+    {
+        return reached.keys.clone();
+    }
+    let keys_of = |open: &dyn Fn(usize) -> bool| -> Arc<[String]> {
+        let walked = forest.walk(&forest.roots, open);
+        let drawn = walked.iter().map(|(at, _)| at);
+        top.iter()
+            .chain(drawn)
+            .chain(bottom)
+            .filter_map(|at| forest.row(*at).map(&table.key))
+            .collect()
+    };
+    let is_open = |at| {
+        forest
+            .row(at)
+            .is_some_and(|row| state.expanded.contains(&(table.key)(row)))
+    };
+    let keys = ReachedKeys {
+        presented: keys_of(&is_open),
+        selectable: nests.then(|| keys_of(&|_| true)),
+    };
+    memory.reached = memory.order.clone().map(|order| Reached {
+        order,
+        expanded: state.expanded.clone(),
+        keys: keys.clone(),
+    });
+    keys
 }
 
 /// The table's groupings: columns by id with their values and headers, computed groupings as
@@ -650,9 +664,7 @@ struct Presented<'a, T> {
     kept: BTreeSet<String>,
     page_roots: BTreeSet<String>,
     page: Vec<Node<'a, T>>,
-    keys: Vec<String>,
-    /// The keys select all reaches, when rows nest: those and the ones under closed rows.
-    selectable: Option<Vec<String>>,
+    keys: ReachedKeys,
     top: Vec<&'a T>,
     pages: Option<usize>,
     groups: Vec<GroupHead<'a, T>>,
@@ -679,9 +691,9 @@ struct Run<'r, 'a, T> {
     /// The drawn rows of the current page.
     page: Vec<Node<'a, T>>,
     /// The keys of every row the table presents, on any page, in order.
-    presented: Vec<String>,
-    /// [`Presented::selectable`].
-    selectable: Option<Vec<String>>,
+    presented: Arc<[String]>,
+    /// [`ReachedKeys::selectable`].
+    selectable: Option<Arc<[String]>>,
     /// Each body row's top from the body's start, and the body's end last.
     tops: Vec<f32>,
     row_height: f32,
@@ -691,7 +703,7 @@ struct Run<'r, 'a, T> {
     refocus: bool,
     /// Rows in a page of the view, for Page Up and Page Down.
     view_rows: usize,
-    out: Outcome,
+    out: TableResponse,
     row_header: usize,
     /// The lane holding the expand buttons and the nesting indent, while rows nest or expand.
     tree_lane: Option<usize>,
@@ -801,7 +813,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             } else {
                 page
             },
-            presented: Vec::new(),
+            presented: Arc::default(),
             selectable: None,
             tops: Vec::new(),
             row_height,
@@ -810,7 +822,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             next: None,
             refocus: false,
             view_rows: 1,
-            out: Outcome::default(),
+            out: TableResponse::of(ui.response()),
             row_header,
             tree_lane: None,
             reorders: false,
@@ -1406,13 +1418,16 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 .id_salt(self.id.with("scroll"))
                 .max_height(max_height)
                 .auto_shrink([false, true])
-                .show_viewport(ui, |ui, viewport| {
+                .show_viewport_revealing(ui, |ui, viewport| {
                     let origin = ui.max_rect().min;
                     ui.set_min_size(content);
                     self.draw(ui, origin, viewport, cell);
                 });
         });
         let response = inner.response;
+        if self.memory.row_drag.is_some() {
+            auto_scroll_around(ui, response.rect, &mut self.memory.owed);
+        }
         let label = self.table.label.clone();
         let rows = self.body_count() + 1 + usize::from(self.has_footer());
         let columns = self.lanes.len();
@@ -1430,12 +1445,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 node.set_busy();
             }
         });
-        self.finish(ui);
+        self.finish();
         response
     }
 
     /// Moves the tab stop where a key or press sent it, remembering it by key.
-    fn finish(&mut self, ui: &Ui) {
+    fn finish(&mut self) {
         let rows = self.body_count();
         let Some(spot) = self.next.or(self.current) else {
             return;
@@ -1464,7 +1479,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             part: spot.part,
             at: spot.row,
         });
-        let _ = ui;
     }
 
     fn draw(
@@ -1474,6 +1488,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         viewport: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
+        self.hold_typed_space(ui);
         self.view = viewport;
         self.origin = origin;
         let header = self.header_height();
@@ -1861,6 +1876,17 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         indent + size + 4.0
     }
 
+    /// The move a drop of `keys` at `spot` reports.
+    fn drop_at(&self, keys: &[String], spot: usize) -> Option<super::TableMove> {
+        let movable = |key: &str| self.movable(key);
+        let (keys, target, position) = drop_spot::drop_at(&self.order, keys, spot, movable)?;
+        Some(super::TableMove {
+            keys,
+            target,
+            position,
+        })
+    }
+
     /// Whether the row `key` may move: a top-level row of the page, enabled and accepted by
     /// `can_move` (RC-TABLE-5.2).
     fn movable(&self, key: &str) -> bool {
@@ -1988,9 +2014,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if response.clicked() && response.has_focus() && keyed(ui) == Some(Key::Enter) && enabled {
             // Enter starts a keyboard drag at the first spot past the row, and drops it there.
             if let Some(drag) = self.memory.key_drag.take() {
-                self.out.row_move = reorder::drop_at(&self.order, &drag.keys, drag.spot, |known| {
-                    self.movable(known)
-                });
+                self.out.row_move = self.drop_at(&drag.keys, drag.spot);
             } else {
                 let keys = self.drag_keys(&key);
                 let from = self
@@ -2059,8 +2083,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.scroll_at_edges(ui);
             } else {
                 if let Some(spot) = self.memory.row_drop.take() {
-                    self.out.row_move =
-                        reorder::drop_at(&self.order, &keys, spot, |known| self.movable(known));
+                    self.out.row_move = self.drop_at(&keys, spot);
                 }
                 self.memory.row_drag = None;
             }
@@ -2091,6 +2114,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             view.min.y += self.header_height();
         }
         let size = vec2(self.content_width(), self.content_height());
+        if size.y <= self.view.height() + 0.5 {
+            // A table as high as its rows leaves the scrolling to the views around it.
+            return;
+        }
         let mut content = Rect::from_min_size(self.origin, size);
         if self.table.sticky_header {
             content.min.y += self.header_height();
@@ -2398,6 +2425,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             } else {
                 self.cell_content(
                     ui,
+                    id,
                     kind,
                     row,
                     lane,
@@ -2536,6 +2564,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     fn cell_content(
         &self,
         ui: &mut Ui,
+        id: Id,
         kind: Lane,
         row: &T,
         lane: usize,
@@ -2566,36 +2595,36 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             }
             Lane::Actions => {
                 // `.ui-table__column[data-kind='actions'] { padding: 0 4px }`.
-                let mut child = ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(rect.shrink2(vec2(4.0, 0.0)))
-                        .layout(
-                            Layout::left_to_right(Align::Center).with_main_align(Align::Center),
-                        ),
+                centred(
+                    ui,
+                    (id, self.header_id(kind)),
+                    rect.shrink2(vec2(4.0, 0.0)),
+                    |ui| {
+                        cell(ui, row, TableSlot::Actions);
+                    },
                 );
-                cell(&mut child, row, TableSlot::Actions);
             }
             Lane::Data(at) => {
                 let Some(column) = self.column(at) else {
                     return;
                 };
                 if column.custom {
+                    let inner = rect.shrink2(vec2(PADDING, 0.0));
+                    let mut add = |ui: &mut Ui| {
+                        ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+                        cell(ui, row, TableSlot::Cell(&column.id));
+                    };
                     // A left-to-right layout ignores its main alignment, so an end-aligned
                     // cell lays out from the right.
                     let layout = match column.align {
                         ColumnAlign::Start => Layout::left_to_right(Align::Center),
                         ColumnAlign::Center => {
-                            Layout::left_to_right(Align::Center).with_main_align(Align::Center)
+                            return centred(ui, (id, self.header_id(kind)), inner, add);
                         }
                         ColumnAlign::End => Layout::right_to_left(Align::Center),
                     };
-                    let mut child = ui.new_child(
-                        UiBuilder::new()
-                            .max_rect(rect.shrink2(vec2(PADDING, 0.0)))
-                            .layout(layout),
-                    );
-                    child.set_clip_rect(rect.intersect(ui.clip_rect()));
-                    cell(&mut child, row, TableSlot::Cell(&column.id));
+                    let builder = UiBuilder::new().max_rect(inner).layout(layout);
+                    add(&mut ui.new_child(builder));
                     return;
                 }
                 let Some(text) = column.text_of(row) else {
@@ -2610,30 +2639,17 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     self.cell_galley(ui, &text, column, lane, (color, column.is_strong(row)));
                 let size = galley.size();
                 let inner = rect.shrink2(vec2(PADDING, 0.0));
-                let x = match column.align {
-                    ColumnAlign::Start => inner.left(),
-                    ColumnAlign::Center => inner.center().x - size.x / 2.0,
-                    ColumnAlign::End => inner.right() - size.x,
-                };
+                let left = column.align.left(inner, size.x);
+                // A wrapped galley aligns its own lines around the place it is painted at.
                 let x = if self.wrap_of(column) == CellWrap::NoWrap {
-                    x
+                    left
                 } else {
-                    // A wrapped galley aligns its own lines within the cell's width.
-                    match column.align {
-                        ColumnAlign::Start => inner.left(),
-                        ColumnAlign::Center => inner.center().x,
-                        ColumnAlign::End => inner.right(),
-                    }
+                    column.align.left(inner, 0.0)
                 };
                 let pos = pos2(x, rect.center().y - size.y / 2.0);
                 let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
                 if mark.struck {
                     let y = rect.center().y;
-                    let left = match column.align {
-                        ColumnAlign::Start => pos.x,
-                        ColumnAlign::Center => inner.center().x - size.x / 2.0,
-                        ColumnAlign::End => inner.right() - size.x,
-                    };
                     painter.hline(left..=left + size.x, y, Stroke::new(1.0, color));
                 }
                 painter.galley(pos, galley, color);
@@ -3045,7 +3061,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         ));
         response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, true, &title));
         let filtered = self.state.filters.contains_key(&column_id);
-        let mut open = self.memory.filter_open.as_deref() == Some(column_id.as_str());
+        // A dialog left open with its page stays behind with it (RC-OVERLAY-3.6).
+        let mut open = self.memory.filter_open.as_deref() == Some(column_id.as_str())
+            && !crate::overlay::left_open(ui.ctx(), id);
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         if response.hovered() || open {
             painter.rect_filled(
@@ -3076,17 +3094,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if self.current != Some(spot) {
                 self.next = Some(spot);
             }
-            open = true;
-        }
-        if !open {
+        } else if !open {
+            self.memory.filter_open.take_if(|known| *known == column_id);
             return;
         }
         let options = match &kind {
-            ColumnFilter::Set(given) => {
-                // Every row given, nested or not, filtered out or not, on any page.
-                let forest = Forest::build(self.table.rows, self.table.child_rows.as_ref());
-                set_options(given, forest.rows.iter().map(|row| (column.value)(row)))
-            }
+            ColumnFilter::Set(given) => self.filter_options(column, given),
             ColumnFilter::Text | ColumnFilter::Number | ColumnFilter::Date => Vec::new(),
         };
         let mut value = self.state.filters.get(&column_id).cloned();
@@ -3094,9 +3107,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let shown = Popover::new(self.id.with(("filter", &column_id)))
             .title(title)
             .placement(Placement::BOTTOM.align(PlacementAlign::Start))
-            .show_open(ui.ctx(), &mut open, None, rect, |ui, _close| {
-                // `.ui-table__column-filter-dialog { min-width: 240px }`.
-                ui.set_min_width(FILTER_DIALOG_WIDTH);
+            .show_open(ui.ctx(), &mut open, Some(&response), rect, |ui, _close| {
+                ui.set_min_width(FIELD_WIDTH);
                 filter_fields(ui, &header, &kind, &options, now, &mut value)
             });
         if shown.inner == Some(true) {
@@ -3111,12 +3123,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             prune(&mut self.state.filters);
             self.out.filter_changed = true;
         }
-        if shown.closed.is_some() {
+        if shown.closed.is_some() && response.enabled() {
             // Focus returns to the button itself, so Enter opens the filter again rather than
             // sorting; egui drops focus on Escape, so the button takes it back.
             self.next = Some(spot);
             self.memory.refocus = true;
         }
+        crate::overlay::note_open(ui.ctx(), id, open);
         self.memory.filter_open = open.then_some(column_id);
     }
 
@@ -3192,11 +3205,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             inner.width() - extra,
         );
         let total = galley.size().x + extra;
-        let left = match column.align {
-            ColumnAlign::Start => inner.left(),
-            ColumnAlign::Center => inner.center().x - total / 2.0,
-            ColumnAlign::End => inner.right() - total,
-        };
+        let left = column.align.left(inner, total);
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         let size = galley.size();
         painter.galley(pos2(left, rect.center().y - size.y / 2.0), galley, color);
@@ -3285,7 +3294,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 width: asked as f32,
                 origin: None,
             });
-            self.end_resize(&column_id, min, max, true);
+            self.end_resize(&column_id, min, max);
         }
 
         // A pointer drag (RC-TABLE-4.2).
@@ -3307,7 +3316,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             resize.width = resize.start + pointer.x - origin;
         }
         if response.drag_stopped() {
-            self.end_resize(&column_id, min, max, true);
+            self.end_resize(&column_id, min, max);
         }
         let resizing = self
             .memory
@@ -3317,13 +3326,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
         if response.clicked() && response.has_focus() && keyed(ui).is_some() {
             // Enter starts a keyboard resize; Enter or Space keeps it.
-            let keyboard = self
-                .memory
-                .resize
-                .as_ref()
-                .is_some_and(|resize| resize.origin.is_none() && resize.column == column_id);
-            if keyboard {
-                self.end_resize(&column_id, min, max, true);
+            if self.key_resizing(&column_id) {
+                self.end_resize(&column_id, min, max);
             } else if keyed(ui) == Some(Key::Enter) {
                 self.memory.resize = Some(Resize {
                     column: column_id.clone(),
@@ -3333,12 +3337,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 });
             }
         }
-        let keyboard = self
-            .memory
-            .resize
-            .as_ref()
-            .is_some_and(|resize| resize.origin.is_none() && resize.column == column_id);
-        if is_current && keyboard && ui.input(|input| input.key_pressed(Key::Escape)) {
+        if is_current
+            && self.key_resizing(&column_id)
+            && ui.input(|input| input.key_pressed(Key::Escape))
+        {
             // Escape returns to the width the resize began at. egui drops focus on Escape
             // before the pass, so the resizer takes it back.
             self.memory.resize = None;
@@ -3349,14 +3351,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             self.focus_spot(ui, &response, header, spot);
             if response.has_focus() {
                 self.resize_keys(ui, spot, &column_id, min, max);
-            } else if self
-                .memory
-                .resize
-                .as_ref()
-                .is_some_and(|resize| resize.origin.is_none() && resize.column == column_id)
-            {
+            } else if self.key_resizing(&column_id) {
                 // Leaving the resizer keeps the width.
-                self.end_resize(&column_id, min, max, true);
+                self.end_resize(&column_id, min, max);
             }
         }
 
@@ -3376,8 +3373,16 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         );
     }
 
-    /// Ends a resize: keeps a changed width, or returns to where it began.
-    fn end_resize(&mut self, column: &str, min: f32, max: f32, keep: bool) {
+    /// Whether the arrow keys resize `column`.
+    fn key_resizing(&self, column: &str) -> bool {
+        self.memory
+            .resize
+            .as_ref()
+            .is_some_and(|resize| resize.origin.is_none() && resize.column == column)
+    }
+
+    /// Ends a resize of `column`, keeping a changed width.
+    fn end_resize(&mut self, column: &str, min: f32, max: f32) {
         let Some(resize) = self.memory.resize.take() else {
             return;
         };
@@ -3386,19 +3391,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             return;
         }
         let width = resize.width.clamp(min, max).round();
-        if keep && (width - resize.start).abs() >= 0.5 {
+        if (width - resize.start).abs() >= 0.5 {
             self.state.widths.insert(column.to_owned(), width);
             self.out.widths_changed = true;
         }
     }
 
     fn resize_keys(&mut self, ui: &Ui, spot: Spot, column: &str, min: f32, max: f32) {
-        let keyboard = self
-            .memory
-            .resize
-            .as_ref()
-            .is_some_and(|resize| resize.origin.is_none() && resize.column == column);
-        if !keyboard {
+        if !self.key_resizing(column) {
             self.keys(ui, spot);
             return;
         }
@@ -3420,7 +3420,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             }
         }
         if keep {
-            self.end_resize(column, min, max, true);
+            self.end_resize(column, min, max);
         }
     }
 
@@ -3431,6 +3431,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn select_all_state(&self) -> (bool, bool) {
+        if self.state.selected.is_empty() {
+            return (false, false);
+        }
         let (mut enabled, mut selected) = (0usize, 0usize);
         for key in self.selectable_keys() {
             enabled += 1;
@@ -3530,7 +3533,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// Selects the rows from the anchor to `key` in place of the range selected from it last; the
     /// other selected rows stay (RC-TABLE-3.1).
     fn select_range(&mut self, key: &str) {
-        let anchor = self.memory.anchor.clone().unwrap_or(key.to_owned());
+        // With no row pressed yet, the range starts at the first row reached.
+        let anchor = self.memory.anchor.get_or_insert_with(|| key.to_owned());
+        let anchor = anchor.clone();
         let mut keys = self.keys_between(&anchor, key);
         let mut next = self.state.selected.clone();
         if keys.is_empty() {
@@ -3581,6 +3586,46 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             } else if !self.table.disallow_empty && !self.state.selected.is_empty() {
                 self.clear_selection();
             }
+        }
+    }
+
+    /// The options of `column`'s set filter: the `given` ones, else the values of every row given,
+    /// nested or not, filtered out or not, on any page.
+    fn filter_options(&mut self, column: &TableColumn<'_, T>, given: &[String]) -> Vec<String> {
+        if !given.is_empty() {
+            return given.to_vec();
+        }
+        let rows = self.table.rows;
+        let key = self
+            .table
+            .revision
+            .map(|revision| (revision, rows.len(), column.id.clone()));
+        if let Some((of, options)) = &self.memory.filter_options
+            && Some(of) == key.as_ref()
+        {
+            return options.clone();
+        }
+        let forest = Forest::build(rows, self.table.child_rows.as_ref());
+        let options = set_options(&[], forest.rows.iter().map(|row| (column.value)(row)));
+        self.memory.filter_options = key.map(|key| (key, options.clone()));
+        options
+    }
+
+    /// Takes a space typed during a search from the focused row or cell, which it would press
+    /// (RC-TABLE-3.4).
+    fn hold_typed_space(&self, ui: &Ui) {
+        let Some(spot) = self.current.filter(|spot| spot.part == Part::Cell) else {
+            return;
+        };
+        let Some(node) = spot.row.checked_sub(1).and_then(|at| self.node(at)) else {
+            return;
+        };
+        let id = match spot.lane.and_then(|lane| self.lane(lane)) {
+            Some(lane) => self.cell_id(&node.key, lane),
+            None => self.row_id(&node.key),
+        };
+        if self.memory.editing.is_none() && ui.memory(|memory| memory.has_focus(id)) {
+            self.memory.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
         }
     }
 
@@ -3809,7 +3854,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             }
             Press::History(step) => {
                 if let Some(history) = self.table.history.as_deref_mut() {
-                    history.ask(step);
+                    match step {
+                        Step::Undo => history.undo(),
+                        Step::Redo => history.redo(),
+                    }
                 }
             }
             Press::All => {
@@ -4128,4 +4176,25 @@ struct RowFills {
     tint: Option<crate::Tone>,
     hovered: bool,
     selected: bool,
+}
+
+/// Draws `content` left to right in the middle of `rect`, by the width it took last time under its
+/// cell's id, else by what another cell of its column took.
+fn centred(ui: &mut Ui, (cell, column): (Id, Id), rect: Rect, content: impl FnOnce(&mut Ui)) {
+    let [cell, column] = [cell, column].map(|id| id.with("content-width"));
+    let ctx = ui.ctx().clone();
+    let known: Option<f32> = recall_drawn(&ctx, cell).or_else(|| recall_drawn(&ctx, column));
+    let width = known.unwrap_or(rect.width()).min(rect.width());
+    let left = rect.center().x - width / 2.0;
+    let builder = UiBuilder::new()
+        .max_rect(rect.with_min_x(left))
+        .layout(Layout::left_to_right(Align::Center));
+    let mut child = ui.new_child(builder);
+    content(&mut child);
+    let used = child.min_rect().width();
+    keep_drawn(&ctx, cell, used);
+    keep_drawn(&ctx, column, used);
+    if known.is_none_or(|known| (known - used).abs() > 0.5) {
+        lay_out_again(&ctx, known.is_none(), "a centred table cell");
+    }
 }
