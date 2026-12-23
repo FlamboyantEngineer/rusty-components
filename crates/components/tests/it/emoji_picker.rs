@@ -8,11 +8,11 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Button, CustomEmoji, EMOJI_SEARCH_LIMIT, EmojiArt, EmojiCategory, EmojiEntry, EmojiFilter,
-    EmojiPicker, EmojiSelection, NativeEmoji, Placement, RECENT_EMOJI_LIMIT, SkinTone,
-    add_recent_emoji, apply_skin_tone, bundled_emoji, filter_native_emoji, is_country_flag,
-    parse_emoji_data, plain_glyph, resolve_emoji_keys, search_emoji, to_emoji_selection,
-    to_hexcode,
+    Button, Columns, CustomEmoji, EMOJI_SEARCH_LIMIT, EmojiArt, EmojiCategory, EmojiEntry,
+    EmojiFilter, EmojiPicker, EmojiSelection, Grid, NativeEmoji, Placement, RECENT_EMOJI_LIMIT,
+    SkinTone, add_recent_emoji, apply_skin_tone, bundled_emoji, filter_native_emoji,
+    is_country_flag, parse_emoji_data, plain_glyph, resolve_emoji_keys, search_emoji,
+    to_emoji_selection, to_hexcode,
 };
 
 const SAMPLE: &str = "smileys\n\
@@ -793,4 +793,20 @@ fn impossible_flags_are_drawn() {
     });
     harness.run();
     assert_eq!(harness.query_all_by_role(Role::Label).count(), 3);
+}
+
+// RC-EMOJI-PICKER-1.1: the picker draws at its own size where its container offers no bounded
+// height, framed or not.
+#[test]
+fn the_picker_draws_in_unbounded_containers() {
+    for framed in [true, false] {
+        let mut harness = Harness::new_ui(|ui| {
+            Grid::new(Columns::Count(2)).show(ui, |grid| {
+                grid.cell(|ui| drop(EmojiPicker::new("emoji").framed(framed).show(ui)));
+            });
+        });
+        harness.run();
+        let rows = harness.query_all_by_role(Role::Row).count();
+        assert!((40..=80).contains(&rows), "{rows} emoji drawn");
+    }
 }
