@@ -533,9 +533,9 @@ pub(crate) fn option_row(
                 crate::choice::CheckMark {
                     checked,
                     indeterminate: look.tree.is_some_and(|tree| tree.partial),
-                    invalid: false,
                     hovered: look.highlighted,
                     enabled: !disabled,
+                    ..crate::choice::CheckMark::default()
                 },
                 &theme,
             );

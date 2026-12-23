@@ -3,8 +3,7 @@
 //! `BooleanField`).
 
 use egui::{
-    Align2, Color32, CursorIcon, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, accesskit,
-    pos2, vec2,
+    Align2, Color32, CursorIcon, Rect, Role, Sense, Stroke, Ui, WidgetInfo, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -212,6 +211,15 @@ impl Look {
         }
     }
 
+    /// The pointing hand over a control a press can change.
+    fn with_hand(&self, response: egui::Response) -> egui::Response {
+        if self.read_only {
+            response
+        } else {
+            response.on_hover_cursor(CursorIcon::PointingHand)
+        }
+    }
+
     fn sense(state: ControlState) -> Sense {
         if state.enabled {
             Sense::click()
@@ -257,6 +265,7 @@ impl Look {
                 invalid: state.invalid,
                 hovered: response.hovered(),
                 enabled,
+                read_only: self.read_only,
             },
             &theme,
         );
@@ -265,7 +274,7 @@ impl Look {
         }
         let focus_within = response.has_focus();
         Control {
-            response: response.on_hover_cursor(CursorIcon::PointingHand),
+            response: self.with_hand(response),
             pick,
             focus_within,
             stop: None,
@@ -324,7 +333,7 @@ impl Look {
         let on = value == Some(true);
         let border = if state.invalid {
             theme.tokens.danger.color()
-        } else if response.hovered() {
+        } else if response.hovered() && !self.read_only {
             theme.accent_ink()
         } else if on {
             theme.accent()
@@ -333,13 +342,10 @@ impl Look {
         };
         let painter = ui.painter();
         let corner = rusty_theme::radius(track_height / 2.0);
-        painter.rect(
-            track,
-            corner,
-            fade(if on { theme.accent() } else { theme.surface() }),
-            Stroke::new(1.0, fade(border)),
-            StrokeKind::Inside,
-        );
+        let fill = if on { theme.accent() } else { theme.surface() };
+        painter.rect_filled(track, corner, fade(fill));
+        let stroke = Stroke::new(1.0, fade(border));
+        crate::choice::paint_border(painter, track, corner, stroke, self.read_only);
         let inset = (track_height - 2.0 - thumb) / 2.0;
         let target = match value {
             Some(true) => 1.0,
@@ -378,7 +384,7 @@ impl Look {
         }
         let focus_within = response.has_focus();
         Control {
-            response: response.on_hover_cursor(CursorIcon::PointingHand),
+            response: self.with_hand(response),
             pick,
             focus_within,
             stop: None,
@@ -390,7 +396,7 @@ impl Look {
         &self,
         ui: &mut Ui,
         value: Option<bool>,
-        _state: ControlState,
+        state: ControlState,
     ) -> Control<Option<bool>> {
         let mut options = Vec::new();
         if self.allows_unset {
@@ -403,7 +409,8 @@ impl Look {
         let response = ui.add(
             SegmentedChoice::new(&mut picked, options)
                 .label(self.label.as_str())
-                .size(self.size),
+                .size(self.size)
+                .invalid(state.invalid),
         );
         let focus_within = ui.memory(|memory| {
             memory
@@ -423,7 +430,7 @@ impl Look {
         &self,
         ui: &mut Ui,
         value: Option<bool>,
-        _state: ControlState,
+        state: ControlState,
     ) -> Control<Option<bool>> {
         let mut options = Vec::new();
         if self.allows_unset {
@@ -438,7 +445,9 @@ impl Look {
                 .label(self.label.as_str())
                 .size(self.size)
                 .width(width)
-                .placeholder(self.unset_label.clone()),
+                .placeholder(self.unset_label.clone())
+                .invalid(state.invalid)
+                .read_only(self.read_only),
         );
         let focus_within = response.has_focus();
         Control {
@@ -505,6 +514,14 @@ impl Look {
             }
             (false, _) => (theme.canvas(), theme.text(), theme.border()),
         };
+        // Unset: `[data-indeterminate] { border-style: dashed; background: var(--ref-hover) }`.
+        let unset = value.is_none();
+        let fill = if unset { theme.hover() } else { fill };
+        let border = if state.invalid {
+            tokens.danger.color()
+        } else {
+            border
+        };
         let fade = |color: Color32| {
             if enabled {
                 color
@@ -515,18 +532,7 @@ impl Look {
         let painter = ui.painter();
         painter.rect_filled(rect, corner, fade(fill));
         let stroke = Stroke::new(1.0, fade(border));
-        if read_only {
-            for pair in [
-                [rect.left_top(), rect.right_top()],
-                [rect.right_top(), rect.right_bottom()],
-                [rect.right_bottom(), rect.left_bottom()],
-                [rect.left_bottom(), rect.left_top()],
-            ] {
-                painter.extend(egui::Shape::dashed_line(&pair, stroke, 3.0, 3.0));
-            }
-        } else {
-            painter.rect_stroke(rect, corner, stroke, StrokeKind::Inside);
-        }
+        crate::choice::paint_border(painter, rect, corner, stroke, read_only || unset);
         let pos = Align2::CENTER_CENTER
             .anchor_size(rect.center(), caption.size())
             .min;
@@ -536,7 +542,7 @@ impl Look {
         }
         let focus_within = response.has_focus();
         Control {
-            response: response.on_hover_cursor(CursorIcon::PointingHand),
+            response: self.with_hand(response),
             pick,
             focus_within,
             stop: None,

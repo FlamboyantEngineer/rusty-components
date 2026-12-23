@@ -2557,10 +2557,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     mark_rect,
                     CheckMark {
                         checked: selected,
-                        indeterminate: false,
-                        invalid: false,
                         hovered,
                         enabled: !disabled,
+                        ..CheckMark::default()
                     },
                     &theme,
                 );
@@ -2892,9 +2891,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                         CheckMark {
                             checked: all,
                             indeterminate: some && !all,
-                            invalid: false,
                             hovered,
                             enabled: true,
+                            ..CheckMark::default()
                         },
                         &theme,
                     );
