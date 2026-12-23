@@ -217,6 +217,10 @@ impl<'a> AnnotationMargin<'a> {
         clippy::too_many_lines,
         reason = "one pass over the entries: place, draw, keys and focus"
     )]
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "egui's keys: only the named ones act here, and egui adds more"
+    )]
     pub(super) fn show(
         &mut self,
         ui: &mut Ui,

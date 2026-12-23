@@ -123,6 +123,10 @@ fn blurred(shape: Shape, sigma: f32) -> Shape {
     )
 }
 
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's shapes: only the named ones change here, and epaint adds more"
+)]
 fn faded(shape: Shape, alpha: f32) -> Shape {
     match shape {
         Shape::Vec(shapes) => Shape::Vec(

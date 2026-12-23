@@ -562,6 +562,10 @@ fn a_progress_bar_of_no_number_is_empty() {
 }
 
 /// Where `text` is painted.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn painted(harness: &Harness<'_>, text: &str) -> egui::Rect {
     harness
         .output()

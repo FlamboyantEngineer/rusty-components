@@ -317,7 +317,16 @@ impl ChatController {
             {
                 Some(tool.call.name.clone())
             }
-            _ => None,
+            ChatPart::Text(_)
+            | ChatPart::Reasoning(_)
+            | ChatPart::ToolCall(_)
+            | ChatPart::Question(_)
+            | ChatPart::Plan(_)
+            | ChatPart::Sources(_)
+            | ChatPart::Files(_)
+            | ChatPart::Code(_)
+            | ChatPart::Diff(_)
+            | ChatPart::Custom(_) => None,
         })
     }
 

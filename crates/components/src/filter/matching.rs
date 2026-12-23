@@ -56,7 +56,10 @@ fn plain_number(text: &str) -> Option<f64> {
     let text = text.trim();
     let body = text.strip_prefix(['+', '-']).unwrap_or(text);
     let (mantissa, exponent) = match body.find(['e', 'E']) {
-        Some(at) => (&body[..at], Some(&body[at + 1..])),
+        Some(at) => (
+            body.get(..at).unwrap_or_default(),
+            Some(body.get(at + 1..).unwrap_or_default()),
+        ),
         None => (body, None),
     };
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
@@ -171,7 +174,7 @@ impl ScalarTest {
                     FilterRecordValue::Text(text) => text.clone(),
                     FilterRecordValue::Number(number) => number.to_string(),
                     FilterRecordValue::Boolean(flag) => flag.to_string(),
-                    _ => return false,
+                    FilterRecordValue::Null | FilterRecordValue::List(_) => return false,
                 };
                 values.contains(&text)
             }
@@ -189,7 +192,10 @@ impl ScalarTest {
                         Some(number) => number,
                         None => return false,
                     },
-                    _ => return false,
+                    FilterRecordValue::Null
+                    | FilterRecordValue::Number(_)
+                    | FilterRecordValue::Boolean(_)
+                    | FilterRecordValue::List(_) => return false,
                 };
                 if *range {
                     return min.is_none_or(|min| number >= min)
@@ -204,7 +210,18 @@ impl ScalarTest {
                     FilterOperator::AtMost => number <= *bound,
                     FilterOperator::GreaterThan => number > *bound,
                     FilterOperator::AtLeast => number >= *bound,
-                    _ => number == *bound,
+                    FilterOperator::Contains
+                    | FilterOperator::NotContains
+                    | FilterOperator::Equals
+                    | FilterOperator::NotEquals
+                    | FilterOperator::StartsWith
+                    | FilterOperator::Before
+                    | FilterOperator::After
+                    | FilterOperator::Between
+                    | FilterOperator::AnyOf
+                    | FilterOperator::NoneOf
+                    | FilterOperator::Empty
+                    | FilterOperator::NotEmpty => number == *bound,
                 }
             }
             Self::Date {
@@ -230,12 +247,24 @@ impl ScalarTest {
                     FilterRecordValue::Text(text) => fold(text),
                     FilterRecordValue::Number(number) => number.to_string(),
                     FilterRecordValue::Boolean(flag) => flag.to_string(),
-                    _ => return false,
+                    FilterRecordValue::Null | FilterRecordValue::List(_) => return false,
                 };
                 match operator {
                     FilterOperator::Equals | FilterOperator::NotEquals => text == *needle,
                     FilterOperator::StartsWith => text.starts_with(needle.as_str()),
-                    _ => text.contains(needle.as_str()),
+                    FilterOperator::Contains
+                    | FilterOperator::NotContains
+                    | FilterOperator::LessThan
+                    | FilterOperator::AtMost
+                    | FilterOperator::GreaterThan
+                    | FilterOperator::AtLeast
+                    | FilterOperator::Before
+                    | FilterOperator::After
+                    | FilterOperator::Between
+                    | FilterOperator::AnyOf
+                    | FilterOperator::NoneOf
+                    | FilterOperator::Empty
+                    | FilterOperator::NotEmpty => text.contains(needle.as_str()),
                 }
             }
         }
@@ -247,7 +276,7 @@ fn is_empty_value(value: &FilterRecordValue) -> bool {
         FilterRecordValue::Null => true,
         FilterRecordValue::Text(text) => text.is_empty(),
         FilterRecordValue::List(values) => values.is_empty(),
-        _ => false,
+        FilterRecordValue::Number(_) | FilterRecordValue::Boolean(_) => false,
     }
 }
 
@@ -266,7 +295,20 @@ impl ConditionTest {
         match condition.operator {
             FilterOperator::Empty => Self::Empty(true),
             FilterOperator::NotEmpty => Self::Empty(false),
-            operator => Self::Scalar {
+            operator @ (FilterOperator::Contains
+            | FilterOperator::NotContains
+            | FilterOperator::Equals
+            | FilterOperator::NotEquals
+            | FilterOperator::StartsWith
+            | FilterOperator::LessThan
+            | FilterOperator::AtMost
+            | FilterOperator::GreaterThan
+            | FilterOperator::AtLeast
+            | FilterOperator::Before
+            | FilterOperator::After
+            | FilterOperator::Between
+            | FilterOperator::AnyOf
+            | FilterOperator::NoneOf) => Self::Scalar {
                 test: ScalarTest::new(condition, field),
                 negated: operator.negated(),
             },
@@ -282,7 +324,9 @@ impl ConditionTest {
                 FilterRecordValue::List(values) => {
                     values.iter().any(|value| test.test(value, zone)) != *negated
                 }
-                value => test.test(value, zone) != *negated,
+                value @ (FilterRecordValue::Text(_)
+                | FilterRecordValue::Number(_)
+                | FilterRecordValue::Boolean(_)) => test.test(value, zone) != *negated,
             },
         }
     }

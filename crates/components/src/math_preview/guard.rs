@@ -53,7 +53,7 @@ fn misreads_characters(source: &str) -> bool {
     let mut pieces = false;
     let mut rest = source;
     while let Some(at) = rest.find('\\') {
-        let (name, after) = command(&rest[at + 1..]);
+        let (name, after) = command(rest.get(at + 1..).unwrap_or_default());
         let next = after.trim_start();
         match name {
             "char" => {
@@ -193,7 +193,7 @@ impl Arguments {
         let mut after_command = false;
         while let Some(token) = rest.chars().next() {
             let was_command = std::mem::take(&mut after_command);
-            rest = &rest[token.len_utf8()..];
+            rest = rest.get(token.len_utf8()..).unwrap_or_default();
             match token {
                 '\\' => {
                     let (name, after) = command(rest);
@@ -279,7 +279,7 @@ impl Arguments {
                     };
                     !text.trim().is_empty()
                 });
-        Some(&after_name[parameters.len()..])
+        Some(after_name.get(parameters.len()..).unwrap_or_default())
     }
 
     /// Opens a token that takes `arguments`, or fills one with it when it takes none.

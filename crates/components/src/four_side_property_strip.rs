@@ -340,7 +340,7 @@ impl Strip<'_> {
                         side_gap
                     };
             }
-            let letter = &side.name()[..1];
+            let letter = side.name().get(..1).unwrap_or_default();
             let size = letter_size(ui, letter);
             let letter_rect =
                 Rect::from_min_size(pos2(x, origin.y + (height - size.y) / 2.0), size);

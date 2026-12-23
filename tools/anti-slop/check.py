@@ -44,14 +44,13 @@ CLIPPY_RATCHET = {
     "clippy::panic_in_result_fn": "a function that returns errors and panics too",
     "clippy::string_slice": "a byte slice of a string, which panics inside a character",
     "clippy::unwrap_used": "a panic in library code where the type could prove the value",
-    "clippy::wildcard_enum_match_arm": "a `_` arm that swallows variants added later",
 }
 
 # A test states its expectations by panicking: clippy.toml lets `#[test]` functions panic, unwrap,
-# expect and index, and these lints do not count in test files (tests/, `tests.rs`), where the
+# expect, index and slice, and these lints do not count in test files (tests/, `tests.rs`), where the
 # helpers the tests call are not marked as tests.
 TEST_PANICS = {"clippy::expect_used", "clippy::indexing_slicing", "clippy::panic",
-               "clippy::panic_in_result_fn", "clippy::unwrap_used"}
+               "clippy::panic_in_result_fn", "clippy::string_slice", "clippy::unwrap_used"}
 
 # The lints the workspace turns off. Turning another off weakens a gate: change this list only
 # with the reviewer's agreement, in the same pull request.

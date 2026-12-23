@@ -452,7 +452,10 @@ fn present<'a, T>(
             } else {
                 let start = (shown - 1) * size;
                 let end = (start + size).min(roots.len());
-                (roots[start.min(end)..end].to_vec(), Some(pages))
+                (
+                    roots.get(start.min(end)..end).unwrap_or_default().to_vec(),
+                    Some(pages),
+                )
             }
         }
     };
@@ -1038,7 +1041,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 {
                     Some((lane, *at))
                 }
-                _ => None,
+                Lane::Select | Lane::Data(_) | Lane::Actions => None,
             })
             .collect();
         let mut tops = Vec::with_capacity(self.page.len() + 1);
@@ -1183,7 +1186,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     Part::Cell
                 }
             }
-            _ => Part::Cell,
+            Part::Cell | Part::Filter | Part::Resizer | Part::Handle => Part::Cell,
         };
         self.current = Some(Spot { row, lane, part });
         let notice = self.notice_id();
@@ -2620,7 +2623,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                             .iter()
                             .position(|group| group.columns.iter().any(|column| column == id))
                     }
-                    _ => None,
+                    Lane::Select | Lane::Actions => None,
                 };
                 (group, *pin)
             })
@@ -2639,7 +2642,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let line = Stroke::new(1.0, theme.border());
         for (at, &(group, first, count)) in order {
             let left = rect.left() + self.lane_left(first);
-            let width: f32 = self.widths[first..first + count].iter().sum();
+            let width: f32 = self
+                .widths
+                .get(first..first + count)
+                .unwrap_or_default()
+                .iter()
+                .sum();
             let cell = Rect::from_min_size(pos2(left, rect.top()), vec2(width, rect.height()));
             let painter = ui.painter();
             painter.rect_filled(cell, self.round(cell), theme.surface());
@@ -2955,7 +2963,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 let forest = Forest::build(self.table.rows, self.table.child_rows.as_ref());
                 set_options(given, forest.rows.iter().map(|row| (column.value)(row)))
             }
-            _ => Vec::new(),
+            ColumnFilter::Text | ColumnFilter::Number | ColumnFilter::Date => Vec::new(),
         };
         let mut value = self.state.filters.get(&column_id).cloned();
         let now = self.table.now;
@@ -3312,7 +3320,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 self.state.sort = next_sort(&self.state.sort, &column, keep);
                 self.out.sort_changed = true;
             }
-            _ => {}
+            Lane::Data(_) | Lane::Actions => {}
         }
     }
 
@@ -3491,7 +3499,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let between = |keys: &[&str]| -> Option<Vec<String>> {
             let from = keys.iter().position(|key| *key == from)?;
             let to = keys.iter().position(|key| *key == to)?;
-            let range = &keys[from.min(to)..=from.max(to)];
+            let range = keys.get(from.min(to)..=from.max(to)).unwrap_or_default();
             Some(range.iter().map(|key| (*key).to_owned()).collect())
         };
         let drawn: Vec<&str> = self
@@ -3538,7 +3546,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 }
             }
             _ if self.table.actions => self.out.row_action = Some(key.to_owned()),
-            _ => {}
+            SelectionBehavior::Toggle | SelectionBehavior::Replace => {}
         }
     }
 
@@ -3717,7 +3725,15 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 }
                 true
             }
-            _ => false,
+            Move::Up
+            | Move::Down
+            | Move::Right
+            | Move::PageUp
+            | Move::PageDown
+            | Move::Home
+            | Move::End
+            | Move::Top
+            | Move::Bottom => false,
         }
     }
 
@@ -3830,7 +3846,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 Move::End => header(lanes - 1, Part::Cell),
                 Move::Down | Move::PageDown if rows > 0 => body(1, Some(lane)),
                 Move::Bottom if rows > 0 => body(rows, Some(lane)),
-                _ => at,
+                Move::Up
+                | Move::Down
+                | Move::Left
+                | Move::Right
+                | Move::PageUp
+                | Move::PageDown
+                | Move::Top
+                | Move::Bottom => at,
             };
         }
         let last = if self.has_footer() {
@@ -3844,7 +3867,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 Move::Up => body(rows, at.lane),
                 Move::PageUp => body(at.row.saturating_sub(page).max(1), None),
                 Move::Top | Move::Home => body(1, None),
-                _ => at,
+                Move::Down
+                | Move::Left
+                | Move::Right
+                | Move::PageDown
+                | Move::End
+                | Move::Bottom => at,
             };
         }
         match (step, at.lane) {

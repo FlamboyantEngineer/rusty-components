@@ -662,7 +662,7 @@ fn trigger(
         ToolCallStatus::Succeeded if row => text_color,
         ToolCallStatus::Succeeded => tokens.success.color(),
         ToolCallStatus::Failed | ToolCallStatus::Denied => tokens.danger.color(),
-        _ => theme.muted(),
+        ToolCallStatus::Pending | ToolCallStatus::Cancelled => theme.muted(),
     };
     let animates = animates && glyph.is_none() && !is_reduced_motion(ui);
     let mark = status_mark(data, glyph, animates);
@@ -743,7 +743,10 @@ mod glyph_tests {
     fn running_calls_show_their_kind_animated_glyph() {
         let animated = |kind, animates| match status_mark(&running(kind), None, animates) {
             StatusMark::Animated(glyph) => Some(glyph),
-            _ => None,
+            StatusMark::Glyph(_)
+            | StatusMark::Letter(_)
+            | StatusMark::Spinner
+            | StatusMark::Still(_) => None,
         };
         assert_eq!(
             animated(ChatToolKind::Read, true),
@@ -782,7 +785,10 @@ mod glyph_tests {
         };
         let still = |data: &ToolCallData, glyph| match status_mark(data, glyph, true) {
             StatusMark::Still(glyph) => Some(glyph),
-            _ => None,
+            StatusMark::Glyph(_)
+            | StatusMark::Letter(_)
+            | StatusMark::Spinner
+            | StatusMark::Animated(_) => None,
         };
         for kind in [
             ChatToolKind::Read,

@@ -134,7 +134,7 @@ impl Edge {
         match self {
             Self::Start => Self::Left,
             Self::End => Self::Right,
-            other => other,
+            other @ (Self::Left | Self::Right | Self::Top | Self::Bottom) => other,
         }
     }
 
@@ -144,7 +144,7 @@ impl Edge {
             Self::Left => "left",
             Self::Top => "top",
             Self::Bottom => "bottom",
-            _ => "right",
+            Self::Start | Self::End | Self::Right => "right",
         }
     }
 

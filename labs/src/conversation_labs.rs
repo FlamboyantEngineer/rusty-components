@@ -248,20 +248,24 @@ fn stored_comment(message: &ComposerMessage) -> String {
         if token.range.start < at || token.range.end > message.text.len() {
             continue;
         }
-        text.push_str(&message.text[at..token.range.start]);
+        text.push_str(message.text.get(at..token.range.start).unwrap_or_default());
         match token.kind {
             TokenKind::Mention => {
                 let candidate = MentionCandidate::new(token.id.clone(), token.label.clone());
                 match serialize_mention(&candidate) {
                     Ok(stored) => text.push_str(&stored),
-                    Err(_) => text.push_str(&message.text[token.range.clone()]),
+                    Err(_) => {
+                        text.push_str(message.text.get(token.range.clone()).unwrap_or_default());
+                    }
                 }
             }
-            _ => text.push_str(&message.text[token.range.clone()]),
+            TokenKind::Command | TokenKind::Reference | TokenKind::Trigger => {
+                text.push_str(message.text.get(token.range.clone()).unwrap_or_default());
+            }
         }
         at = token.range.end;
     }
-    text.push_str(&message.text[at..]);
+    text.push_str(message.text.get(at..).unwrap_or_default());
     text
 }
 
@@ -1014,7 +1018,9 @@ fn transcript_rows(
                 }
                 TranscriptEntry::message(key.clone(), message)
             }
-            other => TranscriptEntry::part(other.key().to_owned()),
+            other @ (ChatSequenceItem::Date { .. } | ChatSequenceItem::Unread { .. }) => {
+                TranscriptEntry::part(other.key().to_owned())
+            }
         })
         .collect();
     (items, entries)
@@ -2941,7 +2947,7 @@ pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
         "Answered and dismissed",
         "An answered card sums up each question's answer; a dismissed card keeps its first question and says so.",
         |ui| {
-            for card in &samples.cards[1..] {
+            for card in samples.cards.get(1..).unwrap_or_default() {
                 let _ = rusty_components::ChatQuestion::new(card).show(ui);
                 ui.add_space(12.0);
             }
@@ -4473,7 +4479,7 @@ fn mention_sample(
             let out = rusty_components::Chat::new(
                 "lab-chat-mentions",
                 messages,
-                &participants[..3],
+                participants.get(..3).unwrap_or_default(),
                 "me",
             )
             .conversation(conversations[index])
@@ -4494,7 +4500,13 @@ fn mention_sample(
             for (id, outcome) in &out.insertions {
                 mentions.outcomes.push(match outcome {
                     InsertOutcome::Inserted => format!("request {id} inserted"),
-                    other => format!("request {id} refused: {other:?}"),
+                    other @ (InsertOutcome::OtherConversation
+                    | InsertOutcome::Disabled
+                    | InsertOutcome::Editing
+                    | InsertOutcome::Submitting
+                    | InsertOutcome::Unavailable) => {
+                        format!("request {id} refused: {other:?}")
+                    }
                 });
             }
             if let Some(message) = out.sent {

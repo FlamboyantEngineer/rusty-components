@@ -105,6 +105,10 @@ fn drag(harness: &mut Harness<'_, impl Sized>, path: &[Pos2], modifiers: Modifie
     harness.run_steps(2);
 }
 
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn collect(shape: &egui::Shape, texts: &mut Vec<(String, Rect)>) {
     match shape {
         egui::Shape::Text(text) => {

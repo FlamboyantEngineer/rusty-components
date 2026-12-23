@@ -144,7 +144,7 @@ fn heading_text(value: &CellValue) -> String {
         _ if value.is_empty() => strings::EMPTY_VALUE.to_owned(),
         CellValue::Date(date) => date.medium(),
         CellValue::Number(number) => format_number(*number),
-        other => key_text(other),
+        other @ (CellValue::Empty | CellValue::Text(_) | CellValue::Bool(_)) => key_text(other),
     }
 }
 
@@ -291,7 +291,11 @@ pub(super) fn aggregate_values<T>(values: &[CellValue], aggregate: &Aggregate<'_
     let numbers = || {
         values.iter().filter_map(|value| match value {
             CellValue::Number(number) if number.is_finite() => Some(*number),
-            _ => None,
+            CellValue::Empty
+            | CellValue::Text(_)
+            | CellValue::Number(_)
+            | CellValue::Bool(_)
+            | CellValue::Date(_) => None,
         })
     };
     let result = match aggregate {

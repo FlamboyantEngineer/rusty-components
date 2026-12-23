@@ -85,7 +85,9 @@ impl Channel {
         match self {
             Self::Red | Self::Green | Self::Blue => value,
             Self::Hue => format!("{value}°"),
-            _ => format!("{value}%"),
+            Self::Saturation | Self::Lightness | Self::Brightness | Self::Alpha => {
+                format!("{value}%")
+            }
         }
     }
 
@@ -95,7 +97,13 @@ impl Channel {
         let text = text.trim();
         let number_part = match self {
             Self::Hue => text.strip_suffix('°').or_else(|| text.strip_suffix("deg")),
-            _ => text.strip_suffix('%'),
+            Self::Red
+            | Self::Green
+            | Self::Blue
+            | Self::Saturation
+            | Self::Lightness
+            | Self::Brightness
+            | Self::Alpha => text.strip_suffix('%'),
         };
         let text = number_part.unwrap_or(text);
         number(text).map(|value| value.clamp(0.0, self.max()))
@@ -235,7 +243,12 @@ impl Hsba {
                 match channel {
                     Channel::Red => rgba.red = value,
                     Channel::Green => rgba.green = value,
-                    _ => rgba.blue = value,
+                    Channel::Blue
+                    | Channel::Hue
+                    | Channel::Saturation
+                    | Channel::Lightness
+                    | Channel::Brightness
+                    | Channel::Alpha => rgba.blue = value,
                 }
                 let mut next = rgba.to_hsba();
                 // A gray has no hue of its own: keep the one it had.
@@ -249,7 +262,12 @@ impl Hsba {
                 let [hue, saturation, lightness] = match channel {
                     Channel::Hue => [value, saturation, lightness],
                     Channel::Saturation => [hue, value, lightness],
-                    _ => [hue, saturation, value],
+                    Channel::Red
+                    | Channel::Green
+                    | Channel::Blue
+                    | Channel::Lightness
+                    | Channel::Brightness
+                    | Channel::Alpha => [hue, saturation, value],
                 };
                 Self::from_hsl(hue, saturation, lightness, self.alpha)
             }
@@ -259,7 +277,12 @@ impl Hsba {
                     saturation: value,
                     ..self
                 },
-                _ => Self {
+                Channel::Red
+                | Channel::Green
+                | Channel::Blue
+                | Channel::Lightness
+                | Channel::Brightness
+                | Channel::Alpha => Self {
                     brightness: value,
                     ..self
                 },
@@ -324,7 +347,7 @@ fn parse_hex(digits: &str) -> Option<Rgba> {
         digits.to_owned()
     };
     let channel = |at: usize| {
-        u8::from_str_radix(&doubled[at..at + 2], 16)
+        u8::from_str_radix(doubled.get(at..at + 2).unwrap_or_default(), 16)
             .ok()
             .map(f64::from)
     };

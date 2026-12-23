@@ -354,7 +354,11 @@ impl FileRules<'_> {
         if !self.multiple && mimes.len() > 1 && self.behavior == MultipleFileBehavior::Reject {
             return false;
         }
-        let considered = if self.multiple { mimes } else { &mimes[..1] };
+        let considered = if self.multiple {
+            mimes
+        } else {
+            mimes.get(..1).unwrap_or_default()
+        };
         if places.is_some_and(|places| considered.len() > places) {
             return false;
         }

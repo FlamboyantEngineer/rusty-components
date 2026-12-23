@@ -93,7 +93,7 @@ fn pivot_table(desk: Desk) -> Harness<'static, Desk> {
                     PivotField::new("fruit", "Fruit"),
                     PivotField::new("year", "Year").format_key(|key| match key {
                         PivotKey::Number(year) => format!("Year {year}"),
-                        _ => String::new(),
+                        PivotKey::Text(_) | PivotKey::Bool(_) | PivotKey::Empty => String::new(),
                     }),
                     PivotField::new("boxes", "Boxes"),
                     PivotField::new("price", "Price").format(|price| format!("€{price:.2}")),

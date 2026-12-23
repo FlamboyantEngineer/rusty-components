@@ -230,7 +230,7 @@ impl<'a> ReactionBar<'a> {
                     let left: Option<egui::Id> = ui.data(|d| d.get_temp(focused_id));
                     let mut chips = Vec::with_capacity(shown.len());
                     for (at, reaction) in shown.iter().enumerate() {
-                        let before = &shown[..at];
+                        let before = shown.get(..at).unwrap_or_default();
                         let repeat = before.iter().filter(|r| r.emoji == reaction.emoji).count();
                         let id = ui.scope_id().with(("chip", &reaction.emoji, repeat));
                         chips.push(id);

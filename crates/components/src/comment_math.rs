@@ -19,7 +19,10 @@ pub(crate) enum CommentMathPart<'t> {
 }
 
 fn is_escaped(text: &str, at: usize) -> bool {
-    let run = text.as_bytes()[..at]
+    let run = text
+        .as_bytes()
+        .get(..at)
+        .unwrap_or_default()
         .iter()
         .rev()
         .take_while(|byte| **byte == b'\\')
@@ -36,7 +39,8 @@ fn is_space_at(text: &str, at: Option<usize>) -> bool {
 
 /// Whether the character ending at byte `end` (the one before it) is whitespace.
 fn is_space_before(text: &str, end: usize) -> bool {
-    text[..end]
+    text.get(..end)
+        .unwrap_or_default()
         .chars()
         .next_back()
         .is_none_or(char::is_whitespace)
@@ -65,13 +69,13 @@ fn is_math_source(source: &str) -> bool {
 /// The end of `$$…$$` opened at `at`, after its closing `$$`.
 fn read_display(text: &str, at: usize) -> Option<usize> {
     let mut from = at + 2;
-    while let Some(found) = text[from..].find("$$") {
+    while let Some(found) = text.get(from..).unwrap_or_default().find("$$") {
         let close = from + found;
         if is_escaped(text, close) {
             from = close + 1;
             continue;
         }
-        return is_math_source(&text[at + 2..close]).then_some(close + 2);
+        return is_math_source(text.get(at + 2..close).unwrap_or_default()).then_some(close + 2);
     }
     None
 }
@@ -106,18 +110,27 @@ impl<'t> InlineEnds<'t> {
     fn advance(&mut self, from: usize) {
         let text = self.text;
         if self.close <= from {
-            self.close = text[from..]
+            self.close = text
+                .get(from..)
+                .unwrap_or_default()
                 .match_indices('$')
                 .map(|(at, _)| from + at)
                 .find(|&at| {
                     !is_escaped(text, at)
                         && !is_space_before(text, at)
-                        && !text[at + 1..].starts_with(|c: char| c.is_ascii_digit())
+                        && !text
+                            .get(at + 1..)
+                            .unwrap_or_default()
+                            .starts_with(|c: char| c.is_ascii_digit())
                 })
                 .unwrap_or(usize::MAX);
         }
         if self.backtick <= from {
-            self.backtick = text[from..].find('`').map_or(usize::MAX, |at| from + at);
+            self.backtick = text
+                .get(from..)
+                .unwrap_or_default()
+                .find('`')
+                .map_or(usize::MAX, |at| from + at);
         }
         if self.blank.0 <= from {
             self.blank = find_blank_line(text, from).unwrap_or((usize::MAX, usize::MAX));
@@ -126,7 +139,9 @@ impl<'t> InlineEnds<'t> {
 
     /// The end of `$…$` opened at `at`, after its closing `$`.
     fn read(&mut self, at: usize) -> Option<usize> {
-        if is_space_at(self.text, Some(at + 1)) || self.text[at + 1..].starts_with('$') {
+        if is_space_at(self.text, Some(at + 1))
+            || self.text.get(at + 1..).unwrap_or_default().starts_with('$')
+        {
             return None;
         }
         self.advance(at + 1);
@@ -144,10 +159,14 @@ pub(crate) fn split_comment_math(text: &str) -> Vec<CommentMathPart<'_>> {
     let mut next = text.find('$');
     while let Some(at) = next {
         if is_escaped(text, at) {
-            next = text[at + 1..].find('$').map(|i| at + 1 + i);
+            next = text
+                .get(at + 1..)
+                .unwrap_or_default()
+                .find('$')
+                .map(|i| at + 1 + i);
             continue;
         }
-        let display = text[at..].starts_with("$$");
+        let display = text.get(at..).unwrap_or_default().starts_with("$$");
         let end = if display {
             read_display(text, at)
         } else {
@@ -155,17 +174,23 @@ pub(crate) fn split_comment_math(text: &str) -> Vec<CommentMathPart<'_>> {
         };
         let Some(end) = end else {
             let skip = at + if display { 2 } else { 1 };
-            next = text[skip..].find('$').map(|i| skip + i);
+            next = text
+                .get(skip..)
+                .unwrap_or_default()
+                .find('$')
+                .map(|i| skip + i);
             continue;
         };
         if at > start {
-            parts.push(CommentMathPart::Text(&text[start..at]));
+            parts.push(CommentMathPart::Text(
+                text.get(start..at).unwrap_or_default(),
+            ));
         }
-        let raw = &text[at..end];
+        let raw = text.get(at..end).unwrap_or_default();
         let source = if display {
-            raw[2..raw.len() - 2].trim()
+            raw.get(2..raw.len() - 2).unwrap_or_default().trim()
         } else {
-            &raw[1..raw.len() - 1]
+            raw.get(1..raw.len() - 1).unwrap_or_default()
         };
         parts.push(CommentMathPart::Math {
             source,
@@ -173,10 +198,14 @@ pub(crate) fn split_comment_math(text: &str) -> Vec<CommentMathPart<'_>> {
             raw,
         });
         start = end;
-        next = text[end..].find('$').map(|i| end + i);
+        next = text
+            .get(end..)
+            .unwrap_or_default()
+            .find('$')
+            .map(|i| end + i);
     }
     if start < text.len() || parts.is_empty() {
-        parts.push(CommentMathPart::Text(&text[start..]));
+        parts.push(CommentMathPart::Text(text.get(start..).unwrap_or_default()));
     }
     parts
 }
@@ -188,9 +217,9 @@ mod tests {
     fn math(raw: &str) -> CommentMathPart<'_> {
         let display = raw.starts_with("$$");
         let source = if display {
-            raw[2..raw.len() - 2].trim()
+            raw.get(2..raw.len() - 2).unwrap_or_default().trim()
         } else {
-            &raw[1..raw.len() - 1]
+            raw.get(1..raw.len() - 1).unwrap_or_default()
         };
         Math {
             source,

@@ -98,7 +98,15 @@ fn text_of(message: &ChatMessageData) -> String {
         .iter()
         .filter_map(|part| match part {
             ChatPart::Text(text) => Some(text.text.as_str()),
-            _ => None,
+            ChatPart::Reasoning(_)
+            | ChatPart::ToolCall(_)
+            | ChatPart::Question(_)
+            | ChatPart::Plan(_)
+            | ChatPart::Sources(_)
+            | ChatPart::Files(_)
+            | ChatPart::Code(_)
+            | ChatPart::Diff(_)
+            | ChatPart::Custom(_) => None,
         })
         .collect::<Vec<_>>()
         .join("|")
@@ -149,7 +157,16 @@ fn call_status(message: &ChatMessageData, id: &str) -> ToolCallStatus {
         .iter()
         .find_map(|part| match part {
             ChatPart::ToolCall(tool) if tool.call.id == id => Some(tool.call.status),
-            _ => None,
+            ChatPart::Text(_)
+            | ChatPart::Reasoning(_)
+            | ChatPart::ToolCall(_)
+            | ChatPart::Question(_)
+            | ChatPart::Plan(_)
+            | ChatPart::Sources(_)
+            | ChatPart::Files(_)
+            | ChatPart::Code(_)
+            | ChatPart::Diff(_)
+            | ChatPart::Custom(_) => None,
         })
         .expect("the call")
 }
@@ -365,7 +382,15 @@ fn rc_chat_controller_1_7_timing_from_the_first_event() {
     );
     let duration = f.last().parts.iter().find_map(|part| match part {
         ChatPart::ToolCall(tool) => tool.call.duration_ms,
-        _ => None,
+        ChatPart::Text(_)
+        | ChatPart::Reasoning(_)
+        | ChatPart::Question(_)
+        | ChatPart::Plan(_)
+        | ChatPart::Sources(_)
+        | ChatPart::Files(_)
+        | ChatPart::Code(_)
+        | ChatPart::Diff(_)
+        | ChatPart::Custom(_) => None,
     });
     assert_eq!(duration, Some(1500));
 }

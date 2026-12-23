@@ -80,7 +80,7 @@ fn line_change(kind: MergeChunkKind, side: usize) -> LineChange {
         _ if side == 1 => LineChange::Changed,
         MergeChunkKind::Ours if side == 0 => LineChange::Changed,
         MergeChunkKind::Theirs if side == 2 => LineChange::Changed,
-        _ => LineChange::Unchanged,
+        MergeChunkKind::Ours | MergeChunkKind::Theirs => LineChange::Unchanged,
     }
 }
 
@@ -173,15 +173,19 @@ pub(crate) fn conflict_text(
 ) -> String {
     match resolution {
         MergeConflictResolution::Edited(text) => text.clone(),
-        _ => conflict_lines(chunk, resolution, markers).join("\n"),
+        MergeConflictResolution::Unresolved
+        | MergeConflictResolution::Ours
+        | MergeConflictResolution::Theirs
+        | MergeConflictResolution::Both
+        | MergeConflictResolution::Base => conflict_lines(chunk, resolution, markers).join("\n"),
     }
 }
 
 /// The first line break of a text, `\n` when it has none.
 fn line_break(text: &str) -> &'static str {
     match text.find(['\r', '\n']) {
-        Some(at) if text[at..].starts_with("\r\n") => "\r\n",
-        Some(at) if text[at..].starts_with('\r') => "\r",
+        Some(at) if text.get(at..).unwrap_or_default().starts_with("\r\n") => "\r\n",
+        Some(at) if text.get(at..).unwrap_or_default().starts_with('\r') => "\r",
         _ => "\n",
     }
 }

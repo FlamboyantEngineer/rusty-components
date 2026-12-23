@@ -205,7 +205,7 @@ impl StateCount {
             Self::Notification(count) if count > NOTIFICATION_COUNT_MAX => {
                 format!("{NOTIFICATION_COUNT_MAX}+")
             }
-            _ => self.value().to_string(),
+            Self::Structural(_) | Self::Notification(_) => self.value().to_string(),
         }
     }
 }

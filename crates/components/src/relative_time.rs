@@ -74,7 +74,10 @@ fn parse(text: &str) -> Option<Value> {
     } else if let Some(at) = rest.rfind(['+', '-']) {
         let (clock, zone) = rest.split_at(at);
         let sign = if zone.starts_with('-') { -1 } else { 1 };
-        (clock, Some(sign * parse_offset(&zone[1..])?))
+        (
+            clock,
+            Some(sign * parse_offset(zone.get(1..).unwrap_or_default())?),
+        )
     } else if zoned {
         return None;
     } else {

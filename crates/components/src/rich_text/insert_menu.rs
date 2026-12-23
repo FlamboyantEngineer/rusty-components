@@ -169,6 +169,10 @@ struct MenuKeys {
 }
 
 /// Reads and takes the open menu's keys; keys an input method owns are left alone.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's keys: only the named ones act here, and egui adds more"
+)]
 fn menu_keys(ui: &Ui) -> MenuKeys {
     let mut keys = MenuKeys::default();
     ui.input_mut(|input| {

@@ -298,7 +298,7 @@ impl<'a> CascaderField<'a> {
         memory.typeahead = Typeahead::default();
         match &*self.value {
             Some(path) if !path.is_empty() => {
-                memory.active = path[..path.len() - 1].to_vec();
+                memory.active = path.get(..path.len() - 1).unwrap_or_default().to_vec();
                 memory.pending = Some(Pending {
                     path: path.clone(),
                     into: false,
@@ -543,7 +543,7 @@ impl<'a> CascaderField<'a> {
             .take(branches)
             .find(|(_, option)| option.children.is_none())
         {
-            let path = pending.path[..=level].to_vec();
+            let path = pending.path.get(..=level).unwrap_or_default().to_vec();
             if waiting.has_children && !memory.requested.contains(&path) {
                 memory.requested.push(path.clone());
                 outcome.load_requested.push(path);
@@ -603,7 +603,7 @@ impl<'a> CascaderField<'a> {
         let levels = self.levels(&memory.active);
         for (level, kind) in levels.iter().enumerate() {
             if matches!(kind, Level::Loading) {
-                let path = memory.active[..level].to_vec();
+                let path = memory.active.get(..level).unwrap_or_default().to_vec();
                 if !memory.requested.contains(&path) {
                     memory.requested.push(path.clone());
                     outcome.load_requested.push(path);
@@ -646,7 +646,7 @@ impl<'a> CascaderField<'a> {
                             let name = if level == 0 {
                                 self.options.label.clone()
                             } else {
-                                walk(self.items, &memory.active[..level])
+                                walk(self.items, memory.active.get(..level).unwrap_or_default())
                                     .last()
                                     .map_or_else(String::new, |option| option.label.clone())
                             };
@@ -700,7 +700,10 @@ impl<'a> CascaderField<'a> {
                                                                 );
                                                                 if button.clicked() {
                                                                     retry = Some(
-                                                                        memory.active[..level]
+                                                                        memory
+                                                                            .active
+                                                                            .get(..level)
+                                                                            .unwrap_or_default()
                                                                             .to_vec(),
                                                                     );
                                                                 }
@@ -820,7 +823,11 @@ impl<'a> CascaderField<'a> {
             let active = memory.active.get(level) == Some(&option.id);
             let chosen_leaf = self.value.as_ref().is_some_and(|path| {
                 path.len() == level + 1
-                    && path[..level] == memory.active[..level.min(memory.active.len())]
+                    && path.get(..level).unwrap_or_default()
+                        == memory
+                            .active
+                            .get(..level.min(memory.active.len()))
+                            .unwrap_or_default()
                     && path[level] == option.id
             });
             let row_id = id.with(("option", level, option.id.as_str()));
@@ -832,7 +839,11 @@ impl<'a> CascaderField<'a> {
                 if option.is_branch() {
                     *moves = Some(Move::Open(level, option.id.clone(), false));
                 } else {
-                    let mut path = memory.active[..level.min(memory.active.len())].to_vec();
+                    let mut path = memory
+                        .active
+                        .get(..level.min(memory.active.len()))
+                        .unwrap_or_default()
+                        .to_vec();
                     path.push(option.id.clone());
                     *chosen = Some(path);
                 }

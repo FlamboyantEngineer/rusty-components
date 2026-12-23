@@ -172,16 +172,33 @@ fn harness(opener: Opener) -> Harness<'static, State> {
         )
 }
 
+/// The button or combo box labelled after the opener.
+fn labelled_trigger<'h>(harness: &'h Harness<'_, State>) -> egui_kittest::Node<'h> {
+    harness
+        .query_all_by_label_contains("Opener")
+        .find(|node| matches!(node.accesskit_node().role(), Role::Button | Role::ComboBox))
+        .expect("a trigger")
+}
+
 /// The widget a press opens: the button of a field that has one beside its text.
 fn trigger<'h>(harness: &'h Harness<'_, State>, opener: Opener) -> egui_kittest::Node<'h> {
     match opener {
         Opener::Date | Opener::DateRange => harness.get_by_role_and_label(Role::Button, "Calendar"),
         Opener::TypedColor => harness.get_by_role_and_label(Role::Button, "Opener picker"),
         Opener::Combobox => harness.get_by_role_and_label(Role::ComboBox, "Opener"),
-        _ => harness
-            .query_all_by_label_contains("Opener")
-            .find(|node| matches!(node.accesskit_node().role(), Role::Button | Role::ComboBox))
-            .expect("a trigger"),
+        #[cfg(feature = "data-views")]
+        Opener::TimeZone => labelled_trigger(harness),
+        Opener::SelectField
+        | Opener::FilteredSelect
+        | Opener::Cascader
+        | Opener::Period
+        | Opener::Color
+        | Opener::RelativeDate
+        | Opener::RelativeCalendar
+        | Opener::DropdownMenu
+        | Opener::Submenu
+        | Opener::Select
+        | Opener::Popover => labelled_trigger(harness),
     }
 }
 

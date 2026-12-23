@@ -1150,7 +1150,7 @@ impl<T> Board<'_, T> {
                         Step::Previous => position.checked_sub(1),
                         Step::Next => Some(position + 1),
                         Step::First => Some(0),
-                        _ => place.cell.len().checked_sub(1),
+                        Step::Last | Step::Left | Step::Right => place.cell.len().checked_sub(1),
                     };
                     if let Some(next) = next.and_then(cell_key) {
                         memory.focus = Some(next.clone());
@@ -1192,7 +1192,7 @@ impl<T> Board<'_, T> {
                             .neighbours
                             .0
                             .map(|cards| across(place.column - 1, cards)),
-                        _ => place
+                        Step::First | Step::Last | Step::Right => place
                             .neighbours
                             .1
                             .map(|cards| across(place.column + 1, cards)),

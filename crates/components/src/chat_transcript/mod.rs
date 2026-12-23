@@ -952,7 +952,10 @@ impl<'a> ChatTranscript<'a> {
     /// (`isAfterStoppedReply`).
     fn steers(&self, memory: &Memory, index: usize) -> bool {
         memory.was_replying
-            && self.entries[..index]
+            && self
+                .entries
+                .get(..index)
+                .unwrap_or_default()
                 .iter()
                 .rev()
                 .filter_map(TranscriptEntry::message_ref)
@@ -1214,7 +1217,10 @@ impl<'a> ChatTranscript<'a> {
         };
         PADDING
             + history
-            + self.entries[..index]
+            + self
+                .entries
+                .get(..index)
+                .unwrap_or_default()
                 .iter()
                 .map(|e| {
                     memory

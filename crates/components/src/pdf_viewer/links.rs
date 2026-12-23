@@ -204,7 +204,10 @@ impl PdfViewer<'_> {
             .collect();
         for (at, link) in links.iter().enumerate() {
             let first = at.saturating_sub(1);
-            if !there[first..links.len().min(at + 2)].contains(&true)
+            if !there
+                .get(first..links.len().min(at + 2))
+                .unwrap_or_default()
+                .contains(&true)
                 && at != 0
                 && at + 1 != links.len()
             {

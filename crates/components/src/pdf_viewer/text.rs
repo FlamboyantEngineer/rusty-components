@@ -102,7 +102,9 @@ impl PageText {
 
     /// The text of `range`.
     pub(crate) fn slice(&self, range: Range<usize>) -> String {
-        self.chars[range.start.min(self.chars.len())..range.end.min(self.chars.len())]
+        self.chars
+            .get(range.start.min(self.chars.len())..range.end.min(self.chars.len()))
+            .unwrap_or_default()
             .iter()
             .collect()
     }
@@ -115,7 +117,9 @@ impl PageText {
                 let start = range.start.max(line.start);
                 let end = range.end.min(line.end);
                 (start < end).then(|| {
-                    self.boxes[start..end]
+                    self.boxes
+                        .get(start..end)
+                        .unwrap_or_default()
                         .iter()
                         .fold(Rect::NOTHING, |all, rect| all.union(*rect))
                 })

@@ -83,7 +83,13 @@ fn value_control(
         ValueKind::Text => {
             let mut text = match shown {
                 FilterValue::Text(text) => text,
-                _ => String::new(),
+                FilterValue::Null
+                | FilterValue::Number(_)
+                | FilterValue::NumberRange(_)
+                | FilterValue::Date(_)
+                | FilterValue::DateRange(_)
+                | FilterValue::List(_)
+                | FilterValue::Boolean(_) => String::new(),
             };
             let before = text.clone();
             let _ = TextField::new(label, &mut text)
@@ -99,7 +105,13 @@ fn value_control(
         ValueKind::Number => {
             let mut number = match shown {
                 FilterValue::Number(number) => Some(number),
-                _ => None,
+                FilterValue::Null
+                | FilterValue::Text(_)
+                | FilterValue::NumberRange(_)
+                | FilterValue::Date(_)
+                | FilterValue::DateRange(_)
+                | FilterValue::List(_)
+                | FilterValue::Boolean(_) => None,
             };
             let before = number;
             let _ = NumberField::new(label, &mut number)
@@ -115,7 +127,13 @@ fn value_control(
         ValueKind::NumberRange => {
             let mut bounds = match shown {
                 FilterValue::NumberRange(bounds) => bounds,
-                _ => NumberBounds::default(),
+                FilterValue::Null
+                | FilterValue::Text(_)
+                | FilterValue::Number(_)
+                | FilterValue::Date(_)
+                | FilterValue::DateRange(_)
+                | FilterValue::List(_)
+                | FilterValue::Boolean(_) => NumberBounds::default(),
             };
             let before = bounds;
             // `.ui-filter-bar__value[role='group']`: two equal columns, 8 apart (6 in a rule).
@@ -146,7 +164,14 @@ fn value_control(
         ValueKind::Date => {
             let mut day = match shown {
                 FilterValue::Date(day) if !day.is_empty() => Some(day),
-                _ => None,
+                FilterValue::Null
+                | FilterValue::Text(_)
+                | FilterValue::Number(_)
+                | FilterValue::NumberRange(_)
+                | FilterValue::Date(_)
+                | FilterValue::DateRange(_)
+                | FilterValue::List(_)
+                | FilterValue::Boolean(_) => None,
             };
             let before = day.clone();
             let mut editor = DateTimeField::date(label, &mut day)
@@ -165,7 +190,13 @@ fn value_control(
         ValueKind::DateRange => {
             let mut range: Option<DateRange> = match shown {
                 FilterValue::DateRange(range) => Some(range),
-                _ => None,
+                FilterValue::Null
+                | FilterValue::Text(_)
+                | FilterValue::Number(_)
+                | FilterValue::NumberRange(_)
+                | FilterValue::Date(_)
+                | FilterValue::List(_)
+                | FilterValue::Boolean(_) => None,
             };
             let before = range.clone();
             let mut editor = DateTimeField::date_range(label, &mut range)
@@ -184,7 +215,13 @@ fn value_control(
         ValueKind::List => {
             let mut values = match shown {
                 FilterValue::List(values) => values,
-                _ => Vec::new(),
+                FilterValue::Null
+                | FilterValue::Text(_)
+                | FilterValue::Number(_)
+                | FilterValue::NumberRange(_)
+                | FilterValue::Date(_)
+                | FilterValue::DateRange(_)
+                | FilterValue::Boolean(_) => Vec::new(),
             };
             let before = values.clone();
             if field.kind == FilterFieldType::Person {
@@ -211,7 +248,13 @@ fn value_control(
         ValueKind::Boolean => {
             let mut value = match shown {
                 FilterValue::Boolean(value) => Some(value),
-                _ => None,
+                FilterValue::Null
+                | FilterValue::Text(_)
+                | FilterValue::Number(_)
+                | FilterValue::NumberRange(_)
+                | FilterValue::Date(_)
+                | FilterValue::DateRange(_)
+                | FilterValue::List(_) => None,
             };
             let before = value;
             let _ = BooleanField::new(label, &mut value)

@@ -75,7 +75,15 @@ pub(crate) fn last_words(messages: &[ChatMessageData]) -> String {
                 .iter()
                 .filter_map(|part| match part {
                     ChatPart::Text(text) => Some(text.text.to_lowercase()),
-                    _ => None,
+                    ChatPart::Reasoning(_)
+                    | ChatPart::ToolCall(_)
+                    | ChatPart::Question(_)
+                    | ChatPart::Plan(_)
+                    | ChatPart::Sources(_)
+                    | ChatPart::Files(_)
+                    | ChatPart::Code(_)
+                    | ChatPart::Diff(_)
+                    | ChatPart::Custom(_) => None,
                 })
                 .collect::<String>()
         })

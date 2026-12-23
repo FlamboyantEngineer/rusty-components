@@ -138,7 +138,9 @@ pub fn transfer_list(ui: &mut Ui, state: &mut ArrangeState) {
         |ui| {
             let items: Vec<TransferItem> = ["Alpha", "Beta", "Gamma"]
                 .into_iter()
-                .map(|label| TransferItem::new(label[..1].to_lowercase(), label))
+                .map(|label| {
+                    TransferItem::new(label.get(..1).unwrap_or_default().to_lowercase(), label)
+                })
                 .collect();
             let _ = TransferList::new("locked", "Locked", &items)
                 .enabled(false)
@@ -283,7 +285,7 @@ fn related(item: &RelationItem, direction: RelationDirection) -> Vec<RelationIte
         .filter_map(|(from, to)| match direction {
             RelationDirection::Upstream if *to == item.id => Some(relation_item(from)),
             RelationDirection::Downstream if *from == item.id => Some(relation_item(to)),
-            _ => None,
+            RelationDirection::Upstream | RelationDirection::Downstream => None,
         })
         .collect()
 }

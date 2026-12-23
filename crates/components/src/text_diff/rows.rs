@@ -253,7 +253,11 @@ fn fold_lines<'a>(
         count,
         first_id: lines[lead].line.id.clone(),
     };
-    (&lines[..lead], Some(fold), &lines[lines.len() - trail..])
+    (
+        lines.get(..lead).unwrap_or_default(),
+        Some(fold),
+        lines.get(lines.len() - trail..).unwrap_or_default(),
+    )
 }
 
 /// The rows of a diff: unified (removed lines before added ones, `old` and `new` the same line)

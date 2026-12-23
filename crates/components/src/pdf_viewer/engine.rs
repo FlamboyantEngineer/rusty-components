@@ -279,7 +279,9 @@ fn open(bytes: Arc<[u8]>, password: Option<&str>) -> Result<Pdf, OpenError> {
     };
     opened.map_err(|error| match error {
         LoadPdfError::Decryption(DecryptionError::PasswordProtected) => OpenError::Locked,
-        other => OpenError::Invalid(other.to_string()),
+        other @ (LoadPdfError::Decryption(_) | LoadPdfError::Invalid) => {
+            OpenError::Invalid(other.to_string())
+        }
     })
 }
 
@@ -694,7 +696,7 @@ mod tests {
     fn opened(engine: &mut Engine, ctx: &Context) -> Result<usize, OpenError> {
         answered(engine, ctx, |done| match done {
             Done::Opened { result, .. } => Some(result.map(|(sizes, _)| sizes.len())),
-            _ => None,
+            Done::Rendered { .. } | Done::Text { .. } => None,
         })
     }
 
@@ -803,7 +805,7 @@ mod tests {
         let drawn = |engine: &mut Engine| {
             answered(engine, &ctx, |done| match done {
                 Done::Rendered { key, result, .. } => Some((key.page, result.is_ok())),
-                _ => None,
+                Done::Opened { .. } | Done::Text { .. } => None,
             })
         };
         assert_eq!(drawn(&mut engine), (0, false));

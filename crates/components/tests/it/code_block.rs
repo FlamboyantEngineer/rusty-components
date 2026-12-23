@@ -35,7 +35,9 @@ fn copied(harness: &mut Harness<'_, Host>, label: &str) -> Option<String> {
         .iter()
         .find_map(|command| match command {
             egui::OutputCommand::CopyText(text) => Some(text.clone()),
-            _ => None,
+            egui::OutputCommand::TextSelectionSettled(_)
+            | egui::OutputCommand::CopyImage(_)
+            | egui::OutputCommand::OpenUrl(_) => None,
         })
 }
 
@@ -117,6 +119,10 @@ fn overflowing_code_takes_focus() {
 
 /// Every painted text section of the last frame: its text, colour and whether it is italic.
 fn painted_sections(harness: &Harness<'_, Host>) -> Vec<(String, egui::Color32, bool)> {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an egui enum: only the named variants act here, and egui adds more"
+    )]
     fn collect(shape: &egui::Shape, out: &mut Vec<(String, egui::Color32, bool)>) {
         match shape {
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, out)),

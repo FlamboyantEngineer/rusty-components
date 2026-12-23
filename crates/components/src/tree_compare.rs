@@ -817,7 +817,7 @@ fn paint_row(
             TreeChange::Added => Glyph::Plus,
             TreeChange::Removed => Glyph::Minus,
             TreeChange::Changed => Glyph::PencilSquare,
-            _ => Glyph::Pan,
+            TreeChange::Unchanged | TreeChange::Moved => Glyph::Pan,
         };
         let side_len = tokens.icon_size_sm;
         let center = pos2(inner.left() + cell + MARKER / 2.0, rect.center().y);

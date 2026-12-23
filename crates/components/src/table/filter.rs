@@ -59,7 +59,7 @@ pub fn filter_set_text(value: &CellValue) -> Option<String> {
         CellValue::Empty => None,
         CellValue::Bool(on) => Some(on.to_string()),
         CellValue::Date(date) => Some(date.to_string()),
-        other => other.text(),
+        other @ (CellValue::Text(_) | CellValue::Number(_)) => other.text(),
     }
 }
 
@@ -68,7 +68,7 @@ fn cell_day(value: &CellValue) -> Option<String> {
     let day = match value {
         CellValue::Date(date) => date.to_string(),
         CellValue::Text(text) => text.get(..10)?.to_owned(),
-        _ => return None,
+        CellValue::Empty | CellValue::Number(_) | CellValue::Bool(_) => return None,
     };
     let date = crate::Date::parse(&day)?;
     let (year, _, _) = date.ymd();

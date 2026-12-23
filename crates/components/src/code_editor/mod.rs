@@ -423,7 +423,7 @@ impl<'a> CodeEditor<'a> {
             .max(120.0);
         let width = match self.resize {
             CodeResize::Both if self.multiline => memory.width.unwrap_or(width).max(200.0),
-            _ => width,
+            CodeResize::Vertical | CodeResize::Both | CodeResize::None => width,
         };
 
         let top_left = ui.cursor().min;
@@ -578,9 +578,21 @@ impl<'a> CodeEditor<'a> {
             let (mut at, mut counted) = (0, 0);
             for (index, range) in matches.iter().enumerate().filter(|(_, range)| near(range)) {
                 let current = memory.search.current == Some(index);
-                counted += self.value[at..range.start].chars().count();
+                counted += self
+                    .value
+                    .get(at..range.start)
+                    .unwrap_or_default()
+                    .chars()
+                    .count();
                 at = range.start;
-                let chars = counted..counted + self.value[range.clone()].chars().count();
+                let chars = counted
+                    ..counted
+                        + self
+                            .value
+                            .get(range.clone())
+                            .unwrap_or_default()
+                            .chars()
+                            .count();
                 for rect in paint::range_rects(&galley, chars) {
                     let rect = rect.translate(galley_pos.to_vec2());
                     let corner = rusty_theme::radius(theme.tokens.radius_xs);

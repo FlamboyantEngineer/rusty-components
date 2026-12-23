@@ -79,7 +79,7 @@ fn fresh_ids(
                 .map(|child| fresh_ids(tr, child, ids))
                 .collect::<Result<_, _>>()?,
         ),
-        other => other,
+        other @ (TreeContent::Inline(_) | TreeContent::Leaf) => other,
     };
     Ok(BlockTree {
         id,
@@ -159,7 +159,7 @@ pub(super) fn insert_block(
                 .iter()
                 .copied()
                 .find(|&child| schema.block(child).content == ContentKind::Inline),
-            _ => None,
+            ContentKind::Inline | ContentKind::Leaf => None,
         },
     };
     state.change(EditKind::Structure, |tr| {
@@ -202,7 +202,7 @@ pub(super) fn move_block(state: &mut EditorState, direction: BlockDirection) -> 
     let to = match direction {
         BlockDirection::Up if range.start > 0 => range.start - 1,
         BlockDirection::Down if range.end < count => range.start + 1,
-        _ => return Ok(None),
+        BlockDirection::Up | BlockDirection::Down => return Ok(None),
     };
     let selection = state.selection();
     state.change(EditKind::Structure, |tr| {

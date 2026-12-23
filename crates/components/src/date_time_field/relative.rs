@@ -156,7 +156,7 @@ impl<'a> RelativePreset<'a> {
                 PresetValue::Range(DateRange::new(start.to_string(), end.to_string()))
             }
             DateTimeMode::DateTime => PresetValue::Single(with_time_of(moved, now)),
-            _ => PresetValue::Single(moved.to_string()),
+            DateTimeMode::Date | DateTimeMode::Time => PresetValue::Single(moved.to_string()),
         })
     }
 }
@@ -370,7 +370,7 @@ impl<'a> RelativeDateField<'a> {
     fn days_of(&self, value: &PresetValue) -> Option<Vec<Date>> {
         let day = |text: &str| match self.mode {
             DateTimeMode::DateTime => parse(text, DateTimeMode::DateTime)?.date,
-            _ => Date::parse(text),
+            DateTimeMode::Date | DateTimeMode::Time | DateTimeMode::DateRange => Date::parse(text),
         };
         match (value, self.mode) {
             (PresetValue::Range(range), DateTimeMode::DateRange) => {
@@ -443,7 +443,9 @@ impl<'a> RelativeDateField<'a> {
                     .now
                     .and_then(|now| describe_relative_time(text, now, 0, 0))
                     .map_or_else(|| text.to_owned(), |described| described.absolute),
-                _ => Date::parse(text).map_or_else(|| text.to_owned(), Date::medium),
+                DateTimeMode::Date | DateTimeMode::Time | DateTimeMode::DateRange => {
+                    Date::parse(text).map_or_else(|| text.to_owned(), Date::medium)
+                }
             }
         };
         let words = |text: &str| -> (String, Option<Relation>) {
@@ -743,7 +745,9 @@ impl<'a> RelativeDateField<'a> {
                             DateTimeMode::DateTime => {
                                 with_time_of(day, self.now.unwrap_or_default())
                             }
-                            _ => day.to_string(),
+                            DateTimeMode::Date | DateTimeMode::Time | DateTimeMode::DateRange => {
+                                day.to_string()
+                            }
                         })),
                     };
                     if let Some(value) = picked {

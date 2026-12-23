@@ -356,7 +356,15 @@ impl<'a> ChatParts<'a> {
         // Borrowed when one part holds the sources, as usual.
         let mut sources = self.parts.iter().filter_map(|part| match part {
             ChatPart::Sources(sources) => Some(sources.sources.as_slice()),
-            _ => None,
+            ChatPart::Text(_)
+            | ChatPart::Reasoning(_)
+            | ChatPart::ToolCall(_)
+            | ChatPart::Question(_)
+            | ChatPart::Plan(_)
+            | ChatPart::Files(_)
+            | ChatPart::Code(_)
+            | ChatPart::Diff(_)
+            | ChatPart::Custom(_) => None,
         });
         let citations: Cow<'_, [ChatSource]> = match (sources.next(), sources.next()) {
             (None, _) => Cow::Borrowed(&[]),
@@ -819,7 +827,14 @@ impl Drawer<'_, '_> {
                     ui.push_id(step.key(*index), |ui| match step {
                         ChatPart::Reasoning(reasoning) => self.reasoning(ui, reasoning),
                         ChatPart::ToolCall(call) => self.tool_call(ui, call),
-                        _ => {}
+                        ChatPart::Text(_)
+                        | ChatPart::Question(_)
+                        | ChatPart::Plan(_)
+                        | ChatPart::Sources(_)
+                        | ChatPart::Files(_)
+                        | ChatPart::Code(_)
+                        | ChatPart::Diff(_)
+                        | ChatPart::Custom(_) => {}
                     });
                 }
             });
@@ -836,7 +851,16 @@ fn running_kind(steps: &[(usize, &ChatPart)]) -> Option<ChatToolKind> {
         ChatPart::ToolCall(call) if call.call.status == ToolCallStatus::Running => {
             Some(call.call.kind)
         }
-        _ => None,
+        ChatPart::Text(_)
+        | ChatPart::Reasoning(_)
+        | ChatPart::ToolCall(_)
+        | ChatPart::Question(_)
+        | ChatPart::Plan(_)
+        | ChatPart::Sources(_)
+        | ChatPart::Files(_)
+        | ChatPart::Code(_)
+        | ChatPart::Diff(_)
+        | ChatPart::Custom(_) => None,
     })
 }
 

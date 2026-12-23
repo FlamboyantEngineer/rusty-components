@@ -82,8 +82,15 @@ fn check_json(reading: &JsonReading, first_line: usize, schema: Option<&JsonSche
     let diagnostics: Vec<CodeDiagnostic> = json::schema::validate(tree, schema)
         .into_iter()
         .map(|issue| {
-            start = (issue.start, start.1.after(&source[start.0..issue.start]));
-            let end = start.1.after(&source[issue.start..issue.end]);
+            start = (
+                issue.start,
+                start
+                    .1
+                    .after(source.get(start.0..issue.start).unwrap_or_default()),
+            );
+            let end = start
+                .1
+                .after(source.get(issue.start..issue.end).unwrap_or_default());
             CodeDiagnostic::error(start.1.line + first_line - 1, issue.message)
                 .column(start.1.column)
                 .end(end.line + first_line - 1, end.column)

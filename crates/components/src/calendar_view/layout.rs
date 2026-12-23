@@ -222,7 +222,10 @@ pub(crate) fn layout_week(
                 lanes.push(vec![false; days.len()]);
                 lanes.len() - 1
             });
-            for taken in &mut lanes[lane][column..column + span] {
+            for taken in lanes[lane]
+                .get_mut(column..column + span)
+                .unwrap_or_default()
+            {
                 *taken = true;
             }
             Segment {

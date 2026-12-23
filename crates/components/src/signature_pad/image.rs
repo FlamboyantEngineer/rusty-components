@@ -40,7 +40,10 @@ fn sniff(bytes: &[u8]) -> Option<&'static str> {
         Some("image/jpeg")
     } else if bytes.starts_with(b"GIF8") {
         Some("image/gif")
-    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+    } else if bytes.len() >= 12
+        && bytes.get(..4).unwrap_or_default() == b"RIFF"
+        && bytes.get(8..12).unwrap_or_default() == b"WEBP"
+    {
         Some("image/webp")
     } else {
         None

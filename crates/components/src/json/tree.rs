@@ -150,7 +150,7 @@ fn read_scalar(text: &str, kind: Kind) -> Option<Scalar> {
             "false" => Scalar::Bool(false),
             _ => Scalar::Null,
         },
-        _ => return None,
+        Kind::Space | Kind::Punctuation | Kind::Invalid => return None,
     })
 }
 
@@ -189,7 +189,7 @@ pub(crate) fn parse_tree(source: &str) -> Option<Node> {
     let mut stack: Vec<Open> = Vec::new();
     let mut root = None;
     for token in placed_tokens(source) {
-        let text = &source[token.start..token.end];
+        let text = source.get(token.start..token.end).unwrap_or_default();
         match text {
             ":" | "," => continue,
             "}" | "]" => {
@@ -291,7 +291,7 @@ fn step(frame: &mut Frame, text: &str, kind: Kind) {
 
 /// Moves the reader past one token; answers whether a whole root value has been read.
 fn advance(stack: &mut Vec<Frame>, source: &str, token: Placed) -> bool {
-    let text = &source[token.start..token.end];
+    let text = source.get(token.start..token.end).unwrap_or_default();
     if text == "{" || text == "[" {
         let object = text == "{";
         stack.push(Frame {
@@ -318,7 +318,7 @@ fn collect_keys(source: &str, tokens: impl Iterator<Item = Placed>, start: usize
     let mut keys = Vec::new();
     let mut depth = 0_i32;
     for token in tokens.filter(|token| token.start > start) {
-        let text = &source[token.start..token.end];
+        let text = source.get(token.start..token.end).unwrap_or_default();
         if text == "{" || text == "[" {
             depth += 1;
         } else if text == "}" || text == "]" {

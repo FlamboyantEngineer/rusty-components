@@ -113,7 +113,7 @@ pub fn normalize_match_text(text: &str, options: MatchOptions) -> String {
 fn normalize_clusters(text: &str, options: MatchOptions) -> String {
     let mut out = String::with_capacity(text.len());
     for cluster in clusters(text) {
-        fold_cluster(&text[cluster], options, &mut out);
+        fold_cluster(text.get(cluster).unwrap_or_default(), options, &mut out);
     }
     out
 }
@@ -168,7 +168,11 @@ impl Folded {
         let mut ends = vec![true];
         for (index, cluster) in clusters.iter().enumerate() {
             let before = text.len();
-            fold_cluster(&original[cluster.clone()], options, &mut text);
+            fold_cluster(
+                original.get(cluster.clone()).unwrap_or_default(),
+                options,
+                &mut text,
+            );
             for byte in before..text.len() {
                 cluster_of.push(index);
                 starts.push(byte == before);
@@ -203,12 +207,16 @@ fn word_char(c: char) -> bool {
 /// Whether a match of `range` in `text` starts a word, and, for a term shorter than three
 /// characters, also ends it (RC-TEXT-MATCH-1.3).
 pub fn is_word_match_at(text: &str, range: Range<usize>, term_chars: usize) -> bool {
-    let starts_word = text[..range.start]
+    let starts_word = text
+        .get(..range.start)
+        .unwrap_or_default()
         .chars()
         .next_back()
         .is_none_or(|c| !word_char(c));
     let ends_word = term_chars >= 3
-        || text[range.end..]
+        || text
+            .get(range.end..)
+            .unwrap_or_default()
             .chars()
             .next()
             .is_none_or(|c| !word_char(c));
@@ -225,7 +233,7 @@ fn next_hit(
     options: MatchOptions,
 ) -> Option<(Range<usize>, usize)> {
     let chars = term.chars().count();
-    while let Some(offset) = folded.text[from..].find(term) {
+    while let Some(offset) = folded.text.get(from..).unwrap_or_default().find(term) {
         let start = from + offset;
         let end = start + term.len();
         let hit = folded
@@ -235,7 +243,10 @@ fn next_hit(
             return Some((range, end));
         }
         from = start
-            + folded.text[start..]
+            + folded
+                .text
+                .get(start..)
+                .unwrap_or_default()
                 .chars()
                 .next()
                 .map_or(1, char::len_utf8);
@@ -445,9 +456,13 @@ pub(crate) fn match_job(
     let mut job = LayoutJob::default();
     let mut at = 0;
     for hit in &ranges {
-        job.append(&text[at..hit.range.start], 0.0, plain.clone());
         job.append(
-            &text[hit.range.clone()],
+            text.get(at..hit.range.start).unwrap_or_default(),
+            0.0,
+            plain.clone(),
+        );
+        job.append(
+            text.get(hit.range.clone()).unwrap_or_default(),
             0.0,
             TextFormat {
                 background: mark_color(theme, hit.term),
@@ -456,7 +471,7 @@ pub(crate) fn match_job(
         );
         at = hit.range.end;
     }
-    job.append(&text[at..], 0.0, plain);
+    job.append(text.get(at..).unwrap_or_default(), 0.0, plain);
     job
 }
 

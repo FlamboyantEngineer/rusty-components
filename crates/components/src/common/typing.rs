@@ -32,6 +32,10 @@ enum Turn {
     Caret(Key),
 }
 
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's keys: only the named ones act here, and egui adds more"
+)]
 fn turn(event: &Event) -> Option<Turn> {
     match event {
         Event::Text(_) | Event::Paste(_) | Event::Cut | Event::Ime(ImeEvent::Commit(_)) => {
@@ -64,6 +68,10 @@ fn is_typing(event: &Event) -> bool {
 
 /// Takes the keys pressed while an input method composes out of `events`: they choose and confirm
 /// its candidates.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's input events: this reads only the ones it names, and egui adds more"
+)]
 fn hold_composition(events: &mut Vec<Event>, composing: &mut bool) {
     events.retain(|event| match event {
         Event::Ime(ImeEvent::Preedit { text, .. }) => {

@@ -403,7 +403,7 @@ impl ProseTable {
                         let role = match part {
                             Part::Head => Role::ColumnHeader,
                             _ if row_header => Role::RowHeader,
-                            _ => Role::Cell,
+                            Part::Body | Part::Foot => Role::Cell,
                         };
                         let response = ui.allocate_rect(cell, Sense::hover());
                         let text = galley.text().to_owned();

@@ -154,7 +154,14 @@ fn latest_text(messages: &[ChatMessageData]) -> (String, Vec<String>) {
         match part {
             ChatPart::Text(part) => text.push_str(&part.text),
             ChatPart::Files(part) => files.extend(part.attachments.iter().map(|f| f.name.clone())),
-            _ => {}
+            ChatPart::Reasoning(_)
+            | ChatPart::ToolCall(_)
+            | ChatPart::Question(_)
+            | ChatPart::Plan(_)
+            | ChatPart::Sources(_)
+            | ChatPart::Code(_)
+            | ChatPart::Diff(_)
+            | ChatPart::Custom(_) => {}
         }
     }
     (text, files)

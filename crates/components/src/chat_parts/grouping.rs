@@ -25,7 +25,14 @@ fn is_step(part: &ChatPart) -> bool {
     match part {
         ChatPart::Reasoning(_) => true,
         ChatPart::ToolCall(call) => call.grouping == ToolGrouping::Auto,
-        _ => false,
+        ChatPart::Text(_)
+        | ChatPart::Question(_)
+        | ChatPart::Plan(_)
+        | ChatPart::Sources(_)
+        | ChatPart::Files(_)
+        | ChatPart::Code(_)
+        | ChatPart::Diff(_)
+        | ChatPart::Custom(_) => false,
     }
 }
 
@@ -130,7 +137,15 @@ pub(crate) fn describe_tool_group(steps: &[(usize, &ChatPart)], running: bool) -
             .iter()
             .filter_map(|(_, step)| match step {
                 ChatPart::ToolCall(call) => Some(call.call.status),
-                _ => None,
+                ChatPart::Text(_)
+                | ChatPart::Reasoning(_)
+                | ChatPart::Question(_)
+                | ChatPart::Plan(_)
+                | ChatPart::Sources(_)
+                | ChatPart::Files(_)
+                | ChatPart::Code(_)
+                | ChatPart::Diff(_)
+                | ChatPart::Custom(_) => None,
             })
             .collect(),
         running,
@@ -145,7 +160,14 @@ pub(crate) fn is_step_active(step: &ChatPart) -> bool {
             call.call.status,
             ToolCallStatus::Pending | ToolCallStatus::Running
         ),
-        _ => false,
+        ChatPart::Text(_)
+        | ChatPart::Question(_)
+        | ChatPart::Plan(_)
+        | ChatPart::Sources(_)
+        | ChatPart::Files(_)
+        | ChatPart::Code(_)
+        | ChatPart::Diff(_)
+        | ChatPart::Custom(_) => false,
     }
 }
 

@@ -76,9 +76,17 @@ fn shown_address(href: &str) -> String {
         return address;
     }
     let host_start = address.find("//").map_or(0, |at| at + 2);
-    let host_end = address[host_start..]
+    let host_end = address
+        .get(host_start..)
+        .unwrap_or_default()
         .find(['/', '\\', '?', '#'])
-        .map_or(count, |at| address[..host_start + at].chars().count());
+        .map_or(count, |at| {
+            address
+                .get(..host_start + at)
+                .unwrap_or_default()
+                .chars()
+                .count()
+        });
     let part = |from: usize, to: usize| address.chars().skip(from).take(to - from);
     // The end of a host says whose it is: a longer one keeps that.
     let from = host_end.saturating_sub(MAX_ADDRESS - 1);

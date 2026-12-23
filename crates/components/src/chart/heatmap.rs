@@ -402,7 +402,7 @@ impl CalendarHeatmap {
                     heat,
                     levels.of(value) as f32 / levels.count as f32,
                 ),
-                _ => theme.canvas(),
+                DayState::Missing | DayState::Absent => theme.canvas(),
             };
             marks.push(Mark {
                 key: (String::new(), (date.days().cast_unsigned(), 0)),

@@ -528,10 +528,10 @@ fn run_rows(alignment: &mut Alignment<'_>, run: &ChangeRun, rows: &mut Vec<Compa
         .map(|&(old_offset, new_offset)| (old_offset, new_offset, true))
         .chain([(run.deleted.len(), run.inserted.len(), false)]);
     for (old_end, new_end, paired) in ends {
-        for &index in &run.deleted[deleted..old_end] {
+        for &index in run.deleted.get(deleted..old_end).unwrap_or_default() {
             rows.push(old_row(alignment, index));
         }
-        for &index in &run.inserted[inserted..new_end] {
+        for &index in run.inserted.get(inserted..new_end).unwrap_or_default() {
             rows.push(new_row(alignment, index));
         }
         deleted = old_end;

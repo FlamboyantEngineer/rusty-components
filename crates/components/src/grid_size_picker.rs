@@ -34,6 +34,10 @@ const MAX_GRID_SIDE: usize = 100;
 
 /// The size a navigation key moves `size` to inside `max`: the arrows step, Home and End reach the
 /// row's ends, and with Ctrl or Cmd the grid's corners (`moveGridSize`).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's keys: only the named ones act here, and egui adds more"
+)]
 pub fn move_grid_size(size: GridSize, key: Key, corner: bool, max: GridSize) -> Option<GridSize> {
     let limit = |value: usize, max: usize| value.clamp(1, max.max(1));
     let next = match key {

@@ -274,7 +274,7 @@ impl<T: PartialEq + Clone> SplitTabsNode<T> {
                     })
                 });
             }
-            _ => {
+            SplitTabsDrop::Tab { .. } | SplitTabsDrop::Group { .. } => {
                 if let Some(group) = self.groups_mut().into_iter().find(|group| match drop {
                     SplitTabsDrop::Tab { target, .. } => group.tabs.contains(target),
                     SplitTabsDrop::Group { group: id } => group.id == *id,
@@ -288,7 +288,9 @@ impl<T: PartialEq + Clone> SplitTabsNode<T> {
                                 DropPosition::After => at + 1,
                             })
                         }
-                        _ => group.tabs.len(),
+                        SplitTabsDrop::Group { .. } | SplitTabsDrop::Split { .. } => {
+                            group.tabs.len()
+                        }
                     };
                     group.tabs.insert(at, key.clone());
                     group.selected = Some(key.clone());

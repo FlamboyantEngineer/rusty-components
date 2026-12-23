@@ -158,6 +158,10 @@ fn hovered_value_is_active() {
 }
 
 /// The stroke color of the last point a frame painted.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn last_point_stroke(harness: &Harness<'_>) -> Option<egui::Color32> {
     harness
         .output()
@@ -341,6 +345,10 @@ fn line_chart_names_dated_points_and_skips_missing_ones() {
 // RC-CHART-6.6: without points only the line rests; a value with no neighbour and the focused value
 // keep theirs, and every value stays reachable by name.
 #[test]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn points_can_be_left_out() {
     let circles = |harness: &Harness<'_>| {
         let shapes = &harness.output().shapes;

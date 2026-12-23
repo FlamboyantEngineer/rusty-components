@@ -39,6 +39,10 @@ enum Press {
     Typed(char),
 }
 
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's keys: only the named ones act here, and egui adds more"
+)]
 fn press(event: &Event) -> Option<Press> {
     match event {
         Event::Key {
@@ -72,6 +76,10 @@ fn press(event: &Event) -> Option<Press> {
 }
 
 /// Whether `event`, left for egui, edits the text or moves the caret.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's input events: this reads only the ones it names, and egui adds more"
+)]
 fn egui_edits(event: &Event) -> bool {
     match event {
         Event::Text(_) | Event::Paste(_) | Event::Cut | Event::Ime(_) => true,
@@ -105,6 +113,10 @@ fn egui_edits(event: &Event) -> bool {
 
 /// Follows the input method through this frame's events, dropping an Enter that commits a
 /// conversion. Answers whether this frame belongs to the input method (RC-CODE-EDITOR-6.1).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's input events: this reads only the ones it names, and egui adds more"
+)]
 fn input_method(events: &mut Vec<Event>, memory: &mut Memory) -> bool {
     let mut ime = false;
     let composing = &mut memory.composing;
@@ -144,6 +156,10 @@ fn selection(ui: &Ui, id: Id, text: &str) -> Range<usize> {
 }
 
 /// Takes the editor's keys out of this frame's input and applies their edits to `text`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's input events: this reads only the ones it names, and egui adds more"
+)]
 pub(crate) fn take_keys(
     ui: &Ui,
     id: Id,
@@ -302,7 +318,9 @@ fn forget_passed_closers(text: &str, caret: usize, memory: &mut Memory) {
         distance <= text.len() && {
             let at = text.len() - distance;
             caret <= at
-                && text[at..]
+                && text
+                    .get(at..)
+                    .unwrap_or_default()
                     .chars()
                     .next()
                     .is_some_and(|c| matches!(c, ')' | ']' | '}' | '"' | '\'' | '`'))

@@ -471,6 +471,10 @@ impl Travel {
 /// notch, and keeps the page still while it does (RC-ZOOM-CONTROL-1.11). With `gestures`, for a
 /// viewport that zooms, a pinch and the wheel with Ctrl or Cmd step it too; a control leaves them
 /// to the system.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's input events: this reads only the ones it names, and egui adds more"
+)]
 pub(crate) fn wheel_step(
     ui: &Ui,
     id: Id,

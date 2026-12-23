@@ -744,6 +744,10 @@ fn a_source_range_inside_a_character_takes_it_whole() {
 }
 
 /// The laid-out source holding `text`, as drawn in the last frame.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only the named variants act here, and egui adds more"
+)]
 fn drawn(harness: &Harness<'_, Source>, text: &str) -> std::sync::Arc<egui::Galley> {
     harness
         .output()

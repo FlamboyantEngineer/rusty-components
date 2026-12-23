@@ -49,18 +49,29 @@ pub fn split_text_diff(before: &str, after: &str) -> TextDiffParts {
         .take_while(|(a, b)| a == b)
         .map(|(a, _)| a.len_utf8())
         .sum();
-    let end: usize = before[start..]
+    let end: usize = before
+        .get(start..)
+        .unwrap_or_default()
         .chars()
         .rev()
-        .zip(after[start..].chars().rev())
+        .zip(after.get(start..).unwrap_or_default().chars().rev())
         .take_while(|(a, b)| a == b)
         .map(|(a, _)| a.len_utf8())
         .sum();
     TextDiffParts {
-        prefix: after[..start].to_owned(),
-        removed: before[start..before.len() - end].to_owned(),
-        added: after[start..after.len() - end].to_owned(),
-        suffix: after[after.len() - end..].to_owned(),
+        prefix: after.get(..start).unwrap_or_default().to_owned(),
+        removed: before
+            .get(start..before.len() - end)
+            .unwrap_or_default()
+            .to_owned(),
+        added: after
+            .get(start..after.len() - end)
+            .unwrap_or_default()
+            .to_owned(),
+        suffix: after
+            .get(after.len() - end..)
+            .unwrap_or_default()
+            .to_owned(),
     }
 }
 

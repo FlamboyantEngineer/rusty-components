@@ -56,13 +56,17 @@ fn problems() -> Vec<CodeDiagnostic> {
 
 /// Documentation the hover tip shows for a few names of [`CHECKED`].
 fn documentation(source: &str, offset: usize) -> Option<String> {
-    let start = source[..offset]
+    let start = source
+        .get(..offset)
+        .unwrap_or_default()
         .rfind(|c: char| !c.is_alphanumeric())
         .map_or(0, |at| at + 1);
-    let end = source[offset..]
+    let end = source
+        .get(offset..)
+        .unwrap_or_default()
         .find(|c: char| !c.is_alphanumeric())
         .map_or(source.len(), |at| offset + at);
-    match &source[start..end] {
+    match source.get(start..end).unwrap_or_default() {
         "interval" => Some("const interval: number. Days between waterings.".to_owned()),
         "lastWatered" => Some("Bed.lastWatered: Date | undefined".to_owned()),
         _ => None,
@@ -102,9 +106,13 @@ fn vocabulary() -> Vec<Completion> {
 
 /// A source that completes a bed's fields after `bed.`, replacing what follows the dot.
 fn bed_fields(request: &CompletionRequest<'_>) -> Option<CompletionAnswer> {
-    let before = &request.value[..request.caret];
+    let before = request.value.get(..request.caret).unwrap_or_default();
     let dot = before.rfind("bed.")? + 4;
-    if before[dot..].contains(|c: char| !c.is_alphanumeric()) {
+    if before
+        .get(dot..)
+        .unwrap_or_default()
+        .contains(|c: char| !c.is_alphanumeric())
+    {
         return None;
     }
     let fields = [
