@@ -305,3 +305,22 @@ fn narrow_widths_draw() {
         }
     }
 }
+
+// RC-CHAT-QUESTION-1.5: an option is described by its description's text, not its Markdown.
+#[test]
+fn an_option_is_described_without_its_markup() {
+    let mut data = loaves();
+    data.questions[0].options[0] = ChatQuestionOption::new("rye", "Rye").description(
+        "Dense crumb, *tangy* flavour.\n\n> Keeps **well**\n\n- [Caraway](https://a.example)\n- Salt\n\n| Crust | Hours |\n| --- | --- |\n| Dark | 2 |\n\n```\nbake()\n```",
+    );
+    let mut harness = harness(data, true);
+    harness.run_steps(3);
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::RadioButton, "Rye")
+            .accesskit_node()
+            .description()
+            .as_deref(),
+        Some("Dense crumb, tangy flavour. Keeps well Caraway Salt Crust Hours Dark 2 bake()")
+    );
+}

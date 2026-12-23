@@ -363,3 +363,38 @@ fn the_hue_reads_in_degrees() {
         assert_eq!(harness.state().value.as_deref(), Some(value), "{typed}");
     }
 }
+
+// RC-OVERLAY-1.5, RC-COLOR-FIELD-1.3: a picker taller than its room opens at its top, with focus in
+// it.
+#[test]
+fn the_picker_opens_at_its_top_in_a_short_window() {
+    for space in [0.0, 100.0, 200.0, 300.0, 360.0] {
+        for height in [260.0, 340.0, 420.0] {
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(600.0, height))
+                .build_ui_state(
+                    move |ui, value: &mut Option<String>| {
+                        ui.add_space(f32::min(space, height - 60.0));
+                        ColorField::new("Accent", value)
+                            .formats([ColorFormat::Hex, ColorFormat::Rgb])
+                            .swatches(["#7c4a00", "#0b57d0"])
+                            .show(ui);
+                    },
+                    Some("#336699".to_owned()),
+                );
+            harness
+                .get_by_role_and_label(Role::Button, "Accent")
+                .click();
+            for _ in 0..30 {
+                harness.step();
+            }
+            // The first control stands under the panel's edge, which keeps 12 px off the window's.
+            let first = harness
+                .get_by_role_and_label(Role::RadioButton, "HEX")
+                .rect();
+            assert!(first.top() >= 24.0, "{space} {height}: {first:?}");
+            let area = harness.get_by_role_and_label(Role::Slider, "Saturation and brightness");
+            assert!(area.accesskit_node().is_focused(), "{space} {height}");
+        }
+    }
+}

@@ -126,8 +126,12 @@ impl NavigationMenu {
         content: impl FnOnce(&mut NavigationMenuUi<'_>),
     ) -> NavigationMenuResponse {
         let id = ui.make_persistent_id(("navigation-menu", &self.label));
-        let mut open: Option<String> = ui.data(|data| data.get_temp(id.with("open"))).flatten();
+        let mut open: Option<String> = ui
+            .data(|data| data.get_temp(id.with("open")))
+            .flatten()
+            .filter(|_| !crate::overlay::left_open(ui.ctx(), id));
         let response = self.show_with(ui, &mut open, content);
+        crate::overlay::note_open(ui.ctx(), id, open.is_some());
         ui.data_mut(|data| data.insert_temp(id.with("open"), open));
         response
     }
@@ -312,14 +316,7 @@ impl NavigationMenuUi<'_> {
                 Stroke::new(1.0, color),
             );
         }
-        let current = link.current;
-        crate::common::access::widget_info(&response, &|| {
-            let mut info = WidgetInfo::labeled(Role::Link, true, &link.label);
-            if current {
-                info.selected = Some(true);
-            }
-            info
-        });
+        describe_link(&response, &link);
         if response.clicked() {
             follow(self.ui, &link);
             self.followed = Some(link.label);
@@ -427,13 +424,12 @@ impl NavigationMenuUi<'_> {
             color,
             turn / 2.0,
         );
-        crate::common::access::widget_info(&response, &|| {
-            let mut info = WidgetInfo::labeled(Role::Button, enabled, &label);
-            info.selected = Some(is_open_now);
-            info
+        crate::common::access::info_labeled(&response, Role::Button, enabled, &label);
+        crate::common::access::accesskit_node(self.ui.ctx(), response.id, &mut |node| {
+            node.set_expanded(is_open_now);
         });
         if is_open_now {
-            self.panel(&key, rect, panel);
+            self.panel(&key, &label, rect, panel);
         }
         if enabled {
             response.on_hover_cursor(CursorIcon::PointingHand)
@@ -508,7 +504,13 @@ impl NavigationMenuUi<'_> {
         }
     }
 
-    fn panel(&mut self, key: &str, trigger: Rect, content: impl FnOnce(&mut NavigationPanel<'_>)) {
+    fn panel(
+        &mut self,
+        key: &str,
+        label: &str,
+        trigger: Rect,
+        content: impl FnOnce(&mut NavigationPanel<'_>),
+    ) {
         let theme = Theme::of(self.ui);
         let tokens = theme.tokens;
         // .ui-navigation-menu__panel { top: calc(100% + 8px); max-width: min(560px, 100%); padding: 16px }
@@ -590,9 +592,7 @@ impl NavigationMenuUi<'_> {
                 ui.allocate_rect(frame_rect, egui::Sense::hover());
             });
         let rect = area.response.rect;
-        crate::common::access::widget_info(&area.response, &|| {
-            WidgetInfo::labeled(Role::Group, true, key)
-        });
+        crate::common::access::info_labeled(&area.response, Role::Group, true, label);
         self.state.panel_rect = Some(rect);
         if followed.is_some() {
             self.followed = followed;
@@ -667,19 +667,22 @@ impl NavigationPanel<'_> {
         if focus_visible(&response) {
             paint_focus_halo(painter, rect, rusty_theme::radius(tokens.radius_sm), &theme);
         }
-        let current = link.current;
-        crate::common::access::widget_info(&response, &|| {
-            let mut info = WidgetInfo::labeled(Role::Link, true, &link.label);
-            if current {
-                info.selected = Some(true);
-            }
-            info
-        });
+        describe_link(&response, &link);
         if response.clicked() {
             follow(self.ui, &link);
             self.followed = Some(link.label);
         }
         response.on_hover_cursor(CursorIcon::PointingHand)
+    }
+}
+
+/// Names a link, and marks the page the reader is on (RC-NAVIGATION-MENU-1.6).
+fn describe_link(response: &Response, link: &NavigationLink) {
+    crate::common::access::info_labeled(response, Role::Link, true, &link.label);
+    if link.current {
+        crate::common::access::accesskit_node(&response.ctx, response.id, &mut |node| {
+            node.set_aria_current(egui::accesskit::AriaCurrent::Page);
+        });
     }
 }
 

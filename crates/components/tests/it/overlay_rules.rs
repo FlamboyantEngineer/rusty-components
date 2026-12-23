@@ -9,10 +9,11 @@ use egui_kittest::{
 use rusty_components::{
     Button, CascaderField, CascaderOption, ColorField, Combobox, Command, CommandPalette,
     ConfirmDialog, ConfirmOutcome, Date, DateTimeField, Dialog, DialogAction, DialogFocus,
-    Disclosure, Drawer, DropdownMenu, Input, LeaveDecision, LoadingCard, LoadingRegion,
-    NavigationLink, NavigationMenu, PeoplePicker, PeriodField, PickerOption, PickerPerson, Popover,
-    RelativeDateField, Select, SelectField, ToastContent, ToastOptions, ToastQueue, ToastRegion,
-    TooltipExt as _, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor, context_menu,
+    Disclosure, Drawer, DropdownMenu, EmojiPicker, Input, LeaveDecision, LoadingCard,
+    LoadingRegion, NavigationLink, NavigationMenu, PeoplePicker, PeriodField, PickerOption,
+    PickerPerson, Placement, Popover, RelativeDateField, Select, SelectField, ToastContent,
+    ToastOptions, ToastQueue, ToastRegion, TooltipExt as _, Tour, TourStep, TourTarget,
+    UnsavedChangesGuard, UnsavedEditor, context_menu,
 };
 
 /// Passes an overlay takes to open, close or settle at most.
@@ -1065,7 +1066,126 @@ fn a_popover_does_not_come_back_with_its_page() {
     assert!(shown(&harness, "Pick") && !shown(&harness, "Inside"));
 }
 
+// RC-OVERLAY-3.6: nor does the list, calendar or panel of a field or a menu.
+#[test]
+fn a_picker_does_not_come_back_open_with_its_page() {
+    let mut wrong = Vec::new();
+    for &picker in Picker::ALL {
+        let mut harness = harness((true, None), move |ui, (page, value)| {
+            if *page {
+                picker.show(ui, value);
+            }
+        });
+        let count =
+            |harness: &Harness<'_, (bool, Option<String>)>| harness.query_all_by(|_| true).count();
+        let closed = count(&harness);
+        picker.open(&mut harness);
+        assert!(count(&harness) > closed, "{picker:?} opens");
+        harness.state_mut().0 = false;
+        harness.run_steps(PASSES);
+        harness.state_mut().0 = true;
+        harness.run_steps(PASSES);
+        if count(&harness) != closed {
+            wrong.push((picker, "comes back open"));
+            continue;
+        }
+        picker.open(&mut harness);
+        if count(&harness) <= closed {
+            wrong.push((picker, "opens no more"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// RC-OVERLAY-3.6: the owner of a field hears that its list closed.
+#[test]
+fn a_field_left_open_reports_that_it_closed() {
+    type Heard = [Vec<bool>; 2];
+    let mut harness = harness((true, Heard::default()), |ui, (page, heard)| {
+        if *page {
+            let select = SelectField::single("Fruit", &mut None)
+                .options(options())
+                .show(ui);
+            heard[0].extend(select.open_changed);
+            let day = DateTimeField::date("Day", &mut None).show(ui);
+            heard[1].extend(day.open_changed);
+        }
+    });
+    for (index, role, label) in [(0, Role::ComboBox, "Fruit"), (1, Role::Button, "Calendar")] {
+        harness.get_by_role_and_label(role, label).click();
+        harness.run_steps(PASSES);
+        for page in [false, true] {
+            harness.state_mut().0 = page;
+            harness.run_steps(PASSES);
+        }
+        assert_eq!(harness.state().1[index], [true, false], "{label}");
+    }
+}
+
+// RC-OVERLAY-3.7: the calendar, the periods, the colors, the options and the emoji a widget opens
+// are one dialog, named as the field, that holds its controls.
+#[test]
+fn a_picker_is_one_dialog_around_its_controls() {
+    for (picker, role, inside) in [
+        (Picker::Date, Role::Button, "Next"),
+        (Picker::Period, Role::Button, "Next"),
+        (Picker::Color, Role::Slider, "Hue"),
+        (Picker::Cascader, Role::ListBoxOption, "Beta"),
+    ] {
+        let mut harness = harness(None, move |ui, value| picker.show(ui, value));
+        picker.open(&mut harness);
+        assert_eq!(harness.query_all_by_role(Role::Dialog).count(), 1);
+        let dialog = harness.get_by_role_and_label(Role::Dialog, "Pick");
+        assert!(
+            dialog.query_by_role_and_label(role, inside).is_some(),
+            "{picker:?} holds {inside}"
+        );
+    }
+    for popover in [false, true] {
+        let mut harness = harness((), move |ui, ()| {
+            let picker = EmojiPicker::new("emoji");
+            if popover {
+                let trigger = ui.add(Button::new("Pick"));
+                picker.popover(&trigger, Placement::BOTTOM);
+            } else {
+                picker.show(ui);
+            }
+        });
+        if popover {
+            click(&mut harness, "Pick");
+        }
+        let dialog = harness.get_by_role(Role::Dialog);
+        assert_eq!(
+            dialog.accesskit_node().label().as_deref(),
+            Some("Emoji picker")
+        );
+        assert!(
+            dialog.query_all_by_role(Role::Tab).count() > 1,
+            "it holds its categories, popover: {popover}"
+        );
+    }
+}
+
 // --- Tooltip -------------------------------------------------------------------------------------
+
+// RC-TOOLTIP-1.5: Escape closes a tooltip and goes on, so the dialog around it closes on the same
+// press.
+#[test]
+fn escape_on_a_tooltip_reaches_the_dialog_around_it() {
+    let mut harness = harness(true, |ui, open: &mut bool| {
+        let ctx = ui.ctx().clone();
+        Dialog::new("d").title("Order").show(&ctx, open, |ui, _| {
+            let _ = ui.add(Button::new("Send")).tooltip("Sends it today");
+        });
+    });
+    while focused(&harness).as_deref() != Some("Send") {
+        press(&mut harness, Key::Tab);
+    }
+    assert!(shown(&harness, "Sends it today"));
+    press(&mut harness, Key::Escape);
+    assert!(!shown(&harness, "Sends it today"));
+    assert!(!*harness.state());
+}
 
 // RC-TOOLTIP-1.4: one tooltip shows at a time: the one that opened last.
 #[test]
@@ -1080,6 +1200,48 @@ fn one_tooltip_shows_at_a_time() {
     harness.run_steps(80);
     assert!(shown(&harness, "Second hint"));
     assert!(!shown(&harness, "First hint"));
+}
+
+// RC-LOADING-2.5: a fullscreen cover is a status read aloud and no dialog, over a page or a dialog,
+// whose controls it takes away while it shows.
+#[test]
+fn a_fullscreen_cover_is_a_status_and_no_dialog() {
+    for in_dialog in [false, true] {
+        let mut harness = harness(false, move |ui, loading: &mut bool| {
+            let region = |ui: &mut egui::Ui| {
+                LoadingRegion::new("r")
+                    .loading(*loading)
+                    .fullscreen(true)
+                    .card(LoadingCard::new().label("Saving").description("One moment"))
+                    .show(ui, |ui| ui.add(Button::new("Behind")));
+            };
+            if in_dialog {
+                let ctx = ui.ctx().clone();
+                Dialog::new("d")
+                    .title("Order")
+                    .show(&ctx, &mut true, |ui, _| region(ui));
+            } else {
+                region(ui);
+            }
+        });
+        assert!(reachable(&harness, "Behind"));
+        *harness.state_mut() = true;
+        harness.run_steps(PASSES);
+        let status = harness.get_by_role_and_label(Role::Status, "Saving One moment");
+        let mut node = Some(status.accesskit_node());
+        while let Some(at) = node {
+            assert!(!at.is_hidden(), "in a dialog: {in_dialog}");
+            assert_ne!(at.role(), Role::Dialog, "in a dialog: {in_dialog}");
+            assert!(!at.data().is_busy(), "in a dialog: {in_dialog}");
+            node = at.parent();
+        }
+        assert!(!reachable(&harness, "Behind"), "in a dialog: {in_dialog}");
+        let dialogs = harness.query_all_by_role(Role::Dialog).count();
+        assert_eq!(dialogs, usize::from(in_dialog));
+        *harness.state_mut() = false;
+        harness.run_steps(PASSES);
+        assert!(reachable(&harness, "Behind"));
+    }
 }
 
 // RC-LOADING-3.4: a region that blocked the focused field gives it focus back when it is done,

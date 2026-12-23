@@ -314,7 +314,7 @@ impl<'a> PeriodField<'a> {
         let mut open_changed = None;
         let mut changed = false;
         let mut focus_trigger = false;
-        if disabled && memory.open {
+        if memory.open && (disabled || crate::overlay::left_open(ui.ctx(), memory_id)) {
             memory.open = false;
             open_changed = Some(false);
         }
@@ -429,6 +429,7 @@ impl<'a> PeriodField<'a> {
             let page_before = memory.page;
             let ((), rect, _, _) =
                 float.show(ui.ctx(), id.with("popover"), Order::Foreground, |ui| {
+                    crate::overlay::describe(ui, Role::Dialog, &self.options.label);
                     // `.ui-period-field__dialog { padding: 8px }`, `.ui-period-field__picker
                     // { gap: 8px }`.
                     egui::Frame::new()
@@ -524,12 +525,7 @@ impl<'a> PeriodField<'a> {
                                 let selected = chosen == Some(index);
                                 let name = granularity.full_name(index);
                                 response.widget_info(|| {
-                                    WidgetInfo::selected(
-                                        Role::ListBoxOption,
-                                        enabled,
-                                        selected,
-                                        &name,
-                                    )
+                                    WidgetInfo::labeled(Role::ListBoxOption, enabled, &name)
                                 });
                                 ui.ctx().accesskit_node_builder(response.id, |node| {
                                     node.set_selected(selected);
@@ -729,6 +725,7 @@ impl<'a> PeriodField<'a> {
             node.set_expanded(expanded);
         });
         let open = memory.open;
+        crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
         (
             Outcome {

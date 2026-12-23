@@ -49,7 +49,8 @@ margins, the card slide transition.
   for cards (`minmax(200px, 280px)`), and is a list named by its `label` (`Annotations` by
   default) holding a list item per annotation in the order of their anchors from the top, then
   the annotations without an anchor. Each item holds what the card closure draws, given the
-  annotation and `AnnotationCardState { current, orphaned }`. A layer without annotations has no
+  annotation and `AnnotationCardState { current, orphaned }`, and a card, which takes focus, is
+  named "Annotation 2 of 4", as its marker is. A layer without annotations has no
   margin column (`data-empty`).
 - **2.2** Cards stack as `stack_annotation_cards` places them: each at the top of its anchor
   unless the card before it reaches lower, then `gap` points (8 by default) under it; no card

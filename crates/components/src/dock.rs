@@ -624,6 +624,7 @@ impl<'a> DockPanel<'a> {
                 .iter()
                 .map(|pane| (Some(pane.id.clone()), pane.label.as_str())),
         )
+        .label(self.label.as_str())
         .icons(self.panes.iter().map(|pane| pane.glyph).collect())
         .counts(self.panes.iter().map(|pane| pane.count).collect())
         .count_max(COUNT_MAX)

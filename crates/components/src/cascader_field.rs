@@ -337,7 +337,7 @@ impl<'a> CascaderField<'a> {
             load_requested: Vec::new(),
         };
         let mut focus_trigger = false;
-        if !editable && memory.open {
+        if memory.open && (!editable || crate::overlay::left_open(ui.ctx(), memory_id)) {
             memory.open = false;
             outcome.open_changed = Some(false);
         }
@@ -515,6 +515,7 @@ impl<'a> CascaderField<'a> {
         });
         outcome.open = memory.open;
         outcome.response = trigger;
+        crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
         (outcome, validation, actual)
     }
@@ -628,13 +629,8 @@ impl<'a> CascaderField<'a> {
         let mut retry = None;
         let focus_now = memory.focus_now;
         memory.focus_now = false;
-        let dialog_id = id.with("dialog");
-        let label = self.options.label.clone();
         let ((), rect, _, _) = float.show(ui.ctx(), id.with("popover"), Order::Foreground, |ui| {
-            ui.ctx().accesskit_node_builder(dialog_id, |node| {
-                node.set_role(Role::Dialog);
-                node.set_label(label.clone());
-            });
+            crate::overlay::describe(ui, Role::Dialog, &self.options.label);
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             egui::ScrollArea::horizontal()
                 .id_salt(id.with("row"))
@@ -966,9 +962,7 @@ fn option_row(
     let response = ui.interact(rect, id, sense);
     let name = option.label.clone();
     let branch = option.is_branch();
-    response.widget_info(|| {
-        WidgetInfo::selected(Role::ListBoxOption, !option.disabled, selected, &name)
-    });
+    response.widget_info(|| WidgetInfo::labeled(Role::ListBoxOption, !option.disabled, &name));
     let description_text = option.description.clone();
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_selected(selected);

@@ -379,7 +379,11 @@ impl<'a> AnnotationMargin<'a> {
             }
             let rect = entry.min_rect();
             let response = entry.response();
+            access::placed(&response);
             if !icons {
+                access::accesskit_node(&ctx, response.id, &mut |node| {
+                    node.set_label(strings::annotation_marker(index + 1, total));
+                });
                 paint_card_frame(&entry, &response, rect, card_state, place.theme);
             }
             heights.insert(placement.id.clone(), rect.height());

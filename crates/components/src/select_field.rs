@@ -391,7 +391,7 @@ impl SelectField<'_> {
                 }
             }
         };
-        if !editable && memory.open {
+        if memory.open && (!editable || crate::overlay::left_open(ui.ctx(), memory_id)) {
             set_open(&mut memory, false, &mut open_changed);
         }
         let find = |chosen: &str| picker_options(&lookup).find(|option| option.id == chosen);
@@ -955,6 +955,18 @@ impl SelectField<'_> {
         }
         if focus_trigger {
             ui.memory_mut(|m| m.request_focus(trigger_id));
+        } else if memory.open
+            && (trigger_focused || search_focused)
+            && ui.memory(|m| m.focused().is_none())
+        {
+            // egui takes focus away on a press elsewhere; one on the open list keeps the keyboard
+            // where it was (RC-SELECT-FIELD-3.4).
+            let kept = if search_focused {
+                search_id
+            } else {
+                trigger_id
+            };
+            ui.memory_mut(|m| m.request_focus(kept));
         }
 
         // Chips after the select (RC-SELECT-FIELD-4.1, RC-SELECT-FIELD-4.2).
@@ -1125,6 +1137,7 @@ impl SelectField<'_> {
             });
         }
         let open = memory.open;
+        crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
         (
             Outcome {

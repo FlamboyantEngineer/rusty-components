@@ -21,9 +21,7 @@ pub(crate) mod touch;
 pub(crate) mod typing;
 
 use self::access::accesskit_node;
-#[cfg(feature = "conversation")]
-pub(crate) use self::reveal::focus_in_place;
-pub(crate) use self::reveal::{reveal_focus, reveal_focus_at};
+pub(crate) use self::reveal::{focus_in_place, focused_in_place, reveal_focus, reveal_focus_at};
 use std::sync::Arc;
 
 use egui::{

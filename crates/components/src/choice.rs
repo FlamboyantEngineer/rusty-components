@@ -457,6 +457,7 @@ impl Switch<'_> {
 pub struct SegmentedChoice<'a, T: PartialEq + Clone> {
     current: &'a mut T,
     options: Vec<(T, WidgetText)>,
+    label: String,
     size: Size,
     equal: bool,
     icons: Option<Vec<Glyph>>,
@@ -474,10 +475,17 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
                 .into_iter()
                 .map(|(value, label)| (value, label.into()))
                 .collect(),
+            label: String::new(),
             size: Size::Md,
             equal: true,
             icons: None,
         }
+    }
+
+    /// Names the group for assistive technology (`aria-label`, RC-SEGMENTED-1.8).
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
     }
 
     /// Draws each segment as a square holding `icons[i]`, named by its label, which shows as a
@@ -511,6 +519,7 @@ impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
         let labels: Vec<&WidgetText> = self.options.iter().map(|(_, label)| label).collect();
         let (mut group, pick) = segmented_core(
             ui,
+            &self.label,
             &labels,
             self.icons.as_deref(),
             self.size,
@@ -532,6 +541,7 @@ impl<T: PartialEq + Clone> Widget for SegmentedChoice<'_, T> {
 /// the index picked this frame.
 fn segmented_core(
     ui: &mut Ui,
+    name: &str,
     labels: &[&WidgetText],
     icons: Option<&[Glyph]>,
     size: Size,
@@ -594,7 +604,14 @@ fn segmented_core(
     }
     let total: f32 = widths.iter().sum::<f32>() + 2.0;
     let (frame, group) = ui.allocate_exact_size(vec2(total, height), Sense::hover());
-    crate::common::access::widget_info(&group, &|| WidgetInfo::new(Role::RadioGroup));
+    crate::common::access::info_labeled(&group, Role::RadioGroup, ui.is_enabled(), name);
+    // The segments are in the group for assistive technology as well (RC-SEGMENTED-1.8).
+    let ui = &mut ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(group.id.with("segments"))
+            .max_rect(frame)
+            .accessibility_parent(group.id),
+    );
     let corner = rusty_theme::radius(tokens.radius);
     let enabled = ui.is_enabled();
     let fade = |color: Color32| {

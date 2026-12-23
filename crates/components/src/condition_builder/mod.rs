@@ -334,10 +334,6 @@ fn group(
             8.0,
             |ui| {
                 ui.scope(|ui| {
-                    accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
-                        node.set_role(egui::accesskit::Role::RadioGroup);
-                        node.set_label(strings::CONDITION_COMBINATOR);
-                    });
                     let before = group.combinator;
                     ui.add(
                         SegmentedChoice::new(
@@ -347,6 +343,7 @@ fn group(
                                 (ConditionCombinator::Or, strings::COMBINATOR_OR),
                             ],
                         )
+                        .label(strings::CONDITION_COMBINATOR)
                         .size(Size::Sm),
                     );
                     combinator_changed = group.combinator != before;

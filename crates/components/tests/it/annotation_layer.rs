@@ -485,3 +485,25 @@ fn rc_annotation_layer_2_4_arrow_keys_scroll_to_the_entry_they_focus() {
         }
     }
 }
+
+/// The node's place is on the screen, so a reader's highlight and a press of it land on it.
+#[track_caller]
+fn on_screen(rect: Rect) {
+    assert!(rect.is_finite() && rect.is_positive(), "{rect:?}");
+}
+
+// RC-FOCUS-2.2.
+#[test]
+fn rc_annotation_layer_2_1_a_focused_card_says_which_it_is_and_where() {
+    let mut harness = layer(review());
+    harness.run();
+    harness.key_press(Key::Tab);
+    harness.run();
+    let card = harness.get_by_role_and_label(Role::ListItem, "Annotation 1 of 4");
+    assert!(card.is_focused());
+    on_screen(card.rect());
+    for index in 2..=4 {
+        let name = format!("Annotation {index} of 4");
+        on_screen(harness.get_by_role_and_label(Role::ListItem, &name).rect());
+    }
+}

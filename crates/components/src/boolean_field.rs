@@ -400,7 +400,11 @@ impl Look {
         options.push((Some(true), self.true_label.clone()));
         let chosen = options.iter().position(|(option, _)| *option == value);
         let mut picked = value;
-        let response = ui.add(SegmentedChoice::new(&mut picked, options).size(self.size));
+        let response = ui.add(
+            SegmentedChoice::new(&mut picked, options)
+                .label(self.label.as_str())
+                .size(self.size),
+        );
         let focus_within = ui.memory(|memory| {
             memory
                 .focused()
@@ -431,6 +435,7 @@ impl Look {
         let width = ui.available_width();
         let response = ui.add(
             Select::new(&mut picked, options)
+                .label(self.label.as_str())
                 .size(self.size)
                 .width(width)
                 .placeholder(self.unset_label.clone()),

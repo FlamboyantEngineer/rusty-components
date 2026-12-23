@@ -26,11 +26,17 @@ fn in_place_id(ctx: &Context) -> Id {
 
 /// Gives `id` focus without scrolling to it (`focus({ preventScroll: true })`), for a view that
 /// places its own content.
-#[cfg(feature = "conversation")]
 pub(crate) fn focus_in_place(ctx: &Context, id: Id) {
     let kept = in_place_id(ctx);
     ctx.data_mut(|data| data.insert_temp(kept, InPlace(id)));
     ctx.memory_mut(|memory| memory.request_focus(id));
+}
+
+/// Whether `id` took focus with [`focus_in_place`], and no other widget took it since.
+pub(crate) fn focused_in_place(ctx: &Context, id: Id) -> bool {
+    let kept = in_place_id(ctx);
+    ctx.data(|data| data.get_temp::<InPlace>(kept))
+        .is_some_and(|InPlace(focused)| focused == id)
 }
 
 /// [`reveal_focus`] for a widget drawn in a larger box, such as the frame around a text edit.

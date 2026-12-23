@@ -574,6 +574,22 @@ impl Focus {
     }
 }
 
+/// Notes at the end of a pass whether the widget keeping its own list or panel under `id` leaves
+/// it open: [`left_open`] tells the next pass whether the widget was gone in between.
+pub(crate) fn note_open(ctx: &Context, id: Id, open: bool) {
+    if open {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|data| data.insert_temp(id.with("open-pass"), pass));
+    }
+}
+
+/// Whether the list or panel kept open under `id` was left behind: its widget was not drawn in the
+/// last pass, as its page changed, so it is closed (RC-OVERLAY-3.6).
+pub(crate) fn left_open(ctx: &Context, id: Id) -> bool {
+    ctx.data(|data| data.get_temp::<u64>(id.with("open-pass")))
+        .is_none_or(|seen| seen + 1 < ctx.cumulative_pass_nr())
+}
+
 /// Makes the node of the layer `ui` draws on, which holds everything the overlay draws, the dialog
 /// assistive technology is told about: its `role`, its name and whether it is modal
 /// (RC-OVERLAY-3.4).
@@ -772,6 +788,12 @@ impl Float {
             child.set_invisible();
         }
         let min_width = self.min_width;
+        // The content keeps its ids when it starts or stops to scroll: with new ones a widget
+        // focused as the panel opened would lose the keyboard (RC-OVERLAY-1.5).
+        let mut content = |ui: &mut Ui| {
+            let builder = UiBuilder::new().scope_id(id.with("content"));
+            ui.scope_builder(builder, |ui| content(ui));
+        };
         let inner = self.frame.show(&mut child, |ui| {
             ui.set_min_width((min_width - padding.x).max(0.0));
             if !scrolls {
@@ -877,7 +899,9 @@ fn follow_focus(ui: &Ui, id: Id) {
         return;
     }
     ui.data_mut(|data| data.insert_temp(seen, focused));
-    if let Some(response) = focused.and_then(|focused| ui.ctx().read_response(focused))
+    if let Some(focused) = focused
+        && !crate::common::focused_in_place(ui.ctx(), focused)
+        && let Some(response) = ui.ctx().read_response(focused)
         && response.layer_id == ui.layer_id()
         && response.rect.height() > 0.0
     {

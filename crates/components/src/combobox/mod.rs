@@ -988,12 +988,21 @@ impl Combobox<'_> {
         let label = self.label.clone();
         let busy = self.loading;
         let invalid = self.invalid;
+        let read_only = self.read_only;
+        let disabled = !self.enabled || !ui.is_enabled();
         ui.ctx().accesskit_node_builder(input_id, |node| {
             node.set_role(Role::ComboBox);
             if !label.is_empty() {
                 node.set_label(label.clone());
             }
             node.set_expanded(open);
+            // egui calls every text box that takes no text read only.
+            node.clear_read_only();
+            if disabled {
+                node.set_disabled();
+            } else if read_only {
+                node.set_read_only();
+            }
             if busy {
                 node.set_busy();
             }

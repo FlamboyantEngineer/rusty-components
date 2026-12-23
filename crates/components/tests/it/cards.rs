@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Key, Role, accesskit::Toggled};
+use egui::{Key, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -286,7 +286,7 @@ fn cards_open_until_some_are_selected() {
         harness
             .get_by_role_and_label(Role::Row, "South")
             .accesskit_node()
-            .toggled(),
-        Some(Toggled::True)
+            .is_selected(),
+        Some(true)
     );
 }
