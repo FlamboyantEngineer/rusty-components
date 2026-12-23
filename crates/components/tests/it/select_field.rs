@@ -370,6 +370,30 @@ fn a_chip_removes_its_value() {
     assert_eq!(harness.state().changes, 1);
 }
 
+// RC-SELECT-FIELD-3.4: a mouse press on a row of an open multiple select keeps the keyboard with
+// the field, so the arrows and Enter go on from that row, with and without the search.
+#[test]
+fn a_press_on_a_row_keeps_the_keyboard() {
+    for filterable in [false, true] {
+        let mut harness = multiple(move |select| select.filterable(filterable));
+        open(&mut harness);
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Banana")
+            .click();
+        harness.run();
+        assert_eq!(harness.state().values, ["banana"], "{filterable}");
+        assert!(
+            harness.ctx.memory(egui::Memory::focused).is_some(),
+            "{filterable}"
+        );
+        harness.key_press(Key::ArrowDown);
+        harness.run();
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(harness.state().values, ["banana", "cherry"], "{filterable}");
+    }
+}
+
 // RC-SELECT-FIELD-8.2: once a multiple select holds its maximum, unchosen options are disabled.
 #[test]
 fn max_values_blocks_further_choices() {
