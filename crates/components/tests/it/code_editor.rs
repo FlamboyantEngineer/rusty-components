@@ -820,7 +820,7 @@ fn only_the_primary_button_resizes_the_editor() {
             .rect()
             .top()
     };
-    super::drags::only_the_primary_button_drags(
+    super::drags::assert_only_the_primary_button_drags(
         "grip",
         || harness("one\ntwo", |editor| editor),
         |harness| {

@@ -249,7 +249,7 @@ fn a_sideways_wheel_moves_the_code_before_the_page() {
 // RC-FOCUS-3.1, 3.2
 #[test]
 fn only_the_primary_button_drags_the_code_sideways() {
-    super::drags::only_the_primary_button_drags(
+    super::drags::assert_only_the_primary_button_drags(
         "code",
         || {
             let code = "x".repeat(90);

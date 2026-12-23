@@ -51,7 +51,12 @@ pub(super) fn reach<S>(harness: &Harness<'_, S>, role: Role, label: &str) -> [Op
 
 /// The control starts at `now`, steps by `step` and takes `set`; nothing gives it focus.
 #[track_caller]
-fn adjusts<S>(harness: &mut Harness<'_, S>, role: Role, label: &str, [now, step, set]: [f64; 3]) {
+fn assert_adjusts<S>(
+    harness: &mut Harness<'_, S>,
+    role: Role,
+    label: &str,
+    [now, step, set]: [f64; 3],
+) {
     let near = |harness: &Harness<'_, S>, expected: f64, when: &str| {
         let value = reach(harness, role, label)[0].unwrap_or(f64::NAN);
         assert!(
@@ -95,7 +100,7 @@ fn moves_a_zoom_slider() {
     let mut harness = page(100.0, |ui, zoom| {
         ZoomControl::new(zoom).show(ui);
     });
-    adjusts(&mut harness, Role::Slider, "Zoom level", [3.0, 1.0, 1.0]);
+    assert_adjusts(&mut harness, Role::Slider, "Zoom level", [3.0, 1.0, 1.0]);
     assert!((*harness.state() - 400.0).abs() < 1e-9);
 }
 
@@ -125,7 +130,7 @@ fn moves_a_splitter() {
                 .extent(400.0),
         );
     });
-    adjusts(&mut harness, Role::Splitter, "Resize", [200.0, 20.0, 150.0]);
+    assert_adjusts(&mut harness, Role::Splitter, "Resize", [200.0, 20.0, 150.0]);
 
     let mut harness = page((), |ui, ()| {
         SplitView::new("assistive")
@@ -142,10 +147,10 @@ fn moves_a_splitter() {
             });
     });
     let nav = "Resize nav and main";
-    adjusts(&mut harness, Role::Splitter, nav, [30.0, 5.0, 50.0]);
+    assert_adjusts(&mut harness, Role::Splitter, nav, [30.0, 5.0, 50.0]);
     let step = reach(&harness, Role::Splitter, "Resize main and side")[3].unwrap_or_default();
     let side = "Resize main and side";
-    adjusts(&mut harness, Role::Splitter, side, [200.0, step, 150.0]);
+    assert_adjusts(&mut harness, Role::Splitter, side, [200.0, step, 150.0]);
 }
 
 // RC-FOCUS-2.1: a dock panel's separator.
@@ -158,7 +163,7 @@ fn moves_a_dock_panel() {
     });
     let label = "Resize Details";
     let now = reach(&harness, Role::Splitter, label)[0].unwrap_or_default();
-    adjusts(&mut harness, Role::Splitter, label, [now, 10.0, 250.0]);
+    assert_adjusts(&mut harness, Role::Splitter, label, [now, 10.0, 250.0]);
 }
 
 // RC-FOCUS-2.1: a color's area moves its saturation, a track its channel.
@@ -171,7 +176,7 @@ fn moves_a_color() {
         .get_by_role_and_label(Role::Button, "Accent")
         .click();
     harness.run_steps(3);
-    adjusts(&mut harness, Role::Slider, "Hue", [225.0, 1.0, 120.0]);
+    assert_adjusts(&mut harness, Role::Slider, "Hue", [225.0, 1.0, 120.0]);
     let area = harness
         .get_all_by_role(Role::Slider)
         .find_map(|node| {
@@ -180,13 +185,13 @@ fn moves_a_color() {
         })
         .unwrap_or_default();
     let now = reach(&harness, Role::Slider, &area)[0].unwrap_or_default();
-    adjusts(&mut harness, Role::Slider, &area, [now, 1.0, 20.0]);
+    assert_adjusts(&mut harness, Role::Slider, &area, [now, 1.0, 20.0]);
 }
 
 /// The node of `role` named `label` has these descendants of `inner`, in order, and the page has
 /// no others.
 #[track_caller]
-fn holds<S>(harness: &Harness<'_, S>, role: Role, label: &str, inner: Role, names: &[&str]) {
+fn assert_holds<S>(harness: &Harness<'_, S>, role: Role, label: &str, inner: Role, names: &[&str]) {
     let group = harness.get_by_role_and_label(role, label);
     let inside: Vec<_> = group
         .query_all_by_role(inner)
@@ -202,7 +207,7 @@ fn a_tab_list_is_named_and_holds_its_tabs() {
     let mut harness = page(1, |ui, tab| {
         ui.add(Tabs::new(tab, [(0, "Overview"), (1, "Activity")]).label("Views"));
     });
-    holds(
+    assert_holds(
         &harness,
         Role::TabList,
         "Views",
@@ -228,7 +233,7 @@ fn a_segmented_choice_is_named_and_holds_its_segments() {
     let harness = page(0, |ui, value| {
         ui.add(SegmentedChoice::new(value, [(0, "Day"), (1, "Week")]).label("Range"));
     });
-    holds(
+    assert_holds(
         &harness,
         Role::RadioGroup,
         "Range",
@@ -249,7 +254,7 @@ fn a_boolean_field_names_its_segments_and_dropdown() {
             .variant(BooleanVariant::Dropdown)
             .show(ui);
     });
-    holds(
+    assert_holds(
         &harness,
         Role::RadioGroup,
         "Alerts",
@@ -262,7 +267,7 @@ fn a_boolean_field_names_its_segments_and_dropdown() {
 
 /// The row `label` of a list or grid is selected, and no toggle.
 #[track_caller]
-fn row_selected<S>(harness: &Harness<'_, S>, label: &str, selected: Option<bool>) {
+fn assert_row_selected<S>(harness: &Harness<'_, S>, label: &str, selected: Option<bool>) {
     let row = harness.get_by_role_and_label(Role::Row, label);
     assert_eq!(row.accesskit_node().is_selected(), selected, "{label}");
     assert_eq!(row.accesskit_node().toggled(), None, "{label}");
@@ -292,9 +297,9 @@ fn chosen_rows_and_cards_are_selected() {
                 });
         });
         let selects = mode != SelectionMode::None;
-        row_selected(&harness, "Apples", selects.then_some(false));
-        row_selected(&harness, "Pears", selects.then_some(true));
-        row_selected(&harness, "North", selects.then_some(true));
+        assert_row_selected(&harness, "Apples", selects.then_some(false));
+        assert_row_selected(&harness, "Pears", selects.then_some(true));
+        assert_row_selected(&harness, "North", selects.then_some(true));
     }
 }
 

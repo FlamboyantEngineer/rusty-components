@@ -659,7 +659,7 @@ fn only_the_primary_button_drags_on_a_plot() {
         pos2(plot.min.x + plot.width() * t, plot.center().y)
     };
     let pan = |harness: &Harness<'static, Host>| (at(harness, 0.5), at(harness, 0.3));
-    super::drags::only_the_primary_button_drags("pan", make, pan, read);
+    super::drags::assert_only_the_primary_button_drags("pan", make, pan, read);
     let cursor = |harness: &Harness<'static, Host>| (at(harness, 0.9), at(harness, 0.6));
-    super::drags::only_the_primary_button_drags("cursor", make, cursor, read);
+    super::drags::assert_only_the_primary_button_drags("cursor", make, cursor, read);
 }

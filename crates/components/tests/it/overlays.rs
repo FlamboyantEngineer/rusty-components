@@ -1049,7 +1049,7 @@ fn a_drawer_closed_during_a_swipe_opens_in_place() {
 // RC-FOCUS-3.1, 3.2
 #[test]
 fn only_the_primary_button_swipes_a_toast_or_a_drawer_away() {
-    super::drags::only_the_primary_button_drags(
+    super::drags::assert_only_the_primary_button_drags(
         "toast",
         || {
             let queue = ToastQueue::new();
@@ -1068,7 +1068,7 @@ fn only_the_primary_button_swipes_a_toast_or_a_drawer_away() {
         },
         |harness| harness.state().to_string(),
     );
-    super::drags::only_the_primary_button_drags(
+    super::drags::assert_only_the_primary_button_drags(
         "drawer",
         || {
             harness(true, |ui, open| {

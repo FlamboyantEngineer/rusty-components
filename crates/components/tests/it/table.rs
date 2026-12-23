@@ -2276,7 +2276,7 @@ fn assistive_technology_resizes_a_column() {
 // RC-FOCUS-3.1, 3.2
 #[test]
 fn only_the_primary_button_resizes_a_column() {
-    super::drags::only_the_primary_button_drags(
+    super::drags::assert_only_the_primary_button_drags(
         "table",
         || table(desk()),
         |harness| {

@@ -405,7 +405,7 @@ fn collapsing_keeps_cards_and_lanes_name_their_cells() {
 // RC-FOCUS-3.1, 3.2
 #[test]
 fn only_the_primary_button_moves_a_card() {
-    super::drags::only_the_primary_button_drags(
+    super::drags::assert_only_the_primary_button_drags(
         "board",
         || board(desk()),
         |harness| {

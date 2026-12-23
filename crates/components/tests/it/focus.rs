@@ -403,7 +403,12 @@ fn scroller<'t>(harness: &'t Harness<'_>, name: &str, role: Role) -> egui_kittes
 }
 
 /// Whether the control with focus keeps it while `keys` scroll it, with a button on every side.
-fn keeps_focus(show: impl Fn(&mut egui::Ui) + 'static, name: &str, role: Role, keys: &[Key]) {
+fn assert_keeps_focus(
+    show: impl Fn(&mut egui::Ui) + 'static,
+    name: &str,
+    role: Role,
+    keys: &[Key],
+) {
     let mut harness = Harness::builder()
         .with_size(vec2(900.0, 700.0))
         .build_ui(move |ui| {
@@ -441,7 +446,7 @@ fn arrows_that_scroll_leave_the_focus() {
         Key::ArrowUp,
     ];
     let text = long.clone();
-    keeps_focus(
+    assert_keeps_focus(
         move |ui| {
             let _ = rusty_components::CodeBlock::new(&text).show(ui);
         },
@@ -450,7 +455,7 @@ fn arrows_that_scroll_leave_the_focus() {
         &sides,
     );
     let source = "x + ".repeat(120) + "x";
-    keeps_focus(
+    assert_keeps_focus(
         move |ui| {
             let _ = rusty_components::MathPreview::new(&source).show(ui);
         },
@@ -460,7 +465,7 @@ fn arrows_that_scroll_leave_the_focus() {
     );
     let new = format!("{long}\nmore");
     let old = long.clone();
-    keeps_focus(
+    assert_keeps_focus(
         move |ui| {
             let _ = rusty_components::TextDiff::new(&old, &new)
                 .layout(rusty_components::TextDiffLayout::Split)
@@ -470,7 +475,7 @@ fn arrows_that_scroll_leave_the_focus() {
         Role::Group,
         &all,
     );
-    keeps_focus(
+    assert_keeps_focus(
         move |ui| {
             let ours = format!("{long} ours");
             let theirs = format!("{long} theirs");

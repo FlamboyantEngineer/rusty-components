@@ -873,7 +873,7 @@ fn only_the_primary_button_drags_on_the_canvas() {
     };
     let drags =
         |name: &str, editing: bool, spots: &dyn Fn(&Harness<'static, Owner>) -> (Pos2, Pos2)| {
-            super::drags::only_the_primary_button_drags(
+            super::drags::assert_only_the_primary_button_drags(
                 name,
                 || canvas(editing),
                 spots,
@@ -917,7 +917,7 @@ fn only_the_primary_button_drags_on_the_canvas() {
 // RC-FOCUS-3.1: the minimap follows the primary button alone, from its press on.
 #[test]
 fn only_the_primary_button_moves_the_minimap() {
-    super::drags::only_the_primary_button_drags(
+    super::drags::assert_only_the_primary_button_drags(
         "minimap",
         || {
             Harness::builder()

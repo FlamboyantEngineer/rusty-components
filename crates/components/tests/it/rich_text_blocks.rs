@@ -438,7 +438,7 @@ fn only_the_primary_button_drags_a_block_or_selects_text() {
         press(&mut harness, Modifiers::COMMAND, Key::Home);
         harness
     };
-    super::drags::only_the_primary_button_drags(
+    super::drags::assert_only_the_primary_button_drags(
         "block",
         make,
         |harness| {
@@ -453,7 +453,7 @@ fn only_the_primary_button_drags_a_block_or_selects_text() {
         },
         |harness| texts(harness).join(" "),
     );
-    super::drags::only_the_primary_button_drags(
+    super::drags::assert_only_the_primary_button_drags(
         "text",
         make,
         |harness| {
