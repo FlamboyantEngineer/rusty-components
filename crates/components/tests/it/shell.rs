@@ -1040,7 +1040,7 @@ fn restore_buttons_hand_their_focus_to_the_field() {
                 .show(ui);
         });
         let after = focus_after_enter(&mut harness, "Restore Sign");
-        assert!(after.is_some(), "signature");
+        assert_eq!(after.as_deref(), Some("Sign"));
     }
 
     let mut harness = app(500.0, 400.0, Vec::new(), |ui, value| {
@@ -1050,7 +1050,7 @@ fn restore_buttons_hand_their_focus_to_the_field() {
             .show(ui);
     });
     let after = focus_after_enter(&mut harness, "Restore plan.txt");
-    assert!(after.is_some(), "file field");
+    assert_eq!(after.as_deref(), Some("Files Add a file"));
 
     let mut harness = app(500.0, 300.0, true, |ui, overridden: &mut bool| {
         let row = PropertyRow::new("Width")
@@ -1079,7 +1079,7 @@ fn removing_the_last_file_focuses_the_command() {
         }
     });
     let after = focus_after_enter(&mut harness, "Remove plan.txt");
-    assert!(after.is_some());
+    assert_eq!(after.as_deref(), Some("upload"));
 }
 
 // RC-LOAD-MORE-1.4: the button keeps focus while the page it asked for loads.
@@ -1150,7 +1150,7 @@ fn a_comment_thread_keeps_the_focus() {
         *failed &= out.retry_activity.is_none();
     });
     let after = focus_after_enter(&mut harness, "Retry");
-    assert!(after.is_some(), "retry");
+    assert_eq!(after.as_deref(), Some("Reply"));
     let after = focus_after_enter(&mut harness, "Resolve");
     assert_eq!(after.as_deref(), Some("Reopen"));
 }

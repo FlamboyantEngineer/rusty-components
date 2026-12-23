@@ -299,4 +299,10 @@ fn an_edit_before_a_marked_problem_moves_its_mark() {
     harness.run();
     assert_eq!(harness.state().text, "{\n \"a\": 1\n  \"é\": 2\n}");
     assert!(source(&harness), "the problem is still marked");
+    // The mark went a byte back with the text: F8 selects the second key's quote, which the next
+    // letter replaces.
+    harness.key_press(Key::F8);
+    harness.run();
+    type_text(&mut harness, "x");
+    assert_eq!(harness.state().text, "{\n \"a\": 1\n  xé\": 2\n}");
 }
