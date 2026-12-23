@@ -17,7 +17,8 @@ and hook classes.
   toolbar is not drawn, unless focus is in it, which keeps it; `.target(None)` keeps the last
   box and answer. Opening and moving it leave focus where it is, and it blocks nothing.
 - **1.2** The panel holds a row of the caller's controls 2 points apart, a toolbar named by
-  `label`; arrow keys move focus among them as egui's directional focus does. `has_focus`,
+  `label`; it is one Tab stop, and the arrow keys move focus among them
+  (RC-FOCUS-1.6). `has_focus`,
   `focus_entered` and `focus_left` report focus on its controls. An Escape pressed while focus was
   in the toolbar, with no menu open and no input method composing, is taken and reported as
   `close`, for the caller to hide the toolbar and return focus; the toolbar does not draw that

@@ -8,9 +8,9 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    AddonAlign, BooleanField, BooleanVariant, Choice, ChoiceGroup, InlineTextField, InputGroup,
-    InputGroupText, Issue, MultiChoiceGroup, Rating, RatingField, RatingStep, SearchField,
-    SearchLabelLayout, Size, Textarea, ValidationStatus, rating_pick,
+    AddonAlign, BooleanField, BooleanVariant, Choice, ChoiceGroup, Dialog, InlineTextField,
+    InputGroup, InputGroupText, Issue, MultiChoiceGroup, Rating, RatingField, RatingStep,
+    SearchField, SearchLabelLayout, Size, Textarea, ValidationStatus, rating_pick,
 };
 
 fn focus_and_type<S>(harness: &mut Harness<'_, S>, role: Role, label: &str, text: &str) {
@@ -1294,4 +1294,33 @@ fn a_disabled_choice_dims_its_ring() {
         seen.borders
             .contains(&theme.disabled(theme.border_strong()))
     );
+}
+
+// RC-INLINE-TEXT-FIELD-1.3, 1.5: Escape with a changed draft stops at the field; with nothing to
+// put back it goes on, so the dialog around the field closes.
+#[test]
+fn escape_in_an_unchanged_inline_field_closes_its_dialog() {
+    for (typed, open) in [("!", true), ("", false)] {
+        let mut harness = Harness::new_ui_state(
+            |ui, (open, cancels): &mut (bool, u32)| {
+                let _ = Dialog::new("rename")
+                    .title("Rename")
+                    .show(ui.ctx(), open, |ui, _| {
+                        let edit = InlineTextField::new("Caption", "lake").show(ui);
+                        *cancels += u32::from(edit.cancelled);
+                    });
+            },
+            (true, 0),
+        );
+        harness.run();
+        let field = harness.get_by_role_and_label(Role::TextInput, "Caption");
+        field.focus();
+        if !typed.is_empty() {
+            field.type_text(typed);
+        }
+        harness.run();
+        harness.key_press(Key::Escape);
+        harness.run();
+        assert_eq!(*harness.state(), (open, 1), "typed {typed:?}");
+    }
 }

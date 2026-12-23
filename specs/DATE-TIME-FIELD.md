@@ -26,7 +26,8 @@ month and year selects, the previous value line, restore and undo, `getDateState
 - **1.3** Every complete change sets the value and reports `changed`. A change typed into the
   segments commits when the reader presses Enter or focus leaves the field (its calendar counts
   as the field); a calendar pick, a preset and a quick action commit at once. Nothing commits
-  while the value is refused (1.4) or typed in part (5.3).
+  while the value is refused (1.4) or typed in part (5.3). A value the caller changes while the
+  field has no focus (another record, a late load) is the committed one from then on.
 - **1.4** `min_value` and `max_value` are read by their meaning: a day bounds a date and time from
   its start or to its end, a date and time bounds a date by its day. The calendar refuses days
   outside them, and always those outside the years 1 to 9999, which no value can hold; a typed value outside them stays, invalid ("Choose a value on or after 3/10/2026."

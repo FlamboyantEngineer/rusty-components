@@ -12,10 +12,10 @@ use rusty_theme::{Flavor, Theme, Weight};
 use crate::{
     Issue, Validation, Validity,
     ascii_digits::to_ascii_digits,
-    field::{FieldContext, FieldReport, FrameState, frame_shapes},
+    field::{FieldContext, FieldReport, FrameState, frame_parts},
     field_value::{
-        FieldOptions, TextCheck, field_option_setters, restore_button, validation_shown,
-        validation_was_shown,
+        Baseline, FieldOptions, Settled, Step, TextCheck, field_option_setters, restore_button,
+        validation_shown, validation_was_shown,
     },
     strings,
 };
@@ -85,10 +85,8 @@ fn check_code(value: &str, length: usize, kind: PinInputType) -> Option<Issue> {
 /// What a pin input keeps between frames.
 #[derive(Clone, Default)]
 struct Memory {
-    /// The committed value while the caller does not give one.
-    committed: Option<String>,
-    /// Focus was in the cells or on the restore button last frame.
-    focus_within: bool,
+    /// The committed value while the caller does not give one, and the focus of the edit.
+    baseline: Baseline<String>,
     /// The whole code is selected (Ctrl or Cmd with A).
     whole: bool,
 }
@@ -197,14 +195,7 @@ impl<'a> PinInput<'a> {
         enabled: bool,
     ) -> (PinInputResponse, FieldReport) {
         let memory_id = context.id.with("pin");
-        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_else(|| Memory {
-            committed: Some(self.value.clone()),
-            ..Memory::default()
-        });
-        let committed = self.committed.map_or_else(
-            || memory.committed.clone().unwrap_or_default(),
-            str::to_owned,
-        );
+        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
         let locked = self.options.read_only || !enabled;
         let group_id = context.control_id;
         let shape = CodeShape {
@@ -221,6 +212,15 @@ impl<'a> PinInput<'a> {
             commit: false,
         };
 
+        let focused_cell = |ui: &Ui| {
+            (0..shape.length).find(|at| ui.memory(|m| m.has_focus(cell_id(group_id, *at))))
+        };
+        let committed = memory.baseline.begin(
+            edit.value,
+            self.committed.map(str::to_owned),
+            focused_cell(ui).is_some(),
+        );
+
         // Focus asked for by assistive technology lands on the cell, never past the active one.
         let active = active_cell(edit.value, shape.length);
         for index in 0..shape.length {
@@ -229,8 +229,7 @@ impl<'a> PinInput<'a> {
                 ui.memory_mut(|memory| memory.request_focus(cell_id(group_id, index.min(active))));
             }
         }
-        let focused =
-            (0..shape.length).find(|index| ui.memory(|m| m.has_focus(cell_id(group_id, *index))));
+        let focused = focused_cell(ui);
 
         // The focused cell's keys, typing and clipboard (RC-PIN-INPUT-2).
         if let Some(index) = focused {
@@ -315,26 +314,24 @@ impl<'a> PinInput<'a> {
         }
 
         // Focus leaving the cells and the restore button commits; moving between them does not.
-        let focus_within = (0..shape.length)
-            .any(|index| ui.memory(|m| m.has_focus(cell_id(group_id, index))))
-            || restore.as_ref().is_some_and(Response::has_focus);
-        let left = memory.focus_within && !focus_within;
-        if left {
-            memory.whole = false;
-            edit.commit = true;
-        }
-        let committed_value = if edit.commit && !locked && *edit.value != committed {
-            if self.committed.is_none() {
-                memory.committed = Some(edit.value.clone());
-            }
-            Some(edit.value.clone())
-        } else {
-            None
-        };
-        let committed_now = match (&committed_value, self.committed) {
-            (Some(value), None) => value.clone(),
-            _ => committed,
-        };
+        let focus_within =
+            focused_cell(ui).is_some() || restore.as_ref().is_some_and(Response::has_focus);
+        let Settled {
+            committed,
+            dirty,
+            left,
+        } = memory.baseline.settle(
+            edit.value,
+            Step {
+                differs: *edit.value != committed,
+                now: edit.commit,
+                edited: edit.changed,
+                focus_within,
+                locked,
+                given: self.committed.is_some(),
+            },
+        );
+        memory.whole &= !left;
         let shown = validation_shown(
             ui,
             context.id,
@@ -343,7 +340,6 @@ impl<'a> PinInput<'a> {
             focus_within,
         );
         let (validation, actual) = crate::form::split(shown, decide(edit.value, true));
-        memory.focus_within = focus_within;
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
 
         let mut response = group;
@@ -364,10 +360,10 @@ impl<'a> PinInput<'a> {
             PinInputResponse {
                 response,
                 changed: edit.changed,
-                committed: committed_value,
+                committed,
                 completed: edit.completed,
                 restored,
-                dirty: !locked && *edit.value != committed_now,
+                dirty,
                 validation,
                 concealed: self.concealed,
             },
@@ -750,14 +746,7 @@ fn draw_cells(
         };
         let mut frame = look.frame;
         frame.focused = has_focus;
-        let mut shapes = frame_shapes(frame_rect, cell_corner, &theme, frame);
-        let plain = FrameState {
-            focused: false,
-            status: crate::ValidationStatus::Valid,
-            ..frame
-        };
-        let body_count = frame_shapes(frame_rect, cell_corner, &theme, plain).len();
-        let body = shapes.split_off(shapes.len().saturating_sub(body_count));
+        let (ring, body) = frame_parts(frame_rect, cell_corner, &theme, frame);
         if look.whole && held.is_some() {
             bodies.push(Shape::rect_filled(
                 frame_rect.shrink(1.0),
@@ -783,11 +772,11 @@ fn draw_cells(
         if has_focus {
             ui.painter().extend(rings.drain(..));
             ui.painter().extend(bodies.drain(..));
-            ui.painter().extend(shapes);
+            ui.painter().extend(ring);
             ui.painter().extend(body);
         } else {
             if !shadcn {
-                rings.extend(shapes);
+                rings.extend(ring);
             }
             bodies.extend(body);
         }
@@ -799,14 +788,7 @@ fn draw_cells(
             focused: false,
             ..look.frame
         };
-        let mut shapes = frame_shapes(group, corner, &theme, frame);
-        let plain = FrameState {
-            status: crate::ValidationStatus::Valid,
-            ..frame
-        };
-        let body_count = frame_shapes(group, corner, &theme, plain).len();
-        shapes.truncate(shapes.len().saturating_sub(body_count));
-        rings.extend(shapes);
+        rings.extend(frame_parts(group, corner, &theme, frame).0);
     }
     ui.painter().extend(rings);
     ui.painter().extend(bodies);

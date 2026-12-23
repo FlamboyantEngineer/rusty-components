@@ -27,7 +27,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
-use crate::common::{focus_visible, overlay_frame, paint_focus_inset};
+use crate::common::{focus_visible, overlay_frame, paint_focus_inset, rove};
 use crate::feedback::InlineError;
 use crate::number_field::{Decimal, NumberField};
 use crate::text_field::{TextField, TextFieldType};
@@ -874,6 +874,7 @@ impl<'a> PdfViewer<'a> {
                             |ui| {
                                 // `.ui-toolbar-row { gap: 8px }`
                                 ui.spacing_mut().item_spacing.x = 8.0;
+                                let roves = rove::begin(ui, id, rove::Rove::default());
                                 let toggle = Button::icon(Glyph::ViewColumns, strings::SIDEBAR)
                                     .variant(Variant::Ghost)
                                     .size(Size::Sm)
@@ -891,6 +892,7 @@ impl<'a> PdfViewer<'a> {
                                 }
                                 group_start(ui);
                                 self.commands(ui, inner, ready, out);
+                                roves.end(ui);
                             },
                         );
                     });

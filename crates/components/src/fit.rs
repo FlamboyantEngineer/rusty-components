@@ -10,7 +10,7 @@ use egui::{
 };
 
 use crate::overflow_list::CollapseFrom;
-use crate::text_match::{MatchOptions, normalize_match_text};
+use crate::text_match::{MatchOptions, fold_base, normalize_match_text};
 
 /// A width is the same as another within this much, as ui-components' half-pixel tolerance.
 pub(crate) const TOLERANCE: f32 = 0.5;
@@ -346,21 +346,7 @@ impl TypeaheadFold {
         if self == Self::MatchText {
             return normalize_match_text(text, MatchOptions::default());
         }
-        if text.is_ascii() {
-            return text.to_ascii_lowercase();
-        }
-        // The filter folding without its separators: `/`, `_` and `-` stay themselves.
-        let options = MatchOptions {
-            ignore_accents: true,
-            ..MatchOptions::default()
-        };
-        let mut folded = String::with_capacity(text.len());
-        for part in text.split_inclusive(['/', '_', '-']) {
-            let word = part.trim_end_matches(['/', '_', '-']);
-            folded.push_str(&normalize_match_text(word, options));
-            folded.push_str(part.get(word.len()..).unwrap_or_default());
-        }
-        folded
+        fold_base(text)
     }
 }
 

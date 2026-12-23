@@ -21,8 +21,8 @@ classes and caller attributes.
 
 - **1.1** Commands: each command shows only when enabled (`copy_text`, `ratings`, `reply`,
   `react`, `edit`, `delete`), in that order, as small ghost icon buttons with muted glyphs (2 px
-  apart) in a toolbar named "Message actions" (`label`). Without commands nothing draws. Arrow
-  keys move between the buttons (egui's directional focus).
+  apart) in a toolbar named "Message actions" (`label`). Without commands nothing draws. The
+  toolbar is one Tab stop, and the arrow keys move between the buttons (RC-FOCUS-1.6).
 - **1.2** In a message: `ChatMessage::actions_held(actions.is_open(ctx))` keeps the bar shown while
   one of its overlays is open (`data-open`); the response's `open` says the same.
 

@@ -644,3 +644,35 @@ fn a_press_gives_an_item_focus_for_its_keys() {
         (day("2026-03-03"), day("2026-03-07"))
     );
 }
+
+// RC-LAYOUT-1.6: a row height or a tallest height that is no length counts as not given.
+#[test]
+fn a_timeline_keeps_its_heights_without_a_length() {
+    let height = |given: Option<f32>| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, height: &mut f32| {
+                let rows = [TimelineRow::new("a", "Alpha")];
+                let items = [TimelineItem::bar(
+                    "one",
+                    "a",
+                    "One",
+                    day("2026-03-02"),
+                    day("2026-03-04"),
+                )];
+                let mut timeline = Timeline::new("Plan", &rows, &items);
+                if let Some(given) = given {
+                    timeline = timeline.row_height(given).max_height(given);
+                }
+                *height = ui.scope(|ui| timeline.show(ui)).response.rect.height();
+            },
+            0.0,
+        );
+        harness.run();
+        *harness.state()
+    };
+    let default = height(None);
+    for bad in [f32::NAN, -5.0, f32::NEG_INFINITY] {
+        assert!((height(Some(bad)) - default).abs() < 0.5, "{bad}");
+    }
+    assert!(height(Some(f32::INFINITY)).is_finite());
+}

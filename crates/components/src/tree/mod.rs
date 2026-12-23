@@ -1449,6 +1449,7 @@ impl<'a> Tree<'a> {
         crate::common::typing::before_edit(ui, edit_id, &rename.draft);
         let output = egui::TextEdit::singleline(&mut rename.draft)
             .id(edit_id)
+            .interactive(ui.is_enabled())
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 1)))
             .background_color(theme.canvas())
             .desired_width(field_rect.width())

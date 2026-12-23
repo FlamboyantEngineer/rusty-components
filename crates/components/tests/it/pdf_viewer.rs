@@ -1438,3 +1438,35 @@ fn rc_pdf_viewer_6_1_the_controls_are_a_named_toolbar_in_order() {
         "{order:?}"
     );
 }
+
+// RC-PDF-VIEWER-6.1, RC-FOCUS-1.6: one Tab enters the controls and the next leaves them.
+#[test]
+fn rc_pdf_viewer_6_1_the_controls_are_one_tab_stop() {
+    let mut harness = open_wide(Host::new(Some(report())));
+    let inside = |harness: &Harness<'_, Host>| {
+        harness
+            .get_by_role_and_label(Role::Toolbar, "Report controls")
+            .rect()
+            .contains_rect(
+                harness
+                    .get_by(|node| node.is_focused() && !node.is_disabled())
+                    .rect(),
+            )
+    };
+    harness
+        .get_by_role_and_label(Role::Button, "Sidebar")
+        .focus();
+    harness.run();
+    assert!(inside(&harness));
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert!(inside(&harness));
+    assert!(
+        !harness
+            .get_by_role_and_label(Role::Button, "Sidebar")
+            .is_focused()
+    );
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(!inside(&harness), "Tab leaves the controls");
+}

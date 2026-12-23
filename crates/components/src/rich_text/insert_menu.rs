@@ -2,13 +2,13 @@
 //! ([`InsertMenu`]) and the toolbar's insert button ([`InsertMenuButton`]), listing the blocks
 //! [`insert_items`] gives, as ui-components' `insert-menu.tsx` and `insert-items.ts`.
 
-use egui::{Event, Id, Key, Modifiers, Rect, Ui, accesskit, vec2};
+use egui::{Id, Rect, Ui, accesskit, vec2};
 use rusty_theme::Size;
 
 use super::engine::BlockId;
 use super::{RichTextCommand, RichTextController, block_items, wrap_items};
 use crate::button::Button;
-use crate::completion_list::{Completion, CompletionList, completion_option_id, score_completion};
+use crate::completion_list::{Completion, CompletionList, ListKeys, score_completion};
 use crate::glyph::Glyph;
 use crate::menu::{DropdownMenu, MenuItem};
 
@@ -160,60 +160,6 @@ struct SlashMemory {
     dismissed: Option<(BlockId, u32)>,
 }
 
-/// The keys the open menu took this frame.
-#[derive(Default)]
-struct MenuKeys {
-    step: isize,
-    choose: bool,
-    dismiss: bool,
-}
-
-/// Reads and takes the open menu's keys; keys an input method owns are left alone.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "egui's keys: only the named ones act here, and egui adds more"
-)]
-fn menu_keys(ui: &Ui) -> MenuKeys {
-    let mut keys = MenuKeys::default();
-    ui.input_mut(|input| {
-        let composing = input
-            .events
-            .iter()
-            .any(|event| matches!(event, Event::Ime(_)));
-        if composing {
-            return;
-        }
-        for event in &input.events {
-            if let Event::Key {
-                key,
-                pressed: true,
-                modifiers,
-                ..
-            } = event
-                && modifiers.is_none()
-            {
-                match key {
-                    Key::ArrowDown => keys.step += 1,
-                    Key::ArrowUp => keys.step -= 1,
-                    Key::Enter | Key::Tab => keys.choose = true,
-                    Key::Escape => keys.dismiss = true,
-                    _ => {}
-                }
-            }
-        }
-        for key in [
-            Key::ArrowDown,
-            Key::ArrowUp,
-            Key::Enter,
-            Key::Tab,
-            Key::Escape,
-        ] {
-            while input.consume_key(Modifiers::NONE, key) {}
-        }
-    });
-    keys
-}
-
 /// The slash menu (RC-RICH-TEXT-EDITOR-8.1, 8.2): typed `/` at the start of a text block or
 /// after white space opens a completion list of the blocks to insert at the slash, filtered by
 /// what follows it. Arrow keys move the active entry, Enter or Tab insert it in place of the
@@ -267,9 +213,9 @@ impl InsertMenu {
         }
         let was_open = std::mem::take(&mut memory.open);
         let keys = if was_open {
-            menu_keys(ui)
+            ListKeys::take(ui)
         } else {
-            MenuKeys::default()
+            ListKeys::default()
         };
         let shown = controller.slash().and_then(|(slash, rect)| {
             let at = (slash.block, slash.from);
@@ -295,20 +241,10 @@ impl InsertMenu {
                     memory.query = query;
                     memory.active = 0;
                 }
-                let count = matched.len().cast_signed();
-                memory.active =
-                    (memory.active.cast_signed() + keys.step).rem_euclid(count) as usize;
+                memory.active = keys.step_from(memory.active, matched.len());
                 let label = self.label.as_deref().unwrap_or(INSERT_COMMANDS);
-                let chosen = show_list(
-                    ui,
-                    controller,
-                    content,
-                    &matched,
-                    &mut memory,
-                    label,
-                    rect,
-                    &keys,
-                );
+                let chosen =
+                    show_list(ui, content, &matched, &mut memory.active, label, rect, keys);
                 if let Some(command) = chosen {
                     controller.run_slash(command);
                 } else {
@@ -322,19 +258,14 @@ impl InsertMenu {
 }
 
 /// Draws the open list; answers the command chosen.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one frame of the slash menu's state"
-)]
 fn show_list(
     ui: &Ui,
-    controller: &mut RichTextController<'_>,
     content: Id,
     matched: &[&InsertMenuItem],
-    memory: &mut SlashMemory,
+    active: &mut usize,
     label: &str,
     slash: Rect,
-    keys: &MenuKeys,
+    keys: ListKeys,
 ) -> Option<RichTextCommand> {
     let completions: Vec<Completion> = matched
         .iter()
@@ -351,23 +282,10 @@ fn show_list(
     // `.ui-insert-menu__caret { width: 0 }` at the slash.
     let anchor = Rect::from_min_size(slash.min, vec2(1.0, slash.height()));
     let shown = CompletionList::new(list_id, anchor, &refs)
-        .active(Some(memory.active))
         .label(label)
         .scroll_to_active(keys.step != 0)
-        .show(ui.ctx());
-    let active = memory.active;
-    ui.ctx().accesskit_node_builder(content, |node| {
-        node.set_active_descendant(completion_option_id(list_id, active).accesskit_id());
-        node.push_controlled(list_id.accesskit_id());
-    });
-    let shown = shown?;
-    if let Some(index) = shown.hovered {
-        memory.active = index;
-    }
-    if shown.pressed_inside {
-        controller.focus();
-    }
-    let index = shown.action.or(keys.choose.then_some(memory.active))?;
+        .show_for(ui, content, active)?;
+    let index = shown.action.or(keys.choose.then_some(*active))?;
     matched.get(index).map(|item| item.command.clone())
 }
 
@@ -434,18 +352,6 @@ impl InsertMenuButton {
                 });
         controller.track_focus(&response);
         controller.note_focus(chosen.is_some());
-        let refocus_id = response.id.with("refocus");
-        if let Some(command) = chosen.flatten() {
-            if !controller.run(command) {
-                controller.focus();
-            }
-            ui.data_mut(|data| data.insert_temp(refocus_id, true));
-        } else if ui
-            .data_mut(|data| data.remove_temp::<bool>(refocus_id))
-            .is_some()
-        {
-            // The closing menu hands focus back to its button: take it to the document.
-            controller.focus();
-        }
+        controller.run_from_menu(ui, &response, chosen.flatten());
     }
 }

@@ -2,7 +2,8 @@
 //! under the pointer or holding the selection, as ui-components' `block-handle.tsx`.
 
 use egui::{
-    CursorIcon, Key, LayerId, Layout, Order, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2,
+    CursorIcon, Id, Key, LayerId, Layout, Order, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, pos2,
+    vec2,
 };
 use rusty_theme::{Size, Theme};
 
@@ -120,26 +121,33 @@ impl BlockHandle {
         };
         controller.keep_gutter(gutter);
         let memory_id = controller.content().with("block-handle");
-        let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
-        let surface = controller.surface_rect();
-        if !controller.is_editable() || surface.is_none() {
-            memory = Memory::default();
-            ui.data_mut(|data| data.insert_temp(memory_id, memory));
-            return;
-        }
-        let Some(surface) = surface else {
-            return;
+        let memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let memory = self.place(ui, controller, memory_id, memory);
+        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+    }
+
+    /// Draws the handle beside its block, if it has one; answers what to keep.
+    fn place(
+        self,
+        ui: &mut Ui,
+        controller: &mut RichTextController<'_>,
+        id: Id,
+        mut memory: Memory,
+    ) -> Memory {
+        let Some(surface) = controller
+            .surface_rect()
+            .filter(|_| controller.is_editable())
+        else {
+            return Memory::default();
         };
         let blocks = controller.visible_blocks();
         memory.block = target(ui, controller, &memory, surface, &blocks);
         let Some(block) = memory.block else {
             memory.rect = None;
-            ui.data_mut(|data| data.insert_temp(memory_id, memory));
-            return;
+            return memory;
         };
         let Some(block_rect) = controller.block_rect(block) else {
-            ui.data_mut(|data| data.insert_temp(memory_id, memory));
-            return;
+            return memory;
         };
         let height = Size::Xs.control_height(Theme::of(ui).tokens);
         let width = if self.grip { GRIP } else { 0.0 } + if self.menu { height } else { 0.0 };
@@ -149,12 +157,11 @@ impl BlockHandle {
         );
         memory.rect = Some(rect);
         if !surface.intersects(rect) {
-            ui.data_mut(|data| data.insert_temp(memory_id, memory));
-            return;
+            return memory;
         }
         let mut child = ui.new_child(
             UiBuilder::new()
-                .id_salt(memory_id)
+                .id_salt(id)
                 .max_rect(rect)
                 .layout(Layout::left_to_right(egui::Align::Center)),
         );
@@ -169,7 +176,7 @@ impl BlockHandle {
         if self.menu {
             menu(&mut child, controller, &mut memory, block);
         }
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory
     }
 }
 
@@ -363,18 +370,7 @@ fn menu(ui: &mut Ui, controller: &mut RichTextController<'_>, memory: &mut Memor
     memory.focused = response.has_focus();
     controller.track_focus(&response);
     controller.note_focus(memory.menu_open);
-    let refocus_id = response.id.with("refocus");
-    if let Some(command) = chosen.flatten() {
-        memory.menu_open = false;
-        if !controller.run(command) {
-            controller.focus();
-        }
-        ui.data_mut(|data| data.insert_temp(refocus_id, true));
-    } else if ui
-        .data_mut(|data| data.remove_temp::<bool>(refocus_id))
-        .is_some()
-    {
-        // The closing menu hands focus back to its button: take it to the document.
-        controller.focus();
-    }
+    let chosen = chosen.flatten();
+    memory.menu_open &= chosen.is_none();
+    controller.run_from_menu(ui, &response, chosen);
 }

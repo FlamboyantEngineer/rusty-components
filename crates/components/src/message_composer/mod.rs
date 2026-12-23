@@ -1209,6 +1209,7 @@ impl<'a> MessageComposer<'a> {
                         crate::common::typing::before_edit(ui, control_id, text);
                         let mut edit = TextEdit::multiline(text)
                             .id(control_id)
+                            .interactive(ui.is_enabled())
                             .frame(egui::Frame::NONE)
                             .margin(INPUT_PAD)
                             .font(font.clone())

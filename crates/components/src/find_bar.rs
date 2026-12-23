@@ -772,7 +772,7 @@ impl<'a> FindBar<'a> {
                 color: theme.text(),
                 width: text_rect.width().max(0.0),
                 hint: None,
-                enabled: true,
+                enabled: ui.is_enabled(),
             };
             crate::common::typing::before_edit(ui, edit_id, replacement);
             let edit = bare_edit(TextEdit::singleline(replacement), &look)

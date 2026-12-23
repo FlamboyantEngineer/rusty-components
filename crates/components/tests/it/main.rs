@@ -95,6 +95,7 @@ mod expression_field;
 mod facet_list;
 mod features;
 mod feedback_drawing;
+mod field_records;
 #[cfg(feature = "conversation")]
 mod file_drops;
 mod file_upload;
@@ -113,6 +114,7 @@ mod image_hotspots;
 mod layouts;
 mod leaving;
 mod lists;
+mod locked_fields;
 #[cfg(feature = "conversation")]
 mod markdown;
 #[cfg(feature = "math")]

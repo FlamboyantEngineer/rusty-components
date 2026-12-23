@@ -15,7 +15,7 @@ use crate::{
         image_tokens, insert_image_line, pending_ids, rewrite_image, takes_file,
     },
     completion::set_caret,
-    field::{FrameState, ValidationStatus},
+    field::FrameState,
     picker::{PickerAvatar, PickerOption},
     strings,
     text_field::{TextBox, TokenBox, text_box},
@@ -497,28 +497,20 @@ impl<'a> CommentComposer<'a> {
                         // `.ui-comment-composer[data-pending] .ui-comment-composer__field`.
                         ui.multiply_opacity(0.8);
                     }
+                    let frame = FrameState {
+                        disabled: !enabled,
+                        ..FrameState::default()
+                    };
                     let options = TextBox {
-                        control_id,
-                        size: Size::Md,
                         placeholder: Some(&placeholder),
-                        masked: false,
                         multiline: true,
                         min_rows: self.min_rows,
-                        max_rows: None,
                         autosize: true,
-                        read_only: false,
-                        ring_on_focus: true,
-                        highlight: None,
-                        mono: false,
                         tokens: tokens_on.then_some(TokenBox {
                             tokens: &tokens,
                             look: &look,
                         }),
-                        frame: FrameState {
-                            status: ValidationStatus::Valid,
-                            disabled: !enabled,
-                            ..FrameState::default()
-                        },
+                        ..TextBox::new(control_id, frame)
                     };
                     ui.add_enabled_ui(enabled, |ui| {
                         text_box(ui, &mut draft, width, &options, None, None)

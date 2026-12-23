@@ -8,19 +8,9 @@ use egui::text_edit::TextEditState;
 use egui::{Context, Id, Rect, Ui};
 use rusty_theme::Size;
 
+pub(crate) use crate::completion_list::ListKeys;
 use crate::picker::{PickerOption, Row, RowKey, list};
 use crate::token_text::char_index;
-
-/// The keys the open list took this frame.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct ListKeys {
-    /// Up (-1) or Down (1).
-    pub step: isize,
-    /// Enter or Tab: pick the active option.
-    pub choose: bool,
-    /// Escape: close the list at this text and caret.
-    pub dismiss: bool,
-}
 
 /// Holds a dismissal while the text and the caret stay where it happened; `dismiss` starts one.
 pub(crate) fn hold_dismissal(

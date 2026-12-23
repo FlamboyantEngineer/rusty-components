@@ -508,6 +508,11 @@ impl DateTimeField<'_> {
 
         // The segments follow the value whenever it changes outside them (RC-DATE-TIME-FIELD-1.2).
         let key = self.value.key();
+        // One that changes while no edit is under way (another record, a late load) is the
+        // committed one from then on (RC-DATE-TIME-FIELD-1.3).
+        if run.memory.synced.as_ref() != Some(&key) && !run.memory.had_focus {
+            run.memory.committed = Some(key.clone());
+        }
         self.sync(&mut run.memory, &key, pass.cycle);
         let committed = self
             .committed

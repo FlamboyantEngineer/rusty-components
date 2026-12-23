@@ -10,9 +10,10 @@ use egui_kittest::{
 use rusty_components::{
     Accordion, BooleanField, BooleanVariant, Button, CascaderField, Checkbox, Choice, ChoiceGroup,
     ColorField, Combobox, ComboboxField, DateTimeField, Decimal, Disclosure, Form, Issue,
-    LabelLayout, MultiChoiceGroup, MultiDateField, NumberField, PeoplePicker, PeriodField,
-    PinInput, Problem, ProblemList, PropertySection, Radio, RatingField, RelativeDateField,
-    Section, SelectField, Severity, Switch, TagsInput, TextField, TimeZoneField, ValidationMode,
+    LabelLayout, MaskedTextField, MultiChoiceGroup, MultiDateField, NumberField, PeoplePicker,
+    PeriodField, PinInput, Problem, ProblemList, PropertySection, Radio, RatingField,
+    RelativeDateField, RichTextDocument, RichTextEditor, Section, SelectField, Severity, Switch,
+    TagsInput, TextField, TimeZoneField, ValidationMode,
 };
 
 /// A host of one form: a required name, a code of at least three characters and a read-only
@@ -1167,4 +1168,85 @@ fn a_disabled_required_field_of_any_kind_never_blocks() {
     for (kind, draw) in fields {
         assert_eq!(submit_with(draw), (true, false, true), "{kind}");
     }
+}
+
+/// The marks and messages of two required, empty fields that keep a draft of their own.
+fn required_drafts() -> Harness<'static, Vec<String>> {
+    Harness::new_ui_state(
+        |ui, blockers: &mut Vec<String>| {
+            let response = Form::new("drafts").show(ui, |ui, form| {
+                let _ = NumberField::new("Amount", &mut None)
+                    .required(true)
+                    .show(ui);
+                let _ = RichTextEditor::new("Notes", &mut RichTextDocument::empty())
+                    .required(true)
+                    .show(ui);
+                if ui.add(Button::new("Save")).clicked() {
+                    form.submit();
+                }
+            });
+            *blockers = response.blockers.into_iter().map(|b| b.label).collect();
+        },
+        Vec::new(),
+    )
+}
+
+// RC-FORM-1.4, RC-FIELD-3.3: an empty required number field and rich text editor say nothing
+// before the first submit, which they block, and both say why after it.
+#[test]
+fn number_and_rich_text_fields_wait_for_the_submit() {
+    let mut harness = required_drafts();
+    harness.run();
+    let marked = |harness: &Harness<'_, Vec<String>>| {
+        [
+            (Role::TextInput, "Amount"),
+            (Role::MultilineTextInput, "Notes"),
+        ]
+        .map(|(role, label)| {
+            let node = harness.get_by_role_and_label(role, label);
+            node.accesskit_node().data().invalid().is_some()
+        })
+    };
+    let messages = |harness: &Harness<'_, Vec<String>>| {
+        harness.query_all_by_label("A value is required.").count()
+    };
+    assert_eq!(*harness.state(), ["Amount", "Notes"]);
+    assert_eq!(marked(&harness), [false, false]);
+    assert_eq!(messages(&harness), 0);
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+    assert_eq!(marked(&harness), [true, true]);
+    assert_eq!(messages(&harness), 2);
+}
+
+// RC-FORM-1.11: a masked field started over no longer says that a paste was refused.
+#[test]
+fn a_reset_drops_the_refusal_of_a_masked_paste() {
+    let mut harness = Harness::new_ui_state(
+        |ui, value: &mut String| {
+            Form::new("call").show(ui, |ui, form| {
+                let _ = MaskedTextField::new("Phone", value, "(999) 999-9999").show(ui);
+                if ui.add(Button::new("Clear")).clicked() {
+                    value.clear();
+                    form.reset();
+                }
+            });
+        },
+        String::new(),
+    );
+    harness
+        .get_by_role_and_label(Role::TextInput, "Phone")
+        .focus();
+    harness.run();
+    harness.event(egui::Event::Paste("123456789012345678".to_owned()));
+    harness.run();
+    harness.get_by_label("Too long for this format. Nothing was pasted.");
+    harness.get_by_role_and_label(Role::Button, "Clear").click();
+    harness.run();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Too long for this format. Nothing was pasted.")
+            .is_none()
+    );
 }

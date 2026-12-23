@@ -502,6 +502,7 @@ fn search_row(
         crate::common::typing::before_edit(ui, search_id, &state.query);
         let edit = TextEdit::singleline(&mut state.query)
             .id(search_id)
+            .interactive(ui.is_enabled())
             .frame(Frame::NONE)
             .font(font)
             .text_color(theme.text())

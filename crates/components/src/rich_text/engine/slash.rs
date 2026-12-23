@@ -85,26 +85,9 @@ fn is_current(state: &EditorState, command: &RichTextCommand) -> bool {
     matches!(command, RichTextCommand::SetBlock { .. }) && commands::is_active(state, command)
 }
 
-/// Whether `command` could run at the caret once the query is removed.
-pub(super) fn can_run(state: &EditorState, command: &RichTextCommand) -> bool {
+/// Removes the query and runs `command` in its place; `None` when either is refused.
+fn replace(state: &mut EditorState, command: &RichTextCommand) -> CommandResult {
     if matches!(command, RichTextCommand::Undo | RichTextCommand::Redo) {
-        return false;
-    }
-    let Some(slash) = find(state) else {
-        return false;
-    };
-    let mut preview = state.clone();
-    if !matches!(remove(&mut preview, &slash), Ok(Some(_))) {
-        return false;
-    }
-    is_current(&preview, command)
-        || commands::apply(&mut preview, command).is_ok_and(|update| update.is_some())
-}
-
-/// Removes the query and runs `command` as one edit with an undo step of its own; a refused
-/// command leaves the query in place.
-pub(super) fn run(state: &mut EditorState, command: &RichTextCommand) -> CommandResult {
-    if !can_run(state, command) {
         return Ok(None);
     }
     let Some(slash) = find(state) else {
@@ -116,8 +99,18 @@ pub(super) fn run(state: &mut EditorState, command: &RichTextCommand) -> Command
     if is_current(state, command) {
         return Ok(Some(removed));
     }
-    Ok(Some(match commands::apply(state, command)? {
-        Some(ran) => removed.then(ran),
-        None => removed,
-    }))
+    Ok(commands::apply(state, command)?.map(|ran| removed.then(ran)))
+}
+
+/// Whether `command` could run at the caret once the query is removed. Leaves `state` as it was.
+pub(super) fn can_run(state: &mut EditorState, command: &RichTextCommand) -> bool {
+    state
+        .dry_run(|state| replace(state, command))
+        .unwrap_or(false)
+}
+
+/// Removes the query and runs `command` as one edit with an undo step of its own; a refused
+/// command leaves the query in place.
+pub(super) fn run(state: &mut EditorState, command: &RichTextCommand) -> CommandResult {
+    state.atomic(|state| replace(state, command)).or(Ok(None))
 }

@@ -380,3 +380,34 @@ fn messages_only_read_leave_no_state() {
     let after = kept(20);
     assert!(after - before < 20, "{before} to {after}");
 }
+
+// RC-CHAT-MESSAGE-ACTIONS-1.1, RC-FOCUS-1.6: the actions of a message are one Tab stop, so Tab goes
+// from one message to the next; the arrows walk its buttons.
+#[test]
+fn the_actions_of_a_message_are_one_tab_stop() {
+    let mut harness = Harness::new_ui(|ui| {
+        for id in ["m1", "m2"] {
+            let _ = ChatMessageActions::new(id)
+                .label(format!("Actions of {id}"))
+                .copy_text("Proof the dough overnight.")
+                .reply(true)
+                .show(ui);
+        }
+    });
+    harness.run();
+    let mut focus_after = |key| {
+        harness.key_press(key);
+        harness.run();
+        let place = |bar: &str| {
+            let label = format!("Actions of {bar}");
+            let bar = harness.get_by_role_and_label(Role::Toolbar, &label);
+            ["Copy", "Reply"]
+                .into_iter()
+                .find(|name| bar.get_by_role_and_label(Role::Button, name).is_focused())
+        };
+        (place("m1"), place("m2"))
+    };
+    assert_eq!(focus_after(Key::Tab), (Some("Copy"), None));
+    assert_eq!(focus_after(Key::ArrowRight), (Some("Reply"), None));
+    assert_eq!(focus_after(Key::Tab), (None, Some("Copy")));
+}

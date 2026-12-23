@@ -357,7 +357,7 @@ impl Field {
     /// The field's width; 280 pixels by default (`.ui-field { width: 280px }`), never wider than
     /// the space it is given.
     pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
+        self.width = crate::layout::bound(width);
         self
     }
 
@@ -788,6 +788,18 @@ pub(crate) fn frame_shapes(
     theme: &Theme,
     state: FrameState,
 ) -> Vec<Shape> {
+    let (mut shapes, body) = frame_parts(rect, corner, theme, state);
+    shapes.extend(body);
+    shapes
+}
+
+/// [`frame_shapes`] apart: the rings outside the frame, and the frame.
+pub(crate) fn frame_parts(
+    rect: Rect,
+    corner: CornerRadius,
+    theme: &Theme,
+    state: FrameState,
+) -> (Vec<Shape>, Vec<Shape>) {
     let tokens = theme.tokens;
     let inactive = state.read_only || state.disabled;
     let fill = if inactive {
@@ -815,7 +827,7 @@ pub(crate) fn frame_shapes(
             color
         }
     };
-    let mut shapes = Vec::new();
+    let mut rings = Vec::new();
     let ring = |shapes: &mut Vec<Shape>, out: f32, width: f32, color: Color32| {
         shapes.push(Shape::rect_stroke(
             rect.expand(out),
@@ -828,26 +840,26 @@ pub(crate) fn frame_shapes(
         // `box-shadow: 0 0 0 3px color-mix(in oklab, var(--destructive) 20%, transparent)`, 40%
         // in the dark.
         let amount = if theme.dark { 0.4 } else { 0.2 };
-        ring(&mut shapes, 3.0, 3.0, danger.gamma_multiply(amount));
+        ring(&mut rings, 3.0, 3.0, danger.gamma_multiply(amount));
     } else if state.focused && !state.disabled {
         match theme.flavor {
             // `outline: var(--ref-focus-ring-thin)`: 1px solid focus, outside the border.
-            Flavor::Reference => ring(&mut shapes, 1.0, 1.0, theme.focus()),
+            Flavor::Reference => ring(&mut rings, 1.0, 1.0, theme.focus()),
             // `box-shadow: var(--ref-focus-halo)`, as `paint_focus_halo` draws it.
             Flavor::Shadcn => {
-                ring(&mut shapes, 3.0, 2.0, theme.focus().gamma_multiply(0.45));
-                ring(&mut shapes, 1.0, 1.0, theme.focus());
+                ring(&mut rings, 3.0, 2.0, theme.focus().gamma_multiply(0.45));
+                ring(&mut rings, 1.0, 1.0, theme.focus());
             }
         }
     }
-    shapes.push(Shape::rect_filled(rect, corner, fade(fill)));
+    let mut body = vec![Shape::rect_filled(rect, corner, fade(fill))];
     let stroke = Stroke::new(1.0, fade(border));
     if state.read_only {
-        dashed_frame(&mut shapes, rect, stroke);
+        dashed_frame(&mut body, rect, stroke);
     } else {
-        shapes.push(Shape::rect_stroke(rect, corner, stroke, StrokeKind::Inside));
+        body.push(Shape::rect_stroke(rect, corner, stroke, StrokeKind::Inside));
     }
-    shapes
+    (rings, body)
 }
 
 fn grow(corner: CornerRadius, amount: f32) -> CornerRadius {

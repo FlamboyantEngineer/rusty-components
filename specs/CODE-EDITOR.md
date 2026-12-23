@@ -36,7 +36,7 @@ paragraphs that changed).
   padding: 2px 8px`, muted small type, a rule under it).
 - **1.6** A `read_only` editor keeps its text selectable but refuses edits, draws the inactive
   fill and a dashed border and reports read-only; a disabled one (`enabled(false)`) dims and
-  refuses focus.
+  refuses focus, and any text that assistive technology sets.
 - **1.7** `multiline(false)` keeps the source on one line, one line tall, as a text input: Enter
   inserts no line break and, without `submits`, stays for the caller; pasted line breaks go in as
   spaces, as one edit; line breaks that arrive another way become spaces in place. It never
@@ -49,8 +49,9 @@ paragraphs that changed).
   Enter never submits; read-only and disabled editors and keys an input method owns never submit.
 - **1.10** Only the lines within one viewport above and below the visible ones draw their tokens;
   the rest are plain runs, which lay out exactly as tall. The window follows scrolling. A frame
-  without an edit lays nothing out again. A typed key at 5,000 lines of a preset language takes
-  about 13 ms on the test machine (release build).
+  without an edit lays nothing out again, and a typed key lays out its own line only. At 5,000
+  lines of a preset language it takes about 8 ms on the test machine (release build), at 300 lines
+  under 1 ms.
 - **1.11** What marks a place in the source holds for the text on screen: after an edit the
   problems mark the edited text in the same frame, a source replaced from outside closes the hover
   tip and ends a snippet's fields, and an offset inside a character counts as its start. No edit
@@ -220,8 +221,10 @@ paragraphs that changed).
 ## RC-CODE-EDITOR-11 Field behaviour
 
 - **11.1** The field commits its text when focus leaves the field (moving between the text and
-  the toolbar buttons does not) and reports it in `committed`; `committed(&text)` lets the caller
-  hold the committed value. While the text differs from it the field is dirty and, with
+  the toolbar buttons does not) and reports it in `committed`; a text that assistive technology
+  sets without focus commits at once. `committed(&text)` lets the caller hold the committed value;
+  without it a text the caller changes while no part of the field has focus (another record, a late
+  load) is the committed one from then on. While the text differs from it the field is dirty and, with
   `show_restore_button(true)`, the toolbar offers "Restore <label>", which puts the committed text
   back and returns focus to the text.
 - **11.3** A read-only field keeps its text and line numbers visible and refuses edits; a disabled

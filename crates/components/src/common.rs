@@ -170,12 +170,19 @@ fn pressed_elsewhere(ctx: &egui::Context, layer: egui::LayerId, own: Rect) -> bo
             .then(|| pointer.interact_pos())
             .flatten()
     });
-    pressed.is_some_and(
-        |pos| match ctx.layer_id_at(pos).filter(|other| *other != layer) {
-            Some(other) => other.order < egui::Order::Foreground,
-            None => !own.contains(pos),
-        },
-    )
+    // A zoomed scene draws on a layer of its own, which egui finds as the one it is part of.
+    let scene_of = ctx.memory(|memory| memory.areas().parent_layer(layer));
+    pressed.is_some_and(|pos| {
+        if let Some(other) = ctx.layer_id_at(pos)
+            && other != layer
+            && scene_of != Some(other)
+        {
+            return other.order < egui::Order::Foreground;
+        }
+        // `own` is laid out in the layer, before the scene's zoom.
+        let transform = ctx.layer_transform_from_global(layer);
+        !own.contains(transform.map_or(pos, |transform| transform * pos))
+    })
 }
 
 /// Whether focus that was on the widget `lost`, no longer drawn, may be placed anew: the window has

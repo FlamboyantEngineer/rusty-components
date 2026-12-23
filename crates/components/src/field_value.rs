@@ -19,7 +19,10 @@ pub(crate) fn validation_shown(
     let (mut shown, was_within): (bool, bool) =
         crate::form::kept(ui, id.with("shown")).unwrap_or((false, false));
     shown |= crate::form::starts_showing(mode, changed, was_within && !focus_within);
-    ui.data_mut(|data| data.insert_temp(id.with("shown"), (shown, focus_within)));
+    // Nothing to come back to: the field would start the same (RC-FIELD-6.6).
+    let settled = !shown && !focus_within;
+    let state = (shown, focus_within);
+    crate::common::memory::keep_settled(ui.ctx(), id.with("shown"), state, settled);
     crate::form::shows(ui, mode, shown)
 }
 
@@ -68,6 +71,95 @@ pub(crate) type Check<'a, T> = Box<dyn Fn(T) -> Vec<crate::Issue> + 'a>;
 /// The value a caller saved, which a field shows dirty against and restores.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Saved<T>(pub T);
+
+/// The committed value a field keeps while its caller gives none, and whether focus was inside
+/// the field last frame: when an edit starts, commits and is over (RC-TEXT-FIELD-2.1).
+#[derive(Clone, Debug)]
+pub(crate) struct Baseline<T> {
+    own: Option<T>,
+    /// Focus was inside the field, on its value or its buttons, last frame.
+    pub focus_within: bool,
+}
+
+impl<T> Default for Baseline<T> {
+    fn default() -> Self {
+        Self {
+            own: None,
+            focus_within: false,
+        }
+    }
+}
+
+/// What a frame did to a field's value, for [`Baseline::settle`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Step {
+    /// The value differs from the committed one.
+    pub differs: bool,
+    /// Something other than leaving commits: Enter, a finished code.
+    pub now: bool,
+    /// The value changed this frame.
+    pub edited: bool,
+    /// Focus is inside the field, on its value or its buttons.
+    pub focus_within: bool,
+    /// The field is read-only or disabled: it neither commits nor is dirty.
+    pub locked: bool,
+    /// The caller gives the committed value, so a commit leaves the field dirty until it does.
+    pub given: bool,
+}
+
+/// How a frame ends for a field's value.
+#[derive(Clone, Debug)]
+pub(crate) struct Settled<T> {
+    /// The value committed this frame.
+    pub committed: Option<T>,
+    pub dirty: bool,
+    /// Focus left the field.
+    pub left: bool,
+}
+
+impl<T: Clone + PartialEq> Baseline<T> {
+    /// The committed value for this frame: the one `given` by the caller, else the field's own. A
+    /// `value` that changed while no edit was under way (another record, a late load) is the
+    /// committed one from then on. `focused` tells whether focus is in the field already.
+    pub fn begin(&mut self, value: &T, given: Option<T>, focused: bool) -> T {
+        if !self.focus_within && !focused {
+            self.keep(value);
+        }
+        given
+            .or_else(|| self.own.clone())
+            .unwrap_or_else(|| value.clone())
+    }
+
+    /// Takes `value` as the field's own committed one.
+    pub fn keep(&mut self, value: &T) {
+        match &mut self.own {
+            Some(own) => own.clone_from(value),
+            None => self.own = Some(value.clone()),
+        }
+    }
+
+    /// Commits a value that differs when the `step` says so, when focus left the field, and when
+    /// an edit came without focus, as assistive technology makes one: no focus leaves it later.
+    pub fn settle(&mut self, value: &T, step: Step) -> Settled<T> {
+        let left = self.focus_within && !step.focus_within;
+        self.focus_within = step.focus_within;
+        let differs = step.differs && !step.locked;
+        let commits = differs && (step.now || left || step.edited && !step.focus_within);
+        if commits && !step.given {
+            self.keep(value);
+        }
+        Settled {
+            committed: commits.then(|| value.clone()),
+            dirty: differs && (step.given || !commits),
+            left,
+        }
+    }
+
+    /// Nothing is kept that a field starting with `value` would not have.
+    pub fn is_start(&self, value: &T) -> bool {
+        !self.focus_within && self.own.as_ref() == Some(value)
+    }
+}
 
 /// The field props every commit-on-pick field takes (`FieldInputProps`).
 #[derive(Clone, Debug)]
@@ -198,7 +290,7 @@ macro_rules! field_option_setters {
 
         /// The field's width; 280 pixels by default.
         pub fn width(mut self, width: f32) -> Self {
-            self.options.width = Some(width);
+            self.options.width = $crate::layout::bound(width);
             self
         }
 

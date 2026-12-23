@@ -97,11 +97,16 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   selection and select-all) and refuses every edit; a disabled one is dimmed and takes no
   focus. `invalid` marks the field invalid. A required editor is invalid while its document is
   empty: nothing but structure (whitespace-only text, line breaks, and empty paragraphs, lists,
-  quotes or code blocks); any other leaf, such as a divider, counts as content.
+  quotes or code blocks); any other leaf, such as a divider, counts as content. In a
+  [form](FORM.md) that shows when the form's mode says (RC-FORM-1.4), else from the start.
 - **4.2** When the value changes to a document other than the one shown, the editor replaces
-  its document as one undo step. The field commits when focus leaves it (`committed` in the
-  response) while the value differs from the committed one; `committed(&document)` lets the caller
-  hold the committed document. The field is dirty while the value differs from it, and
+  its document as one undo step. Only the top-level blocks that differ are replaced, so the
+  selection stays where it was in the others, and in a changed text that keeps its place, before or
+  after the part that changed. The field commits when focus leaves it (`committed` in the
+  response) while the value differs from the committed one; moving between the document, the
+  toolbar and the restore button does not leave it. `committed(&document)` lets the caller hold the
+  committed document; without it a document the caller changes while no part of the field has focus
+  (another record, a late load) is the committed one from then on. The field is dirty while the value differs from it, and
   `show_restore_button` shows a restore button that puts it back.
 
 ## RC-RICH-TEXT-EDITOR-5 Commands and controller

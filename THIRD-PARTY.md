@@ -22,7 +22,7 @@ correction made there can be carried over; the file's own comments repeat the li
 
 | Our code | What it does | Source | What was changed | License of the source |
 | --- | --- | --- | --- | --- |
-| `crates/components/src/code_editor/indent.rs` | The code editor's Enter, Tab, Shift+Tab, Backspace and closing-bracket edits | `alumina-code` 0.1.1, `src/indent.rs`: lines 1-396 (code), 398-583 (tests) | Copied, then: byte ranges read through `get` where the crate slices, the tab unit and the serde support left out, `Edit::apply` leaves a text it does not fit untouched | MIT OR Apache-2.0 (its `Cargo.toml`; the published crate holds no license file and names no author). Repository: <https://github.com/sapphire-turtle/alumina> |
+| `crates/components/src/code_editor/indent.rs` | The code editor's Enter, Tab, Shift+Tab, Backspace and closing-bracket edits | `alumina-code` 0.1.1, `src/indent.rs`: lines 1-396 (code), 398-583 (tests) | Rewritten after it: LF text, sorted ranges on char boundaries and spaces only (the tab unit, CRLF and the serde support left out), byte ranges read through `get`, `Edit::apply` leaves a text it does not fit untouched | MIT OR Apache-2.0 (its `Cargo.toml`; the published crate holds no license file and names no author). Repository: <https://github.com/sapphire-turtle/alumina> |
 
 To bring such code up to date: get the listed version and the newer one of the crate (crates.io
 keeps every version), compare the file and lines named above, carry over what changed, then move
