@@ -1,48 +1,17 @@
 //! The edits that keep a source's indentation: Enter, Tab, Shift+Tab, Backspace in the leading
 //! spaces and a closing bracket on a blank indented line (RC-CODE-EDITOR-6.2 and 6.3). Each
-//! returns an [`Edit`] to apply. Everything works in bytes on char boundaries.
+//! returns an [`Edit`] to apply. A source is LF text, a selection a sorted byte range on char
+//! boundaries, and a level 1 or more spaces.
 //!
-//! # Source
-//!
-//! Brought in from the crate `alumina-code` 0.1.1 (MIT OR Apache-2.0), `src/indent.rs`, lines
-//! 1 to 396, with its tests from lines 398 to 583; the crate is no longer a dependency. Each
-//! item names the lines it comes from. Changed here: byte ranges read through [`part`] where
-//! the crate slices, the tab unit of indentation and the serde support are left out because the
-//! editor indents with spaces, and [`Edit::apply`] leaves a text it does not fit untouched where
-//! the crate panics. `THIRD-PARTY.md` lists this file and says how to bring it up to date.
+//! After `src/indent.rs` of the crate `alumina-code` 0.1.1 (MIT OR Apache-2.0), reduced to LF text
+//! and to indentation with spaces; `THIRD-PARTY.md` lists this file.
 
 use std::ops::Range;
-use std::slice::SliceIndex;
 
-/// The bytes `range` of `source`, empty where the range is off a char boundary or past the end.
-fn part<R: SliceIndex<str, Output = str>>(source: &str, range: R) -> &str {
-    source.get(range).unwrap_or_default()
-}
-
-/// The unit of indentation: this many spaces per level, 0 taken as 1 (alumina-code lines 9 to
-/// 46, of which only the spaces are kept).
-///
-/// Columns are counted in chars, a tab in the text as 4, which is how wide egui draws one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Indent(pub(crate) u8);
-
-impl Indent {
-    /// One level, as text.
-    fn unit(self) -> String {
-        " ".repeat(self.width())
-    }
-
-    /// The width of a level in columns, for stepping back to a multiple of it.
-    fn width(self) -> usize {
-        usize::from(self.0.max(1))
-    }
-}
-
-/// How wide a tab is, in columns (alumina-code line 49).
+/// How wide a tab is, in columns, as egui draws one.
 const TAB: usize = 4;
 
-/// One change to a source: replace a range, then select a range of the result (alumina-code
-/// lines 51 to 71).
+/// One change to a source: replace a range, then select a range of the result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Edit {
     /// The bytes of the source to replace.
@@ -54,8 +23,7 @@ pub(crate) struct Edit {
 }
 
 impl Edit {
-    /// Applies the replacement to `text`, the source the edit was made from. A text the range
-    /// does not fit (out of bounds or off a char boundary) stays as it is.
+    /// Applies the replacement to `text`; a text the range does not fit stays as it is.
     pub(crate) fn apply(&self, text: &mut String) {
         if text.get(self.replace.clone()).is_some() {
             text.replace_range(self.replace.clone(), &self.with);
@@ -67,353 +35,178 @@ fn is_blank(c: char) -> bool {
     c == ' ' || c == '\t'
 }
 
+/// The bytes `range` of `source`, empty where it does not fit.
+fn part(source: &str, range: Range<usize>) -> &str {
+    source.get(range).unwrap_or_default()
+}
+
 /// The columns `text` takes.
 fn columns(text: &str) -> usize {
     text.chars().map(|c| if c == '\t' { TAB } else { 1 }).sum()
 }
 
-/// The line break the source's first line ends with, `\n` if it has none (alumina-code lines
-/// 77 to 83).
-fn line_break(source: &str) -> &'static str {
-    match source.find('\n') {
-        Some(i) if part(source, ..i).ends_with('\r') => "\r\n",
-        _ => "\n",
-    }
-}
-
-/// The byte where the line holding `at` starts (alumina-code lines 85 to 88).
+/// The byte where the line holding `at` starts.
 fn line_start(source: &str, at: usize) -> usize {
-    part(source, ..at).rfind('\n').map_or(0, |i| i + 1)
+    part(source, 0..at).rfind('\n').map_or(0, |i| i + 1)
 }
 
-/// Enter with `selection` selected: the edit that replaces it by a line break and the
-/// indentation of its line, one level in after an opener, and with a closer after it (a
-/// matching one) moved to a line of its own. A selection out of range, reversed or off a
-/// char boundary is clamped (alumina-code lines 90 to 135).
-pub(crate) fn newline(source: &str, selection: Range<usize>, indent: Indent) -> Edit {
-    let sel = clamp(source, selection);
-    let start = line_start(source, sel.start);
-    let before = part(source, start..sel.start);
-    let base: String = before.chars().take_while(|&c| is_blank(c)).collect();
-    let br = line_break(source);
-
-    let opener = before.trim_end_matches(is_blank).chars().next_back();
-    let closer = match opener {
+/// Enter: a line break and the line's indentation, one level in after an opener, with a matching
+/// closer after the caret on a line of its own.
+pub(crate) fn newline(source: &str, sel: Range<usize>, level: usize) -> Edit {
+    let before = part(source, line_start(source, sel.start)..sel.start);
+    let base = part(
+        before,
+        0..before.len() - before.trim_start_matches(is_blank).len(),
+    );
+    let closer = match before.trim_end_matches(is_blank).chars().next_back() {
         Some('{') => Some('}'),
         Some('[') => Some(']'),
         Some('(') => Some(')'),
         _ => None,
     };
-    let after = part(source, sel.end..);
+    let mut with = format!("\n{base}");
+    if closer.is_some() {
+        with.push_str(&" ".repeat(level));
+    }
+    let caret = sel.start + with.len();
+    let after = part(source, sel.end..source.len());
     let rest = after.trim_start_matches(is_blank);
-    let skipped = after.len() - rest.len();
-
-    let mut with = String::from(br);
-    with.push_str(&base);
-    let Some(closer) = closer else {
-        let cursor = sel.start + with.len();
-        return Edit {
-            replace: sel,
-            with,
-            selection: cursor..cursor,
-        };
-    };
-    with.push_str(&indent.unit());
-    let cursor = sel.start + with.len();
     let mut end = sel.end;
-    if rest.starts_with(closer) {
-        with.push_str(br);
-        with.push_str(&base);
-        end += skipped;
+    if closer.is_some_and(|closer| rest.starts_with(closer)) {
+        with.push('\n');
+        with.push_str(base);
+        end += after.len() - rest.len();
     }
     Edit {
         replace: sel.start..end,
         with,
-        selection: cursor..cursor,
+        selection: caret..caret,
     }
 }
 
-/// A closing bracket (`}`, `]` or `)`) typed at `selection`: when nothing is selected and
-/// everything before the cursor on its line is a level or more of spaces and tabs, the edit
-/// that takes one level off the end of it before the bracket goes in. `None` otherwise, and
-/// the editor lets egui type it (alumina-code lines 137 to 175).
-pub(crate) fn close(
-    source: &str,
-    selection: Range<usize>,
-    closer: char,
-    indent: Indent,
-) -> Option<Edit> {
-    if !matches!(closer, '}' | ']' | ')') {
-        return None;
-    }
-    let sel = clamp(source, selection);
-    if sel.start != sel.end {
-        return None;
-    }
-    let cursor = sel.start;
-    let start = line_start(source, cursor);
-    let before = part(source, start..cursor);
-    if before.is_empty() || !before.chars().all(is_blank) {
-        return None;
-    }
+/// A closing bracket typed on a line of a level or more of blanks takes a level off first.
+pub(crate) fn close(source: &str, sel: Range<usize>, closer: char, level: usize) -> Option<Edit> {
+    let before = part(source, line_start(source, sel.start)..sel.start);
     let column = columns(before);
-    if column < indent.width() {
+    if !sel.is_empty() || column < level || !before.chars().all(is_blank) {
         return None;
     }
     let removed = if before.ends_with('\t') {
         1
     } else {
         let spaces = before.len() - before.trim_end_matches(' ').len();
-        let previous = (column - 1) / indent.width() * indent.width();
-        spaces.min(column - previous)
+        spaces.min(column - (column - 1) / level * level)
     };
-    let from = cursor - removed;
+    let from = sel.start - removed;
     Some(Edit {
-        replace: from..cursor,
+        replace: from..sel.start,
         with: closer.to_string(),
         selection: from + 1..from + 1,
     })
 }
 
-/// One line of the source: where it starts, where its text ends (before a `\r`) and where
-/// the line ends (before its `\n`) (alumina-code lines 177 to 183).
-struct Line {
-    start: usize,
-    text_end: usize,
-    end: usize,
-}
-
-impl Line {
-    /// The line's text, without its break.
-    fn text<'s>(&self, source: &'s str) -> &'s str {
-        part(source, self.start..self.text_end)
-    }
-}
-
-/// The lines the selection touches: from the line of its start to the line of its end,
-/// leaving out the line of the end when that is at its start and the selection is not empty.
-/// There is always one (alumina-code lines 185 to 217).
-fn touched_lines(source: &str, sel: &Range<usize>) -> Vec<Line> {
-    let first = line_start(source, sel.start);
-    let at_start = sel.end > sel.start && part(source, ..sel.end).ends_with('\n');
-    let last = if at_start {
-        line_start(source, sel.end - 1)
+/// Rewrites the lines the selection touches: `change` answers how many bytes a line loses at its
+/// start and what it gains there. `None` when no line changes.
+fn shift_lines(
+    source: &str,
+    sel: &Range<usize>,
+    change: impl Fn(&str) -> (usize, usize),
+) -> Option<Edit> {
+    // A selection that ends at a line's start leaves that line out.
+    let last = if part(source, sel.clone()).ends_with('\n') {
+        sel.end - 1
     } else {
-        line_start(source, sel.end)
+        sel.end
     };
-    let mut lines = Vec::new();
-    let mut start = first;
-    loop {
-        let end = part(source, start..)
-            .find('\n')
-            .map_or(source.len(), |i| start + i);
-        let text_end = if part(source, start..end).ends_with('\r') {
-            end - 1
-        } else {
-            end
-        };
-        lines.push(Line {
-            start,
-            text_end,
-            end,
-        });
-        if start >= last {
-            break;
-        }
-        start = end + 1;
-    }
-    lines
-}
-
-/// The touched lines joined again with their breaks, each line's new start and text given by
-/// `text_of`.
-fn rejoined<'s>(
-    source: &'s str,
-    lines: &[Line],
-    mut text_of: impl FnMut(usize, &Line) -> (&'s str, &'s str),
-) -> String {
-    let mut with = String::new();
-    let mut previous: Option<&Line> = None;
-    for (i, line) in lines.iter().enumerate() {
-        if let Some(previous) = previous {
-            with.push_str(part(source, previous.text_end..line.start));
-        }
-        let (lead, text) = text_of(i, line);
-        with.push_str(lead);
-        with.push_str(text);
-        previous = Some(line);
-    }
-    if let Some(last) = previous {
-        with.push_str(part(source, last.text_end..last.end));
-    }
-    with
-}
-
-/// Tab with `selection` selected: within one line, the spaces up to the next stop replace the
-/// selection; when the selection contains a line break, each line it touches that is not
-/// blank goes a level in, even if it touches only one. `None` when there is nothing to
-/// indent (alumina-code lines 219 to 278).
-pub(crate) fn indent(source: &str, selection: Range<usize>, indent: Indent) -> Option<Edit> {
-    let sel = clamp(source, selection);
-    let lines = touched_lines(source, &sel);
-    let (first, last) = (lines.first()?, lines.last()?);
-    if lines.len() == 1 && !part(source, sel.clone()).contains('\n') {
-        let column = columns(part(source, first.start..sel.start));
-        let with = " ".repeat(indent.width() - column % indent.width());
-        let cursor = sel.start + with.len();
-        return Some(Edit {
-            replace: sel,
-            with,
-            selection: cursor..cursor,
-        });
-    }
-    let unit = indent.unit();
-    let indented: Vec<bool> = lines
-        .iter()
-        .map(|l| !l.text(source).chars().all(is_blank))
-        .collect();
-    if !indented.contains(&true) {
-        return None;
-    }
-    let with = rejoined(source, &lines, |i, line| {
-        let go = indented.get(i).copied().unwrap_or(false);
-        (if go { unit.as_str() } else { "" }, line.text(source))
-    });
-    let shift = |p: usize| {
-        let added = lines
-            .iter()
-            .zip(&indented)
-            .filter(|(l, go)| **go && l.start < p)
-            .count()
-            * unit.len();
-        p + added
-    };
-    Some(Edit {
-        replace: first.start..last.end,
-        with,
-        selection: shift(sel.start)..shift(sel.end),
-    })
-}
-
-/// How many bytes of indentation Shift+Tab takes off a line with this text (alumina-code lines
-/// 280 to 287).
-fn outdent_len(text: &str, indent: Indent) -> usize {
-    if text.starts_with('\t') {
-        return 1;
-    }
-    let spaces = text.len() - text.trim_start_matches(' ').len();
-    spaces.min(indent.width())
-}
-
-/// Shift+Tab with `selection` selected: the edit that takes a level off the start of each
-/// line it touches. `None` when none of them has indentation (alumina-code lines 289 to 333).
-pub(crate) fn outdent(source: &str, selection: Range<usize>, indent: Indent) -> Option<Edit> {
-    let sel = clamp(source, selection);
-    let lines = touched_lines(source, &sel);
-    let (first, last) = (lines.first()?, lines.last()?);
-    let removed: Vec<usize> = lines
-        .iter()
-        .map(|l| outdent_len(l.text(source), indent))
-        .collect();
-    if removed.iter().all(|&r| r == 0) {
-        return None;
-    }
-    let shift = |p: usize| {
-        let mut p_new = p;
-        for (l, &r) in lines.iter().zip(&removed) {
-            if l.start < p {
-                p_new -= r.min(p - l.start);
+    let from = line_start(source, sel.start);
+    let to = part(source, last..source.len())
+        .find('\n')
+        .map_or(source.len(), |i| last + i);
+    let (mut with, mut selection, mut start) = (String::new(), sel.clone(), from);
+    for line in part(source, from..to).split_inclusive('\n') {
+        let (loses, gains) = change(line);
+        with.push_str(&" ".repeat(gains));
+        with.push_str(part(line, loses..line.len()));
+        let moved = |p: usize, new: usize| {
+            if start < p {
+                new + gains - loses.min(p - start)
+            } else {
+                new
             }
-        }
-        p_new
-    };
-    let selection = shift(sel.start)..shift(sel.end);
-    if let ([_], [only]) = (lines.as_slice(), removed.as_slice()) {
-        return Some(Edit {
-            replace: first.start..first.start + only,
-            with: String::new(),
-            selection,
-        });
+        };
+        selection = moved(sel.start, selection.start)..moved(sel.end, selection.end);
+        start += line.len();
     }
-    let with = rejoined(source, &lines, |i, line| {
-        let r = removed.get(i).copied().unwrap_or(0);
-        ("", part(source, line.start + r..line.text_end))
-    });
-    Some(Edit {
-        replace: first.start..last.end,
+    (with != part(source, from..to)).then_some(Edit {
+        replace: from..to,
         with,
         selection,
     })
 }
 
-/// Backspace with a cursor in the spaces that start its line: the edit that takes it back
-/// to the previous multiple of the level's width. `None` otherwise, and the editor lets egui
-/// delete (alumina-code lines 335 to 361).
-pub(crate) fn backspace(source: &str, selection: Range<usize>, indent: Indent) -> Option<Edit> {
-    let sel = clamp(source, selection);
-    if sel.start != sel.end {
-        return None;
+/// Tab: spaces to the next stop, or every line that is not blank a level in when the selection
+/// holds a line break.
+pub(crate) fn indent(source: &str, sel: Range<usize>, level: usize) -> Option<Edit> {
+    if part(source, sel.clone()).contains('\n') {
+        return shift_lines(source, &sel, |line| {
+            let blank = line.trim_end_matches('\n').chars().all(is_blank);
+            (0, if blank { 0 } else { level })
+        });
     }
-    let cursor = sel.start;
-    let before = part(source, line_start(source, cursor)..cursor);
-    if before.is_empty() || !before.chars().all(|c| c == ' ') {
-        return None;
-    }
-    let width = indent.width();
-    let back = match before.len() % width {
-        0 => width,
-        n => n,
-    };
+    let column = columns(part(source, line_start(source, sel.start)..sel.start));
+    let with = " ".repeat(level - column % level);
+    let caret = sel.start + with.len();
     Some(Edit {
-        replace: cursor - back..cursor,
-        with: String::new(),
-        selection: cursor - back..cursor - back,
+        replace: sel,
+        with,
+        selection: caret..caret,
     })
 }
 
-/// Sort, clamp to the text, move onto char boundaries (outwards) and out from between the
-/// `\r` and `\n` of a CRLF break, where egui puts the cursor at the end of a line
-/// (alumina-code lines 363 to 386).
-fn clamp(source: &str, sel: Range<usize>) -> Range<usize> {
-    let (a, b) = if sel.start <= sel.end {
-        (sel.start, sel.end)
-    } else {
-        (sel.end, sel.start)
-    };
-    let mut a = a.min(source.len());
-    let mut b = b.min(source.len());
-    let point = a == b;
-    while !source.is_char_boundary(a) {
-        a -= 1;
+/// Shift+Tab: a tab or up to a level of spaces off each line the selection touches.
+pub(crate) fn outdent(source: &str, sel: Range<usize>, level: usize) -> Option<Edit> {
+    let found = shift_lines(source, &sel, |line| {
+        let spaces = line.len() - line.trim_start_matches(' ').len();
+        let loses = if line.starts_with('\t') {
+            1
+        } else {
+            spaces.min(level)
+        };
+        (loses, 0)
+    })?;
+    if part(source, found.replace.clone()).contains('\n') {
+        return Some(found);
     }
-    if point {
-        // A point stays a point.
-        let a = out_of_crlf(source, a);
-        return a..a;
-    }
-    while !source.is_char_boundary(b) {
-        b += 1;
-    }
-    out_of_crlf(source, a)..out_of_crlf(source, b)
+    // In one line only its indentation goes.
+    let from = found.replace.start;
+    Some(Edit {
+        replace: from..found.replace.end - found.with.len(),
+        with: String::new(),
+        ..found
+    })
 }
 
-/// `p`, or the start of the CRLF break it is inside (alumina-code lines 388 to 396).
-fn out_of_crlf(source: &str, p: usize) -> usize {
-    let bytes = source.as_bytes();
-    if p > 0 && bytes.get(p - 1) == Some(&b'\r') && bytes.get(p) == Some(&b'\n') {
-        p - 1
-    } else {
-        p
+/// Backspace in the spaces that start a line steps back to the previous stop.
+pub(crate) fn backspace(source: &str, sel: Range<usize>, level: usize) -> Option<Edit> {
+    let before = part(source, line_start(source, sel.start)..sel.start);
+    if !sel.is_empty() || before.is_empty() || !before.chars().all(|c| c == ' ') {
+        return None;
     }
+    let from = sel.start - ((before.len() - 1) % level + 1);
+    Some(Edit {
+        replace: from..sel.start,
+        with: String::new(),
+        selection: from..from,
+    })
 }
 
 /// The tests of alumina-code 0.1.1 (`src/indent.rs`, lines 398 to 583), without those of the
-/// tab unit and of serde.
+/// tab unit, of serde, of CRLF text and of a level of no spaces.
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const S4: Indent = Indent(4);
+    const S4: usize = 4;
 
     fn ed(r: Range<usize>, w: &str, s: Range<usize>) -> Edit {
         Edit {
@@ -461,24 +254,7 @@ mod tests {
         let s = "  日本 {";
         assert_eq!(newline(s, 10..10, S4), ed(10..10, "\n      ", 17..17));
     }
-    #[test]
-    fn a_cursor_inside_a_crlf_break_is_before_it() {
-        assert_eq!(newline("a {\r\n}", 4..4, S4), newline("a {\r\n}", 3..3, S4));
-        assert_eq!(newline("a {\r\n}", 4..4, S4), ed(3..3, "\r\n    ", 9..9));
-        assert_eq!(
-            close("{\r\n    \r\n", 7..7, '}', S4),
-            Some(ed(3..7, "}", 4..4))
-        );
-    }
 
-    #[test]
-    fn enter_matches_crlf() {
-        assert_eq!(newline("x\r\n  y", 6..6, S4), ed(6..6, "\r\n  ", 10..10));
-        assert_eq!(
-            newline("a {}\r\n", 3..3, S4),
-            ed(3..3, "\r\n    \r\n", 9..9)
-        );
-    }
     #[test]
     fn a_closer_on_a_blank_indented_line_comes_out_a_level() {
         assert_eq!(close("        ", 8..8, '}', S4), Some(ed(4..8, "}", 5..5)));
@@ -493,14 +269,9 @@ mod tests {
         assert_eq!(close("  x", 3..3, '}', S4), None);
         assert_eq!(close("", 0..0, '}', S4), None);
         assert_eq!(close("    ", 0..4, '}', S4), None);
-        assert_eq!(close("    ", 4..4, 'x', S4), None);
         // Less than a level of indentation.
         assert_eq!(close(" ", 1..1, '}', S4), None);
         assert_eq!(close("  ", 2..2, '}', S4), None);
-    }
-    #[test]
-    fn spaces_zero_is_one() {
-        assert_eq!(close("  ", 2..2, '}', Indent(0)), Some(ed(1..2, "}", 2..2)));
     }
     #[test]
     fn tab_inserts_up_to_the_next_stop() {
@@ -518,7 +289,7 @@ mod tests {
             Some(ed(0..6, "    a\n    b\n\n    c", 0..18))
         );
         assert_eq!(
-            indent("a\n  \nb", 0..6, Indent(1)),
+            indent("a\n  \nb", 0..6, 1),
             Some(ed(0..6, " a\n  \n b", 0..8))
         );
     }
@@ -541,13 +312,6 @@ mod tests {
     #[test]
     fn tab_over_blank_lines_only_does_nothing() {
         assert_eq!(indent("\n\n", 0..2, S4), None);
-    }
-    #[test]
-    fn tab_over_crlf_lines() {
-        assert_eq!(
-            indent("a\r\nb", 0..4, S4),
-            Some(ed(0..4, "    a\r\n    b", 0..12))
-        );
     }
     #[test]
     fn shift_tab_takes_a_level_off_each_line() {
@@ -577,10 +341,7 @@ mod tests {
         assert_eq!(backspace("      x", 6..6, S4), Some(ed(4..6, "", 4..4)));
         assert_eq!(backspace("    x", 4..4, S4), Some(ed(0..4, "", 0..0)));
         assert_eq!(backspace(" ", 1..1, S4), Some(ed(0..1, "", 0..0)));
-        assert_eq!(
-            backspace("a\n      ", 8..8, Indent(2)),
-            Some(ed(6..8, "", 6..6))
-        );
+        assert_eq!(backspace("a\n      ", 8..8, 2), Some(ed(6..8, "", 6..6)));
     }
     #[test]
     fn backspace_elsewhere_is_egui_s() {

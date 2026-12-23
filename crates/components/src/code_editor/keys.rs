@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use super::indent::{Edit, Indent, backspace, close, indent, newline, outdent};
+use super::indent::{Edit, backspace, close, indent, newline, outdent};
 use egui::{Event, FocusDirection, Id, ImeEvent, Key, Modifiers, Ui};
 
 use super::{Memory, apply_edit, edit};
@@ -271,7 +271,7 @@ fn typed(
     c: char,
     options: &Options,
     memory: &Memory,
-    unit: Indent,
+    unit: usize,
 ) -> Option<Edit> {
     if options.auto_close_brackets && sel.is_empty() {
         let at = text.len() - sel.start;

@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use egui::{Id, Ui, text_edit::TextEditState};
 
-use super::indent::{Edit, Indent};
+use super::indent::Edit;
 
 /// The pairs an opener starts.
 fn partner(opener: char) -> Option<char> {
@@ -28,9 +28,9 @@ pub(crate) fn is_closer(c: char) -> bool {
     matches!(c, ')' | ']' | '}')
 }
 
-/// The indentation unit: `size` spaces (`indent`, 2 by default).
-pub(crate) fn unit(size: usize) -> Indent {
-    Indent(size.clamp(1, 10) as u8)
+/// The spaces of one level of indentation (`indent`, 2 by default).
+pub(crate) fn unit(size: usize) -> usize {
+    size.clamp(1, 10)
 }
 
 /// An edit that replaces `range` with `text`, then selects `selection`.
