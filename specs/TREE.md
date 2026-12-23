@@ -86,7 +86,8 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
 - **4.2** An empty tree shows `empty_text` in a small empty state, and nothing without it.
 - **4.3** `size` (`Sm` default, `Md`, `Lg`) and `picker`.
 - **4.5** Past 100 items (or with `virtualized(Some(true))`), only the rows in view, the tab stop
-  and a row being focused are drawn; `max_height` bounds the tree, which then scrolls.
+  and a row being focused are drawn. `max_height`, else the height its box has, bounds the tree,
+  which then scrolls.
 
 ## RC-TREE-5 Checkbox selection
 

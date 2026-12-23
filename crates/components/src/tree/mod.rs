@@ -3,6 +3,7 @@
 
 mod model;
 
+use crate::common::reveal::RevealingScroll as _;
 use crate::fit::{Step, Typeahead, TypeaheadFold, nearest_remaining_by, step_target};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -829,16 +830,14 @@ impl<'a> Tree<'a> {
                 }
             }
         };
-        let outer = if let Some(height) = self.max_height {
-            ScrollArea::vertical()
-                .id_salt(id.with("scroll"))
-                .max_height(height)
-                .auto_shrink([false, true])
-                .show(ui, |ui| draw(ui, &mut pass))
-                .inner_rect
-        } else {
-            ui.scope(|ui| draw(ui, &mut pass)).response.rect
-        };
+        // Bounded by its own height or its container's, the tree scrolls (RC-TREE-4.5).
+        let mut area = ScrollArea::vertical()
+            .id_salt(id.with("scroll"))
+            .auto_shrink([false, true]);
+        if let Some(height) = self.max_height.filter(|height| height.is_finite()) {
+            area = area.max_height(height);
+        }
+        let outer = area.show_revealing(ui, |ui| draw(ui, &mut pass)).inner_rect;
         // Keys of the focused row (RC-TREE-3.1, 5.2, 6.2, 7.1).
         if let Some(focused) = *pass.focused {
             self.keys(ui, &mut pass, &visits, &rows, focused);

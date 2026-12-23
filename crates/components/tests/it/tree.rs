@@ -1150,3 +1150,41 @@ fn long_trees_draw_only_the_rows_in_view() {
     assert!(rows < 15, "{rows} of 60 rows drawn in 200 px");
     assert!(height <= 200.5, "the tree is {height} px high");
 }
+
+fn long_tree(count: usize, replace: bool) -> Harness<'static, TreeState> {
+    let nodes: Vec<TreeNode> = (0..count)
+        .map(|n| TreeNode::new(format!("n{n}"), format!("Row {n}")))
+        .collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(300.0, 200.0))
+        .build_ui_state(
+            move |ui, state: &mut TreeState| {
+                let mut tree = Tree::new("tree", "Rows").selection_mode(SelectionMode::Multiple);
+                if replace {
+                    tree = tree.selection_behavior(SelectionBehavior::Replace);
+                }
+                let _ = tree.show(ui, &nodes, state, |_, _| {});
+            },
+            TreeState::default(),
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Row 0")
+        .focus();
+    harness.run();
+    harness
+}
+
+// RC-TREE-4.5: a tree in a container of bounded height keeps to it and scrolls, drawn whole or by
+// the rows in view.
+#[test]
+fn a_tree_keeps_to_the_height_of_its_container() {
+    for count in [50, 150] {
+        let mut harness = long_tree(count, false);
+        harness.key_press(Key::End);
+        harness.run_steps(30);
+        let (label, rect) = tree_focus(&harness).expect("a focused row");
+        assert_eq!(label, format!("Row {}", count - 1));
+        assert!(rect.bottom() <= 200.5, "{label} is at {rect:?}");
+    }
+}
