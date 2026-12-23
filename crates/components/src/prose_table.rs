@@ -23,6 +23,17 @@ pub enum ColumnAlign {
     End,
 }
 
+impl ColumnAlign {
+    /// Where content `width` wide starts in `inner`.
+    pub(crate) fn left(self, inner: Rect, width: f32) -> f32 {
+        match self {
+            Self::Start => inner.left(),
+            Self::Center => inner.center().x - width / 2.0,
+            Self::End => inner.right() - width,
+        }
+    }
+}
+
 /// A column heading.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[must_use]
@@ -438,11 +449,7 @@ impl ProseTable {
                             }
                             let align = columns.get(column).map(|c| c.align).unwrap_or_default();
                             let inner = cell.shrink2(vec2(PAD_X, PAD_Y));
-                            let gx = match align {
-                                ColumnAlign::Start => inner.left(),
-                                ColumnAlign::Center => inner.center().x - galley.size().x / 2.0,
-                                ColumnAlign::End => inner.right() - galley.size().x,
-                            };
+                            let gx = align.left(inner, galley.size().x);
                             painter.galley(pos2(gx, inner.top()), galley, theme.text());
                         }
                     }
@@ -482,11 +489,7 @@ impl ProseTable {
                     );
                     let align = columns.get(column).map(|c| c.align).unwrap_or_default();
                     let inner = cell.shrink2(vec2(PAD_X, PAD_Y));
-                    let gx = match align {
-                        ColumnAlign::Start => inner.left(),
-                        ColumnAlign::Center => inner.center().x - galley.size().x / 2.0,
-                        ColumnAlign::End => inner.right() - galley.size().x,
-                    };
+                    let gx = align.left(inner, galley.size().x);
                     painter.galley(pos2(gx, inner.top()), galley, theme.text());
                     x += *width;
                 }

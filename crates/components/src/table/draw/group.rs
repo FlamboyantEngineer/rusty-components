@@ -9,7 +9,7 @@ use rusty_theme::Weight;
 
 use super::{Lane, PADDING, Part, Run, Spot};
 use crate::{
-    ColumnAlign, strings,
+    strings,
     table::{
         CellValue,
         group::{Aggregate, aggregate_values},
@@ -168,11 +168,7 @@ impl<T> Run<'_, '_, T> {
             let galley = ui
                 .painter()
                 .layout_no_wrap(text, font.clone(), theme.text());
-            let x = match column.align {
-                ColumnAlign::Start => inner.left(),
-                ColumnAlign::Center => inner.center().x - galley.size().x / 2.0,
-                ColumnAlign::End => inner.right() - galley.size().x,
-            };
+            let x = column.align.left(inner, galley.size().x);
             let y = cell.center().y - galley.size().y / 2.0;
             ui.painter()
                 .with_clip_rect(inner.intersect(ui.clip_rect()))

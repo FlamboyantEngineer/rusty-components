@@ -2629,30 +2629,17 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     self.cell_galley(ui, &text, column, lane, (color, column.is_strong(row)));
                 let size = galley.size();
                 let inner = rect.shrink2(vec2(PADDING, 0.0));
-                let x = match column.align {
-                    ColumnAlign::Start => inner.left(),
-                    ColumnAlign::Center => inner.center().x - size.x / 2.0,
-                    ColumnAlign::End => inner.right() - size.x,
-                };
+                let left = column.align.left(inner, size.x);
+                // A wrapped galley aligns its own lines around the place it is painted at.
                 let x = if self.wrap_of(column) == CellWrap::NoWrap {
-                    x
+                    left
                 } else {
-                    // A wrapped galley aligns its own lines within the cell's width.
-                    match column.align {
-                        ColumnAlign::Start => inner.left(),
-                        ColumnAlign::Center => inner.center().x,
-                        ColumnAlign::End => inner.right(),
-                    }
+                    column.align.left(inner, 0.0)
                 };
                 let pos = pos2(x, rect.center().y - size.y / 2.0);
                 let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
                 if mark.struck {
                     let y = rect.center().y;
-                    let left = match column.align {
-                        ColumnAlign::Start => pos.x,
-                        ColumnAlign::Center => inner.center().x - size.x / 2.0,
-                        ColumnAlign::End => inner.right() - size.x,
-                    };
                     painter.hline(left..=left + size.x, y, Stroke::new(1.0, color));
                 }
                 painter.galley(pos, galley, color);
@@ -3208,11 +3195,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             inner.width() - extra,
         );
         let total = galley.size().x + extra;
-        let left = match column.align {
-            ColumnAlign::Start => inner.left(),
-            ColumnAlign::Center => inner.center().x - total / 2.0,
-            ColumnAlign::End => inner.right() - total,
-        };
+        let left = column.align.left(inner, total);
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         let size = galley.size();
         painter.galley(pos2(left, rect.center().y - size.y / 2.0), galley, color);
