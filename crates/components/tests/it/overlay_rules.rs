@@ -1183,6 +1183,48 @@ fn one_tooltip_shows_at_a_time() {
     assert!(!shown(&harness, "First hint"));
 }
 
+// RC-LOADING-2.5: a fullscreen cover is a status read aloud and no dialog, over a page or a dialog,
+// whose controls it takes away while it shows.
+#[test]
+fn a_fullscreen_cover_is_a_status_and_no_dialog() {
+    for in_dialog in [false, true] {
+        let mut harness = harness(false, move |ui, loading: &mut bool| {
+            let region = |ui: &mut egui::Ui| {
+                LoadingRegion::new("r")
+                    .loading(*loading)
+                    .fullscreen(true)
+                    .card(LoadingCard::new().label("Saving").description("One moment"))
+                    .show(ui, |ui| ui.add(Button::new("Behind")));
+            };
+            if in_dialog {
+                let ctx = ui.ctx().clone();
+                Dialog::new("d")
+                    .title("Order")
+                    .show(&ctx, &mut true, |ui, _| region(ui));
+            } else {
+                region(ui);
+            }
+        });
+        assert!(reachable(&harness, "Behind"));
+        *harness.state_mut() = true;
+        harness.run_steps(PASSES);
+        let status = harness.get_by_role_and_label(Role::Status, "Saving One moment");
+        let mut node = Some(status.accesskit_node());
+        while let Some(at) = node {
+            assert!(!at.is_hidden(), "in a dialog: {in_dialog}");
+            assert_ne!(at.role(), Role::Dialog, "in a dialog: {in_dialog}");
+            assert!(!at.data().is_busy(), "in a dialog: {in_dialog}");
+            node = at.parent();
+        }
+        assert!(!reachable(&harness, "Behind"), "in a dialog: {in_dialog}");
+        let dialogs = harness.query_all_by_role(Role::Dialog).count();
+        assert_eq!(dialogs, usize::from(in_dialog));
+        *harness.state_mut() = false;
+        harness.run_steps(PASSES);
+        assert!(reachable(&harness, "Behind"));
+    }
+}
+
 // RC-LOADING-3.4: a region that blocked the focused field gives it focus back when it is done,
 // unless focus went elsewhere.
 #[test]
