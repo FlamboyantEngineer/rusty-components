@@ -633,27 +633,16 @@ impl ChatList<'_> {
                             if self.has_menu(conversation)
                                 && let Some(menu) = self.context_menu.as_mut()
                             {
-                                let title = conversation.title.as_str();
-                                let by_pointer =
-                                    crate::menu::pointer_context_menu(&response, |m| {
-                                        crate::menu::name_menu(
-                                            m,
-                                            &strings::conversation_menu(title),
-                                        );
-                                        menu(m, conversation);
-                                    });
-                                let by_keys = crate::menu::keyed_context_menu(
+                                let label = strings::conversation_menu(&conversation.title);
+                                menu_open = crate::menu::context_menu_opened(
                                     &response,
                                     keyed_menu == Some(index),
                                     |m| {
-                                        crate::menu::name_menu(
-                                            m,
-                                            &strings::conversation_menu(title),
-                                        );
+                                        crate::menu::name_menu(m, &label);
                                         menu(m, conversation);
                                     },
-                                );
-                                menu_open = by_pointer.is_some() || by_keys.is_some();
+                                )
+                                .is_some();
                             }
                             // `[data-hovered], [data-pressed], [data-menu-open]`: the hover fill;
                             // selected: between hover and pressed.

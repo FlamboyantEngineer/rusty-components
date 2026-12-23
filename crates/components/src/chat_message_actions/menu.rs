@@ -21,18 +21,12 @@ impl ChatMessageActions<'_> {
                 ctx.read_response(focused)
                     .is_some_and(|response| rect.contains(response.rect.center()))
             });
-            let open_keys = crate::menu::context_menu_shortcut(&ctx, focus_inside);
             let mut state = self.state(&ctx);
             let rating = self.shown_rating(&state);
-            let chosen =
-                crate::menu::pointer_context_menu(target, |menu| self.menu_rows(menu, rating))
-                    .flatten()
-                    .or_else(|| {
-                        crate::menu::keyed_context_menu(target, open_keys, |menu| {
-                            self.menu_rows(menu, rating)
-                        })
-                        .flatten()
-                    });
+            let chosen = crate::menu::context_menu_keyed(target, focus_inside, |menu| {
+                self.menu_rows(menu, rating)
+            })
+            .flatten();
             if let Some(command) = chosen {
                 self.run(&ctx, &mut state, command, rect, &mut out);
                 self.store(&ctx, state);
