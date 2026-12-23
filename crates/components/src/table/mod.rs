@@ -384,6 +384,31 @@ pub struct TableResponse {
     pub retry: bool,
 }
 
+impl TableResponse {
+    /// Nothing happened in the grid of `response`.
+    fn of(response: Response) -> Self {
+        Self {
+            response,
+            sort_changed: false,
+            query_changed: false,
+            page_changed: false,
+            selection_changed: false,
+            selection_pressed: false,
+            row_action: None,
+            widths_changed: false,
+            layout_changed: false,
+            filter_changed: false,
+            row_move: None,
+            groups_changed: false,
+            expanded_changed: false,
+            load_more: false,
+            cells_changed: Vec::new(),
+            reveal: None,
+            retry: false,
+        }
+    }
+}
+
 /// Why [`Table::reveal`] found no row to show (RC-TABLE-19.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableRevealMiss {

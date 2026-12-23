@@ -210,25 +210,6 @@ struct ReachedKeys {
 /// the column.
 type OptionsKey = (u64, usize, String);
 
-#[derive(Debug, Default)]
-struct Outcome {
-    sort_changed: bool,
-    page_changed: bool,
-    selection_changed: bool,
-    selection_pressed: bool,
-    row_action: Option<String>,
-    widths_changed: bool,
-    layout_changed: bool,
-    filter_changed: bool,
-    expanded_changed: bool,
-    row_move: Option<super::TableMove>,
-    cells_changed: Vec<super::CellChange>,
-    reveal: Option<Result<(), super::TableRevealMiss>>,
-    load_more: bool,
-    groups_changed: bool,
-    retry: bool,
-}
-
 /// Records the commits of this pass in the table's edit history, then applies the step it waits
 /// for: each change whose row is still among the rows, nested ones included, and enabled, whose
 /// column still takes edits and whose cell still holds the value the entry left, reported back
@@ -356,7 +337,7 @@ pub(super) fn show<T>(
         run.out.sort_changed = dropped;
         run.reveal(&presented.kept, &presented.page_roots);
         let response = run.grid(ui, &mut cell);
-        let mut out = std::mem::take(&mut run.out);
+        let mut out = run.out;
         step_history(&mut table, &mut out.cells_changed);
 
         if let Some(count) = page_count {
@@ -396,25 +377,10 @@ pub(super) fn show<T>(
         ui.ctx().request_repaint();
     }
     crate::common::memory::put_state(ui.ctx(), id, memory);
-    TableResponse {
-        response,
-        sort_changed: done.sort_changed,
-        query_changed,
-        page_changed: done.page_changed,
-        selection_changed: done.selection_changed,
-        selection_pressed: done.selection_pressed,
-        row_action: done.row_action,
-        widths_changed: done.widths_changed,
-        layout_changed: done.layout_changed || layout_changed,
-        filter_changed: done.filter_changed,
-        expanded_changed: done.expanded_changed,
-        row_move: done.row_move,
-        cells_changed: done.cells_changed,
-        reveal: done.reveal,
-        load_more: done.load_more,
-        groups_changed: done.groups_changed,
-        retry: done.retry,
-    }
+    done.response = response;
+    done.query_changed = query_changed;
+    done.layout_changed |= layout_changed;
+    done
 }
 
 /// The toolbar's columns menu: a checkable item per hideable column, in display order, that
@@ -740,7 +706,7 @@ struct Run<'r, 'a, T> {
     refocus: bool,
     /// Rows in a page of the view, for Page Up and Page Down.
     view_rows: usize,
-    out: Outcome,
+    out: TableResponse,
     row_header: usize,
     /// The lane holding the expand buttons and the nesting indent, while rows nest or expand.
     tree_lane: Option<usize>,
@@ -859,7 +825,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             next: None,
             refocus: false,
             view_rows: 1,
-            out: Outcome::default(),
+            out: TableResponse::of(ui.response()),
             row_header,
             tree_lane: None,
             reorders: false,
