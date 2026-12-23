@@ -50,6 +50,9 @@ pub(super) struct SidebarState {
     tree: TreeState,
     /// Thumbnails drawn so far, by page.
     pub(super) thumbs: HashMap<usize, PageTexture>,
+    /// How the thumbnails that failed were asked for, by page: they stay blank paper until they
+    /// are asked for another way (RC-PDF-VIEWER-10.2).
+    pub(super) failed: HashMap<usize, RenderKey>,
     /// The thumbnail the arrow keys moved to, which takes focus once it is the reader's page.
     focus_thumb: Option<usize>,
     /// The reader's page the list last brought into view.
@@ -71,6 +74,7 @@ impl Default for SidebarState {
             targets: HashMap::new(),
             tree: TreeState::default(),
             thumbs: HashMap::new(),
+            failed: HashMap::new(),
             focus_thumb: None,
             followed: None,
             scroll_to: None,
@@ -85,6 +89,7 @@ impl SidebarState {
     pub(super) fn reset(&mut self) {
         self.tab = None;
         self.thumbs.clear();
+        self.failed.clear();
         self.focus_thumb = None;
         self.followed = None;
         self.nodes.clear();
@@ -214,6 +219,7 @@ impl PdfViewer<'_> {
     /// Gives back the thumbnails and their drawings in flight, when they are not shown.
     pub(super) fn drop_thumbnails(inner: &mut Inner) {
         inner.sidebar.thumbs.clear();
+        inner.sidebar.failed.clear();
         inner.sidebar.followed = None;
         inner.requested.retain(|key| !key.thumbnail);
     }
@@ -359,7 +365,10 @@ impl PdfViewer<'_> {
                 Color32::WHITE,
             );
         }
-        if shown.is_none_or(|shown| shown.key != key) && inner.requested.insert(key) {
+        if shown.is_none_or(|shown| shown.key != key)
+            && inner.sidebar.failed.get(&index) != Some(&key)
+            && inner.requested.insert(key)
+        {
             inner
                 .requested
                 .retain(|other| !other.thumbnail || other.page != index || *other == key);

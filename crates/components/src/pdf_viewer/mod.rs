@@ -805,6 +805,9 @@ impl<'a> PdfViewer<'a> {
                                 .sidebar
                                 .thumbs
                                 .insert(key.page, PageTexture { key, texture });
+                            inner.sidebar.failed.remove(&key.page);
+                        } else {
+                            inner.sidebar.failed.insert(key.page, key);
                         }
                         continue;
                     }
@@ -1370,6 +1373,7 @@ impl<'a> PdfViewer<'a> {
                 return;
             }
             inner.failed.remove(&index);
+            inner.sidebar.failed.remove(&index);
         }
         if inner.requested.insert(key) {
             inner

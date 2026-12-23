@@ -289,6 +289,8 @@ impl Wakes {
     #[track_caller]
     fn next(&self, what: &str) {
         let left = || Duration::from_secs(30).saturating_sub(self.1.elapsed());
+        // A request that is already waiting is received however late it is.
+        assert!(!left().is_zero(), "{what}");
         let delay = self.0.recv_timeout(left());
         assert!(delay.is_ok(), "{what}");
         if let Ok(delay) = delay
@@ -1437,4 +1439,35 @@ fn rc_pdf_viewer_6_1_the_controls_are_a_named_toolbar_in_order() {
         order.array_windows().all(|&[before, after]| before < after),
         "{order:?}"
     );
+}
+
+/// Steps `harness` for each repaint asked for at once, until none comes for a while; fails when
+/// they never end.
+#[track_caller]
+fn assert_comes_to_rest(harness: &mut Harness<'static, Host>, what: &str) {
+    let wakes = Wakes::of(harness);
+    harness.step();
+    let mut frames = 0;
+    while let Ok(delay) = wakes.0.recv_timeout(Duration::from_millis(400)) {
+        if delay.is_zero() {
+            harness.step();
+            frames += 1;
+        }
+        assert!(frames < 400, "{what}: still drawing after {frames} frames");
+    }
+}
+
+// RC-PDF-VIEWER-10.2: a thumbnail that fails to draw stays blank paper: it is not asked for again
+// every frame, and Retry on its page tries both.
+#[test]
+fn rc_pdf_viewer_10_2_a_thumbnail_that_fails_is_not_drawn_again_and_again() {
+    let mut host = Host::new(Some(failing_page_pdf()));
+    host.default_sidebar_open = true;
+    let mut harness = open_with_room(host);
+    assert!(harness.state().sidebar_open);
+    harness.get_by_role_and_label(Role::ListBoxOption, "Page 1");
+    assert_comes_to_rest(&mut harness, "a failed thumbnail");
+    harness.get_by_role_and_label(Role::Button, "Retry").click();
+    wait(&mut harness, |host| host.page_errors.len() == 2);
+    assert_comes_to_rest(&mut harness, "a failed thumbnail tried again");
 }
