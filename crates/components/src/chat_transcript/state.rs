@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{ChatStatus, EntryKind, TranscriptEntry, glide::Glide};
+use super::{ChatOrigin, ChatStatus, EntryKind, TranscriptEntry, glide::Glide};
 
 /// How the messages changed since last frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -45,6 +45,44 @@ pub(crate) fn neighbour(
         .get(before.map_or(0, |before| before + 1))
         .or_else(|| messages.get(before?))
         .map(|entry| entry.key.to_string())
+}
+
+/// The message that is the reader's last sent one, `sent`, under a new key, as when the server's
+/// id replaces a temporary one (RC-CHAT-TRANSCRIPT-1.5): `sent` left, and an unknown sent message
+/// stands in its place with no fewer messages after it. When it was the only message, only a
+/// `named` conversation tells that from another one.
+pub(crate) fn renamed<'e>(
+    known: &Known,
+    entries: &'e [TranscriptEntry<'_>],
+    sent: &str,
+    named: bool,
+) -> Option<&'e str> {
+    let place = *known.get(sent)?;
+    let messages = messages_of(entries);
+    let is_known = |entry: &&TranscriptEntry<'_>| known.contains_key(entry.key.as_ref());
+    let same_conversation = if known.len() == 1 {
+        named
+    } else {
+        messages.iter().any(is_known)
+    };
+    let at = match place.checked_sub(1) {
+        None => 0,
+        Some(before) => {
+            let stands = |entry: &&TranscriptEntry<'_>| {
+                known.get(entry.key.as_ref()).copied() == Some(before)
+            };
+            messages.iter().position(stands)? + 1
+        }
+    };
+    let now = messages.get(at)?;
+    let EntryKind::Message(message) = &now.kind else {
+        return None;
+    };
+    let same = same_conversation
+        && message.origin == ChatOrigin::Sent
+        && !is_known(now)
+        && messages.len() - at >= known.len() - place;
+    same.then_some(now.key.as_ref())
 }
 
 /// The focus that left with the message that held it.
@@ -161,6 +199,8 @@ pub(crate) struct Memory {
     pub(crate) conversation: Option<u64>,
     /// The messages of last frame, by key.
     pub(crate) known: Known,
+    /// The reader's last sent message.
+    pub(crate) sent: Option<String>,
     pub(crate) seen: HashMap<String, Seen>,
     /// Measured heights by key.
     pub(crate) heights: HashMap<String, f32>,
@@ -214,6 +254,32 @@ impl Memory {
         }
     }
 
+    /// Takes the message `old` under its new key.
+    pub(crate) fn rename(&mut self, old: &str, new: &str) {
+        let keys = [
+            self.anchor.as_mut(),
+            self.focus_key.as_mut(),
+            self.pending_focus.as_mut(),
+            self.quiet_focus.as_mut(),
+            self.reported.as_mut(),
+            self.place.as_mut().map(|(key, _)| key),
+            self.candidate.as_mut().map(|(key, _)| key),
+            self.paging.as_mut().map(|paging| &mut paging.from),
+        ];
+        for key in keys.into_iter().flatten().filter(|key| *key == old) {
+            new.clone_into(key);
+        }
+        if let Some(place) = self.known.remove(old) {
+            self.known.insert(new.to_owned(), place);
+        }
+        if let Some(seen) = self.seen.remove(old) {
+            self.seen.insert(new.to_owned(), seen);
+        }
+        if let Some(height) = self.heights.remove(old) {
+            self.heights.insert(new.to_owned(), height);
+        }
+    }
+
     /// The height a row not measured yet is taken for: the measured rows' average, in whole
     /// points, so that runs of such rows add up to the same place wherever they are cut.
     pub(crate) fn average_height(&self) -> f32 {
@@ -228,7 +294,7 @@ impl Memory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chat_transcript::{ChatOrigin, TranscriptMessage};
+    use crate::chat_transcript::TranscriptMessage;
 
     fn message(key: &str) -> TranscriptEntry<'_> {
         TranscriptEntry::message(key, TranscriptMessage::new(ChatOrigin::Received, "hi"))
@@ -269,6 +335,27 @@ mod tests {
         assert_eq!(next(&["x", "0", "3"], "x").as_deref(), Some("0"));
         assert_eq!(next(&["0", "3"], "4"), None);
         assert_eq!(neighbour(&known(&["x"]), &[], "x"), None);
+    }
+
+    // RC-CHAT-TRANSCRIPT-1.5: a sent message is known again under a new key where it stood; not
+    // when it moved, another author's stands there or messages after it left too.
+    #[test]
+    fn knows_a_renamed_message_again() {
+        let sent =
+            |key| TranscriptEntry::message(key, TranscriptMessage::new(ChatOrigin::Sent, "hi"));
+        let was = known(&["0", "temp"]);
+        let now = [message("0"), sent("srv"), message("1")];
+        assert_eq!(renamed(&was, &now, "temp", false), Some("srv"));
+        assert_eq!(
+            renamed(&was, &[message("0"), message("srv")], "temp", false),
+            None
+        );
+        assert_eq!(renamed(&was, &[sent("srv")], "temp", true), None);
+        let longer = known(&["0", "temp", "1"]);
+        assert_eq!(renamed(&longer, &now[..2], "temp", false), None);
+        let only = known(&["temp"]);
+        assert_eq!(renamed(&only, &[sent("srv")], "temp", true), Some("srv"));
+        assert_eq!(renamed(&only, &[sent("srv")], "temp", false), None);
     }
 
     // RC-CHAT-TRANSCRIPT-1.6: the window keeps a view height on either side, and forced rows.

@@ -36,7 +36,7 @@ pub use parts::{
 
 use glide::Glide;
 use state::{
-    LostFocus, Memory, Notice, Paging, Seen, classify, group_notices, neighbour, window,
+    LostFocus, Memory, Notice, Paging, Seen, classify, group_notices, neighbour, renamed, window,
 };
 
 /// What the transcript knows of a message: who sent it and what to announce
@@ -798,12 +798,34 @@ impl<'a> ChatTranscript<'a> {
                 since: now,
             });
         }
+        // The reader's message under the server's id is the message there was.
+        if let Some(sent) = memory.sent.take_if(|key| !self.holds(key))
+            && let Some(key) = renamed(
+                &memory.known,
+                self.entries,
+                &sent,
+                self.conversation.is_some(),
+            )
+        {
+            memory.rename(&sent, key);
+            memory.sent = Some(key.to_owned());
+        }
         let mut changes = classify(&memory.known, self.entries);
         if changes.fresh && memory.started && !memory.known.is_empty() {
             *memory = Memory::fresh(self.conversation);
             changes = classify(&memory.known, self.entries);
         }
         let quiet = !memory.started || self.loading_initial || memory.known.is_empty();
+        if memory.started && memory.known.is_empty() {
+            // The first message of an empty conversation is no arrival, but may be renamed too.
+            memory.sent = self
+                .entries
+                .iter()
+                .rev()
+                .find_map(|entry| Some((entry, entry.message_ref()?)))
+                .filter(|(_, message)| message.origin == ChatOrigin::Sent)
+                .map(|(entry, _)| entry.key.to_string());
+        }
         let glides = !motion::reduced(ctx);
         self.track_changes(memory, &changes, quiet, glides.then_some(now));
         memory.was_replying = self.replying;
@@ -1155,6 +1177,7 @@ impl<'a> ChatTranscript<'a> {
                 continue;
             };
             if message.origin == ChatOrigin::Sent {
+                memory.sent = Some(entry.key.to_string());
                 memory.following = true;
                 memory.unseen = 0;
                 // A steer keeps the view, and any anchor, where they are.

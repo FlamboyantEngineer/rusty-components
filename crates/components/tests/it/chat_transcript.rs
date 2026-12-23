@@ -1150,3 +1150,75 @@ fn focus_moves_on_from_a_control_of_a_message_that_leaves() {
     harness.run_steps(6);
     assert_eq!(focused_position(&harness), Some(3));
 }
+
+// RC-CHAT-TRANSCRIPT-1.5: when the server's id replaces a sent message's temporary one, it is
+// the same message: the view stays where the reader left it, and nothing glides.
+#[test]
+fn a_sent_message_keeps_its_place_under_its_new_id() {
+    let mut harness = sent_question(12);
+    harness.run_steps(45);
+    for _ in 0..3 {
+        wheel(&harness, 40.0);
+        harness.run_steps(2);
+    }
+    harness.run_steps(30);
+    let left = top_of(&harness, "My question");
+    assert!(left > 100.0, "{left}");
+    if let Some(sent) = harness.state_mut().items.last_mut() {
+        sent.id = "srv".to_owned();
+    }
+    for _ in 0..30 {
+        harness.run_steps(1);
+        let top = top_of(&harness, "My question");
+        assert!((top - left).abs() < 1.0, "{left} -> {top}");
+    }
+}
+
+// RC-CHAT-TRANSCRIPT-1.5: a message held at the top stays held under its new id, and the reply
+// that comes with the id fills in below it.
+#[test]
+fn a_held_message_stays_held_under_its_new_id() {
+    let mut harness = sent_question(12);
+    harness.run_steps(45);
+    let held = top_of(&harness, "My question");
+    assert!(held < 60.0, "{held}");
+    let state = harness.state_mut();
+    if let Some(sent) = state.items.last_mut() {
+        sent.id = "srv".to_owned();
+    }
+    state.items.push(item("reply", "Ben", "On it"));
+    for _ in 0..30 {
+        harness.run_steps(1);
+        let top = top_of(&harness, "My question");
+        assert!((top - held).abs() < 1.0, "{held} -> {top}");
+    }
+}
+
+// RC-CHAT-TRANSCRIPT-1.5, 3.7: the only message under a new id is known again in a named
+// conversation, so what comes with it is an arrival; without a name the conversation starts over.
+#[test]
+fn an_only_message_is_known_again_in_a_named_conversation() {
+    for (conversation, announced) in [(Some(1), true), (None, false)] {
+        let mut host = host(0);
+        host.anchor = true;
+        host.conversation = conversation;
+        let mut harness = harness(host);
+        harness.run_steps(4);
+        let state = harness.state_mut();
+        state.items.push(item("temp", "Ana", "My question"));
+        harness.run_steps(4);
+        let state = harness.state_mut();
+        state.items = vec![
+            item("srv", "Ana", "My question"),
+            item("reply", "Ben", "On it"),
+        ];
+        harness.run_steps(6);
+        assert_eq!(
+            harness
+                .query_by_label_contains("New message from Ben: On it")
+                .is_some(),
+            announced,
+            "{conversation:?}"
+        );
+    }
+}

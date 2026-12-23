@@ -48,6 +48,9 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   automatically, glides. Scrolling away lets go: the space below then shrinks to what the view
   still shows and never grows back, so scrolling back down stops at the end of the
   conversation. Reaching the bottom follows; removing the anchored message releases its space.
+  When the reader's last sent message leaves and another `Sent` one stands in its place with no
+  fewer messages after it, as when the server's id replaces a temporary one, it is the same
+  message under a new key: the view stays held, or where the reader left it, and nothing glides.
   An offset past the previous frame's end, which egui clamps before the content grows, is not
   the reader's scroll, so the anchor holds as the reply streams in.
 - **1.6** Virtualized: with `virtualized`, only rows within one view height above and below the
@@ -128,7 +131,8 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
   with statuses such as "Loading older messages" after it.
 - **3.7** Rows are known by their keys. When no message of last frame remains, or
   `conversation` changes, the transcript starts over: place, focus, measurements, paging, read
-  state and announcements.
+  state and announcements. An only message under a new key (1.5) is known again just in a
+  transcript with a `conversation`, since another one can start with a sent message too.
 - **3.8** A click or tap inside a message that no control there takes focuses the message, so its
   actions show on a touch screen and the arrow keys go on from it. A drag, such as one that
   selects text, does not.
