@@ -11,7 +11,7 @@ mod stream;
 use std::hash::Hash;
 use std::sync::Arc;
 
-use egui::Ui;
+use egui::{Response, Ui};
 
 pub use channel::LinkedChannel;
 use channel::next_id;
@@ -21,6 +21,8 @@ pub use stream::ChannelStream;
 use super::frame::{self, Parts, Table};
 use super::viewport::{self, AxisScale, ViewOptions, ViewResponse, ViewState, viewport_options};
 use super::{Options, Reference, XValue, frame_options};
+use crate::MenuItem;
+use crate::menu::context_menu;
 
 /// A movable vertical line: a measuring cursor or a marker (RC-CHART-15.2, 15.3).
 #[derive(Clone, Debug, PartialEq)]
@@ -128,6 +130,36 @@ pub(crate) struct YDrag {
     pub from: f32,
 }
 
+/// Which of the two lists a movable line is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MarkKind {
+    Cursor,
+    Marker,
+}
+
+impl MarkKind {
+    pub const ALL: [Self; 2] = [Self::Cursor, Self::Marker];
+
+    /// The key `selected` names line `id` by: `cursor:<id>` or `marker:<id>`.
+    pub fn key(self, id: &str) -> String {
+        match self {
+            Self::Cursor => format!("cursor:{id}"),
+            Self::Marker => format!("marker:{id}"),
+        }
+    }
+
+    /// The accessible name of the line shown as `name`.
+    fn name(self, name: &str) -> String {
+        match self {
+            Self::Cursor => format!("Cursor {name}"),
+            Self::Marker => format!("Marker {name}"),
+        }
+    }
+}
+
+/// A movable line: its list and its id there.
+pub(crate) type MarkId = (MarkKind, String);
+
 /// What the chart keeps between frames.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct LinkedMemory {
@@ -138,8 +170,8 @@ pub(crate) struct LinkedMemory {
     pub y_ranges: Vec<(String, (f64, f64))>,
     pub hidden_layers: Vec<(String, Layer)>,
     pub selected: Option<String>,
-    /// The mark being dragged, as `cursor:<id>` or `marker:<id>`.
-    pub dragging: Option<String>,
+    /// The mark being dragged.
+    pub dragging: Option<MarkId>,
     pub y_drag: Option<YDrag>,
     /// The overlay channel drawn above the others while its legend item is hovered or focused,
     /// by id.
@@ -167,6 +199,20 @@ impl LinkedMemory {
 
     pub fn markers(&self) -> &[ChartCursor] {
         self.markers.as_deref().unwrap_or_default()
+    }
+
+    pub fn lines(&self, kind: MarkKind) -> &[ChartCursor] {
+        match kind {
+            MarkKind::Cursor => self.cursors(),
+            MarkKind::Marker => self.markers(),
+        }
+    }
+
+    fn lines_mut(&mut self, kind: MarkKind) -> &mut Vec<ChartCursor> {
+        match kind {
+            MarkKind::Cursor => self.cursors.get_or_insert_default(),
+            MarkKind::Marker => self.markers.get_or_insert_default(),
+        }
     }
 
     pub fn cursor(&self, id: &str) -> Option<&ChartCursor> {
@@ -210,15 +256,10 @@ impl LinkedMemory {
             .any(|(key, hidden)| key == channel && *hidden == layer)
     }
 
-    /// Moves the line keyed `key` (`cursor:<id>` or `marker:<id>`) to `value`.
-    pub fn move_mark(&mut self, key: &str, value: f64) {
-        let (kind, id) = key.split_once(':').unwrap_or_default();
-        let list = if kind == "cursor" {
-            self.cursors.get_or_insert_default()
-        } else {
-            self.markers.get_or_insert_default()
-        };
-        if let Some(line) = list.iter_mut().find(|line| line.id == id) {
+    /// Moves a line to `value`.
+    pub fn move_mark(&mut self, (kind, id): &MarkId, value: f64) {
+        let mut lines = self.lines_mut(*kind).iter_mut();
+        if let Some(line) = lines.find(|line| line.id == *id) {
             line.value = value;
         }
     }
@@ -230,7 +271,7 @@ impl LinkedMemory {
             Some(cursor) => cursor.value = value,
             None => cursors.push(ChartCursor::new(id, value)),
         }
-        self.selected = Some(format!("cursor:{id}"));
+        self.selected = Some(MarkKind::Cursor.key(id));
     }
 
     /// Adds a cursor at `value` with the first free alphabetic id.
@@ -253,21 +294,29 @@ impl LinkedMemory {
             .find(|id| !markers.iter().any(|marker| &marker.id == id))
             .unwrap_or_default();
         markers.push(ChartCursor::new(id.clone(), value));
-        self.selected = Some(format!("marker:{id}"));
+        self.selected = Some(MarkKind::Marker.key(&id));
     }
 
-    /// Deletes the line keyed `key` unless it is permanent.
-    pub fn delete(&mut self, key: &str) {
-        let (kind, id) = key.split_once(':').unwrap_or_default();
-        let list = match kind {
-            "cursor" => self.cursors.get_or_insert_default(),
-            "marker" => self.markers.get_or_insert_default(),
-            _ => return,
-        };
-        list.retain(|line| line.id != id || line.permanent);
-        if self.selected.as_deref() == Some(key) {
+    /// Deletes a line unless it is permanent.
+    pub fn delete(&mut self, (kind, id): &MarkId) {
+        self.lines_mut(*kind)
+            .retain(|line| line.id != *id || line.permanent);
+        if self.selected.as_ref() == Some(&kind.key(id)) {
             self.selected = None;
         }
+    }
+
+    /// The context menu of a line's handle and row: Delete, unless it is `permanent`.
+    pub fn delete_menu(&mut self, response: &Response, mark: &MarkId, permanent: bool) {
+        let label = match mark.0 {
+            MarkKind::Cursor => "Delete cursor",
+            MarkKind::Marker => "Delete marker",
+        };
+        context_menu(response, |menu| {
+            if menu.add(MenuItem::new(label).enabled(!permanent)).clicked() {
+                self.delete(mark);
+            }
+        });
     }
 
     /// Cursors A and B, when both exist.

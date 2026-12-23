@@ -9,7 +9,7 @@ use rusty_theme::{Theme, Weight};
 
 use super::channel::{LinkedChannel, Sample, Target};
 use super::state::{Radix, StateStyle};
-use super::{Layer, LinkedLayout, LinkedLineChart, LinkedMemory, YDrag};
+use super::{Layer, LinkedLayout, LinkedLineChart, LinkedMemory, MarkId, MarkKind, YDrag};
 use crate::MenuItem;
 use crate::chart::frame::{self, RefAxis, Side};
 use crate::chart::path;
@@ -470,8 +470,8 @@ fn apply(linked: &mut LinkedMemory, place: &Place, value: f64) {
     match place {
         Place::Cursor(id) => linked.place_cursor(id, value),
         Place::Marker(id) => {
-            linked.move_mark(&format!("marker:{id}"), value);
-            linked.selected = Some(format!("marker:{id}"));
+            linked.move_mark(&(MarkKind::Marker, id.clone()), value);
+            linked.selected = Some(MarkKind::Marker.key(id));
         }
         Place::NewMarker => linked.add_marker(value),
     }
@@ -1246,53 +1246,34 @@ pub(super) fn lines(
     theme: &Theme,
 ) {
     let scale = axis.scale;
-    let marks: Vec<(String, String, bool, bool)> = linked
-        .cursors()
-        .iter()
-        .map(|c| {
-            (
-                format!("cursor:{}", c.id),
-                format!("Cursor {}", c.name()),
-                true,
-                c.permanent,
-            )
-        })
-        .chain(linked.markers().iter().map(|m| {
-            (
-                format!("marker:{}", m.id),
-                format!("Marker {}", m.name()),
-                false,
-                m.permanent,
-            )
-        }))
-        .collect();
-    let value_of = |linked: &LinkedMemory, key: &str| {
-        let (kind, mark) = key.split_once(':').unwrap_or_default();
-        let list = if kind == "cursor" {
-            linked.cursors()
-        } else {
-            linked.markers()
-        };
-        list.iter()
-            .find(|line| line.id == mark)
+    let mut marks: Vec<(MarkId, bool)> = Vec::new();
+    for kind in MarkKind::ALL {
+        let lines = linked.lines(kind).iter();
+        marks.extend(lines.map(|line| ((kind, line.id.clone()), line.permanent)));
+    }
+    let value_of = |linked: &LinkedMemory, (kind, id): &MarkId| {
+        let mut lines = linked.lines(*kind).iter();
+        lines
+            .find(|line| line.id == *id)
             .map(|line| (line.value, line.name().to_owned()))
     };
     // A drag ends with its mark, when the host takes it away.
     if let Some(dragging) = &linked.dragging
-        && !marks.iter().any(|(key, ..)| key == dragging)
+        && !marks.iter().any(|(mark, _)| mark == dragging)
     {
         linked.dragging = None;
     }
-    for (key, name, is_cursor, permanent) in marks {
-        let Some((value, short)) = value_of(linked, &key) else {
+    for (mark, permanent) in marks {
+        let Some((value, short)) = value_of(linked, &mark) else {
             continue;
         };
         // The mark being dragged keeps its handle, at the plot's edge, when the view leaves it.
-        if !axis.contains(value) && linked.dragging.as_deref() != Some(key.as_str()) {
+        if !axis.contains(value) && linked.dragging.as_ref() != Some(&mark) {
             continue;
         }
         let Some(px) = axis.map(value) else { continue };
         let px = px.clamp(axis.range.0, axis.range.1.max(axis.range.0));
+        let key = mark.0.key(&mark.1);
         let slider_id = id.with(("mark", &key));
         let mut focused = false;
         for (place, lane) in lanes.iter().enumerate() {
@@ -1318,14 +1299,16 @@ pub(super) fn lines(
                     / span
                     * 100.0;
                 let text = slider_text(chart, value, lanes, linked);
-                access::widget_info(&response, &|| WidgetInfo::slider(true, percent, &name));
+                access::widget_info(&response, &|| {
+                    WidgetInfo::slider(true, percent, mark.0.name(&short))
+                });
                 access::accesskit_node(ui.ctx(), slider_id, &mut |node| {
                     node.set_value(text.clone());
                 });
                 focused = response.has_focus();
             }
             if response.drag_started() || response.clicked() {
-                linked.dragging = response.drag_started().then(|| key.clone());
+                linked.dragging = response.drag_started().then(|| mark.clone());
                 linked.selected = Some(key.clone());
                 ui.memory_mut(|m| m.request_focus(slider_id));
             }
@@ -1336,7 +1319,7 @@ pub(super) fn lines(
                 .is_some_and(|by| !finger || by != Vec2::ZERO);
             if carried
                 && response.dragged()
-                && linked.dragging.as_deref() == Some(key.as_str())
+                && linked.dragging.as_ref() == Some(&mark)
                 && let Some(pos) = response.interact_pointer_pos()
             {
                 // Past the plot's edge the mark waits at the edge.
@@ -1344,27 +1327,18 @@ pub(super) fn lines(
                     .invert(pos.x)
                     .clamp(extent.0, extent.1)
                     .clamp(axis.domain.0, axis.domain.1);
-                linked.move_mark(&key, snap(chart, &lane.channels, raw, axis));
+                linked.move_mark(&mark, snap(chart, &lane.channels, raw, axis));
             }
             if response.drag_stopped() {
                 linked.dragging = None;
             }
-            let label = if is_cursor {
-                "Delete cursor"
-            } else {
-                "Delete marker"
-            };
-            context_menu(&response, |menu| {
-                if menu.add(MenuItem::new(label).enabled(!permanent)).clicked() {
-                    linked.delete(&key);
-                }
-            });
+            linked.delete_menu(&response, &mark, permanent);
         }
         if focused {
             move_by_keys(
                 chart,
                 ui,
-                (slider_id, &key, value),
+                (slider_id, &mark, value),
                 lanes,
                 axis,
                 extent,
@@ -1373,16 +1347,17 @@ pub(super) fn lines(
             );
         }
         // Paint where the line is now.
-        let Some((value, _)) = value_of(linked, &key) else {
+        let Some((value, _)) = value_of(linked, &mark) else {
             continue;
         };
         let Some(px) = axis.map(value).filter(|_| axis.contains(value)) else {
             continue;
         };
-        let dragging = linked.dragging.as_deref() == Some(key.as_str());
+        let dragging = linked.dragging.as_ref() == Some(&mark);
         let selected = linked.selected.as_deref() == Some(key.as_str())
             || (linked.selected.as_deref() == Some("delta")
-                && (key == "cursor:A" || key == "cursor:B"));
+                && mark.0 == MarkKind::Cursor
+                && (mark.1 == "A" || mark.1 == "B"));
         let active = dragging || focused;
         let color = if selected {
             theme.focus()
@@ -1395,10 +1370,11 @@ pub(super) fn lines(
             let plot = lane.plot;
             let painter = ui.painter_at(plot.expand(1.0));
             let ends = [pos2(px, plot.min.y), pos2(px, plot.max.y)];
-            if is_cursor {
-                painter.line_segment(ends, stroke);
-            } else {
-                frame::dashed(&painter, ends, stroke, (2.0, 3.0));
+            match mark.0 {
+                MarkKind::Cursor => {
+                    painter.line_segment(ends, stroke);
+                }
+                MarkKind::Marker => frame::dashed(&painter, ends, stroke, (2.0, 3.0)),
             }
             // Rows name each line once, in the strip above the first row (RC-CHART-17.5).
             if !rows || place == 0 {
@@ -1493,7 +1469,7 @@ fn slider_text(
 fn move_by_keys(
     chart: &LinkedLineChart,
     ui: &Ui,
-    (slider, key, value): (Id, &str, f64),
+    (slider, mark, value): (Id, &MarkId, f64),
     lanes: &[Lane],
     axis: &Axis,
     extent: (f64, f64),
@@ -1547,11 +1523,11 @@ fn move_by_keys(
         None
     };
     if let Some(target) = target {
-        linked.move_mark(key, target);
-        linked.selected = Some(key.to_owned());
+        linked.move_mark(mark, target);
+        linked.selected = Some(mark.0.key(&mark.1));
     }
     if delete && !permanent {
-        linked.delete(key);
+        linked.delete(mark);
     }
 }
 
