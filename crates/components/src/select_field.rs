@@ -1572,6 +1572,7 @@ fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
     let response = child.add(
         TextEdit::singleline(text)
             .id(id)
+            .interactive(ui.is_enabled())
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
             .font(font)

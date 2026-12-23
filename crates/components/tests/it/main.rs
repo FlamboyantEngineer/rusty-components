@@ -112,6 +112,7 @@ mod image_hotspots;
 mod layouts;
 mod leaving;
 mod lists;
+mod locked_fields;
 #[cfg(feature = "conversation")]
 mod markdown;
 #[cfg(feature = "math")]

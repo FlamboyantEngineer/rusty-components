@@ -198,6 +198,7 @@ fn search_field(ui: &mut Ui, theme: &Theme, text: &mut String) -> Response {
         input,
         TextEdit::singleline(text)
             .id(field_id)
+            .interactive(ui.is_enabled())
             .frame(Frame::NONE)
             .margin(Margin::ZERO)
             .desired_width(input.width())

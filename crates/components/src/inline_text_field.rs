@@ -167,6 +167,7 @@ impl<'a> InlineTextField<'a> {
         let mut edit = |text: &mut dyn egui::TextBuffer| {
             let mut edit = TextEdit::singleline(text)
                 .id(id)
+                .interactive(ui.is_enabled())
                 .frame(Frame::NONE)
                 .margin(Margin::symmetric(5, 3))
                 .font(font.clone())

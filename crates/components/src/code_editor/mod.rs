@@ -871,6 +871,7 @@ impl<'a> CodeEditor<'a> {
             filter,
             rect,
             placeholder,
+            enabled: ui.is_enabled(),
         };
         let mut child = ui.new_child(
             UiBuilder::new()
@@ -965,6 +966,7 @@ struct EditLook {
     filter: egui::EventFilter,
     rect: Rect,
     placeholder: Option<egui::RichText>,
+    enabled: bool,
 }
 
 impl EditLook {
@@ -974,6 +976,7 @@ impl EditLook {
             .frame(egui::Frame::NONE.inner_margin(self.margin))
             .font(self.font.clone())
             .event_filter(self.filter)
+            .interactive(self.enabled)
             .desired_width(self.rect.width())
             .min_size(vec2(self.rect.width(), self.rect.height()));
         match &self.placeholder {

@@ -706,6 +706,7 @@ impl TagsLayout<'_, '_> {
         crate::common::typing::before_edit(ui, editor_id, edit.draft);
         let response = TextEdit::singleline(edit.draft)
             .id(editor_id)
+            .interactive(ui.is_enabled())
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
             .font(self.look.font.clone())

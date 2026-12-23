@@ -22,4 +22,6 @@ Reference: ui-components `specs/INLINE-TEXT-FIELD.md`, `labs/reference/inline-te
 - **1.5** The field consumes the Enter and Escape it handles, so a host reading keys after it
   does not act on them; Tab still moves focus. egui delivers text, clipboard and select-all keys
   to the focused text edit only, so they never reach the host.
-- **1.6** `read_only` shows the text without letting it change, and commits or cancels nothing.
+- **1.6** `read_only` shows the text without letting it change, and commits or cancels nothing. In a
+  disabled container the field takes no focus and no text, one that assistive technology sets
+  included.

@@ -36,7 +36,7 @@ paragraphs that changed).
   padding: 2px 8px`, muted small type, a rule under it).
 - **1.6** A `read_only` editor keeps its text selectable but refuses edits, draws the inactive
   fill and a dashed border and reports read-only; a disabled one (`enabled(false)`) dims and
-  refuses focus.
+  refuses focus, and any text that assistive technology sets.
 - **1.7** `multiline(false)` keeps the source on one line, one line tall, as a text input: Enter
   inserts no line break and, without `submits`, stays for the caller; pasted line breaks go in as
   spaces, as one edit; line breaks that arrive another way become spaces in place. It never
