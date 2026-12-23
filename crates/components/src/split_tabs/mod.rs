@@ -22,7 +22,10 @@ use crate::{
     layout::finite_area,
     menu::MenuItem,
     strings,
-    tabs::salts::{self, Salt},
+    tabs::{
+        beside,
+        salts::{self, Salt},
+    },
 };
 
 /// What a pass of [`SplitTabs::show`] reports.
@@ -56,9 +59,6 @@ enum Change<T> {
     Resize(String, Vec<f32>),
 }
 
-/// Where a view sits this frame, for drops from other views.
-struct Placed<T> {
-    id: String,
 /// What takes focus once the layout is drawn.
 #[derive(Clone)]
 enum Focus<T> {
@@ -74,6 +74,9 @@ enum Focus<T> {
 /// closing menu hands focus on once more.
 const LOST_PASSES: u8 = 4;
 
+/// Where a view sits this frame, for drops from other views.
+struct Placed<T> {
+    id: String,
     strip: Option<Rect>,
     body: Rect,
     tabs: Vec<(T, Rect)>,
@@ -202,20 +205,17 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
             salts: salts(ui, id, &drawn, &tab_label),
             focus: memory::load::<Focus<T>>(ui.ctx(), focus_id),
         };
+        ui.data_mut(|data| data.remove::<Focus<T>>(focus_id));
+        let had_focus = ui.memory(|memory| memory.focused().is_some());
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(id));
         pass.node(&mut child, &drawn);
         let dropped = pass.drop_target(ui, &drawn);
-        ui.data_mut(|data| data.remove::<Focus<T>>(focus_id));
-        let had_focus = ui.memory(|memory| memory.focused().is_some());
         let Pass {
             mut changes,
             dragging,
+            focus,
             ..
         } = pass;
-        if let Some((_, key, true)) = dragging
-            focus,
-            && let Some(drop) = dropped
-        {
         if let Some(Focus::Lost { tab, passes }) = focus
             && passes > 0
         {
@@ -223,6 +223,9 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
             memory::store(ui.ctx(), focus_id, Focus::Lost { tab, passes });
             ui.ctx().request_repaint();
         }
+        if let Some((_, key, true)) = dragging
+            && let Some(drop) = dropped
+        {
             changes.push(Change::Move(SplitTabsMove { key, drop }));
         }
         let mut moved = None;
@@ -245,12 +248,12 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
                 }
                 Change::Remove(keys) => {
                     let applied = layout.remove_tabs(&keys);
-                    removed.extend(keys);
-                    applied
-                }
                     if had_focus && let Some(lost) = focus_after_removal(&drawn, layout, &keys) {
                         memory::store(ui.ctx(), focus_id, lost);
                     }
+                    removed.extend(keys);
+                    applied
+                }
                 Change::Resize(split, sizes) => layout.resize(&split, sizes),
             };
             if applied {
@@ -268,9 +271,6 @@ impl<'a, T: PartialEq + Clone + Send + Sync + 'static> SplitTabs<'a, T> {
     }
 }
 
-/// What tells the tabs of `layout` apart across frames, in whichever view they are.
-fn salts<T: PartialEq + Clone + Send + Sync + 'static>(
-    ui: &Ui,
 /// What takes the focus a view loses as closing `keys` empties it (RC-SPLIT-TABS-2.4): the
 /// selected tab of the view before it (after it, for the first), else the body of the empty view
 /// that stays. `None` when the view keeps tabs, whose row then keeps focus itself.
@@ -299,6 +299,9 @@ fn focus_after_removal<T: PartialEq + Clone>(
     })
 }
 
+/// What tells the tabs of `layout` apart across frames, in whichever view they are.
+fn salts<T: PartialEq + Clone + Send + Sync + 'static>(
+    ui: &Ui,
     root: Id,
     layout: &SplitTabsNode<T>,
     label: &dyn Fn(&T) -> WidgetText,
@@ -327,11 +330,11 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
     fn split(&mut self, ui: &mut Ui, split: &SplitTabsSplit<T>) {
         let shares = split.shares();
         let mut view = SplitView::new((self.root, &split.id)).orientation(split.orientation);
+        // Never more than half an equal share, so many views still resize.
+        let least = (50.0 / split.children.len().max(1) as f32).min(10.0);
         for child in &split.children {
             view = view.pane(Pane::percent(child.id()).min(least));
         }
-        // Never more than half an equal share, so many views still resize.
-        let least = (50.0 / split.children.len().max(1) as f32).min(10.0);
         let view = view.sizes(shares);
         let out = view.show(ui, |ui, pane| {
             if let Some(child) = split.children.iter().find(|child| child.id() == pane) {
@@ -442,11 +445,6 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
         });
     }
 
-    fn body(&mut self, view: &mut Ui, group: &SplitTabsGroup<T>, body: Rect) {
-        // .ui-split-tabs__body > .ui-tabs__panel { padding: 12px; overflow: auto }
-        let inner = body.shrink(12.0);
-        // The panel is its tab's: another tab shown in its place has state of its own.
-        let salt = group.shown().map(|key| self.salt(key));
     /// The tab that takes focus in this pass.
     fn focus_key(&self, ui: &Ui) -> Option<T> {
         match self.focus.as_ref()? {
@@ -485,6 +483,11 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
         }
     }
 
+    fn body(&mut self, view: &mut Ui, group: &SplitTabsGroup<T>, body: Rect) {
+        // .ui-split-tabs__body > .ui-tabs__panel { padding: 12px; overflow: auto }
+        let inner = body.shrink(12.0);
+        // The panel is its tab's: another tab shown in its place has state of its own.
+        let salt = group.shown().map(|key| self.salt(key));
         let mut panel = view.new_child(
             UiBuilder::new()
                 .max_rect(inner)
@@ -584,35 +587,22 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
     }
 }
 
-/// A drop on another view's row: beside the tab under the pointer, else at the row's end.
-fn strip_drop<T: Clone>(view: &Placed<T>, strip: Rect, pointer: Pos2) -> (SplitTabsDrop<T>, Rect) {
-    let beside = view
-        .tabs
-        .iter()
 fn nothing_focused(ui: &Ui) -> bool {
     ui.memory(|memory| memory.focused().is_none())
 }
 
-        .find(|(_, rect)| rect.width() > 0.0 && rect.x_range().contains(pointer.x));
-    match beside {
-        Some((target, rect)) => {
-            let before = pointer.x < rect.center().x;
-            // .ui-tabs__tab[data-drop-position] { box-shadow: inset 2px 0 0 accent }
-            let x = if before { rect.min.x } else { rect.max.x - 2.0 };
-            let bar = Rect::from_min_size(pos2(x, rect.min.y), vec2(2.0, rect.height()));
-            let position = if before {
-                DropPosition::Before
-            } else {
-                DropPosition::After
-            };
-            (
-                SplitTabsDrop::Tab {
-                    target: target.clone(),
-                    position,
-                },
-                bar,
-            )
-        }
+/// A drop on another view's row: beside the tab under the pointer, else at the row's end.
+fn strip_drop<T: Clone>(view: &Placed<T>, strip: Rect, pointer: Pos2) -> (SplitTabsDrop<T>, Rect) {
+    let hit = beside(view.tabs.iter().map(|(_, rect)| *rect), pointer.x)
+        .and_then(|(index, position, bar)| Some((view.tabs.get(index)?, position, bar)));
+    match hit {
+        Some(((target, _), position, bar)) => (
+            SplitTabsDrop::Tab {
+                target: target.clone(),
+                position,
+            },
+            bar,
+        ),
         None => (
             SplitTabsDrop::Group {
                 group: view.id.clone(),
