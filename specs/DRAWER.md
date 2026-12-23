@@ -6,7 +6,7 @@
   under the scrim: a header (title and optional close button), a scrolling body and an optional
   footer. It slides in and out over the normal duration.
 - **1.2** It rests against the end edge by default, or the start, left, right, top or bottom
-  edge; start and end follow the reading direction.
+  edge; start is the left edge and end the right one, as egui lays text out left to right.
 - **1.3** Beside a side edge it is 320, 400 (the default) or 560 px wide, at most 48 px short of
   the screen; against the top or bottom it is 30, 50 or 80 percent of the screen high, with the
   two corners away from that edge rounded.
@@ -28,4 +28,5 @@
 - **4.1** The title is a heading that names the drawer.
 - **4.2** The footer follows the body and may close the drawer through its `Close`.
 
-Differences from ui-components: no snap points and no nested drawer stack.
+Differences from ui-components: no snap points and no nested drawer stack; egui has no reading
+direction, so start and end do not swap in right-to-left text.

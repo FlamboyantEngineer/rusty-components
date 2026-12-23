@@ -114,7 +114,9 @@ impl egui::Widget for LoadingCard {
             .shadow(rusty_theme::shadow(&theme))
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
-                ui.set_width((width - 32.0).max(0.0));
+                // `box-sizing: border-box`: the 16 px padding and the 1 px border are inside the
+                // width.
+                ui.set_width((width - 34.0).max(0.0));
                 ui.spacing_mut().item_spacing.y = 8.0;
                 ui.horizontal(|ui| {
                     ui.label(

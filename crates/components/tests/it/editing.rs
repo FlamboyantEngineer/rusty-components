@@ -764,3 +764,53 @@ fn tags_input_keeps_tags_that_differ_in_punctuation() {
     );
     assert_eq!(input(&harness), "Front-End", "only case differs");
 }
+
+// RC-INLINE-EDIT-1.3: the editor starts at the saved value each time it opens; its changes stay in
+// the inline edit until saved.
+#[test]
+fn inline_edit_starts_each_opening_at_the_saved_value() {
+    let mut harness = harness(Host::new("Plan"));
+    harness.run();
+    open(&mut harness, "Edit Title Plan");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Title")
+        .type_text("Draft");
+    harness.run();
+    assert_eq!(harness.state().value, "Plan", "the draft reached the host");
+    assert_eq!(harness.state().saves, Vec::<String>::new());
+    harness.key_press(Key::Escape);
+    harness.run();
+    open(&mut harness, "Edit Title Plan");
+    let text = harness.get_by_role_and_label(Role::TextInput, "Title");
+    assert_eq!(text.accesskit_node().value().as_deref(), Some("Plan"));
+}
+
+// RC-INLINE-EDIT-2.1: the editor's text box is named by the label, busy while saving and invalid
+// after a failed save.
+#[test]
+fn inline_edit_text_box_says_busy_and_invalid() {
+    let mut host = Host::new("Plan");
+    host.slow = true;
+    let mut harness = harness(host);
+    harness.run();
+    open(&mut harness, "Edit Title Plan");
+    let text = harness.get_by_role_and_label(Role::TextInput, "Title");
+    assert!(!text.accesskit_node().is_busy());
+    assert!(text.accesskit_node().data().invalid().is_none());
+    text.type_text("Broken");
+    harness.run();
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    let text = harness.get_by_role_and_label(Role::TextInput, "Title");
+    assert!(text.accesskit_node().is_busy(), "not busy while saving");
+    harness.state_mut().pending = false;
+    harness.state_mut().error = Some(rusty_components::strings::SAVE_FAILED.to_owned());
+    harness.run();
+    harness.run();
+    let text = harness.get_by_role_and_label(Role::TextInput, "Title");
+    assert!(!text.accesskit_node().is_busy());
+    assert_eq!(
+        text.accesskit_node().data().invalid(),
+        Some(egui::accesskit::Invalid::True)
+    );
+}

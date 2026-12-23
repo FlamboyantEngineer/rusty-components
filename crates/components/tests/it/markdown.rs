@@ -528,3 +528,173 @@ fn a_wrapped_link_is_one_link() {
             .is_focused()
     );
 }
+
+/// Each painted text of the last pass, with where it is, its first section's font and whether
+/// it is italic.
+fn painted_text<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::Rect, egui::FontId, bool)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            let egui::Shape::Text(shape) = &clipped.shape else {
+                return None;
+            };
+            let format = &shape.galley.job.sections.first()?.format;
+            Some((
+                shape.galley.text().to_owned(),
+                shape.galley.rect.translate(shape.pos.to_vec2()),
+                format.font_id.clone(),
+                format.italics,
+            ))
+        })
+        .collect()
+}
+
+fn document(source: &'static str) -> Harness<'static> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 500.0))
+        .build_ui(move |ui| {
+            let _ = Markdown::new("doc", source).show(ui);
+        });
+    harness.run();
+    harness
+}
+
+// RC-MARKDOWN-2.4: a code block draws its code in monospace at 0.9 of the body size, in a framed
+// box on the surface.
+#[test]
+fn rc_markdown_2_4_code_blocks_are_framed_monospace() {
+    let harness = document("Before.\n\n```\nlet seeds = 12;\n```\n");
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let code = painted_text(&harness)
+        .into_iter()
+        .find(|(text, ..)| text == "let seeds = 12;");
+    let (_, rect, font, _) = code.unwrap_or_else(|| panic!("the code is not painted"));
+    assert_eq!(font.family, egui::FontFamily::Monospace);
+    assert!(
+        (font.size - theme.tokens.font_size * 0.9).abs() < 0.01,
+        "{font:?}"
+    );
+    let framed = harness.output().shapes.iter().any(|clipped| {
+        if let egui::Shape::Rect(frame) = &clipped.shape {
+            frame.fill == theme.surface()
+                && frame.stroke.color == theme.border()
+                && frame.rect.contains_rect(rect)
+        } else {
+            false
+        }
+    });
+    assert!(framed, "the code has no frame on the surface");
+}
+
+// RC-MARKDOWN-2.5: a table draws as a prose table aligned as its divider row says: start, centre
+// and end.
+#[test]
+fn rc_markdown_2_5_tables_follow_their_divider_alignment() {
+    let harness = document(
+        "| Crop | Rows | Yield |\n| :--- | :---: | ---: |\n| Beans | 4 | 120 |\n| Peas and carrots | 12 | 8 |\n",
+    );
+    assert!(harness.query_by_role(Role::Table).is_some());
+    let texts = painted_text(&harness);
+    let at = |text: &str| {
+        texts
+            .iter()
+            .find(|(found, ..)| found == text)
+            .map_or_else(|| panic!("{text} is not painted"), |(_, rect, ..)| *rect)
+    };
+    let near = |a: f32, b: f32| (a - b).abs() < 0.5;
+    assert!(
+        near(at("Beans").left(), at("Peas and carrots").left()),
+        "start"
+    );
+    assert!(near(at("4").center().x, at("12").center().x), "centre");
+    assert!(near(at("120").right(), at("8").right()), "end");
+}
+
+// RC-MARKDOWN-2.8: `render_block` is asked about every block before it is drawn, and a block it
+// answers `true` for is its own: the document does not draw it again.
+#[test]
+fn rc_markdown_2_8_render_block_draws_the_blocks_it_takes() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 500.0))
+        .build_ui_state(
+            |ui, asked: &mut Vec<&'static str>| {
+                asked.clear();
+                let mut render = |ui: &mut egui::Ui, block: &MarkdownBlock| {
+                    asked.push(match block {
+                        MarkdownBlock::Heading { .. } => "heading",
+                        MarkdownBlock::Paragraph(_) => "paragraph",
+                        MarkdownBlock::CodeBlock { .. } => "code",
+                        MarkdownBlock::Blockquote(_)
+                        | MarkdownBlock::List(_)
+                        | MarkdownBlock::Table(_)
+                        | MarkdownBlock::ThematicBreak => "other",
+                    });
+                    let code = matches!(block, MarkdownBlock::CodeBlock { .. });
+                    if code {
+                        ui.label("Drawn by the host");
+                    }
+                    code
+                };
+                let _ = Markdown::new(
+                    "doc",
+                    "# Notes\n\nSome text.\n\n```\nlet seeds = 12;\n```\n",
+                )
+                .render_block(&mut render)
+                .show(ui);
+            },
+            Vec::new(),
+        );
+    harness.run();
+    assert_eq!(harness.state(), &["heading", "paragraph", "code"]);
+    assert!(harness.query_by_label("Drawn by the host").is_some());
+    assert!(
+        harness.query_by_role(Role::Code).is_none(),
+        "the document drew the block the host took"
+    );
+}
+
+// RC-MARKDOWN-2.14: images show through Image by default, named by their alt text; the link
+// policy draws each as an italic link named by its text, or its source without one.
+#[test]
+fn rc_markdown_2_14_images_show_or_become_links() {
+    let mut shown = harness(MarkupImagePolicy::Show);
+    shown.run();
+    assert!(
+        shown
+            .query_by_role_and_label(Role::Image, "Seed tray")
+            .is_some()
+    );
+    assert!(
+        shown
+            .query_by_role_and_label(Role::Link, "Seed tray")
+            .is_none()
+    );
+    let mut linked = Harness::builder()
+        .with_size(egui::vec2(600.0, 500.0))
+        .build_ui(|ui| {
+            let _ = Markdown::new(
+                "doc",
+                "![Seed tray](https://example.com/tray.png)\n\n![](https://example.com/bare.png)\n",
+            )
+            .images(MarkupImagePolicy::Link)
+            .show(ui);
+        });
+    linked.run();
+    assert!(
+        linked
+            .query_by_role_and_label(Role::Link, "Seed tray")
+            .is_some()
+    );
+    assert!(
+        linked
+            .query_by_role_and_label(Role::Link, "https://example.com/bare.png")
+            .is_some()
+    );
+    assert!(linked.query_by_role(Role::Image).is_none());
+    let italic = painted_text(&linked)
+        .into_iter()
+        .any(|(text, _, _, italics)| text.contains("Seed tray") && italics);
+    assert!(italic, "the image link is not italic");
+}

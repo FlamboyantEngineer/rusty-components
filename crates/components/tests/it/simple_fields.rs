@@ -921,3 +921,136 @@ fn rating_field_required_dirty_and_restored() {
     harness.run();
     assert!(!harness.state().dirty);
 }
+
+// RC-RATING-FIELD-4.2, 4.3: a score is held between 0 and the maximum; `size` sets the glyphs to
+// 16, 20 or 24 px, 2 px apart.
+#[test]
+fn rating_bounds_and_sizes() {
+    let mut harness = Harness::new_ui_state(
+        |ui, widths: &mut Vec<f32>| {
+            widths.clear();
+            ui.add(Rating::new(Some(9.0)));
+            ui.add(Rating::new(Some(-2.0)).max_value(4.0));
+            for size in [Size::Sm, Size::Md, Size::Lg] {
+                widths.push(ui.add(Rating::new(Some(3.0)).size(size)).rect.width());
+            }
+        },
+        Vec::new(),
+    );
+    harness.run();
+    harness.get_by_role_and_label(Role::Image, "5 out of 5");
+    harness.get_by_role_and_label(Role::Image, "0 out of 4");
+    assert_eq!(harness.state(), &[88.0, 108.0, 128.0]);
+}
+
+/// What the frame painted, as text to compare.
+fn drawing<S>(harness: &Harness<'_, S>) -> String {
+    format!("{:?}", harness.output().shapes)
+}
+
+// RC-RATING-FIELD-2.1: hovering a radio previews its rating; leaving shows the pick again; a
+// read-only field previews nothing.
+#[test]
+fn rating_field_previews_on_hover() {
+    let field = |read_only: bool| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, value: &mut Option<f64>| {
+                let _ = RatingField::new("Stars", value)
+                    .read_only(read_only)
+                    .show(ui);
+                ui.label("Elsewhere");
+            },
+            Some(1.0),
+        );
+        harness.run();
+        harness
+    };
+    let mut harness = field(false);
+    harness.get_by_label("Elsewhere").hover();
+    harness.run();
+    let resting = drawing(&harness);
+    harness
+        .get_by_role_and_label(Role::RadioButton, "4 out of 5")
+        .hover();
+    harness.run();
+    assert_ne!(drawing(&harness), resting, "the hover previews four");
+    assert_eq!(*harness.state(), Some(1.0), "a preview picks nothing");
+    harness.get_by_label("Elsewhere").hover();
+    harness.run();
+    assert_eq!(drawing(&harness), resting);
+    let mut harness = field(true);
+    harness.get_by_label("Elsewhere").hover();
+    harness.run();
+    let resting = drawing(&harness);
+    harness
+        .get_by_role_and_label(Role::RadioButton, "4 out of 5")
+        .hover();
+    harness.run();
+    assert_eq!(drawing(&harness), resting, "read-only previews nothing");
+}
+
+/// What a host reading keys after an inline field saw, and what the field reported.
+#[derive(Default)]
+struct KeysAfter {
+    enters: u32,
+    escapes: u32,
+    commits: Vec<String>,
+    cancels: u32,
+}
+
+fn keys_after(read_only: bool) -> Harness<'static, KeysAfter> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, seen: &mut KeysAfter| {
+            let edit = InlineTextField::new("Caption", "lake")
+                .read_only(read_only)
+                .show(ui);
+            seen.commits.extend(edit.committed);
+            seen.cancels += u32::from(edit.cancelled);
+            if ui.input(|input| input.key_pressed(Key::Enter)) {
+                seen.enters += 1;
+            }
+            if ui.input(|input| input.key_pressed(Key::Escape)) {
+                seen.escapes += 1;
+            }
+        },
+        KeysAfter::default(),
+    );
+    harness.run();
+    harness
+}
+
+// RC-INLINE-TEXT-FIELD-1.5: the field consumes the Enter and Escape it handles, so the host after
+// it never acts on them.
+#[test]
+fn inline_field_consumes_its_keys() {
+    let mut harness = keys_after(false);
+    focus_and_type(&mut harness, Role::TextInput, "Caption", "!");
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().commits, ["lake!"]);
+    assert_eq!(harness.state().cancels, 1);
+    assert_eq!(
+        (harness.state().enters, harness.state().escapes),
+        (0, 0),
+        "the host saw a key the field handled"
+    );
+}
+
+// RC-INLINE-TEXT-FIELD-1.6: a read-only field shows its text, takes no typing and commits or
+// cancels nothing.
+#[test]
+fn read_only_inline_field_changes_nothing() {
+    let mut harness = keys_after(true);
+    focus_and_type(&mut harness, Role::TextInput, "Caption", "!");
+    harness.key_press(Key::Enter);
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    let field = harness.get_by_role_and_label(Role::TextInput, "Caption");
+    assert!(field.accesskit_node().is_read_only());
+    assert_eq!(field.accesskit_node().value().as_deref(), Some("lake"));
+    assert_eq!(harness.state().commits, Vec::<String>::new());
+    assert_eq!(harness.state().cancels, 0);
+}

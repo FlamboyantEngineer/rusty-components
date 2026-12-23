@@ -904,3 +904,286 @@ fn progress_bar_reports_its_percentage() {
     assert_eq!(value("Upload"), Some(25.0));
     assert_eq!(value("Sync"), None);
 }
+
+// RC-TABS-1.2: Home and End select the first and last tab, and the arrows wrap at the ends.
+#[test]
+fn tabs_home_end_and_wrapping() {
+    let mut harness = Harness::new_ui_state(
+        |ui, current: &mut u8| {
+            let _ = ui.add(Tabs::new(
+                current,
+                [(0, "Code"), (1, "Issues"), (2, "Pulls")],
+            ));
+        },
+        1,
+    );
+    harness.run();
+    harness.get_by_label("Issues").focus();
+    harness.run();
+    harness.key_press(Key::End);
+    harness.run();
+    assert_eq!(*harness.state(), 2);
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(*harness.state(), 0, "the arrow wraps to the first");
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert_eq!(*harness.state(), 2, "and back to the last");
+    harness.key_press(Key::Home);
+    harness.run();
+    assert_eq!(*harness.state(), 0);
+}
+
+// RC-TABS-1.3, 1.7: a tab's description describes it; counts follow the label, zero shows none
+// and counts past the maximum read "<max>+".
+#[test]
+fn tabs_descriptions_and_counts() {
+    let mut harness = Harness::new_ui_state(
+        |ui, current: &mut u8| {
+            let _ = Tabs::new(current, [(0, "Code"), (1, "Issues"), (2, "Pulls")])
+                .descriptions(vec![None, Some("Open issues".to_owned()), None])
+                .counts(vec![0, 7, 250])
+                .show(ui);
+        },
+        0,
+    );
+    harness.run();
+    let words: Vec<String> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Text(text) = &clipped.shape {
+                Some(text.galley.text().to_owned())
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(words.iter().any(|word| word == "7"), "{words:?}");
+    assert!(words.iter().any(|word| word == "99+"), "{words:?}");
+    assert!(!words.iter().any(|word| word == "0"), "{words:?}");
+    let issues = harness.get_by_label_contains("Issues");
+    assert_eq!(
+        issues.accesskit_node().description().as_deref(),
+        Some("Open issues")
+    );
+}
+
+// RC-SEGMENTED-1.5: icon-only segments are squares named by their label, shown in a tooltip.
+#[test]
+fn icon_only_segments() {
+    let mut harness = Harness::new_ui_state(
+        |ui, current: &mut u8| {
+            let _ = ui.add(
+                SegmentedChoice::new(current, [(0, "List"), (1, "Board")]).icon_only(vec![
+                    rusty_components::Glyph::Bars3,
+                    rusty_components::Glyph::ViewColumns,
+                ]),
+            );
+        },
+        0,
+    );
+    harness.run();
+    let board = harness
+        .get_by_role_and_label(Role::RadioButton, "Board")
+        .rect();
+    assert!((board.width() - board.height()).abs() < 0.5, "{board:?}");
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Board")
+        .hover();
+    harness.run();
+    assert!(
+        harness.query_all_by_label("Board").count() >= 2,
+        "a tooltip names it"
+    );
+}
+
+/// One button as drawn: its rectangle, its frame's fill, border and corners, and its label's
+/// painted width and type size.
+struct DrawnButton {
+    rect: egui::Rect,
+    frame: Option<(egui::Color32, egui::Color32, egui::CornerRadius)>,
+    label: Option<(f32, f32)>,
+    theme: rusty_components::Theme,
+}
+
+fn drawn_button(button: impl Fn() -> Button + 'static) -> DrawnButton {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an egui enum: only the named variants act here, and egui adds more"
+    )]
+    fn label(shape: &egui::Shape) -> Option<(f32, f32)> {
+        match shape {
+            egui::Shape::Text(run) if run.galley.job.text == "Save" => Some((
+                run.galley.rect.width(),
+                run.galley.job.sections.first()?.format.font_id.size,
+            )),
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(label),
+            _ => None,
+        }
+    }
+    let mut harness = Harness::new_ui_state(
+        move |ui, rect: &mut egui::Rect| *rect = ui.add(button()).rect,
+        egui::Rect::NOTHING,
+    );
+    harness.run();
+    let rect = *harness.state();
+    let shapes = &harness.output().shapes;
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an egui enum: only the named variants act here, and egui adds more"
+    )]
+    let frame = shapes.iter().find_map(|clipped| match &clipped.shape {
+        // The frame is the stroked rectangle; egui paints an unstroked one under it.
+        egui::Shape::Rect(frame) if frame.rect == rect && frame.stroke.width > 0.0 => {
+            Some((frame.fill, frame.stroke.color, frame.corner_radius))
+        }
+        _ => None,
+    });
+    DrawnButton {
+        rect,
+        frame,
+        label: shapes.iter().find_map(|clipped| label(&clipped.shape)),
+        theme: rusty_components::Theme::of_ctx(&harness.ctx),
+    }
+}
+
+// RC-BUTTON-1.3: each size takes its control height, padding and type; a chip pads 8 px and
+// stays at the small type, fully rounded; a link has no frame or padding, as tall as its text.
+#[test]
+fn sizes_set_height_padding_and_type() {
+    use rusty_components::{Size, Variant};
+    let tokens = drawn_button(|| Button::new("Save")).theme.tokens;
+    let sizes: [(Size, f32); 4] = [
+        (Size::Xs, 6.0),
+        (Size::Sm, 8.0),
+        (Size::Md, 10.0),
+        (Size::Lg, 12.0),
+    ];
+    for (size, padding) in sizes {
+        let drawn = drawn_button(move || Button::new("Save").size(size));
+        assert!((drawn.rect.height() - size.control_height(tokens)).abs() < 0.01);
+        let (width, type_size) = drawn.label.expect("a label");
+        assert!(
+            (drawn.rect.width() - width - 2.0 * padding).abs() < 0.5,
+            "{size:?}: {} for a {width} label",
+            drawn.rect.width()
+        );
+        assert!(
+            (type_size - size.font_size(tokens)).abs() < 0.01,
+            "{size:?}"
+        );
+
+        let chip = drawn_button(move || Button::new("Save").size(size).variant(Variant::Chip));
+        let (width, type_size) = chip.label.expect("a chip label");
+        assert!(
+            (chip.rect.width() - width - 16.0).abs() < 0.5,
+            "{size:?} chip"
+        );
+        assert!(type_size <= Size::Sm.font_size(tokens) + 0.01);
+        let (_, _, corner) = chip.frame.expect("a chip frame");
+        assert!(f32::from(corner.nw) >= chip.rect.height() / 2.0 - 0.5);
+    }
+    let link = drawn_button(|| Button::new("Save").variant(Variant::Link));
+    assert!(link.frame.is_none(), "a link draws a frame");
+    let (width, _) = link.label.expect("a link label");
+    assert!((link.rect.width() - width).abs() < 0.5);
+    assert!(link.rect.height() < Size::Md.control_height(tokens));
+}
+
+// RC-BUTTON-1.7: selection fills secondary, destructive and chip buttons with the selected
+// color and borders the bordered ones with the accent; filled variants keep their own.
+#[test]
+fn selected_buttons_fill_and_border_by_variant() {
+    use rusty_components::Variant;
+    let theme = drawn_button(|| Button::new("Save")).theme;
+    let frame = |variant: Variant| {
+        drawn_button(move || Button::new("Save").variant(variant).selected(true))
+            .frame
+            .map(|(fill, border, _)| (fill, border))
+    };
+    for variant in [Variant::Secondary, Variant::Chip] {
+        assert_eq!(
+            frame(variant),
+            Some((theme.selected(), theme.accent())),
+            "{variant:?}"
+        );
+    }
+    let (fill, border) = frame(Variant::Destructive).expect("a destructive frame");
+    assert_eq!(fill, theme.selected());
+    assert_ne!(
+        border,
+        theme.accent(),
+        "destructive keeps its danger border"
+    );
+    let (fill, border) = frame(Variant::Outline).expect("an outline frame");
+    assert_ne!(fill, theme.selected());
+    assert_eq!(border, theme.accent());
+    let (fill, _) = frame(Variant::Primary).expect("a primary frame");
+    assert_eq!(fill, theme.accent(), "primary keeps its own fill");
+}
+
+// RC-BUTTON-3.1: a group lays its buttons 8 px apart; attached, they share their edges and
+// only the outer corners are rounded.
+#[test]
+fn button_groups_space_or_attach() {
+    let group = |attached: bool| {
+        let mut harness = Harness::new_ui_state(
+            move |ui, rects: &mut Vec<egui::Rect>| {
+                *rects = rusty_components::ButtonGroup::new()
+                    .attached(attached)
+                    .button(Button::new("Left"))
+                    .button(Button::new("Middle"))
+                    .button(Button::new("Right"))
+                    .show(ui)
+                    .iter()
+                    .map(|response| response.rect)
+                    .collect();
+            },
+            Vec::new(),
+        );
+        harness.run();
+        let rects = harness.state().clone();
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "an egui enum: only the named variants act here, and egui adds more"
+        )]
+        let corners: Vec<egui::CornerRadius> = rects
+            .iter()
+            .filter_map(|rect| {
+                harness
+                    .output()
+                    .shapes
+                    .iter()
+                    .find_map(|clipped| match &clipped.shape {
+                        egui::Shape::Rect(frame)
+                            if frame.rect == *rect && frame.stroke.width > 0.0 =>
+                        {
+                            Some(frame.corner_radius)
+                        }
+                        _ => None,
+                    })
+            })
+            .collect();
+        (rects, corners)
+    };
+    let (apart, _) = group(false);
+    for pair in apart.windows(2) {
+        if let [left, right] = pair {
+            assert!((right.left() - left.right() - 8.0).abs() < 0.01, "{pair:?}");
+        }
+    }
+    let (joined, corners) = group(true);
+    for pair in joined.windows(2) {
+        if let [left, right] = pair {
+            assert!((left.right() - right.left() - 1.0).abs() < 0.01, "{pair:?}");
+        }
+    }
+    let [first, middle, last] = corners.as_slice() else {
+        panic!("three frames: {corners:?}");
+    };
+    assert!(first.nw > 0 && first.sw > 0 && first.ne == 0 && first.se == 0);
+    assert_eq!(*middle, egui::CornerRadius::ZERO);
+    assert!(last.ne > 0 && last.se > 0 && last.nw == 0 && last.sw == 0);
+}

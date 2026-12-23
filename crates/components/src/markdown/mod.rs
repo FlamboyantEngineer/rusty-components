@@ -837,9 +837,14 @@ fn draw_inlines(
             }
             Piece::Image { src, alt } => {
                 let key = context.key();
+                // The block keeps a response of its own, so naming it as a paragraph leaves the
+                // image's name and role be (RC-MARKDOWN-2.14).
+                let own = response
+                    .take()
+                    .unwrap_or_else(|| ui.allocate_exact_size(vec2(width, 0.0), Sense::hover()).1);
                 let image = Image::new(key, src, alt.clone()).fallback(alt);
                 let shown = image.show(ui).response;
-                response = Some(response.map_or(shown.clone(), |all: Response| all.union(shown)));
+                response = Some(own.union(shown));
             }
             #[cfg(feature = "math")]
             Piece::Math(token, id) => {

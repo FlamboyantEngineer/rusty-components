@@ -507,3 +507,128 @@ fn edits_reach_nodes_under_a_repeated_container_id() {
         .collect();
     assert_eq!(labels.last().cloned().flatten().as_deref(), Some("Changed"));
 }
+
+/// What a host keeps beside a node, which the layout carries without reading.
+#[derive(Clone, Debug, PartialEq)]
+struct Schema {
+    column: &'static str,
+}
+
+// RC-FORM-LAYOUT-1.1, RC-FORM-LAYOUT-1.4: a node goes by its label, else its type's label, else its
+// kind; its columns, lock and the host's data travel with it untouched as it moves, and the moves
+// make no ids.
+#[test]
+fn nodes_carry_their_parts_and_names() {
+    let types = types();
+    let mut layout: Vec<FormLayoutNode<Schema>> = vec![
+        FormLayoutNode::new("contact", "group")
+            .label("Contact")
+            .children([]),
+        FormLayoutNode::new("plain", "text")
+            .columns(2)
+            .locked(false)
+            .data(Schema { column: "email" }),
+        FormLayoutNode::new("odd", "mystery"),
+    ];
+    let name = |layout: &[FormLayoutNode<Schema>], id: &str| {
+        find_form_layout_node(layout, id).map(|found| types.label_of(found.node).to_owned())
+    };
+    assert_eq!(name(&layout, "contact").as_deref(), Some("Contact"));
+    assert_eq!(name(&layout, "plain").as_deref(), Some("Text"));
+    assert_eq!(name(&layout, "odd").as_deref(), Some("mystery"));
+    assert!(move_form_layout_node(
+        &mut layout,
+        "plain",
+        &FormLayoutPlace::new(Some("contact"), 0)
+    ));
+    let moved = find_form_layout_node(&layout, "plain").map(|found| {
+        (
+            found.parent.map(str::to_owned),
+            found.node.columns,
+            found.node.locked,
+            found.node.data.clone(),
+        )
+    });
+    assert_eq!(
+        moved,
+        Some((
+            Some("contact".to_owned()),
+            Some(2),
+            false,
+            Some(Schema { column: "email" })
+        ))
+    );
+    let mut all: Vec<&str> = flatten_form_layout(&layout)
+        .into_iter()
+        .map(|node| node.id.as_str())
+        .collect();
+    all.sort_unstable();
+    assert_eq!(all, ["contact", "odd", "plain"]);
+}
+
+// RC-FORM-LAYOUT-3.2: with nothing selected the first node is the canvas's one Tab stop; clicking
+// a node selects it, as does clicking its body outside a nested node, and the selected node is
+// drawn on the selected fill with an accent border.
+#[test]
+fn clicking_and_focusing_select_nodes() {
+    let mut harness = designer(sample(), false);
+    harness.run();
+    // Tab runs through the palette and then reaches the canvas once, at its first node.
+    let mut groups = Vec::new();
+    for _ in 0..8 {
+        harness.key_press(Key::Tab);
+        harness.run();
+        groups.extend(
+            harness
+                .query_all_by_role(Role::Group)
+                .filter(egui_kittest::Node::is_focused)
+                .filter_map(|node| node.accesskit_node().label()),
+        );
+    }
+    groups.dedup();
+    assert_eq!(
+        groups,
+        ["Contact"],
+        "the canvas is not one tab stop at its first node"
+    );
+    assert_eq!(harness.state().selected.as_deref(), Some("contact"));
+    harness.get_by_role_and_label(Role::Group, "Notes").click();
+    harness.run();
+    assert_eq!(harness.state().selected.as_deref(), Some("notes"));
+    // A press on the group's own body, above the row nested in it, selects the group.
+    let contact = harness.get_by_role_and_label(Role::Group, "Contact").rect();
+    let names = harness.get_by_role_and_label(Role::Group, "Names").rect();
+    let body = egui::pos2(
+        contact.center().x,
+        f32::midpoint(contact.top(), names.top()),
+    );
+    harness.hover_at(body);
+    harness.event(egui::Event::PointerButton {
+        pos: body,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    harness.event(egui::Event::PointerButton {
+        pos: body,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+    assert_eq!(harness.state().selected.as_deref(), Some("contact"));
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let drawn = harness.output().shapes.iter().any(|clipped| {
+        if let egui::Shape::Rect(rect) = &clipped.shape {
+            rect.fill == theme.selected()
+                && rect.stroke.color == theme.accent()
+                && rect.rect.contains_rect(names)
+        } else {
+            false
+        }
+    });
+    assert!(
+        drawn,
+        "the selected group is not on the selected fill with an accent border"
+    );
+}

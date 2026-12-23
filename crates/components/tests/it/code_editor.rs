@@ -837,3 +837,157 @@ fn only_the_primary_button_resizes_the_editor() {
         |harness| format!("{:.1}", editor(harness)),
     );
 }
+
+fn editor_rect(harness: &Harness<'_, Source>) -> egui::Rect {
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Source")
+        .rect()
+}
+
+// RC-CODE-EDITOR-1.4: the size sets the starting height: 120, 180 and 280.
+#[test]
+fn size_sets_the_starting_height() {
+    for (size, expected) in [
+        (rusty_components::Size::Sm, 120.0),
+        (rusty_components::Size::Md, 180.0),
+        (rusty_components::Size::Lg, 280.0),
+    ] {
+        let mut harness = self::harness("let a = 1;", move |editor| editor.size(size));
+        harness.run();
+        let height = editor_rect(&harness).height();
+        assert!((height - expected).abs() < 2.5, "{size:?} {height}");
+    }
+}
+
+// RC-CODE-EDITOR-1.5: the toolbar draws above the source.
+#[test]
+fn the_toolbar_draws_above_the_source() {
+    let mut harness = self::harness("let a = 1;", |editor| {
+        editor.toolbar(|ui| {
+            let _run = ui.button("Run");
+        })
+    });
+    harness.run();
+    let run = harness.get_by_role_and_label(Role::Button, "Run").rect();
+    assert!(run.bottom() <= editor_rect(&harness).top(), "{run:?}");
+}
+
+fn drag_by(harness: &mut Harness<'_, Source>, from: egui::Pos2, by: egui::Vec2) {
+    let press = |harness: &Harness<'_, Source>, at: egui::Pos2, pressed: bool| {
+        harness.event(Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    };
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    press(harness, from, true);
+    harness.run();
+    for step in 1..=4 {
+        harness.event(Event::PointerMoved(from + by * (step as f32 / 4.0)));
+        harness.run();
+    }
+    press(harness, from + by, false);
+    harness.run();
+}
+
+// RC-CODE-EDITOR-1.8: the grip at the bottom end resizes the height, at least 72; with `None`
+// there is no grip.
+#[test]
+fn the_grip_resizes_the_height() {
+    let mut harness = self::harness("let a = 1;", |editor| editor);
+    harness.run();
+    let before = editor_rect(&harness);
+    let grip = before.max - egui::vec2(4.0, 4.0);
+    drag_by(&mut harness, grip, egui::vec2(0.0, 60.0));
+    let taller = editor_rect(&harness);
+    assert!(
+        taller.height() > before.height() + 40.0,
+        "{before:?} {taller:?}"
+    );
+    drag_by(
+        &mut harness,
+        taller.max - egui::vec2(4.0, 4.0),
+        egui::vec2(0.0, -400.0),
+    );
+    let least = editor_rect(&harness);
+    assert!(
+        least.height() < before.height() && least.height() >= 60.0,
+        "{least:?}"
+    );
+    let mut harness = self::harness("let a = 1;", |editor| {
+        editor.resize(rusty_components::CodeResize::None)
+    });
+    harness.run();
+    let before = editor_rect(&harness);
+    drag_by(
+        &mut harness,
+        before.max - egui::vec2(4.0, 4.0),
+        egui::vec2(0.0, 60.0),
+    );
+    assert!((editor_rect(&harness).height() - before.height()).abs() < 0.5);
+}
+
+/// The numbers the gutter painted, with their heights on screen.
+fn gutter_numbers(harness: &Harness<'_, Source>) -> Vec<(String, f32)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Text(text) = &clipped.shape
+                && text.galley.text().chars().all(|c| c.is_ascii_digit())
+                && !text.galley.text().is_empty()
+            {
+                Some((text.galley.text().to_owned(), text.pos.y))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-CODE-EDITOR-2.1, 2.3: line numbers count each line from `first_line_number`.
+#[test]
+fn line_numbers_count_from_the_first() {
+    let mut harness = self::harness("a\nb\nc", |editor| editor.line_numbers(true));
+    harness.run();
+    let numbers: Vec<String> = gutter_numbers(&harness)
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(numbers, ["1", "2", "3"]);
+    let mut harness = self::harness("a\nb", |editor| {
+        editor.line_numbers(true).first_line_number(41)
+    });
+    harness.run();
+    let numbers: Vec<String> = gutter_numbers(&harness)
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(numbers, ["41", "42"]);
+}
+
+// RC-CODE-EDITOR-2.2: a wrapped line keeps one number, and the next line's number stands level
+// with that line, below the wrapped rows.
+#[test]
+fn a_wrapped_line_keeps_one_number() {
+    let long = "word ".repeat(24);
+    let mut harness = self::harness(&format!("{long}\nend"), |editor| {
+        editor.line_numbers(true).width(300.0)
+    });
+    harness.run();
+    let numbers = gutter_numbers(&harness);
+    assert_eq!(
+        numbers.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+        ["1", "2"]
+    );
+    let gap = numbers.get(1).map(|(_, y)| *y).unwrap_or_default()
+        - numbers.first().map(|(_, y)| *y).unwrap_or_default();
+    assert!(
+        gap > 40.0,
+        "the second number sits below the wrapped rows: {numbers:?}"
+    );
+}

@@ -2323,3 +2323,183 @@ fn a_table_pages_through_the_largest_row_count() {
     assert_eq!(harness.state().page, usize::MAX);
     harness.get_by_label(&format!("Page {}", usize::MAX));
 }
+
+type BuildTable = for<'a> fn(Table<'a, Fruit>) -> Table<'a, Fruit>;
+
+/// A table of the fruit with `build` setting its options, and the rect of what came after it.
+fn built_table(rows: Vec<Fruit>, build: BuildTable) -> Harness<'static, (TableState, egui::Rect)> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 700.0))
+        .build_ui_state(
+            move |ui, (state, after): &mut (TableState, egui::Rect)| {
+                let columns = columns();
+                let _ = build(Table::new("Fruit", &rows, &columns, |row| row.id.clone()))
+                    .show(ui, state);
+                *after = ui.label("After").rect;
+            },
+            (TableState::default(), egui::Rect::NOTHING),
+        );
+    harness.run();
+    harness
+}
+
+fn mark_of(row: &Fruit) -> rusty_components::RowMark {
+    use rusty_components::{RowMark, Tone};
+    match row.id.as_str() {
+        "apple" => RowMark {
+            tint: Some(Tone::Success),
+            ..RowMark::default()
+        },
+        "banana" => RowMark {
+            muted: true,
+            ..RowMark::default()
+        },
+        "cherry" => RowMark {
+            struck: true,
+            ..RowMark::default()
+        },
+        "date" => RowMark {
+            last_cell: Some(Tone::Danger),
+            ..RowMark::default()
+        },
+        _ => RowMark::default(),
+    }
+}
+
+/// The text the frame painted, with the color each piece was painted in.
+fn painted_text<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::Color32, egui::Pos2)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Text(text) = &clipped.shape {
+                Some((text.galley.text().to_owned(), text.fallback_color, text.pos))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-TABLE-1.5: a mark tints the whole row, mutes or strikes its text, or tints its last cell.
+#[test]
+fn row_marks_tint_mute_and_strike() {
+    let harness = built_table(fruit(), |table| table.row_mark(mark_of));
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let row = |name: &str| harness.get_by_role_and_label(Role::Row, name).rect();
+    let shapes = &harness.output().shapes;
+    let fills_in = |area: egui::Rect| -> Vec<egui::Rect> {
+        shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::Rect(rect) = &clipped.shape
+                    && rect.fill != egui::Color32::TRANSPARENT
+                    && area.expand(0.5).contains_rect(rect.rect)
+                {
+                    Some(rect.rect)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+    let apple = row("Apple");
+    assert!(
+        fills_in(apple)
+            .iter()
+            .any(|fill| (fill.width() - apple.width()).abs() < 1.0),
+        "the whole row is tinted"
+    );
+    let date = row("Date");
+    assert!(
+        fills_in(date)
+            .iter()
+            .any(|fill| fill.width() < date.width() / 2.0 && fill.right() > date.center().x),
+        "the last cell is tinted"
+    );
+    assert_eq!(fills_in(row("Éclair")), Vec::<egui::Rect>::new());
+    let text = painted_text(&harness);
+    let color_of = |word: &str| {
+        text.iter()
+            .find(|(painted, _, _)| painted == word)
+            .map(|(_, color, _)| *color)
+    };
+    assert_eq!(color_of("Banana"), Some(theme.muted()));
+    assert_eq!(color_of("Éclair"), Some(theme.text()));
+    let strikes_in = |area: egui::Rect| {
+        shapes
+            .iter()
+            .filter(|clipped| {
+                matches!(&clipped.shape, egui::Shape::LineSegment { points, .. }
+                    if area.contains(points[0])
+                        && (points[0].y - points[1].y).abs() < 0.01
+                        && (points[0].y - area.center().y).abs() < 2.0)
+            })
+            .count()
+    };
+    assert_eq!(
+        strikes_in(row("Cherry")),
+        3,
+        "each cell of the row is struck"
+    );
+    assert_eq!(strikes_in(row("Banana")), 0);
+}
+
+// RC-TABLE-1.6: wrapping cells grow the row to hold a long value; one-line cells keep it.
+#[test]
+fn cell_wrap_sets_how_text_breaks() {
+    let long = || {
+        let mut rows = fruit();
+        if let Some(first) = rows.first_mut() {
+            first.name = "An apple with a name far longer than its column".to_owned();
+        }
+        rows
+    };
+    let height = |build: BuildTable| {
+        let harness = built_table(long(), build);
+        harness
+            .query_all_by_role(Role::Row)
+            .filter(|row| {
+                row.accesskit_node()
+                    .label()
+                    .is_some_and(|name| name.starts_with("An apple"))
+            })
+            .map(|row| row.rect().height())
+            .next()
+            .unwrap_or_default()
+    };
+    let one_line = height(|table| table);
+    let wrapped = height(|table| table.wrap(rusty_components::CellWrap::Wrap));
+    assert!((one_line - 40.0).abs() < 0.5, "{one_line}");
+    assert!(wrapped > one_line + 8.0, "{one_line} {wrapped}");
+}
+
+// RC-TABLE-1.7: `trailing` draws its controls in a final row after the rows.
+#[test]
+fn trailing_controls_follow_the_rows() {
+    let harness = built_table(fruit(), |table| {
+        table.trailing(|ui| {
+            let _add = ui.button("Add fruit");
+        })
+    });
+    let add = harness
+        .get_by_role_and_label(Role::Button, "Add fruit")
+        .rect();
+    let last = harness.get_by_role_and_label(Role::Row, "Éclair").rect();
+    assert!(add.top() >= last.bottom(), "{add:?} {last:?}");
+    assert!(harness.state().1.top() >= add.bottom());
+}
+
+// RC-TABLE-7.1: rows are 40 points tall at Md and 32 at Sm.
+#[test]
+fn size_sets_the_row_height() {
+    let height = |build: BuildTable| {
+        built_table(fruit(), build)
+            .get_by_role_and_label(Role::Row, "Banana")
+            .rect()
+            .height()
+    };
+    assert!((height(|table| table) - 40.0).abs() < 0.5);
+    assert!((height(|table| table.size(rusty_components::Size::Sm)) - 32.0).abs() < 0.5);
+}

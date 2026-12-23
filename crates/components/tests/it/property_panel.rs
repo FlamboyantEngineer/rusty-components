@@ -579,3 +579,87 @@ fn stands_in_its_place_from_the_first_frame() {
         &mut harness(Host::default()),
     );
 }
+
+/// A panel without a search box, its query `query`, with a hidden section when `hide` is set,
+/// or its own query when `query` is none.
+fn plain_panel(query: Option<&str>, hide: bool) -> Harness<'static, (Option<String>, String)> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(520.0, 900.0))
+        .build_ui_state(
+            move |ui, (query, value): &mut (Option<String>, String)| {
+                let mut panel = PropertyPanel::new("plain").label("Plain");
+                panel = match query {
+                    Some(query) => panel.query(query),
+                    None => panel.searchable(true),
+                };
+                let _ = panel.show(ui, |ui| {
+                    let _ = PropertySection::new("Layout").show(ui, |ui| {
+                        let _ = PropertyRow::new("Width").show(ui, |ui| input(ui, "Width", value));
+                    });
+                    let _ = PropertySection::new("Spacing").hidden(hide).show(ui, |ui| {
+                        let _ = PropertyRow::new("Gap").show(ui, |ui| ui.label("8"));
+                    });
+                });
+            },
+            (query.map(str::to_owned), String::new()),
+        );
+    harness.run();
+    harness
+}
+
+// RC-PROPERTY-PANEL-1.2: the caller's query filters without a search box; a searchable panel
+// without one keeps a query of its own.
+#[test]
+fn the_query_is_the_callers_or_the_panels() {
+    let harness = plain_panel(Some("gap"), false);
+    assert!(harness.query_by_role(Role::SearchInput).is_none());
+    assert!(!has_in(&harness, Role::TextInput, "Width"));
+    harness.get_by_label("8");
+    let mut harness = plain_panel(None, false);
+    harness.get_by_role(Role::SearchInput).focus();
+    harness.run();
+    harness.get_by_role(Role::SearchInput).type_text("gap");
+    harness.run();
+    assert!(!has_in(&harness, Role::TextInput, "Width"));
+    harness.get_by_label("8");
+}
+
+fn has_in<S>(harness: &Harness<'_, S>, role: Role, label: &str) -> bool {
+    harness.query_by_role_and_label(role, label).is_some()
+}
+
+// RC-PROPERTY-PANEL-2.5: a hidden section draws nothing and its rows match no query.
+#[test]
+fn a_hidden_section_leaves_the_panel() {
+    let harness = plain_panel(Some(""), true);
+    assert!(!has_in(&harness, Role::Button, "Spacing"));
+    assert!(harness.query_by_label("8").is_none());
+    let harness = plain_panel(Some("gap"), true);
+    assert!(harness.query_by_label("8").is_none());
+    assert!(!has_in(&harness, Role::TextInput, "Width"));
+}
+
+// RC-PROPERTY-PANEL-3.1: a titled group is a group named by its title, its heading in capitals
+// above its rows.
+#[test]
+fn a_titled_group_is_named_by_its_title() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    harness.get_by_role_and_label(Role::Group, "Font");
+    let size = harness
+        .get_by_role_and_label(Role::TextInput, "Size")
+        .rect();
+    let heading = harness.output().shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Text(text) = &clipped.shape
+            && text.galley.text() == "FONT"
+        {
+            Some(text.pos.y)
+        } else {
+            None
+        }
+    });
+    assert!(
+        heading.is_some_and(|top| top < size.top()),
+        "{heading:?} {size:?}"
+    );
+}
