@@ -403,7 +403,7 @@ struct Thread {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Thread {
-    /// Starts a worker that wakes `ctx` whenever it finishes a job.
+    /// Starts a worker that wakes `ctx` whenever it takes or finishes a job.
     fn spawn(ctx: &Context, wanted: &Arc<Mutex<Wanted>>) -> std::io::Result<Self> {
         if LEFT_BEHIND.load(Ordering::Relaxed) >= MAX_LEFT_BEHIND {
             return Err(std::io::Error::other(
@@ -422,6 +422,9 @@ impl Thread {
                 let mut worker = Worker::default();
                 while let Ok(job) = incoming.recv() {
                     lock(&own).current = Some((Instant::now(), Work::of(&job)));
+                    // The time limit runs from here: the next poll sees it, and wakes again
+                    // when it is over (RC-PDF-VIEWER-1.9).
+                    ctx.request_repaint();
                     let result = worker.run(job, &wanted);
                     let mut status = lock(&own);
                     status.current = None;
@@ -842,20 +845,17 @@ mod tests {
         let mut engine = Engine::default();
         engine.open(&ctx, 1, form_bomb(8), None);
         assert_eq!(opened(&mut engine, &ctx), Ok(2));
+        let (start, wakes) = (Instant::now(), Wakes::of(&ctx));
         engine.render(1, key(0));
-        let start = Instant::now();
         let on_the_page = |engine: &Engine| {
             engine.thread.as_ref().is_some_and(|thread| {
                 matches!(lock(&thread.status).current, Some((_, Work::Render(_))))
             })
         };
-        // The worker tells nothing when it takes a job; it takes the page at once.
+        // The worker wakes the viewer when it takes the page, so the page's time limit is watched
+        // even if the viewer looked before that.
         while !on_the_page(&engine) {
-            assert!(
-                start.elapsed().as_secs() < 30,
-                "the worker did not take the page"
-            );
-            std::thread::yield_now();
+            wakes.next(start, "the worker did not take the page");
         }
         engine.open(&ctx, 2, form_bomb(1), None);
         assert_eq!(opened(&mut engine, &ctx), Ok(2));
