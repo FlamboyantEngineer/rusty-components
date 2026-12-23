@@ -9,7 +9,6 @@ mod summary;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use egui::cache::{ComputerMut, FrameCache};
 use egui::{
     Align, Context, Frame, Id, Layout, Margin, Rect, Response, Sense, Stroke, Ui, accesskit::Role,
     vec2,
@@ -21,6 +20,7 @@ pub use model::{
     QuestionSelection,
 };
 
+use crate::common::memory::memo;
 use crate::{
     Announcer, Button, Glyph, InlineError, MarkdownBlock, MarkdownDocument, Politeness, Tabs,
     Variant, markdown_plain_text, parse_markdown, strings,
@@ -112,12 +112,11 @@ pub(crate) struct SplitQuestion {
     pub body: Option<MarkdownDocument>,
 }
 
-/// Splits questions for [`split_question`]'s frame cache.
-#[derive(Default)]
-struct Splitter;
-
-impl<'a> ComputerMut<&'a str, Arc<SplitQuestion>> for Splitter {
-    fn compute(&mut self, question: &'a str) -> Arc<SplitQuestion> {
+/// The title of a question: the words of its opening paragraph or heading, and the blocks after
+/// it, which say more (RC-CHAT-QUESTION-1.2). Parsed once while the question is drawn.
+pub(crate) fn split_question(ctx: &Context, question: &str) -> Arc<SplitQuestion> {
+    let id = Id::unique(("chat-question-split", question));
+    memo(ctx, id, question, || {
         let document = parse_markdown(question);
         let mut blocks = document.children.into_iter();
         Arc::new(match blocks.next() {
@@ -133,19 +132,6 @@ impl<'a> ComputerMut<&'a str, Arc<SplitQuestion>> for Splitter {
                 body: None,
             },
         })
-    }
-}
-
-/// The title of a question: the words of its opening paragraph or heading, and the blocks after
-/// it, which say more (RC-CHAT-QUESTION-1.2). Parsed once while the question is drawn.
-pub(crate) fn split_question(ctx: &Context, question: &str) -> Arc<SplitQuestion> {
-    ctx.memory_mut(|memory| {
-        Arc::clone(
-            memory
-                .caches
-                .cache::<FrameCache<Arc<SplitQuestion>, Splitter>>()
-                .get(question),
-        )
     })
 }
 
