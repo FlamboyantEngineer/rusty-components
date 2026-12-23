@@ -383,7 +383,7 @@ fn chip(
             &ui.ctx().clone(),
             open,
             Some(&button),
-            button.rect,
+            crate::common::layer::on_screen(&button.ctx, button.layer_id, button.rect),
             |ui, _| {
                 // `.ui-filter-bar__editor { min-width: 260px }`, body `gap: 10px`.
                 ui.set_min_width(260.0);

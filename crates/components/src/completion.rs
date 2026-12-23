@@ -85,7 +85,7 @@ pub(crate) fn suggestions(
     let mut highlight = current.clone().map(RowKey::Option);
     let shown = list::List {
         id: list_id,
-        anchor,
+        anchor: crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), anchor),
         rows: &rows,
         size: Size::Md,
         selected: &[],

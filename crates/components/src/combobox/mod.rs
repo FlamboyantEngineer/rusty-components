@@ -900,7 +900,7 @@ impl Combobox<'_> {
     ) -> (Option<RowKey>, bool) {
         let listed = list::List {
             id: id.with("list"),
-            anchor,
+            anchor: crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), anchor),
             rows,
             size: self.size,
             selected,

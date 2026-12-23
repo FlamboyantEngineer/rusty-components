@@ -694,7 +694,7 @@ impl<'a> RelativeDateField<'a> {
         if memory.open {
             let shown_list = list::List {
                 id: id.with("list"),
-                anchor: trigger_rect,
+                anchor: crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), trigger_rect),
                 rows: &rows,
                 size: self.options.size,
                 selected: &[],

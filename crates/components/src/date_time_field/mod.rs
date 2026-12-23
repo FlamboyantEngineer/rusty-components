@@ -813,7 +813,11 @@ impl DateTimeField<'_> {
             let allowed = |date: Date| self.day_allowed(date);
             calendar::Calendar {
                 id: pass.id,
-                anchor: frame_rect.union(button.rect),
+                anchor: crate::common::layer::on_screen(
+                    &button.ctx,
+                    button.layer_id,
+                    frame_rect.union(button.rect),
+                ),
                 placement: crate::Placement::BOTTOM.align(crate::PlacementAlign::Start),
                 label: &self.options.label,
                 view: run.memory.view.unwrap_or(Date::from_days(0)),

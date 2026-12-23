@@ -760,6 +760,8 @@ pub(crate) fn remember_size(ctx: &Context, id: Id, size: Vec2) {
 
 /// A floating panel's options: what it is placed against and how it draws.
 pub(crate) struct Float {
+    /// The anchor on the screen: a widget's rectangle goes through
+    /// [`on_screen`](crate::common::layer::on_screen) first.
     pub anchor: Option<Rect>,
     pub placement: Placement,
     pub offset: f32,

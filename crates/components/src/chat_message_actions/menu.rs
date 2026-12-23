@@ -38,6 +38,7 @@ impl ChatMessageActions<'_> {
                         .flatten()
                     });
             if let Some(command) = chosen {
+                let rect = crate::common::layer::on_screen(&ctx, target.layer_id, rect);
                 self.run(&ctx, &mut state, command, rect, &mut out);
                 self.store(&ctx, state);
             }

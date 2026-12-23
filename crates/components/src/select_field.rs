@@ -866,7 +866,7 @@ impl SelectField<'_> {
         }
         let shown = list::List {
             id: parts.id.with("list"),
-            anchor,
+            anchor: crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), anchor),
             rows: parts.rows,
             size: self.options.size,
             selected: &selected,

@@ -9,7 +9,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::{
     Glyph,
-    common::{focus_visible, galley, paint_focus_halo},
+    common::{focus_visible, galley, layer::on_screen, paint_focus_halo},
     overlay::{stack_touch, take_escape},
 };
 
@@ -189,6 +189,7 @@ impl NavigationMenu {
         // An open key naming no item leaves every panel closed; the key stays the caller's.
         let shown = state.open.clone().filter(|key| items.contains(key));
         if shown.is_some() {
+            let list_rect = on_screen(ui.ctx(), ui.layer_id(), list_rect);
             let inside = |pos: egui::Pos2| {
                 list_rect.contains(pos) || state.panel_rect.is_some_and(|rect| rect.contains(pos))
             };
@@ -514,8 +515,13 @@ impl NavigationMenuUi<'_> {
         let theme = Theme::of(self.ui);
         let tokens = theme.tokens;
         // .ui-navigation-menu__panel { top: calc(100% + 8px); max-width: min(560px, 100%); padding: 16px }
-        let pos = pos2(self.origin.x, trigger.max.y + 8.0);
-        let max_width = self.width.min(560.0);
+        let across = Rect::from_x_y_ranges(
+            self.origin.x..=self.origin.x + self.width,
+            trigger.y_range(),
+        );
+        let across = on_screen(self.ui.ctx(), self.ui.layer_id(), across);
+        let pos = pos2(across.min.x, across.max.y + 8.0);
+        let max_width = across.width().min(560.0);
         let mut followed = None;
         // The panel box eases its width and height to the open panel's over `--ref-duration`
         // (`.ui-navigation-menu__viewport { transition: width, height }`, RC-NAVIGATION-MENU-1.5):

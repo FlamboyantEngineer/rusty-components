@@ -440,7 +440,11 @@ impl<'a> ColorField<'a> {
         if memory.open {
             self.follow_value(&mut memory, readable);
             let float = Float {
-                anchor: Some(frame_rect),
+                anchor: Some(crate::common::layer::on_screen(
+                    ui.ctx(),
+                    ui.layer_id(),
+                    frame_rect,
+                )),
                 placement: Placement::BOTTOM.align(PlacementAlign::Start),
                 offset: 4.0,
                 cross_offset: 0.0,

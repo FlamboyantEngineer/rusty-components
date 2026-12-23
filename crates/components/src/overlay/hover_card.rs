@@ -230,7 +230,11 @@ impl HoverCard {
             focus.open(&ctx);
             let label = self.label.clone().unwrap_or_default();
             let float = Float {
-                anchor: Some(trigger.rect),
+                anchor: Some(crate::common::layer::on_screen(
+                    &ctx,
+                    trigger.layer_id,
+                    trigger.rect,
+                )),
                 placement: self.placement,
                 offset: self.offset,
                 cross_offset: 0.0,

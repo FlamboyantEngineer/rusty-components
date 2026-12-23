@@ -139,7 +139,9 @@ impl<'a> Tour<'a> {
             TourTarget::Widget(id) => ctx
                 .read_response(id)
                 .filter(|response| response.interact_rect.is_positive())
-                .map(|response| response.rect),
+                .map(|response| {
+                    crate::common::layer::on_screen(ctx, response.layer_id, response.rect)
+                }),
             TourTarget::Rect(rect) => Some(rect),
             TourTarget::None => None,
         }

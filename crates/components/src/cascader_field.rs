@@ -612,7 +612,11 @@ impl<'a> CascaderField<'a> {
             }
         }
         let float = Float {
-            anchor: Some(anchor),
+            anchor: Some(crate::common::layer::on_screen(
+                ui.ctx(),
+                ui.layer_id(),
+                anchor,
+            )),
             placement: Placement::BOTTOM.align(PlacementAlign::Start),
             offset: 4.0,
             cross_offset: 0.0,

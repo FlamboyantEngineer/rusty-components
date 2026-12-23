@@ -439,6 +439,7 @@ impl<'a> ChatMessageActions<'a> {
         let response = inner.response;
         crate::common::access::info_labeled(&response, Role::Toolbar, true, &self.label);
         if let Some((command, anchor)) = run {
+            let anchor = crate::common::layer::on_screen(&ctx, response.layer_id, anchor);
             self.run(&ctx, &mut state, command, anchor, &mut out);
         }
         out.open = state.open.is_some();

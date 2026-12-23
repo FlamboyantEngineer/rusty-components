@@ -165,13 +165,14 @@ impl Popover {
         let kept = ctx.data(|data| data.get_temp::<(bool, u64)>(state));
         // A trigger that went away with its page took its popover along (RC-POPOVER-1.8).
         let mut open = kept.is_some_and(|(open, seen)| open && seen + 1 >= pass);
-        let response = self.show_open(&ctx, &mut open, Some(trigger), trigger.rect, content);
+        let anchor = crate::common::layer::on_screen(&ctx, trigger.layer_id, trigger.rect);
+        let response = self.show_open(&ctx, &mut open, Some(trigger), anchor, content);
         ctx.data_mut(|data| data.insert_temp(state, (open, pass)));
         response
     }
 
-    /// Shows the popover while `open`, against `anchor` (a controlled popover with a custom
-    /// anchor, RC-POPOVER-1.2); `trigger`, when given, toggles it.
+    /// Shows the popover while `open`, against `anchor`, a rectangle of the screen (a controlled
+    /// popover with a custom anchor, RC-POPOVER-1.2); `trigger`, when given, toggles it.
     pub fn show_open<R>(
         self,
         ctx: &Context,

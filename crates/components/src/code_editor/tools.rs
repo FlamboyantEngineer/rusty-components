@@ -248,6 +248,7 @@ impl CodeEditor<'_> {
         let anchor = galley
             .pos_from_cursor(CCursor::new(at))
             .translate(galley_pos.to_vec2());
+        let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), anchor);
         let tokens = theme.tokens;
         // `.ui-code-editor__tooltip`: `max-width: 360px; padding: 6px 8px`, raised, bordered,
         // shadowed, small type.

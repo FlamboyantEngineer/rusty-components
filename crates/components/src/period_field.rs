@@ -416,7 +416,11 @@ impl<'a> PeriodField<'a> {
         // The grid's popover.
         if memory.open {
             let float = Float {
-                anchor: Some(trigger_rect),
+                anchor: Some(crate::common::layer::on_screen(
+                    ui.ctx(),
+                    ui.layer_id(),
+                    trigger_rect,
+                )),
                 placement: Placement::BOTTOM.align(PlacementAlign::Start),
                 offset: 4.0,
                 cross_offset: 0.0,

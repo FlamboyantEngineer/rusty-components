@@ -203,7 +203,8 @@ pub struct CompletionListResponse {
 }
 
 impl<'a> CompletionList<'a> {
-    /// A list of `items` under `id`, against `anchor` (an editor's caret, or its frame).
+    /// A list of `items` under `id`, against `anchor` on the screen (an editor's caret, or its
+    /// frame).
     pub fn new(id: Id, anchor: Rect, items: &'a [&'a Completion]) -> Self {
         Self {
             id,

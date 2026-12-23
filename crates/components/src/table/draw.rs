@@ -3084,10 +3084,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let mut value = self.state.filters.get(&column_id).cloned();
         let now = self.table.now;
+        let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), rect);
         let shown = Popover::new(self.id.with(("filter", &column_id)))
             .title(title)
             .placement(Placement::BOTTOM.align(PlacementAlign::Start))
-            .show_open(ui.ctx(), &mut open, None, rect, |ui, _close| {
+            .show_open(ui.ctx(), &mut open, None, anchor, |ui, _close| {
                 // `.ui-table__column-filter-dialog { min-width: 240px }`.
                 ui.set_min_width(FILTER_DIALOG_WIDTH);
                 filter_fields(ui, &header, &kind, &options, now, &mut value)

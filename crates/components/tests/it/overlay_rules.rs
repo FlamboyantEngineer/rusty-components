@@ -1539,3 +1539,139 @@ fn a_refused_escape_belongs_to_the_newest_dialog() {
         assert_eq!(focused(&harness).as_deref(), Some("More"));
     }
 }
+
+/// The transform of the zoomed layer in [`scene`].
+fn zoomed() -> egui::emath::TSTransform {
+    egui::emath::TSTransform::new(vec2(150.0, 75.0), 1.5)
+}
+
+/// `draw` in a layer at 150%, moved by 150 and 75 points.
+fn scene<S: 'static>(
+    state: S,
+    mut draw: impl FnMut(&mut egui::Ui, &mut S) + 'static,
+) -> Harness<'static, S> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 700.0))
+        .with_accessibility_check(false)
+        .build_ui_state(
+            move |ui, state: &mut S| {
+                let mut rect = zoomed().inverse() * ui.max_rect();
+                egui::Scene::new()
+                    .zoom_range(0.1..=4.0)
+                    .sense(egui::Sense::hover())
+                    .max_inner_size(vec2(480.0, 380.0))
+                    .show(ui, &mut rect, |ui| draw(ui, state));
+            },
+            state,
+        );
+    harness.run_steps(PASSES);
+    harness
+}
+
+/// The panels open over the page, on the screen.
+fn panels<S>(harness: &Harness<'_, S>) -> Vec<Rect> {
+    harness.ctx.memory(|memory| {
+        memory
+            .layer_ids()
+            .filter(|layer| layer.order >= egui::Order::Foreground)
+            .filter(|layer| memory.areas().is_visible(layer))
+            .filter_map(|layer| memory.area_rect(layer.id))
+            .collect()
+    })
+}
+
+// RC-OVERLAY-1.1: in a zoomed layer a panel opens against its trigger where it shows on the
+// screen, at least as wide as it there when it takes its width.
+#[test]
+fn a_panel_opens_at_its_trigger_in_a_zoomed_layer() {
+    for picker in Picker::ALL {
+        if *picker == Picker::Context {
+            continue;
+        }
+        let mut harness = scene(None, move |ui, value: &mut Option<String>| {
+            ui.set_width(220.0);
+            ui.add_space(120.0);
+            picker.show(ui, value);
+        });
+        let trigger = match picker {
+            Picker::Navigation | Picker::Menu | Picker::PlainSelect => {
+                harness.get_by_label("Pick").rect()
+            }
+            _ => harness
+                .query_by_role(Role::ComboBox)
+                .or_else(|| harness.query_all_by_role(Role::Button).next())
+                .map(|node| node.rect())
+                .unwrap(),
+        };
+        let trigger = zoomed() * trigger;
+        let at = pos2(trigger.right() - 16.0, trigger.center().y);
+        click_at(&mut harness, at);
+        let panels = panels(&harness);
+        assert!(
+            panels.iter().any(|panel| {
+                (panel.left() - trigger.left()).abs() < 24.0
+                    && (0.0..40.0).contains(&(panel.top() - trigger.bottom()))
+            }),
+            "{picker:?}: {panels:?} against {trigger}"
+        );
+        if *picker == Picker::Select {
+            assert!(
+                panels
+                    .iter()
+                    .any(|panel| panel.width() >= trigger.width() - 1.0)
+            );
+        }
+    }
+}
+
+// RC-OVERLAY-1.1: so do popovers, hover cards, tour steps and floating toolbars.
+#[test]
+fn a_floating_panel_opens_at_its_anchor_in_a_zoomed_layer() {
+    for kind in ["popover", "beside", "card", "tour", "toolbar"] {
+        let mut harness = scene((), move |ui, ()| {
+            ui.add_space(120.0);
+            let trigger = ui.add(Button::new("Pick"));
+            let inside = |ui: &mut egui::Ui| {
+                ui.add(Button::new("Inside"));
+            };
+            match kind {
+                "card" => {
+                    let _ = rusty_components::HoverCard::new("c")
+                        .delay(0)
+                        .placement(Placement::BOTTOM)
+                        .show(&trigger, inside);
+                }
+                "tour" => {
+                    let steps =
+                        [TourStep::new("Inside", "").target(TourTarget::Widget(trigger.id))];
+                    Tour::new("t", &steps).show(ui.ctx(), &mut true, &mut 0);
+                }
+                "toolbar" => {
+                    let _ = rusty_components::FloatingToolbar::new("f", "Tools")
+                        .target(Some(trigger.rect))
+                        .placement(Placement::BOTTOM)
+                        .show(ui, inside);
+                }
+                _ => {
+                    Popover::new("p")
+                        .label("P")
+                        .non_modal(kind == "beside")
+                        .show(&trigger, |ui, _| inside(ui));
+                }
+            }
+        });
+        let trigger = zoomed() * harness.get_by_label("Pick").rect();
+        if kind.starts_with(['p', 'b']) {
+            click_at(&mut harness, trigger.center());
+        } else {
+            harness.hover_at(trigger.center());
+            harness.run_steps(PASSES);
+        }
+        let inside = harness.get_all_by_label("Inside").next().unwrap().rect();
+        assert!(
+            (inside.center().x - trigger.center().x).abs() < 160.0
+                && (0.0..80.0).contains(&(inside.top() - trigger.bottom())),
+            "{kind}: {inside} against {trigger}"
+        );
+    }
+}

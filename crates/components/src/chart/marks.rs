@@ -392,11 +392,11 @@ fn tooltip(ui: &Ui, chart: Id, mark: &Mark, tip: &Tip) {
     let medium = theme.font(tokens.font_size_sm, Weight::Medium);
     let strong = theme.font(tokens.font_size_sm, Weight::Strong);
     let line = (tokens.font_size_sm * 1.4).round();
-    let anchor = mark.hit.bounds();
+    let anchor = crate::common::layer::on_screen(ui.ctx(), ui.layer_id(), mark.hit.bounds());
     let shown = egui::Popup::new(
         chart.with("tooltip"),
         ui.ctx().clone(),
-        mark.hit.bounds(),
+        anchor,
         ui.layer_id(),
     )
     .kind(egui::PopupKind::Tooltip)
