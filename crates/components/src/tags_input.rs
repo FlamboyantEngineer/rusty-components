@@ -204,7 +204,6 @@ struct OpenEdit {
     focus: bool,
 }
 
-/// What a tags input keeps between frames.
 /// What the input's keys asked for: text to enter as tags, or the focus on the last tag.
 #[derive(Default)]
 struct InputKeys {
@@ -212,6 +211,7 @@ struct InputKeys {
     to_last_tag: bool,
 }
 
+/// What a tags input keeps between frames.
 #[derive(Clone, Debug, Default)]
 struct Memory {
     committed: Option<Vec<String>>,

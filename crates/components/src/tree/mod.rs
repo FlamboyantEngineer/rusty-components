@@ -1662,7 +1662,6 @@ fn paint_mark(painter: &egui::Painter, center: egui::Pos2, caret: bool, color: C
     }
 }
 
-/// What a frame's rows share.
 /// The states a tree row shows.
 #[derive(Clone, Copy)]
 struct RowMarks {
@@ -1671,6 +1670,7 @@ struct RowMarks {
     disabled: bool,
 }
 
+/// What a frame's rows share.
 struct Pass<'p, 'n> {
     id: Id,
     memory: &'p mut TreeMemory,

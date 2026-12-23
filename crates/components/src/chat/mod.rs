@@ -315,7 +315,6 @@ impl State {
         self.editing_queued = None;
     }
 
-    /// Waits for the host's answer to `message`.
     /// The draft to hand the host: when the conversation loads and after each edit, but not an
     /// edit session's text (RC-CHAT-4.11).
     fn draft_to_report(
@@ -425,6 +424,7 @@ impl State {
         out.attachment_retried = list.retried;
     }
 
+    /// Waits for the host's answer to `message`.
     fn await_answer(&mut self, sent: Sent, message: &ComposerMessage) {
         self.awaiting = Some(Awaiting {
             sent,
@@ -2251,7 +2251,6 @@ impl<'a> Chat<'a> {
     }
 }
 
-/// The banner above the composer's input: what is replied to or edited, and Cancel reply.
 /// The edit the composer holds, by its session key: the queued message's, else the sent
 /// message's text while it can be edited.
 fn edit_session<'m>(
@@ -2269,6 +2268,7 @@ fn edit_session<'m>(
     Some((("message", message.id.as_str()), editable_text(message)?))
 }
 
+/// The banner above the composer's input: what is replied to or edited, and Cancel reply.
 fn banner_view(ui: &mut Ui, label: &str, quote: Option<&(String, String)>, cancel: &mut bool) {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;

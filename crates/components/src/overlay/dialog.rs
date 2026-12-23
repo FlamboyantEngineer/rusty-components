@@ -756,13 +756,13 @@ impl<'a> Dialog<'a> {
         shown && self.dismiss
     }
 
-    /// Whether the primary action shows and can run.
     /// Whether the reader may dismiss it now: not refused, and no action pending.
     fn dismissible(&self) -> bool {
         let pending = |action: &Option<DialogAction>| action.as_ref().is_some_and(|a| a.pending);
         self.dismiss && !pending(&self.primary) && !pending(&self.secondary)
     }
 
+    /// Whether the primary action shows and can run.
     fn primary_ready(&self) -> bool {
         self.primary
             .as_ref()
