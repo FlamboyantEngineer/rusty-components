@@ -1054,3 +1054,42 @@ fn read_only_inline_field_changes_nothing() {
     assert_eq!(harness.state().commits, Vec::<String>::new());
     assert_eq!(harness.state().cancels, 0);
 }
+
+// RC-FIELD-1.1: the group of a disabled field says that it is disabled, as its controls do.
+#[test]
+fn a_disabled_fields_group_says_so() {
+    let mut harness = Harness::new_ui_state(
+        |ui, enabled: &mut bool| {
+            let enabled = *enabled;
+            let choices = || [Choice::new(1, "One"), Choice::new(2, "Two")];
+            ChoiceGroup::new("Plan", &mut None)
+                .choices(choices())
+                .enabled(enabled)
+                .show(ui);
+            MultiChoiceGroup::new("Extras", &mut Vec::new())
+                .choices(choices())
+                .enabled(enabled)
+                .show(ui);
+            RatingField::new("Score", &mut None)
+                .enabled(enabled)
+                .show(ui);
+            rusty_components::PinInput::new("Code", &mut String::new(), 4)
+                .enabled(enabled)
+                .show(ui);
+        },
+        true,
+    );
+    for enabled in [true, false] {
+        *harness.state_mut() = enabled;
+        harness.run();
+        for (role, name) in [
+            (Role::RadioGroup, "Plan"),
+            (Role::Group, "Extras"),
+            (Role::RadioGroup, "Score"),
+            (Role::Group, "Code"),
+        ] {
+            let group = harness.get_by_role_and_label(role, name);
+            assert_eq!(group.accesskit_node().is_disabled(), !enabled, "{name}");
+        }
+    }
+}
