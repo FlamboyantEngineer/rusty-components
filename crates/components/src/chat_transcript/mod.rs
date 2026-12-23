@@ -1120,7 +1120,6 @@ impl<'a> ChatTranscript<'a> {
         }
     }
 
-    /// Records arrivals, older history, completions and failures (RC-CHAT-TRANSCRIPT-3.6, 4.4).
     /// Where the glide is this frame towards `target`, ending it there once its time is up.
     fn glide_to(memory: &mut Memory, target: f32, now: f64) -> f32 {
         let Some(glide) = memory.glide.as_mut() else {

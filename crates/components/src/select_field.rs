@@ -61,7 +61,6 @@ struct Memory {
     scroll: bool,
     filter: String,
     focus_search: bool,
-    popup: Option<Rect>,
     committed: Option<Vec<String>>,
     shown: bool,
     /// The expanded branches of an open tree.
@@ -541,7 +540,6 @@ impl SelectField<'_> {
                 &parts,
             )
         } else {
-            memory.popup = None;
             list::Shown {
                 rect: Rect::NOTHING,
                 activated: None,
@@ -699,8 +697,6 @@ impl SelectField<'_> {
     }
 }
 
-/// `.ui-select-field__search`: a framed search input above the list, `padding: 4px` and a rule
-/// under it; returns whether its text changed.
 impl SelectField<'_> {
     /// Validates the `value` (RC-SELECT-FIELD-1.3): the problems show once the mode says so,
     /// after a change or once the field is `left`. Gives what shows and what holds.
@@ -884,7 +880,6 @@ impl SelectField<'_> {
         if filter_changed {
             memory.highlight = None;
         }
-        memory.popup = Some(shown.rect);
         shown
     }
 
@@ -1547,6 +1542,8 @@ fn widest_label(
     width
 }
 
+/// `.ui-select-field__search`: a framed search input above the list, `padding: 4px` and a rule
+/// under it; returns whether its text changed.
 fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
