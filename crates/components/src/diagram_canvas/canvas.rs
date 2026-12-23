@@ -5,8 +5,8 @@ use crate::common::access;
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{
-    Align2, CursorIcon, Id, Key, Modifiers, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Align2, CursorIcon, Id, Key, Modifiers, Pos2, Rangef, Rect, Role, Sense, Shape, Stroke,
+    StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -154,6 +154,16 @@ fn add_request(kind: &str, at: Pos2, grid: f32) -> DiagramNodeAddRequest {
     }
 }
 
+/// Where the dots of the viewport `whole` stand along one axis, those that reach into `shown`.
+fn dot_places(whole: Rangef, shown: Rangef) -> impl Iterator<Item = f32> {
+    let first = whole.min + DOT_SPACING / 2.0;
+    let index = |at: f32| ((at - first) / DOT_SPACING).ceil().max(0.0);
+    let from = index(shown.min - 1.0);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Whole and not negative.
+    let count = (index((shown.max + 1.0).min(whole.max)) - from).max(0.0) as u16;
+    (0..count).map(move |step| first + (from + f32::from(step)) * DOT_SPACING)
+}
+
 /// One edge as drawn this pass, for hit testing.
 struct DrawnEdge {
     id: String,
@@ -208,14 +218,12 @@ pub(super) fn show(
     let radius = rusty_theme::radius(theme.tokens.radius);
     painter.rect_filled(rect, radius, theme.canvas());
     // `radial-gradient(var(--ref-border) 1px, transparent 1px)` every 20px.
-    let mut y = rect.top() + DOT_SPACING / 2.0;
-    while y < rect.bottom() {
-        let mut x = rect.left() + DOT_SPACING / 2.0;
-        while x < rect.right() {
+    // Only the dots in view: a host may make the viewport far taller than its window.
+    let shown_rect = rect.intersect(ui.clip_rect());
+    for y in dot_places(rect.y_range(), shown_rect.y_range()) {
+        for x in dot_places(rect.x_range(), shown_rect.x_range()) {
             painter.circle_filled(pos2(x, y), 1.0, theme.border());
-            x += DOT_SPACING;
         }
-        y += DOT_SPACING;
     }
 
     // The wheel pans, and zooms around the pointer with Ctrl or Command (RC-DIAGRAM-CANVAS-3.1,

@@ -780,3 +780,46 @@ fn rc_diagram_canvas_3_4_a_node_moved_from_the_keyboard_stays_in_view() {
     }
     assert_eq!(origins(&harness)[1], pos2(900.0, 80.0));
 }
+
+/// The number of dots, circles of radius 1, painted in the last frame.
+fn dots(harness: &Harness<'_, impl Sized>) -> usize {
+    fn count(shape: &egui::Shape) -> usize {
+        match shape {
+            egui::Shape::Circle(circle) => usize::from(circle.radius <= 1.0),
+            egui::Shape::Vec(shapes) => shapes.iter().map(count).sum(),
+            _ => 0,
+        }
+    }
+    let shapes = &harness.output().shapes;
+    shapes.iter().map(|clipped| count(&clipped.shape)).sum()
+}
+
+#[test]
+fn rc_diagram_canvas_1_1_draws_only_the_dots_that_show() {
+    // A height that is not finite keeps the default, and a tall canvas costs no more than a
+    // short one.
+    for (height, tall) in [
+        (1e6, true),
+        (f32::INFINITY, false),
+        (f32::NEG_INFINITY, false),
+        (f32::NAN, false),
+    ] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(400.0, 600.0))
+            .build_ui_state(
+                move |ui, taken: &mut f32| {
+                    let start = ui.cursor().min.y;
+                    let _ = DiagramCanvas::new("Tall", &mut Vec::new(), &mut Vec::new())
+                        .height(height)
+                        .show(ui);
+                    *taken = ui.cursor().min.y - start;
+                },
+                0.0,
+            );
+        harness.run_steps(2);
+        let taken = *harness.state();
+        assert_eq!(taken > 500.0, tall, "{height}: {taken}");
+        let dots = dots(&harness);
+        assert!((100..=20 * 31).contains(&dots), "{height}: {dots} dots");
+    }
+}

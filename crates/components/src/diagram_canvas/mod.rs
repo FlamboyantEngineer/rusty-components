@@ -328,9 +328,12 @@ impl<'a> DiagramCanvas<'a> {
         self
     }
 
-    /// The viewport's height (360 by default, the reference sheet's).
+    /// The viewport's height (360 by default, the reference sheet's); one that is not finite, as
+    /// a container without a bounded height offers, keeps the default.
     pub fn height(mut self, height: f32) -> Self {
-        self.height = height.max(80.0);
+        if height.is_finite() {
+            self.height = height.max(80.0);
+        }
         self
     }
 

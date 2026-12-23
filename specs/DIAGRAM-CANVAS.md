@@ -24,10 +24,10 @@ adds at once).
 
 - **1.1** The canvas is a group named by its label holding a toolbar (the zoom control and fit
   button in the canvas view, then a view switch named "View"), the palette when given, then the
-  viewport (360 points high by default, `height`) or the outline, and an announcer. The viewport
+  viewport (360 points high by default, `height`; one that is not finite keeps the default) or the outline, and an announcer. The viewport
   is a `--ref-canvas` box with the `radius` token, dotted every 20 points with `--ref-border`
-  (`radial-gradient(var(--ref-border) 1px, transparent 1px)`). A diagram without nodes shows
-  "No nodes" in its middle.
+  (`radial-gradient(var(--ref-border) 1px, transparent 1px)`). Only
+  the dots in view are drawn. A diagram without nodes shows "No nodes" in its middle.
 - **1.2** Each node draws, in the order of the nodes, at its position with its size (160 by 48
   points by default), as a `--ref-raised` box with a `--ref-border-strong` outline, its content
   from `node_content(ui, node, state)` or else its label truncated to one line. A stored position
