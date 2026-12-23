@@ -466,7 +466,7 @@ impl TagsLayout<'_, '_> {
             }
             if usable && !editing_this && response.clicked() {
                 ui.memory_mut(|memory| memory.request_focus(tag_id));
-                if selectable && toggle_selection(self.selection_mode, selection, &tag.key) {
+                if selectable && self.selection_mode.toggle(selection, &tag.key) {
                     out.selection_changed = true;
                 }
             }
@@ -713,28 +713,6 @@ impl TagsLayout<'_, '_> {
             }
         });
         out.editor = Some(response);
-    }
-}
-
-/// Selects or deselects `key` by the selection mode; whether the selection changed.
-fn toggle_selection(mode: SelectionMode, selection: &mut BTreeSet<String>, key: &str) -> bool {
-    match mode {
-        SelectionMode::None => false,
-        SelectionMode::Single => {
-            if selection.contains(key) {
-                selection.clear();
-            } else {
-                selection.clear();
-                selection.insert(key.to_owned());
-            }
-            true
-        }
-        SelectionMode::Multiple => {
-            if !selection.remove(key) {
-                selection.insert(key.to_owned());
-            }
-            true
-        }
     }
 }
 

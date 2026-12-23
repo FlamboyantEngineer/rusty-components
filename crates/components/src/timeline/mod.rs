@@ -828,8 +828,7 @@ impl<'a> Timeline<'a> {
                         && !just_dragged
                         && let Some(selection) = self.selection.as_deref_mut()
                     {
-                        selection_changed |=
-                            toggle_selection(self.selection_mode, selection, &item.id);
+                        selection_changed |= self.selection_mode.toggle(selection, &item.id);
                     }
                     let selected = self
                         .selection
@@ -1024,28 +1023,6 @@ fn follow_drag(
     if drag.moved {
         let delta = (travel / pixels).round() as i64;
         drag.draft = dragged_days(drag.source, drag.edge, delta, range);
-    }
-}
-
-/// Selects or deselects an item a press picked by the selection mode. Tells whether the
-/// selection changed.
-fn toggle_selection(mode: SelectionMode, selection: &mut BTreeSet<String>, id: &str) -> bool {
-    match mode {
-        SelectionMode::None => false,
-        SelectionMode::Single => {
-            let was = selection.contains(id);
-            selection.clear();
-            if !was {
-                selection.insert(id.to_owned());
-            }
-            true
-        }
-        SelectionMode::Multiple => {
-            if !selection.remove(id) {
-                selection.insert(id.to_owned());
-            }
-            true
-        }
     }
 }
 
