@@ -160,36 +160,37 @@ impl<F: FnMut(&CompareTreeNode, &CompareTreeNode) -> bool> Comparison<'_, F> {
         };
         match kind {
             DiffKind::Equal => {
-                let (left, right) = (self.left[id], self.right[id]);
-                let change = if (self.is_equal)(left, right) {
-                    TreeChange::Unchanged
-                } else {
-                    self.counts.changed += 1;
-                    TreeChange::Changed
+                let (left, right) = (self.left.get(id).copied(), self.right.get(id).copied());
+                let change = match (left, right) {
+                    (Some(left), Some(right)) if !(self.is_equal)(left, right) => {
+                        self.counts.changed += 1;
+                        TreeChange::Changed
+                    }
+                    _ => TreeChange::Unchanged,
                 };
-                row(change, Some(left), Some(right))
+                row(change, left, right)
             }
             DiffKind::Delete => {
-                let left = self.left[id];
+                let left = self.left.get(id).copied();
                 if self.right.contains_key(id) {
-                    let mut moved = row(TreeChange::Moved, Some(left), None);
+                    let mut moved = row(TreeChange::Moved, left, None);
                     moved.id = self.moved_from_id(id);
                     moved.counterpart_id = Some(id.to_owned());
                     return moved;
                 }
                 self.counts.removed += 1;
-                row(TreeChange::Removed, Some(left), None)
+                row(TreeChange::Removed, left, None)
             }
             DiffKind::Insert => {
-                let right = self.right[id];
+                let right = self.right.get(id).copied();
                 if self.left.contains_key(id) {
                     self.counts.moved += 1;
-                    let mut moved = row(TreeChange::Moved, None, Some(right));
+                    let mut moved = row(TreeChange::Moved, None, right);
                     moved.counterpart_id = Some(self.moved_from_id(id));
                     return moved;
                 }
                 self.counts.added += 1;
-                row(TreeChange::Added, None, Some(right))
+                row(TreeChange::Added, None, right)
             }
         }
     }
@@ -265,7 +266,11 @@ pub fn compare_trees_with(
         let row = comparison.row(kind, id);
         let at = flat.len();
         match parent {
-            Some(parent) => flat[parent].1.push(at),
+            Some(parent) => {
+                if let Some((_, children)) = flat.get_mut(parent) {
+                    children.push(at);
+                }
+            }
             None => roots.push(at),
         }
         let old_position = row.change == TreeChange::Moved && row.right.is_none();
@@ -295,14 +300,16 @@ pub fn compare_trees_with(
     for (at, (mut row, children)) in flat.into_iter().enumerate().rev() {
         row.children = children
             .iter()
-            .filter_map(|child| built[*child].take())
+            .filter_map(|child| built.get_mut(*child).and_then(Option::take))
             .collect();
-        built[at] = Some(row);
+        if let Some(slot) = built.get_mut(at) {
+            *slot = Some(row);
+        }
     }
     TreeComparison {
         rows: roots
             .iter()
-            .filter_map(|root| built[*root].take())
+            .filter_map(|root| built.get_mut(*root).and_then(Option::take))
             .collect(),
         counts: comparison.counts,
     }

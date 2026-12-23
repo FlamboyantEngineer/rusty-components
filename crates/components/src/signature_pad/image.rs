@@ -95,10 +95,9 @@ pub(crate) fn dimensions(bytes: &[u8], mime: &str) -> Option<(u32, u32)> {
         ("image/jpeg", "image/jpeg") => {
             let mut at = 2;
             while at + 9 < bytes.len() {
-                if bytes[at] != 0xFF {
+                let &[0xFF, marker] = bytes.get(at..at + 2)? else {
                     return None;
-                }
-                let marker = bytes[at + 1];
+                };
                 let length = be16(bytes, at + 2)? as usize;
                 // A start-of-frame segment holds the height, then the width.
                 if matches!(marker, 0xC0..=0xCF) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
@@ -118,13 +117,15 @@ const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 pub(crate) fn encode_base64(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let triple = (u32::from(chunk[0]) << 16)
+        let triple = (u32::from(*chunk.first().unwrap_or(&0)) << 16)
             | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
             | u32::from(*chunk.get(2).unwrap_or(&0));
         for index in 0..4 {
             if index <= chunk.len() {
                 let six = (triple >> (18 - 6 * index)) & 0x3F;
-                out.push(char::from(ALPHABET[six as usize]));
+                out.push(char::from(
+                    ALPHABET.get(six as usize).copied().unwrap_or(b'='),
+                ));
             } else {
                 out.push('=');
             }
@@ -136,6 +137,10 @@ pub(crate) fn encode_base64(bytes: &[u8]) -> String {
 const INVALID: u8 = 0xFF;
 
 /// Each byte's value in [`ALPHABET`], or [`INVALID`].
+#[expect(
+    clippy::indexing_slicing,
+    reason = "evaluated at compile time, where an index out of range fails the build"
+)]
 const DECODE: [u8; 256] = {
     let mut table = [INVALID; 256];
     let mut six = 0u8;
@@ -153,7 +158,7 @@ pub(crate) fn data_url_bytes(src: &str) -> Option<Vec<u8>> {
     let mut buffer = 0u32;
     let mut bits = 0;
     for byte in data.bytes().filter(|byte| *byte != b'=') {
-        let six = DECODE[usize::from(byte)];
+        let six = DECODE.get(usize::from(byte)).copied().unwrap_or(INVALID);
         if six == INVALID {
             return None;
         }

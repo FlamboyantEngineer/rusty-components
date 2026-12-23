@@ -355,11 +355,14 @@ const REMOVE_END: f32 = 3.0;
 
 impl TagsLayout<'_, '_> {
     pub fn tag_id(&self, index: usize) -> Id {
-        self.id.with(("tag", &self.tags[index].key))
+        match self.tags.get(index) {
+            Some(tag) => self.id.with(("tag", &tag.key)),
+            None => self.id.with(("tag", index)),
+        }
     }
 
     fn usable(&self, index: usize) -> bool {
-        self.enabled && !self.tags[index].disabled
+        self.enabled && self.tags.get(index).is_some_and(|tag| !tag.disabled)
     }
 
     fn shows_remove(&self, index: usize) -> bool {
@@ -380,7 +383,10 @@ impl TagsLayout<'_, '_> {
                     let ch = ui.fonts_mut(|fonts| fonts.glyph_width(&self.look.font, '0'));
                     return (ch * 12.0 + 2.0 * self.look.pad).min(max);
                 }
-                let text = text_width(ui, &self.tags[index].text, &self.look.font);
+                let text = self
+                    .tags
+                    .get(index)
+                    .map_or(0.0, |tag| text_width(ui, &tag.text, &self.look.font));
                 let end = if self.shows_remove(index) {
                     GAP + REMOVE + REMOVE_END
                 } else {
@@ -407,7 +413,7 @@ impl TagsLayout<'_, '_> {
             .or_else(|| {
                 remembered
                     .as_ref()
-                    .and_then(|key| (0..count).find(|index| &self.tags[*index].key == key))
+                    .and_then(|key| self.tags.iter().take(count).position(|tag| &tag.key == key))
                     .filter(|index| self.usable(*index))
             })
             .or_else(|| (0..count).find(|index| self.usable(*index)));
@@ -418,8 +424,7 @@ impl TagsLayout<'_, '_> {
         let mut out = TagsOutcome::default();
         let mut move_to = None;
         let mut remove_at: Option<Vec<usize>> = None;
-        for (index, &rect) in places.iter().enumerate().take(count) {
-            let tag = &self.tags[index];
+        for (index, (&rect, tag)) in places.iter().zip(self.tags).enumerate().take(count) {
             let tag_id = self.tag_id(index);
             let usable = self.usable(index);
             let sense = if !usable {
@@ -573,7 +578,8 @@ impl TagsLayout<'_, '_> {
         if let Some(indices) = remove_at {
             out.removed = indices
                 .iter()
-                .map(|index| self.tags[*index].key.clone())
+                .filter_map(|index| self.tags.get(*index))
+                .map(|tag| tag.key.clone())
                 .collect();
             let target = self.focus_after_remove.or_else(|| {
                 let first = *indices.iter().min().unwrap_or(&0);
@@ -651,10 +657,17 @@ impl TagsLayout<'_, '_> {
                     || input.consume_key(Modifiers::NONE, Key::Backspace)
             })
         {
-            let key = &self.tags[index].key;
-            let indices = if selection.contains(key) {
-                (0..count)
-                    .filter(|at| selection.contains(&self.tags[*at].key) && usable(*at))
+            let indices = if self
+                .tags
+                .get(index)
+                .is_some_and(|tag| selection.contains(&tag.key))
+            {
+                self.tags
+                    .iter()
+                    .enumerate()
+                    .take(count)
+                    .filter(|(at, tag)| selection.contains(&tag.key) && usable(*at))
+                    .map(|(at, _)| at)
                     .collect()
             } else {
                 vec![index]
@@ -714,7 +727,11 @@ impl TagsLayout<'_, '_> {
             .response
             .response;
         crate::common::reveal_focus_at(&response, frame);
-        let tag = self.tags[edit.index].text.clone();
+        let tag = self
+            .tags
+            .get(edit.index)
+            .map(|tag| tag.text.clone())
+            .unwrap_or_default();
         let invalid = edit.invalid;
         ui.ctx().accesskit_node_builder(editor_id, |node| {
             node.set_label(strings::edit_value(&tag));

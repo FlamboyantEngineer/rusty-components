@@ -195,6 +195,13 @@ fn recent_characters(recent: &[String], categories: &[CharacterCategory]) -> Vec
 /// A headed run of the grid: borrowed from the caller's categories where it can be.
 type Section<'c> = (Cow<'c, str>, Cow<'c, [GridCharacter]>);
 
+/// The character at `place` of `sections`.
+fn character_at<'s>(sections: &'s [Section<'_>], place: &Place) -> Option<&'s GridCharacter> {
+    sections
+        .get(place.section)
+        .and_then(|(_, characters)| characters.get(place.index))
+}
+
 /// What a grid keeps between frames.
 #[derive(Clone, Debug, Default)]
 struct GridMemory {
@@ -562,8 +569,10 @@ impl<'a> CharacterGrid<'a> {
             memory.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
             move_to = Self::key_target(ui, memory, &places, sections, at);
             if ui.input(|i| i.key_pressed(Key::Enter)) {
-                let place = places[at];
-                chosen = Some(sections[place.section].1[place.index].clone());
+                chosen = places
+                    .get(at)
+                    .and_then(|place| character_at(sections, place))
+                    .cloned();
             }
         }
         // `max-height: calc(heading + 6 × (cell + 2px))`.
@@ -619,12 +628,11 @@ impl<'a> CharacterGrid<'a> {
             node.set_role(Role::Grid);
             node.set_label(name.as_str());
         });
-        if let Some(target) = move_to {
-            let place = places[target];
+        if let Some(place) = move_to.and_then(|target| places.get(target)) {
             let next = cell_id(place.section, place.index);
             ui.memory_mut(|m| m.request_focus(next));
             memory.reveal = Some(next);
-            memory.preview = Some(sections[place.section].1[place.index].char.clone());
+            memory.preview = character_at(sections, place).map(|character| character.char.clone());
         }
         chosen
     }
@@ -637,7 +645,7 @@ impl<'a> CharacterGrid<'a> {
         sections: &[Section<'_>],
         at: usize,
     ) -> Option<usize> {
-        let place = places[at];
+        let place = *places.get(at)?;
         let (left, right, up, down, home, end) = ui.input(|i| {
             (
                 i.key_pressed(Key::ArrowLeft),
@@ -649,14 +657,16 @@ impl<'a> CharacterGrid<'a> {
             )
         });
         let row_target = |row: usize| {
-            let in_row: Vec<usize> = (0..places.len())
-                .filter(|&p| places[p].row == row)
+            let in_row: Vec<(usize, &Place)> = places
+                .iter()
+                .enumerate()
+                .filter(|(_, other)| other.row == row)
                 .collect();
             in_row
                 .iter()
-                .copied()
-                .find(|&p| places[p].column == place.column)
-                .or_else(|| in_row.last().copied())
+                .find(|(_, other)| other.column == place.column)
+                .or_else(|| in_row.last())
+                .map(|&(p, _)| p)
         };
         if left {
             return at.checked_sub(1);
@@ -686,8 +696,10 @@ impl<'a> CharacterGrid<'a> {
                 at,
                 places.len(),
                 |p| {
-                    let place = places[p];
-                    Some(sections[place.section].1[place.index].name.as_str())
+                    places
+                        .get(p)
+                        .and_then(|place| character_at(sections, place))
+                        .map(|character| character.name.as_str())
                 },
             )
             .filter(|&p| p != at)

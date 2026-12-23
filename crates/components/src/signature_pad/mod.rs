@@ -456,7 +456,8 @@ fn shown_mode(
     memory
         .mode
         .filter(|mode| modes.contains(mode))
-        .unwrap_or(modes[0])
+        .or_else(|| modes.first().copied())
+        .unwrap_or(SignatureMode::Draw)
 }
 
 #[derive(Default)]

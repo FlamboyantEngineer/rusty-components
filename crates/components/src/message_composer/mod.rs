@@ -1115,8 +1115,10 @@ impl<'a> MessageComposer<'a> {
         let mut list_message = false;
         let mut active_row = None;
         let mut chosen = None;
-        if let Some(((at, opener, query), caret)) = query {
-            let (kind, answer) = match openers[opener].2 {
+        if let Some(((at, opener, query), caret)) = query
+            && let Some(&(_, _, opener)) = openers.get(opener)
+        {
+            let (kind, answer) = match opener {
                 Opener::BuiltIn(kind) => {
                     let source = if kind == TokenKind::Command {
                         self.commands
@@ -1133,11 +1135,14 @@ impl<'a> MessageComposer<'a> {
                     (kind, answer)
                 }
                 Opener::Host(index) => {
-                    let answer = (self.triggers[index].completions)(&query);
+                    let answer = self
+                        .triggers
+                        .get_mut(index)
+                        .map(|trigger| (trigger.completions)(&query));
                     // A spaced query nobody matches stops the search.
-                    let closes = matches!(&answer, TriggerAnswer::Ready(found)
+                    let closes = matches!(&answer, Some(TriggerAnswer::Ready(found))
                         if found.is_empty() && query.contains(' '));
-                    (TokenKind::Trigger, (!closes).then_some(answer))
+                    (TokenKind::Trigger, answer.filter(|_| !closes))
                 }
             };
             if let Some(answer) = answer {
@@ -1151,8 +1156,11 @@ impl<'a> MessageComposer<'a> {
                 };
                 list_shown = true;
                 list_message = found.is_empty();
-                let list_label = match openers[opener].2 {
-                    Opener::Host(index) => self.triggers[index].label.as_deref(),
+                let list_label = match opener {
+                    Opener::Host(index) => self
+                        .triggers
+                        .get(index)
+                        .and_then(|trigger| trigger.label.as_deref()),
                     Opener::BuiltIn(_) => None,
                 }
                 .unwrap_or(strings::SUGGESTIONS);
@@ -1175,21 +1183,21 @@ impl<'a> MessageComposer<'a> {
                     list_keys,
                 );
                 let picked = shown.picked;
+                let token = |found: &ComposerSuggestion| match opener {
+                    Opener::Host(index) => self.triggers.get(index).map(|trigger| {
+                        MessageToken::from_trigger(
+                            &trigger.id,
+                            trigger.character,
+                            &found.id,
+                            &found.label,
+                        )
+                    }),
+                    Opener::BuiltIn(kind) => Some(MessageToken::new(kind, &found.id, &found.label)),
+                };
                 if let Some(key) = picked
                     && let Some(found) = found.iter().find(|s| s.id == key)
+                    && let Some(token) = token(found)
                 {
-                    let token = match openers[opener].2 {
-                        Opener::Host(index) => {
-                            let trigger = &self.triggers[index];
-                            MessageToken::from_trigger(
-                                &trigger.id,
-                                trigger.character,
-                                &found.id,
-                                &found.label,
-                            )
-                        }
-                        Opener::BuiltIn(kind) => MessageToken::new(kind, &found.id, &found.label),
-                    };
                     chosen = Some((at, caret, token, found.runs));
                 }
                 active_row = shown.active_row;

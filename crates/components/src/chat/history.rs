@@ -127,7 +127,7 @@ impl Menu {
                 self.offset = self.offset.clamp((top + height - viewport).max(0.0), top);
             }
             if key(Key::Enter) {
-                picked = Some(rows[self.active].id.clone());
+                picked = rows.get(self.active).map(|row| row.id.clone());
             }
         }
         let now = chat.now.unwrap_or_else(|| {
@@ -146,8 +146,9 @@ impl Menu {
                     .max_height(viewport)
                     .vertical_scroll_offset(self.offset)
                     .show_rows(ui, height, count, |ui, range| {
-                        for index in range {
-                            let row = rows[index];
+                        for (index, &row) in
+                            rows.iter().enumerate().skip(range.start).take(range.len())
+                        {
                             let (rect, _) = ui.allocate_exact_size(
                                 vec2(ui.available_width(), height),
                                 Sense::hover(),
@@ -165,9 +166,11 @@ impl Menu {
                 self.offset = output.state.clamped_offset().y;
             });
         });
-        access::accesskit_node(ui.ctx(), field.id, &mut |node| {
-            node.set_active_descendant(row_id(rows[self.active]).accesskit_id());
-        });
+        if let Some(&active) = rows.get(self.active) {
+            access::accesskit_node(ui.ctx(), field.id, &mut |node| {
+                node.set_active_descendant(row_id(active).accesskit_id());
+            });
+        }
         picked
     }
 }

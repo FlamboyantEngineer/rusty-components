@@ -233,22 +233,27 @@ fn flow(items: &[Item], width: f32, height: f32) -> Vec<(Part, Rect)> {
         // Grow or shrink the flexible items in turns, as each reaches its limit.
         for _ in 0..line.len() {
             let free = width - gaps - widths.iter().sum::<f32>();
-            let open: Vec<usize> = (0..line.len())
-                .filter(|at| {
-                    line[*at].flexible
-                        && if free > 0.0 {
-                            widths[*at] < line[*at].max
-                        } else {
-                            widths[*at] > line[*at].min
-                        }
-                })
-                .collect();
-            if free.abs() < 0.5 || open.is_empty() {
+            let open = |item: &Item, width: f32| {
+                item.flexible
+                    && if free > 0.0 {
+                        width < item.max
+                    } else {
+                        width > item.min
+                    }
+            };
+            let count = line
+                .iter()
+                .zip(&widths)
+                .filter(|&(item, &width)| open(item, width))
+                .count();
+            if free.abs() < 0.5 || count == 0 {
                 break;
             }
-            let share = free / open.len() as f32;
-            for at in open {
-                widths[at] = (widths[at] + share).clamp(line[at].min, line[at].max);
+            let share = free / count as f32;
+            for (item, width) in line.iter().zip(widths.iter_mut()) {
+                if open(item, *width) {
+                    *width = (*width + share).clamp(item.min, item.max);
+                }
             }
         }
         let free = (width - gaps - widths.iter().sum::<f32>()).max(0.0);

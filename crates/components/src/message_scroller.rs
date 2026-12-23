@@ -347,15 +347,21 @@ impl<'a> MessageScroller<'a> {
                 (viewport - PADDING - (bottom - (top - PADDING))).max(0.0)
             })
         };
-        let anchor_top_est = memory.anchor.as_deref().and_then(index_of).map(|i| tops[i]);
+        let top_at = |index: usize| tops.get(index).copied();
+        let anchor_top_est = memory.anchor.as_deref().and_then(index_of).and_then(top_at);
         let content_est = y + spacer(y - PADDING, anchor_top_est);
         let limit_est = (content_est - viewport).max(0.0);
 
         // Where to start this frame.
         let mut offset = memory.offset;
         if !memory.opened && !self.items.is_empty() {
-            if let Some(index) = memory.open_at.as_deref().and_then(index_of) {
-                offset = tops[index] - PADDING;
+            if let Some(top) = memory
+                .open_at
+                .as_deref()
+                .and_then(index_of)
+                .and_then(top_at)
+            {
+                offset = top - PADDING;
                 memory.settle = memory.open_at.clone().map(Settle::Row);
             } else if self.opening == ScrollerOpening::Start {
                 offset = 0.0;
@@ -369,9 +375,9 @@ impl<'a> MessageScroller<'a> {
         } else if memory.following {
             offset = limit_est;
         } else if let Some((key, delta)) = &memory.place
-            && let Some(index) = index_of(key)
+            && let Some(top) = index_of(key).and_then(top_at)
         {
-            offset = tops[index] - delta;
+            offset = top - delta;
         }
         let used = offset.clamp(0.0, limit_est);
 
@@ -426,7 +432,9 @@ impl<'a> MessageScroller<'a> {
                                 },
                             );
                             let rect = inner.response.rect;
-                            measured[index] = Some((top - origin, rect.max.y.max(top) - top));
+                            if let Some(slot) = measured.get_mut(index) {
+                                *slot = Some((top - origin, rect.max.y.max(top) - top));
+                            }
                             if memory.anchor.is_some() && memory.anchor == item.message_id {
                                 anchor_top = Some(top - origin);
                             }
@@ -486,13 +494,13 @@ impl<'a> MessageScroller<'a> {
             match settle {
                 Settle::End => Some(limit),
                 Settle::Row(key) => index_of(key)
-                    .and_then(|index| measured[index])
+                    .and_then(|index| measured.get(index).copied().flatten())
                     .map(|(top, _)| top - PADDING),
             }
         } else if moved < 1.0
             && let Some((key, delta)) = &memory.place
             && let Some(index) = index_of(key)
-            && let Some((top, _)) = measured[index]
+            && let Some(&Some((top, _))) = measured.get(index)
         {
             Some(top - delta)
         } else {
@@ -540,16 +548,11 @@ impl<'a> MessageScroller<'a> {
         memory.offset = next;
         memory.place = measured
             .iter()
-            .enumerate()
-            .filter(|(i, _)| self.items[*i].message_id.is_some())
-            .find(|(_, m)| m.is_some_and(|(t, h)| t + h > next))
-            .and_then(|(i, m)| {
-                m.map(|(t, _)| {
-                    (
-                        self.items[i].message_id.clone().unwrap_or_default(),
-                        t - next,
-                    )
-                })
+            .zip(self.items)
+            .filter(|(_, item)| item.message_id.is_some())
+            .find(|(m, _)| m.is_some_and(|(t, h)| t + h > next))
+            .and_then(|(m, item)| {
+                m.map(|(t, _)| (item.message_id.clone().unwrap_or_default(), t - next))
             });
 
         // The jump buttons (RC-MESSAGE-SCROLLER-2.2).

@@ -313,20 +313,16 @@ impl CardGrid {
         // Arrow keys in two dimensions, Home and End, typeahead (RC-CARD-5.1).
         if let Some(from) = focused {
             let count = items.len();
+            let usable_at = |i: &usize| items.get(*i).is_some_and(|item| usable(&item.key));
             let target = match step {
-                Some(Key::ArrowRight) => (from + 1..count).find(|&i| usable(&items[i].key)),
-                Some(Key::ArrowLeft) => (0..from).rev().find(|&i| usable(&items[i].key)),
-                Some(Key::ArrowDown) => (from + columns..count)
-                    .step_by(columns)
-                    .find(|&i| usable(&items[i].key)),
-                Some(Key::ArrowUp) => from.checked_sub(columns).and_then(|above| {
-                    (0..=above)
-                        .rev()
-                        .step_by(columns)
-                        .find(|&i| usable(&items[i].key))
-                }),
-                Some(Key::Home) => (0..count).find(|&i| usable(&items[i].key)),
-                Some(Key::End) => (0..count).rev().find(|&i| usable(&items[i].key)),
+                Some(Key::ArrowRight) => (from + 1..count).find(usable_at),
+                Some(Key::ArrowLeft) => (0..from).rev().find(usable_at),
+                Some(Key::ArrowDown) => (from + columns..count).step_by(columns).find(usable_at),
+                Some(Key::ArrowUp) => from
+                    .checked_sub(columns)
+                    .and_then(|above| (0..=above).rev().step_by(columns).find(usable_at)),
+                Some(Key::Home) => (0..count).find(usable_at),
+                Some(Key::End) => (0..count).rev().find(usable_at),
                 _ => None,
             };
             // Typeahead wins over a step pressed in the same pass.
@@ -338,11 +334,16 @@ impl CardGrid {
                     TypeaheadFold::Lowercase,
                     from,
                     count,
-                    |i| usable(&items[i].key).then_some(&*items[i].text_value),
+                    |i| {
+                        items
+                            .get(i)
+                            .filter(|item| usable(&item.key))
+                            .map(|item| &*item.text_value)
+                    },
                 )
                 .or(target);
-            if let Some(target) = target {
-                let key = items[target].key.clone();
+            if let Some(item) = target.and_then(|target| items.get(target)) {
+                let key = item.key.clone();
                 ui.memory_mut(|m| m.request_focus(id.with(("item", &key))));
                 memory.stop = Some(key);
                 ui.ctx().request_repaint();
