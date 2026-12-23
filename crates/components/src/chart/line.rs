@@ -1,5 +1,6 @@
 //! Line chart (RC-CHART-6).
 
+use std::borrow::Cow;
 use std::hash::Hash;
 
 use egui::{Color32, Pos2, Shape, Stroke, Ui, pos2};
@@ -78,15 +79,65 @@ pub struct LineChart {
     options: Options,
 }
 
-/// A series' readable points in x order: x on the axis, y (maybe missing), and the place.
+/// A series' readable points in x order.
 struct Read<'a> {
     slot: usize,
     series: &'a LineSeries,
-    points: Vec<(f64, f64, XValue)>,
+    /// The host's own points when they are in order and all readable, as they mostly are.
+    points: Cow<'a, [(XValue, f64)]>,
+    dates: bool,
     /// The finite values' count and range.
     values: Spread,
     /// The lowest and highest x.
     xs: (f64, f64),
+}
+
+impl<'a> Read<'a> {
+    fn new(slot: usize, series: &'a LineSeries, dates: bool) -> Self {
+        let place = |(x, _): &(XValue, f64)| x.read(dates);
+        // Values already in x order skip the copy and the sort (UIC-CHART-6.6).
+        let ready = series.points.iter().all(|point| place(point).is_some())
+            && series.points.is_sorted_by(|a, b| {
+                place(a)
+                    .zip(place(b))
+                    .is_some_and(|(a, b)| a.total_cmp(&b).is_le())
+            });
+        let points = if ready {
+            Cow::Borrowed(series.points.as_slice())
+        } else {
+            let mut points: Vec<(f64, (XValue, f64))> = series
+                .points
+                .iter()
+                .filter_map(|point| place(point).map(|x| (x, *point)))
+                .collect();
+            points.sort_by(|a, b| a.0.total_cmp(&b.0));
+            Cow::Owned(points.into_iter().map(|(_, point)| point).collect())
+        };
+        let ends = points
+            .first()
+            .and_then(place)
+            .zip(points.last().and_then(place));
+        let finite = points.iter().map(|point| point.1).filter(|y| y.is_finite());
+        Self {
+            slot,
+            series,
+            values: Spread::of(finite),
+            xs: ends.unwrap_or((f64::INFINITY, f64::NEG_INFINITY)),
+            points,
+            dates,
+        }
+    }
+
+    /// The x of one of `points` on the axis, which reads them all.
+    fn x(&self, (x, _): &(XValue, f64)) -> f64 {
+        x.read(self.dates).unwrap_or_default()
+    }
+
+    /// The point at `index`: x on the axis, y (maybe missing), and the place.
+    fn at(&self, index: usize) -> Option<(f64, f64, XValue)> {
+        let point = self.points.get(index)?;
+        Some((self.x(point), point.1, point.0))
+    }
 }
 
 impl LineChart {
@@ -195,30 +246,7 @@ impl LineChart {
             .iter()
             .enumerate()
             .filter(|(_, series)| !memory.is_hidden(&series.id))
-            .map(|(slot, series)| {
-                let mut points: Vec<(f64, f64, XValue)> = series
-                    .points
-                    .iter()
-                    .filter_map(|(x, y)| x.read(dates).map(|read| (read, *y, *x)))
-                    .collect();
-                // Values already in x order skip the sort (UIC-CHART-6.6).
-                if !points.is_sorted_by(|a, b| a.0.total_cmp(&b.0).is_le()) {
-                    points.sort_by(|a, b| a.0.total_cmp(&b.0));
-                }
-                let values =
-                    Spread::of(points.iter().map(|point| point.1).filter(|y| y.is_finite()));
-                let xs = match (points.first(), points.last()) {
-                    (Some(first), Some(last)) => (first.0, last.0),
-                    _ => (f64::INFINITY, f64::NEG_INFINITY),
-                };
-                Read {
-                    slot,
-                    series,
-                    points,
-                    values,
-                    xs,
-                }
-            })
+            .map(|(slot, series)| Read::new(slot, series, dates))
             .collect()
     }
 
@@ -417,25 +445,25 @@ impl LineChart {
         for (row, series) in read.iter().enumerate() {
             let color = series_color(&theme, series.slot, series.series.tone);
             let place =
-                |point: &(f64, f64, XValue)| pos2(xscale.map(point.0), values.map_clamped(point.1));
+                |point: (f64, f64, XValue)| pos2(xscale.map(point.0), values.map_clamped(point.1));
             let runs = runs(&series.points, self.connects_missing);
             let mut lines = Vec::new();
             for run in runs {
-                let kept = self.keep(&series.points, &run, &xscale, plot.width());
+                let kept = self.keep(series, &run, &xscale, plot.width());
                 lines.push(
                     kept.iter()
-                        .filter_map(|index| series.points.get(*index))
+                        .filter_map(|index| series.at(*index))
                         .map(place)
                         .collect(),
                 );
                 let single = kept.len() == 1;
                 for index in kept {
-                    let Some(point) = series.points.get(index) else {
+                    let Some(point) = series.at(index) else {
                         continue;
                     };
                     lone.push(single);
                     // The points are in x order: those before it at its x come right before it.
-                    let first = series.points.partition_point(|other| other.0 < point.0);
+                    let first = series.points.partition_point(|p| series.x(p) < point.0);
                     let at = (point.0.to_bits(), index - first);
                     marks.push(Mark {
                         key: (series.series.id.clone(), at),
@@ -456,7 +484,7 @@ impl LineChart {
         }
         let describe = |_: usize, mark: &Mark| {
             let series = read.get(mark.row)?;
-            let point = series.points.get(mark.index)?;
+            let point = series.at(mark.index)?;
             let (place, text) = (point.2.text(spans.0), format::number_in(point.1, spans.1));
             let name = format!("{}, {place}: {text}", series.series.label);
             let tip = Tip {
@@ -527,28 +555,22 @@ impl LineChart {
 
     /// The indices of `run` to draw: all of them, or each pixel column's first, lowest, highest
     /// and last (RC-CHART-6.5).
-    fn keep(
-        &self,
-        points: &[(f64, f64, XValue)],
-        run: &[usize],
-        xscale: &Linear,
-        width: f32,
-    ) -> Vec<usize> {
+    fn keep(&self, series: &Read<'_>, run: &[usize], xscale: &Linear, width: f32) -> Vec<usize> {
         let sample = self.downsample.unwrap_or(run.len() as f32 > width * 2.0);
         if !sample {
             return run.to_vec();
         }
         path::decimate(
             run,
-            |&at| points.get(at).map(|point| xscale.map(point.0).floor()),
-            |&at| points.get(at).map_or(f64::NAN, |point| point.1),
+            |&at| series.at(at).map(|point| xscale.map(point.0).floor()),
+            |&at| series.at(at).map_or(f64::NAN, |point| point.1),
         )
     }
 }
 
 /// The runs of finite values between missing ones, or one run across them.
-fn runs(points: &[(f64, f64, XValue)], connects: bool) -> Vec<Vec<usize>> {
-    let finite = |point: &(f64, f64, XValue)| point.1.is_finite();
+fn runs(points: &[(XValue, f64)], connects: bool) -> Vec<Vec<usize>> {
+    let finite = |point: &(XValue, f64)| point.1.is_finite();
     if connects {
         let all: Vec<usize> = (0..points.len())
             .zip(points)
@@ -593,12 +615,27 @@ mod tests {
 
     #[test]
     fn missing_values_break_runs() {
-        let points: Vec<(f64, f64, XValue)> = [1.0, f64::NAN, f64::NAN, 4.0, 5.0]
+        let points: Vec<(XValue, f64)> = [1.0, f64::NAN, f64::NAN, 4.0, 5.0]
             .iter()
             .enumerate()
-            .map(|(x, y)| (x as f64, *y, XValue::Number(x as f64)))
+            .map(|(x, y)| (XValue::Number(x as f64), *y))
             .collect();
         assert_eq!(runs(&points, false), vec![vec![0], vec![3, 4]]);
         assert_eq!(runs(&points, true), vec![vec![0, 3, 4]]);
+    }
+
+    // RC-CHART-6.5: a series in order is read where the host keeps it, one out of order in order.
+    #[test]
+    fn points_in_order_are_not_copied() {
+        let xs = |points: &[(f64, f64)]| {
+            let series = LineSeries::new("a", "Alpha", points.iter().copied());
+            let read = Read::new(0, &series, false);
+            let xs: Vec<f64> = (0..).map_while(|at| read.at(at)).map(|p| p.0).collect();
+            (matches!(read.points, Cow::Borrowed(_)), xs, read.xs)
+        };
+        let ordered = [(1.0, 4.0), (2.0, f64::NAN), (2.0, 6.0)];
+        assert_eq!(xs(&ordered), (true, vec![1.0, 2.0, 2.0], (1.0, 2.0)));
+        let mixed = [(3.0, 4.0), (f64::NAN, 5.0), (1.0, 6.0)];
+        assert_eq!(xs(&mixed), (false, vec![1.0, 3.0], (1.0, 3.0)));
     }
 }
