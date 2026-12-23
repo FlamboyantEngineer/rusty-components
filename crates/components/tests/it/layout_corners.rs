@@ -127,3 +127,51 @@ fn carousel_thumbnails_stay_inside_the_scroll_area() {
     );
     harness.run_steps(1);
 }
+
+/// An action row `width` wide with a lead that cuts its text to its room.
+fn led_row(width: f32, title: &'static str) -> Harness<'static, String> {
+    Harness::builder()
+        .with_size(vec2(width, 100.0))
+        .build_ui_state(
+            move |ui, label: &mut String| {
+                let actions = [RowAction::new("a", label.as_str())];
+                let _: ActionRowResponse = ActionRow::new("row")
+                    .overflow(ActionOverflow::Menu)
+                    .show_with_lead(ui, &actions, |ui| {
+                        ui.add(Label::new(title).truncate(true));
+                    });
+            },
+            "Alpha".to_owned(),
+        )
+}
+
+// RC-ACTION-ROW-2.1, RC-ACTION-ROW-2.5, RC-LAYOUT-4.1: a lead that cuts its own text shows it in
+// the first frame, up to half the row.
+#[test]
+fn an_action_rows_lead_shows_from_the_first_frame() {
+    let mut harness = led_row(400.0, "Selected 12 files");
+    let first = shown_text(&harness, "Selected 12 files");
+    assert!(first.is_some_and(|rect| rect.width() > 60.0), "{first:?}");
+    harness.run();
+    assert_eq!(shown_text(&harness, "Selected 12 files"), first);
+
+    let long = "Selected 12 files of the shared folder and every one of its subfolders";
+    let mut harness = led_row(400.0, long);
+    harness.run();
+    let cut = shown_text(&harness, long);
+    assert!(
+        cut.is_some_and(|rect| rect.width() > 120.0 && rect.right() <= 201.0),
+        "{cut:?}"
+    );
+}
+
+// RC-LAYOUT-4.1: an action whose label grows is laid out again without another event.
+#[test]
+fn an_action_row_makes_room_for_a_longer_label() {
+    let mut harness = led_row(400.0, "Lead");
+    harness.run();
+    "Alphabetical order".clone_into(harness.state_mut());
+    harness.run();
+    let label = shown_text(&harness, "Alphabetical order");
+    assert!(label.is_some_and(|rect| rect.right() < 392.0), "{label:?}");
+}

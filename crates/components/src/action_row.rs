@@ -226,27 +226,44 @@ impl ActionRow {
         });
     }
 
-    /// The lead's room: with a menu for the actions that do not fit, the lead keeps its width up
-    /// to half the row and the actions take the rest; else the actions take what they need.
-    fn lead_room(&self, available: f32, actions: f32, natural: f32, row_gap: f32) -> f32 {
+    /// The most room the lead gets: with a menu for the actions that do not fit, up to half the row;
+    /// else what the actions leave.
+    fn lead_limit(&self, available: f32, actions: f32, row_gap: f32) -> f32 {
         if self.overflow == ActionOverflow::Menu {
             let limit = if self.lead_scroll {
                 available - (available / 2.0).min(actions)
             } else {
                 available / 2.0
             };
-            natural.min(limit).min(available - row_gap)
+            limit.min(available - row_gap).max(0.0)
         } else {
             (available - actions - row_gap).max(0.0)
         }
     }
 
-    /// Draws the lead in `rect`, scrolling sideways when it scrolls, and gives its natural width.
-    fn show_lead(&self, ui: &mut Ui, key: Id, rect: Rect, theme: &Theme, lead: Lead<'_>) -> f32 {
+    /// The room of a lead that was `known` wide last frame, of the `limit` it may get.
+    fn lead_room(&self, known: Option<f32>, limit: f32) -> f32 {
+        match self.overflow {
+            ActionOverflow::Menu => known.unwrap_or(0.0).min(limit),
+            ActionOverflow::None => limit,
+        }
+    }
+
+    /// Draws the lead in `rect`, scrolling sideways when it scrolls, and gives its natural width. It
+    /// is laid out with the `limit` of its room, not the room it has by last frame's width: a text
+    /// that cuts itself to its room would then never grow back.
+    fn show_lead(
+        &self,
+        ui: &mut Ui,
+        key: Id,
+        (rect, limit): (Rect, f32),
+        theme: &Theme,
+        lead: Lead<'_>,
+    ) -> f32 {
         let mut child = ui.new_child(
             UiBuilder::new()
                 .id_salt(key)
-                .max_rect(rect)
+                .max_rect(Rect::from_min_size(rect.min, vec2(limit, rect.height())))
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
@@ -296,13 +313,16 @@ impl ActionRow {
             .collect();
         let all: f32 = sizes.iter().sum::<f32>() + gap * sizes.len().saturating_sub(1) as f32;
         let lead_key = id.with("lead");
-        let lead_natural = widths.get(lead_key).unwrap_or(0.0);
+        let known_lead = widths.get(lead_key);
         let has_lead = lead.is_some();
+        let lead_limit = self.lead_limit(available, all, row_gap);
         let lead_room = if has_lead {
-            self.lead_room(available, all, lead_natural, row_gap)
+            self.lead_room(known_lead, lead_limit)
         } else {
             0.0
         };
+        // Whether a width changed that this frame was laid out by.
+        let mut changed = false;
         let actions_room = (available - lead_room - if has_lead { row_gap } else { 0.0 }).max(0.0);
         let visible: Vec<usize> = if self.overflow == ActionOverflow::Menu {
             let priorities: Vec<i32> = actions.iter().map(|a| a.priority).collect();
@@ -357,8 +377,8 @@ impl ActionRow {
         let response = ui.allocate_rect(row_rect, Sense::hover());
         if let Some(lead) = lead {
             let lead_rect = Rect::from_min_size(start, vec2(lead_room, height));
-            let natural = self.show_lead(ui, lead_key, lead_rect, &theme, lead);
-            widths.record(lead_key, natural);
+            let natural = self.show_lead(ui, lead_key, (lead_rect, lead_limit), &theme, lead);
+            changed |= widths.record(lead_key, natural);
         }
         let actions_width: f32 = visible.iter().filter_map(|&i| sizes.get(i)).sum::<f32>()
             + gap * visible.len().saturating_sub(1) as f32
@@ -399,7 +419,7 @@ impl ActionRow {
             if let Some(item) = item {
                 chosen = Some((action.id.clone(), item));
             }
-            widths.record(key, response.rect.width());
+            changed |= widths.record(key, response.rect.width());
             button_ids.insert(action.id.clone(), response.id);
             if action.items.is_empty() && response.clicked() {
                 pressed = Some(action.id.clone());
@@ -483,6 +503,10 @@ impl ActionRow {
         if let Some(target) = step_to {
             let key = visible
                 .get(target)
+        if changed {
+            let first = has_lead && known_lead.is_none();
+            crate::common::lay_out_again(ui.ctx(), first, "an action row measured");
+        }
                 .and_then(|&index| actions.get(index))
                 .map_or_else(|| "\u{0}more".to_owned(), |action| action.id.clone());
             if let Some(&button) = button_ids.get(&key) {
