@@ -574,6 +574,22 @@ impl Focus {
     }
 }
 
+/// Notes at the end of a pass whether the widget keeping its own list or panel under `id` leaves
+/// it open: [`left_open`] tells the next pass whether the widget was gone in between.
+pub(crate) fn note_open(ctx: &Context, id: Id, open: bool) {
+    if open {
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|data| data.insert_temp(id.with("open-pass"), pass));
+    }
+}
+
+/// Whether the list or panel kept open under `id` was left behind: its widget was not drawn in the
+/// last pass, as its page changed, so it is closed (RC-OVERLAY-3.6).
+pub(crate) fn left_open(ctx: &Context, id: Id) -> bool {
+    ctx.data(|data| data.get_temp::<u64>(id.with("open-pass")))
+        .is_none_or(|seen| seen + 1 < ctx.cumulative_pass_nr())
+}
+
 /// Makes the node of the layer `ui` draws on, which holds everything the overlay draws, the dialog
 /// assistive technology is told about: its `role`, its name and whether it is modal
 /// (RC-OVERLAY-3.4).

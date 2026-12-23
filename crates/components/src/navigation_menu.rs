@@ -126,8 +126,12 @@ impl NavigationMenu {
         content: impl FnOnce(&mut NavigationMenuUi<'_>),
     ) -> NavigationMenuResponse {
         let id = ui.make_persistent_id(("navigation-menu", &self.label));
-        let mut open: Option<String> = ui.data(|data| data.get_temp(id.with("open"))).flatten();
+        let mut open: Option<String> = ui
+            .data(|data| data.get_temp(id.with("open")))
+            .flatten()
+            .filter(|_| !crate::overlay::left_open(ui.ctx(), id));
         let response = self.show_with(ui, &mut open, content);
+        crate::overlay::note_open(ui.ctx(), id, open.is_some());
         ui.data_mut(|data| data.insert_temp(id.with("open"), open));
         response
     }

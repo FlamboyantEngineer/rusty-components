@@ -337,7 +337,7 @@ impl<'a> CascaderField<'a> {
             load_requested: Vec::new(),
         };
         let mut focus_trigger = false;
-        if !editable && memory.open {
+        if memory.open && (!editable || crate::overlay::left_open(ui.ctx(), memory_id)) {
             memory.open = false;
             outcome.open_changed = Some(false);
         }
@@ -515,6 +515,7 @@ impl<'a> CascaderField<'a> {
         });
         outcome.open = memory.open;
         outcome.response = trigger;
+        crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
         (outcome, validation, actual)
     }

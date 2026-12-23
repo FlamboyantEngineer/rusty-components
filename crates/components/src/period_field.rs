@@ -314,7 +314,7 @@ impl<'a> PeriodField<'a> {
         let mut open_changed = None;
         let mut changed = false;
         let mut focus_trigger = false;
-        if disabled && memory.open {
+        if memory.open && (disabled || crate::overlay::left_open(ui.ctx(), memory_id)) {
             memory.open = false;
             open_changed = Some(false);
         }
@@ -724,6 +724,7 @@ impl<'a> PeriodField<'a> {
             node.set_expanded(expanded);
         });
         let open = memory.open;
+        crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
         (
             Outcome {

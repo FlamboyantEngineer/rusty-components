@@ -525,8 +525,11 @@ impl DateTimeField<'_> {
             .or_else(|| memory.committed.clone())
             .unwrap_or_else(|| key.clone());
         memory.committed.get_or_insert_with(|| key.clone());
-        if !editable && memory.open {
+        let mut open_changed = None;
+        if memory.open && (!editable || crate::overlay::left_open(ui.ctx(), memory_id)) {
             memory.open = false;
+            memory.anchor = None;
+            open_changed = Some(false);
         }
 
         let height = self.options.size.control_height(tokens);
@@ -855,7 +858,6 @@ impl DateTimeField<'_> {
         }
 
         // The calendar.
-        let mut open_changed = None;
         let mut commit_now = false;
         let mut pressed_inside = false;
         let set_open = |memory: &mut Memory, open: bool, open_changed: &mut Option<bool>| {
@@ -1134,6 +1136,7 @@ impl DateTimeField<'_> {
             ui.ctx()
                 .accesskit_node_builder(first.id, |node| node.set_expanded(expanded));
         }
+        crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
         ui.data_mut(|data| data.insert_temp(memory_id, memory));
         let response =
             first_response.unwrap_or_else(|| ui.interact(frame_rect, id, Sense::hover()));

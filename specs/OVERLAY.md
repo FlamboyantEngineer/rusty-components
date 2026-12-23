@@ -55,6 +55,9 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   hidden, but for the messages of live regions.
 - **3.5** An overlay the host stops drawing, instead of telling it to close, is closed: focus returns
   as above, and showing it again is a new opening.
+- **3.6** The list, calendar, picker or panel a field or a navigation menu keeps open goes with it:
+  one that is not drawn any more (its page changed) is closed when it comes back, and a field reports
+  it closed. An item a caller holds open (`NavigationMenu::show_with`) stays the caller's.
 
 Differences from ui-components: egui has no DOM order, so the stops of an overlay follow the order
 in which it draws them, and the overlay's own node, which takes focus on open, is a Tab stop too.

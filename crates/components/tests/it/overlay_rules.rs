@@ -1065,6 +1065,62 @@ fn a_popover_does_not_come_back_with_its_page() {
     assert!(shown(&harness, "Pick") && !shown(&harness, "Inside"));
 }
 
+// RC-OVERLAY-3.6: nor does the list, calendar or panel of a field or a menu.
+#[test]
+fn a_picker_does_not_come_back_open_with_its_page() {
+    let mut wrong = Vec::new();
+    for &picker in Picker::ALL {
+        let mut harness = harness((true, None), move |ui, (page, value)| {
+            if *page {
+                picker.show(ui, value);
+            }
+        });
+        let count =
+            |harness: &Harness<'_, (bool, Option<String>)>| harness.query_all_by(|_| true).count();
+        let closed = count(&harness);
+        picker.open(&mut harness);
+        assert!(count(&harness) > closed, "{picker:?} opens");
+        harness.state_mut().0 = false;
+        harness.run_steps(PASSES);
+        harness.state_mut().0 = true;
+        harness.run_steps(PASSES);
+        if count(&harness) != closed {
+            wrong.push((picker, "comes back open"));
+            continue;
+        }
+        picker.open(&mut harness);
+        if count(&harness) <= closed {
+            wrong.push((picker, "opens no more"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// RC-OVERLAY-3.6: the owner of a field hears that its list closed.
+#[test]
+fn a_field_left_open_reports_that_it_closed() {
+    type Heard = [Vec<bool>; 2];
+    let mut harness = harness((true, Heard::default()), |ui, (page, heard)| {
+        if *page {
+            let select = SelectField::single("Fruit", &mut None)
+                .options(options())
+                .show(ui);
+            heard[0].extend(select.open_changed);
+            let day = DateTimeField::date("Day", &mut None).show(ui);
+            heard[1].extend(day.open_changed);
+        }
+    });
+    for (index, role, label) in [(0, Role::ComboBox, "Fruit"), (1, Role::Button, "Calendar")] {
+        harness.get_by_role_and_label(role, label).click();
+        harness.run_steps(PASSES);
+        for page in [false, true] {
+            harness.state_mut().0 = page;
+            harness.run_steps(PASSES);
+        }
+        assert_eq!(harness.state().1[index], [true, false], "{label}");
+    }
+}
+
 // --- Tooltip -------------------------------------------------------------------------------------
 
 // RC-TOOLTIP-1.4: one tooltip shows at a time: the one that opened last.
