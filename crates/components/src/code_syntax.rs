@@ -955,6 +955,6 @@ mod tests {
         let code = "x = \"open\ny = 1";
         let tokens = tokenize_code("python", code).expect("python");
         assert_eq!(kinds(code, &tokens)[0].0, "\"open");
-        assert!(CodeSyntax::new([("bad", "(")]).is_err());
+        CodeSyntax::new([("bad", "(")]).expect_err("an unclosed group is refused");
     }
 }

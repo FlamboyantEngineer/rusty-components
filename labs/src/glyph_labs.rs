@@ -295,6 +295,10 @@ fn drawn(ui: &mut Ui) {
     );
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "encoding a constant three-pixel image in memory cannot fail"
+)]
 fn custom(ui: &mut Ui) {
     const PEAK: Glyph = Glyph::outline("peak", "M3 19 L12 4 L21 19 Z M8 11 L12 14 L16 11");
     // A small three-color sample encoded once, with the same colors in either theme.

@@ -216,7 +216,11 @@ fn designer(layout: Vec<FormLayoutNode>, read_only: bool) -> Harness<'static, De
                     false
                 })
                 .show(ui, |ui, node, mode| {
-                    assert_eq!(mode, FormLayoutMode::Design);
+                    assert_eq!(
+                        mode,
+                        FormLayoutMode::Design,
+                        "the designer draws nodes in design mode"
+                    );
                     ui.label(node.label.clone().unwrap_or_default());
                 });
             if let Some(change) = response.change {

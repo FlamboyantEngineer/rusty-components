@@ -501,7 +501,7 @@ impl Focus {
     /// Names the layer `ui` draws on as the overlay's dialog node (see [`describe`]), and adds the
     /// overlay's own focus stop, of no size, at the current place in `ui`. Focus moves through it
     /// on open, so with [`InitialFocus::First`] the next stop (the body's first) takes it.
-    pub(crate) fn anchor(&self, ui: &mut Ui, role: Role, label: &str, initial: InitialFocus) {
+    pub(crate) fn anchor(&self, ui: &Ui, role: Role, label: &str, initial: InitialFocus) {
         let anchor_id = self.anchor_id();
         let state = ui.data(|data| data.get_temp::<FocusState>(self.id));
         // Focus moves on through the anchor: asked before the anchor registers, egui hands focus
@@ -603,6 +603,10 @@ pub(crate) fn trap_focus(ctx: &Context, layer: LayerId) {
 /// A full-viewport layer of `order` for a blocking overlay: a backdrop painted with `scrim` that
 /// takes presses outside the panel, and the content on top. Returns the content's result and
 /// whether the backdrop was clicked.
+#[expect(
+    clippy::expect_used,
+    reason = "blocking_layer_dyn calls the content closure exactly once"
+)]
 pub(crate) fn blocking_layer<R>(
     ctx: &Context,
     id: Id,
@@ -727,6 +731,10 @@ impl Float {
     /// Draws the panel at `rect` inside `ui` (a layer of its own or a blocking layer), invisible
     /// on the pass its size is still unknown. Returns the content's result and the drawn
     /// rectangle.
+    #[expect(
+        clippy::expect_used,
+        reason = "draw_dyn calls the content closure exactly once"
+    )]
     pub(crate) fn draw<R>(
         self,
         ui: &mut Ui,
@@ -826,6 +834,10 @@ impl Float {
 
     /// [`Float::show`] for a panel that stays while the reader works beside it, such as a toolbar
     /// over a selection: Escape belongs to what is around it.
+    #[expect(
+        clippy::expect_used,
+        reason = "show_dyn calls the content closure exactly once"
+    )]
     pub(crate) fn show_beside<R>(
         self,
         ctx: &Context,

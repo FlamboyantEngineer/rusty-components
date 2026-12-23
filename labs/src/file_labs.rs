@@ -556,6 +556,10 @@ fn sample_drawing() -> DrawnSignature {
 
 /// A transparent PNG of a dark signature-like curve, 320 by 90 pixels: the lab's stand-in for
 /// an image chosen from a file.
+#[expect(
+    clippy::expect_used,
+    reason = "encoding a drawn image in memory cannot fail"
+)]
 fn sample_png() -> Vec<u8> {
     let (width, height) = (320_u32, 90_u32);
     let mut pixels = image::RgbaImage::new(width, height);
@@ -573,13 +577,14 @@ fn sample_png() -> Vec<u8> {
     }
     let mut bytes = Vec::new();
     let encoder = image::codecs::png::PngEncoder::new(&mut bytes);
-    let _ = image::ImageEncoder::write_image(
+    image::ImageEncoder::write_image(
         encoder,
         pixels.as_raw(),
         width,
         height,
         image::ExtendedColorType::Rgba8,
-    );
+    )
+    .expect("encoding a drawn image in memory cannot fail");
     bytes
 }
 

@@ -1407,7 +1407,7 @@ pub fn people_picker(ui: &mut Ui, state: &mut PickerState) {
                     .loading(loading)
                     .show(ui);
                 if response.query_changed {
-                    state.people_asked = Some((response.query.clone(), now));
+                    state.people_asked = Some((response.query, now));
                 }
             });
         },

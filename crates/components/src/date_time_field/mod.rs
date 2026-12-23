@@ -636,11 +636,7 @@ impl DateTimeField<'_> {
                     name.push_str(", ");
                 }
                 name.push_str(&self.options.label);
-                let value_text = if placeholder {
-                    String::new()
-                } else {
-                    text.clone()
-                };
+                let value_text = if placeholder { String::new() } else { text };
                 crate::common::reveal_focus(&response);
                 response.widget_info(|| {
                     let mut info = WidgetInfo::labeled(Role::SpinButton, editable, &name);

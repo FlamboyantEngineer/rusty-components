@@ -1160,14 +1160,7 @@ impl<'a> EmojiPicker<'a> {
     }
 
     /// The skin tone radio group: a raised hand in each tone.
-    fn skin_tones(
-        &self,
-        ui: &mut Ui,
-        id: Id,
-        theme: &Theme,
-        memory: &mut PickerMemory,
-        rect: Rect,
-    ) {
+    fn skin_tones(&self, ui: &Ui, id: Id, theme: &Theme, memory: &mut PickerMemory, rect: Rect) {
         let drawn_art = self.drawn_art();
         let group = ui.interact(rect, id.with("tones"), Sense::hover());
         widget_info(&group, &|| {

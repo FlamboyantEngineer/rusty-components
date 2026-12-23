@@ -403,7 +403,7 @@ impl<'a> DockPanel<'a> {
         );
         panel_ui.set_clip_rect(inner.intersect(ui.clip_rect()));
         if docked_expanded {
-            self.expanded_ui(&mut panel_ui, &mut state, &mut events, &mut content);
+            self.expanded_ui(&mut panel_ui, &mut state, &events, &mut content);
         } else {
             self.rail_ui(
                 &mut panel_ui,
@@ -422,14 +422,13 @@ impl<'a> DockPanel<'a> {
                 let line = Stroke::new(1.0, theme.border());
                 ui.painter().hline(foot.x_range(), foot.min.y + 0.5, line);
             }
-            let mut foot_ui =
-                ui.new_child(UiBuilder::new().id_salt((self.id, "user")).max_rect(foot));
+            let foot_ui = ui.new_child(UiBuilder::new().id_salt((self.id, "user")).max_rect(foot));
             let placement = Placement {
                 compact: !docked_expanded,
                 can_expand: !overlay && !collapse_forced,
                 panel: rect,
             };
-            if menu.show(&mut foot_ui, self.id, root, placement) {
+            if menu.show(&foot_ui, self.id, root, placement) {
                 state.expanded = true;
             }
         }
@@ -542,7 +541,7 @@ impl<'a> DockPanel<'a> {
         &self,
         ui: &mut Ui,
         state: &mut DockState,
-        events: &mut Events,
+        events: &Events,
         content: &mut impl FnMut(DockPaneUi<'_>),
     ) {
         let theme = Theme::of(ui);
@@ -918,14 +917,7 @@ impl<'a> DockPanel<'a> {
 
     /// The separator on the inner edge: drags and key steps resize, and a drag on the collapsed
     /// separator expands the panel in the same gesture (RC-DOCK-PANEL-3).
-    fn handle_ui(
-        &self,
-        ui: &mut Ui,
-        rect: Rect,
-        state: &mut DockState,
-        events: &mut Events,
-        max: f32,
-    ) {
+    fn handle_ui(&self, ui: &Ui, rect: Rect, state: &mut DockState, events: &mut Events, max: f32) {
         let theme = Theme::of(ui);
         let axis = self.position.axis();
         let edge = inner_edge(rect, self.position);

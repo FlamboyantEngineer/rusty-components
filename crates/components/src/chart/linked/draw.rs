@@ -214,7 +214,7 @@ pub(super) fn draw(
 )]
 pub(super) fn lane_view(
     chart: &LinkedLineChart,
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     index: usize,
     lane: &Lane,
@@ -247,7 +247,7 @@ pub(super) fn lane_view(
 /// The strips left of the plot that zoom and move each y axis (RC-CHART-15.7, 15.8).
 fn gutters(
     chart: &LinkedLineChart,
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     lane: &Lane,
     widths: &[f32],
@@ -661,7 +661,7 @@ fn toggle_size(ui: &Ui, label: &str, theme: &Theme) -> egui::Vec2 {
 )]
 fn toggle(
     chart: &LinkedLineChart,
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     (index, layer): (usize, Layer),
     label: &str,
@@ -771,7 +771,7 @@ fn legend_width(chart: &LinkedLineChart, ui: &Ui) -> f32 {
 /// The overlay's vertical legend: a group of layer toggles per channel (RC-CHART-15.5).
 fn overlay_legend(
     chart: &LinkedLineChart,
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     rect: Rect,
     linked: &mut LinkedMemory,
@@ -812,7 +812,7 @@ fn overlay_legend(
 )]
 pub(super) fn paint_lane(
     chart: &LinkedLineChart,
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     lane: &mut Lane,
     widths: &[f32],
@@ -1106,7 +1106,7 @@ fn inside_dashes(mut line: Vec<Pos2>, plot: Rect) -> Vec<Pos2> {
 )]
 fn points(
     chart: &LinkedLineChart,
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     index: usize,
     x: &Axis,
@@ -1203,7 +1203,7 @@ fn snap(chart: &LinkedLineChart, channels: &[usize], raw: f64, axis: &Axis) -> f
 )]
 pub(super) fn lines(
     chart: &LinkedLineChart,
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     lanes: &[Lane],
     axis: &Axis,

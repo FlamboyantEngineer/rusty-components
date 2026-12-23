@@ -309,7 +309,7 @@ impl PdfViewer<'_> {
         reason = "one option: where it goes and how it draws"
     )]
     fn thumbnail(
-        ui: &mut Ui,
+        ui: &Ui,
         id: Id,
         inner: &mut Inner,
         index: usize,

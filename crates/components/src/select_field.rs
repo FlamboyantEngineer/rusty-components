@@ -1069,7 +1069,7 @@ impl SelectField<'_> {
             } else {
                 theme.text()
             };
-            let mut font = font.clone();
+            let mut font = font;
             if missing {
                 font = theme.font(font.size, Weight::Regular);
             }

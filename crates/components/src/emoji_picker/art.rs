@@ -196,7 +196,7 @@ mod images {
             let mut decoded = self
                 .decoded
                 .lock()
-                .map_err(|_| LoadError::Loading("emoji images lock".to_owned()))?;
+                .map_err(|_poisoned| LoadError::Loading("emoji images lock".to_owned()))?;
             if let Some(image) = decoded.get(glyph) {
                 return Ok(ImagePoll::Ready {
                     image: image.clone(),

@@ -151,7 +151,7 @@ impl<'s> Reader<'s> {
             Some("-") => Ok(-self.primary()?),
             Some(token) if token.starts_with(|c: char| c.is_ascii_digit()) => token
                 .parse()
-                .map_err(|_| format!("Unexpected \u{201c}{token}\u{201d}.")),
+                .map_err(|_not_a_number| format!("Unexpected \u{201c}{token}\u{201d}.")),
             Some(token) => CONSTANTS
                 .iter()
                 .find(|(name, _)| *name == token)

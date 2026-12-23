@@ -463,7 +463,7 @@ impl ImageLoader for LabImages {
         let mut seen = self
             .first_seen
             .lock()
-            .map_err(|_| LoadError::Loading("lock".to_owned()))?;
+            .map_err(|_poisoned| LoadError::Loading("lock".to_owned()))?;
         let first = *seen.entry(uri.to_owned()).or_insert(now);
         if let Some(seed) = name
             .strip_prefix("badge/")

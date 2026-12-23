@@ -263,9 +263,9 @@ fn text_box_upright(
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         }
     });
-    let layouter = match (highlighter.as_mut(), tokenizer.as_mut()) {
-        (_, Some(t)) => Some(t as &mut Layouter<'_>),
-        (Some(h), None) => Some(h as &mut Layouter<'_>),
+    let layouter: Option<&mut Layouter<'_>> = match (highlighter.as_mut(), tokenizer.as_mut()) {
+        (_, Some(t)) => Some(t),
+        (Some(h), None) => Some(h),
         (None, None) => None,
     };
     let pills = options.tokens;

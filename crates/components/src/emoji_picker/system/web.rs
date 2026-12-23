@@ -55,7 +55,7 @@ impl SystemFont {
         self.family
     }
 
-    fn size(&mut self, px: f64) {
+    fn size(&self, px: f64) {
         // Whole pixels: the canvas holds the 1.25 em box around the glyph.
         let side = (px * f64::from(BOX)).ceil() as u32;
         if self.canvas.width() != side {
@@ -85,7 +85,7 @@ impl SystemFont {
     /// Whether `text` draws as one color emoji: something is drawn, the fill color does not change
     /// it (a missing glyph or plain letters take the fill color), and it is no wider than one emoji
     /// and a half (an unknown sequence draws as its parts side by side).
-    pub fn draws(&mut self, text: &str) -> bool {
+    pub fn draws(&self, text: &str) -> bool {
         self.size(PROBE_PX);
         let (Some(red), Some(blue)) = (self.paint(text, "#ff0000"), self.paint(text, "#0000ff"))
         else {
@@ -100,7 +100,7 @@ impl SystemFont {
     }
 
     /// `text` drawn at `px` pixels per em, centred in a square 1.25 em across.
-    pub fn draw(&mut self, text: &str, px: f32) -> Option<Bitmap> {
+    pub fn draw(&self, text: &str, px: f32) -> Option<Bitmap> {
         self.size(f64::from(px));
         let rgba = self.paint(text, "#000000")?;
         let side = self.canvas.width() as usize;

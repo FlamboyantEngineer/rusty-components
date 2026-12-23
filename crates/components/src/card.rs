@@ -877,8 +877,7 @@ impl<'a> Card<'a> {
                 result.activated = true;
             }
             let card_hovered = ui.rect_contains_pointer(memory.rect);
-            ui.painter()
-                .galley(title_rect.min, galley.clone(), title_color);
+            ui.painter().galley(title_rect.min, galley, title_color);
             if has_action && card_hovered {
                 // .ui-card:has(.ui-card__action):hover .ui-card__action { text-decoration: underline }
                 ui.painter().hline(

@@ -703,7 +703,7 @@ impl<'a> Timeline<'a> {
                     if dashed {
                         painter.extend(dashed_line(ui.clip_rect(), &path, stroke, 4.0, 3.0));
                     } else {
-                        painter.add(Shape::line(path.clone(), stroke));
+                        painter.add(Shape::line(path, stroke));
                     }
                     let tip = to_x;
                     let y = to_rect.center().y;

@@ -424,7 +424,8 @@ pub(crate) fn snap_range(
     snapped
 }
 
-#[cfg(all(test, feature = "conversation"))]
+#[cfg(test)]
+#[cfg(feature = "conversation")]
 mod tests {
     use super::*;
 

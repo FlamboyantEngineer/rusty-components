@@ -1218,7 +1218,7 @@ impl<'a> MessageComposer<'a> {
         crate::completion::describe(
             ui.ctx(),
             control_id,
-            label.clone(),
+            label,
             !openers.is_empty(),
             list_shown,
             active_row,
@@ -1560,7 +1560,7 @@ fn suggestion_option(suggestion: &ComposerSuggestion, kind: TokenKind) -> Picker
 /// paste goes, a fragment replaces the selection, and a plain one stays for the text box
 /// (RC-MESSAGE-COMPOSER-4.12). Returns whether the message changed.
 fn paste_through(
-    ui: &mut Ui,
+    ui: &Ui,
     control_id: Id,
     message: &mut ComposerMessage,
     hook: &mut PasteHook<'_>,

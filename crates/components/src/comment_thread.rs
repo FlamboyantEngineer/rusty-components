@@ -1215,8 +1215,8 @@ impl<'a> CommentThread<'a> {
 
         // The composer (RC-COMMENT-THREAD-1.2, 1.9, 1.18).
         if let Some(reply) = self.reply.clone() {
-            let open =
-                !self.resolved && !self.read_only && (!reply.only_when_selected || self.selected);
+            let shown_here = !reply.only_when_selected || self.selected;
+            let open = !self.resolved && !self.read_only && shown_here;
             if open {
                 composer_divider(ui, &theme);
                 let new_thread = self.comments.is_empty();
@@ -1243,7 +1243,7 @@ impl<'a> CommentThread<'a> {
                     .persist(reply.persist)
                     .actions_on_focus(reply.actions_on_focus)
                     .min_rows(reply.min_rows.unwrap_or(2));
-                if let Some(placeholder) = reply.placeholder.clone() {
+                if let Some(placeholder) = reply.placeholder {
                     composer = composer.placeholder(placeholder);
                 }
                 if let Some(search) = self.mentions.as_mut() {

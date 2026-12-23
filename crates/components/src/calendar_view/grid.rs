@@ -31,7 +31,7 @@ const GUTTER: f32 = 52.0;
 
 /// One day cell: the grid's one tab stop when it is the focused day; the day keys move from it
 /// (RC-CALENDAR-VIEW-4.1, 4.2).
-fn cell(ui: &mut Ui, run: &mut Run<'_>, date: Date, rect: Rect) -> Response {
+fn cell(ui: &Ui, run: &mut Run<'_>, date: Date, rect: Rect) -> Response {
     let focused = date == run.focus;
     let sense = if focused {
         Sense::click()

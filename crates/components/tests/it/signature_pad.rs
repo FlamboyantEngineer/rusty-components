@@ -53,7 +53,7 @@ fn pad(state: PadState) -> Harness<'static, PadState> {
     )
 }
 
-fn press(harness: &mut Harness<'_, PadState>, at: Pos2, pressed: bool) {
+fn press(harness: &Harness<'_, PadState>, at: Pos2, pressed: bool) {
     harness.event(Event::PointerButton {
         pos: at,
         button: PointerButton::Primary,
@@ -539,7 +539,7 @@ fn a_value_replaced_during_a_stroke_drops_the_stroke() {
         );
         harness.event(Event::PointerMoved(start));
         harness.run();
-        press(&mut harness, start, true);
+        press(&harness, start, true);
         harness.run();
         harness.event(Event::PointerMoved(middle));
         harness.run();
@@ -547,7 +547,7 @@ fn a_value_replaced_during_a_stroke_drops_the_stroke() {
         harness.run();
         harness.event(Event::PointerMoved(end));
         harness.run();
-        press(&mut harness, end, false);
+        press(&harness, end, false);
         harness.run();
         assert_eq!(harness.state().value, replacement);
         assert_eq!(harness.state().commits, 0);

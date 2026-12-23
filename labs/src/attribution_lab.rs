@@ -99,6 +99,10 @@ fn cells(ui: &mut Ui, name: &str, widths: &[f32], mut cell: impl FnMut(&mut Ui, 
 }
 
 /// The attribution lab.
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "the attribution's own template placeholders, not format arguments"
+)]
 pub fn attribution(ui: &mut Ui, state: &mut AttributionState) {
     section(
         ui,

@@ -193,7 +193,6 @@ impl CardGrid {
         let mut step: Option<Key> = None;
         let top = ui.cursor().min;
         let mut y = top.y;
-        let mut cell_rects = Vec::with_capacity(items.len());
         for (row_index, row) in items.chunks(columns).enumerate() {
             let mut row_height: f32 = 0.0;
             let heights_key = id.with(("row height", row_index));
@@ -244,7 +243,6 @@ impl CardGrid {
                 let height = child.min_rect().height();
                 row_height = row_height.max(height);
                 let drawn = Rect::from_min_size(pos2(x, y), vec2(cell_width, height));
-                cell_rects.push(drawn);
                 if enabled {
                     let clicked = ui
                         .data_mut(|data| data.remove_temp::<bool>(check_id.with("clicked")))

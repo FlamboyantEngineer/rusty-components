@@ -342,7 +342,7 @@ impl ChatList<'_> {
                 let (button, _) =
                     list.allocate_exact_size(vec2(rect.width(), NEW_HEIGHT), Sense::hover());
                 let pressed = row_button(
-                    &mut list,
+                    &list,
                     button,
                     id.with("new"),
                     Some(Glyph::Plus),
@@ -756,7 +756,7 @@ impl ChatList<'_> {
     reason = "the two rows differ in each of these"
 )]
 fn row_button(
-    ui: &mut Ui,
+    ui: &Ui,
     rect: Rect,
     id: Id,
     glyph: Option<Glyph>,
@@ -890,7 +890,7 @@ fn name_menu(menu: &mut Menu<'_>, title: &str) {
 }
 
 /// A status that assistive technology reads, drawn nowhere.
-fn status(ui: &mut Ui, id: Id, text: &str) {
+fn status(ui: &Ui, id: Id, text: &str) {
     let response = ui.interact(
         Rect::from_min_size(ui.cursor().min, vec2(1.0, 1.0)),
         id,

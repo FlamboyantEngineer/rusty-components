@@ -98,6 +98,10 @@ struct RowIndex {
 }
 
 /// The row at `path` in `rows`.
+#[expect(
+    clippy::expect_used,
+    reason = "every row path has at least its top-level index"
+)]
 fn row_at<'r>(rows: &'r [ComparedTreeRow], path: &[u32]) -> &'r ComparedTreeRow {
     let (first, rest) = path.split_first().expect("a row path is never empty");
     rest.iter().fold(&rows[*first as usize], |row, at| {

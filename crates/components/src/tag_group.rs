@@ -597,7 +597,7 @@ impl TagsLayout<'_, '_> {
     /// and Backspace remove, and Enter or F2 edit where tags are editable.
     fn keys(
         &self,
-        ui: &mut Ui,
+        ui: &Ui,
         index: usize,
         out: &mut TagsOutcome,
         move_to: &mut Option<usize>,

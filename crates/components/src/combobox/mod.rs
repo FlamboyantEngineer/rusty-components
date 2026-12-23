@@ -680,7 +680,7 @@ impl Combobox<'_> {
                 if let Some((option, rest)) = completion(&source, &query) {
                     if !rest.is_empty() {
                         text.push_str(rest);
-                        let mut state = output.state.clone();
+                        let mut state = output.state;
                         state.cursor.set_char_range(Some(CCursorRange::two(
                             CCursor::new(query.chars().count()),
                             CCursor::new(text.chars().count()),

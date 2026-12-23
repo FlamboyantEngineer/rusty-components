@@ -262,6 +262,10 @@ impl ScrollRegion {
     /// # Panics
     ///
     /// Never: the region calls `content` exactly once.
+    #[expect(
+        clippy::expect_used,
+        reason = "show_dyn calls the content closure exactly once"
+    )]
     pub fn show<R>(
         self,
         ui: &mut Ui,

@@ -553,7 +553,7 @@ impl<'a> TextDiff<'a> {
     )]
     fn line_cell(
         &self,
-        ui: &mut Ui,
+        ui: &Ui,
         theme: &Theme,
         metrics: &Metrics,
         id: Id,

@@ -1,7 +1,6 @@
 //! The PDF viewer lab: a short report, a long one, a protected one and documents that do not
 //! open.
 
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use egui::{Rect, Stroke, StrokeKind, Ui, pos2};
@@ -311,17 +310,22 @@ pub fn long_pdf(count: usize) -> Vec<u8> {
     let mut offsets = Vec::with_capacity(objects.len());
     for (id, object) in objects.iter().enumerate().skip(1) {
         offsets.push(body.len());
-        let _ = write!(body, "{id} 0 obj\n{object}\nendobj\n");
+        append(&mut body, format_args!("{id} 0 obj\n{object}\nendobj\n"));
     }
     let xref = body.len();
-    let _ = write!(body, "xref\n0 {}\n0000000000 65535 f \n", objects.len());
+    append(
+        &mut body,
+        format_args!("xref\n0 {}\n0000000000 65535 f \n", objects.len()),
+    );
     for offset in offsets {
-        let _ = writeln!(body, "{offset:010} 00000 n ");
+        append(&mut body, format_args!("{offset:010} 00000 n \n"));
     }
-    let _ = write!(
-        body,
-        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-        objects.len()
+    append(
+        &mut body,
+        format_args!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len()
+        ),
     );
     body.into_bytes()
 }
@@ -360,13 +364,15 @@ fn outside_find(ui: &mut Ui, state: &mut PdfState) {
         ui.add_space(8.0);
         let mut results = String::new();
         for (at, result) in response.search.results.iter().enumerate().take(6) {
-            let _ = write!(
-                results,
-                "{}{}. page {}: {}",
-                if at == 0 { "" } else { "  ·  " },
-                at + 1,
-                result.page + 1,
-                result.text
+            append(
+                &mut results,
+                format_args!(
+                    "{}{}. page {}: {}",
+                    if at == 0 { "" } else { "  ·  " },
+                    at + 1,
+                    result.page + 1,
+                    result.text
+                ),
             );
         }
         caption(ui, &results);
@@ -461,4 +467,14 @@ fn outline_titles(items: &[PdfOutlineItem]) -> String {
         })
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// Appends formatted text to `out`. Writing to a `String` cannot fail: its `fmt::Write`
+/// implementation always answers `Ok`.
+fn append(out: &mut String, args: std::fmt::Arguments<'_>) {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "String's fmt::Write never returns an error"
+    )]
+    let _ = std::fmt::Write::write_fmt(out, args);
 }

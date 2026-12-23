@@ -314,7 +314,7 @@ impl<'a> DashboardGrid<'a> {
         let shown = if reflowed {
             reflow_dashboard_layout(&base, columns, shown_columns)
         } else {
-            preview.clone().unwrap_or_else(|| base.clone())
+            preview.unwrap_or_else(|| base.clone())
         };
         // A pointer preview never reorders the tiles: they go in the reading order of the layout
         // shown without it, the gesture's tile last so it draws over the others.

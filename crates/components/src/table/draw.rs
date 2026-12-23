@@ -2566,7 +2566,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             && self.memory.column_drag.is_none()
     }
 
-    fn header_row(&mut self, ui: &mut Ui, rect: Rect) {
+    fn header_row(&mut self, ui: &Ui, rect: Rect) {
         let theme = self.theme;
         let painter = ui.painter();
         painter.rect_filled(rect, self.round(rect), theme.surface());
@@ -2682,7 +2682,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .map(|at| (at, self.state.sort[at].direction))
     }
 
-    fn header_cell(&mut self, ui: &mut Ui, lane: usize, rect: Rect) {
+    fn header_cell(&mut self, ui: &Ui, lane: usize, rect: Rect) {
         let kind = self.lanes[lane];
         let theme = self.theme;
         let tokens = theme.tokens;
@@ -2886,7 +2886,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// A header's filter button, and the dialog it opens with the field of the column's filter
     /// type and Clear filter; each change filters the rows at once (RC-TABLE-2.8).
-    fn filter_button(&mut self, ui: &mut Ui, lane: usize, at: usize, rect: Rect) {
+    fn filter_button(&mut self, ui: &Ui, lane: usize, at: usize, rect: Rect) {
         let theme = self.theme;
         let column = &self.columns()[at];
         let Some(kind) = column.filter.clone() else {
@@ -3097,7 +3097,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         (cut, filter)
     }
 
-    fn resizer(&mut self, ui: &mut Ui, lane: usize, header: Rect) {
+    fn resizer(&mut self, ui: &Ui, lane: usize, header: Rect) {
         let kind = self.lanes[lane];
         let Lane::Data(at) = kind else {
             return;

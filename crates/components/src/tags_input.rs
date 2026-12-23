@@ -945,7 +945,9 @@ mod tests {
             rules().replace(&value, 0, ""),
             Ok(Some(vec!["b".to_owned()]))
         );
-        assert!(rules().replace(&value, 0, "B").is_err());
+        rules()
+            .replace(&value, 0, "B")
+            .expect_err("a replacement the rules refuse fails");
         assert_eq!(
             rules().replace(&value, 0, "c"),
             Ok(Some(vec!["c".to_owned(), "b".to_owned()]))

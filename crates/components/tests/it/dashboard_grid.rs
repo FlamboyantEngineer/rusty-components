@@ -120,7 +120,7 @@ fn messages(harness: &Harness<'_, Desk>) -> Vec<String> {
     Announcer::new(ANNOUNCER).messages(&harness.ctx, Politeness::Polite)
 }
 
-fn press(harness: &mut Harness<'_, Desk>, at: Pos2, button: PointerButton, pressed: bool) {
+fn press(harness: &Harness<'_, Desk>, at: Pos2, button: PointerButton, pressed: bool) {
     harness.event(Event::PointerButton {
         pos: at,
         button,
@@ -278,7 +278,7 @@ fn a_layout_change_under_a_drag_cancels_it() {
         .center();
     harness.event(Event::PointerMoved(handle));
     harness.run();
-    press(&mut harness, handle, PointerButton::Primary, true);
+    press(&harness, handle, PointerButton::Primary, true);
     harness.run();
     harness.event(Event::PointerMoved(handle + egui::vec2(60.0, 0.0)));
     harness.run();
@@ -287,7 +287,7 @@ fn a_layout_change_under_a_drag_cancels_it() {
     harness.event(Event::PointerMoved(handle + egui::vec2(120.0, 0.0)));
     harness.run();
     press(
-        &mut harness,
+        &harness,
         handle + egui::vec2(120.0, 0.0),
         PointerButton::Primary,
         false,
@@ -434,14 +434,14 @@ fn keys_work_after_a_tile_went_during_its_drag() {
         .rect()
         .center();
     harness.event(Event::PointerMoved(at));
-    press(&mut harness, at, PointerButton::Primary, true);
+    press(&harness, at, PointerButton::Primary, true);
     harness.run();
     harness.event(Event::PointerMoved(at + egui::vec2(30.0, 0.0)));
     harness.run();
     harness.state_mut().layout.remove(0);
     harness.run();
     press(
-        &mut harness,
+        &harness,
         at + egui::vec2(30.0, 0.0),
         PointerButton::Primary,
         false,

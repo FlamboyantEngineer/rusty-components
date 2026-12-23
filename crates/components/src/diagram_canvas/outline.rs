@@ -24,7 +24,7 @@ fn entry_id(state: &Pass<'_>, key: &str) -> egui::Id {
 pub(super) fn show(
     ui: &mut Ui,
     state: &mut Pass<'_>,
-    nodes: &mut [DiagramNode],
+    nodes: &[DiagramNode],
     edges: &mut Vec<DiagramEdge>,
 ) {
     let theme = state.theme;

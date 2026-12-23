@@ -55,7 +55,8 @@ fn term_ranges_advance_and_merge() {
         [("open".to_owned(), 1), ("door".to_owned(), 0)]
     );
     assert_eq!(ranges("anything", "", plain), NO_HITS);
-    assert!(text_matches_terms("anything", &[] as &[&str], plain));
+    let no_terms: &[&str] = &[];
+    assert!(text_matches_terms("anything", no_terms, plain));
     assert!(!text_matches_terms("anything", &[""], plain));
     assert!(text_matches_terms(
         "Line height",

@@ -543,7 +543,7 @@ impl Strip<'_> {
 
     /// `|----icon----|`: ticks up to the linked boxes and a rule through the centred toggle;
     /// returns whether the toggle was pressed.
-    fn bracket(ui: &mut Ui, id: Id, rect: Rect, name: &str, linked: bool) -> bool {
+    fn bracket(ui: &Ui, id: Id, rect: Rect, name: &str, linked: bool) -> bool {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let button_size = Size::Sm.control_height(tokens);

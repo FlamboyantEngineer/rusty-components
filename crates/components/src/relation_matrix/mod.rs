@@ -556,7 +556,7 @@ impl Run<'_, '_> {
         first.saturating_sub(OVERSCAN)..last.saturating_add(OVERSCAN).min(count)
     }
 
-    fn draw(&mut self, ui: &mut Ui, origin: Pos2, viewport: Rect) {
+    fn draw(&mut self, ui: &Ui, origin: Pos2, viewport: Rect) {
         let m = self.matrix;
         let (cw, rh, header) = (m.column_width, m.row_height, self.header);
         let rows = Self::window(viewport.min.y, viewport.max.y - header, rh, m.rows.len());
@@ -669,7 +669,7 @@ impl Run<'_, '_> {
         }
     }
 
-    fn cell(&mut self, ui: &mut Ui, part: Part, rect: Rect) {
+    fn cell(&mut self, ui: &Ui, part: Part, rect: Rect) {
         let spot = Self::spot(part);
         let id = self.cell_id(spot);
         let is_current = spot == self.current;

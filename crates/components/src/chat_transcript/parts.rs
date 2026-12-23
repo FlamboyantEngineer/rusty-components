@@ -308,7 +308,7 @@ impl Widget for ChatTypingIndicator {
         );
         let x = rect.min.x + 3.0 * 5.0 + 2.0 * 3.0 + 6.0;
         let mut job = egui::text::LayoutJob::single_section(
-            words.clone(),
+            words,
             egui::TextFormat::simple(theme.font(tokens.font_size_sm, Weight::Regular), color),
         );
         job.wrap = egui::text::TextWrapping::truncate_at_width(rect.max.x - x);
@@ -368,16 +368,14 @@ impl Widget for ChatReadReceipts {
             );
         }
         let readers = self.readers;
-        Popover::new("readers")
-            .label(label.clone())
-            .show(&button, |ui, _| {
-                ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
-                    ui.spacing_mut().item_spacing.y = 6.0;
-                    for reader in readers {
-                        ui.add(UserIdentity::new(reader.size(Size::Sm)));
-                    }
-                });
+        Popover::new("readers").label(label).show(&button, |ui, _| {
+            ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                for reader in readers {
+                    ui.add(UserIdentity::new(reader.size(Size::Sm)));
+                }
             });
+        });
         button.on_hover_cursor(egui::CursorIcon::PointingHand)
     }
 }

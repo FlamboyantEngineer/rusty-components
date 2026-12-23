@@ -356,7 +356,7 @@ impl<'a> CascaderField<'a> {
             job.append(
                 &placeholder,
                 0.0,
-                egui::TextFormat::simple(font.clone(), theme.muted()),
+                egui::TextFormat::simple(font, theme.muted()),
             );
         } else {
             let text_color = if disabled {
@@ -591,7 +591,7 @@ impl<'a> CascaderField<'a> {
     /// The row of panels; returns the path of a chosen leaf (RC-CASCADER-FIELD-2).
     fn panels(
         &self,
-        ui: &mut Ui,
+        ui: &Ui,
         id: Id,
         anchor: Rect,
         memory: &mut Memory,

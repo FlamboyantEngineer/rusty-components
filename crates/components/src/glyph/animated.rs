@@ -280,6 +280,10 @@ fn is_inside(point: Pos2, outline: &[Pos2]) -> bool {
 }
 
 /// Splits a polyline into finely spaced runs that keep out of `page` and its cut.
+#[expect(
+    clippy::expect_used,
+    reason = "runs starts with one run and never loses it"
+)]
 fn behind_page(points: &[Pos2], page: &[Pos2]) -> Vec<Vec<Pos2>> {
     // The outline closed back to its start, the spine, for the distance to its edges.
     let edges: Vec<Pos2> = page.iter().chain(page.first()).copied().collect();
@@ -608,6 +612,10 @@ fn distance_to(point: Pos2, line: &[Pos2]) -> f32 {
 }
 
 /// Splits a polyline into finely spaced runs that keep out of every leap's knockout stroke.
+#[expect(
+    clippy::expect_used,
+    reason = "runs starts with one run and never loses it"
+)]
 fn knock_out(points: &[Pos2], leaps: &[Leap]) -> Vec<Vec<Pos2>> {
     let mut runs = vec![Vec::new()];
     let mut keep = |point: Pos2| {

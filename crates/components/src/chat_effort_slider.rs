@@ -62,7 +62,7 @@ impl EffortSlider<'_> {
         let width = 256.0;
         ui.add_space(6.0);
         let header_font = theme.font(tokens.font_size_sm, Weight::Regular);
-        let label = galley(ui, strings::CHAT_EFFORT, header_font.clone());
+        let label = galley(ui, strings::CHAT_EFFORT, header_font);
         let value = galley(
             ui,
             self.names.get(self.index).copied().unwrap_or_default(),

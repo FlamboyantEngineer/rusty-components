@@ -2,8 +2,6 @@
 //! `serializeRichTextHtml` and `serializeRichTextText` write them with the default schema. They
 //! read the document's JSON, which the schema already accepted, so they need no engine.
 
-use std::fmt::Write as _;
-
 use serde_json::Value;
 
 /// The marks in the order they nest, outermost first (the default schema's order): a link wraps
@@ -36,7 +34,7 @@ fn open(out: &mut String, name: &str, attributes: &[(&str, Option<String>)]) {
     out.push_str(name);
     for (key, value) in attributes {
         if let Some(value) = value {
-            let _ = write!(out, " {key}=\"");
+            crate::common::append(out, format_args!(" {key}=\""));
             escape_attribute(value, out);
             out.push('"');
         }
@@ -45,7 +43,7 @@ fn open(out: &mut String, name: &str, attributes: &[(&str, Option<String>)]) {
 }
 
 fn close(out: &mut String, name: &str) {
-    let _ = write!(out, "</{name}>");
+    crate::common::append(out, format_args!("</{name}>"));
 }
 
 fn children(node: &Value) -> &[Value] {
@@ -162,9 +160,9 @@ fn block(node: &Value, out: &mut String) {
         }
         "heading" => {
             let level = node["attrs"]["level"].as_u64().unwrap_or(1).clamp(1, 3);
-            let _ = write!(out, "<h{level}>");
+            crate::common::append(out, format_args!("<h{level}>"));
             inline(node, out);
-            let _ = write!(out, "</h{level}>");
+            crate::common::append(out, format_args!("</h{level}>"));
         }
         "codeBlock" => {
             out.push_str("<pre><code>");

@@ -151,6 +151,7 @@ class Check(unittest.TestCase):
             message("clippy::unwrap_used", "crates/widgets/src/lib.rs", 3),
             message("clippy::unwrap_used", str(self.root / "crates/widgets/src/a.rs"), 9),
             message("clippy::needless_return", "crates/widgets/src/lib.rs", 4),
+            message("clippy::unwrap_used", "crates/widgets/tests/it/helpers.rs", 5),
             '{"reason": "build-finished", "success": true}', "Checking widgets"]))
         found = self.m.clippy_findings(report)
         self.assertEqual(self.m.counts(found), {"clippy::unwrap_used": {

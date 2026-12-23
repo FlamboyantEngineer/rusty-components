@@ -190,7 +190,7 @@ impl ScriptedAgent {
         }
     }
 
-    fn advance(&mut self, now: f64) {
+    fn advance(&self, now: f64) {
         self.clock.set(now);
         let mut service = self.service.borrow_mut();
         service.now = now;

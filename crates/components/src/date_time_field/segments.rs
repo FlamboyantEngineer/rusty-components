@@ -277,7 +277,8 @@ impl Part {
         let max = kind.range(cycle).1;
         let mut text = format!("{typed}{digit}");
         let mut number: u32 = text.parse().unwrap_or(0);
-        if number > max || text.len() > kind.digits() {
+        let too_long = text.len() > kind.digits();
+        if number > max || too_long {
             text = digit.to_string();
             number = digit.to_digit(10).unwrap_or(0);
         }

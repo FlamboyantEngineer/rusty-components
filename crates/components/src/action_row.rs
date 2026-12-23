@@ -498,7 +498,7 @@ impl ActionRow {
                 focus_now = Some(key);
             }
         }
-        let mut known = keys.clone();
+        let mut known = keys;
         known.push(lead_key);
         widths.retain(&known);
         widths.store(ui.ctx(), id);

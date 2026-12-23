@@ -699,7 +699,7 @@ fn map_offset(offset: f32, source: &[f32], target: &[f32]) -> f32 {
     reason = "a drawing step of one pass, split out for length: its arguments are that pass's state, not an API"
 )]
 fn paint_chunk(
-    ui: &mut Ui,
+    ui: &Ui,
     theme: &Theme,
     font: &FontId,
     id: Id,

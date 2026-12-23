@@ -276,7 +276,7 @@ impl<'a> Wizard<'a> {
             memory = WizardMemory {
                 current: memory.current,
                 shown: memory.shown,
-                workflow: workflow.clone(),
+                workflow,
                 ..WizardMemory::default()
             };
         }

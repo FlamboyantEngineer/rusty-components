@@ -446,7 +446,7 @@ impl<'a> SettingsView<'a> {
                 } else {
                     page.map(|page| page.id.as_str())
                 };
-                let mut tree = Tree::new(id.with("tree"), label.clone())
+                let mut tree = Tree::new(id.with("tree"), label)
                     .actions(true)
                     .current(current)
                     .max_height(nav_rect.height());

@@ -592,7 +592,7 @@ impl<'a> SearchPane<'a> {
             memory.note = Some(ReplacedNote {
                 key: key.clone(),
                 index,
-                query: query.clone(),
+                query,
             });
             replace = Some((replacement, key));
         }

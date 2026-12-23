@@ -189,7 +189,7 @@ impl<'a> FilterBar<'a> {
                                 let outcome =
                                     chip(ui, chip_id, field, condition, &mut is_open, now);
                                 if is_open {
-                                    open = Some(key.clone());
+                                    open = Some(key);
                                 } else if open.as_ref() == Some(&key) {
                                     open = None;
                                 }

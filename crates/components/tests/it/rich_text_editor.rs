@@ -219,11 +219,10 @@ fn read_only_refuses_edits_and_required_needs_content() {
 // RC-RICH-TEXT-EDITOR-2.1: a document the schema cannot read is refused.
 #[test]
 fn unreadable_documents_are_refused() {
-    assert!(
-        RichTextDocument::from_json(json!({ "type": "doc", "content": [{ "type": "table" }] }))
-            .is_err()
-    );
-    assert!(RichTextDocument::from_json(json!({ "type": "paragraph" })).is_err());
+    RichTextDocument::from_json(json!({ "type": "doc", "content": [{ "type": "table" }] }))
+        .expect_err("a node the schema lacks is refused");
+    RichTextDocument::from_json(json!({ "type": "paragraph" }))
+        .expect_err("a document must start at a doc node");
 }
 
 // RC-RICH-TEXT-EDITOR-3.5: a press in the document focuses it and puts the caret there.
@@ -623,14 +622,14 @@ fn an_input_method_deletes_around_the_composition() {
 fn tab_stops(second_read_only: bool) -> Vec<String> {
     let mut harness = Harness::new_ui_state(
         move |ui, (one, two): &mut (RichTextDocument, RichTextDocument)| {
-            let _ = ui.button("before");
+            let _before = ui.button("before");
             for (label, value, read_only) in [("One", one, false), ("Two", two, second_read_only)] {
                 RichTextEditor::new(label, value)
                     .read_only(read_only)
                     .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
                     .show(ui);
             }
-            let _ = ui.button("after");
+            let _after = ui.button("after");
         },
         (RichTextDocument::empty(), RichTextDocument::empty()),
     );

@@ -121,7 +121,7 @@ fn takes_focus(ui: &Ui, id: egui::Id) -> bool {
 }
 
 /// Draws one event and handles its press, menu, drags and keys.
-pub(super) fn show(ui: &mut Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
+pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     let event = &run.events[drawn.placed.index];
     let id = run.event_id(drawn);
     let changes = drawn.shape.changes();

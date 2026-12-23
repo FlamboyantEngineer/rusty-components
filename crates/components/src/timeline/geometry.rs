@@ -95,6 +95,7 @@ pub(crate) fn step(date: Date, scale: TimelineScale, count: i64) -> Date {
 
 /// The first and last day the chart supports (`planningDateRange`): a year inside each end of the
 /// four-digit years, so every unit around a supported day is a real date (RC-TIMELINE-1.2).
+#[expect(clippy::expect_used, reason = "both ends are constant, real dates")]
 pub(crate) fn supported_days() -> (Date, Date) {
     let day = |year, month, day| Date::new(year, month, day).expect("a real day");
     (day(2, 1, 1), day(9998, 12, 31))

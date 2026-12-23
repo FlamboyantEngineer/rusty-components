@@ -233,7 +233,7 @@ impl GridSizePicker {
         let (rect, _) = ui.allocate_exact_size(total, Sense::hover());
         let grid_rect = Rect::from_min_size(rect.min + vec2(pad, pad), grid_size);
         let response = ui.interact(grid_rect, id, Sense::hover());
-        let label = self.label.clone();
+        let label = self.label;
         ui.ctx().accesskit_node_builder(id, |node| {
             node.set_role(accesskit::Role::Grid);
             node.set_label(label);

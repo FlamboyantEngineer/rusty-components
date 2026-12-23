@@ -1,8 +1,6 @@
 //! Where a link of a document goes, for the reader to check before following it: the address in a
 //! tooltip, as a browser's status bar shows it, and on the link's node (RC-MARKDOWN-2.18).
 
-use std::fmt::Write as _;
-
 use egui::{Response, Ui};
 
 use crate::tooltip::tooltip;
@@ -67,7 +65,7 @@ fn shown_address(href: &str) -> String {
     for c in href.chars() {
         if misleads(c) || c.is_whitespace() {
             for byte in c.encode_utf8(&mut [0; 4]).bytes() {
-                let _ = write!(address, "%{byte:02X}");
+                crate::common::append(&mut address, format_args!("%{byte:02X}"));
             }
         } else {
             address.push(c);

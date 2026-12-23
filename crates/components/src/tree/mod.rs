@@ -770,8 +770,12 @@ impl<'a> Tree<'a> {
                     {
                         lines.push(Line::Loader { visit: index });
                     }
-                    let children: Vec<usize> = model::children(visits, index).collect();
-                    stack.extend(children.into_iter().rev());
+                    // Pushed in reverse so the first child pops first.
+                    let first = stack.len();
+                    stack.extend(model::children(visits, index));
+                    if let Some(children) = stack.get_mut(first..) {
+                        children.reverse();
+                    }
                 }
             }
         };

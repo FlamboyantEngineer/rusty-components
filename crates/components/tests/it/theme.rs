@@ -15,7 +15,7 @@ fn fonts_set_after_the_theme_leave_no_missing_weights() {
         ui.add(Button::new("Save"));
         ui.add(Heading::new("Files", 2));
         // egui's own widgets take the weights from the styles.
-        let _ = ui.button("Plain");
+        let _plain = ui.button("Plain");
         ui.heading("Notes");
     });
     install(&harness.ctx, Flavor::Reference);

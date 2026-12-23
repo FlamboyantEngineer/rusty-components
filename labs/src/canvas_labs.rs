@@ -512,7 +512,7 @@ pub fn diagram_canvas(ui: &mut Ui, state: &mut CanvasState) {
                     )
                     .ports(in_out("inlet", "outlet")),
                 );
-                lab.kinds.insert(id.clone(), request.kind.clone());
+                lab.kinds.insert(id.clone(), request.kind);
                 lab.event = format!("added {id}");
             }
             let selected: Vec<&str> = lab.selection.iter().map(String::as_str).collect();

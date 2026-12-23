@@ -828,6 +828,6 @@ mod tests {
         let question = Question::input("q", "Q").required(true);
         let answers = Answers::new();
         assert!(blocks(&question, &answers));
-        assert!(!blocks(&question.clone().disabled(true), &answers));
+        assert!(!blocks(&question.disabled(true), &answers));
     }
 }
