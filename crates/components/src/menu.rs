@@ -1389,7 +1389,7 @@ impl DropdownMenu {
 /// Opens a menu when `response` is right-clicked, at the pointer, or, while it has focus, by
 /// Shift+F10 or the Context Menu key, below it (RC-MENU-4).
 pub fn context_menu<R>(response: &Response, content: impl FnOnce(&mut Menu<'_>) -> R) -> Option<R> {
-    let open_keys = context_menu_shortcut(response, response.has_focus());
+    let open_keys = context_menu_shortcut(&response.ctx, response.has_focus());
     let keyed = Popup::is_id_open(&response.ctx, keyed_context_menu_id(response));
     if open_keys || (keyed && !response.secondary_clicked()) {
         keyed_context_menu(response, open_keys, content)
@@ -1412,9 +1412,9 @@ pub(crate) fn pointer_context_menu<R>(
 }
 
 /// Consumes either keyboard shortcut for the focused item's context menu.
-pub(crate) fn context_menu_shortcut(response: &Response, focused: bool) -> bool {
+pub(crate) fn context_menu_shortcut(ctx: &egui::Context, focused: bool) -> bool {
     focused
-        && response.ctx.input_mut(|input| {
+        && ctx.input_mut(|input| {
             input.consume_key(Modifiers::SHIFT, Key::F10)
                 || input.consume_key(Modifiers::NONE, Key::Menu)
         })
@@ -1460,7 +1460,7 @@ pub(crate) fn context_menu_keyed<R>(
 ) -> Option<R> {
     let ctx = &response.ctx;
     let keyed_id = keyed_context_menu_id(response);
-    let open_keys = context_menu_shortcut(response, focused);
+    let open_keys = context_menu_shortcut(ctx, focused);
     let pointer_open = Popup::is_id_open(ctx, Popup::default_response_id(response));
     let keyed_open = Popup::is_id_open(ctx, keyed_id);
     if !(response.secondary_clicked() || open_keys || pointer_open || keyed_open) {

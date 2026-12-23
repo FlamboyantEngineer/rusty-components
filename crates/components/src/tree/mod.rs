@@ -1284,7 +1284,7 @@ impl<'a> Tree<'a> {
         if (self.menu.is_none() && !pass.has_branches) || node.disabled {
             return;
         }
-        let open_keys = context_menu_shortcut(row, row.has_focus());
+        let open_keys = context_menu_shortcut(&row.ctx, row.has_focus());
         let secondary = row.secondary_clicked();
         let keyed = open_keys
             || (!secondary && egui::Popup::is_id_open(ui.ctx(), keyed_context_menu_id(row)));

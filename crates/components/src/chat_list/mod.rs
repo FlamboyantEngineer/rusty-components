@@ -481,12 +481,8 @@ impl ChatList<'_> {
                 // egui's own arrow navigation would move focus again.
                 list.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
             }
-            if rows.get(index).is_some_and(|&row| self.has_menu(row))
-                && list.input_mut(|input| {
-                    input.consume_key(Modifiers::SHIFT, Key::F10)
-                        || input.consume_key(Modifiers::NONE, Key::Menu)
-                })
-            {
+            let has_menu = rows.get(index).is_some_and(|&row| self.has_menu(row));
+            if crate::menu::context_menu_shortcut(list.ctx(), has_menu) {
                 keyed_menu = Some(index);
             }
         }

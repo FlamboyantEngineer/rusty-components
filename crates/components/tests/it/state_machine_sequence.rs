@@ -427,3 +427,36 @@ fn rc_state_machine_view_6_4_an_empty_sequence_shows_a_focusable_note() {
     assert!(harness.query_by_role(Role::Note).is_none());
     harness.get_by_role_and_label(Role::Button, "First");
 }
+
+// RC-STATE-MACHINE-VIEW-5.4: the Context Menu key asks for the menu of what has focus, as
+// Shift+F10 does.
+#[test]
+fn rc_state_machine_view_5_4_the_context_menu_key_asks_for_the_menu() {
+    for (modifiers, key) in [(Modifiers::SHIFT, Key::F10), (Modifiers::NONE, Key::Menu)] {
+        let mut harness = sequence(owner());
+        harness.run();
+        for (name, logged) in [
+            ("Review", "menu review true"),
+            ("rework", "menu transition rework true"),
+        ] {
+            harness.get_by_role_and_label(Role::Button, name).focus();
+            harness.run();
+            take_log(&mut harness);
+            harness.key_press_modifiers(modifiers, key);
+            harness.run();
+            let log = take_log(&mut harness);
+            assert!(log.contains(&logged.to_owned()), "{key:?} {name}: {log:?}");
+        }
+        let mut empty = owner();
+        empty.states.clear();
+        let mut harness = sequence(empty);
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::Note, "Flow states")
+            .focus();
+        harness.run();
+        harness.key_press_modifiers(modifiers, key);
+        harness.run();
+        assert_eq!(take_log(&mut harness), ["menu background true"], "{key:?}");
+    }
+}

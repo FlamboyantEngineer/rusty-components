@@ -18,6 +18,7 @@ use super::sequence_layout::{
     layout_sequence,
 };
 use super::{StateCount, StateMachineState, StateMachineTransition, describe_state};
+use crate::menu::context_menu_shortcut;
 use crate::{Badge, BadgeVariant, Glyph, Size, Tone, common::paint_focus_halo, strings};
 
 /// `clip-path: polygon(… calc(100% - 12px) 0, 100% 50% …, 12px 50%)`: the chevron's point and
@@ -759,7 +760,7 @@ fn state_row(
                     moved = Some(state.id.clone());
                 }
             }
-            if ui.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::F10)) {
+            if context_menu_shortcut(ui.ctx(), true) {
                 result.context_menu = Some(SequenceContextMenu {
                     target: SequenceMenuTarget::State(state.id.clone()),
                     anchor: rect.left_bottom(),
@@ -867,8 +868,7 @@ fn label_responses(
             }
             result.transition_action = Some(transition.id.clone());
         }
-        let keyed = response.has_focus()
-            && ui.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::F10));
+        let keyed = context_menu_shortcut(ui.ctx(), response.has_focus());
         if response.secondary_clicked() || keyed {
             result.context_menu = Some(SequenceContextMenu {
                 target: SequenceMenuTarget::Transition(transition.id.clone()),
@@ -1136,8 +1136,7 @@ fn empty_note(
     if crate::focus_visible(&response) {
         paint_focus_halo(ui.painter(), rect, corner, theme);
     }
-    let keyed =
-        response.has_focus() && ui.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::F10));
+    let keyed = context_menu_shortcut(ui.ctx(), response.has_focus());
     (response.secondary_clicked() || keyed).then(|| SequenceContextMenu {
         target: SequenceMenuTarget::Background,
         anchor: if keyed {
