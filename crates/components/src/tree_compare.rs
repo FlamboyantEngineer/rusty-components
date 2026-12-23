@@ -97,15 +97,11 @@ struct RowIndex {
     parent: Vec<Option<usize>>,
 }
 
-/// The row at `path` in `rows`.
-#[expect(
-    clippy::expect_used,
-    reason = "every row path has at least its top-level index"
-)]
-fn row_at<'r>(rows: &'r [ComparedTreeRow], path: &[u32]) -> &'r ComparedTreeRow {
-    let (first, rest) = path.split_first().expect("a row path is never empty");
-    rest.iter().fold(&rows[*first as usize], |row, at| {
-        &row.children[*at as usize]
+/// The row at `path` in `rows`, if the path leads to one.
+fn row_at<'r>(rows: &'r [ComparedTreeRow], path: &[u32]) -> Option<&'r ComparedTreeRow> {
+    let (first, rest) = path.split_first()?;
+    rest.iter().try_fold(rows.get(*first as usize)?, |row, at| {
+        row.children.get(*at as usize)
     })
 }
 
@@ -118,7 +114,9 @@ impl RowIndex {
             .map(|at| (vec![at], None))
             .collect();
         while let Some((path, parent)) = stack.pop() {
-            let row = row_at(rows, &path);
+            let Some(row) = row_at(rows, &path) else {
+                continue;
+            };
             let place = index.order.len();
             index.position.insert(row.id.clone(), place);
             index.parent.push(parent);
@@ -136,14 +134,14 @@ impl RowIndex {
     fn rows<'r>(
         &self,
         rows: &'r [ComparedTreeRow],
-    ) -> impl DoubleEndedIterator<Item = &'r ComparedTreeRow> + ExactSizeIterator {
-        self.order.iter().map(move |path| row_at(rows, path))
+    ) -> impl DoubleEndedIterator<Item = &'r ComparedTreeRow> {
+        self.order.iter().filter_map(move |path| row_at(rows, path))
     }
 
     fn row<'r>(&self, rows: &'r [ComparedTreeRow], id: &str) -> Option<&'r ComparedTreeRow> {
         self.position
             .get(id)
-            .map(|at| row_at(rows, &self.order[*at]))
+            .and_then(|at| row_at(rows, self.order.get(*at)?))
     }
 
     /// The row with a difference after (`forward`) or before the row `from`, wrapping around
@@ -165,8 +163,9 @@ impl RowIndex {
                 (false, true) => count - 1,
                 (false, false) => (at + count - 1) % count,
             };
-            let row = row_at(rows, &self.order[at]);
-            if row.change != TreeChange::Unchanged {
+            if let Some(row) = self.order.get(at).and_then(|path| row_at(rows, path))
+                && row.change != TreeChange::Unchanged
+            {
                 return Some(row);
             }
         }
@@ -181,13 +180,15 @@ impl RowIndex {
         expanded: &BTreeSet<String>,
     ) -> Vec<String> {
         let mut hidden = Vec::new();
-        let mut at = self.position.get(id).and_then(|place| self.parent[*place]);
+        let parent_of = |place: usize| self.parent.get(place).copied().flatten();
+        let mut at = self.position.get(id).and_then(|place| parent_of(*place));
         while let Some(parent) = at {
-            let parent_id = &row_at(rows, &self.order[parent]).id;
-            if !expanded.contains(parent_id) {
-                hidden.push(parent_id.clone());
+            if let Some(row) = self.order.get(parent).and_then(|path| row_at(rows, path))
+                && !expanded.contains(&row.id)
+            {
+                hidden.push(row.id.clone());
             }
-            at = self.parent[parent];
+            at = parent_of(parent);
         }
         hidden
     }
@@ -308,15 +309,22 @@ fn tree_nodes(rows: &[ComparedTreeRow], index: &RowIndex) -> Vec<TreeNode> {
     // The children built so far of each row, last first.
     let mut below: Vec<Vec<TreeNode>> = Vec::new();
     below.resize_with(index.order.len(), Vec::new);
-    for (place, row) in (0..index.order.len()).zip(index.rows(rows)).rev() {
-        let mut children = std::mem::take(&mut below[place]);
+    for (place, path) in index.order.iter().enumerate().rev() {
+        let Some(row) = row_at(rows, path) else {
+            continue;
+        };
+        let mut children = below.get_mut(place).map(std::mem::take).unwrap_or_default();
         children.reverse();
         let name = name_row(row);
         let node = TreeNode::new(row.id.clone(), name.clone())
             .text_value(name)
             .children(children);
-        match index.parent[place] {
-            Some(parent) => below[parent].push(node),
+        match index.parent.get(place).copied().flatten() {
+            Some(parent) => {
+                if let Some(siblings) = below.get_mut(parent) {
+                    siblings.push(node);
+                }
+            }
             None => roots.push(node),
         }
     }

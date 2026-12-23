@@ -35,7 +35,9 @@ pub fn resolve_zoom_levels(levels: Option<&[f64]>) -> Vec<f64> {
         Some(levels)
             if levels.len() >= 2
                 && levels.iter().all(|level| level.is_finite() && *level > 0.0)
-                && levels.windows(2).all(|pair| pair[0] < pair[1]) =>
+                && levels
+                    .array_windows()
+                    .all(|&[first, second]| first < second) =>
         {
             levels.to_vec()
         }

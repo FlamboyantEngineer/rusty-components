@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::common::flag;
 use crate::text_match::{MatchOptions, split_match_terms, terms_matcher};
 
 use super::TreeNode;
@@ -25,7 +26,7 @@ pub(crate) fn children<'v>(
     visits: &'v [Visit<'_>],
     index: usize,
 ) -> impl Iterator<Item = usize> + 'v {
-    let end = visits[index].end;
+    let end = visits.get(index).map_or(index, |visit| visit.end);
     std::iter::successors(Some(index + 1), move |&child| {
         visits.get(child).map(|visit| visit.end)
     })
@@ -55,8 +56,14 @@ pub(crate) fn preorder(nodes: &[TreeNode]) -> Vec<Visit<'_>> {
     }
     // Descendants come after their ancestors, so a backward pass closes every subtree.
     for index in (0..visits.len()).rev() {
-        if let Some(parent) = visits[index].parent {
-            visits[parent].end = visits[parent].end.max(visits[index].end);
+        let Some((parent, end)) = visits
+            .get(index)
+            .and_then(|visit| Some((visit.parent?, visit.end)))
+        else {
+            continue;
+        };
+        if let Some(parent) = visits.get_mut(parent) {
+            parent.end = parent.end.max(end);
         }
     }
     visits
@@ -97,7 +104,7 @@ pub(crate) fn filter_shown(visits: &[Visit<'_>], filter: &str) -> Option<BTreeSe
         // A descendant of a match shows.
         let ancestor_shown = visit
             .parent
-            .is_some_and(|parent| matched[parent] || ancestor_matched[parent]);
+            .is_some_and(|parent| flag(&matched, parent) || flag(&ancestor_matched, parent));
         matched.push(here_matched);
         ancestor_matched.push(ancestor_shown);
         if here_matched || ancestor_shown {
@@ -107,7 +114,7 @@ pub(crate) fn filter_shown(visits: &[Visit<'_>], filter: &str) -> Option<BTreeSe
                 if !shown.insert(here) {
                     break;
                 }
-                at = visits[here].parent;
+                at = visits.get(here).and_then(|visit| visit.parent);
             }
         }
     }
@@ -126,11 +133,11 @@ pub(crate) fn match_ancestors(visits: &[Visit<'_>], filter: &str) -> BTreeSet<St
     for visit in visits {
         if holds_terms(visit.node.text()) {
             let mut at = visit.parent;
-            while let Some(here) = at {
-                if !open.insert(visits[here].node.id.clone()) {
+            while let Some(up) = at.and_then(|here| visits.get(here)) {
+                if !open.insert(up.node.id.clone()) {
                     break;
                 }
-                at = visits[here].parent;
+                at = up.parent;
             }
         }
     }
@@ -180,7 +187,9 @@ pub(crate) fn select_descendants(visits: &[Visit<'_>], selected: &mut BTreeSet<S
     let mut covered = Vec::with_capacity(visits.len());
     for visit in visits {
         let node = visit.node;
-        let inherited = visit.parent.is_some_and(|parent: usize| covered[parent]);
+        let inherited = visit
+            .parent
+            .is_some_and(|parent: usize| flag(&covered, parent));
         let own = !node.disabled && selected.contains(&node.id);
         if inherited && !own && !node.disabled {
             missing.push(node.id.clone());
@@ -221,12 +230,12 @@ pub(crate) fn indeterminate(visits: &[Visit<'_>], selected: &BTreeSet<String>) -
     for visit in visits {
         if selected.contains(&visit.node.id) {
             let mut at = visit.parent;
-            while let Some(here) = at {
-                let id = &visits[here].node.id;
+            while let Some(up) = at.and_then(|here| visits.get(here)) {
+                let id = &up.node.id;
                 if selected.contains(id) || !mixed.insert(id.clone()) {
                     break;
                 }
-                at = visits[here].parent;
+                at = up.parent;
             }
         }
     }
@@ -264,7 +273,9 @@ pub(crate) fn sections(visits: &[Visit<'_>]) -> (Vec<usize>, Sections) {
                     groups.push((id.clone(), label.clone(), Vec::new()));
                     groups.len() - 1
                 });
-                groups[at].2.push(index);
+                if let Some((_, _, members)) = groups.get_mut(at) {
+                    members.push(index);
+                }
             }
         }
     }

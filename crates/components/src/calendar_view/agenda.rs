@@ -22,7 +22,7 @@ pub(super) fn show(
     let tokens = theme.tokens;
     let border = theme.border();
     let days: Vec<Date> = match range {
-        AgendaRange::Week => layout::week_days(run.focus, run.first_day),
+        AgendaRange::Week => layout::week_days(run.focus, run.first_day).to_vec(),
         AgendaRange::Month => {
             let first = run.focus.month_start(0);
             let count = first.month_start(1).days() - first.days();
@@ -104,7 +104,9 @@ pub(super) fn show(
         // `.ui-calendar-view__agenda-events { gap: 2px; padding: 4px 6px 6px }`.
         ui.add_space(4.0);
         for placed in events {
-            let title = &run.events[placed.index].title;
+            let Some(title) = run.events.get(placed.index).map(|event| &event.title) else {
+                continue;
+            };
             let inner = width - 12.0;
             let time_width = (inner * 0.4).min(176.0);
             let title_width = inner - 3.0 - 16.0 - time_width - 12.0;

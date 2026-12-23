@@ -798,6 +798,18 @@ pub(crate) fn hold_strip_wheel<R>(
     }
 }
 
+/// The flag at `at` of a list kept beside another, false past its end.
+pub(crate) fn flag(flags: &[bool], at: usize) -> bool {
+    flags.get(at).copied().unwrap_or(false)
+}
+
+/// Sets the flag at `at` of a list kept beside another; past its end it changes nothing.
+pub(crate) fn set_flag(flags: &mut [bool], at: usize, value: bool) {
+    if let Some(slot) = flags.get_mut(at) {
+        *slot = value;
+    }
+}
+
 /// Appends formatted text to `out`, as `write!` does. Writing to a `String` cannot fail: its
 /// `fmt::Write` implementation always answers `Ok`, so there is no error to drop.
 pub(crate) fn append(out: &mut String, args: std::fmt::Arguments<'_>) {

@@ -130,27 +130,38 @@ pub(crate) fn is_reduced_motion(ui: &Ui) -> bool {
 /// A SMIL value track: `values` at `times` (seconds), eased between by `splines` (one per
 /// interval) or linearly when `splines` is empty.
 fn track(t: f32, times: &[f32], values: &[f32], splines: &[[f32; 4]]) -> f32 {
-    let last = times.len() - 1;
-    if t >= times[last] {
-        return values[last];
+    let (Some(&last_time), Some(&last_value)) = (times.last(), values.last()) else {
+        return 0.0;
+    };
+    if t >= last_time {
+        return last_value;
     }
-    let index = times.windows(2).position(|pair| t < pair[1]).unwrap_or(0);
-    let span = times[index + 1] - times[index];
+    let index = times
+        .array_windows()
+        .position(|&[_, next]| t < next)
+        .unwrap_or(0);
+    let (Some(&[start, end]), Some(&[from, to])) = (
+        times.array_windows().nth(index),
+        values.array_windows().nth(index),
+    ) else {
+        return last_value;
+    };
+    let span = end - start;
     let mut progress = if span > 0.0 {
-        ((t - times[index]) / span).clamp(0.0, 1.0)
+        ((t - start) / span).clamp(0.0, 1.0)
     } else {
         1.0
     };
     if let Some([x1, y1, x2, y2]) = splines.get(index) {
         progress = crate::progress::cubic_bezier(*x1, *y1, *x2, *y2, progress);
     }
-    values[index] + (values[index + 1] - values[index]) * progress
+    from + (to - from) * progress
 }
 
 /// A SMIL discrete track: each value holds from its time to the next.
 fn discrete(t: f32, times: &[f32], values: &[f32]) -> f32 {
     let index = times.iter().rposition(|time| t >= *time).unwrap_or(0);
-    values[index]
+    values.get(index).copied().unwrap_or_default()
 }
 
 /// Strokes the flattened path `d`, each point moved by `map`, `width` wide on the view box.
@@ -265,7 +276,10 @@ fn page_outline(angle: f32) -> String {
 /// Whether `point` lies inside the closed polygon `outline` (even-odd).
 fn is_inside(point: Pos2, outline: &[Pos2]) -> bool {
     let mut inside = false;
-    let mut previous = outline[outline.len() - 1];
+    let Some(&last) = outline.last() else {
+        return false;
+    };
+    let mut previous = last;
     for &current in outline {
         if (current.y > point.y) != (previous.y > point.y)
             && point.x
@@ -299,10 +313,10 @@ fn behind_page(points: &[Pos2], page: &[Pos2]) -> Vec<Vec<Pos2>> {
             run.push(point);
         }
     };
-    for pair in points.windows(2) {
-        let steps = (pair[0].distance(pair[1]) / 0.2).ceil().max(1.0);
+    for &[first, second] in points.array_windows() {
+        let steps = (first.distance(second) / 0.2).ceil().max(1.0);
         for step in 0..steps as usize {
-            keep(pair[0].lerp(pair[1], step as f32 / steps));
+            keep(first.lerp(second, step as f32 / steps));
         }
     }
     if let Some(last) = points.last() {
@@ -333,7 +347,9 @@ fn book(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
     // At the midpoint of a turn the edges nearly double back on themselves. egui limits
     // sharp joins on open strokes only, so close the page explicitly at the spine.
     let mut outline = view.points(&page);
-    outline.push(outline[0]);
+    if let Some(&first) = outline.first() {
+        outline.push(first);
+    }
     draw::polyline(painter, &outline, false, width, color, true);
 }
 
@@ -582,7 +598,8 @@ fn leap(index: usize, t: f32) -> Option<Leap> {
     let swell = [0.0, start, start + 0.35, start + 0.7, 2.7];
     let width = track(t, &swell, &[1.0, 1.0, 2.25, 1.0, 1.0], &[]);
     let knockout = track(t, &swell, &[3.5, 3.5, 4.75, 3.5, 3.5], &[]);
-    let arc: Vec<Pos2> = path::flatten(LINKS[index], 0.1)
+    let link = LINKS.get(index)?;
+    let arc: Vec<Pos2> = path::flatten(link, 0.1)
         .into_iter()
         .flat_map(|subpath| subpath.points)
         .collect();
@@ -597,16 +614,16 @@ fn leap(index: usize, t: f32) -> Option<Leap> {
 
 /// The distance from `point` to the polyline `line`.
 fn distance_to(point: Pos2, line: &[Pos2]) -> f32 {
-    line.windows(2)
-        .map(|pair| {
-            let along = pair[1] - pair[0];
+    line.array_windows()
+        .map(|&[first, second]| {
+            let along = second - first;
             let size = along.length_sq();
             let at = if size > 0.0 {
-                ((point - pair[0]).dot(along) / size).clamp(0.0, 1.0)
+                ((point - first).dot(along) / size).clamp(0.0, 1.0)
             } else {
                 0.0
             };
-            point.distance(pair[0] + along * at)
+            point.distance(first + along * at)
         })
         .fold(f32::INFINITY, f32::min)
 }
@@ -631,10 +648,10 @@ fn knock_out(points: &[Pos2], leaps: &[Leap]) -> Vec<Vec<Pos2>> {
             run.push(point);
         }
     };
-    for pair in points.windows(2) {
-        let steps = (pair[0].distance(pair[1]) / 0.2).ceil().max(1.0);
+    for &[first, second] in points.array_windows() {
+        let steps = (first.distance(second) / 0.2).ceil().max(1.0);
         for step in 0..steps as usize {
-            keep(pair[0].lerp(pair[1], step as f32 / steps));
+            keep(first.lerp(second, step as f32 / steps));
         }
     }
     if let Some(last) = points.last() {

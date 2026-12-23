@@ -18,7 +18,7 @@ use crate::{
 /// `March 2026`.
 pub(crate) fn month_heading(month: Date) -> String {
     let (year, month, _) = month.ymd();
-    format!("{} {year}", crate::date::MONTH_NAMES[month as usize - 1])
+    format!("{} {year}", crate::date::month_name(month))
 }
 
 /// The id of `date`'s button in the calendar `calendar`.
@@ -31,8 +31,8 @@ pub(crate) fn day_name(date: Date) -> String {
     let (year, month, day) = date.ymd();
     format!(
         "{}, {} {day}, {year}",
-        crate::date::WEEKDAY_NAMES[date.weekday() as usize],
-        crate::date::MONTH_NAMES[month as usize - 1]
+        date.long_weekday_name(),
+        crate::date::month_name(month)
     )
 }
 

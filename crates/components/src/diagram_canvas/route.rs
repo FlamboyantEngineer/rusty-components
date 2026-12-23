@@ -504,14 +504,14 @@ fn simplify(points: &[Pos2]) -> Vec<Pos2> {
 /// The point halfway along a polyline.
 fn polyline_middle(points: &[Pos2]) -> Pos2 {
     let total: f32 = points
-        .windows(2)
-        .map(|pair| (pair[1] - pair[0]).length())
+        .array_windows()
+        .map(|&[first, second]| (second - first).length())
         .sum();
     let mut remaining = total / 2.0;
-    for pair in points.windows(2) {
-        let size = (pair[1] - pair[0]).length();
+    for &[first, second] in points.array_windows() {
+        let size = (second - first).length();
         if remaining <= size && size > 0.0 {
-            return pair[0] + (pair[1] - pair[0]) * (remaining / size);
+            return first + (second - first) * (remaining / size);
         }
         remaining -= size;
     }
@@ -628,12 +628,12 @@ fn crosses_box(a: Pos2, b: Pos2, rect: Rect) -> bool {
 fn measure(points: &[Pos2], boxes: [Rect; 2]) -> (usize, f32) {
     let mut crossings = 0;
     let mut size = 0.0;
-    for pair in points.windows(2) {
+    for &[first, second] in points.array_windows() {
         crossings += boxes
             .iter()
-            .filter(|rect| crosses_box(pair[0], pair[1], **rect))
+            .filter(|rect| crosses_box(first, second, **rect))
             .count();
-        size += (pair[1] - pair[0]).length();
+        size += (second - first).length();
     }
     (crossings, size)
 }

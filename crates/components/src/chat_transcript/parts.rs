@@ -9,7 +9,6 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Avatar, AvatarGroup, Date, Popover, UserIdentity,
     common::{focus_visible, galley, live_region, paint_focus_halo},
-    date::{MONTH_NAMES, WEEKDAY_NAMES},
     relative_time::Clock,
     strings,
 };
@@ -135,8 +134,8 @@ fn full_date(date: Date) -> String {
     let (year, month, day) = date.ymd();
     format!(
         "{}, {} {day}, {year}",
-        WEEKDAY_NAMES[date.weekday() as usize],
-        MONTH_NAMES[month as usize - 1]
+        date.long_weekday_name(),
+        crate::date::month_name(month)
     )
 }
 

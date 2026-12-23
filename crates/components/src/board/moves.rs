@@ -113,7 +113,7 @@ pub(super) fn drop_spot(
     let Some(index) = index else {
         return Some((None, position, f32::NAN));
     };
-    let (target, top, bottom) = &cards[index];
+    let (target, top, bottom) = cards.get(index)?;
     // Beside itself, or just after the card before it, leaves it where it is.
     let own = cards.iter().position(|(key, _, _)| key == dragged);
     let unchanged = match (own, position) {

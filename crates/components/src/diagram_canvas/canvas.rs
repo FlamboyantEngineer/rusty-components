@@ -358,10 +358,9 @@ pub(super) fn show(
         let hit = at.and_then(|at| {
             drawn_edges.iter().rev().find(|edge| {
                 edge.label.is_some_and(|label| label.contains(at))
-                    || edge
-                        .points
-                        .windows(2)
-                        .any(|pair| distance_to_segment(at, pair[0], pair[1]) <= EDGE_HIT * scale)
+                    || edge.points.array_windows().any(|&[first, second]| {
+                        distance_to_segment(at, first, second) <= EDGE_HIT * scale
+                    })
             })
         });
         if let Some(edge) = hit {

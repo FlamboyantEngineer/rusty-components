@@ -573,8 +573,8 @@ fn draw_mode(
                 .collect();
             // `.ui-signature-pad__stroke { stroke-width: 2.5px }`, a dot where it does not move.
             let still = points
-                .windows(2)
-                .all(|pair| pair[0].distance(pair[1]) < 0.01);
+                .array_windows()
+                .all(|&[first, second]| first.distance(second) < 0.01);
             if still {
                 if let Some(at) = points.first() {
                     painter.circle_filled(*at, 1.25, ink);

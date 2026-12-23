@@ -78,7 +78,11 @@ pub(crate) fn polyline(
     // Round caps, as the SVG's round line caps; a translucent line keeps butt ends, where a cap
     // would darken the overlap.
     if round && color.is_opaque() {
-        for point in [points[0], points[points.len() - 1]] {
+        for point in [points.first(), points.last()]
+            .into_iter()
+            .flatten()
+            .copied()
+        {
             painter.circle_filled(point, width / 2.0, color);
         }
     }
@@ -105,20 +109,24 @@ pub(crate) fn dashed(
         return;
     }
     let mut line = points.to_vec();
-    if closed {
-        line.push(points[0]);
+    if closed && let Some(&first) = points.first() {
+        line.push(first);
     }
     let length = polyline_length(&line);
     // Where the pattern starts: `offset` into it, so the first entry begins at -offset.
     let mut at = -offset.rem_euclid(period);
     let mut index = 0;
     while at < length {
-        let size = pattern[index % pattern.len()];
+        let Some(&size) = pattern.get(index % pattern.len()) else {
+            return;
+        };
         if index % 2 == 0 && at + size >= 0.0 {
             let run = sub_polyline(&line, at.max(0.0), (at + size).min(length));
             polyline(painter, &run, false, width, color, true);
-            if run.len() == 2 && run[0] == run[1] {
-                painter.circle_filled(run[0], width / 2.0, color);
+            if let &[first, second] = run.as_slice()
+                && first == second
+            {
+                painter.circle_filled(first, width / 2.0, color);
             }
         }
         at += size;
@@ -158,8 +166,8 @@ pub(crate) fn fan(painter: &Painter, points: &[Pos2], color: Color32) {
 /// The length of a polyline.
 pub(crate) fn polyline_length(points: &[Pos2]) -> f32 {
     points
-        .windows(2)
-        .map(|pair| pair[0].distance(pair[1]))
+        .array_windows()
+        .map(|&[first, second]| first.distance(second))
         .sum()
 }
 
@@ -167,21 +175,21 @@ pub(crate) fn polyline_length(points: &[Pos2]) -> f32 {
 pub(crate) fn sub_polyline(points: &[Pos2], from: f32, to: f32) -> Vec<Pos2> {
     let mut run = Vec::new();
     let mut walked = 0.0;
-    for pair in points.windows(2) {
-        let size = pair[0].distance(pair[1]);
+    for &[first, second] in points.array_windows() {
+        let size = first.distance(second);
         let (start, end) = (walked, walked + size);
         walked = end;
         if end < from || start > to || size == 0.0 {
             continue;
         }
-        let at = |distance: f32| pair[0].lerp(pair[1], ((distance - start) / size).clamp(0.0, 1.0));
+        let at = |distance: f32| first.lerp(second, ((distance - start) / size).clamp(0.0, 1.0));
         if run.is_empty() {
             run.push(at(from.max(start)));
         }
         run.push(at(to.min(end)));
     }
-    if run.len() == 1 {
-        run.push(run[0]);
+    if let &[only] = run.as_slice() {
+        run.push(only);
     }
     run
 }
