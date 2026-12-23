@@ -290,7 +290,10 @@ impl CardGrid {
                     });
                     step = keys;
                     let (enter, space) = ui.input(|input| {
-                        (input.key_pressed(Key::Enter), input.key_pressed(Key::Space))
+                        (
+                            crate::common::press::down(input, Key::Enter),
+                            crate::common::press::down(input, Key::Space),
+                        )
                     });
                     if enter {
                         self.press(selection, &item.key, &mut selection_changed, &mut action);

@@ -478,11 +478,11 @@ impl SelectField<'_> {
         };
         let trigger_rect = frame_rect;
         // The trigger takes presses on the frame not taken by a chip.
-        let trigger = ui.interact(
+        let trigger = crate::common::press::once(ui.interact(
             trigger_rect,
             trigger_id,
             crate::common::press_sense(!self.options.enabled || !ui.is_enabled()),
-        );
+        ));
         let label = self.options.label.clone();
         let shown_for_info = shown.clone();
         trigger.widget_info(|| {
@@ -1065,8 +1065,10 @@ fn list_keys(
         (
             input.consume_key(Modifiers::NONE, Key::ArrowDown),
             input.consume_key(Modifiers::NONE, Key::ArrowUp),
-            memory.open && input.consume_key(Modifiers::NONE, Key::Enter),
-            memory.open && !filterable && input.consume_key(Modifiers::NONE, Key::Space),
+            memory.open && crate::common::press::take(input, Modifiers::NONE, Key::Enter),
+            memory.open
+                && !filterable
+                && crate::common::press::take(input, Modifiers::NONE, Key::Space),
         )
     });
     if down || up {

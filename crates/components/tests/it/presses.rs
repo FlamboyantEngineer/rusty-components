@@ -188,3 +188,165 @@ fn a_command_press_still_selects_a_row() {
     });
     assert!(opened.is_empty(), "{opened:?}");
 }
+
+/// Focuses the control named `label`, holds `key` on it and gives `read` of the state after each
+/// of the five passes.
+fn held<S, T>(
+    harness: &mut Harness<'_, S>,
+    (role, label): (Role, &str),
+    key: Key,
+    read: impl Fn(&S) -> T,
+) -> Vec<T> {
+    harness.run_steps(2);
+    harness.get_by_role_and_label(role, label).focus();
+    harness.run_steps(2);
+    (0..5)
+        .map(|step| {
+            harness.input_mut().events.push(Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: step > 0,
+                modifiers: Modifiers::NONE,
+            });
+            harness.step();
+            read(harness.state())
+        })
+        .collect()
+}
+
+// RC-FOCUS-1.4: a held Enter opens a closed select or cascader and picks nothing.
+#[test]
+fn a_held_enter_opens_a_list_and_picks_nothing() {
+    use rusty_components::{CascaderField, CascaderOption, PickerOption, SelectField};
+    let mut harness = Harness::new_ui_state(
+        |ui, (value, open): &mut (Option<String>, bool)| {
+            let options = ["Apple", "Pear"].map(|name| PickerOption::new(name, name));
+            *open = SelectField::single("Fruit", value)
+                .options(options)
+                .show(ui)
+                .open;
+        },
+        (None, false),
+    );
+    let seen = held(
+        &mut harness,
+        (Role::ComboBox, "Fruit"),
+        Key::Enter,
+        Clone::clone,
+    );
+    assert_eq!(seen, vec![(None, true); 5]);
+    let mut harness = Harness::new_ui_state(
+        |ui, (value, open): &mut (Option<Vec<String>>, bool)| {
+            let items = ["Apple", "Pear"].map(|name| CascaderOption::new(name, name));
+            *open = CascaderField::new("Fruit", value)
+                .options(&items)
+                .show(ui)
+                .open;
+        },
+        (None, false),
+    );
+    let seen = held(
+        &mut harness,
+        (Role::Button, "Fruit"),
+        Key::Enter,
+        Clone::clone,
+    );
+    assert_eq!(seen.last(), Some(&(None, true)));
+    assert!(seen.iter().all(|(value, _)| value.is_none()));
+}
+
+// RC-FOCUS-1.4: a held key acts once in a tree, a list, a tag group and a reaction bar.
+#[test]
+fn a_held_key_acts_once_in_a_collection() {
+    use rusty_components::{Reaction, ReactionBar, Tag, TagGroup, Tree, TreeNode, TreeState};
+    let nodes = [TreeNode::new("fruit", "Fruit").children(vec![TreeNode::new("pear", "Pear")])];
+    let mut harness = Harness::new_ui_state(
+        move |ui, state: &mut TreeState| {
+            let _ = Tree::new("tree", "Produce")
+                .selection_mode(SelectionMode::Multiple)
+                .show(ui, &nodes, state, |_, _| {});
+        },
+        TreeState::default(),
+    );
+    let fruit = (Role::TreeItem, "Fruit");
+    let chosen = held(&mut harness, fruit, Key::Space, |state| {
+        state.selected.len()
+    });
+    assert_eq!(chosen, [1; 5]);
+
+    let mut harness = Harness::new_ui_state(
+        |ui, selection: &mut BTreeSet<String>| {
+            let _ = TagGroup::new("Labels")
+                .selection_mode(SelectionMode::Multiple)
+                .show(ui, &[Tag::new("a", "Alpha")], selection);
+        },
+        BTreeSet::new(),
+    );
+    let chosen = held(
+        &mut harness,
+        (Role::Row, "Alpha"),
+        Key::Space,
+        BTreeSet::len,
+    );
+    assert_eq!(chosen, [1; 5]);
+
+    let mut harness = Harness::new_ui_state(
+        |ui, toggled: &mut usize| {
+            let reactions = [Reaction::new("👍").count(2)];
+            *toggled += usize::from(ReactionBar::new(&reactions).show(ui).toggled.is_some());
+        },
+        0,
+    );
+    let toggled = held(&mut harness, (Role::Button, "👍 2"), Key::Enter, |count| {
+        *count
+    });
+    assert_eq!(toggled, [1; 5]);
+
+    let mut harness = Harness::new_ui_state(
+        |ui, selection: &mut BTreeSet<String>| {
+            let entries = [ListViewItem::new("a", "Alpha").into()];
+            ListView::new("list")
+                .selection_mode(SelectionMode::Multiple)
+                .show(ui, &entries, selection, |_, _| ());
+        },
+        BTreeSet::new(),
+    );
+    let chosen = held(
+        &mut harness,
+        (Role::Row, "Alpha"),
+        Key::Space,
+        BTreeSet::len,
+    );
+    assert_eq!(chosen, [1; 5]);
+}
+
+// RC-FOCUS-1.4, RC-DIALOG-6.1: a held Control+Enter runs a dialog's primary action once.
+#[test]
+fn a_held_submit_runs_a_dialogs_action_once() {
+    use rusty_components::{Dialog, DialogAction, DialogActionKind};
+    let mut harness = Harness::new_ui_state(
+        |ui, ran: &mut usize| {
+            let response = Dialog::new("dialog")
+                .title("New plan")
+                .primary_action(DialogAction::new("Create"))
+                .show(ui.ctx(), &mut true, |ui, _| {
+                    ui.label("Body");
+                });
+            *ran += usize::from(response.action == Some(DialogActionKind::Primary));
+        },
+        0,
+    );
+    harness.run_steps(3);
+    for step in 0..5 {
+        harness.input_mut().events.push(Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: step > 0,
+            modifiers: Modifiers::COMMAND,
+        });
+        harness.step();
+    }
+    assert_eq!(*harness.state(), 1);
+}

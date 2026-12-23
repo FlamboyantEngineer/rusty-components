@@ -712,7 +712,9 @@ impl<'a> Timeline<'a> {
                     } else {
                         Sense::click()
                     };
-                    let response = crate::common::drag::primary(ui.interact(rect, item_id, sense));
+                    let response = crate::common::drag::primary(crate::common::press::once(
+                        ui.interact(rect, item_id, sense),
+                    ));
                     let selected = self
                         .selection
                         .as_ref()

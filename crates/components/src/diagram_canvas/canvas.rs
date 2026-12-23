@@ -1171,10 +1171,10 @@ fn node_key(ui: &Ui, editing: bool) -> Option<NodeKey> {
             return Some(NodeKey::Remove);
         }
         let toggle = input.modifiers.shift || input.modifiers.command;
-        if input.consume_key(input.modifiers, Key::Space) {
+        if crate::common::press::take(input, input.modifiers, Key::Space) {
             return Some(NodeKey::Toggle(toggle));
         }
-        if input.consume_key(Modifiers::NONE, Key::Enter) {
+        if crate::common::press::take(input, Modifiers::NONE, Key::Enter) {
             return Some(NodeKey::Finish);
         }
         if input.consume_key(Modifiers::NONE, Key::Escape) {

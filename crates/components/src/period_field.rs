@@ -328,7 +328,7 @@ impl<'a> PeriodField<'a> {
         let top_left = ui.cursor().min;
         let trigger_rect = Rect::from_min_size(top_left, vec2(width, height));
         let frame_shape = ui.painter().add(Shape::Noop);
-        let trigger = ui.interact(
+        let trigger = crate::common::press::once(ui.interact(
             trigger_rect,
             trigger_id,
             if disabled {
@@ -336,7 +336,7 @@ impl<'a> PeriodField<'a> {
             } else {
                 Sense::click()
             },
-        );
+        ));
         let placeholder = self
             .placeholder
             .clone()

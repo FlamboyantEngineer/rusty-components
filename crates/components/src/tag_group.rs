@@ -434,7 +434,7 @@ impl TagsLayout<'_, '_> {
             } else {
                 Sense::CLICK
             };
-            let response = ui.interact(rect, tag_id, sense);
+            let response = crate::common::press::once(ui.interact(rect, tag_id, sense));
             let is_selected = selection.contains(&tag.key);
             let shows_remove = self.shows_remove(index);
             let text = tag.text.clone();
@@ -617,7 +617,7 @@ impl TagsLayout<'_, '_> {
         }
         if self.editable
             && ui.input_mut(|input| {
-                input.consume_key(Modifiers::NONE, Key::Enter)
+                crate::common::press::take(input, Modifiers::NONE, Key::Enter)
                     || input.consume_key(Modifiers::NONE, Key::F2)
             })
         {

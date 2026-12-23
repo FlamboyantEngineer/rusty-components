@@ -568,7 +568,9 @@ impl<'a> Outline<'a> {
                 } else {
                     target = nodes.get(focused).and_then(|node| node.parent);
                 }
-            } else if pressed(Key::Enter) {
+            } else if ui.input_mut(|input| {
+                crate::common::press::take(input, egui::Modifiers::NONE, Key::Enter)
+            }) {
                 followed = Some(focused);
             } else if let Some(found) = self.type_ahead(ui, state, &visible, place) {
                 target = Some(found);
@@ -610,7 +612,7 @@ impl<'a> Outline<'a> {
                 } else {
                     Sense::CLICK
                 };
-                let response = ui.interact(rect, link_id(index), sense);
+                let response = crate::common::press::once(ui.interact(rect, link_id(index), sense));
                 let number = self
                     .numbers
                     .as_ref()

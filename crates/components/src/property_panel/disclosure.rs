@@ -95,7 +95,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
     } else {
         Sense::hover()
     };
-    let response = ui.interact(rect, header.id.with("trigger"), sense);
+    let response = crate::common::press::once(ui.interact(rect, header.id.with("trigger"), sense));
     if header.enabled && (response.hovered() || response.is_pointer_button_down_on()) {
         ui.painter().rect_filled(rect, corner, theme.hover());
     }

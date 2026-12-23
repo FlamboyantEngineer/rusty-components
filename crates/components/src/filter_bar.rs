@@ -333,7 +333,8 @@ fn chip(
     };
     ui.painter().rect_filled(rect, pill, theme.surface());
     let button_rect = Rect::from_min_size(rect.min + vec2(1.0, 1.0), vec2(button_width, height));
-    let button = ui.interact(button_rect, id.with("button"), Sense::click());
+    let button =
+        crate::common::press::once(ui.interact(button_rect, id.with("button"), Sense::click()));
     let joined = text.joined();
     let expanded = *open;
     widget_info(&button, &|| {

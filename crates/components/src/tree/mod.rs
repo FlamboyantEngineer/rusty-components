@@ -18,7 +18,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Glyph, MenuEntry, SelectionBehavior, SelectionMode,
     choice::{CheckMark, paint_checkbox_mark},
-    common::{focus_is_free, focus_visible, galley, memory::memo, paint_focus_inset},
+    common::{focus_is_free, focus_visible, galley, memory::memo, paint_focus_inset, press},
     feedback::{EmptyState, EmptyVariant, InlineError},
     menu::{
         context_menu_shortcut, keyed_context_menu, keyed_context_menu_id, pointer_context_menu,
@@ -1513,6 +1513,7 @@ impl<'a> Tree<'a> {
         crate::fit::hold_arrows_of(ui, row_id);
         let place = rows.iter().position(|row| *row == focused).unwrap_or(0);
         let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        let press = |key| ui.input_mut(|input| press::take(input, Modifiers::NONE, key));
         let expanded = pass.expanded_set().contains(&node.id);
         // Disabled rows are passed over.
         let usable = |place: usize| {
@@ -1557,7 +1558,7 @@ impl<'a> Tree<'a> {
                 target = std::iter::successors(parent(focused), |up| parent(*up))
                     .find(|up| visits.get(*up).is_some_and(|up| !up.node.disabled));
             }
-        } else if pressed(Key::Enter) && !node.disabled {
+        } else if press(Key::Enter) && !node.disabled {
             if self.actions || node.link {
                 pass.response.action = Some(node.id.clone());
             } else if self.replaces() {
@@ -1567,7 +1568,7 @@ impl<'a> Tree<'a> {
             } else if node.expandable() {
                 pass.toggle_expanded(&node.id, !expanded);
             }
-        } else if pressed(Key::Space) && !node.disabled && self.selects() {
+        } else if press(Key::Space) && !node.disabled && self.selects() {
             self.toggle_selected(pass, &node.id);
         } else if pressed(Key::F2) && self.renamable && !node.disabled {
             pass.memory.rename = Some(Rename {

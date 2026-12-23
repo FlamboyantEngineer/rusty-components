@@ -862,7 +862,7 @@ impl ResultList<'_> {
             // `.ui-search-pane__result { padding: 6px 8px; gap: 2px 8px }`.
             let height = 12.0 + line + if has_meta { line + 2.0 } else { 0.0 };
             let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-            let response = ui.interact(
+            let response = crate::common::press::once(ui.interact(
                 rect,
                 row_id,
                 if stop == index {
@@ -870,7 +870,7 @@ impl ResultList<'_> {
                 } else {
                     Sense::CLICK
                 },
-            );
+            ));
             let snippet = || {
                 build_search_snippet(
                     &result.source,

@@ -465,8 +465,8 @@ impl ChatList<'_> {
             }
             let choose = state.typed.is_empty()
                 && list.input_mut(|input| {
-                    input.consume_key(Modifiers::NONE, Key::Enter)
-                        || input.consume_key(Modifiers::NONE, Key::Space)
+                    crate::common::press::take(input, Modifiers::NONE, Key::Enter)
+                        || crate::common::press::take(input, Modifiers::NONE, Key::Space)
                 });
             if !state.typed.is_empty() {
                 // The space belongs to the title being typed: the focused row takes no press.

@@ -1,6 +1,8 @@
 //! One press for one key, and what a press on a link opens.
 
-use egui::{Event, Key, OpenUrl, Response, Ui, accesskit::Action, response::Flags};
+use egui::{
+    Event, InputState, Key, Modifiers, OpenUrl, Response, Ui, accesskit::Action, response::Flags,
+};
 
 /// `response` without the clicks of a held key: egui turns every Enter and Space event of the
 /// focused widget into a click, the repeats of a held key included. A control is pressed once for
@@ -25,6 +27,38 @@ pub(crate) fn once(mut response: Response) -> Response {
         response.flags.set(Flags::FAKE_PRIMARY_CLICKED, pressed);
     }
     response
+}
+
+/// Whether `key` went down this pass, for a control that reads its keys itself: unlike egui's
+/// `key_pressed`, a held key's repeats do not count (RC-FOCUS-1.4).
+pub(crate) fn down(input: &InputState, key: Key) -> bool {
+    input.events.iter().any(|event| {
+        matches!(event, Event::Key { key: pressed, pressed: true, repeat: false, .. } if *pressed == key)
+    })
+}
+
+/// Takes `key` with `modifiers` from the input as egui's `consume_key` does, its repeats too, and
+/// gives whether it went down this pass: a held key's repeats do not count (RC-FOCUS-1.4).
+pub(crate) fn take(input: &mut InputState, modifiers: Modifiers, key: Key) -> bool {
+    let mut down = false;
+    input.events.retain(|event| {
+        let Event::Key {
+            key: pressed,
+            pressed: true,
+            repeat,
+            modifiers: held,
+            ..
+        } = event
+        else {
+            return true;
+        };
+        if *pressed != key || !held.matches_logically(modifiers) {
+            return true;
+        }
+        down |= !*repeat;
+        false
+    });
+    down
 }
 
 /// Opens the `url` of a pressed link as a browser does: in the same tab, or in a new one while

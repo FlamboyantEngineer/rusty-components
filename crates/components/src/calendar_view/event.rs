@@ -141,7 +141,9 @@ pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     if movable {
         sense |= Sense::DRAG;
     }
-    let response = crate::common::drag::primary(ui.interact(drawn.rect, id, sense));
+    let response = crate::common::drag::primary(crate::common::press::once(
+        ui.interact(drawn.rect, id, sense),
+    ));
     response.widget_info(|| {
         let when = layout::format_when(&drawn.placed);
         WidgetInfo::labeled(

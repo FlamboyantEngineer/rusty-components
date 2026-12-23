@@ -177,7 +177,8 @@ pub(super) fn show(
                     select(state.selection, &shown, state.mode, &node.id, toggles);
                 }
                 if response.has_focus()
-                    && ui.input_mut(|i| i.consume_key(i.modifiers, egui::Key::Space))
+                    && ui
+                        .input_mut(|i| crate::common::press::take(i, i.modifiers, egui::Key::Space))
                 {
                     let toggles = ui.input(|i| i.modifiers.shift || i.modifiers.command);
                     select(state.selection, &shown, state.mode, &node.id, toggles);

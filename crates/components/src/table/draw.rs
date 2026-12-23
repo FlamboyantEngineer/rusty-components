@@ -34,7 +34,7 @@ use crate::{
     choice::{CheckMark, paint_checkbox_mark},
     common::{
         auto_scroll::auto_scroll, drag_abandoned, drag_dropped, drop_spot, focus_visible,
-        paint_focus_inset, touch,
+        paint_focus_inset, press, touch,
     },
     fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold, hold_arrows, one_line},
     strings,
@@ -1939,7 +1939,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             sense |= Sense::DRAG;
         }
         let id = self.handle_id(&key);
-        let response = crate::common::drag::primary(ui.interact(rect, id, sense));
+        let response =
+            crate::common::drag::primary(crate::common::press::once(ui.interact(rect, id, sense)));
         let label = format!("Drag {name}");
         response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, enabled, &label));
         let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
@@ -2288,7 +2289,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         // The row: focusable when it holds the tab stop with no cell focused.
         let row_id = self.row_id(&key);
         let row_current = current.is_some_and(|spot| spot.lane.is_none());
-        let row_response = ui.interact(rect, row_id, crate::common::press_sense(!row_current));
+        let row_response = crate::common::press::once(ui.interact(
+            rect,
+            row_id,
+            crate::common::press_sense(!row_current),
+        ));
         let name = self
             .columns()
             .get(self.row_header)
@@ -2364,7 +2369,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if drags_by_row {
                 sense |= touch::drag_sense(ui);
             }
-            let response = crate::common::drag::primary(ui.interact(cell_rect, id, sense));
+            let response = crate::common::drag::primary(crate::common::press::once(
+                ui.interact(cell_rect, id, sense),
+            ));
             if drags_by_row && touch::drag_started(ui, &response) {
                 self.start_drag(&key);
             }
@@ -2823,7 +2830,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if reorderable {
             sense |= touch::drag_sense(ui);
         }
-        let response = crate::common::drag::primary(ui.interact(rect, id, sense));
+        let response =
+            crate::common::drag::primary(crate::common::press::once(ui.interact(rect, id, sense)));
         let (label, sort) = match kind {
             Lane::Select => (strings::SELECT_ALL.to_owned(), None),
             Lane::Actions => (strings::ROW_ACTIONS.to_owned(), None),
@@ -3027,7 +3035,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let is_current = self.current == Some(spot);
         let id = self.header_id(Lane::Data(at)).with("filter");
-        let response = ui.interact(
+        let response = crate::common::press::once(ui.interact(
             rect,
             id,
             if is_current {
@@ -3035,7 +3043,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             } else {
                 Sense::CLICK
             },
-        );
+        ));
         response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, true, &title));
         let filtered = self.state.filters.contains_key(&column_id);
         let mut open = self.memory.filter_open.as_deref() == Some(column_id.as_str());
@@ -3244,7 +3252,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let is_current = self.current == Some(spot);
         let id = self.resizer_id(kind);
-        let response = ui.interact(
+        let response = crate::common::press::once(ui.interact(
             rect,
             id,
             if is_current {
@@ -3252,7 +3260,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             } else {
                 Sense::CLICK | Sense::DRAG
             },
-        );
+        ));
         let response = crate::common::drag::primary(response);
         let response = response.on_hover_cursor(egui::CursorIcon::ResizeColumn);
         let width = self.lane_width(lane);
@@ -4105,9 +4113,9 @@ enum Move {
 /// The key that pressed a focused widget this pass, as egui presses one on Space and Enter.
 fn keyed(ui: &Ui) -> Option<Key> {
     ui.input(|input| {
-        if input.key_pressed(Key::Space) {
+        if press::down(input, Key::Space) {
             Some(Key::Space)
-        } else if input.key_pressed(Key::Enter) {
+        } else if press::down(input, Key::Enter) {
             Some(Key::Enter)
         } else {
             None

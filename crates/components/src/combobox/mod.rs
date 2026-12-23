@@ -1145,7 +1145,7 @@ fn list_keys(
         (
             input.consume_key(Modifiers::NONE, Key::ArrowDown),
             input.consume_key(Modifiers::NONE, Key::ArrowUp),
-            input.consume_key(Modifiers::NONE, Key::Enter),
+            crate::common::press::take(input, Modifiers::NONE, Key::Enter),
             input.key_pressed(Key::Tab),
         )
     });

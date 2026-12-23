@@ -780,7 +780,7 @@ impl<'a> DockPanel<'a> {
             };
             let id = ui.scope_id().with(("launcher", &pane.id));
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-            let response = ui.interact(
+            let response = crate::common::press::once(ui.interact(
                 rect,
                 id,
                 if usable {
@@ -788,7 +788,7 @@ impl<'a> DockPanel<'a> {
                 } else {
                     Sense::hover()
                 },
-            );
+            ));
             crate::focus::watch(&response, self.id);
             let selected = state.selected.as_deref() == Some(pane.id.as_str());
             crate::common::access::widget_info(&response, &|| {

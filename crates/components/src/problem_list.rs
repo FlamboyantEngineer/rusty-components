@@ -244,7 +244,7 @@ impl<'a> ProblemList<'a> {
         .join(" ");
         let content_width = 8.0 + icon + 6.0 + label_width + message.size().x;
         let hit = Rect::from_min_size(rect.min, vec2(content_width.min(width), height));
-        let response = ui.interact(
+        let response = crate::common::press::once(ui.interact(
             hit,
             item_id,
             if pressable {
@@ -252,7 +252,7 @@ impl<'a> ProblemList<'a> {
             } else {
                 Sense::hover()
             },
-        );
+        ));
         let role = if pressable {
             egui::Role::Button
         } else {

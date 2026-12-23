@@ -295,7 +295,7 @@ impl<'a> ReactionBar<'a> {
         };
         // Known by its emoji, not its place, which another chip may take.
         let (_, rect) = ui.allocate_space(size);
-        let response = ui.interact(rect, id, sense);
+        let response = crate::common::press::once(ui.interact(rect, id, sense));
         let name = reaction_label(reaction, self.max_names);
         let toggles = self.toggles;
         let reacted = reaction.reacted;
@@ -400,6 +400,7 @@ impl<'a> ReactionBar<'a> {
             Sense::focusable_noninteractive()
         };
         let (rect, response) = ui.allocate_exact_size(size, sense);
+        let response = crate::common::press::once(response);
         let toggles = self.toggles;
         crate::common::access::info_labeled(&response, Role::Button, toggles, &name);
         let corner = rusty_theme::radius(tokens.radius_full.min(127.0));
@@ -463,6 +464,7 @@ pub(crate) fn emoji_row(ui: &mut Ui, emoji: &[String], focus_first: bool) -> Opt
         for (index, emoji) in emoji.iter().enumerate() {
             let text = galley(ui, emoji.as_str(), font.clone());
             let (rect, response) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
+            let response = crate::common::press::once(response);
             crate::common::access::info_labeled(&response, Role::Button, true, emoji);
             if focus_first && index == 0 && !response.has_focus() {
                 response.request_focus();

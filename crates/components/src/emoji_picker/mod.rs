@@ -966,7 +966,7 @@ impl<'a> EmojiPicker<'a> {
                 memory.reveal = true;
                 memory.preview = entries.get(next).cloned();
             }
-            if ui.input(|i| i.key_pressed(Key::Enter)) {
+            if ui.input(|input| crate::common::press::down(input, Key::Enter)) {
                 chosen = entries.get(memory.active).cloned();
             }
         }
