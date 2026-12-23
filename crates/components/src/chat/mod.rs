@@ -1771,7 +1771,8 @@ impl<'a> Chat<'a> {
         // The host reports Pending a frame or so after the chat asks; until it does, or until
         // the line could show, the progress stands.
         if self.submission == Submission::Pending {
-            state.progress_seen = true;
+            // A wait the host began by itself leaves a later send's progress alone.
+            state.progress_seen = state.progress.is_some();
         } else if state
             .progress
             .is_some_and(|(_, since)| state.progress_seen || now - since >= PROGRESS_DELAY)

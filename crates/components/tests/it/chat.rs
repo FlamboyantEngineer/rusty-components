@@ -1993,3 +1993,26 @@ fn rc_chat_1_6_standard_preset_leaves_out_messages_of_assistant_work() {
         assert_eq!(articles(reply, ChatPreset::Standard), (2, true));
     }
 }
+
+// RC-CHAT-4.6: a wait the host began by itself does not take the next send's progress away.
+#[test]
+fn rc_chat_4_6_progress_line_after_the_host_was_busy() {
+    let mut harness = harness(host(conversation(), ChatPreset::Standard));
+    harness.run();
+    harness.state_mut().submission = Submission::Pending;
+    harness.run_steps(2);
+    harness.state_mut().submission = Submission::Idle;
+    harness.run_steps(2);
+    let input = (Role::MultilineTextInput, "Message");
+    harness.get_by_role_and_label(input.0, input.1).click();
+    harness.run();
+    harness
+        .get_by_role_and_label(input.0, input.1)
+        .type_text("Hello");
+    harness.key_press(egui::Key::Enter);
+    // The host reports the wait a frame after it takes the message.
+    harness.step();
+    harness.state_mut().submission = Submission::Pending;
+    harness.run_steps(5);
+    harness.get_by_role_and_label(Role::Status, "Sending\u{2026}");
+}
