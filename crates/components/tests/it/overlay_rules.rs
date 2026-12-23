@@ -881,12 +881,16 @@ struct Closing {
     decisions: Vec<LeaveDecision>,
     commands: Vec<egui::ViewportCommand>,
     finish: bool,
+    /// The editor has nothing to save.
+    clean: bool,
+    /// The guard lets the window close without asking.
+    no_confirm: bool,
 }
 
-/// An editor that stays dirty whatever the reader decides.
+/// An editor that stays dirty (unless `clean`) whatever the reader decides.
 fn closing(ui: &mut egui::Ui, state: &mut Closing) {
-    let guard = UnsavedChangesGuard::new("guard");
-    guard.register(ui.ctx(), "a", UnsavedEditor::new(true, "Notes"));
+    let guard = UnsavedChangesGuard::new("guard").confirm_close(!state.no_confirm);
+    guard.register(ui.ctx(), "a", UnsavedEditor::new(!state.clean, "Notes"));
     if std::mem::take(&mut state.finish) {
         guard.finish_save(ui.ctx(), Ok(()));
     }
@@ -1327,4 +1331,83 @@ fn a_popover_trigger_says_what_it_opens() {
         );
         click(&mut harness, "Pick");
     }
+}
+
+// RC-UNSAVED-1.3: while an editor is dirty, closing the window is cancelled and the question opens;
+// a clean editor, or a guard without `confirm_close`, lets the window close.
+#[test]
+fn closing_the_window_asks_only_while_dirty() {
+    let cases = [
+        (false, false, true),
+        (true, false, false),
+        (false, true, false),
+    ];
+    for (clean, no_confirm, asks) in cases {
+        let mut harness = harness(
+            Closing {
+                clean,
+                no_confirm,
+                ..Closing::default()
+            },
+            closing,
+        );
+        close_window(&mut harness);
+        let cancelled = harness
+            .state()
+            .commands
+            .contains(&egui::ViewportCommand::CancelClose);
+        assert_eq!(cancelled, asks, "clean {clean}, no confirm {no_confirm}");
+        assert_eq!(
+            shown(&harness, "Unsaved changes"),
+            asks,
+            "clean {clean}, no confirm {no_confirm}"
+        );
+    }
+}
+
+/// Whether the one editor registers this pass, and what the guard says after.
+#[derive(Default)]
+struct Registering {
+    register: bool,
+    dirty: bool,
+    seen: Vec<bool>,
+}
+
+// RC-UNSAVED-1.1: editors register each pass under their key; one that stops registering leaves
+// the guard.
+#[test]
+fn editors_that_stop_registering_leave_the_guard() {
+    let mut harness = harness(
+        Registering {
+            register: true,
+            dirty: true,
+            seen: Vec::new(),
+        },
+        |ui, state: &mut Registering| {
+            let guard = UnsavedChangesGuard::new("guard");
+            if state.register {
+                guard.register(ui.ctx(), "notes", UnsavedEditor::new(state.dirty, "Notes"));
+            }
+            state.seen.push(guard.is_dirty(ui.ctx()));
+        },
+    );
+    harness.run_steps(2);
+    assert_eq!(
+        harness.state().seen.last(),
+        Some(&true),
+        "a dirty editor registered"
+    );
+    harness.state_mut().dirty = false;
+    harness.run_steps(2);
+    assert_eq!(harness.state().seen.last(), Some(&false), "it saved");
+    harness.state_mut().dirty = true;
+    harness.run_steps(2);
+    assert_eq!(harness.state().seen.last(), Some(&true));
+    harness.state_mut().register = false;
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().seen.last(),
+        Some(&false),
+        "the editor that stopped registering left"
+    );
 }

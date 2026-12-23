@@ -951,3 +951,155 @@ fn only_the_primary_button_moves_the_minimap() {
         |harness| format!("{:?}", harness.state().0),
     );
 }
+
+#[test]
+fn rc_diagram_canvas_6_2_moves_removals_and_connections_are_announced() {
+    let said =
+        |harness: &Harness<'_, Owner>, text: &str| harness.query_all_by_label(text).count() > 0;
+    let mut harness = canvas(true);
+    harness.run();
+    focus_node(&mut harness, "Filter");
+    press_key(&mut harness, Key::ArrowRight, Modifiers::NONE);
+    assert!(said(&harness, "Filter moved"));
+    harness.get_by_label("Inlet, out").click();
+    harness.run();
+    focus_node(&mut harness, "Outlet");
+    press_key(&mut harness, Key::Enter, Modifiers::NONE);
+    assert!(said(&harness, "Connected Inlet to Outlet"));
+    focus_node(&mut harness, "Outlet");
+    press_key(&mut harness, Key::Delete, Modifiers::NONE);
+    // The outlet goes with the edge from the inlet; the owner never added the new connection.
+    let removed: Vec<String> = harness
+        .query_all_by_label_contains("removed")
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    assert!(said(&harness, "2 items removed"), "{removed:?}");
+}
+
+#[test]
+fn rc_diagram_canvas_6_2_a_given_announcer_reads_the_canvas() {
+    let announcer = rusty_components::Announcer::new("plant-news");
+    let (nodes, edges) = flow();
+    let mut harness = Harness::builder()
+        .with_size(vec2(700.0, 520.0))
+        .build_ui_state(
+            move |ui, (nodes, edges): &mut (Vec<DiagramNode>, Vec<DiagramEdge>)| {
+                let _ = DiagramCanvas::new("Plant", nodes, edges)
+                    .editing(true)
+                    .minimap(false)
+                    .announcer(announcer)
+                    .show(ui);
+            },
+            (nodes, edges),
+        );
+    harness.run();
+    harness.get_by_role_and_label(Role::Group, "Filter").focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(
+        announcer.messages(&harness.ctx, rusty_components::Politeness::Polite),
+        ["Filter moved"]
+    );
+}
+
+#[test]
+fn rc_diagram_canvas_3_3_fit_centres_the_nodes_in_whole_percents() {
+    // The flow's top and right nodes span -60..120 down and 0..320 across; 24 points around them
+    // make the bounds the canvas fits.
+    let fitted = DiagramViewport::fit(
+        rect(-24.0, -84.0, 368.0, 228.0),
+        vec2(300.0, 400.0),
+        25.0,
+        100.0,
+    );
+    assert_eq!(
+        fitted.zoom.to_string(),
+        "81",
+        "300 / 368 is 81.5%, rounded down"
+    );
+    let left = fitted.x + -24.0 * 0.81;
+    let right = fitted.x + 344.0 * 0.81;
+    assert!(
+        (left - (300.0 - right)).abs() < 1e-3,
+        "centred across: {left} {right}"
+    );
+    let roomy = DiagramViewport::fit(
+        rect(0.0, 0.0, 100.0, 100.0),
+        vec2(800.0, 800.0),
+        25.0,
+        100.0,
+    );
+    assert_eq!(roomy.zoom.to_string(), "100", "never above 100%");
+
+    let mut harness = canvas(false);
+    harness.run();
+    harness.get_by_label("Fit to view").click();
+    harness.run();
+    let zoom = harness.state().viewport.zoom;
+    assert!(zoom.fract() == 0.0 && zoom <= 100.0, "{zoom}");
+    let screen = harness.ctx.content_rect();
+    for label in ["Inlet", "Filter", "Outlet"] {
+        let node = harness.get_by_role_and_label(Role::Group, label).rect();
+        assert!(
+            screen.contains_rect(node),
+            "{label} {node:?} is out of view"
+        );
+    }
+
+    let mut empty = Harness::new_ui_state(
+        |ui, (nodes, edges): &mut (Vec<DiagramNode>, Vec<DiagramEdge>)| {
+            let _ = DiagramCanvas::new("Plant", nodes, edges).show(ui);
+        },
+        (Vec::new(), Vec::new()),
+    );
+    empty.run();
+    assert!(
+        empty
+            .get_by_label("Fit to view")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+#[test]
+fn rc_diagram_canvas_4_2_a_shift_drag_on_the_background_selects_what_it_touches() {
+    let mut harness = canvas(false);
+    harness.run();
+    let inlet = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
+    let outlet = harness.get_by_role_and_label(Role::Group, "Outlet").rect();
+    let from = pos2(inlet.left() - 10.0, outlet.top() - 10.0);
+    let to = pos2(outlet.left() + 10.0, inlet.bottom() + 5.0);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::SHIFT,
+    };
+    harness.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    harness.event(Event::PointerMoved(from));
+    harness.event(button(from, true));
+    harness.run();
+    for step in 1..=4 {
+        harness.event(Event::PointerMoved(
+            from + (to - from) * (step as f32 / 4.0),
+        ));
+        harness.run();
+    }
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let marquee = harness.output().shapes.iter().any(|clipped| {
+        if let egui::Shape::Rect(shape) = &clipped.shape {
+            shape.fill == theme.selected() && shape.stroke.color == theme.accent()
+        } else {
+            false
+        }
+    });
+    assert!(marquee, "no marquee drawn while dragging");
+    harness.event(button(to, false));
+    harness.event(Event::ModifiersChanged(Modifiers::NONE));
+    harness.run();
+    assert_eq!(
+        harness.state().selection,
+        BTreeSet::from(["a".to_owned(), "c".to_owned()])
+    );
+}

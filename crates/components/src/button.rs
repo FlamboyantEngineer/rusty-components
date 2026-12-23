@@ -288,11 +288,9 @@ impl Button {
                 theme.border(),
                 theme.text(),
             ),
-            Variant::Tertiary => (
-                if active { surface_hover } else { transparent },
-                theme.border(),
-                theme.accent_ink(),
-            ),
+            // `.ui-button[data-variant='tertiary'] { background: transparent }` comes after the
+            // hover and press washes, so it stays clear through both.
+            Variant::Tertiary => (transparent, theme.border(), theme.accent_ink()),
             Variant::Destructive => {
                 if hovered {
                     let fill = tokens.danger_fill.color();

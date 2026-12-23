@@ -1,0 +1,508 @@
+//! What the basic widgets (buttons, badges, links, separators) draw at rest, hovered and pressed,
+//! checked against the reference partials' rules.
+
+use crate::drawing::{
+    assert_draws_glyph, assert_draws_turned_glyph, frame_over, outline, painted_text, painted_texts,
+};
+use egui::{Color32, Rect, Role, Shape};
+use egui_kittest::{Harness, kittest::Queryable as _};
+use rusty_components::{
+    Badge, BadgeVariant, Button, DropdownMenu, Glyph, Link, Separator, Size, Tone, Underline,
+    Variant,
+};
+use rusty_theme::{Theme, Weight};
+
+/// A button's frame fill, border and label color.
+type Look = (Color32, Color32, Color32);
+
+/// CSS `filter: brightness(1.08)` on an sRGB color.
+fn brightened(color: Color32) -> Color32 {
+    let [r, g, b, a] = color.to_srgba_unmultiplied();
+    let up = |channel: u8| (f32::from(channel) * 1.08).round().min(255.0) as u8;
+    Color32::from_rgba_unmultiplied(up(r), up(g), up(b), a)
+}
+
+/// The reference partial's look of each variant at rest and hovered (a press is hovered too).
+fn reference_looks(theme: &Theme) -> Vec<(Variant, Look, Look)> {
+    let tokens = theme.tokens;
+    let clear = Color32::TRANSPARENT;
+    // `.ui-button[data-hovered]`: a wash of the text over the surface.
+    let washed = Theme::mix(theme.surface(), theme.text(), tokens.tint_subtle);
+    let plain = (theme.surface(), theme.border(), theme.text());
+    let accent = theme.accent();
+    let success = tokens.success_fill.color();
+    let danger = tokens.danger.color();
+    vec![
+        (
+            Variant::Secondary,
+            plain,
+            (washed, theme.border(), theme.text()),
+        ),
+        (
+            Variant::Primary,
+            (accent, accent, theme.on_fill()),
+            (brightened(accent), brightened(accent), theme.on_fill()),
+        ),
+        (
+            Variant::Accent,
+            (success, success, theme.on_fill()),
+            (brightened(success), brightened(success), theme.on_fill()),
+        ),
+        (
+            Variant::Outline,
+            (clear, theme.border(), theme.text()),
+            (theme.hover(), theme.border(), theme.text()),
+        ),
+        (
+            Variant::Tertiary,
+            (clear, theme.border(), theme.accent_ink()),
+            (clear, theme.border(), theme.accent_ink()),
+        ),
+        (
+            Variant::Destructive,
+            (theme.surface(), danger, danger),
+            (tokens.danger_fill.color(), danger, theme.on_fill()),
+        ),
+        (
+            Variant::Ghost,
+            (clear, clear, theme.text()),
+            (theme.hover(), clear, theme.text()),
+        ),
+        (Variant::Chip, plain, (washed, theme.border(), theme.text())),
+    ]
+}
+
+fn button_harness(variant: Variant) -> Harness<'static> {
+    let mut harness = Harness::new_ui(move |ui| {
+        let _save = ui.add(Button::new("Save").variant(variant));
+    });
+    harness.run();
+    harness
+}
+
+/// The frame fill, border and label color the button "Save" draws.
+fn drawn_look(harness: &Harness<'_>) -> Option<Look> {
+    let rect = harness.get_by_role_and_label(Role::Button, "Save").rect();
+    let (fill, stroke) = frame_over(&harness.output().shapes, rect)?;
+    Some((fill, stroke.color, painted_text(harness, "Save").color))
+}
+
+// RC-BUTTON-1.2: every variant draws the reference partial's fill, border and label color at
+// rest, hovered and pressed; a link has no frame and accent-ink text.
+#[test]
+fn variants_draw_their_rest_hover_and_press() {
+    let theme = Theme::of_ctx(&button_harness(Variant::Secondary).ctx);
+    for (variant, rest, hover) in reference_looks(&theme) {
+        let mut harness = button_harness(variant);
+        assert_eq!(drawn_look(&harness), Some(rest), "{variant:?} at rest");
+        let center = harness
+            .get_by_role_and_label(Role::Button, "Save")
+            .rect()
+            .center();
+        harness.hover_at(center);
+        harness.run();
+        assert_eq!(drawn_look(&harness), Some(hover), "{variant:?} hovered");
+        harness.drag_at(center);
+        harness.run();
+        assert_eq!(drawn_look(&harness), Some(hover), "{variant:?} pressed");
+    }
+    let link = button_harness(Variant::Link);
+    let rect = link.get_by_role_and_label(Role::Button, "Save").rect();
+    let frame = frame_over(&link.output().shapes, rect).filter(|(_, stroke)| stroke.width > 0.0);
+    assert_eq!(frame, None, "no frame");
+    assert_eq!(painted_text(&link, "Save").color, theme.accent_ink());
+}
+
+// RC-BUTTON-1.10: the fill eases to its hovered color over the fast duration; the label color
+// changes at once.
+#[test]
+fn hover_eases_the_fill_and_switches_the_label() {
+    let mut harness = Harness::builder().with_step_dt(0.02).build_ui(|ui| {
+        let _delete = ui.add(Button::new("Save").variant(Variant::Destructive));
+    });
+    let theme = Theme::of_ctx(&harness.ctx);
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = theme.tokens.duration_fast);
+    harness.run_steps(2);
+    let rest = theme.surface();
+    let hovered = theme.tokens.danger_fill.color();
+    let center = harness
+        .get_by_role_and_label(Role::Button, "Save")
+        .rect()
+        .center();
+    harness.hover_at(center);
+    harness.step();
+    assert_eq!(painted_text(&harness, "Save").color, theme.on_fill());
+    let steps = (theme.tokens.duration_fast / 0.02).ceil() as usize + 2;
+    let fills: Vec<Color32> = (0..steps)
+        .map(|_| {
+            harness.step();
+            drawn_look(&harness).map_or(Color32::TRANSPARENT, |(fill, _, _)| fill)
+        })
+        .collect();
+    assert!(
+        fills.iter().any(|fill| *fill != rest && *fill != hovered),
+        "the fill passes between: {fills:?}"
+    );
+    assert_eq!(fills.last(), Some(&hovered), "{fills:?}");
+}
+
+// RC-BUTTON-1.11: a dropdown's caret turns half a turn while its menu is open.
+#[test]
+fn an_open_dropdown_turns_its_caret() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _menu = DropdownMenu::new("Edit").show(ui, |menu| {
+            let _undo = menu.item("Undo");
+        });
+    });
+    harness.run();
+    let theme = Theme::of_ctx(&harness.ctx);
+    let icon = Size::Md.icon_size(theme.tokens);
+    let color = theme.text();
+    assert_draws_glyph(
+        &outline(&harness.output().shapes, color),
+        Glyph::ChevronDown,
+        icon,
+        color,
+        "closed",
+    );
+    harness.get_by_role_and_label(Role::Button, "Edit").click();
+    harness.run();
+    assert!(harness.query_by_label("Undo").is_some(), "the menu opened");
+    let trigger = harness.get_by_role_and_label(Role::Button, "Edit").rect();
+    let caret: Vec<egui::Pos2> = {
+        let clipped: Vec<egui::epaint::ClippedShape> = harness
+            .output()
+            .shapes
+            .iter()
+            .filter(|clipped| trigger.contains_rect(clipped.shape.visual_bounding_rect()))
+            .cloned()
+            .collect();
+        outline(&clipped, color)
+    };
+    assert_draws_turned_glyph(&caret, (Glyph::ChevronDown, 0.5), icon, color, "open");
+}
+
+/// The fill, stroke and text color of the badge named `name`.
+fn badge_look(
+    badge: impl Fn() -> Badge + 'static,
+    name: &str,
+) -> (Rect, Option<(Color32, egui::Stroke)>, Color32, Theme) {
+    let shown = name.to_owned();
+    let mut harness = Harness::new_ui(move |ui| {
+        let _badge = ui.add(badge());
+    });
+    harness.run();
+    let rect = harness.get_by_role_and_label(Role::Label, &shown).rect();
+    let frame = frame_over(&harness.output().shapes, rect);
+    let text = painted_texts(&harness)
+        .into_iter()
+        .find(|painted| rect.contains_rect(painted.rect))
+        .map_or(Color32::TRANSPARENT, |painted| painted.color);
+    (rect, frame, text, Theme::of_ctx(&harness.ctx))
+}
+
+// RC-BADGE-1.1: a pill 18, 22 or 26 px tall, its 1 px border inside its width, in each variant's
+// fill, border and text, with an optional glyph in the text color.
+#[test]
+fn badges_take_their_size_and_variant() {
+    for (size, height) in [(Size::Sm, 18.0), (Size::Md, 22.0), (Size::Lg, 26.0)] {
+        let mut harness = Harness::new_ui(move |ui| {
+            let _badge = ui.add(Badge::new("Beta").size(size));
+        });
+        harness.run();
+        let rect = harness.get_by_role_and_label(Role::Label, "Beta").rect();
+        let text = painted_text(&harness, "Beta").rect;
+        assert!((rect.height() - height).abs() < 0.01, "{size:?}: {rect:?}");
+        let padding = match size {
+            Size::Xs | Size::Sm => 6.0,
+            Size::Md => 8.0,
+            Size::Lg => 10.0,
+        };
+        assert!(
+            (rect.width() - (text.width() + 2.0 * padding + 2.0)).abs() < 0.5,
+            "{size:?}: the border is inside the width"
+        );
+        let frame = frame_over(&harness.output().shapes, rect);
+        assert!(
+            frame.is_some_and(|(_, stroke)| (stroke.width - 1.0).abs() < 0.01),
+            "a 1 px border"
+        );
+    }
+    let (_, _, _, theme) = badge_look(|| Badge::new("Beta"), "Beta");
+    let tokens = theme.tokens;
+    let clear = Color32::TRANSPARENT;
+    let info = Tone::Info.fill(&theme);
+    let ink = Tone::Info.color(&theme);
+    let looks = [
+        (
+            BadgeVariant::Subtle,
+            theme.tint(info, tokens.tint_subtle),
+            theme.tint(info, tokens.tint_border),
+            theme.text(),
+        ),
+        (BadgeVariant::Solid, info, clear, Tone::Info.on_fill(&theme)),
+        (BadgeVariant::Outline, clear, info, ink),
+        (BadgeVariant::Ghost, clear, clear, ink),
+    ];
+    for (variant, fill, border, text) in looks {
+        let badge = move || Badge::new("Beta").tone(Tone::Info).variant(variant);
+        let (_, frame, drawn_text, _) = badge_look(badge, "Beta");
+        assert_eq!(
+            frame.map(|(fill, stroke)| (fill, stroke.color)),
+            Some((fill, border)),
+            "{variant:?}"
+        );
+        assert_eq!(drawn_text, text, "{variant:?} text");
+    }
+    let mut harness = Harness::new_ui(|ui| {
+        let _badge = ui.add(Badge::new("Beta").glyph(Glyph::Star));
+    });
+    harness.run();
+    let theme = Theme::of_ctx(&harness.ctx);
+    let icon = theme.tokens.font_size_sm + 2.0;
+    assert_draws_glyph(
+        &outline(&harness.output().shapes, theme.text()),
+        Glyph::Star,
+        icon,
+        theme.text(),
+        "a badge glyph",
+    );
+}
+
+// RC-BADGE-2.1: a count is grouped, centred in a pill at least as wide as it is tall, 6 px padded
+// (4 px small); a subtle count has no border, a muted wash and muted text, or its tone's wash.
+#[test]
+fn count_badges_centre_a_grouped_count() {
+    let (rect, frame, text, theme) = badge_look(move || Badge::count(1234), "1,234");
+    let mut harness = Harness::new_ui(|ui| {
+        let _badge = ui.add(Badge::count(1234));
+    });
+    harness.run();
+    let painted = painted_text(&harness, "1,234").rect;
+    assert!(
+        (painted.center().x - rect.center().x).abs() < 0.5,
+        "centred"
+    );
+    assert!(
+        (rect.width() - (painted.width() + 2.0 * 6.0 + 2.0)).abs() < 0.5,
+        "6 px padded: {rect:?}"
+    );
+    let wash = Theme::mix(theme.canvas(), theme.muted(), 0.12);
+    assert_eq!(
+        frame.map(|(fill, stroke)| (fill, stroke.color)),
+        Some((wash, Color32::TRANSPARENT))
+    );
+    assert_eq!(text, theme.muted());
+    let (small, _, _, _) = badge_look(move || Badge::count(1234).size(Size::Sm), "1,234");
+    let mut harness = Harness::new_ui(|ui| {
+        let _badge = ui.add(Badge::count(1234).size(Size::Sm));
+    });
+    harness.run();
+    let painted = painted_text(&harness, "1,234").rect;
+    assert!(
+        (small.width() - (painted.width() + 2.0 * 4.0 + 2.0)).abs() < 0.5,
+        "4 px padded small: {small:?}"
+    );
+    let (one, _, _, _) = badge_look(move || Badge::count(5), "5");
+    assert!((one.width() - one.height()).abs() < 0.01, "square: {one:?}");
+    let (_, frame, _, _) = badge_look(move || Badge::count(5).tone(Tone::Info), "5");
+    let tone_wash = theme.tint(Tone::Info.fill(&theme), theme.tokens.tint_subtle);
+    assert_eq!(
+        frame.map(|(fill, stroke)| (fill, stroke.color)),
+        Some((tone_wash, Color32::TRANSPARENT))
+    );
+}
+
+/// The lines painted (the underline and glyph strokes) in `color`.
+fn lines_in(harness: &Harness<'_>, color: Color32) -> usize {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| {
+            if let Shape::LineSegment { stroke, .. } = &clipped.shape {
+                stroke.color == color
+            } else if let Shape::Path(path) = &clipped.shape {
+                path.stroke.color == egui::epaint::ColorMode::Solid(color)
+            } else {
+                false
+            }
+        })
+        .count()
+}
+
+// RC-LINK-1.1: a link is accent-ink text (secondary: the text color) that reports clicks and opens
+// its URL in a new tab.
+#[test]
+fn links_report_clicks_and_open_their_url() {
+    let mut harness = Harness::new_ui_state(
+        |ui, clicks: &mut u32| {
+            if ui
+                .add(Link::new("Read the guide").url("https://example.com/guide"))
+                .clicked()
+            {
+                *clicks += 1;
+            }
+            let _quiet = ui.add(Link::new("Quiet").secondary(true));
+        },
+        0,
+    );
+    harness.run();
+    let theme = Theme::of_ctx(&harness.ctx);
+    assert_eq!(
+        painted_text(&harness, "Read the guide").color,
+        theme.accent_ink()
+    );
+    assert_eq!(painted_text(&harness, "Quiet").color, theme.text());
+    harness
+        .get_by_role_and_label(Role::Link, "Read the guide")
+        .click();
+    harness.step();
+    let opened = harness
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .any(|command| {
+            *command
+                == egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab("https://example.com/guide"))
+        });
+    assert!(opened, "the URL opens in a new tab");
+    harness.run();
+    assert_eq!(*harness.state(), 1);
+}
+
+/// A link to draw.
+type Make = fn() -> Link;
+
+fn link_harness(link: Make) -> Harness<'static> {
+    let mut harness = Harness::new_ui(move |ui| {
+        let _link = ui.add(link());
+    });
+    rusty_theme::install_fonts(&harness.ctx);
+    harness.run();
+    harness
+}
+
+// RC-LINK-1.2: underlines always, on hover or never; standalone links and links not always
+// underlined are medium weight; external links end in an arrow; disabled links are muted.
+#[test]
+fn links_underline_weigh_and_mark_as_asked() {
+    let always = link_harness(|| Link::new("Guide"));
+    let theme = Theme::of_ctx(&always.ctx);
+    let ink = theme.accent_ink();
+    let size = theme.tokens.font_size;
+    assert_eq!(lines_in(&always, ink), 1, "always underlined");
+    assert_eq!(
+        painted_text(&always, "Guide").format.font_id,
+        theme.font(size, Weight::Regular)
+    );
+    let hovered: [(&str, Make, usize); 3] = [
+        (
+            "hover",
+            || Link::new("Guide").underline(Underline::Hover),
+            1,
+        ),
+        ("never", || Link::new("Guide").underline(Underline::None), 0),
+        ("standalone", || Link::new("Guide").standalone(true), 1),
+    ];
+    for (what, make, under) in hovered {
+        let mut harness = link_harness(make);
+        assert_eq!(lines_in(&harness, ink), 0, "{what}: none at rest");
+        assert_eq!(
+            painted_text(&harness, "Guide").format.font_id,
+            theme.font(size, Weight::Medium),
+            "{what}: medium weight"
+        );
+        harness.get_by_role_and_label(Role::Link, "Guide").hover();
+        harness.run();
+        assert_eq!(lines_in(&harness, ink), under, "{what}: hovered");
+    }
+    let external = link_harness(|| Link::new("Guide").external(true).underline(Underline::None));
+    let text = painted_text(&external, "Guide").rect;
+    let arrow: Vec<egui::epaint::ClippedShape> = external
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| clipped.shape.visual_bounding_rect().left() >= text.right())
+        .cloned()
+        .collect();
+    assert_draws_glyph(
+        &outline(&arrow, ink),
+        Glyph::ArrowTopRightOnSquare,
+        size * 0.9,
+        ink,
+        "external",
+    );
+    let mut disabled = Harness::new_ui(|ui| {
+        ui.add_enabled_ui(false, |ui| {
+            let _link = ui.add(Link::new("Guide"));
+        });
+    });
+    disabled.run();
+    // A disabled ui fades what it paints; the color under the fade is the muted one.
+    let [r, g, b, _] = painted_text(&disabled, "Guide")
+        .color
+        .to_srgba_unmultiplied();
+    let [mr, mg, mb, _] = theme.muted().to_srgba_unmultiplied();
+    assert!(
+        [(r, mr), (g, mg), (b, mb)]
+            .iter()
+            .all(|(drawn, muted)| drawn.abs_diff(*muted) <= 2),
+        "muted: {r} {g} {b}"
+    );
+}
+
+// RC-SEPARATOR-1.1: a one-pixel border-colored rule across the width or the row's height, with a
+// muted label centred in a horizontal rule.
+#[test]
+fn separators_rule_the_width_with_a_centred_label() {
+    let mut harness = Harness::new_ui_state(
+        |ui, width: &mut Rect| {
+            *width = ui.available_rect_before_wrap();
+            let _plain = ui.add(Separator::horizontal());
+            let _labelled = ui.add(Separator::horizontal().label("or"));
+            ui.horizontal(|ui| {
+                let _vertical = ui.add(Separator::vertical());
+            });
+        },
+        Rect::NOTHING,
+    );
+    harness.run();
+    let theme = Theme::of_ctx(&harness.ctx);
+    let border = theme.border();
+    let area = *harness.state();
+    let rules: Vec<(egui::Pos2, egui::Pos2)> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let Shape::LineSegment { points, stroke } = &clipped.shape
+                && stroke.color == border
+                && (stroke.width - 1.0).abs() < 0.01
+            {
+                Some((points[0], points[1]))
+            } else {
+                None
+            }
+        })
+        .collect();
+    let [whole, left, right, vertical] = rules.as_slice() else {
+        panic!("four rules: {rules:?}");
+    };
+    assert!((whole.0.x - area.left()).abs() < 0.5 && (whole.1.x - area.right()).abs() < 0.5);
+    let label = painted_text(&harness, "or");
+    assert_eq!(label.color, theme.muted());
+    assert!(
+        (label.rect.center().x - area.center().x).abs() < 0.5,
+        "centred"
+    );
+    assert!((left.0.x - area.left()).abs() < 0.5 && left.1.x < label.rect.left());
+    assert!(right.0.x > label.rect.right() && (right.1.x - area.right()).abs() < 0.5);
+    assert!(
+        (vertical.0.x - vertical.1.x).abs() < 0.01 && vertical.1.y > vertical.0.y,
+        "a vertical rule down the row: {vertical:?}"
+    );
+}

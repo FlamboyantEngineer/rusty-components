@@ -88,6 +88,8 @@ struct CarouselState {
     paused: bool,
     visited: Vec<bool>,
     focus_slide: Option<usize>,
+    /// The shown slide's group takes focus once it is drawn focusable (RC-CAROUSEL-2.2).
+    focus_owed: bool,
     swipe: Option<f32>,
     swiping: Swiping,
 }
@@ -244,6 +246,7 @@ impl<'a> Carousel<'a> {
             paused: false,
             visited: Vec::new(),
             focus_slide: None,
+            focus_owed: false,
             swipe: None,
             swiping: Swiping::Undecided,
         });
@@ -277,6 +280,15 @@ impl<'a> Carousel<'a> {
                     .ctx()
                     .read_response(focused)
                     .is_some_and(|response| carousel_rect_last.contains(response.rect.center()))
+        });
+        // Read before the slides draw: a page turned by a key moves focus with it (RC-CAROUSEL-2.2).
+        let viewport_last: Rect = ui
+            .data(|data| data.get_temp(id.with("viewport")))
+            .unwrap_or(Rect::NOTHING);
+        let focus_began_in_slides = ui.memory(egui::Memory::focused).is_some_and(|focused| {
+            ui.ctx()
+                .read_response(focused)
+                .is_some_and(|response| viewport_last.contains(response.rect.center()))
         });
         let rotating = self.autoplay && several && rotating_wanted;
         let paused = hovering || focus_inside;
@@ -437,6 +449,10 @@ impl<'a> Carousel<'a> {
                                 Sense::hover()
                             };
                             let group = ui.interact(group_rect, slide_id, sense);
+                            if state.focus_owed && state.focus_slide == Some(slide_index) {
+                                group.request_focus();
+                                state.focus_owed = false;
+                            }
                             crate::common::access::widget_info(&group, &|| {
                                 WidgetInfo::labeled(
                                     Role::Group,
@@ -513,13 +529,15 @@ impl<'a> Carousel<'a> {
                     .read_response(focused)
                     .is_some_and(|r| viewport.contains(r.rect.center()))
             });
-            if focus_was_in_slides {
+            if focus_was_in_slides || focus_began_in_slides {
                 state.focus_slide = Some(index);
-                ui.memory_mut(|m| m.request_focus(id.with(("slide", index))));
+                state.focus_owed = true;
+                ui.ctx().request_repaint();
             }
-        } else if state
-            .focus_slide
-            .is_some_and(|slide| !ui.memory(|m| m.has_focus(id.with(("slide", slide)))))
+        } else if !state.focus_owed
+            && state
+                .focus_slide
+                .is_some_and(|slide| !ui.memory(|m| m.has_focus(id.with(("slide", slide)))))
         {
             state.focus_slide = None;
         }

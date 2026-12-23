@@ -143,3 +143,33 @@ pub fn emoji_picker(ui: &mut Ui, state: &mut EmojiState) {
         },
     );
 }
+
+#[cfg(test)]
+mod tests {
+    // RC-LABS-2.2: only the native labs take the bundled Twemoji images: the shared feature list
+    // leaves `color-emoji` out and the native target adds it, and natively the emoji lab offers the
+    // Twemoji drawing.
+    #[test]
+    fn only_native_labs_offer_twemoji() {
+        let manifest = include_str!("../Cargo.toml");
+        let shared = manifest
+            .split("[dependencies]")
+            .nth(1)
+            .and_then(|rest| rest.split("\n[").next())
+            .unwrap_or_default();
+        let components = shared
+            .split("rusty-components =")
+            .nth(1)
+            .and_then(|rest| rest.split("] }").next())
+            .unwrap_or_default();
+        assert!(components.contains("\"system-emoji\""), "{components}");
+        assert!(!components.contains("\"color-emoji\""), "{components}");
+        let native = manifest
+            .split("[target.'cfg(not(target_arch = \"wasm32\"))'.dependencies]")
+            .nth(1)
+            .unwrap_or_default();
+        assert!(native.contains("features = [\"color-emoji\"]"), "{native}");
+        let labels: Vec<&str> = super::ARTS.iter().map(|(_, label)| *label).collect();
+        assert_eq!(labels, ["System font", "Twemoji", "Monochrome"]);
+    }
+}

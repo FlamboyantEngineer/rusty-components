@@ -487,3 +487,113 @@ fn media_spans_the_card_edge_to_edge() {
         "media is not first"
     );
 }
+
+/// One selectable card in a grid, with leading content, a toggle and actions, at `width`.
+fn full_header(ui: &mut egui::Ui, selection: &mut BTreeSet<String>, compact: bool) {
+    let items = [CardGridItem::new("north", "North")];
+    let _grid = CardGrid::new("header")
+        .selection_mode(SelectionMode::Multiple)
+        .show(ui, &items, selection, |ui, item, slot| {
+            let mut card = Card::new(item.key())
+                .title("North bed")
+                .description("Twelve rows")
+                .collapsible(true)
+                .leading(|ui| {
+                    let _pin = ui.add(Button::new("Pin"));
+                })
+                .actions(|ui| {
+                    let _water = ui.add(Button::new("Water"));
+                });
+            if compact {
+                card = card.presentation_steps(PresentationSteps {
+                    compact: Some(PresentationStep::width(2000.0)),
+                    minimal: None,
+                });
+            }
+            if let Some(selection) = slot.selection {
+                card = card.grid_selection(selection);
+            }
+            card.show(ui, |ui| {
+                ui.label("Body text");
+            });
+        });
+}
+
+// RC-CARD-6.3: the header row runs grid checkbox, leading content, title block, toggle and More;
+// actions follow on their own line.
+#[test]
+fn the_header_row_keeps_its_order() {
+    let mut harness = Harness::new_ui_state(
+        |ui, selection: &mut BTreeSet<String>| full_header(ui, selection, false),
+        BTreeSet::new(),
+    );
+    harness.run();
+    let rect = |role: Role, label: &str| harness.get_by_role_and_label(role, label).rect();
+    let row = [
+        rect(Role::CheckBox, "Select North bed"),
+        rect(Role::Button, "Pin"),
+        rect(Role::Heading, "North bed"),
+        rect(Role::Button, "Details North bed"),
+    ];
+    for pair in row.windows(2) {
+        assert!(
+            pair[0].right() <= pair[1].left() + 0.5,
+            "in order: {pair:?}"
+        );
+        assert!(
+            pair[0].y_range().intersects(pair[1].y_range()),
+            "on one row: {pair:?}"
+        );
+    }
+    let water = rect(Role::Button, "Water");
+    assert!(water.top() >= row[2].bottom(), "actions on their own line");
+    let mut compact = Harness::new_ui_state(
+        |ui, selection: &mut BTreeSet<String>| full_header(ui, selection, true),
+        BTreeSet::new(),
+    );
+    compact.run();
+    let toggle = compact
+        .get_by_role_and_label(Role::Button, "Details North bed")
+        .rect();
+    let more = compact
+        .get_by_role_and_label(Role::Button, "Show more North bed")
+        .rect();
+    assert!(toggle.right() <= more.left() + 0.5, "More ends the row");
+    assert!(toggle.y_range().intersects(more.y_range()));
+}
+
+// RC-CARD-6.5: the toggle's chevron turns half a turn while the card is expanded.
+#[test]
+fn the_toggle_chevron_turns_while_expanded() {
+    for expanded in [false, true] {
+        let mut harness = Harness::new_ui(move |ui| {
+            Card::new("harvest")
+                .title("Harvest")
+                .collapsible(true)
+                .default_expanded(expanded)
+                .show(ui, |ui| {
+                    ui.label("Body text");
+                });
+        });
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let toggle = harness
+            .get_by_role_and_label(Role::Button, "Details Harvest")
+            .rect();
+        let inside: Vec<egui::epaint::ClippedShape> = harness
+            .output()
+            .shapes
+            .iter()
+            .filter(|clipped| toggle.contains_rect(clipped.shape.visual_bounding_rect()))
+            .cloned()
+            .collect();
+        let turns = if expanded { 0.5 } else { 0.0 };
+        crate::drawing::assert_draws_turned_glyph(
+            &crate::drawing::outline(&inside, theme.text()),
+            (rusty_components::Glyph::ChevronDown, turns),
+            rusty_components::Size::Sm.icon_size(theme.tokens),
+            theme.text(),
+            if expanded { "expanded" } else { "collapsed" },
+        );
+    }
+}

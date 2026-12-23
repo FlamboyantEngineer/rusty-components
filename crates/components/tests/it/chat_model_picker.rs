@@ -724,3 +724,110 @@ fn a_persist_key_is_shared_between_pickers() {
         harness.get_by_role_and_label(Role::Button, second);
     }
 }
+
+/// RC-CHAT-MODEL-PICKER-1.1: without models the picker draws nothing.
+#[test]
+fn no_models_draw_nothing() {
+    let mut harness = Harness::new_ui(|ui| {
+        let out = ChatModelPicker::new("picker", &[])
+            .efforts(&efforts())
+            .show(ui);
+        assert_eq!(out.model, None);
+    });
+    harness.run_steps(2);
+    assert_eq!(harness.query_all_by_role(Role::Button).count(), 0);
+    assert!(harness.query_by_label_contains("Model").is_none());
+}
+
+/// RC-CHAT-MODEL-PICKER-3.1: choosing closes the menu and gives focus back to the trigger;
+/// Escape and a press outside close it too.
+#[test]
+fn choosing_or_leaving_closes_the_menu() {
+    let mut harness = harness(Host {
+        enabled: true,
+        ..Host::default()
+    });
+    harness.run_steps(2);
+    let menu_open =
+        |harness: &Harness<'_, Host>| harness.query_all_by_role(Role::MenuItemCheckBox).count() > 0;
+    open(&mut harness, "Model: Balanced, Medium effort");
+    pick(&mut harness, "Deep");
+    assert_eq!(harness.state().models, ["deep"]);
+    assert!(!menu_open(&harness));
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Model: Deep, Medium effort")
+            .is_focused()
+    );
+    open(&mut harness, "Model: Deep, Medium effort");
+    pick(&mut harness, "High");
+    assert_eq!(harness.state().efforts, ["high"]);
+    assert!(!menu_open(&harness));
+
+    open(&mut harness, "Model: Deep, High effort");
+    assert!(menu_open(&harness));
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!menu_open(&harness));
+    open(&mut harness, "Model: Deep, High effort");
+    let outside = egui::pos2(580.0, 20.0);
+    harness.hover_at(outside);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: outside,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    harness.run_steps(3);
+    assert!(!menu_open(&harness));
+    assert_eq!(harness.state().models, ["deep"], "leaving reports nothing");
+}
+
+/// RC-CHAT-MODEL-PICKER-3.3: a model takes the efforts it names in the picker's order, all of
+/// them when it names none; each row shows its description.
+#[test]
+fn models_take_the_efforts_they_name() {
+    let mut harness = harness(Host {
+        enabled: true,
+        ..Host::default()
+    });
+    harness.run_steps(2);
+    let efforts_shown = |harness: &Harness<'_, Host>| -> Vec<String> {
+        harness
+            .query_all_by_role(Role::MenuItemCheckBox)
+            .filter_map(|item| item.accesskit_node().label())
+            .filter(|label| ["Low", "Medium", "High"].contains(&label.as_str()))
+            .collect()
+    };
+    open(&mut harness, "Model: Balanced, Medium effort");
+    assert_eq!(efforts_shown(&harness), ["Low", "Medium", "High"]);
+    let low = harness.get_by_role_and_label(Role::MenuItemCheckBox, "Low");
+    assert_eq!(low.accesskit_node().data().description(), Some("Fastest"));
+    pick(&mut harness, "Deep");
+    open(&mut harness, "Model: Deep, Medium effort");
+    assert_eq!(efforts_shown(&harness), ["Medium", "High"]);
+    pick(&mut harness, "Swift");
+    open(&mut harness, "Model: Swift");
+    assert_eq!(efforts_shown(&harness), Vec::<String>::new());
+
+    // A picker without efforts gives no model one.
+    let mut bare = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui(|ui| {
+            ui.add_space(400.0);
+            let _ = ChatModelPicker::new("bare", &models())
+                .default_model("deep")
+                .show(ui);
+        });
+    bare.run_steps(2);
+    bare.get_by_role_and_label(Role::Button, "Model: Deep")
+        .click();
+    bare.run_steps(3);
+    assert!(bare.query_by_label("Effort").is_none());
+    assert!(
+        bare.query_by_role_and_label(Role::MenuItemCheckBox, "High")
+            .is_none()
+    );
+}

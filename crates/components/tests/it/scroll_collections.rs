@@ -1151,3 +1151,83 @@ fn edge_fades_shade_the_edges_with_more_content() {
     let plain = rows_region(ScrollbarMode::Overlay, false, false);
     assert_eq!(fades(&plain), Vec::<(bool, f32)>::new());
 }
+
+/// A four-slide carousel whose slides each hold a button, recording the slides it drew.
+fn mounted(
+    mount: rusty_components::MountSlides,
+) -> Harness<'static, (usize, std::collections::BTreeSet<usize>)> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, (index, drawn): &mut (usize, std::collections::BTreeSet<usize>)| {
+            let _ = Carousel::new("pictures", "Pictures", 4)
+                .index(index)
+                .mount_slides(mount)
+                .show(ui, |ui, slide| {
+                    drawn.insert(slide);
+                    let _open = ui.button(format!("Open {}", slide + 1));
+                });
+        },
+        (0_usize, std::collections::BTreeSet::new()),
+    );
+    harness.run();
+    harness
+}
+
+// RC-CAROUSEL-1.6: visited slides are drawn only once shown; by default every slide is.
+#[test]
+fn visited_slides_mount_once_shown() {
+    let all = mounted(rusty_components::MountSlides::All);
+    assert_eq!(
+        all.state().1,
+        std::collections::BTreeSet::from([0, 1, 2, 3])
+    );
+    let mut visited = mounted(rusty_components::MountSlides::Visited);
+    assert_eq!(visited.state().1, std::collections::BTreeSet::from([0]));
+    visited
+        .get_by_role_and_label(Role::Button, "Next slide")
+        .click();
+    visited.run();
+    assert_eq!(visited.state().1, std::collections::BTreeSet::from([0, 1]));
+}
+
+// RC-CAROUSEL-2.1, RC-CAROUSEL-2.2: with focus inside, the arrows turn the page, and focus in
+// the slides moves to the newly shown slide.
+#[test]
+fn arrows_inside_turn_the_page_and_carry_focus() {
+    let mut harness = mounted(rusty_components::MountSlides::All);
+    harness
+        .get_by_role_and_label(Role::Button, "Open 1")
+        .focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(harness.state().0, 1);
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "2 of 4")
+            .is_focused(),
+        "focus stays with the shown slide"
+    );
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert_eq!(harness.state().0, 0);
+    // Outside the carousel the arrows turn nothing.
+    let mut outside = Harness::new_ui_state(
+        |ui, index: &mut usize| {
+            let _elsewhere = ui.button("Elsewhere");
+            let _ = Carousel::new("pictures", "Pictures", 4)
+                .index(index)
+                .show(ui, |ui, slide| {
+                    ui.label(format!("Picture {}", slide + 1));
+                });
+        },
+        0_usize,
+    );
+    outside.run();
+    outside
+        .get_by_role_and_label(Role::Button, "Elsewhere")
+        .focus();
+    outside.run();
+    outside.key_press(Key::ArrowRight);
+    outside.run();
+    assert_eq!(*outside.state(), 0);
+}

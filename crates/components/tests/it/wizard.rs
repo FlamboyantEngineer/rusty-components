@@ -633,3 +633,93 @@ fn a_wizard_started_over_shows_no_errors() {
     assert!(!has_button(&harness, "Back"));
     assert!(!invalid(&harness));
 }
+
+/// Draws the wizard it is given inside whatever it sets up.
+type Place = fn(&mut egui::Ui, &mut dyn FnMut(&mut egui::Ui));
+
+/// The level of the wizard's heading for its current step, drawn by `place`.
+fn wizard_heading_level(place: Place) -> Option<usize> {
+    let steps = vec![WizardStep::new("account", "Account")];
+    let mut harness = Harness::new_ui(move |ui| {
+        place(ui, &mut |ui: &mut egui::Ui| {
+            let _ = Wizard::new("setup", &steps).show(ui, |ui, _| ui.label("Body"));
+        });
+    });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Heading, "Account")
+        .accesskit_node()
+        .level()
+}
+
+// RC-WIZARD-1.2: the heading takes `heading_level`, else one below its section's, else 3.
+#[test]
+fn the_heading_level_follows_its_section() {
+    assert_eq!(wizard_heading_level(|ui, wizard| wizard(ui)), Some(3));
+    assert_eq!(
+        wizard_heading_level(|ui, wizard| {
+            rusty_components::heading::with_section_level(ui, 1, |ui| wizard(ui));
+        }),
+        Some(2)
+    );
+    let steps = vec![WizardStep::new("account", "Account")];
+    let mut harness = Harness::new_ui(move |ui| {
+        rusty_components::heading::with_section_level(ui, 1, |ui| {
+            let _ = Wizard::new("setup", &steps)
+                .heading_level(5)
+                .show(ui, |ui, _| ui.label("Body"));
+        });
+    });
+    harness.run();
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Heading, "Account")
+            .accesskit_node()
+            .level(),
+        Some(5)
+    );
+}
+
+/// Where the step list and the panel sit, across or down.
+fn wizard_parts(vertical: bool) -> (egui::Rect, egui::Rect) {
+    let steps = vec![
+        WizardStep::new("account", "Account"),
+        WizardStep::new("review", "Review"),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(800.0, 500.0))
+        .build_ui_state(
+            move |ui, panel: &mut egui::Rect| {
+                let _ = Wizard::new("setup", &steps)
+                    .vertical(vertical)
+                    .show(ui, |ui, _| {
+                        *panel = ui.label("Body").rect;
+                    });
+            },
+            egui::Rect::NOTHING,
+        );
+    harness.run();
+    let list = harness
+        .get_all_by_role(Role::ListItem)
+        .map(|item| item.rect())
+        .reduce(egui::Rect::union)
+        .unwrap_or(egui::Rect::NOTHING);
+    (list, *harness.state())
+}
+
+// RC-WIZARD-1.4: vertical steps stand in a column at least 140 px wide beside the panel;
+// otherwise they sit above it.
+#[test]
+fn vertical_steps_stand_beside_the_panel() {
+    let (steps, panel) = wizard_parts(true);
+    assert!(steps.right() < panel.left(), "{steps:?} beside {panel:?}");
+    assert!(
+        panel.left() - steps.left() >= 140.0,
+        "the column is at least 140 wide"
+    );
+    let (steps, panel) = wizard_parts(false);
+    assert!(
+        steps.bottom() + 16.0 <= panel.top() + 0.5,
+        "{steps:?} above {panel:?}"
+    );
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Screenshots the web labs and writes a self-contained HTML showcase (RC-LABS-3): every lab in
+// Screenshots the web labs and writes a self-contained HTML showcase (specs/LABS.md, Tools and process): every lab in
 // light and dark (and both stylesheets with --flavors), images embedded as WebP data URIs, each
 // opening larger on click.
 //

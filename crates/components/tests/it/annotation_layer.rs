@@ -510,3 +510,247 @@ fn rc_annotation_layer_2_1_a_focused_card_says_which_it_is_and_where() {
         on_screen(harness.get_by_role_and_label(Role::ListItem, &name).rect());
     }
 }
+
+/// What a test sets for the plain layer: space before the text, the content's height, the
+/// margin's look, an offset for card "b" and the cards left open.
+struct Plain {
+    before: f32,
+    content: f32,
+    icons: bool,
+    offset_b: Option<f32>,
+    open: BTreeSet<String>,
+    /// The layer's own rectangle and the anchors' tops, as last drawn.
+    layer: Rect,
+    tops: Vec<(String, Option<f32>)>,
+    /// The width the content column gets beside the margin.
+    content_width: f32,
+}
+
+impl Default for Plain {
+    fn default() -> Self {
+        Self {
+            before: 0.0,
+            content: 0.0,
+            icons: false,
+            offset_b: None,
+            open: BTreeSet::new(),
+            layer: Rect::NOTHING,
+            tops: Vec::new(),
+            content_width: 0.0,
+        }
+    }
+}
+
+fn plain(plain: Plain) -> Harness<'static, Plain> {
+    let annotations = vec![
+        Annotation::target("b", "gamma"),
+        Annotation::target("c", "theta"),
+        Annotation::unanchored("lost"),
+    ];
+    Harness::builder()
+        .with_size(egui::vec2(800.0, 900.0))
+        .build_ui_state(
+            move |ui, plain: &mut Plain| {
+                let offset_b = plain.offset_b;
+                let presentation = if plain.icons {
+                    AnnotationPresentation::Icons
+                } else {
+                    AnnotationPresentation::Cards
+                };
+                let (before, content) = (plain.before, plain.content);
+                let mut content_width = 0.0;
+                let margin = AnnotationMargin::new()
+                    .presentation(presentation)
+                    .open(&mut plain.open)
+                    .inline_offset(
+                        move |annotation| {
+                            if annotation.id == "b" { offset_b } else { None }
+                        },
+                    );
+                let scope = ui.scope(|ui| {
+                    AnnotationLayer::new("plain", &annotations).show_with_margin(
+                        ui,
+                        margin,
+                        |ui, targets| {
+                            content_width = ui.available_width();
+                            ui.add_space(before);
+                            let galley = ui.painter().layout(
+                                TEXT.to_owned(),
+                                egui::FontId::proportional(14.0),
+                                ui.visuals().text_color(),
+                                120.0,
+                            );
+                            let (rect, _) =
+                                ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+                            for word in ["gamma", "theta"] {
+                                let start = TEXT.find(word).unwrap_or(0);
+                                targets.mark_text(
+                                    ui,
+                                    word,
+                                    rect.min,
+                                    &galley,
+                                    start..start + word.len(),
+                                );
+                            }
+                            ui.painter()
+                                .galley(rect.min, galley, ui.visuals().text_color());
+                            ui.add_space(content);
+                        },
+                        |ui, annotation, _| {
+                            ui.label(format!("Note {}", annotation.id));
+                            let _reply = ui.button(format!("Reply {}", annotation.id));
+                        },
+                    )
+                });
+                plain.layer = scope.response.rect;
+                plain.content_width = content_width;
+                plain.tops = scope
+                    .inner
+                    .anchors
+                    .iter()
+                    .map(|anchor| (anchor.annotation.id.clone(), anchor.top))
+                    .collect();
+            },
+            plain,
+        )
+}
+
+#[test]
+fn rc_annotation_layer_1_4_marks_follow_content_that_moves_with_no_call() {
+    let mut harness = plain(Plain {
+        content: 40.0,
+        ..Plain::default()
+    });
+    harness.run();
+    let top = |harness: &Harness<'_, Plain>, id: &str| {
+        harness
+            .state()
+            .tops
+            .iter()
+            .find(|(key, _)| key == id)
+            .and_then(|(_, top)| *top)
+    };
+    let (gamma, theta) = (top(&harness, "b"), top(&harness, "c"));
+    let card = harness.get_by_label("Reply b").rect().top();
+    harness.state_mut().before = 60.0;
+    harness.run();
+    assert_eq!(
+        top(&harness, "b")
+            .zip(gamma)
+            .map(|(now, was)| (now - was - 60.0).abs() < 0.01),
+        Some(true)
+    );
+    assert_eq!(
+        top(&harness, "c")
+            .zip(theta)
+            .map(|(now, was)| (now - was - 60.0).abs() < 0.01),
+        Some(true)
+    );
+    assert!(
+        harness.get_by_label("Reply b").rect().top() > card + 50.0,
+        "the card follows its moved anchor"
+    );
+}
+
+#[test]
+fn rc_annotation_layer_2_3_the_layer_is_as_tall_as_its_content_or_margin() {
+    let mut short = plain(Plain {
+        content: 0.0,
+        ..Plain::default()
+    });
+    short.run();
+    let list = short
+        .get_all_by_role(Role::ListItem)
+        .map(|card| card.rect())
+        .reduce(Rect::union)
+        .unwrap_or(Rect::NOTHING);
+    let layer = short.state().layer;
+    assert!(
+        layer.bottom() >= list.bottom() - 0.5,
+        "the margin {list:?} overflows the layer {layer:?}"
+    );
+    let final_card = short.get_by_label("Reply lost").rect();
+    assert!(
+        list.contains_rect(final_card),
+        "the margin holds every card"
+    );
+
+    let mut tall = plain(Plain {
+        content: 700.0,
+        ..Plain::default()
+    });
+    tall.run();
+    let layer = tall.state().layer;
+    assert!(layer.height() >= 700.0, "{layer:?}");
+}
+
+#[test]
+fn rc_annotation_layer_2_6_the_icon_margin_is_28_wide_until_a_card_opens() {
+    let mut harness = plain(Plain {
+        icons: true,
+        content: 40.0,
+        ..Plain::default()
+    });
+    harness.run();
+    let closed = harness.state().content_width;
+    let markers: Vec<f32> = harness
+        .get_all_by_role(Role::ListItem)
+        .map(|marker| marker.rect().width())
+        .collect();
+    assert!(markers.iter().all(|width| *width <= 28.5), "{markers:?}");
+    harness.get_by_label("Annotation 1 of 3").click();
+    harness.run();
+    harness.run();
+    let open = harness.state().content_width;
+    assert!(
+        (closed - open - (260.0 - 28.0)).abs() < 0.5,
+        "the margin grows from 28 to 260: the content went from {closed} to {open}"
+    );
+    let card = harness.get_by_label("Reply b").rect();
+    assert!(card.width() <= 260.0);
+}
+
+#[test]
+fn rc_annotation_layer_2_7_an_inline_offset_moves_a_card_across_not_down() {
+    let place = |offset_b: Option<f32>| {
+        let mut harness = plain(Plain {
+            content: 40.0,
+            offset_b,
+            ..Plain::default()
+        });
+        harness.run();
+        let b = harness.get_by_label("Reply b").rect();
+        let c = harness.get_by_label("Reply c").rect();
+        (b, c)
+    };
+    let (b, c) = place(None);
+    let (pushed, same_c) = place(Some(20.0));
+    assert!(
+        (pushed.left() - b.left() - 20.0).abs() < 0.5,
+        "{pushed:?} vs {b:?}"
+    );
+    assert!((pushed.top() - b.top()).abs() < 0.5, "the stacking stays");
+    assert_eq!(same_c, c, "other cards stay where the margin puts them");
+    let (before, _) = place(Some(-12.0));
+    assert!((b.left() - before.left() - 12.0).abs() < 0.5);
+}
+
+#[test]
+fn rc_annotation_layer_3_1_marks_add_no_nodes_and_cards_hold_their_controls() {
+    let mut harness = layer(review());
+    harness.run();
+    assert!(harness.query_by_label_contains("gamma").is_none());
+    assert!(harness.query_by_label_contains("theta").is_none());
+    let list = harness.get_by_role_and_label(Role::List, "Annotations");
+    assert_eq!(list.query_all_by_role(Role::ListItem).count(), 4);
+    for (index, id) in ["b", "c", "a", "lost"].iter().enumerate() {
+        let card = harness
+            .get_by_role_and_label(Role::ListItem, &format!("Annotation {} of 4", index + 1))
+            .rect();
+        let reply = harness.get_by_label(&format!("Reply {id}")).rect();
+        assert!(
+            card.contains_rect(reply),
+            "Reply {id} sits outside its card"
+        );
+    }
+}

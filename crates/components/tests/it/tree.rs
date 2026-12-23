@@ -1150,3 +1150,47 @@ fn long_trees_draw_only_the_rows_in_view() {
     assert!(rows < 15, "{rows} of 60 rows drawn in 200 px");
     assert!(height <= 200.5, "the tree is {height} px high");
 }
+
+/// The muted points drawn inside the expand button named `name`, and the glyph's side.
+fn expand_mark(harness: &Harness<'_, Lab>, name: &str) -> (Vec<egui::Pos2>, f32) {
+    let rect = harness.get_by_role_and_label(Role::Button, name).rect();
+    let inside: Vec<egui::epaint::ClippedShape> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| rect.contains_rect(clipped.shape.visual_bounding_rect()))
+        .cloned()
+        .collect();
+    let muted = rusty_components::Theme::of_ctx(&harness.ctx).muted();
+    (crate::drawing::outline(&inside, muted), rect.width() - 6.0)
+}
+
+// RC-TREE-1.3: the expand button draws a muted chevron to the end, down when expanded, or plus and
+// minus with `ExpandGlyph::PlusMinus`.
+#[test]
+fn expand_buttons_draw_their_glyph() {
+    use rusty_components::{ExpandGlyph, Glyph};
+    let cases: [(TreeCase, Glyph, Glyph); 2] = [
+        (|tree| tree, Glyph::ChevronRight, Glyph::ChevronDown),
+        (
+            |tree| tree.expand_glyph(ExpandGlyph::PlusMinus),
+            Glyph::Plus,
+            Glyph::Minus,
+        ),
+    ];
+    for (configure, closed, open) in cases {
+        let mut harness = harness(configure);
+        harness.run();
+        let muted = rusty_components::Theme::of_ctx(&harness.ctx).muted();
+        let (drawn, side) = expand_mark(&harness, "Expand Fruit");
+        crate::drawing::assert_draws_glyph(&drawn, closed, side, muted, "collapsed");
+        harness
+            .get_by_role_and_label(Role::Button, "Expand Fruit")
+            .click();
+        harness.run();
+        harness.remove_cursor();
+        harness.run();
+        let (drawn, side) = expand_mark(&harness, "Collapse Fruit");
+        crate::drawing::assert_draws_glyph(&drawn, open, side, muted, "expanded");
+    }
+}

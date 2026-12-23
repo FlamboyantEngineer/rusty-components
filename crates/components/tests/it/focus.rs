@@ -487,3 +487,91 @@ fn arrows_that_scroll_leave_the_focus() {
         &all,
     );
 }
+
+fn tabbed_to<S>(harness: &mut Harness<'_, S>, label: &str) -> Rect {
+    for _ in 0..6 {
+        harness.key_press(Key::Tab);
+        harness.run();
+        if focused(harness).is_some_and(|(name, _)| name == label) {
+            break;
+        }
+    }
+    let (name, rect) = focused(harness).unwrap_or((String::new(), Rect::NOTHING));
+    assert_eq!(name, label, "tabbed to {label}");
+    rect
+}
+
+// RC-FOCUS-1.2: a free-standing control draws the 2 px ring clear of its box (shadcn: a 1 px ring
+// and a translucent 3 px halo); a row that fills its container draws the 2 px ring inside; a
+// checkbox draws a 2 px outline 2 px off its mark.
+#[test]
+fn focus_rings_take_their_place() {
+    for flavor in [rusty_theme::Flavor::Reference, rusty_theme::Flavor::Shadcn] {
+        let mut harness = Harness::new_ui(|ui| {
+            let _ = ui.add(Button::new("Save"));
+        });
+        rusty_theme::set_flavor(&harness.ctx, flavor);
+        harness.run();
+        let button = tabbed_to(&mut harness, "Save");
+        let focus = Theme::of_ctx(&harness.ctx).focus();
+        let shapes = &harness.output().shapes;
+        match flavor {
+            rusty_theme::Flavor::Reference => {
+                assert_eq!(
+                    crate::drawing::rings_in(shapes, focus),
+                    [(button.expand(2.0), 2.0)]
+                );
+            }
+            rusty_theme::Flavor::Shadcn => {
+                assert_eq!(
+                    crate::drawing::rings_in(shapes, focus),
+                    [(button.expand(1.0), 1.0)]
+                );
+                assert_eq!(
+                    crate::drawing::rings_in(shapes, focus.gamma_multiply(0.45)),
+                    [(button.expand(3.0), 2.0)]
+                );
+            }
+        }
+    }
+    let mut tabs = Harness::new_ui_state(
+        |ui, current: &mut usize| {
+            ui.add(rusty_components::Tabs::new(
+                current,
+                [(0, "Overview"), (1, "Activity")],
+            ));
+        },
+        0,
+    );
+    tabs.run();
+    let tab = tabbed_to(&mut tabs, "Overview");
+    let focus = Theme::of_ctx(&tabs.ctx).focus();
+    assert_eq!(
+        crate::drawing::rings_in(&tabs.output().shapes, focus),
+        [(tab, 2.0)],
+        "inside the tab"
+    );
+    let mut check = Harness::new_ui_state(
+        |ui, on: &mut bool| {
+            ui.add(rusty_components::Checkbox::new(on, "Remember me"));
+        },
+        false,
+    );
+    check.run();
+    let row = tabbed_to(&mut check, "Remember me");
+    let theme = Theme::of_ctx(&check.ctx);
+    let mark = rusty_components::Size::Md.mark_size(theme.tokens);
+    let rings = crate::drawing::rings_in(&check.output().shapes, theme.focus());
+    let [(ring, width)] = rings.as_slice() else {
+        panic!("one outline: {rings:?}");
+    };
+    assert!((width - 2.0).abs() < 0.01);
+    assert!(
+        (ring.width() - (mark + 8.0)).abs() < 0.01 && (ring.height() - (mark + 8.0)).abs() < 0.01,
+        "2 px off the {mark} px mark: {ring:?}"
+    );
+    assert!(
+        (ring.left() - (row.left() - 4.0)).abs() < 0.5,
+        "{ring:?} by {row:?}"
+    );
+}

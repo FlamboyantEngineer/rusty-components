@@ -790,3 +790,274 @@ fn action_row_keeps_focus_when_an_action_leaves() {
     harness.run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Link"));
 }
+
+// RC-ACTION-ROW-1.4: an action shows its tooltip, or else its label, on keyboard focus and hover.
+#[test]
+fn row_actions_show_their_tooltip_or_label() {
+    let mut harness = Harness::new_ui(|ui| {
+        let _ = ActionRow::new("row").show(ui, &actions());
+    });
+    harness.run();
+    assert_eq!(harness.query_all_by_label("Bold").count(), 1);
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert_eq!(
+        harness.query_all_by_label("Bold").count(),
+        2,
+        "the focused action's label shows as its tooltip"
+    );
+    let share = harness.get_by_label("Share").rect().center();
+    harness.key_press(Key::Escape);
+    harness.hover_at(share);
+    harness.run();
+    for _ in 0..30 {
+        harness.step();
+    }
+    harness.run();
+    harness.get_by_label("Save first");
+}
+
+// RC-ACTION-ROW-2.2: the size sizes every button; they stand 2 px apart, 4 px at lg.
+#[test]
+fn row_action_sizes_and_gaps() {
+    for (size, gap) in [
+        (rusty_components::Size::Sm, 2.0),
+        (rusty_components::Size::Lg, 4.0),
+    ] {
+        let mut harness = Harness::new_ui(move |ui| {
+            let _ = ActionRow::new("row").size(size).show(ui, &actions());
+        });
+        harness.run();
+        let bold = harness.get_by_label("Bold").rect();
+        let italic = harness.get_by_label("Italic").rect();
+        let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
+        assert!(
+            (bold.height() - size.control_height(tokens)).abs() < 0.01,
+            "{size:?}"
+        );
+        assert!((italic.height() - bold.height()).abs() < 0.01);
+        assert!(
+            (italic.left() - bold.right() - gap).abs() < 0.01,
+            "{size:?}: {bold:?} {italic:?}"
+        );
+    }
+}
+
+/// The crumbs' rectangles in order and how many shapes paint right of the last one.
+fn crumb_places(set: fn(Breadcrumb) -> Breadcrumb) -> (Vec<egui::Rect>, usize) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 120.0))
+        .build_ui(move |ui| {
+            let _ = set(Breadcrumb::new(trail())).show(ui);
+        });
+    harness.run();
+    let rects: Vec<egui::Rect> = ["Home", "Garden", "Orchard", "South wall", "Row four"]
+        .iter()
+        .map(|label| harness.get_by_label(label).rect())
+        .collect();
+    let end = rects.last().map_or(0.0, egui::Rect::right);
+    let after = harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| clipped.shape.visual_bounding_rect().left() > end + 1.0)
+        .filter(|clipped| clipped.shape.visual_bounding_rect().is_positive())
+        .count();
+    (rects, after)
+}
+
+// RC-BREADCRUMB-1.4: a separator glyph 4 px either side sits between crumbs, none after the
+// last; `separator(None)` draws none.
+#[test]
+fn breadcrumb_separators_sit_between_crumbs() {
+    let gaps = |rects: &[egui::Rect]| -> Vec<f32> {
+        rects
+            .windows(2)
+            .filter_map(|pair| match pair {
+                [left, right] => Some(right.left() - left.right()),
+                _ => None,
+            })
+            .collect()
+    };
+    let (shown, after) = crumb_places(|trail| trail);
+    assert_eq!(after, 0, "nothing follows the last crumb");
+    let (bare, _) = crumb_places(|trail| trail.separator(None));
+    let (with, bare) = (gaps(&shown), gaps(&bare));
+    for (with, bare) in with.iter().zip(&bare) {
+        assert!(
+            with - bare >= 8.0 + 10.0,
+            "a glyph and 4 px either side: {with} vs {bare}"
+        );
+    }
+    let (starred, _) = crumb_places(|trail| trail.separator(Some(Glyph::Star)));
+    assert_eq!(gaps(&starred), with, "another glyph takes the same place");
+}
+
+// RC-BREADCRUMB-2.5: a crumb cut short shows its whole label in a tooltip on keyboard focus.
+#[test]
+fn cut_crumbs_show_their_whole_label() {
+    let long = "The long walled kitchen garden";
+    let mut harness = Harness::builder()
+        .with_size(vec2(260.0, 120.0))
+        .build_ui(move |ui| {
+            let _ = Breadcrumb::new(vec![
+                Crumb::new("Home").id("home"),
+                Crumb::new(long).id("garden"),
+                Crumb::new("Bed three"),
+            ])
+            .show(ui);
+        });
+    harness.run();
+    assert_eq!(harness.query_all_by_label(long).count(), 1);
+    for _ in 0..2 {
+        harness.key_press(Key::Tab);
+        harness.run();
+    }
+    assert_eq!(focused_label(&harness).as_deref(), Some(long));
+    assert_eq!(
+        harness.query_all_by_label(long).count(),
+        2,
+        "the tooltip reads the whole label"
+    );
+}
+
+// RC-OVERFLOW-LIST-1.2: collapsing from the start keeps the last items, with the indicator
+// before them; the default keeps the first ones with the indicator after.
+#[test]
+fn overflow_list_collapses_from_either_end() {
+    let fruit = ["Apple", "Banana", "Cherry", "Damson", "Elderberry", "Fig"];
+    let row = |from: rusty_components::CollapseFrom| {
+        let mut harness = Harness::builder()
+            .with_size(vec2(220.0, 60.0))
+            .build_ui_state(
+                move |ui, hidden: &mut usize| {
+                    let response = OverflowList::new("fruit").collapse_from(from).show(
+                        ui,
+                        &fruit,
+                        |fruit| *fruit,
+                        |ui, fruit, _| {
+                            ui.add(Badge::new(*fruit));
+                        },
+                        |ui, rest| {
+                            ui.add(Badge::new(format!("+{}", rest.len())));
+                        },
+                    );
+                    *hidden = response.hidden.len();
+                },
+                0,
+            );
+        harness.run();
+        let hidden = *harness.state();
+        let indicator = harness.get_by_label(&format!("+{hidden}")).rect();
+        let shown: Vec<(&str, egui::Rect)> = fruit
+            .iter()
+            .filter_map(|name| {
+                harness
+                    .query_by_label(name)
+                    .map(|node| (*name, node.rect()))
+            })
+            .collect();
+        (indicator, shown)
+    };
+    let (indicator, shown) = row(rusty_components::CollapseFrom::Start);
+    assert_eq!(shown.last().map(|(name, _)| *name), Some("Fig"));
+    assert!(shown.iter().all(|(name, _)| *name != "Apple"));
+    assert!(
+        shown
+            .iter()
+            .all(|(_, rect)| rect.left() >= indicator.right())
+    );
+    let (indicator, shown) = row(rusty_components::CollapseFrom::End);
+    assert_eq!(shown.first().map(|(name, _)| *name), Some("Apple"));
+    assert!(
+        shown
+            .iter()
+            .all(|(_, rect)| rect.right() <= indicator.left())
+    );
+}
+
+// RC-BREADCRUMB-1.5: each size takes its type on its line; truncated labels shrink and end in an
+// ellipsis when the row runs out of room.
+#[test]
+fn breadcrumb_sizes_and_truncation() {
+    use rusty_components::Size;
+    for (size, line) in [
+        (Size::Xs, 16.0),
+        (Size::Sm, 20.0),
+        (Size::Md, 24.0),
+        (Size::Lg, 28.0),
+    ] {
+        let mut harness = Harness::new_ui(move |ui| {
+            let _ = Breadcrumb::new(trail()).size(size).show(ui);
+        });
+        harness.run();
+        let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
+        let type_size = match size {
+            Size::Xs => tokens.font_size_xs,
+            Size::Sm => tokens.font_size_sm,
+            Size::Md => tokens.font_size_md,
+            Size::Lg => tokens.font_size,
+        };
+        let home = crate::drawing::painted_text(&harness, "Home");
+        assert!(
+            (home.format.font_id.size - type_size).abs() < 0.01,
+            "{size:?}: {} px type",
+            home.format.font_id.size
+        );
+        let link = harness.get_by_role_and_label(Role::Link, "Home").rect();
+        assert!((link.height() - line).abs() < 0.01, "{size:?}: {link:?}");
+    }
+    let long = "The long walled kitchen garden by the old south gate";
+    let mut harness = Harness::builder()
+        .with_size(vec2(240.0, 80.0))
+        .build_ui_state(
+            move |ui, room: &mut egui::Rect| {
+                *room = ui.available_rect_before_wrap();
+                let _ = Breadcrumb::new(vec![
+                    Crumb::new("Home").id("home"),
+                    Crumb::new(long).id("garden"),
+                    Crumb::new("Bed three"),
+                ])
+                .show(ui);
+            },
+            egui::Rect::NOTHING,
+        );
+    harness.run();
+    let room = *harness.state();
+    let cut = crate::drawing::painted_texts(&harness)
+        .iter()
+        .any(|painted| painted.shown.ends_with('…'));
+    assert!(cut, "a label is cut with an ellipsis");
+    let right = crate::drawing::painted_texts(&harness)
+        .iter()
+        .map(|painted| painted.rect.right())
+        .fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        right <= room.right() + 0.5,
+        "the row fits: {right} in {room:?}"
+    );
+}
+
+// RC-DRAG-HANDLE-1.2: a handle is no Tab stop unless `tab_stop(true)`.
+#[test]
+fn drag_handles_stay_out_of_the_tab_order() {
+    for tab_stop in [false, true] {
+        let mut harness = Harness::new_ui(move |ui| {
+            let _ = ui.add(rusty_components::Button::new("Before"));
+            let _ = ui.add(DragHandle::new("Drag Apples").tab_stop(tab_stop));
+            let _ = ui.add(rusty_components::Button::new("After"));
+        });
+        harness.run();
+        harness.key_press(Key::Tab);
+        harness.run();
+        assert_eq!(focused_label(&harness).as_deref(), Some("Before"));
+        harness.key_press(Key::Tab);
+        harness.run();
+        let expected = if tab_stop { "Drag Apples" } else { "After" };
+        assert_eq!(
+            focused_label(&harness).as_deref(),
+            Some(expected),
+            "{tab_stop}"
+        );
+    }
+}
