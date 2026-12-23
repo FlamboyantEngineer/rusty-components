@@ -388,6 +388,12 @@ impl RelativeTime {
         self
     }
 
+    /// The clock another widget keeps for its time.
+    pub(crate) fn on_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
+    }
+
     /// The reader's time zone, in place of a fixed offset, such as
     /// `jiff::tz::TimeZone::system()` (RC-RELATIVE-TIME-1.1).
     #[cfg(any(feature = "conversation", feature = "data-views"))]

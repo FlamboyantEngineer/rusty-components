@@ -14,7 +14,8 @@ comments and notifications use it, so every "who did it and when" reads one way.
   braces included). Without a template it reads `{time} by {person}` with a person and `{time}`
   alone without one. `parse_attribution_template` splits a template into these parts. The
   sentence wraps with the available width; its literal text is muted, md, with a 1.5 line height.
-- **1.2** The time is a `RelativeTime` against `now`, in `utc_offset_minutes`, with
+- **1.2** The time is a `RelativeTime` against `now`, in `utc_offset_minutes` or, with the
+  `conversation` or `data-views` feature, a `time_zone` that gives each instant its own offset, with
   `fallback_after_days`, live and with its absolute-date tooltip unless `show_tooltip(false)`.
   It is capitalized only when it starts the sentence ("Yesterday by Maria Santos", but "Edited
   yesterday by Maria Santos"). A missing or unreadable time reads "unknown time".
