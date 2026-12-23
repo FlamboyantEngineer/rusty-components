@@ -70,6 +70,14 @@ impl MathBox {
             .extend(other.items.into_iter().map(|item| item.moved(at)));
     }
 
+    /// Moves what the box draws, not the box.
+    fn shift(&mut self, by: Vec2) {
+        self.items = std::mem::take(&mut self.items)
+            .into_iter()
+            .map(|item| item.moved(by))
+            .collect();
+    }
+
     /// Appends `other` after this box on its baseline; a negative space goes back to the box's
     /// start at most.
     fn push(&mut self, other: Self) {
@@ -510,9 +518,7 @@ impl Layout<'_, '_> {
             let axis = self.axis(style);
             let middle = (laid.ascent - laid.descent) / 2.0;
             let shift = middle - axis;
-            for item in &mut laid.items {
-                *item = item.clone().moved(vec2(0.0, shift));
-            }
+            laid.shift(vec2(0.0, shift));
             laid.ascent -= shift;
             laid.descent += shift;
             if is_integral(&text) {
@@ -987,11 +993,7 @@ impl Layout<'_, '_> {
         };
         let mut laid = self.token(glyph, &accent_style, Variant::Upright);
         let lift = laid.ink_below;
-        laid.items = laid
-            .items
-            .into_iter()
-            .map(|item| item.moved(vec2(0.0, -lift)))
-            .collect();
+        laid.shift(vec2(0.0, -lift));
         laid.ascent += lift;
         laid.descent = 0.0;
         laid
@@ -1640,18 +1642,10 @@ fn padded(element: &MathElement, mut laid: MathBox, style: &Style) -> MathBox {
         element.attribute(name).and_then(|value| read(value, style))
     };
     if let Some(voffset) = read("voffset", rise) {
-        laid.items = laid
-            .items
-            .into_iter()
-            .map(|item| item.moved(vec2(0.0, -voffset)))
-            .collect();
+        laid.shift(vec2(0.0, -voffset));
     }
     if let Some(lspace) = read("lspace", length) {
-        laid.items = laid
-            .items
-            .into_iter()
-            .map(|item| item.moved(vec2(lspace, 0.0)))
-            .collect();
+        laid.shift(vec2(lspace, 0.0));
     }
     if let Some(width) = read("width", length) {
         laid.width = width.max(0.0);
@@ -1667,9 +1661,13 @@ fn padded(element: &MathElement, mut laid: MathBox, style: &Style) -> MathBox {
 
 fn enclose(element: &MathElement, laid: MathBox, style: &Style) -> MathBox {
     let em = style.em();
-    let stroke = (em * 0.05).max(1.0);
     let notation = element.attribute("notation").unwrap_or("longdiv");
-    let pad = em * 0.2;
+    let line = ((em * 0.05).max(1.0), style.color);
+    enclosed(laid, em * 0.2, line, notation)
+}
+
+/// `laid` with `pad` around it and the lines of `notation`, each `stroke` wide.
+fn enclosed(laid: MathBox, pad: f32, (stroke, color): (f32, Color32), notation: &str) -> MathBox {
     let width = laid.width + pad * 2.0;
     let top = -(laid.ascent + pad);
     let bottom = laid.descent + pad;
@@ -1679,7 +1677,6 @@ fn enclose(element: &MathElement, laid: MathBox, style: &Style) -> MathBox {
         descent: bottom + stroke,
         ..MathBox::default()
     };
-    let color = style.color;
     let corners = (
         pos2(0.0, top),
         pos2(width, top),
@@ -1714,28 +1711,7 @@ fn enclose(element: &MathElement, laid: MathBox, style: &Style) -> MathBox {
 
 /// The box with a frame drawn `pad` outside it.
 fn framed(laid: MathBox, pad: f32, color: Color32) -> MathBox {
-    let width = laid.width + pad * 2.0;
-    let top = -(laid.ascent + pad);
-    let bottom = laid.descent + pad;
-    let mut out = MathBox {
-        width,
-        ascent: -top + 1.0,
-        descent: bottom + 1.0,
-        ..MathBox::default()
-    };
-    out.line(
-        vec![
-            pos2(0.0, top),
-            pos2(width, top),
-            pos2(width, bottom),
-            pos2(0.0, bottom),
-            pos2(0.0, top),
-        ],
-        1.0,
-        color,
-    );
-    out.place(laid, vec2(pad, 0.0));
-    out
+    enclosed(laid, pad, (1.0, color), "box")
 }
 
 /// The longest length, up and down and across, in ems, that a source sets: any number may stand
@@ -1857,30 +1833,9 @@ fn list_words(value: Option<&str>, count: usize) -> Vec<String> {
 /// A `mathcolor` or `mathbackground`: a hex value or a CSS color word.
 fn parse_color(value: &str) -> Option<Color32> {
     if let Some(hex) = value.strip_prefix('#') {
-        let digits: Vec<u8> = hex
-            .chars()
-            .map(|c| c.to_digit(16).and_then(|d| u8::try_from(d).ok()))
-            .collect::<Option<_>>()?;
-        let pair = |high: u8, low: u8| high * 16 + low;
-        return Some(match digits.as_slice() {
-            [r, g, b] => Color32::from_rgb(pair(*r, *r), pair(*g, *g), pair(*b, *b)),
-            [r, g, b, a] => Color32::from_rgba_unmultiplied(
-                pair(*r, *r),
-                pair(*g, *g),
-                pair(*b, *b),
-                pair(*a, *a),
-            ),
-            [r1, r2, g1, g2, b1, b2] => {
-                Color32::from_rgb(pair(*r1, *r2), pair(*g1, *g2), pair(*b1, *b2))
-            }
-            [r1, r2, g1, g2, b1, b2, a1, a2] => Color32::from_rgba_unmultiplied(
-                pair(*r1, *r2),
-                pair(*g1, *g2),
-                pair(*b1, *b2),
-                pair(*a1, *a2),
-            ),
-            _ => return None,
-        });
+        // `from_hex` takes a sign before a digit.
+        let digits = hex.bytes().all(|b| b.is_ascii_hexdigit());
+        return digits.then(|| Color32::from_hex(value).ok()).flatten();
     }
     let rgb = match value.to_ascii_lowercase().as_str() {
         "black" => (0, 0, 0),

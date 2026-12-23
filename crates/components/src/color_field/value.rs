@@ -3,6 +3,7 @@
 //! `color-values.ts` and React Aria's color classes).
 
 use super::names::CSS_COLOR_NAMES;
+use crate::swatch_color::SwatchColor;
 
 /// How a color is written and edited (RC-COLOR-FIELD-3): hex, RGB, HSL or HSB; alpha follows
 /// from the color and transparency, not from the format.
@@ -338,28 +339,17 @@ pub(super) fn parse_color(text: &str) -> Option<Rgba> {
 
 /// Three, four, six or eight hex digits.
 fn parse_hex(digits: &str) -> Option<Rgba> {
-    if !matches!(digits.len(), 3 | 4 | 6 | 8) || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let doubled: String = if digits.len() <= 4 {
-        digits.chars().flat_map(|digit| [digit, digit]).collect()
-    } else {
-        digits.to_owned()
-    };
-    let channel = |at: usize| {
-        u8::from_str_radix(doubled.get(at..at + 2).unwrap_or_default(), 16)
-            .ok()
-            .map(f64::from)
-    };
+    let SwatchColor {
+        red,
+        green,
+        blue,
+        alpha,
+    } = SwatchColor::from_hex(digits)?;
     Some(Rgba {
-        red: channel(0)?,
-        green: channel(2)?,
-        blue: channel(4)?,
-        alpha: if doubled.len() == 8 {
-            channel(6)? / 255.0
-        } else {
-            1.0
-        },
+        red,
+        green,
+        blue,
+        alpha,
     })
 }
 
