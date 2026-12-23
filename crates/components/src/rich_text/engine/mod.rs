@@ -321,22 +321,7 @@ impl Engine {
 
     /// Whether the caret or selection head is inside a list item, where Tab nests the item.
     pub(crate) fn in_list(&self) -> bool {
-        let state = self.editor.state();
-        let doc = state.doc();
-        let schema = doc.schema();
-        let head = match state.selection() {
-            Selection::Text { head, .. } => head.block,
-            Selection::Blocks { head, .. } => head,
-        };
-        let mut block = doc.block(head);
-        while let Some(current) = block {
-            let name = &schema.block(current.kind()).name;
-            if matches!(&**name, "listItem" | "taskItem") {
-                return true;
-            }
-            block = current.parent().and_then(|parent| doc.block(parent));
-        }
-        false
+        commands::list_around(self.editor.state()).is_some()
     }
 
     fn env_now(&mut self, now: Duration) -> Duration {

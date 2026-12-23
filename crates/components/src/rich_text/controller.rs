@@ -98,6 +98,28 @@ impl<'a> RichTextController<'a> {
             .memory_mut(|memory| memory.request_focus(self.content));
     }
 
+    /// Runs the command a menu of chrome gave, if any. The closing menu hands focus back to its
+    /// `button` in the next frame: this takes it to the document.
+    pub(super) fn run_from_menu(
+        &mut self,
+        ui: &egui::Ui,
+        button: &Response,
+        chosen: Option<RichTextCommand>,
+    ) {
+        let refocus_id = button.id.with("refocus");
+        if let Some(command) = chosen {
+            if !self.run(command) {
+                self.focus();
+            }
+            ui.data_mut(|data| data.insert_temp(refocus_id, true));
+        } else if ui
+            .data_mut(|data| data.remove_temp::<bool>(refocus_id))
+            .is_some()
+        {
+            self.focus();
+        }
+    }
+
     /// Counts focus on `control` as focus inside the editor, so moving between the document and
     /// its chrome neither commits the value nor hides the selection.
     pub fn track_focus(&mut self, control: &Response) {

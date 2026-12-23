@@ -91,26 +91,26 @@ fn fresh_ids(
 /// The caret at the start of `id`'s first text block, or `id` selected when it holds no text
 /// (a divider).
 pub(super) fn start_in(doc: &Document, id: BlockId) -> Selection {
-    let mut block = id;
-    loop {
-        if doc.inline(block).is_some() {
-            return Selection::caret(Point::new(block, 0));
-        }
-        match doc.children(Some(block)).first() {
-            Some(&child) => block = child,
-            None => return Selection::block(id),
-        }
-    }
+    edge_of(doc, id, false)
 }
 
 /// The caret at the end of `id`'s last text block, or `id` selected when it holds no text.
 fn end_in(doc: &Document, id: BlockId) -> Selection {
+    edge_of(doc, id, true)
+}
+
+fn edge_of(doc: &Document, id: BlockId, end: bool) -> Selection {
     let mut block = id;
     loop {
         if let Some(inline) = doc.inline(block) {
-            return Selection::caret(Point::new(block, inline.len()));
+            return Selection::caret(Point::new(block, if end { inline.len() } else { 0 }));
         }
-        match doc.children(Some(block)).last() {
+        let children = doc.children(Some(block));
+        match if end {
+            children.last()
+        } else {
+            children.first()
+        } {
             Some(&child) => block = child,
             None => return Selection::block(id),
         }

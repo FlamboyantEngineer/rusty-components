@@ -2,7 +2,7 @@
 //! selected text (RC-RICH-TEXT-EDITOR-6, 7), as ui-components' `format-toolbar.tsx`,
 //! `selection-toolbar.tsx` and `format-controls.tsx` draw them.
 
-use egui::{Align, Id, Key, Layout, Rect, Ui, accesskit, vec2};
+use egui::{Align, Id, Key, Layout, Ui, accesskit, vec2};
 use rusty_theme::{Size, Theme};
 
 use super::command::{FormatItem, block_items, history_items, mark_items, wrap_items};
@@ -272,9 +272,6 @@ fn link_button(ui: &mut Ui, controller: &mut RichTextController<'_>, salt: Id) {
         let address = link.clone().unwrap_or_default();
         ui.data_mut(|data| data.insert_temp(address_id, address));
     }
-    let mut address: String = ui
-        .data(|data| data.get_temp(address_id))
-        .unwrap_or_default();
     let _ = Popover::new(salt.with("popover"))
         .label(LINK)
         .placement(Placement::BOTTOM.align(PlacementAlign::Start))
@@ -284,6 +281,9 @@ fn link_button(ui: &mut Ui, controller: &mut RichTextController<'_>, salt: Id) {
                 close.close();
                 return;
             }
+            let mut address: String = ui
+                .data(|data| data.get_temp(address_id))
+                .unwrap_or_default();
             let safe = |href: &str| {
                 !href.is_empty()
                     && crate::safe_url::is_safe_url(href, &crate::safe_url::DEFAULT_URL_SCHEMES)
@@ -326,11 +326,11 @@ fn link_button(ui: &mut Ui, controller: &mut RichTextController<'_>, salt: Id) {
                     }
                 }
             });
+            ui.data_mut(|data| data.insert_temp(address_id, address));
             if finished {
                 close.close();
             }
         });
-    ui.data_mut(|data| data.insert_temp(address_id, address));
 }
 
 /// A toolbar floating above selected text, for the editor's

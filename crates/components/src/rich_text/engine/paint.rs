@@ -1,7 +1,7 @@
 //! Paints canvist's display list with egui: text runs as galleys at the positions layout gave
 //! them, backgrounds, borders, rules, decorations, the selection and the caret.
 
-use canvist::layout::{DecorationKind, DisplayItem, DisplayList, RectKind, SlotKind};
+use canvist::layout::{DisplayItem, DisplayList, RectKind, SlotKind};
 use canvist::model::BlockId;
 use egui::epaint::text::FontsView;
 use egui::{Color32, CornerRadius, Pos2, Rect, Shape, Stroke, pos2, vec2};
@@ -104,7 +104,6 @@ pub(super) fn paint(
                 painter.push(Shape::galley(at, galley, color(run.color)));
             }
             DisplayItem::Decoration {
-                kind,
                 x,
                 y,
                 width,
@@ -115,11 +114,7 @@ pub(super) fn paint(
                 let stroke = Stroke::new(thickness.max(1.0), color(*line));
                 let from = pos2(*x, *y) + offset;
                 let to = pos2(x + width, *y) + offset;
-                if *kind == DecorationKind::Squiggle {
-                    paint_squiggle(painter, from, to, stroke);
-                } else {
-                    painter.push(Shape::line_segment([from, to], stroke));
-                }
+                painter.push(Shape::line_segment([from, to], stroke));
             }
             DisplayItem::Slot {
                 kind: SlotKind::Checkbox { checked },
@@ -139,18 +134,4 @@ pub(super) fn paint(
         painter.push(Shape::rect_filled(area, CornerRadius::ZERO, fill));
     }
     slots
-}
-
-/// A wavy line from `from` to `to`.
-fn paint_squiggle(painter: &mut Vec<Shape>, from: Pos2, to: Pos2, stroke: Stroke) {
-    let step = 2.0;
-    let mut points = Vec::new();
-    let mut x = from.x;
-    let mut up = true;
-    while x <= to.x {
-        points.push(pos2(x, from.y + if up { -1.0 } else { 1.0 }));
-        up = !up;
-        x += step;
-    }
-    painter.push(Shape::line(points, stroke));
 }

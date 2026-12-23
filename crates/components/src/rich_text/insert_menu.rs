@@ -352,18 +352,6 @@ impl InsertMenuButton {
                 });
         controller.track_focus(&response);
         controller.note_focus(chosen.is_some());
-        let refocus_id = response.id.with("refocus");
-        if let Some(command) = chosen.flatten() {
-            if !controller.run(command) {
-                controller.focus();
-            }
-            ui.data_mut(|data| data.insert_temp(refocus_id, true));
-        } else if ui
-            .data_mut(|data| data.remove_temp::<bool>(refocus_id))
-            .is_some()
-        {
-            // The closing menu hands focus back to its button: take it to the document.
-            controller.focus();
-        }
+        controller.run_from_menu(ui, &response, chosen.flatten());
     }
 }
