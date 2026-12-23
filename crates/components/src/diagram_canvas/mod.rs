@@ -403,8 +403,7 @@ impl<'a> DiagramCanvas<'a> {
                     && node.ports.iter().any(|port| port.id == connecting.port)
             });
             if !drawn {
-                memory.connecting = None;
-                announcements.push(strings::DIAGRAM_CONNECT_CANCELLED.to_owned());
+                canvas::cancel_connection(&mut memory, &mut announcements);
             }
         }
         if memory
@@ -529,10 +528,7 @@ fn toolbar(
             }
             let zoomed = control.show(ui).requested;
             if let Some(zoom) = zoomed {
-                let centre = state.memory.size.unwrap_or(Vec2::ZERO) / 2.0;
-                *state.viewport = state
-                    .viewport
-                    .zoomed((zoom as f32).clamp(MIN_ZOOM, MAX_ZOOM), centre.to_pos2());
+                canvas::zoom_about_centre(state, zoom);
             }
             let fit = ui.add(
                 crate::Button::icon(Glyph::ArrowsPointingIn, strings::DIAGRAM_FIT)
