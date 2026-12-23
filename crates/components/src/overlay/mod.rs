@@ -386,11 +386,13 @@ pub(crate) fn take_escape(ctx: &Context, id: Id) -> bool {
 }
 
 /// What an overlay remembers about focus between opening and closing.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct FocusState {
     /// What had focus before the opening.
     before: Option<Id>,
     opener: Option<Id>,
+    /// The controls around the opener, should it go away meanwhile.
+    neighbours: Vec<Id>,
     by_pointer: bool,
     stage: u8,
     /// The layer the overlay draws on, once it did.
@@ -457,9 +459,11 @@ impl Focus {
             || ctx.input(|input| {
                 input.pointer.any_click() || input.pointer.any_pressed() || input.pointer.any_down()
             });
+        let opener = clicked.or(before).filter(|_| returns);
         let state = FocusState {
             before,
-            opener: clicked.or(before).filter(|_| returns),
+            opener,
+            neighbours: opener.map_or_else(Vec::new, |opener| keeper::neighbours(ctx, opener)),
             by_pointer,
             stage: 0,
             layer: None,
@@ -572,7 +576,7 @@ impl Focus {
             (Some(_), None) => false,
         };
         if inside && let Some(opener) = state.opener {
-            keeper::give_back(ctx, opener);
+            keeper::give_back_near(ctx, opener, state.neighbours);
         }
     }
 }

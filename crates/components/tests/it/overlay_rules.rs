@@ -1,7 +1,7 @@
 //! What overlays and the lists of pickers owe the reader wherever they open: placement in a small
 //! window, the Escape key, and where focus goes. Driven by role and label as a user would.
 
-use egui::{Key, Pos2, Rect, Role, vec2};
+use egui::{Key, Pos2, Rect, Role, pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -1327,4 +1327,97 @@ fn a_popover_trigger_says_what_it_opens() {
         );
         click(&mut harness, "Pick");
     }
+}
+
+/// A page of three buttons and a menu; what "Pick" opens takes the button away, or disables it.
+/// The state is what is open and what is left of the button: whole, disabled or gone.
+fn consuming(ui: &mut egui::Ui, by_menu: bool, removes: bool, last: bool, state: &mut (bool, u8)) {
+    let (open, spent) = state;
+    // As the labs' page does: it reads the focused widget before its content is drawn.
+    if let Some(focused) = ui.memory(egui::Memory::focused) {
+        ui.memory(|memory| memory.has_focus(focused));
+    }
+    ui.add(Button::new("Before"));
+    let ctx = ui.ctx().clone();
+    ui.add_enabled_ui(*spent == 0, |ui| {
+        if by_menu {
+            if *spent < 2 {
+                DropdownMenu::new("Pick").show(ui, |menu| {
+                    if menu.item("Spend").clicked() {
+                        *spent = if removes { 2 } else { 1 };
+                    }
+                });
+            }
+        } else if *spent < 2 && ui.add(Button::new("Pick")).clicked() {
+            *open = true;
+        }
+    });
+    if !last {
+        ui.add_enabled(false, Button::new("Never"));
+        ui.add(Button::new("After"));
+    }
+    Dialog::new("consume")
+        .title("Consume")
+        .show(&ctx, open, |ui, control| {
+            if ui.add(Button::new("Spend")).clicked() {
+                *spent = if removes { 2 } else { 1 };
+                control.close();
+            }
+        });
+}
+
+// RC-OVERLAY-3.3: an opener that what the reader did disabled or took away hands focus to the next
+// control after it, or to the one before it when none follows.
+#[test]
+fn an_opener_that_is_spent_hands_focus_to_its_neighbour() {
+    for by_menu in [false, true] {
+        for removes in [false, true] {
+            for last in [false, true] {
+                for by_key in [false, true] {
+                    let case = format!("menu {by_menu}, removes {removes}, last {last}, {by_key}");
+                    let mut harness = harness((false, 0_u8), move |ui, state| {
+                        consuming(ui, by_menu, removes, last, state);
+                    });
+                    if by_key {
+                        focus(&mut harness, "Pick");
+                        press(&mut harness, Key::Enter);
+                        focus(&mut harness, "Spend");
+                        press(&mut harness, Key::Enter);
+                    } else {
+                        click(&mut harness, "Pick");
+                        click(&mut harness, "Spend");
+                    }
+                    assert!(harness.state().1 > 0 && !shown(&harness, "Spend"), "{case}");
+                    let expected = if last { "Before" } else { "After" };
+                    assert_eq!(focused(&harness).as_deref(), Some(expected), "{case}");
+                }
+            }
+        }
+    }
+}
+
+// RC-OVERLAY-3.3: inside a dialog the neighbour is one of that dialog's.
+#[test]
+fn a_spent_opener_in_a_dialog_keeps_focus_in_it() {
+    let mut harness = harness((true, false, false), |ui, (first, second, spent)| {
+        let ctx = ui.ctx().clone();
+        ui.add(Button::new("Page"));
+        Dialog::new("first")
+            .title("First")
+            .show(&ctx, first, |ui, _| {
+                ui.add(Button::new("Lower"));
+                *second |= ui.add_enabled(!*spent, Button::new("More")).clicked();
+            });
+        Dialog::new("second")
+            .title("Second")
+            .show(&ctx, second, |ui, control| {
+                if ui.add(Button::new("Upper")).clicked() {
+                    *spent = true;
+                    control.close();
+                }
+            });
+    });
+    click(&mut harness, "More");
+    click(&mut harness, "Upper");
+    assert_eq!(focused(&harness).as_deref(), Some("Lower"));
 }

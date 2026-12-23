@@ -16,13 +16,27 @@ use crate::common::access::accesskit_node;
 /// longer the top modal layer.
 const RETRIES: u64 = 3;
 
+/// How many controls around an opener are noted on each side: enough to pass a removed row's other
+/// buttons.
+const NEIGHBOURS: usize = 8;
+
+/// Where focus goes once an overlay closed.
+#[derive(Clone, Debug)]
+struct Back {
+    opener: Id,
+    /// The controls around the opener, for one that is gone ([`neighbours`]).
+    neighbours: Vec<Id>,
+    /// The pass its overlay closed in.
+    closed: u64,
+}
+
 /// What this viewport's overlays leave for the end of the pass.
 #[derive(Clone, Debug, Default)]
 struct Kept {
     /// The focus of the overlays that are open, in the order they opened.
     open: Vec<Id>,
-    /// The opener focus goes back to, and the pass its overlay closed in.
-    back: Option<(Id, u64)>,
+    /// The opener focus goes back to.
+    back: Option<Back>,
     /// The modal layers of this pass.
     modal: Vec<LayerId>,
     /// The widget the pointer clicked last, and when.
@@ -58,15 +72,56 @@ pub(super) fn opened(ctx: &Context, focus: Id) {
     });
 }
 
-/// Gives focus back to `opener`, and again while nothing takes it in the next passes.
+/// The controls around `widget` in its layer as last drawn: those after it, nearest first, then
+/// those before it, nearest first.
+pub(super) fn neighbours(ctx: &Context, widget: Id) -> Vec<Id> {
+    ctx.viewport(|viewport| around(&viewport.prev_pass.widgets, widget))
+}
+
+fn around(widgets: &egui::WidgetRects, widget: Id) -> Vec<Id> {
+    let Some((layer, _)) = widgets.order(widget) else {
+        return Vec::new();
+    };
+    let ids = |found: &mut dyn Iterator<Item = &egui::WidgetRect>| -> Vec<Id> {
+        found
+            .filter(|found| found.enabled && found.sense.is_focusable())
+            .map(|found| found.id)
+            .take(NEIGHBOURS)
+            .collect()
+    };
+    let drawn: Vec<_> = widgets.get_layer(layer).collect();
+    let (before, after) = drawn.split_at(
+        drawn
+            .iter()
+            .position(|drawn| drawn.id == widget)
+            .unwrap_or_default(),
+    );
+    let mut found = ids(&mut after.iter().copied().skip(1));
+    found.extend(ids(&mut before.iter().copied().rev()));
+    found
+}
+
+/// Gives focus back to `opener`, and again while nothing takes it in the next passes; an opener
+/// that cannot take it hands it to its neighbour (RC-OVERLAY-3.3).
 pub(crate) fn give_back(ctx: &Context, opener: Id) {
+    give_back_near(ctx, opener, neighbours(ctx, opener));
+}
+
+/// [`give_back`] with the opener's [`neighbours`] noted as the overlay opened.
+pub(super) fn give_back_near(ctx: &Context, opener: Id, neighbours: Vec<Id>) {
     install(ctx);
     let pass = ctx.cumulative_pass_nr();
     // Asking again for the widget that has it would take its focus ring away.
     if ctx.memory(egui::Memory::focused) != Some(opener) {
         ctx.memory_mut(|memory| memory.request_focus(opener));
     }
-    kept(ctx, |kept| kept.back = Some((opener, pass)));
+    kept(ctx, |kept| {
+        kept.back = Some(Back {
+            opener,
+            neighbours,
+            closed: pass,
+        });
+    });
 }
 
 /// Notes that `layer` blocks what is beneath it in this pass.
@@ -152,19 +207,48 @@ fn close_undrawn(ctx: &Context, open: &[Id], pass: u64) {
     }
 }
 
-/// Asks again for the widget focus goes back to while nothing has it.
+/// Asks again for the widget focus goes back to while nothing has it, and at last for the control
+/// beside it.
 fn settle_back(ctx: &Context, pass: u64) {
-    let Some((opener, closed)) = kept(ctx, |kept| kept.back) else {
+    let Some(back) = kept(ctx, |kept| kept.back.clone()) else {
         return;
     };
     let focused = ctx.memory(egui::Memory::focused);
-    if focused.is_none() && pass <= closed + RETRIES {
-        ctx.memory_mut(|memory| memory.request_focus(opener));
-        ctx.request_repaint();
-    } else if pass > closed {
-        // It kept focus for a pass, or something else has it.
+    // It keeps being asked for a few passes, also once it has focus: an application may disable it
+    // a pass or two after the overlay closed. Focus elsewhere, or a press, ends that.
+    let pressed = ctx.input(|input| input.pointer.any_pressed());
+    let settling = pass == back.closed
+        || pass <= back.closed + RETRIES
+            && !pressed
+            && focused.is_none_or(|focused| focused == back.opener);
+    if !settling {
         kept(ctx, |kept| kept.back = None);
     }
+    let next = if settling {
+        Some(back.opener)
+    } else {
+        nearest(ctx, &back).filter(|_| !pressed)
+    };
+    if focused.is_none()
+        && let Some(next) = next
+    {
+        ctx.memory_mut(|memory| memory.request_focus(next));
+        ctx.request_repaint();
+    }
+}
+
+/// The control that takes the focus an opener cannot: the next one after it that can, else the
+/// nearest before it. An opener still drawn says itself what stands around it now.
+fn nearest(ctx: &Context, back: &Back) -> Option<Id> {
+    ctx.viewport(|viewport| {
+        let widgets = &viewport.this_pass.widgets;
+        let now = around(widgets, back.opener);
+        now.iter().chain(&back.neighbours).copied().find(|id| {
+            widgets
+                .get(*id)
+                .is_some_and(|widget| widget.enabled && widget.sense.is_focusable())
+        })
+    })
 }
 
 /// A widget's place in the accessibility tree.
