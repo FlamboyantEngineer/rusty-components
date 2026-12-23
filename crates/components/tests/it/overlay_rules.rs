@@ -1839,3 +1839,38 @@ fn overlay_titles_are_headings_of_level_two() {
     });
     assert_eq!(level(&tour, "Title"), Some(2));
 }
+
+// RC-DIALOG-5.2, 6.1, 6.3: while the other action runs, neither the shortcut nor the content runs
+// the primary action, as a press does not.
+#[test]
+fn the_primary_action_waits_for_the_other_one() {
+    for pending in [false, true] {
+        let mut harness = harness(Vec::new(), move |ui, outcomes: &mut Vec<ConfirmOutcome>| {
+            outcomes.extend(
+                ConfirmDialog::new("d", "Save changes?")
+                    .confirm_label("Save")
+                    .secondary_action_label("Discard")
+                    .secondary_pending(pending)
+                    .show(ui.ctx(), &mut true),
+            );
+        });
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::Enter);
+        harness.run_steps(PASSES);
+        assert_eq!(harness.state().is_empty(), pending);
+
+        let mut content = self::harness(Vec::new(), move |ui, actions| {
+            let shown = Dialog::new("d")
+                .title("Save changes?")
+                .primary_action(DialogAction::new("Save"))
+                .secondary_action(DialogAction::new("Discard").pending(pending))
+                .show(ui.ctx(), &mut true, |ui, control| {
+                    if ui.add(Button::new("Run")).clicked() {
+                        control.run_primary_action();
+                    }
+                });
+            actions.extend(shown.action);
+        });
+        click(&mut content, "Run");
+        assert_eq!(content.state().is_empty(), pending);
+    }
+}

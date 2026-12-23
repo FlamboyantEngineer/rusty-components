@@ -45,8 +45,8 @@
 
 - **5.1** The primary action is rightmost, the secondary before it and Cancel first. Cancel shows
   by default whenever another action does; `cancel_action(None)` leaves it out.
-- **5.2** A pending action shows a spinner and refuses presses; the other action is disabled
-  meanwhile.
+- **5.2** A pending action shows a spinner and refuses presses; the other action is disabled,
+  and so is the shortcut of the primary one, meanwhile.
 - **5.3** An error shows in the footer, in the danger color, announced as an assertive alert.
 - **5.4** Pressing an action reports it; the dialog stays open until the caller closes it, except
   Cancel, which closes it.
