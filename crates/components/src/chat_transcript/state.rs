@@ -16,18 +16,59 @@ pub(crate) struct Changes {
     pub(crate) fresh: bool,
 }
 
+/// The messages of a frame, by key, each with its place among them from 0.
+pub(crate) type Known = HashMap<String, usize>;
+
+/// The messages among `entries`, in order.
+fn messages_of<'e, 'a>(entries: &'e [TranscriptEntry<'a>]) -> Vec<&'e TranscriptEntry<'a>> {
+    entries
+        .iter()
+        .filter(|entry| matches!(entry.kind, EntryKind::Message(_)))
+        .collect()
+}
+
+/// The message now in the place of `key`, which left the `known` ones, else the one before it
+/// (RC-CHAT-TRANSCRIPT-3.1).
+pub(crate) fn neighbour(
+    known: &Known,
+    entries: &[TranscriptEntry<'_>],
+    key: &str,
+) -> Option<String> {
+    let place = *known.get(key)?;
+    let messages = messages_of(entries);
+    let before = messages.iter().rposition(|entry| {
+        known
+            .get(entry.key.as_ref())
+            .is_some_and(|&known| known < place)
+    });
+    messages
+        .get(before.map_or(0, |before| before + 1))
+        .or_else(|| messages.get(before?))
+        .map(|entry| entry.key.to_string())
+}
+
+/// The focus that left with the message that held it.
+#[derive(Clone, Debug)]
+pub(crate) struct LostFocus {
+    /// What had it.
+    pub(crate) from: Option<egui::Id>,
+    /// The message to focus once nothing has it.
+    pub(crate) to: String,
+    pub(crate) since: f64,
+}
+
 /// Tells arrivals from older history and another conversation (RC-CHAT-TRANSCRIPT-3.6, 3.7):
 /// only a message that was there before tells them apart; parts never do.
-pub(crate) fn classify(known: &HashSet<String>, entries: &[TranscriptEntry<'_>]) -> Changes {
+pub(crate) fn classify(known: &Known, entries: &[TranscriptEntry<'_>]) -> Changes {
     let messages = || {
         entries
             .iter()
             .enumerate()
             .filter(|(_, entry)| matches!(entry.kind, EntryKind::Message(_)))
     };
-    let first_known = messages().position(|(_, entry)| known.contains(entry.key.as_ref()));
+    let first_known = messages().position(|(_, entry)| known.contains_key(entry.key.as_ref()));
     let last_known = messages()
-        .filter(|(_, entry)| known.contains(entry.key.as_ref()))
+        .filter(|(_, entry)| known.contains_key(entry.key.as_ref()))
         .map(|(index, _)| index)
         .next_back();
     let (Some(first_known), Some(last_known)) = (first_known, last_known) else {
@@ -40,7 +81,7 @@ pub(crate) fn classify(known: &HashSet<String>, entries: &[TranscriptEntry<'_>])
     Changes {
         older: first_known,
         arrivals: messages()
-            .filter(|(index, entry)| *index > last_known && !known.contains(entry.key.as_ref()))
+            .filter(|(index, entry)| *index > last_known && !known.contains_key(entry.key.as_ref()))
             .map(|(index, _)| index)
             .collect(),
         fresh: false,
@@ -119,7 +160,7 @@ pub(crate) struct Memory {
     pub(crate) started: bool,
     pub(crate) conversation: Option<u64>,
     /// The messages of last frame, by key.
-    pub(crate) known: HashSet<String>,
+    pub(crate) known: Known,
     pub(crate) seen: HashMap<String, Seen>,
     /// Measured heights by key.
     pub(crate) heights: HashMap<String, f32>,
@@ -146,6 +187,10 @@ pub(crate) struct Memory {
     /// Scroll the pending focus to the middle (a highlight).
     pub(crate) focus_center: bool,
     pub(crate) last_focused: Option<egui::Id>,
+    /// The message that holds focus, itself or in one of its controls, or that opened the overlay
+    /// holding it.
+    pub(crate) holder: Option<String>,
+    pub(crate) lost_focus: Option<LostFocus>,
     pub(crate) highlighted: Option<String>,
     /// A highlighted message scrolled to without taking focus from the text box that had it.
     pub(crate) quiet_focus: Option<String>,
@@ -189,8 +234,9 @@ mod tests {
         TranscriptEntry::message(key, TranscriptMessage::new(ChatOrigin::Received, "hi"))
     }
 
-    fn known(keys: &[&str]) -> HashSet<String> {
-        keys.iter().map(|k| (*k).to_owned()).collect()
+    fn known(keys: &[&str]) -> Known {
+        let keys = keys.iter().enumerate();
+        keys.map(|(at, key)| ((*key).to_owned(), at)).collect()
     }
 
     // RC-CHAT-TRANSCRIPT-3.6, 3.7: arrivals come after the known messages, older history before
@@ -210,6 +256,19 @@ mod tests {
         assert!(!changes.fresh);
         let changes = classify(&known(&["9", "date-1"]), &entries);
         assert!(changes.fresh);
+    }
+
+    // RC-CHAT-TRANSCRIPT-3.1: focus of a message that left goes to the one now in its place, past
+    // others that left with it, else to the one before.
+    #[test]
+    fn finds_the_neighbour_of_a_message_that_left() {
+        let entries = [message("0"), TranscriptEntry::part("date"), message("3")];
+        let next = |known_keys: &[&str], key: &str| neighbour(&known(known_keys), &entries, key);
+        assert_eq!(next(&["0", "1", "2", "3"], "2").as_deref(), Some("3"));
+        assert_eq!(next(&["0", "3", "4"], "4").as_deref(), Some("3"));
+        assert_eq!(next(&["x", "0", "3"], "x").as_deref(), Some("0"));
+        assert_eq!(next(&["0", "3"], "4"), None);
+        assert_eq!(neighbour(&known(&["x"]), &[], "x"), None);
     }
 
     // RC-CHAT-TRANSCRIPT-1.6: the window keeps a view height on either side, and forced rows.

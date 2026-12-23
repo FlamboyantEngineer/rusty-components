@@ -1096,3 +1096,57 @@ fn a_slow_wheel_moves_a_virtualized_history() {
         }
     }
 }
+
+/// Whether the last frame asked for another at once.
+fn repaints(harness: &Harness<'_, Host>) -> bool {
+    harness.output().viewport_output[&egui::ViewportId::ROOT]
+        .repaint_delay
+        .is_zero()
+}
+
+/// Where the focused message stands among the messages, from 1.
+fn focused_position(harness: &Harness<'_, Host>) -> Option<usize> {
+    harness
+        .query_all_by_role(Role::Article)
+        .find(|node| node.accesskit_node().is_focused())
+        .and_then(|node| node.accesskit_node().position_in_set())
+}
+
+// RC-CHAT-TRANSCRIPT-3.1: when the message that holds focus leaves, focus moves to the message
+// now in its place, else to the one before it, and the arrows go on from there.
+#[test]
+fn focus_moves_on_when_its_message_leaves() {
+    let mut harness = harness(host(6));
+    harness.run_steps(6);
+    harness.get_by_label("Note 4").click();
+    harness.run_steps(6);
+    assert_eq!(focused_position(&harness), Some(5));
+    harness.state_mut().items.remove(4);
+    harness.run_steps(6);
+    assert_eq!(focused_position(&harness), Some(5));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Cleo"));
+    // Note 5 was the last: its place is empty now.
+    harness.state_mut().items.remove(4);
+    harness.run_steps(6);
+    assert_eq!(focused_position(&harness), Some(4));
+    harness.key_press(Key::ArrowUp);
+    harness.run_steps(4);
+    assert_eq!(focused_position(&harness), Some(3));
+}
+
+// RC-CHAT-TRANSCRIPT-3.1: the same when a control inside the message holds focus.
+#[test]
+fn focus_moves_on_from_a_control_of_a_message_that_leaves() {
+    let mut host = host(6);
+    host.actions = true;
+    let mut harness = harness(host);
+    harness.run_steps(6);
+    harness.get_by_label("Note 2").click();
+    harness.run_steps(6);
+    harness.key_press(Key::Enter);
+    harness.run_steps(4);
+    assert_eq!(focused_position(&harness), None);
+    harness.state_mut().items.remove(2);
+    harness.run_steps(6);
+    assert_eq!(focused_position(&harness), Some(3));
+}

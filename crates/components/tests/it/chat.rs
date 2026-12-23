@@ -23,6 +23,7 @@ struct Host {
     typing: Vec<String>,
     submission: Submission,
     events: Vec<String>,
+    queued_edits: Vec<String>,
     title: Option<&'static str>,
     disclaimer: Option<&'static str>,
     queue: Vec<ChatQueuedMessage>,
@@ -75,6 +76,7 @@ fn host(messages: Vec<ChatMessageData>, preset: ChatPreset) -> Host {
         typing: Vec::new(),
         submission: Submission::Idle,
         events: Vec::new(),
+        queued_edits: Vec::new(),
         title: None,
         disclaimer: None,
         queue: Vec::new(),
@@ -124,6 +126,17 @@ fn record(host: &mut Host, out: &ChatResponse) {
     }
     if let Some((id, edit)) = &out.edited {
         host.events.push(format!("edited {id} {}", edit.text));
+    }
+    if let Some(link) = &out.clicked_link {
+        host.events.push(format!("followed {link}"));
+    }
+    if let Some(edited) = &out.queued_edit_changed {
+        let id = edited.as_deref().unwrap_or("-");
+        host.queued_edits.push(id.to_owned());
+    }
+    if let Some(id) = &out.deleted {
+        host.events.push(format!("deleted {id}"));
+        host.messages.retain(|m| &m.id != id);
     }
     if let Some((id, change)) = &out.reacted {
         host.events
@@ -1840,4 +1853,37 @@ fn rc_chat_1_12_narrow_widths_draw() {
         harness.run_steps(3);
         harness.get_by_role_and_label(Role::MultilineTextInput, INPUT);
     }
+}
+
+// RC-CHAT-TRANSCRIPT-3.1: deleting a message from its own menu moves focus to the message now in
+// its place.
+#[test]
+fn rc_chat_transcript_3_1_focus_after_deleting_from_the_menu() {
+    let at = |n: usize| format!("2026-03-02T10:00:0{n}Z");
+    let messages = (0..4)
+        .map(|n| {
+            let author = if n == 1 { "me" } else { "ana" };
+            message(&format!("m{n}"), Some(author), &at(n), &format!("Note {n}"))
+        })
+        .collect();
+    let mut harness = harness(host(messages, ChatPreset::Standard));
+    harness.run_steps(4);
+    harness.get_by_label("Note 1").click();
+    harness.run_steps(4);
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F10);
+    harness.run_steps(4);
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Delete")
+        .click();
+    harness.run_steps(6);
+    // The dialog's button; the message's own bar has one too.
+    let confirm = harness.query_all_by_role_and_label(Role::Button, "Delete");
+    confirm.last().expect("the dialog").click();
+    harness.run_steps(8);
+    assert_eq!(harness.state().events, ["deleted m1"]);
+    let focused = harness
+        .query_all_by_role(Role::Article)
+        .find(egui_kittest::Node::is_focused)
+        .and_then(|node| node.accesskit_node().position_in_set());
+    assert_eq!(focused, Some(2));
 }

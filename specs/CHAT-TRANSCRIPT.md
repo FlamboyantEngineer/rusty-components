@@ -107,8 +107,10 @@ scaled ancestors, hook classes and caller attributes. Message announcements use 
 ## RC-CHAT-TRANSCRIPT-3 Navigation and announcements
 
 - **3.1** The feed is one tab stop: the newest message, or the message focus last held while it
-  stays in the feed. Each message carries its position among the messages and their count
-  (unknown while `has_older`).
+  stays in the feed. When the message that holds focus, or that opened the overlay holding it,
+  leaves and focus is lost with it, focus moves to the message now in its place, else to the one
+  before it. Each message carries its position among the messages and their count (unknown while
+  `has_older`).
 - **3.2** On a focused message Up and Down move to the previous and next message, Home and End
   to the first and last, and the focused message is brought into view: just far enough, or its
   top (with a part right before it) to the top for Home or when it is taller than the view.

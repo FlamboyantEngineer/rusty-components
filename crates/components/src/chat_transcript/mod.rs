@@ -35,7 +35,9 @@ pub use parts::{
 };
 
 use glide::Glide;
-use state::{Memory, Notice, Paging, Seen, classify, group_notices, window};
+use state::{
+    LostFocus, Memory, Notice, Paging, Seen, classify, group_notices, neighbour, window,
+};
 
 /// What the transcript knows of a message: who sent it and what to announce
 /// (RC-CHAT-TRANSCRIPT-3.7). Its text borrows the host's where it can.
@@ -365,6 +367,11 @@ impl<'a> ChatTranscript<'a> {
             .is_some_and(|entry| entry.message_ref().is_none())
     }
 
+    /// Whether a row has this key.
+    fn holds(&self, key: &str) -> bool {
+        self.entries.iter().any(|entry| entry.key == key)
+    }
+
     fn row_id(&self, key: &str) -> Id {
         self.id.with(("row", key))
     }
@@ -426,7 +433,8 @@ impl<'a> ChatTranscript<'a> {
         if !self.inert {
             self.keyboard(ui, &mut memory, &message_keys, focused_row, &mut out);
         }
-        self.follow_focus_key(&mut memory, &ctx, (focused, focused_row));
+        self.follow_focus_key(&mut memory, ui, (focused, focused_row));
+        self.restore_lost_focus(&mut memory, ui, focused);
 
         // The tab stop: the focused message while focus is in the feed, else the newest.
         let newest = message_keys.last().and_then(|&i| self.key_owned(i));
@@ -780,6 +788,16 @@ impl<'a> ChatTranscript<'a> {
         if self.conversation.is_some() && self.conversation != memory.conversation {
             *memory = Memory::fresh(self.conversation);
         }
+        // The message that held focus left (RC-CHAT-TRANSCRIPT-3.1).
+        if let Some(holder) = memory.holder.take_if(|key| !self.holds(key))
+            && let Some(to) = neighbour(&memory.known, self.entries, &holder)
+        {
+            memory.lost_focus = Some(LostFocus {
+                from: memory.last_focused,
+                to,
+                since: now,
+            });
+        }
         let mut changes = classify(&memory.known, self.entries);
         if changes.fresh && memory.started && !memory.known.is_empty() {
             *memory = Memory::fresh(self.conversation);
@@ -829,19 +847,59 @@ impl<'a> ChatTranscript<'a> {
         highlighted
     }
 
-    /// Remembers the focused message, and forgets it once focus leaves the transcript.
+    /// Remembers the focused message, and forgets it once focus leaves the transcript; and the
+    /// message focus goes from when it leaves, which keeps it while an overlay it opened has
+    /// focus.
     fn follow_focus_key(
         &self,
         memory: &mut Memory,
-        ctx: &egui::Context,
+        ui: &Ui,
         (focused, focused_row): (Option<Id>, Option<usize>),
     ) {
+        let ctx = ui.ctx();
+        let holding =
+            focused_row.or_else(|| focused.and_then(|focused| self.row_holding(ctx, focused)));
         if let Some(index) = focused_row {
             memory.focus_key = self.key_owned(index);
-        } else if focused.is_some() && !self.focus_inside(ctx, focused) {
+        } else if focused.is_some() && holding.is_none() {
             memory.focus_key = None;
         }
         memory.last_focused = focused;
+        let kept = self.kept.filter(|kept| self.holds(kept)).map(str::to_owned);
+        let held = memory.holder.take();
+        memory.holder = if let Some(index) = holding {
+            self.key_owned(index)
+        } else if let Some(focused) = focused {
+            ctx.read_response(focused)
+                .filter(|response| response.layer_id != ui.layer_id())
+                .and_then(|_| kept.or(held))
+        } else {
+            kept
+        };
+    }
+
+    /// Moves focus on once it is lost with the message that held it (RC-CHAT-TRANSCRIPT-3.1).
+    /// egui drops the focus of what is no longer drawn a frame later, and an overlay hands it
+    /// back once it closed; focus that went to something else by then stays there.
+    fn restore_lost_focus(&self, memory: &mut Memory, ui: &Ui, focused: Option<Id>) {
+        /// How long, in seconds, a closing overlay may keep the focus.
+        const CLOSING: f64 = 1.0;
+        let Some(LostFocus { from, to, since }) = memory.lost_focus.clone() else {
+            return;
+        };
+        let elsewhere = focused
+            .filter(|focused| from != Some(*focused))
+            .and_then(|focused| ui.ctx().read_response(focused))
+            .is_some_and(|response| response.layer_id == ui.layer_id());
+        if self.inert || elsewhere || ui.input(|i| i.time) - since > CLOSING || !self.holds(&to) {
+            memory.lost_focus = None;
+        } else if focused.is_none() {
+            memory.lost_focus = None;
+            memory.pending_focus = Some(to);
+            memory.focus_top = false;
+        } else {
+            ui.ctx().request_repaint();
+        }
     }
 
     /// The layout's estimates: each row's height as measured, else the average, and the tops
@@ -1163,35 +1221,21 @@ impl<'a> ChatTranscript<'a> {
             .entries
             .iter()
             .filter(|e| e.message_ref().is_some())
-            .map(|e| e.key.to_string())
+            .enumerate()
+            .map(|(place, e)| (e.key.to_string(), place))
             .collect();
     }
 
-    /// Whether `focused` is a control inside one of the rows drawn last frame.
-    fn focus_inside(&self, ctx: &egui::Context, focused: Option<Id>) -> bool {
-        let Some(focused) = focused else {
-            return false;
-        };
-        let Some(rect) = ctx.read_response(focused).map(|r| r.rect) else {
-            return false;
-        };
-        self.entries.iter().any(|e| {
-            e.message_ref().is_some()
-                && ctx
-                    .read_response(self.row_id(&e.key))
-                    .is_some_and(|r| r.rect.contains_rect(rect))
-        })
-    }
-
-    /// The row whose rect holds the focused control, if any.
+    /// The row drawn last frame that holds the focused control, if any; not one an overlay over
+    /// the row holds.
     fn row_holding(&self, ctx: &egui::Context, focused: Id) -> Option<usize> {
-        let rect = ctx.read_response(focused)?.rect;
+        let control = ctx.read_response(focused)?;
         self.entries.iter().position(|e| {
             e.message_ref().is_some()
                 && self.row_id(&e.key) != focused
-                && ctx
-                    .read_response(self.row_id(&e.key))
-                    .is_some_and(|r| r.rect.contains_rect(rect))
+                && ctx.read_response(self.row_id(&e.key)).is_some_and(|row| {
+                    row.layer_id == control.layer_id && row.rect.contains_rect(control.rect)
+                })
         })
     }
 
