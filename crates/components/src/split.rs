@@ -81,7 +81,7 @@ pub(crate) fn key_step(
             },
         );
     });
-    ui.input(|input| {
+    let step = ui.input(|input| {
         let (back, forward) = if axis == 0 {
             (Key::ArrowLeft, Key::ArrowRight)
         } else {
@@ -99,12 +99,17 @@ pub(crate) fn key_step(
             Some(KeyStep::ToMin)
         } else if input.key_pressed(Key::End) {
             Some(KeyStep::ToMax)
-        } else if input.key_pressed(Key::Enter) {
+        } else if crate::common::press::down(input, Key::Enter) {
             Some(KeyStep::Toggle)
         } else {
             None
         }
-    })
+    });
+    if step.is_some() {
+        // egui locks the arrows only from the pass after the focus came.
+        ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    }
+    step
 }
 
 /// Paints a separator bar: the surface between two lines along its long edges, and a grip in the

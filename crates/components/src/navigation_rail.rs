@@ -456,7 +456,6 @@ impl<'a> NavigationRail<'a> {
                                     node.set_expanded(expanded);
                                 },
                             );
-                            let toggle = tooltip(toggle, label);
                             if toggle.clicked() {
                                 toggled = true;
                             }

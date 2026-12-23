@@ -272,3 +272,72 @@ fn rail_links_of_one_label_keep_apart() {
     }
     assert_eq!(*harness.state(), ["Water 1", "Water 2", "Soil 1", "Soil 2"]);
 }
+
+// RC-BUTTON-1.4: the rail's collapse button shows its name in one tooltip.
+#[test]
+fn the_rails_collapse_button_has_one_tooltip() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 300.0))
+        .build_ui(|ui| {
+            let _ = NavigationRail::new("rail", "Main", &mut false).show(ui, |_| {});
+        });
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Collapse navigation")
+        .hover();
+    harness.run_steps(120);
+    let tooltips = harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| holds_text(&clipped.shape, "Collapse navigation"))
+        .count();
+    assert_eq!(tooltips, 1);
+}
+
+/// Whether `shape` paints the text `words`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's shapes: only the named ones hold text, and epaint adds more"
+)]
+fn holds_text(shape: &Shape, words: &str) -> bool {
+    match shape {
+        Shape::Text(text) => text.galley.text() == words,
+        Shape::Vec(shapes) => shapes.iter().any(|shape| holds_text(shape, words)),
+        _ => false,
+    }
+}
+
+// RC-FOCUS-1.4, RC-SPLIT-1.2: a held Enter collapses the pane once, whatever its repeats.
+#[test]
+fn a_held_enter_toggles_a_pane_once() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 200.0))
+        .build_ui_state(
+            |ui, collapsed: &mut Vec<bool>| {
+                let out = SplitView::new("split")
+                    .pane(Pane::percent("a").collapsible(true))
+                    .pane(Pane::percent("b"))
+                    .show(ui, |ui, pane| {
+                        ui.label(pane);
+                    });
+                collapsed.push(out.state.is_collapsed("a"));
+            },
+            Vec::new(),
+        );
+    harness.run();
+    harness.get_by_role(Role::Splitter).focus();
+    harness.run();
+    harness.state_mut().clear();
+    for repeat in [false, true, true, true, true] {
+        harness.event(Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run_steps(1);
+    }
+    assert_eq!(*harness.state(), [true; 5]);
+}
