@@ -729,10 +729,6 @@ fn state_row(
             response.request_focus();
             memory.pending = None;
         }
-        if response.gained_focus() {
-            // A state reached by keyboard scrolls into a narrow row's view.
-            response.scroll_to_me(None);
-        }
         if response.has_focus() {
             memory.focused = Some(state.id.clone());
             if let Some(at) = enabled.iter().position(|&i| i == index) {
@@ -1132,7 +1128,7 @@ fn menu_request(
     (response.secondary_clicked() || keyed).then(|| SequenceContextMenu {
         target: target(),
         anchor: if keyed {
-            rect.left_bottom()
+            corner
         } else {
             response.interact_pointer_pos().unwrap_or(corner)
         },

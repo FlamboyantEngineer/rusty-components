@@ -468,8 +468,6 @@ impl<'a> AnnotationMargin<'a> {
                 _ => final_index,
             };
             if let Some(entry) = drawn.get(to) {
-                // egui does not scroll to what takes focus, as a browser does.
-                ui.scroll_to_rect(entry.rect, None);
                 ctx.memory_mut(|m| {
                     m.request_focus(entry.target);
                     // egui's own arrow navigation would move focus again.

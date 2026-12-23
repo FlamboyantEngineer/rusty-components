@@ -891,3 +891,52 @@ fn a_sparkline_summary_keeps_the_digits_that_differ() {
     let summary = Sparkline::new([1.0001, 1.0003, 1.0002]).summary();
     assert_eq!(summary, "Low 1.0001, high 1.0003, last 1.0002");
 }
+
+// RC-CHART-4.3, RC-FOCUS-1.3: a press leaves the page where it is; an arrow key brings the value
+// it moves to into view.
+#[test]
+fn only_the_keyboard_scrolls_to_a_value() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 260.0))
+        .build_ui_state(
+            |ui, offset: &mut f32| {
+                *offset = egui::ScrollArea::vertical()
+                    .show(ui, |ui| {
+                        ui.add_space(120.0);
+                        let _ = BarChart::new("bars", "Bars")
+                            .categories(["Q1", "Q2"])
+                            .series(BarSeries::new("a", "Alpha", [50.0, 48.0]))
+                            .show(ui);
+                        ui.add_space(400.0);
+                    })
+                    .state
+                    .clamped_offset()
+                    .y;
+            },
+            0.0,
+        );
+    harness.run_steps(4);
+    let bar = harness.get_by_label("Alpha, Q1: 50").rect();
+    assert!(bar.top() < 250.0 && bar.bottom() > 270.0, "{bar:?}");
+    let at = egui::pos2(bar.center().x, bar.top() + 4.0);
+    harness.event(egui::Event::PointerMoved(at));
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(20);
+    }
+    assert!(
+        harness.state().abs() < 0.5,
+        "a press scrolls: {}",
+        harness.state()
+    );
+    assert_eq!(focused(&harness).as_deref(), Some("Alpha, Q1: 50"));
+    harness.key_press(Key::ArrowRight);
+    harness.run_steps(60);
+    assert_eq!(focused(&harness).as_deref(), Some("Alpha, Q2: 48"));
+    assert!(*harness.state() > 1.0, "the arrow brings it into view");
+}
