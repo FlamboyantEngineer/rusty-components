@@ -1925,3 +1925,35 @@ fn rc_chat_4_5_another_conversation_ends_the_queued_edit() {
     harness.run_steps(3);
     assert_eq!(harness.state().queued_edits, ["q2", "-"]);
 }
+
+// RC-CHAT-5.5: the history starts on the current conversation, in view, so Enter stays there;
+// typing starts on the first match, and a list without it on its first row.
+#[test]
+fn rc_chat_5_5_history_starts_on_the_current_conversation() {
+    for (current, typed, chosen) in [
+        ("30", "", "open 30"),
+        ("30", "Trip 2", "open 2"),
+        ("elsewhere", "", "open 1"),
+    ] {
+        let mut host = host(conversation(), ChatPreset::Assistant);
+        host.conversation = current;
+        host.recent = Some(
+            (1..=40)
+                .map(|i| ChatConversation::new(i.to_string(), format!("Trip {i}")))
+                .collect(),
+        );
+        let mut h = harness(host);
+        h.run_steps(4);
+        open_history(&mut h);
+        if current == "30" {
+            h.get_by_role_and_label(Role::ListBoxOption, "Trip 30");
+        }
+        if !typed.is_empty() {
+            h.get_by_role(Role::SearchInput).type_text(typed);
+            h.run_steps(3);
+        }
+        h.key_press(egui::Key::Enter);
+        h.run_steps(4);
+        assert_eq!(h.state().events, ["history", chosen], "{current} {typed:?}");
+    }
+}

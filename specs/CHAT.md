@@ -231,8 +231,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   elapsed units (`now`, `3m`, `22h`, `4d`, `4w`, `1mo`, `1y`, using 30-day months and 365-day
   years). Missing or unreadable times leave no gap.
   Typing matches every term anywhere in the title, ignoring case and accents. An empty list
-  reads "No conversations yet" or, while filtering, "No matching conversations". The first
-  match starts highlighted. Up and Down wrap through results and scroll the highlight into
+  reads "No conversations yet" or, while filtering, "No matching conversations". The
+  current conversation starts highlighted and scrolled into view, or the first row when the list
+  does not hold it; typing highlights the first match. Up and Down wrap through results and scroll the highlight into
   view while focus stays in the search field. Enter or a click reports `history_selected` with
   the conversation id for the host to open. Selection, Escape and outside clicks close the menu.
   This dropdown is separate from searching the open conversation (5.3) and prompt recall (4.2).

@@ -18,7 +18,8 @@ use crate::{
 pub(super) struct Menu {
     pub(super) open: bool,
     query: String,
-    active: usize,
+    /// The highlighted row; none until the panel's rows first show.
+    active: Option<usize>,
     offset: f32,
 }
 
@@ -107,27 +108,42 @@ impl Menu {
             });
             return None;
         }
-        if field.changed() || self.active >= count {
-            self.active = 0;
-            self.offset = 0.0;
-        }
+        let into_view = |offset: f32, index: usize| {
+            let top = index as f32 * height;
+            offset.clamp((top + height - viewport).max(0.0), top)
+        };
+        let mut active = match self.active {
+            Some(active) if active < count && !field.changed() => active,
+            Some(_) => {
+                self.offset = 0.0;
+                0
+            }
+            // The menu opens on the current conversation, so Enter stays on it.
+            None => {
+                let current = rows
+                    .iter()
+                    .position(|row| chat.conversation == Some(row.id.as_str()))
+                    .unwrap_or(0);
+                self.offset = into_view(0.0, current);
+                current
+            }
+        };
         let mut picked = None;
         if field.has_focus()
             && !ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Ime(_))))
         {
             let key = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
-            let previous = self.active;
+            let previous = active;
             if key(Key::ArrowDown) {
-                self.active = (previous + 1) % count;
+                active = (previous + 1) % count;
             } else if key(Key::ArrowUp) {
-                self.active = (previous + count - 1) % count;
+                active = (previous + count - 1) % count;
             }
-            if self.active != previous {
-                let top = self.active as f32 * height;
-                self.offset = self.offset.clamp((top + height - viewport).max(0.0), top);
+            if active != previous {
+                self.offset = into_view(self.offset, active);
             }
             if key(Key::Enter) {
-                picked = rows.get(self.active).map(|row| row.id.clone());
+                picked = rows.get(active).map(|row| row.id.clone());
             }
         }
         let now = chat.now.unwrap_or_else(|| {
@@ -155,18 +171,22 @@ impl Menu {
                             );
                             let response = ui.interact(rect, row_id(row), Sense::CLICK);
                             if response.hovered() && ui.input(|i| i.pointer.is_moving()) {
-                                self.active = index;
+                                active = index;
                             }
                             if response.clicked() {
                                 picked = Some(row.id.clone());
                             }
-                            draw_row(ui, &response, row, chat, now, index == self.active);
+                            draw_row(ui, &response, row, chat, now, index == active);
                         }
                     });
-                self.offset = output.state.clamped_offset().y;
+                // A pass that only measures the panel does not know how far the list scrolls.
+                if !ui.is_sizing_pass() {
+                    self.offset = output.state.clamped_offset().y;
+                }
             });
         });
-        if let Some(&active) = rows.get(self.active) {
+        self.active = Some(active);
+        if let Some(&active) = rows.get(active) {
             access::accesskit_node(ui.ctx(), field.id, &mut |node| {
                 node.set_active_descendant(row_id(active).accesskit_id());
             });
