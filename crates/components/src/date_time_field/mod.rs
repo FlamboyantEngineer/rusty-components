@@ -1051,6 +1051,8 @@ impl DateTimeField<'_> {
         } else if let Some(moments) = self.moments_of(&key) {
             own = self.refusal(&moments);
         }
+        // The press that leaves commits, not the click it ends in (RC-FIELD-6.4).
+        field_focus &= !crate::common::group_left_on_press(ui, field_focus, frame_rect);
         let left = memory.had_focus && !field_focus && !memory.open;
         memory.had_focus = field_focus || memory.open;
         if (enter || left)

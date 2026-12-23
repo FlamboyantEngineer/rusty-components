@@ -192,23 +192,41 @@ pub(crate) fn reveal_focus_at(response: &Response, rect: Rect) {
 /// text edit and before asking whether focus left. A press on a floating layer over the field (its
 /// own menu or list) keeps focus.
 pub(crate) fn leave_on_press(response: &Response, own: Rect) {
-    let ctx = &response.ctx;
-    if !response.has_focus() || !ctx.input(|input| input.pointer.any_pressed()) {
-        return;
+    if response.has_focus() && pressed_elsewhere(&response.ctx, response.layer_id, own) {
+        response.surrender_focus();
     }
-    let Some(pos) = ctx.input(|input| input.pointer.interact_pos()) else {
-        return;
-    };
-    let other = ctx
-        .layer_id_at(pos)
-        .filter(|layer| *layer != response.layer_id);
-    let leaves = match other {
-        Some(layer) => layer.order < egui::Order::Foreground,
-        None => !own.contains(pos),
-    };
+}
+
+/// [`leave_on_press`] for a field of several controls, any of which may have focus; `focused` says
+/// one has. Returns whether focus left.
+pub(crate) fn group_left_on_press(ui: &Ui, focused: bool, own: Rect) -> bool {
+    let leaves = focused && pressed_elsewhere(ui.ctx(), ui.layer_id(), own);
     if leaves {
-        ctx.memory_mut(|memory| memory.surrender_focus(response.id));
+        ui.memory_mut(|memory| {
+            if let Some(id) = memory.focused() {
+                memory.surrender_focus(id);
+            }
+        });
     }
+    leaves
+}
+
+/// Whether the pointer was pressed outside `own`, a field on `layer`, and not on a floating layer
+/// over it.
+fn pressed_elsewhere(ctx: &egui::Context, layer: egui::LayerId, own: Rect) -> bool {
+    let pressed = ctx.input(|input| {
+        let pointer = &input.pointer;
+        pointer
+            .any_pressed()
+            .then(|| pointer.interact_pos())
+            .flatten()
+    });
+    pressed.is_some_and(
+        |pos| match ctx.layer_id_at(pos).filter(|other| *other != layer) {
+            Some(other) => other.order < egui::Order::Foreground,
+            None => !own.contains(pos),
+        },
+    )
 }
 
 /// Whether focus that was on the widget `lost`, no longer drawn, may be placed anew: the window has
