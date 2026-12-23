@@ -12,7 +12,7 @@ use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     CodeDiagnostic, CodeEditor, CodeTokenizer, Completion, FieldContext, FieldReport, Issue,
     Validation,
-    code_editor::CodeCompletionSource,
+    code_editor::{CodeCompletionSource, Completions},
     field_value::{Baseline, FieldOptions, Settled, Step, TextCheck, field_option_setters},
     strings,
 };
@@ -88,14 +88,6 @@ struct Memory {
     baseline: Baseline<String>,
     /// The width the unit and actions took last frame.
     trailing: f32,
-}
-
-/// Where the field's completions come from.
-#[derive(Clone, Copy)]
-enum Completions<'a> {
-    None,
-    Vocabulary(&'a [Completion]),
-    Source(CodeCompletionSource<'a>),
 }
 
 /// The host's controls after the source.
@@ -290,6 +282,7 @@ impl<'a> ExpressionField<'a> {
                     .enabled(enabled)
                     .diagnostics(diagnostics)
                     .list_diagnostics(false)
+                    .completes_from(completions)
                     .width(editor_width);
                 if let Some(tokenize) = tokenize {
                     editor = editor.tokenize(tokenize);
@@ -297,11 +290,6 @@ impl<'a> ExpressionField<'a> {
                 if let Some(placeholder) = &placeholder {
                     editor = editor.placeholder(placeholder.clone());
                 }
-                editor = match completions {
-                    Completions::None => editor,
-                    Completions::Vocabulary(words) => editor.completions(words),
-                    Completions::Source(source) => editor.completion_source(source),
-                };
                 let shown = editor.show(ui);
                 let start = ui.cursor().min.x;
                 if let Some(unit) = &unit {

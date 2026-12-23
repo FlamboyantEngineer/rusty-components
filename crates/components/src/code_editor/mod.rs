@@ -34,6 +34,7 @@ use crate::{
     field::{FrameState, ValidationStatus, control_frame_shapes},
 };
 
+pub(crate) use complete::Completions;
 pub use complete::{CodeCompletionSource, CompletionAnswer, CompletionRequest};
 pub use diagnostics::CodeDiagnostic;
 pub(crate) use edit::{byte_to_char, char_to_byte};
@@ -114,7 +115,7 @@ pub struct CodeEditor<'a> {
     list_diagnostics: bool,
     hover: Option<CodeHover<'a>>,
     allows_search: bool,
-    completions: complete::Completions<'a>,
+    completions: Completions<'a>,
     flip_completions: bool,
     /// The editor's id and its text area's, as a field gives them.
     ids: Option<(Id, Id)>,
@@ -161,7 +162,7 @@ impl<'a> CodeEditor<'a> {
             list_diagnostics: true,
             hover: None,
             allows_search: false,
-            completions: complete::Completions::None,
+            completions: Completions::None,
             flip_completions: true,
             ids: None,
         }
@@ -326,14 +327,20 @@ impl<'a> CodeEditor<'a> {
     /// Completes the word before the caret from `completions` (RC-CODE-EDITOR-4.1): typing and
     /// caret moves open the list of matches, Ctrl+Space every completion.
     pub fn completions(mut self, completions: &'a [Completion]) -> Self {
-        self.completions = complete::Completions::Vocabulary(completions);
+        self.completions = Completions::Vocabulary(completions);
         self
     }
 
     /// Completes from a source called on each edit, caret move and Ctrl+Space
     /// (RC-CODE-EDITOR-4.6).
     pub fn completion_source(mut self, source: CodeCompletionSource<'a>) -> Self {
-        self.completions = complete::Completions::Source(source);
+        self.completions = Completions::Source(source);
+        self
+    }
+
+    /// Completes from what another field was given.
+    pub(crate) fn completes_from(mut self, completions: Completions<'a>) -> Self {
+        self.completions = completions;
         self
     }
 
