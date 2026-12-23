@@ -144,6 +144,45 @@ fn move_all_follows_item_order() {
     assert_eq!(harness.state().value, Vec::<String>::new());
 }
 
+fn focused(harness: &Harness<'_, Lab>) -> Option<String> {
+    harness
+        .query_by(|node| node.is_focused() && node.label().is_some())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+// RC-TRANSFER-LIST-2.3: a row that Enter moves across leaves the focus in its list, on the row that
+// took its place, else the one before; the last row leaves it on the filter of its side.
+#[test]
+fn a_moved_row_leaves_the_focus_in_its_list() {
+    for (value, from, rest, filter) in [
+        (
+            &["date"][..],
+            "Banana",
+            &["Cherry", "Crème", "Apple"][..],
+            "Filter Available",
+        ),
+        (
+            &["date", "apple", "cherry"][..],
+            "Apple",
+            &["Cherry", "Date"][..],
+            "Filter Chosen",
+        ),
+    ] {
+        let mut harness = harness(value, |list| list);
+        harness.run();
+        harness.get_by_role_and_label(Role::Row, from).focus();
+        harness.run();
+        for next in rest {
+            harness.key_press(Key::Enter);
+            harness.run();
+            assert_eq!(focused(&harness).as_deref(), Some(*next));
+        }
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(focused(&harness).as_deref(), Some(filter));
+    }
+}
+
 // RC-TRANSFER-LIST-2.3: Enter on a focused row moves it across.
 #[test]
 fn enter_moves_the_focused_row() {
