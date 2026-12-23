@@ -19,7 +19,8 @@ the dropdown and toggle button (UIC-BOOLEAN-FIELD-3.4).
   values: the segments, the options, the toggle button's caption. A switch draws a caption only
   while unset, showing the unset label, which also describes it.
 - **1.4** The checkbox and the switch are named by the field label; the toggle button by its
-  caption then the label; the segments form a radio group. Each reports required, invalid and
+  caption then the label; the segments form a radio group and the dropdown a combobox named by
+  the field label. Each reports required, invalid and
   read-only.
   Pressing the label flips the checkbox or the switch as pressing it does, unless it is locked.
 

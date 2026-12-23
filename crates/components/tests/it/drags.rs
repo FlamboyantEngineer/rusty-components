@@ -56,7 +56,7 @@ fn drag<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, hand: Hand) {
 /// Drags on fresh harnesses of `make` between the `spots`: the primary button changes what `read`
 /// reports, the others leave it, and a second button in mid-drag makes no difference.
 #[track_caller]
-pub(super) fn only_the_primary_button_drags<S>(
+pub(super) fn assert_only_the_primary_button_drags<S>(
     name: &str,
     make: impl Fn() -> Harness<'static, S>,
     spots: impl Fn(&Harness<'static, S>) -> (Pos2, Pos2),
@@ -95,7 +95,7 @@ fn center<S>(harness: &Harness<'_, S>, role: Role, label: &str) -> Pos2 {
 // RC-FOCUS-3.1, 3.2
 #[test]
 fn only_the_primary_button_moves_a_tab() {
-    only_the_primary_button_drags(
+    assert_only_the_primary_button_drags(
         "tabs",
         || {
             page(Vec::<String>::new(), |ui, moves| {
@@ -119,7 +119,7 @@ fn only_the_primary_button_moves_a_tab() {
 // RC-FOCUS-3.1, 3.2
 #[test]
 fn only_the_primary_button_moves_a_row() {
-    only_the_primary_button_drags(
+    assert_only_the_primary_button_drags(
         "list view",
         || {
             page(Vec::<String>::new(), |ui, moves| {
@@ -146,7 +146,7 @@ fn only_the_primary_button_moves_a_row() {
 // RC-FOCUS-3.1, 3.2
 #[test]
 fn only_the_primary_button_moves_a_separator() {
-    only_the_primary_button_drags(
+    assert_only_the_primary_button_drags(
         "resize handle",
         || {
             page(200.0_f32, |ui, value| {
@@ -159,7 +159,7 @@ fn only_the_primary_button_moves_a_separator() {
         },
         |harness| format!("{:.1}", harness.state()),
     );
-    only_the_primary_button_drags(
+    assert_only_the_primary_button_drags(
         "split view",
         || {
             page(String::new(), |ui, sizes| {
@@ -179,7 +179,7 @@ fn only_the_primary_button_moves_a_separator() {
         },
         |harness| harness.state().clone(),
     );
-    only_the_primary_button_drags(
+    assert_only_the_primary_button_drags(
         "dock panel",
         || {
             page(String::new(), |ui, size| {
@@ -200,7 +200,7 @@ fn only_the_primary_button_moves_a_separator() {
 // RC-FOCUS-3.1, 3.2
 #[test]
 fn only_the_primary_button_sets_a_slider() {
-    only_the_primary_button_drags(
+    assert_only_the_primary_button_drags(
         "zoom control",
         || {
             page(100.0, |ui, zoom| {
@@ -216,7 +216,7 @@ fn only_the_primary_button_sets_a_slider() {
         },
         |harness| format!("{:.1}", harness.state()),
     );
-    only_the_primary_button_drags(
+    assert_only_the_primary_button_drags(
         "color",
         || {
             let mut harness = page(Some("#4d79ff".to_owned()), |ui, color| {
@@ -240,7 +240,7 @@ fn only_the_primary_button_sets_a_slider() {
 // RC-FOCUS-3.1, 3.2
 #[test]
 fn only_the_primary_button_turns_a_carousel() {
-    only_the_primary_button_drags(
+    assert_only_the_primary_button_drags(
         "carousel",
         || {
             page(0_usize, |ui, index| {

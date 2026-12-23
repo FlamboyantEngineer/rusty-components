@@ -470,7 +470,8 @@ pub struct Shortcut {
 }
 
 impl Shortcut {
-    /// The keys pressed together, such as `["Ctrl", "K"]`. Other names of keys read as
+    /// The keys pressed together, such as `["Ctrl", "K"]`. `Ctrl` is the platform's primary
+    /// modifier, Command on a Mac; `Control` is the Control key everywhere. Other names of keys read as
     /// ui-components reads them (`Esc` is `Escape`, `Up` is `ArrowUp`), single letters upper case.
     pub fn new<S: Into<String>>(keys: impl IntoIterator<Item = S>) -> Self {
         Self {
@@ -491,7 +492,8 @@ impl Shortcut {
         self
     }
 
-    /// The keys joined with `+`, as assistive technology reads them.
+    /// The keys joined with `+` as they were given. It draws them, and assistive technology reads
+    /// them, as the platform writes them (RC-SHORTCUT-1.2).
     pub fn label(&self) -> String {
         self.keys.join("+")
     }
@@ -499,7 +501,7 @@ impl Shortcut {
 
 /// A key's name as ui-components draws it (`readKeyName` in `shortcut-format.ts`): a single
 /// character upper case, a common other name as its keyboard event name, and a space as `Space`.
-fn key_name(text: &str) -> String {
+pub(crate) fn key_name(text: &str) -> String {
     let mut chars = text.chars();
     if let (Some(only), None) = (chars.next(), chars.next()) {
         return if only == ' ' {
@@ -530,23 +532,23 @@ impl Widget for Shortcut {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
+        let (keys, label) = crate::common::chord::keycaps(ui.ctx(), &self.keys);
         if self.text {
             // `.ui-shortcut[data-appearance='text'] .ui-shortcut__key { font: inherit }`.
             let text = galley(
                 ui,
-                self.label(),
+                label.as_str(),
                 theme.font(tokens.font_size, Weight::Regular),
             );
             let (rect, response) = ui.allocate_exact_size(text.size(), Sense::hover());
             crate::common::access::widget_info(&response, &|| {
-                WidgetInfo::labeled(Role::Label, true, self.label())
+                WidgetInfo::labeled(Role::Label, true, &label)
             });
             ui.painter().galley(rect.min, text, theme.muted());
             return response;
         }
         let font = theme.mono(tokens.font_size_sm);
-        let caps: Vec<_> = self
-            .keys
+        let caps: Vec<_> = keys
             .iter()
             .map(|key| galley(ui, key.as_str(), font.clone()))
             .collect();
@@ -558,7 +560,7 @@ impl Widget for Shortcut {
         let total = widths.iter().sum::<f32>() + 2.0 * widths.len().saturating_sub(1) as f32;
         let (rect, response) = ui.allocate_exact_size(vec2(total, height), Sense::hover());
         crate::common::access::widget_info(&response, &|| {
-            WidgetInfo::labeled(Role::Label, true, self.label())
+            WidgetInfo::labeled(Role::Label, true, &label)
         });
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();

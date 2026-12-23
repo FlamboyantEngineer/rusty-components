@@ -3,7 +3,9 @@
 
 use std::ops::Range;
 
-use egui::{CornerRadius, CursorIcon, Galley, Id, Pos2, Sense, Ui, WidgetInfo, accesskit::Role};
+use egui::{
+    CornerRadius, CursorIcon, Galley, Id, Pos2, Response, Sense, Ui, WidgetInfo, accesskit::Role,
+};
 use rusty_theme::Theme;
 
 use crate::common::memory::{load, store};
@@ -54,7 +56,7 @@ pub(crate) fn interact_links_with(
     links: &[InlineLink],
     id: Id,
     keep: impl Fn(&InlineLink) -> bool,
-    mut each: impl FnMut(&mut Ui, usize, &egui::Response),
+    mut each: impl FnMut(&mut Ui, usize, &Response),
 ) -> Option<usize> {
     let mut clicked = None;
     // Of many links, those in view and their neighbours are enough: Tab goes on from each to the
@@ -74,26 +76,45 @@ pub(crate) fn interact_links_with(
         if !keep(link) || !(near || beside_focus) {
             continue;
         }
-        for (part, rect) in text_rects(galley, &link.chars).into_iter().enumerate() {
+        // A link over several rows is one link: its first row holds the focus and the node, whose
+        // place a press lands on, and the pointer has it on every row.
+        let rows = text_rects(galley, &link.chars);
+        let mut whole: Option<Response> = None;
+        for (row, rect) in rows.iter().enumerate() {
+            let sense = if row == 0 {
+                Sense::click()
+            } else {
+                Sense::CLICK
+            };
             let rect = rect.translate(origin.to_vec2());
             let response = ui
-                .interact(rect, id.with(("link", index, part)), Sense::click())
+                .interact(rect, id.with(("link", index, row)), sense)
                 .on_hover_cursor(CursorIcon::PointingHand);
-            let text = link.text.clone();
-            response.widget_info(|| WidgetInfo::labeled(Role::Link, true, &text));
-            if response.has_focus() {
-                now_focused = Some(index);
-            }
-            if response.clicked() {
-                clicked = Some(index);
-            }
-            if focus_visible(&response) {
+            whole = Some(if let Some(whole) = whole {
+                whole.union(response)
+            } else {
+                response.widget_info(|| WidgetInfo::labeled(Role::Link, true, &link.text));
+                response
+            });
+        }
+        let Some(response) = whole else {
+            continue;
+        };
+        if response.has_focus() {
+            now_focused = Some(index);
+        }
+        if response.clicked() {
+            clicked = Some(index);
+        }
+        if focus_visible(&response) {
+            for rect in &rows {
+                let rect = rect.translate(origin.to_vec2());
                 paint_focus_inset(ui.painter(), rect, CornerRadius::ZERO, theme);
             }
-            each(ui, index, &response);
-            if link.shows_address {
-                show_link_address(ui, response, &link.text, link.title.as_deref(), &link.href);
-            }
+        }
+        each(ui, index, &response);
+        if link.shows_address {
+            show_link_address(ui, response, &link.text, link.title.as_deref(), &link.href);
         }
     }
     if near.is_some() && focused != now_focused {

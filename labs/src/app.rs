@@ -529,6 +529,44 @@ mod tests {
         assert!(recorded[0].top < recorded[1].top && recorded[1].top < recorded[2].top);
     }
 
+    // RC-LABS-1.9, RC-FOCUS-1.3: a widget that takes focus as it is first drawn does not scroll the
+    // page to itself.
+    #[test]
+    fn every_lab_opens_at_the_top_of_its_page() {
+        use egui_kittest::Harness;
+
+        let mut scrolled = Vec::new();
+        for &lab in Lab::ALL {
+            let mut harness = Harness::builder()
+                .with_size(vec2(1280.0, 800.0))
+                // Some samples hold bare egui controls, which have no name.
+                .with_accessibility_check(false)
+                .build_ui_state(
+                    |ui, app: &mut Option<LabApp>| {
+                        ui.ctx()
+                            .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+                        let options = Options { lab, ..read(&[]) };
+                        let app = app.get_or_insert_with(|| LabApp::new(ui.ctx(), options));
+                        eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest());
+                    },
+                    None,
+                );
+            harness.run_steps(4);
+            let offset = harness
+                .state()
+                .as_ref()
+                .map_or(0.0, |app| app.outline.offset);
+            if offset != 0.0 {
+                scrolled.push((lab.id(), offset));
+            }
+            // No sample of the chat lab opens with the keyboard in its composer.
+            if lab == Lab::Chat {
+                assert_eq!(harness.ctx.memory(egui::Memory::focused), None);
+            }
+        }
+        assert!(scrolled.is_empty(), "{scrolled:#?}");
+    }
+
     // RC-LABS-1.5: `--parity` names a case of the pixel comparison; an unknown one is ignored.
     #[test]
     fn reads_a_parity_case() {

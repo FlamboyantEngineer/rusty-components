@@ -42,7 +42,8 @@ key.
   condition on it and opens its editor.
 - **2.4** Each chip's remove button ("Remove filter <text>") removes its condition, and "Clear all"
   (shown while there is a condition) removes every one; both move focus to the add button.
-- **2.5** `show_with_search(ui, |ui| …)` draws the caller's search first, 160 to 220 pixels wide.
+- **2.5** `show_with_search(ui, |ui| …)` draws the caller's search first, 160 to 220 pixels wide,
+  centred on the row of chips and buttons.
 
 ## RC-FILTER-BAR-3 Matching
 

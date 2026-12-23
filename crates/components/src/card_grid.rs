@@ -3,7 +3,7 @@
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use std::collections::BTreeSet;
 
-use egui::{IdSalt, Key, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{IdSalt, Key, Rect, Response, Role, Sense, Ui, UiBuilder, pos2, vec2};
 use rusty_theme::Theme;
 
 use crate::{CardSelection, SelectionMode, common::paint_focus_halo, fit::hold_arrows};
@@ -213,13 +213,17 @@ impl CardGrid {
                 let response = crate::common::press::once(ui.interact(cell, item_id, sense));
                 let selected = selection.contains(&item.key);
                 let text = item.text_value.clone();
-                crate::common::access::widget_info(&response, &|| {
-                    if toggles {
-                        WidgetInfo::selected(Role::Row, enabled, selected, &text)
-                    } else {
-                        WidgetInfo::labeled(Role::Row, enabled, &text)
-                    }
-                });
+                if toggles {
+                    crate::common::access::info_chosen(
+                        &response,
+                        Role::Row,
+                        enabled,
+                        selected,
+                        &text,
+                    );
+                } else {
+                    crate::common::access::info_labeled(&response, Role::Row, enabled, &text);
+                }
                 let check_id = item_id.with("check");
                 let slot = CardGridSlot {
                     selection: toggles.then_some(CardSelection {

@@ -9,7 +9,7 @@ use egui_kittest::{
 
 use rusty_components::{
     DateRange, Decimal, FilterBar, FilterCondition, FilterField, FilterFieldType, FilterMatcher,
-    FilterOperator, FilterOption, FilterRecordValue, FilterValue, NumberBounds,
+    FilterOperator, FilterOption, FilterRecordValue, FilterValue, NumberBounds, SearchField,
     matches_filter_condition,
 };
 
@@ -396,4 +396,31 @@ fn the_date_editors_calendar_opens_on_today() {
         harness.run();
         assert!(harness.query_all_by_label("June 2026").next().is_some());
     }
+}
+
+// RC-FILTER-BAR-2.5: the search starts at the top of the bar, and the buttons centre on it.
+#[test]
+fn the_search_and_the_buttons_share_a_middle() {
+    let mut query = String::new();
+    let mut conditions = vec![condition(
+        "count",
+        FilterOperator::Equals,
+        FilterValue::Null,
+    )];
+    let mut top = 0.0;
+    let mut harness = Harness::new_ui(|ui| {
+        top = ui.cursor().top();
+        let _ = FilterBar::new("filters", &fields(), &mut conditions)
+            .show_with_search(ui, |ui| SearchField::new("Search", &mut query).show(ui));
+    });
+    harness.run();
+    // The text sits up to 3 px below the middle of the field around it.
+    let search = harness.get_by_role(Role::SearchInput).rect();
+    for button in ["Count is", "Add filter", "Clear all"] {
+        let button = harness.get_by_role_and_label(Role::Button, button).rect();
+        let apart = search.center().y - button.center().y;
+        assert!((0.0..=3.0).contains(&apart), "{search:?} {button:?}");
+    }
+    drop(harness);
+    assert!(search.top() - top <= 8.0, "{search:?} from {top}");
 }

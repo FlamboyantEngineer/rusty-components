@@ -5,8 +5,8 @@ use crate::common::access;
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{
-    Align2, CursorIcon, Id, Key, Modifiers, Pos2, Rect, Role, Sense, Shape, Stroke, StrokeKind, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Align2, CursorIcon, Id, Key, Modifiers, Pos2, Rangef, Rect, Role, Sense, Shape, Stroke,
+    StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -22,7 +22,7 @@ use super::{
 };
 use crate::{
     SelectionMode,
-    common::{focus_visible, paint_focus_halo},
+    common::{drag, focus_visible, paint_focus_halo},
     strings,
     zoom_control::{DEFAULT_ZOOM_LEVELS, find_next_zoom_level},
 };
@@ -105,7 +105,7 @@ pub(super) fn palette(ui: &mut Ui, state: &mut Pass<'_>, items: &[DiagramPalette
                     button = button.start_glyph(icon);
                 }
                 let response = ui.add(button);
-                let dragged = response.interact(Sense::DRAG);
+                let dragged = drag::primary(response.interact(Sense::DRAG));
                 if !state.editing {
                     continue;
                 }
@@ -152,6 +152,20 @@ fn add_request(kind: &str, at: Pos2, grid: f32) -> DiagramNodeAddRequest {
         x: snap_to_grid(at.x, grid),
         y: snap_to_grid(at.y, grid),
     }
+}
+
+/// Where the dots of the viewport `whole` stand along one axis, those that reach into `shown`.
+fn dot_places(whole: Rangef, shown: Rangef) -> impl Iterator<Item = f32> {
+    let first = whole.min + DOT_SPACING / 2.0;
+    let index = |at: f32| ((at - first) / DOT_SPACING).ceil().max(0.0);
+    let from = index(shown.min - 1.0);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "whole and not negative"
+    )]
+    let count = (index((shown.max + 1.0).min(whole.max)) - from).max(0.0) as u16;
+    (0..count).map(move |step| first + (from + f32::from(step)) * DOT_SPACING)
 }
 
 /// One edge as drawn this pass, for hit testing.
@@ -201,21 +215,19 @@ pub(super) fn show(
         fit(state, nodes);
     }
     let viewport_id = state.id.with("viewport");
-    let background = ui
-        .interact(rect, viewport_id, Sense::CLICK | Sense::DRAG)
+    // Only the primary button pans, draws a marquee, moves and connects (RC-FOCUS-3.1).
+    let background = drag::primary(ui.interact(rect, viewport_id, Sense::CLICK | Sense::DRAG))
         .on_hover_cursor(CursorIcon::Grab);
     let painter = ui.painter_at(rect);
     let radius = rusty_theme::radius(theme.tokens.radius);
     painter.rect_filled(rect, radius, theme.canvas());
     // `radial-gradient(var(--ref-border) 1px, transparent 1px)` every 20px.
-    let mut y = rect.top() + DOT_SPACING / 2.0;
-    while y < rect.bottom() {
-        let mut x = rect.left() + DOT_SPACING / 2.0;
-        while x < rect.right() {
+    // Only the dots in view: a host may make the viewport far taller than its window.
+    let shown_rect = rect.intersect(ui.clip_rect());
+    for y in dot_places(rect.y_range(), shown_rect.y_range()) {
+        for x in dot_places(rect.x_range(), shown_rect.x_range()) {
             painter.circle_filled(pos2(x, y), 1.0, theme.border());
-            x += DOT_SPACING;
         }
-        y += DOT_SPACING;
     }
 
     // The wheel pans, and zooms around the pointer with Ctrl or Command (RC-DIAGRAM-CANVAS-3.1,
@@ -379,7 +391,7 @@ pub(super) fn show(
         });
     }
     if background.drag_started() {
-        let origin = ui.input(|input| input.pointer.press_origin());
+        let origin = drag::origin(&background);
         if modifiers.shift && state.mode == SelectionMode::Multiple {
             let start = origin.unwrap_or(rect.min) - rect.min.to_vec2();
             state.memory.marquee = Some((start, start));
@@ -506,7 +518,7 @@ pub(super) fn show(
             let at = pos2(inner.left(), inner.center().y - galley.size().y / 2.0);
             child.painter().galley(at, galley, theme.text());
         }
-        let response = child.response();
+        let response = drag::primary(child.response());
         // Gives the group node its bounds in the accessibility tree.
         access::widget_info(&response, &|| {
             WidgetInfo::labeled(Role::Group, true, &node.label)
@@ -621,6 +633,7 @@ pub(super) fn show(
                     Sense::FOCUSABLE | Sense::CLICK | Sense::DRAG,
                 )
                 .on_hover_cursor(CursorIcon::Crosshair);
+            let response = drag::primary(response);
             let name = strings::diagram_port_label(&node.label, &port.label);
             access::widget_info(&response, &|| {
                 WidgetInfo::labeled(Role::Button, true, &name)
@@ -766,7 +779,7 @@ pub(super) fn show(
                 StrokeKind::Inside,
             );
         }
-        if ui.input(|input| input.pointer.any_released()) {
+        if ui.input(|input| input.pointer.primary_released()) {
             if over && let Some(at) = latest {
                 let point = viewport.to_diagram(at - rect.min.to_vec2());
                 state.node_add = Some(add_request(&kind, point, state.grid));
@@ -810,6 +823,7 @@ pub(super) fn show(
         // A drag that ends where it began is no move.
         if moved != moving.origins {
             apply_moves(state, nodes, &moved, &mut announce);
+            reveal_moved(state, nodes, &moving.node);
         }
     }
     if let Some((key, action)) = keyed {
@@ -943,17 +957,7 @@ fn node_action(
                 .collect();
             let moved = shift_origins(&origins, key, step * grid, state.grid);
             apply_moves(state, nodes, &moved, announce);
-            // The moved node stays in view, as one that gains focus does (RC-DIAGRAM-CANVAS-3.4).
-            if let Some(node) = nodes.iter().find(|node| node.id == key)
-                && let Some(size) = state.memory.size
-            {
-                let box_ = node.rect();
-                let drawn = Rect::from_min_max(
-                    state.viewport.to_view(box_.min),
-                    state.viewport.to_view(box_.max),
-                );
-                reveal(state.viewport, drawn, Rect::from_min_size(Pos2::ZERO, size));
-            }
+            reveal_moved(state, nodes, key);
             ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
         }
         NodeKey::Focus(direction) => {
@@ -1077,6 +1081,20 @@ fn paint_port(
     painter.circle(at, size / 2.0 - 1.0, fill, Stroke::new(2.0, ring));
 }
 
+/// Keeps the node just moved in view, as one that gains focus is (RC-DIAGRAM-CANVAS-3.4).
+fn reveal_moved(state: &mut Pass<'_>, nodes: &[DiagramNode], key: &str) {
+    if let Some(node) = nodes.iter().find(|node| node.id == key)
+        && let Some(size) = state.memory.size
+    {
+        let place = node.rect();
+        let drawn = Rect::from_min_max(
+            state.viewport.to_view(place.min),
+            state.viewport.to_view(place.max),
+        );
+        reveal(state.viewport, drawn, Rect::from_min_size(Pos2::ZERO, size));
+    }
+}
+
 /// Pans the least that brings `node` 16 points inside the viewport (RC-DIAGRAM-CANVAS-3.4).
 fn reveal(viewport: &mut DiagramViewport, node: Rect, view: Rect) {
     let inner = view.shrink(REVEAL_MARGIN);
@@ -1157,9 +1175,10 @@ fn minimap(
     let response = ui
         .interact(area, state.id.with("minimap"), Sense::CLICK | Sense::DRAG)
         .on_hover_cursor(CursorIcon::PointingHand);
-    if (response.is_pointer_button_down_on() || response.dragged())
-        && let Some(pointer) = response.interact_pointer_pos()
-    {
+    // The map fits itself to the view it moves, so a pointer held still asks for nothing more.
+    let moved =
+        ui.input(|input| input.pointer.primary_pressed() || input.pointer.delta() != Vec2::ZERO);
+    if let Some(pointer) = drag::held(&response).filter(|_| moved) {
         let point = offset_inverse(pointer, offset, fit);
         let factor = viewport.zoom / 100.0;
         state.viewport.x = view.width() / 2.0 - point.x * factor;

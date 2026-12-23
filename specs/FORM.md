@@ -37,8 +37,9 @@ and subscriptions (the response carries the verdict every frame).
   an overlay draws in a ui of its own, so its fields belong to a form inside it or to none.
 - **1.9** Enter in a text field (`TextField` and the fields built on it), a number field or a pin
   input commits the value and submits the form around it, as Enter in a browser form does; in a
-  tags input it does so once no text is left to add. So does Enter on a checkbox or a switch,
-  which keeps its value.
+  tags input it does so once no text is left to add. So does Enter on a checkbox, a switch
+  or a radio, alone or in a group (`ChoiceGroup`, `MultiChoiceGroup`, `RatingField`), which keeps
+  its value.
 - **1.10** `pending(true)`, set by the caller while a save runs, makes Enter and `form.submit()` do
   nothing; the form cannot see its submit button, so the button's own `pending` is set beside it.
   `form.validate()` still works.

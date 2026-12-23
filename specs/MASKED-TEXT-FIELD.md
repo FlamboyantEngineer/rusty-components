@@ -30,4 +30,5 @@ refused paste (the description says it), tabular figures.
 - **2.2** Backspace and Delete at a caret next to literals remove the nearest slot character past
   them, never a literal.
 - **2.3** Text an input method is composing stays in the field as it stands, unmasked, and the
-  value waits. When the composition ends, or focus leaves, the mask reads the text once.
+  value waits. When the composition ends, or focus leaves, the mask reads the text once, and a
+  commit reports the value the mask kept.

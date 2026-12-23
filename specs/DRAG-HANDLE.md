@@ -14,4 +14,5 @@ Reference: ui-components `specs/DRAG-HANDLE.md`, `labs/reference/drag-handle.css
   after a long press, or at once from its handle. A tab with a menu opens the menu on a long press.
 - **1.5** A table row, a list row, or a board card or column held within 24 points of the edge of
   what scrolls, or past it, scrolls it that way, faster the nearer it is: rows up and down, a
-  board sideways. It stops at the end of the content.
+  board sideways. A card or column held at the top or bottom of a scroll area around the board
+  scrolls that area up or down the same way. It stops at the end of the content.

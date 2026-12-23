@@ -9,6 +9,7 @@ use rusty_theme::{Size, Theme};
 use super::engine::BlockId;
 use super::{BlockDirection, RichTextCommand, RichTextController, block_items, wrap_items};
 use crate::button::Button;
+use crate::common::drag;
 use crate::glyph::Glyph;
 use crate::menu::{DropdownMenu, MenuItem};
 
@@ -252,6 +253,7 @@ fn grip(
     let theme = Theme::of(ui);
     let height = ui.max_rect().height();
     let (rect, response) = ui.allocate_exact_size(vec2(GRIP, height), Sense::DRAG);
+    let response = drag::primary(response);
     // `.ui-block-handle { color: var(--ref-muted) }`; the glyph at `--ref-icon-size-md`.
     let icon = vec2(GRIP, theme.tokens.icon_size_md);
     Glyph::GripVertical.paint(

@@ -147,6 +147,7 @@ pub(crate) fn hold_arrows(ui: &Ui, response: &Response) {
 
 /// [`hold_arrows`] for the focused widget `id`, where the caller has no `Response`.
 pub(crate) fn hold_arrows_of(ui: &Ui, id: Id) {
+    crate::common::rove::keep_arrows(ui.ctx(), id);
     ui.memory_mut(|memory| {
         memory.set_focus_lock_filter(
             id,

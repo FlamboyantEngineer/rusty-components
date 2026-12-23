@@ -30,8 +30,8 @@ and caller attributes.
   title, hinted "Type your answer", at most 360 px wide. Its options are ignored.
 - **1.5** Options: each option is a row reaching 10 px past the text either side (padding 10px,
   40 px at its end), its label in medium weight, a small info "Recommended" badge after a
-  recommended label (inside its name), and its description as muted Markdown under it, which
-  describes the option. Rows are split by a border within the text's width; a hovered row takes
+  recommended label (inside its name), and its description as muted Markdown under it, whose
+  text, without its markup, describes the option. Rows are split by a border within the text's width; a hovered row takes
   the hover fill and a chosen one the raised fill with a border. A chosen radio row ends with a
   check; a checkbox row ends with its box. With `allows_other`, an Other option ends the list;
   while it is chosen, a required "Other answer" field follows. Choosing Other by a press or Space

@@ -633,6 +633,7 @@ impl<'a> CodeEditor<'a> {
         crate::common::reveal_focus_at(&response, surface);
         if gutter_width > 0.0 {
             let gutter = Rect::from_min_size(surface.min, vec2(gutter_width, surface.height()));
+            let severities = diagnostics::line_severities(self.diagnostics, self.first_line_number);
             paint::gutter(
                 ui,
                 &theme,
@@ -641,8 +642,8 @@ impl<'a> CodeEditor<'a> {
                 (&galley, galley_pos),
                 self.first_line_number,
                 &|line| {
-                    diagnostics::line_severity(self.diagnostics, self.first_line_number, line)
-                        .map(|severity| severity_color(&theme, severity))
+                    let severity = severities.get(&line)?;
+                    Some(severity_color(&theme, *severity))
                 },
             );
         }
@@ -674,6 +675,7 @@ impl<'a> CodeEditor<'a> {
         if self.multiline && self.resize != CodeResize::None {
             let grip = Rect::from_min_size(surface.max - vec2(12.0, 12.0), vec2(12.0, 12.0));
             let handle = ui.interact(grip, id.with("grip"), Sense::DRAG);
+            let handle = crate::common::drag::primary(handle);
             let icon = if self.resize == CodeResize::Both {
                 CursorIcon::ResizeNwSe
             } else {

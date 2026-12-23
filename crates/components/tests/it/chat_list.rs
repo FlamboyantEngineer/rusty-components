@@ -385,6 +385,11 @@ fn a_space_in_a_typed_title_chooses_nothing() {
     }
     assert_eq!(harness.state().log, Vec::<String>::new());
     assert!(focused_row(&harness).is_some_and(|label| label.contains("New York trip")));
+    // Once the search is over, Space chooses the row again.
+    harness.run_steps(8);
+    harness.key_press(Key::Space);
+    letter(&mut harness, " ");
+    assert_eq!(harness.state().log, ["select c"]);
 }
 
 // RC-CHAT-LIST-1.6: a list in a panel dragged closed draws at every narrow width.

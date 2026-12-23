@@ -340,6 +340,7 @@ impl<'a> RichTextEditor<'a> {
             memory.checked = Some(self.value.clone());
         }
 
+        let mut own = frame;
         // The restore button puts the committed document back.
         if self.show_restore_button && memory.dirty && enabled && !self.read_only {
             // Beside the frame's top end, where it never covers the document.
@@ -349,6 +350,7 @@ impl<'a> RichTextEditor<'a> {
                 Button::icon(Glyph::ArrowPath, strings::restore_value(&context.label))
                     .size(Size::Sm),
             );
+            own |= restore.rect;
             if restore.clicked() {
                 *self.value = committed;
                 memory.dirty = false;
@@ -360,7 +362,9 @@ impl<'a> RichTextEditor<'a> {
         }
 
         // Focus leaving the field commits (RC-RICH-TEXT-EDITOR-4.2).
-        let focused = surface.response.has_focus() || focus_inside;
+        // The press outside leaves, not the click it ends in (RC-FIELD-6.4).
+        let mut focused = surface.response.has_focus() || focus_inside;
+        focused &= !crate::common::group_left_on_press(ui, focused, own);
         let mut committed_now = None;
         if memory.had_focus && !focused && memory.dirty {
             committed_now = Some(self.value.clone());

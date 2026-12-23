@@ -9,6 +9,8 @@
 //!   it: moved out and back into the same slot, never cloned (put it back on every path);
 //! - [`load_kept`] and [`store_kept`] for state that the `persistence` feature saves;
 //! - [`recall_drawn`] and [`keep_drawn`] for state that matters only while its part is drawn;
+//! - [`recall_settled`] and [`keep_settled`] for a field's draft, which stays only while it differs
+//!   from what the field would start with;
 //! - [`memo`] for a result derived from inputs (a parsed document, a diff), not for what the user
 //!   did.
 
@@ -239,6 +241,33 @@ where
         let drawn = memory.caches.cache::<Drawn<V>>();
         let pass = drawn.pass;
         drawn.entries.insert(id, (pass, value));
+    });
+}
+
+/// The state [`keep_settled`] keeps under `id`.
+pub(crate) fn recall_settled<V: Temp>(ctx: &Context, id: Id) -> Option<V> {
+    load(ctx, id).or_else(|| recall_drawn(ctx, id))
+}
+
+/// Keeps a widget's state under `id` for [`recall_settled`]: for good while it holds something the
+/// user did, else (`settled`: the widget would start with the same state) only while the widget is
+/// drawn, as [`keep_drawn`]. Fields under ever new ids then leave nothing behind, and an unread
+/// draft waits for its field to come back.
+pub(crate) fn keep_settled<V: Temp>(ctx: &Context, id: Id, value: V, settled: bool) {
+    if settled {
+        ctx.data_mut(|data| data.remove::<V>(id));
+        keep_drawn(ctx, id, value);
+    } else {
+        store(ctx, id, value);
+    }
+}
+
+/// Forgets the state [`keep_settled`] keeps under `id`.
+pub(crate) fn forget_settled<V: Temp>(ctx: &Context, id: Id) {
+    ctx.data_mut(|data| data.remove::<V>(id));
+    ctx.memory_mut(|memory| {
+        let drawn = memory.caches.cache::<Drawn<V>>();
+        drawn.entries.remove(&id);
     });
 }
 

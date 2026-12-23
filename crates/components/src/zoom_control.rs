@@ -80,13 +80,7 @@ pub fn format_zoom(value: f64) -> String {
         .split_once('.')
         .map_or((text.as_str(), None), |(w, f)| (w, Some(f)));
     let (sign, digits) = whole.strip_prefix('-').map_or(("", whole), |d| ("-", d));
-    let mut grouped = String::new();
-    for (position, digit) in digits.chars().enumerate() {
-        if position > 0 && (digits.len() - position).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
+    let grouped = crate::format::group_thousands(digits);
     match fraction {
         Some(fraction) => format!("{sign}{grouped}.{fraction}%"),
         None => format!("{sign}{grouped}%"),

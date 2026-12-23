@@ -105,16 +105,11 @@ impl Calendar<'_> {
         };
         let mut shown = self.shown();
         let ((), rect, _, _) = float.show(ctx, self.id.with("popover"), Order::Foreground, |ui| {
+            crate::overlay::describe(ui, Role::Dialog, self.label);
             // `.ui-date-time-field__dialog { gap: 8px; padding: 8px }`.
             egui::Frame::new()
                 .inner_margin(egui::Margin::same(8))
                 .show(ui, |ui| self.body(ui, &theme, &mut shown));
-            let label = self.label.to_owned();
-            ui.ctx()
-                .accesskit_node_builder(self.id.with("dialog"), |node| {
-                    node.set_role(Role::Dialog);
-                    node.set_label(label.clone());
-                });
         });
         shown.rect = rect;
         shown.pressed_inside = ctx.input(|input| {

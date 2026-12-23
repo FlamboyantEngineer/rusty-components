@@ -328,9 +328,12 @@ impl<'a> DiagramCanvas<'a> {
         self
     }
 
-    /// The viewport's height (360 by default, the reference sheet's).
+    /// The viewport's height (360 by default, the reference sheet's); one that is not finite, as
+    /// a container without a bounded height offers, keeps the default.
     pub fn height(mut self, height: f32) -> Self {
-        self.height = height.max(80.0);
+        if height.is_finite() {
+            self.height = height.max(80.0);
+        }
         self
     }
 
@@ -549,24 +552,18 @@ fn toolbar(
         if width > 0.0 && spare > 0.0 {
             ui.add_space(spare);
         }
-        let switch = egui::UiBuilder::new()
-            .id_salt("diagram-view-switch")
-            .accessibility_role(egui::accesskit::Role::RadioGroup)
-            .accessibility_label(strings::DIAGRAM_VIEW);
         let drawn = ui
-            .scope_builder(switch, |ui| {
-                ui.add(
-                    crate::SegmentedChoice::new(
-                        view,
-                        [
-                            (DiagramView::Canvas, strings::DIAGRAM_CANVAS_VIEW),
-                            (DiagramView::Outline, strings::DIAGRAM_OUTLINE_VIEW),
-                        ],
-                    )
-                    .size(crate::Size::Sm),
-                );
-            })
-            .response
+            .add(
+                crate::SegmentedChoice::new(
+                    view,
+                    [
+                        (DiagramView::Canvas, strings::DIAGRAM_CANVAS_VIEW),
+                        (DiagramView::Outline, strings::DIAGRAM_OUTLINE_VIEW),
+                    ],
+                )
+                .label(strings::DIAGRAM_VIEW)
+                .size(crate::Size::Sm),
+            )
             .rect
             .width();
         if (drawn - width).abs() > 0.5 {

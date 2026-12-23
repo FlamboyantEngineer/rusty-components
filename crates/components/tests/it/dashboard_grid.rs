@@ -410,7 +410,7 @@ fn named_items_drop_unnamed_tiles_and_place_new_ones_below() {
 // RC-FOCUS-3.1, 3.2
 #[test]
 fn only_the_primary_button_moves_a_tile() {
-    super::drags::only_the_primary_button_drags(
+    super::drags::assert_only_the_primary_button_drags(
         "dashboard grid",
         || grid(desk()),
         |harness| {

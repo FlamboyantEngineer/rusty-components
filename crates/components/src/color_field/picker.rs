@@ -55,26 +55,19 @@ impl Panel {
         let mut report = PanelReport::default();
         ui.set_width(WIDTH);
         ui.spacing_mut().item_spacing = vec2(GAP, GAP);
-        let dialog_id = self.id.with("dialog");
-        let label = self.label.clone();
-        ui.ctx().accesskit_node_builder(dialog_id, |node| {
-            node.set_role(Role::Dialog);
-            node.set_label(label);
-        });
+        crate::overlay::describe(ui, Role::Dialog, &self.label);
 
         // The format choice, with two formats or more (RC-COLOR-FIELD-3.2).
         if self.formats.len() >= 2 {
             let mut format = self.format;
-            let response = ui.add(
+            ui.add(
                 SegmentedChoice::new(
                     &mut format,
                     self.formats.iter().map(|format| (*format, format.name())),
                 )
+                .label(strings::COLOR_FORMAT)
                 .size(Size::Sm),
             );
-            ui.ctx().accesskit_node_builder(response.id, |node| {
-                node.set_label(strings::COLOR_FORMAT);
-            });
             if format != self.format {
                 report.format = Some(format);
             }
@@ -83,7 +76,7 @@ impl Panel {
         let mut color = self.color;
         let area = area(ui, &mut color);
         if self.focus_now {
-            area.request_focus();
+            crate::common::focus_in_place(ui.ctx(), area.id);
         }
         slider(ui, Channel::Hue, &mut color);
         if self.opacity {

@@ -24,6 +24,8 @@
   shapes reaching past the covered area (a panel fill behind it) stay sharp, and the copies stay
   inside it. A fullscreen overlay blurs every layer beneath it, including what is painted after
   it is shown; the card stays sharp.
+- **2.5** For assistive technology the cover is its card's status, read politely, and no dialog, a
+  fullscreen one as well (UIC-LOADING-OVERLAY-2.3), over a page or a dialog. A scrim says nothing.
 
 ## RC-LOADING-3 Region
 

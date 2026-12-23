@@ -28,7 +28,7 @@ of view are not painted), caller attributes and hook classes.
 ## RC-COMMAND-PALETTE-2 Search and commands
 
 - **2.1** The commands are `CommandEntry` values: `Command`s (`new(id, label)`, `glyph`,
-  `description`, `shortcut`, `tone`, `enabled`, `keywords`, `keep_open`, `page`), sections with a
+  `description`, `shortcut` (RC-SHORTCUT-1.2), `tone`, `enabled`, `keywords`, `keep_open`, `page`), sections with a
   heading and separators, drawn as menu rows. Running an enabled command, by Enter or a press,
   reports its id in `action` once and closes the palette, unless `keep_open`.
 - **2.2** `.filter(&|text, typed| …)` keeps a command when it accepts its label or a keyword;

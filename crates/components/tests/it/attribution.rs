@@ -77,6 +77,26 @@ fn time_is_capitalized_only_at_the_start() {
     );
 }
 
+// RC-ATTRIBUTION-1.2: a time zone reads each time on its own half of the year's clock.
+#[cfg(any(feature = "conversation", feature = "data-views"))]
+#[test]
+fn a_time_zone_reads_each_half_of_the_year() {
+    let paris = jiff::tz::TimeZone::get("Europe/Paris").expect("a known zone");
+    let mut harness = Harness::new_ui(|ui| {
+        Attribution::new("2026-07-01T22:30:00Z", NOW)
+            .time_zone(paris.clone())
+            .show(ui);
+        Attribution::new("2026-11-01T22:30:00Z", NOW)
+            .time_zone(paris.clone())
+            .show(ui);
+    });
+    harness.run();
+    assert_eq!(
+        read_text(&harness),
+        "Jul 2, 2026, 12:30 AM Nov 1, 2026, 11:30 PM"
+    );
+}
+
 // RC-ATTRIBUTION-1.1, RC-ATTRIBUTION-1.3, RC-ATTRIBUTION-1.5: without a person the sentence is the
 // time alone; the avatar is decorative and nothing is a tab stop without a card.
 #[test]

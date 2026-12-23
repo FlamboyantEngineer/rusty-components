@@ -36,6 +36,36 @@ pub(super) fn plain_text(nodes: &[MarkdownInline]) -> String {
     text
 }
 
+/// The text a document reads as, its blocks, items and cells in one line: what assistive technology
+/// is told of a text drawn as Markdown.
+pub(crate) fn document_plain_text(document: &MarkdownDocument) -> String {
+    fn add(blocks: &[MarkdownBlock], parts: &mut Vec<String>) {
+        for block in blocks {
+            match block {
+                MarkdownBlock::Heading { children, .. } | MarkdownBlock::Paragraph(children) => {
+                    parts.push(plain_text(children));
+                }
+                MarkdownBlock::CodeBlock { text, .. } => parts.push(text.clone()),
+                MarkdownBlock::Blockquote(children) => add(children, parts),
+                MarkdownBlock::List(list) => {
+                    for item in &list.items {
+                        add(&item.children, parts);
+                    }
+                }
+                MarkdownBlock::Table(table) => {
+                    let rows = std::iter::once(&table.header).chain(&table.rows);
+                    parts.extend(rows.flatten().map(|cell| plain_text(cell)));
+                }
+                MarkdownBlock::ThematicBreak => {}
+            }
+        }
+    }
+    let mut parts = Vec::new();
+    add(&document.children, &mut parts);
+    let text = parts.join(" ");
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn is_mark(character: char) -> bool {
     matches!(
         get_general_category(character),

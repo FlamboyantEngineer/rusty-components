@@ -1,8 +1,7 @@
 //! Steps: the ordered steps of a task and where each one stands (`specs/STEPS.md`).
 
 use egui::{
-    Align, CursorIcon, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
-    vec2,
+    Align, CursorIcon, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -454,9 +453,8 @@ impl Steps {
         } else {
             Role::ListItem
         };
-        crate::common::access::widget_info(&response, &|| {
-            WidgetInfo::labeled(role, can_press && enabled, &name)
-        });
+        // Only a button can be unavailable: a step to come is no control (RC-STEPS-3.3).
+        crate::common::access::info_labeled(&response, role, !can_press || enabled, &name);
         let current_step = current == Some(index);
         if current_step {
             crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {

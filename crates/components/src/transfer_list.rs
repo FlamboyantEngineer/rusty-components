@@ -699,13 +699,20 @@ impl<'a> TransferList<'a> {
             .fill(theme.canvas())
             .stroke(egui::Stroke::new(1.0, theme.border()))
             .corner_radius(theme.tokens.radius);
-        let list = frame
-            .show(&mut child, |ui| {
-                ui.set_width(rect.width() - 2.0);
-                ui.set_min_height(LIST_HEIGHT - 2.0);
-                view.show(ui, &entries, selection, |_, _| ())
-            })
-            .inner;
+        let shown = frame.show(&mut child, |ui| {
+            ui.set_width(rect.width() - 2.0);
+            ui.set_min_height(LIST_HEIGHT - 2.0);
+            view.show(ui, &entries, selection, |_, _| ())
+        });
+        let list = shown.inner;
+        // The list itself moves focus on from a row that left; once it is empty, the side's
+        // nearest control takes it (RC-FOCUS-1.5).
+        let focus_key = id.with(("list-focus", index));
+        if entries.is_empty() {
+            crate::focus::recover(&child, focus_key, child.min_rect(), None);
+        } else {
+            crate::focus::watch_area(&child, shown.response.rect, focus_key);
+        }
         if let Some(key) = list.action {
             // Moves the actioned row, or the whole selection when it holds the row.
             let keys = if selection.contains(&key) {

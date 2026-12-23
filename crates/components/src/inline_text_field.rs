@@ -120,8 +120,7 @@ impl<'a> InlineTextField<'a> {
             .unwrap_or_else(|| IdSalt::new(("inline-text-field", &self.label)));
         let id = ui.make_persistent_id(salt);
         let memory_id = id.with("draft");
-        let mut draft: Draft = ui
-            .data(|data| data.get_temp(memory_id))
+        let mut draft: Draft = crate::common::memory::recall_settled(ui.ctx(), memory_id)
             .unwrap_or_else(|| Draft {
                 base: self.value.to_owned(),
                 text: self.value.to_owned(),
@@ -272,7 +271,9 @@ impl<'a> InlineTextField<'a> {
         if enter || escape || committed.is_some() {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|data| data.insert_temp(memory_id, draft));
+        // Nothing to come back to: the field would start the same (RC-FIELD-6.6).
+        let settled = !draft.focused && !draft.composing && !dirty && draft.base == draft.text;
+        crate::common::memory::keep_settled(ui.ctx(), memory_id, draft, settled);
         InlineTextFieldResponse {
             response,
             committed,

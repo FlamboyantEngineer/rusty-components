@@ -152,9 +152,9 @@ fn text_box_upright(
     let top_left = ui.cursor().min;
     let row = Rect::from_min_size(top_left, vec2(width, height));
     let shape = ui.painter().add(Shape::Noop);
-    let remembered_height: f32 = ui
-        .data(|data| data.get_temp(options.control_id.with("frame-height")))
-        .unwrap_or(height);
+    let remembered_height: f32 =
+        crate::common::memory::recall_drawn(ui.ctx(), options.control_id.with("frame-height"))
+            .unwrap_or(height);
     // The frame around the text focuses it when pressed; registered before the text and the
     // buttons, which take presses over it.
     let frame_hit = ui.interact(
@@ -333,7 +333,11 @@ fn text_box_upright(
         height
     };
     let frame_rect = Rect::from_min_size(top_left, vec2(width, used_height));
-    ui.data_mut(|data| data.insert_temp(options.control_id.with("frame-height"), used_height));
+    crate::common::memory::keep_drawn(
+        ui.ctx(),
+        options.control_id.with("frame-height"),
+        used_height,
+    );
     ui.allocate_rect(frame_rect, Sense::hover());
     crate::common::reveal_focus_at(&response, frame_rect);
     crate::common::leave_on_press(&response, frame_rect);
@@ -1064,7 +1068,14 @@ impl<'a> TextField<'a> {
             memory.status = validation.status;
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        // Nothing to come back to: the field would start the same (RC-FIELD-6.6).
+        let settled = !(memory.focus_within
+            || memory.control_focused
+            || memory.composing
+            || memory.shown
+            || memory.revealed)
+            && memory.committed.as_ref() == Some(&*self.value);
+        crate::common::memory::keep_settled(ui.ctx(), memory_id, memory, settled);
         if changed {
             response.mark_changed();
             ui.ctx().request_repaint();

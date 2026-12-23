@@ -518,6 +518,56 @@ fn a_composition_ends_when_focus_leaves() {
     );
 }
 
+// RC-RICH-TEXT-EDITOR-3.7: text an input method commits becomes one paragraph per line, and a line
+// break alone, which its Enter key brings again, ends the composition only.
+#[test]
+fn a_committed_line_break_is_not_text() {
+    let paragraphs = |lines: &[&str]| -> Value {
+        lines
+            .iter()
+            .map(|line| json!({ "type": "paragraph", "content": [{ "type": "text", "text": line }] }))
+            .collect()
+    };
+    let commit = |harness: &mut Harness<'_, Page>, text: &str| {
+        harness.event(Event::Ime(ImeEvent::Commit(text.to_owned())));
+        harness.run();
+    };
+    for composed in ["", "one"] {
+        let mut harness = self::harness(RichTextDocument::empty());
+        focus(&mut harness);
+        type_text(&mut harness, "a ");
+        if !composed.is_empty() {
+            compose(&mut harness, composed);
+        }
+        commit(&mut harness, "one\ntwo");
+        assert_eq!(
+            content(&harness),
+            paragraphs(&["a one", "two"]),
+            "{composed}"
+        );
+        type_text(&mut harness, "!");
+        assert_eq!(
+            content(&harness),
+            paragraphs(&["a one", "two!"]),
+            "{composed}"
+        );
+    }
+    let mut harness = harness(RichTextDocument::empty());
+    focus(&mut harness);
+    compose(&mut harness, "one");
+    commit(&mut harness, "\n");
+    assert_eq!(content(&harness), paragraphs(&["one"]));
+    type_text(&mut harness, "!");
+    assert_eq!(content(&harness), paragraphs(&["one!"]));
+    // Left in the middle of a composition, the text it showed has no line break either.
+    compose(&mut harness, "x\ny");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Other")
+        .click();
+    harness.run();
+    assert_eq!(content(&harness), paragraphs(&["one!x y"]));
+}
+
 // RC-RICH-TEXT-EDITOR-3.6: a read-only turn ends a composition too.
 #[test]
 fn a_composition_ends_when_the_editor_turns_read_only() {
@@ -666,5 +716,94 @@ fn tab_reaches_every_editor_with_a_toolbar() {
             .filter(|stop| *stop == "Block type")
             .count();
         assert_eq!(selects, if read_only { 1 } else { 2 }, "{stops:?}");
+    }
+}
+
+// RC-RICH-TEXT-EDITOR-6.1: the format toolbar is one Tab stop before its document, at the control
+// that had focus last; Left and Right walk its controls.
+#[test]
+fn the_format_toolbar_is_one_tab_stop() {
+    let mut harness = harness_with(Page {
+        toolbars: true,
+        ..Page::default()
+    });
+    let none = Modifiers::NONE;
+    let mut seen = Vec::new();
+    for (modifiers, key) in [
+        (none, Key::Tab),
+        (none, Key::ArrowRight),
+        (none, Key::ArrowRight),
+        (none, Key::Tab),
+        (Modifiers::SHIFT, Key::Tab),
+        (none, Key::ArrowLeft),
+        (none, Key::ArrowLeft),
+    ] {
+        press(&mut harness, modifiers, key);
+        let focused = harness
+            .root()
+            .children_recursive()
+            .find(egui_kittest::Node::is_focused);
+        seen.push(focused.and_then(|node| node.accesskit_node().label()));
+    }
+    let seen: Vec<&str> = seen
+        .iter()
+        .map(|name| name.as_deref().unwrap_or(""))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            "Block type",
+            "Bold",
+            "Italic",
+            "Notes",
+            "Italic",
+            "Bold",
+            "Block type"
+        ]
+    );
+}
+
+// RC-RICH-TEXT-EDITOR-6.1, RC-SHORTCUT-1.2: a tool's tooltip names the keys of the platform, which
+// are the ones that run it.
+#[test]
+fn a_tools_tooltip_names_the_platforms_keys() {
+    use egui::os::OperatingSystem;
+    for (os, modifiers) in [
+        (
+            OperatingSystem::Mac,
+            Modifiers::MAC_CMD | Modifiers::COMMAND,
+        ),
+        (
+            OperatingSystem::Windows,
+            Modifiers::CTRL | Modifiers::COMMAND,
+        ),
+    ] {
+        let mut harness = Harness::new_ui_state(
+            move |ui, page: &mut Page| {
+                ui.ctx().set_os(os);
+                let _ = RichTextEditor::new("Notes", &mut page.doc)
+                    .toolbar(|ui, editor| FormatToolbar::new().show(ui, editor))
+                    .show(ui);
+            },
+            Page::default(),
+        );
+        focus(&mut harness);
+        type_text(&mut harness, "word");
+        press(&mut harness, modifiers, Key::A);
+        press(&mut harness, modifiers, Key::B);
+        assert_eq!(
+            content(&harness)[0]["content"][0]["marks"][0]["type"],
+            "bold"
+        );
+        press(&mut harness, Modifiers::NONE, Key::ArrowRight);
+        harness.get_by_label("Bold").hover();
+        harness.run_steps(20);
+        let bold = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::B);
+        let bold = harness.ctx.format_shortcut(&bold);
+        assert_eq!(bold.contains("Ctrl"), os == OperatingSystem::Windows);
+        assert!(
+            harness.query_by_label(&format!("Bold ({bold})")).is_some(),
+            "{bold}"
+        );
     }
 }

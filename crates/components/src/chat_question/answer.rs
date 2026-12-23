@@ -312,6 +312,7 @@ fn rows(
                 )
             });
             let response = ui.interact(guess, row_id, sense);
+            let mut described = None;
             let content = Frame::new()
                 .inner_margin(Margin {
                     left: 0,
@@ -340,9 +341,10 @@ fn rows(
                     {
                         ui.scope(|ui| {
                             ui.visuals_mut().override_text_color = Some(theme.muted());
-                            Markdown::new(("description", index), description.as_str())
+                            let shown = Markdown::new(("description", index), description.as_str())
                                 .images(kept.images)
                                 .show(ui);
+                            described = Some(shown.document);
                         });
                     }
                 });
@@ -423,8 +425,8 @@ fn rows(
                 } else {
                     egui::accesskit::Toggled::False
                 });
-                if let Some(description) = option.and_then(|option| option.description.as_ref()) {
-                    node.set_description(description.clone());
+                if let Some(described) = &described {
+                    node.set_description(crate::markdown::document_plain_text(described));
                 }
                 if !editable {
                     node.set_read_only();

@@ -88,6 +88,8 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
 - **3.6** A composition ends with the text it shows, as a browser commits it, when focus leaves the
   document, when the editor turns read-only or disabled, and when a press moves the caret, which
   the input method is told of. The editor then takes typing and keys as before.
+- **3.7** Text an input method commits becomes one paragraph per line, as pasted text does. A line
+  break committed alone ends the composition and adds nothing: the Enter key arrives by itself.
 
 ## RC-RICH-TEXT-EDITOR-4 Field behaviour
 
@@ -141,9 +143,11 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   "Text formatting" or its `label`) of undo and redo, the block type select, the marks (bold,
   italic, underline, strike, code), the link button and the bullet, numbered and task lists and
   the quote, with separators between the groups. Each command is a small icon button with a
-  tooltip naming its shortcut; marks, lists and the quote are toggle buttons, pressed while
+  tooltip naming its shortcut in the platform's notation (RC-SHORTCUT-1.2); marks, lists and the quote are toggle buttons, pressed while
   active; a button is disabled while its command cannot run and left out when the schema lacks
-  its types. A press runs the command and returns focus, and the selection, to the document.
+  its types. A press runs the command and returns focus, and the selection, to the document. The
+  toolbar, with a caller's controls in it, is one Tab stop whose arrows walk its controls
+  (RC-FOCUS-1.6).
 - **6.2** The block type select ("Block type", no visible label) lists the text block types the
   schema supports (paragraph as "Text", headings 1 to 3, code block) with their glyphs, shows the
   type of the selected blocks, or its placeholder when they differ, and choosing one turns the

@@ -496,7 +496,7 @@ fn event_menus_offer_edit_only_while_the_event_may_change() {
 // RC-FOCUS-3.1, 3.2
 #[test]
 fn only_the_primary_button_moves_an_event() {
-    super::drags::only_the_primary_button_drags(
+    super::drags::assert_only_the_primary_button_drags(
         "calendar view",
         || calendar(book(CalendarViewKind::Month)),
         |harness| {

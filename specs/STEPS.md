@@ -24,6 +24,8 @@
 
 - **3.2** A step is named by its label, its status words ("Completed", "Has errors", "Skipped"),
   "Optional" when optional, and its description.
+- **3.3** Only a pressable step can be disabled for assistive technology; the current step and the
+  steps to come are list items, not disabled controls.
 
 ## RC-DESCRIPTION-LIST-1 Rows
 

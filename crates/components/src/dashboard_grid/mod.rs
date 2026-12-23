@@ -17,7 +17,8 @@ pub use layout::{
 
 use crate::{
     Glyph, MenuEntry,
-    common::{dashed_line, drag_dropped, focus_visible, paint_focus_halo, size_or},
+    common::{dashed_line, drag_dropped, focus_visible, paint_focus_halo},
+    layout::size_or,
     overlay::announcer::{Announcer, Politeness},
     strings,
 };

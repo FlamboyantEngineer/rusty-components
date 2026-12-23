@@ -370,6 +370,74 @@ fn a_chip_removes_its_value() {
     assert_eq!(harness.state().changes, 1);
 }
 
+// RC-SELECT-FIELD-3.4: a mouse press on a row of an open multiple select keeps the keyboard with
+// the field, so the arrows and Enter go on from that row, with and without the search.
+#[test]
+fn a_press_on_a_row_keeps_the_keyboard() {
+    for filterable in [false, true] {
+        let mut harness = multiple(move |select| select.filterable(filterable));
+        open(&mut harness);
+        harness
+            .get_by_role_and_label(Role::ListBoxOption, "Banana")
+            .click();
+        harness.run();
+        assert_eq!(harness.state().values, ["banana"], "{filterable}");
+        assert!(
+            harness.ctx.memory(egui::Memory::focused).is_some(),
+            "{filterable}"
+        );
+        harness.key_press(Key::ArrowDown);
+        harness.run();
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(harness.state().values, ["banana", "cherry"], "{filterable}");
+    }
+}
+
+// RC-SELECT-FIELD-3.4: the same on a page that reads the focused widget before the select draws
+// (to scroll to it, say), with the press and the release in passes of their own as a mouse gives
+// them: egui gives the focus up at that first reading of the release.
+#[test]
+fn a_press_on_a_row_keeps_the_keyboard_on_a_page_that_reads_the_focus() {
+    for filterable in [false, true] {
+        let mut harness = Harness::new_ui_state(
+            move |ui, (values, read): &mut (Vec<String>, usize)| {
+                let focused = ui.memory(egui::Memory::focused);
+                *read += usize::from(focused.and_then(|id| ui.ctx().read_response(id)).is_some());
+                SelectField::multiple("Fruit", values)
+                    .options(fruits())
+                    .filterable(filterable)
+                    .show(ui);
+            },
+            (Vec::new(), 0),
+        );
+        harness
+            .get_by_role_and_label(Role::ComboBox, "Fruit")
+            .click();
+        harness.run();
+        let row = harness.get_by_role_and_label(Role::ListBoxOption, "Banana");
+        let at = row.rect().center();
+        harness.event(egui::Event::PointerMoved(at));
+        harness.run();
+        for pressed in [true, false] {
+            harness.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            harness.run();
+        }
+        assert_eq!(harness.state().0, ["banana"], "{filterable}");
+        assert!(harness.state().1 > 0, "the page read the focused widget");
+        harness.key_press(Key::ArrowDown);
+        harness.run();
+        harness.key_press(Key::Enter);
+        harness.run();
+        assert_eq!(harness.state().0, ["banana", "cherry"], "{filterable}");
+    }
+}
+
 // RC-SELECT-FIELD-8.2: once a multiple select holds its maximum, unchosen options are disabled.
 #[test]
 fn max_values_blocks_further_choices() {

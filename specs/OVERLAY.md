@@ -20,8 +20,9 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   mouse wheel over a list inside it scrolls that list, not the page beneath.
 - **1.5** A floating panel is no taller than the room on the side it takes (React Aria's
   `maxHeight`): a list inside it shortens and scrolls, other content scrolls as a whole and follows
-  keyboard focus. With less than about three rows of room on either side it covers its anchor
-  rather than leave the screen.
+  keyboard focus. It opens at its top, and a widget focused as it opened keeps the keyboard when
+  the panel starts to scroll. With less than about three rows of room on either side it covers its
+  anchor rather than leave the screen.
 - **1.6** A panel above its anchor, or centred on it, whose content grows or shrinks is drawn at its
   new place in the same frame: its foot stays at the anchor.
 - **1.7** The list, calendar or picker a field opens and a dropdown menu's or select's menu close
@@ -55,6 +56,12 @@ The shared behaviour of popovers, hover cards, dialogs, drawers and tours. ui-co
   hidden, but for the messages of live regions.
 - **3.5** An overlay the host stops drawing, instead of telling it to close, is closed: focus returns
   as above, and showing it again is a new opening.
+- **3.6** The list, calendar, picker or panel a field or a navigation menu keeps open goes with it:
+  one that is not drawn any more (its page changed) is closed when it comes back, and a field reports
+  it closed. An item a caller holds open (`NavigationMenu::show_with`) stays the caller's.
+- **3.7** What a field opens beside its options is one dialog, named by the field, that holds its
+  controls: a date's calendar, a period's page, a color's picker and a cascader's panels. The emoji
+  picker is one, too, in place or in its trigger's popover.
 
 Differences from ui-components: egui has no DOM order, so the stops of an overlay follow the order
 in which it draws them, and the overlay's own node, which takes focus on open, is a Tab stop too.

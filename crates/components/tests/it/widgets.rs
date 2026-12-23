@@ -518,6 +518,33 @@ fn shortcut_reads_key_names() {
     let _ = harness.get_by_label("Shift+ArrowUp");
 }
 
+// RC-SHORTCUT-1.2: `Ctrl` is Command on a Mac, and `Control` the Control key everywhere.
+#[test]
+fn shortcuts_follow_the_platform() {
+    use egui::os::OperatingSystem;
+    for (os, name) in [
+        (OperatingSystem::Mac, "Cmd"),
+        (OperatingSystem::Windows, "Ctrl"),
+    ] {
+        for keycaps in [false, true] {
+            let mut harness = Harness::new_ui(move |ui| {
+                ui.ctx().set_os(os);
+                let _ = ui.add(Shortcut::new(["Ctrl", "k"]).keycaps(keycaps));
+                let _ = ui.add(Shortcut::new(["Control", "j"]).keycaps(keycaps));
+            });
+            harness.run();
+            let save = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::K);
+            let shown = harness.ctx.format_shortcut(&save);
+            assert!(shown.contains(name) || shown.contains('⌘'), "{shown}");
+            let _ = harness.get_by_label(&shown);
+            let control = harness
+                .query_by_label("Ctrl+J")
+                .or(harness.query_by_label("⌃J"));
+            assert!(control.is_some(), "{os:?}");
+        }
+    }
+}
+
 // RC-SEPARATOR-1.2: a rule is decoration, not a splitter between panes; its label is text.
 // Running the harness fails on any nameless node.
 #[test]

@@ -8,15 +8,26 @@
   ring clear of the box in the reference flavor, a 1 px ring with a translucent 3 px halo in the
   shadcn flavor. Rows that fill their container (menu rows, tabs, segments) draw the 2 px inset
   ring. Checkboxes, radios and switches draw a 2 px outline 2 px off their mark.
-- **1.3** A control that takes focus shows: the views around it (a scroll region, a dialog's body, a
+- **1.3** A control that takes focus, a link inside text too, shows: the views around it (a scroll region, a dialog's body, a
   conversation, an egui scroll area) scroll the least that brings it into view, as a browser does
-  for Tab and `focus()`. A control focused by a press on it stays where it is.
+  for Tab and `focus()`. A control focused by a press on it stays where it is. So does the page
+  when a control takes focus by itself as it first appears (a field that asks for focus on mount):
+  a page opens at its top. A control that a press or a key brought up within the last second, such
+  as the field of a new row, scrolls into view.
 - **1.4** A held Enter or Space presses the focused control once, when the key goes down: its
   repeats press nothing. A number field's steps repeat while their key or button is held.
 - **1.5** A widget that takes away the control the reader pressed (a restore or reset button, a
   removed file's button, Retry, a dock's launcher) hands its focus to the control the action was
   about, else to the nearest one left, since egui starts Tab over at the top of the window when
   nothing has focus.
+- **1.6** A toolbar and a menubar are one Tab stop: Tab enters at the control that had focus last,
+  else at the first (from behind, the last), and leaves for the control after the bar, Shift+Tab for
+  the one before; Left and Right move between the controls in Tab order, with the ring of 1.1. A
+  control that uses the arrows itself (a text field, a slider, a group of radios, an open select)
+  keeps them; an arrow that points out of a field's text moves on, and Tab goes from such a control
+  to the next one of the bar, so each control is in reach.
+- **1.7** A key that scrolls the focused content (the arrows on code, math, a diff's pane or a merge
+  view's side) leaves the focus on it.
 
 ## RC-FOCUS-2 Assistive technology
 
@@ -25,11 +36,16 @@
   slider, a color's area (its saturation) and tracks, a column's resizer, a split's, a dock panel's
   and a resize handle's bar. A date or time segment offers Increment and Decrement. Each acts as the
   arrow keys do, with or without keyboard focus.
+- **2.2** A group of controls that takes focus itself (a message, a margin card, an outline entry, a
+  compared row, a conversation) tells assistive technology its place once it is laid out.
 
 ## RC-FOCUS-3 Drags
 
 - **3.1** Only the primary button drags: tabs, list and table rows, columns, cards, steps, files,
-  tiles, bars and events, separators, carousels, sliders and a color's area. Another button starts
-  no drag and sets no value, so its press opens the context menu wherever it is let go.
+  tiles, bars and events, separators, carousels, sliders, a color's area, a diagram's background,
+  nodes, ports, palette and minimap, a chart's view, axes and cursors, a document's text and
+  blocks, toasts and drawers swiped away, the code editor's grip and code moved sideways. Another
+  button starts no drag and sets no value, so its press opens the context menu wherever it is let
+  go.
 - **3.2** Another button pressed or let go during a drag neither moves the drag's start nor ends
   it; the drag lasts until the primary button is up or Escape.

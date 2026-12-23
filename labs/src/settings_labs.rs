@@ -196,20 +196,27 @@ fn control(ui: &mut Ui, setting: &SettingsItem, values: &mut SampleValues) -> Re
         "reviewReminders" => toggle(ui, &mut values.review_reminders),
         "theme" => ui.add(
             SegmentedChoice::new(&mut values.theme, options(&["Light", "Dark", "System"]))
+                .label(setting.label.as_str())
                 .equal(false),
         ),
-        "tabSize" => ui.add(SegmentedChoice::new(
-            &mut values.tab_size,
-            options(&["2", "4", "8"]),
-        )),
-        "density" => ui.add(Select::new(
-            &mut values.density,
-            options(&["Compact", "Default", "Comfortable"]),
-        )),
-        "autoFormat" => ui.add(Select::new(
-            &mut values.auto_format,
-            options(&["Off", "Changed lines", "Whole file"]),
-        )),
+        "tabSize" => ui.add(
+            SegmentedChoice::new(&mut values.tab_size, options(&["2", "4", "8"]))
+                .label(setting.label.as_str()),
+        ),
+        "density" => ui.add(
+            Select::new(
+                &mut values.density,
+                options(&["Compact", "Default", "Comfortable"]),
+            )
+            .label(setting.label.as_str()),
+        ),
+        "autoFormat" => ui.add(
+            Select::new(
+                &mut values.auto_format,
+                options(&["Off", "Changed lines", "Whole file"]),
+            )
+            .label(setting.label.as_str()),
+        ),
         "profile" => ui.add(Button::new("Edit profile").size(Size::Sm)),
         "sign-ins" => ui.add(Button::new("Manage").size(Size::Sm)),
         "export" => ui.add(Button::new("Export").size(Size::Sm)),

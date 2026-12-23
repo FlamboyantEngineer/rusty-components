@@ -175,7 +175,7 @@ impl Breadcrumb {
         let enabled = self.enabled && ui.is_enabled();
         let (font_size, line) = self.metrics(&theme);
         let font = theme.font(font_size, Weight::Regular);
-        let id = ui.make_persistent_id(("breadcrumb", &self.label));
+        let id = ui.next_auto_id().with("breadcrumb");
         let count = self.crumbs.len();
         let last = count.saturating_sub(1);
         let available = ui.available_width();

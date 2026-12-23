@@ -906,11 +906,7 @@ impl<'a> Tree<'a> {
         let name = node.text();
         let selects = self.selects();
         crate::common::access::widget_info(&row, &|| {
-            if selects {
-                WidgetInfo::selected(Role::TreeItem, !node.disabled, selected, name)
-            } else {
-                WidgetInfo::labeled(Role::TreeItem, !node.disabled, name)
-            }
+            WidgetInfo::labeled(Role::TreeItem, !node.disabled, name)
         });
         let level = visit.level;
         let is_new = node.new;

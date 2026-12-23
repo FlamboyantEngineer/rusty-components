@@ -35,7 +35,7 @@ use self::catalog::{
     resolve_emoji_keys, to_emoji_selection,
 };
 use self::search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji_index};
-use crate::common::access::{accesskit_node, widget_info};
+use crate::common::access::{accesskit_node, placed_at, widget_info};
 use crate::common::{focus_visible, memory, paint_focus_inset};
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use crate::{InitialFocus, Placement, Popover};
@@ -484,18 +484,23 @@ impl<'a> EmojiPicker<'a> {
             PICKER_HEIGHT - 2.0,
         );
         let mut out = Outcome::default();
+        let mut root = None;
         let inner = frame.show(ui, |ui| {
+            if !self.nested {
+                root = Some(ui.unique_id());
+                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
+                    node.set_role(Role::Dialog);
+                    node.set_label(label.as_str());
+                });
+            }
             ui.set_width(size.x);
             ui.set_height(size.y);
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             out = self.contents(ui, id, &theme, &mut memory);
         });
         let mut response = inner.response;
-        if !self.nested {
-            accesskit_node(ui.ctx(), response.id, &mut |node| {
-                node.set_role(Role::Dialog);
-                node.set_label(label.clone());
-            });
+        if let Some(root) = root {
+            placed_at(ui.ctx(), root, response.rect);
         }
         if let Some(entry) = &out.chosen {
             let recent = self.recent.as_deref().unwrap_or(&memory.recent);

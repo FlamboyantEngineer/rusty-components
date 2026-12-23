@@ -161,14 +161,10 @@ impl<'a> FilterBar<'a> {
                     if let Some(search) = search {
                         // `.ui-filter-bar__search { flex: 0 1 220px; min-width: 160px }`.
                         let width = ui.available_width().clamp(160.0, 220.0);
-                        ui.allocate_ui_with_layout(
-                            vec2(width, 0.0),
-                            Layout::top_down(Align::Min),
-                            |ui| {
-                                ui.set_width(width);
-                                search(ui);
-                            },
-                        );
+                        crate::common::column(ui, width, |ui| {
+                            ui.set_width(width);
+                            search(ui);
+                        });
                     }
                     let occurrences: Vec<usize> = (0..conditions.len())
                         .map(|index| {

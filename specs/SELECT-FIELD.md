@@ -50,7 +50,8 @@ presentation, the composed parts, form values and popup attributes; in the tree,
 - **3.3** Picking in a single select sets the value, closes the list and returns focus to the
   trigger. `empty_label` adds a first option that clears the value.
 - **3.4** Picking in a multiple select toggles the option, draws a checkbox on each row and keeps
-  the list open.
+  the list open. A press on a row leaves the keyboard with the trigger or the search box, so the
+  arrows and Enter go on from that row.
 - **3.5** `filterable` leads the list with a search box ("Filter {label}") that filters options by
   label, ignoring case and accents. It is on by default past ten options and takes focus each
   time the list opens. A key that opened the list appears only once. With no match the list
