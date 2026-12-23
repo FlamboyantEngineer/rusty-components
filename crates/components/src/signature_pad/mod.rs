@@ -4,6 +4,8 @@
 mod image;
 mod path;
 
+use std::collections::HashMap;
+
 use egui::{
     Align, Id, Key, Layout, Pos2, Rect, Response, Sense, Shape, Stroke, TextFormat, Ui, UiBuilder,
     Vec2, WidgetInfo, accesskit::Role, pos2, text::LayoutJob, vec2,
@@ -911,6 +913,7 @@ fn registered_image(ui: &Ui, image: &ImageSignature, memory: &mut Memory) -> Opt
         && shown.key == key
         && ui.ctx().try_load_bytes(&shown.uri).is_ok()
     {
+        mark_shown(ui.ctx(), &shown.uri);
         return Some(shown.uri.clone());
     }
     forget_image(ui, memory);
@@ -921,6 +924,7 @@ fn registered_image(ui: &Ui, image: &ImageSignature, memory: &mut Memory) -> Opt
         extension(&image.mime)
     );
     ui.ctx().include_bytes(uri.clone(), bytes);
+    mark_shown(ui.ctx(), &uri);
     memory.image = Some(ShownImage {
         key,
         uri: uri.clone(),
@@ -932,6 +936,44 @@ fn registered_image(ui: &Ui, image: &ImageSignature, memory: &mut Memory) -> Opt
 fn forget_image(ui: &Ui, memory: &mut Memory) {
     if let Some(shown) = memory.image.take() {
         ui.ctx().forget_image(&shown.uri);
+    }
+}
+
+/// The passes of its window an image may miss before egui's loaders forget it: a form that closed
+/// never asks for its image again. One that comes back is registered anew.
+const HIDDEN_PASSES: u64 = 60;
+
+/// The images registered with egui's loaders, with the window and the pass each was last shown in.
+#[derive(Default)]
+struct ShownImages(HashMap<String, (egui::ViewportId, u64)>);
+
+/// Notes that the image under `uri` is shown in this pass.
+fn mark_shown(ctx: &egui::Context, uri: &str) {
+    let shown = (ctx.viewport_id(), ctx.cumulative_pass_nr());
+    let images = ctx.plugin_or_default::<ShownImages>();
+    images.lock().0.insert(uri.to_owned(), shown);
+}
+
+impl egui::Plugin for ShownImages {
+    fn debug_name(&self) -> &'static str {
+        "rusty-components/signature-images"
+    }
+
+    fn on_end_pass(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx();
+        let (viewport, pass) = (ctx.viewport_id(), ctx.cumulative_pass_nr());
+        self.0.retain(|uri, (window, last)| {
+            let hidden = if *window == viewport {
+                pass.saturating_sub(*last) > HIDDEN_PASSES
+            } else {
+                // Its window closed.
+                ctx.input(|input| !input.raw.viewports.contains_key(window))
+            };
+            if hidden {
+                ctx.forget_image(uri);
+            }
+            !hidden
+        });
     }
 }
 
