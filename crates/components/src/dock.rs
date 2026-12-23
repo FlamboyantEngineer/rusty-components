@@ -405,7 +405,7 @@ impl<'a> DockPanel<'a> {
         );
         panel_ui.set_clip_rect(inner.intersect(ui.clip_rect()));
         if docked_expanded {
-            self.expanded_ui(&mut panel_ui, &mut state, &events, &mut content);
+            self.expanded_ui(&mut panel_ui, &mut state, &mut content);
         } else {
             self.rail_ui(
                 &mut panel_ui,
@@ -543,7 +543,6 @@ impl<'a> DockPanel<'a> {
         &self,
         ui: &mut Ui,
         state: &mut DockState,
-        events: &Events,
         content: &mut impl FnMut(DockPaneUi<'_>),
     ) {
         let theme = Theme::of(ui);
@@ -591,7 +590,6 @@ impl<'a> DockPanel<'a> {
                 .max_rect(body)
                 .layout(Layout::top_down(Align::Min)),
         );
-        let _ = events;
         let pane = DockPaneUi {
             ui: &mut body_ui,
             id: selected,
@@ -756,7 +754,6 @@ impl<'a> DockPanel<'a> {
             .map(|(i, _)| i)
             .collect();
         let mut focus = None;
-        let _ = events;
         for (index, pane) in self.panes.iter().enumerate() {
             let usable = !pane.disabled && !forced;
             let label = galley(ui, pane.label.as_str(), font.clone());
@@ -889,26 +886,8 @@ impl<'a> DockPanel<'a> {
                 along += text_size.x + gap;
             }
             if let (Some(count), Some(size)) = (count, count_size) {
-                let extent = if vertical { vec2(size.x, size.y) } else { size };
-                let area = place(
-                    along,
-                    if vertical {
-                        vec2(size.x, size.y)
-                    } else {
-                        extent
-                    },
-                );
-                let area = if vertical {
-                    // An upright badge wider than the rail is centred on it.
-                    Rect::from_center_size(area.center(), size)
-                } else {
-                    area
-                };
-                count.paint(ui, area);
-            }
-            if selected && !overlay {
-                // `data-selected`: the selected pane's launcher keeps its text color.
-                let _ = selected;
+                // An upright badge wider than the rail is centred on it.
+                count.paint(ui, place(along, size));
             }
             if focus_visible(&response) {
                 paint_focus_inset(ui.painter(), rect, corner, &theme);
