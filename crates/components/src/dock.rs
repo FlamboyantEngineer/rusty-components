@@ -130,7 +130,9 @@ pub struct DockState {
     pub expanded: bool,
     /// The docked panel's size along its axis, in pixels.
     pub size: f32,
-    /// Whether the drawer is open (in a frame narrower than `overlay_below`).
+    /// Whether the drawer is open (in a frame narrower than `overlay_below`). It is not saved: a
+    /// restart begins without it over the window (RC-DOCK-PANEL-3.5).
+    #[cfg_attr(feature = "persistence", serde(skip))]
     pub drawer_open: bool,
 }
 
