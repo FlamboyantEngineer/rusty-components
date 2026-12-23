@@ -222,7 +222,8 @@ view, the keyboard's value) and returns a `ChartResponse`.
   pointer leaves it), Ctrl+wheel or a pinch zooms around the pointer, over a cursor, a point or an
   event as well. Focused, Left and Right pan a fifth of the view, + and − zoom at its centre by 0.8
   and 1.25, Home resets. Every move works in the displayed scale and stays inside the extent; the
-  plot's menu has Reset view. Zooming in stops at a millionth of the extent, or sooner where the
+  plot's menu has Reset view. A finger that moves down the plot, an axis or a cursor scrolls the
+  page. Zooming in stops at a millionth of the extent, or sooner where the
   values are too large for its ticks to differ; zoomed out to the whole extent, the view shows the
   whole extent as data is added.
 
