@@ -1835,3 +1835,46 @@ fn toolbar_rows_with_one_salt_are_apart_under_push_id() {
     );
     assert!((top("Tool 12") - top("Tool 10")).abs() < 0.5);
 }
+
+// RC-CAROUSEL-2.1: a text field or a slider on a slide keeps the arrow keys; a button leaves them
+// to the carousel.
+#[test]
+fn controls_that_use_the_arrows_keep_them_on_a_slide() {
+    let slides = || {
+        app(
+            500.0,
+            300.0,
+            (0_usize, "word".to_owned(), 5.0_f32),
+            |ui, (index, text, level)| {
+                Carousel::new("slides", "Slides", 3)
+                    .index(index)
+                    .show(ui, |ui, slide| {
+                        ui.push_id(slide, |ui| {
+                            let name = ui.label("Note").id;
+                            ui.text_edit_singleline(text).labelled_by(name);
+                            ui.add(egui::Slider::new(level, 0.0..=10.0).text("Level"));
+                            ui.add(Button::new("Open"));
+                        });
+                    });
+            },
+        )
+    };
+    for (role, page) in [(Role::TextInput, 0), (Role::Slider, 0), (Role::Button, 1)] {
+        let mut harness = slides();
+        let control = harness
+            .query_all_by_role(role)
+            .find(|node| {
+                let label = node.accesskit_node().label().unwrap_or_default();
+                role != Role::Button || label == "Open"
+            })
+            .expect("a control on the slide");
+        control.focus();
+        harness.run_steps(3);
+        harness.key_press(Key::ArrowRight);
+        harness.run_steps(3);
+        assert_eq!(harness.state().0, page, "{role:?}");
+        if role == Role::Slider {
+            assert!(harness.state().2 > 5.0, "the slider steps");
+        }
+    }
+}

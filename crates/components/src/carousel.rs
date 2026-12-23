@@ -335,25 +335,6 @@ impl<'a> Carousel<'a> {
                             );
                         });
                     }
-                    // Arrow keys with focus inside (RC-CAROUSEL-2.1).
-                    if focus_inside && several {
-                        let pressed = |key| {
-                            ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
-                        };
-                        if pressed(Key::ArrowRight) {
-                            index =
-                                carousel_step(index, true, per_move, count, per_page, self.looping);
-                        } else if pressed(Key::ArrowLeft) {
-                            index = carousel_step(
-                                index,
-                                false,
-                                per_move,
-                                count,
-                                per_page,
-                                self.looping,
-                            );
-                        }
-                    }
                     // Rotation (RC-CAROUSEL-3.1, 3.2).
                     if rotating && !paused && now >= state.shown_at + self.interval {
                         index = if index >= last {
@@ -468,6 +449,26 @@ impl<'a> Carousel<'a> {
                             }
                         }
                     }
+                    // Arrow keys with focus inside, unless a control on the slide uses them itself
+                    // (RC-CAROUSEL-2.1).
+                    if focus_inside && several && !crate::common::rove::uses_arrows(ui.ctx()) {
+                        let pressed = |key| {
+                            ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key))
+                        };
+                        if pressed(Key::ArrowRight) {
+                            index =
+                                carousel_step(index, true, per_move, count, per_page, self.looping);
+                        } else if pressed(Key::ArrowLeft) {
+                            index = carousel_step(
+                                index,
+                                false,
+                                per_move,
+                                count,
+                                per_page,
+                                self.looping,
+                            );
+                        }
+                    }
                     let known = state.height;
                     state.height = tallest.ceil();
                     if (state.height - known).abs() > 0.5 {
@@ -505,6 +506,7 @@ impl<'a> Carousel<'a> {
         if index != before {
             changed = true;
             state.shown_at = now;
+            ui.ctx().request_repaint();
             let viewport: Rect = ui
                 .data(|data| data.get_temp(id.with("viewport")))
                 .unwrap_or(Rect::NOTHING);

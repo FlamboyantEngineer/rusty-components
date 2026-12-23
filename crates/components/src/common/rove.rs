@@ -51,6 +51,20 @@ pub(crate) fn keep_arrows(ctx: &Context, control: Id) {
     memory::store(ctx, claim_id(ctx), Claim(control, ctx.cumulative_pass_nr()));
 }
 
+/// Whether the control with focus uses Left and Right itself: a text field, a slider or grip, or
+/// one that called [`keep_arrows`] in this pass. Ask once the controls drew.
+pub(crate) fn uses_arrows(ctx: &Context) -> bool {
+    let Some(focused) = ctx.memory(egui::Memory::focused) else {
+        return false;
+    };
+    ctx.text_edit_focused()
+        || ctx
+            .read_response(focused)
+            .is_some_and(|response| response.sense.senses_drag())
+        || memory::load::<Claim>(ctx, claim_id(ctx))
+            == Some(Claim(focused, ctx.cumulative_pass_nr()))
+}
+
 /// The control that called [`keep_arrows`], and the pass it did in.
 #[derive(Clone, Copy, PartialEq)]
 struct Claim(Id, u64);
