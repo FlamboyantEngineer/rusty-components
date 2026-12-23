@@ -52,7 +52,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   and closed choices are kept per message. Decisions come out in the response with their
   message and part.
 - **1.6** Presets: `Standard` is a chat between people: no thinking line, approvals, questions,
-  ratings or Apply, no reasoning, tool call, question or plan parts, every message inset.
+  ratings or Apply, no reasoning, tool call, question or plan parts, every message inset. A message
+  with no other part is left out, before the days and groups are made, unless it streams, failed,
+  was deleted, has reactions or shows a status text.
   `Assistant` hides avatars and names, in the messages and the header (`show_header_identity`
   defaults to false, so a header shows only a title the host gives and its buttons), keeps the reader's messages inset in bubbles and replies plain and full
   width (`variants` wins), shows Thinking… until the reply has content and keeps activity closed,

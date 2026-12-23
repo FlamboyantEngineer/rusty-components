@@ -296,26 +296,38 @@ fn preset_width(chat: &Chat<'_>, sent: bool) -> Option<ChatWidth> {
     }
 }
 
+/// The parts only an assistant's work produces.
+fn assistant_work(part: &ChatPart) -> bool {
+    matches!(
+        part,
+        ChatPart::Reasoning(_) | ChatPart::ToolCall(_) | ChatPart::Question(_) | ChatPart::Plan(_)
+    )
+}
+
+/// Whether the chat shows the message: a standard chat leaves out one that holds nothing but an
+/// assistant's work, unless there is something else to tell about it (RC-CHAT-1.6).
+pub(super) fn is_shown(chat: &Chat<'_>, message: &ChatMessageData) -> bool {
+    drives_assistant(chat)
+        || message.parts.is_empty()
+        || !message.parts.iter().all(assistant_work)
+        || matches!(message.status, ChatStatus::Streaming | ChatStatus::Error)
+        || message.error.is_some()
+        || message.deleted
+        || message.status_text.is_some()
+        || !message.reactions.is_empty()
+}
+
 /// The parts a message shows: a standard chat draws no reasoning, tool calls, questions or
 /// plans (RC-CHAT-1.6).
 fn shown_parts<'m>(chat: &Chat<'_>, message: &'m ChatMessageData) -> Cow<'m, [ChatPart]> {
-    let hidden = |part: &ChatPart| {
-        matches!(
-            part,
-            ChatPart::Reasoning(_)
-                | ChatPart::ToolCall(_)
-                | ChatPart::Question(_)
-                | ChatPart::Plan(_)
-        )
-    };
-    if drives_assistant(chat) || !message.parts.iter().any(hidden) {
+    if drives_assistant(chat) || !message.parts.iter().any(assistant_work) {
         return Cow::Borrowed(&message.parts);
     }
     Cow::Owned(
         message
             .parts
             .iter()
-            .filter(|part| !hidden(part))
+            .filter(|part| !assistant_work(part))
             .cloned()
             .collect(),
     )

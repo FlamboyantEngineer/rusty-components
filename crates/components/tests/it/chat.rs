@@ -1957,3 +1957,39 @@ fn rc_chat_5_5_history_starts_on_the_current_conversation() {
         assert_eq!(h.state().events, ["history", chosen], "{current} {typed:?}");
     }
 }
+
+// RC-CHAT-1.6: a chat between people leaves out a message that holds only an assistant's work,
+// with its day, unless it streams, failed, was deleted, has reactions or shows a status.
+#[test]
+fn rc_chat_1_6_standard_preset_leaves_out_messages_of_assistant_work() {
+    let work = || {
+        let mut reply = message("w1", Some("bot"), "2026-02-20T10:00:00Z", "");
+        reply.parts = vec![ChatPart::ToolCall(rusty_components::ChatToolCallPart {
+            call: ToolCallData::new("c1", "search_notes"),
+            grouping: rusty_components::ToolGrouping::Standalone,
+            default_expanded: None,
+        })];
+        reply
+    };
+    let articles = |reply: ChatMessageData, preset: ChatPreset| {
+        let messages = vec![
+            reply,
+            message("m1", Some("ana"), "2026-03-02T10:00:00Z", "Hello"),
+        ];
+        let mut harness = harness(host(messages, preset));
+        harness.run_steps(4);
+        let days = harness.query_all_by_label_contains("February").count();
+        (harness.query_all_by_role(Role::Article).count(), days > 0)
+    };
+    assert_eq!(articles(work(), ChatPreset::Standard), (1, false));
+    assert_eq!(articles(work(), ChatPreset::Assistant), (2, true));
+    let mut kept = vec![work(); 5];
+    kept[0].status = ChatStatus::Streaming;
+    kept[1].status = ChatStatus::Error;
+    kept[2].deleted = true;
+    kept[3].reactions = vec![rusty_components::ChatReaction::by("\u{1F44D}", ["ana"])];
+    kept[4].status_text = Some("Looking".to_owned());
+    for reply in kept {
+        assert_eq!(articles(reply, ChatPreset::Standard), (2, true));
+    }
+}

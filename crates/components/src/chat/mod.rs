@@ -1902,13 +1902,14 @@ impl<'a> Chat<'a> {
 
     /// The messages grouped by day and author: last frame's while the ids, authors, times,
     /// deliveries, first unread message and time zone stay the same, as a streaming reply
-    /// keeps them (RC-CHAT-1.7).
+    /// keeps them (RC-CHAT-1.7). Without the messages the chat leaves out (RC-CHAT-1.6).
     fn grouped(&self, state: &mut State) -> Arc<Vec<ChatSequenceItem>> {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.first_unread.hash(&mut hasher);
         self.group_gap.map(f64::to_bits).hash(&mut hasher);
         for m in self.messages {
             (&m.id, m.author_id.as_deref(), &m.created_at, m.delivery).hash(&mut hasher);
+            row::is_shown(self, m).hash(&mut hasher);
         }
         let key = hasher.finish();
         if let Some(grouped) = &state.grouped
@@ -1917,10 +1918,15 @@ impl<'a> Chat<'a> {
         {
             return Arc::clone(&grouped.items);
         }
-        let groupable: Vec<GroupableMessage> = self
+        let shown: Vec<(usize, &ChatMessageData)> = self
             .messages
             .iter()
-            .map(|m| {
+            .enumerate()
+            .filter(|(_, message)| row::is_shown(self, message))
+            .collect();
+        let groupable: Vec<GroupableMessage> = shown
+            .iter()
+            .map(|(_, m)| {
                 let mut g = GroupableMessage::new(&m.id, m.author_id.as_deref(), &m.created_at);
                 g.system = m.author_id.is_none();
                 g.delivery = m.delivery;
@@ -1932,7 +1938,16 @@ impl<'a> Chat<'a> {
         if let Some(gap) = self.group_gap {
             options.max_gap = gap;
         }
-        let items = Arc::new(group_chat_messages(&groupable, &options));
+        let mut items = group_chat_messages(&groupable, &options);
+        // The items count in the messages the host gave.
+        for item in &mut items {
+            if let ChatSequenceItem::Message { index, .. } = item
+                && let Some(&(given, _)) = shown.get(*index)
+            {
+                *index = given;
+            }
+        }
+        let items = Arc::new(items);
         state.grouped = Some(Grouped {
             key,
             time_zone: self.time_zone.clone(),
