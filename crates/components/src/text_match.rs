@@ -69,13 +69,27 @@ fn push_folded_char(c: char, out: &mut String) {
     }
 }
 
-/// `text` with case and accents folded away and nothing else, for telling whether two labels are the
-/// same, as a base-strength collator does; a match's fold also takes separators for spaces.
+/// `text` with case, accents and the width and kana of its letters folded away and nothing else, as
+/// React Aria's collator compares at the base sensitivity; a match's fold also takes separators for
+/// spaces. A letter with a stroke, which does not decompose, reads as its base letter too.
 pub(crate) fn fold_base(text: &str) -> String {
-    text.nfd()
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    text.nfkd()
         .filter(|c| !is_combining_mark(*c))
         .flat_map(char::to_lowercase)
-        .map(|c| if c == 'ς' { 'σ' } else { c })
+        .map(|c| match c {
+            'ς' => 'σ',
+            'ı' => 'i',
+            'ł' => 'l',
+            'ø' => 'o',
+            'đ' => 'd',
+            'ħ' => 'h',
+            // Katakana stands 0x60 after hiragana.
+            'ァ'..='ヶ' => char::from_u32(u32::from(c) - 0x60).unwrap_or(c),
+            _ => c,
+        })
         .collect()
 }
 
@@ -543,5 +557,25 @@ mod tests {
             fold_cluster(&cluster, MatchOptions::default(), &mut fast);
             assert_eq!(fast, composed, "{byte}");
         }
+    }
+
+    // RC-COMBOBOX-2.2, RC-TAGS-INPUT-1.3, RC-LIST-ROW-3.2: letters compare as React Aria's collator
+    // does at the base sensitivity; separators and other letters stay apart.
+    #[test]
+    fn letters_fold_to_their_base() {
+        for (text, base) in [
+            ("Łódź", "lodz"),
+            ("København", "kobenhavn"),
+            ("Đà Nẵng", "da nang"),
+            ("ＡＢＣ", "abc"),
+            ("カメラ", "かめら"),
+            ("José", "jose"),
+            ("ΟΔΟΣ", "οδος"),
+            ("Ħal", "hal"),
+        ] {
+            assert_eq!(fold_base(text), fold_base(base), "{text}");
+        }
+        assert_ne!(fold_base("a-b"), fold_base("a b"));
+        assert_ne!(fold_base("Łódź"), fold_base("rodz"));
     }
 }

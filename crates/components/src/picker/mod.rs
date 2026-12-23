@@ -10,9 +10,9 @@ use egui::{
     accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
-use unicode_normalization::{UnicodeNormalization as _, char::is_combining_mark};
+use unicode_normalization::UnicodeNormalization as _;
 
-use crate::{Glyph, TextMatch, TextMatchQuery, common::galley};
+use crate::{Glyph, TextMatch, TextMatchQuery, common::galley, text_match::fold_base};
 
 /// One choice in a picker: an id the value holds, the label it shows and optional parts
 /// (`PickerOption`, RC-COMBOBOX-2.1).
@@ -253,24 +253,6 @@ pub(crate) fn fold_case(text: &str) -> String {
     lower
         .nfc()
         .map(|c| if c == 'ς' { 'σ' } else { c })
-        .collect()
-}
-
-/// `text` folded for searching labels: case, accents and composition ignored, separators and spaces
-/// kept (React Aria's `contains` at the base sensitivity).
-fn fold_base(text: &str) -> String {
-    if text.is_ascii() {
-        return text.to_ascii_lowercase();
-    }
-    let bare = text.nfd().filter(|c| !is_combining_mark(*c));
-    let lower = bare.collect::<String>().to_lowercase();
-    lower
-        .chars()
-        .map(|c| match c {
-            'ς' => 'σ',
-            'ı' => 'i',
-            _ => c,
-        })
         .collect()
 }
 
