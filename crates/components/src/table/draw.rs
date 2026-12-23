@@ -3301,7 +3301,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 width: asked as f32,
                 origin: None,
             });
-            self.end_resize(&column_id, min, max, true);
+            self.end_resize(&column_id, min, max);
         }
 
         // A pointer drag (RC-TABLE-4.2).
@@ -3323,7 +3323,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             resize.width = resize.start + pointer.x - origin;
         }
         if response.drag_stopped() {
-            self.end_resize(&column_id, min, max, true);
+            self.end_resize(&column_id, min, max);
         }
         let resizing = self
             .memory
@@ -3333,13 +3333,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
         if response.clicked() && response.has_focus() && keyed(ui).is_some() {
             // Enter starts a keyboard resize; Enter or Space keeps it.
-            let keyboard = self
-                .memory
-                .resize
-                .as_ref()
-                .is_some_and(|resize| resize.origin.is_none() && resize.column == column_id);
-            if keyboard {
-                self.end_resize(&column_id, min, max, true);
+            if self.key_resizing(&column_id) {
+                self.end_resize(&column_id, min, max);
             } else if keyed(ui) == Some(Key::Enter) {
                 self.memory.resize = Some(Resize {
                     column: column_id.clone(),
@@ -3349,12 +3344,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 });
             }
         }
-        let keyboard = self
-            .memory
-            .resize
-            .as_ref()
-            .is_some_and(|resize| resize.origin.is_none() && resize.column == column_id);
-        if is_current && keyboard && ui.input(|input| input.key_pressed(Key::Escape)) {
+        if is_current
+            && self.key_resizing(&column_id)
+            && ui.input(|input| input.key_pressed(Key::Escape))
+        {
             // Escape returns to the width the resize began at. egui drops focus on Escape
             // before the pass, so the resizer takes it back.
             self.memory.resize = None;
@@ -3365,14 +3358,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             self.focus_spot(ui, &response, header, spot);
             if response.has_focus() {
                 self.resize_keys(ui, spot, &column_id, min, max);
-            } else if self
-                .memory
-                .resize
-                .as_ref()
-                .is_some_and(|resize| resize.origin.is_none() && resize.column == column_id)
-            {
+            } else if self.key_resizing(&column_id) {
                 // Leaving the resizer keeps the width.
-                self.end_resize(&column_id, min, max, true);
+                self.end_resize(&column_id, min, max);
             }
         }
 
@@ -3392,8 +3380,16 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         );
     }
 
-    /// Ends a resize: keeps a changed width, or returns to where it began.
-    fn end_resize(&mut self, column: &str, min: f32, max: f32, keep: bool) {
+    /// Whether the arrow keys resize `column`.
+    fn key_resizing(&self, column: &str) -> bool {
+        self.memory
+            .resize
+            .as_ref()
+            .is_some_and(|resize| resize.origin.is_none() && resize.column == column)
+    }
+
+    /// Ends a resize of `column`, keeping a changed width.
+    fn end_resize(&mut self, column: &str, min: f32, max: f32) {
         let Some(resize) = self.memory.resize.take() else {
             return;
         };
@@ -3402,19 +3398,14 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             return;
         }
         let width = resize.width.clamp(min, max).round();
-        if keep && (width - resize.start).abs() >= 0.5 {
+        if (width - resize.start).abs() >= 0.5 {
             self.state.widths.insert(column.to_owned(), width);
             self.out.widths_changed = true;
         }
     }
 
     fn resize_keys(&mut self, ui: &Ui, spot: Spot, column: &str, min: f32, max: f32) {
-        let keyboard = self
-            .memory
-            .resize
-            .as_ref()
-            .is_some_and(|resize| resize.origin.is_none() && resize.column == column);
-        if !keyboard {
+        if !self.key_resizing(column) {
             self.keys(ui, spot);
             return;
         }
@@ -3436,7 +3427,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             }
         }
         if keep {
-            self.end_resize(column, min, max, true);
+            self.end_resize(column, min, max);
         }
     }
 
