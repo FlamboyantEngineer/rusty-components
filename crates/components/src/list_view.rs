@@ -19,7 +19,7 @@ use crate::{
     DragHandle, EmptyState, EmptyVariant, Glyph, Tone,
     choice::{CheckMark, paint_checkbox_mark},
     common::{
-        auto_scroll::auto_scroll,
+        auto_scroll::{auto_scroll, auto_scroll_around},
         drag_abandoned,
         drop_spot::{drop_target, next_spot, spot_allowed},
         focus_is_free, focus_visible, paint_focus_inset, touch,
@@ -268,6 +268,8 @@ struct ViewMemory {
     handle_focus: Option<String>,
     key_drag: Option<KeyDrag>,
     pointer_drag: Option<Vec<String>>,
+    /// What is left to scroll the views around the list by, for a row held at their edge.
+    owed: f32,
 }
 
 /// One drawn line of the list: a section header or a row.
@@ -308,10 +310,10 @@ struct Pass<'s> {
     action: Option<String>,
     moved: Option<ListMove>,
     step: Option<(usize, Step)>,
-    /// Whether the focused row was drawn this pass, so typed text searches from it.
-    typed: bool,
     /// Page Down (true) or Page Up, and how many rows it moves by.
     page: Option<(bool, usize)>,
+    /// Whether the focused row was drawn this pass, so typed text searches from it.
+    typed: bool,
     focused: Option<String>,
     focused_id: Option<Id>,
     order: Vec<&'s str>,
@@ -526,9 +528,9 @@ impl ListView {
             action: None,
             moved: None,
             step: None,
+            page: None,
             typed: false,
             focused: None,
-            page: None,
             focused_id: None,
             order: items.iter().map(|&item| &*item.key).collect(),
             row_rects: Vec::new(),
@@ -570,6 +572,7 @@ impl ListView {
         let mut load_more = false;
         let spacing = ui.spacing().item_spacing.y;
         ui.spacing_mut().item_spacing.y = 0.0;
+        let start = ui.cursor().min;
         let output = if lines.is_empty() {
             area.show_revealing(ui, |ui| {
                 // The end of no rows is where they would start.
@@ -639,6 +642,10 @@ impl ListView {
         };
         ui.spacing_mut().item_spacing.y = spacing;
         let viewport = output.inner_rect;
+        if pass.memory.pointer_drag.is_some() {
+            let drawn = Rect::from_min_max(start, viewport.max);
+            auto_scroll_around(ui, drawn, &mut pass.memory.owed);
+        }
         ui.data_mut(|data| {
             data.insert_temp(
                 id.with("offset"),
@@ -969,6 +976,7 @@ impl ListView {
                     input.key_pressed(Key::Enter),
                     input.key_pressed(Key::Space),
                     input.key_pressed(Key::ArrowRight),
+                    [Key::PageDown, Key::PageUp].map(|key| input.key_pressed(key)),
                 )
             });
             if down || up {
@@ -977,6 +985,8 @@ impl ListView {
             }
             if enter && (self.actions || item.url.is_some()) {
                 self.act(ui, pass, item);
+            } else if enter {
+                self.press(ui, pass, item);
             }
             if space && selectable {
                 self.toggle(pass, &item.key);
@@ -985,8 +995,6 @@ impl ListView {
             if select_all && self.selection_mode == SelectionMode::Multiple {
                 self.select_all(pass);
             }
-            } else if enter {
-                self.press(ui, pass, item);
             if right && self.reorder.is_some() {
                 pass.memory.handle_focus = Some(item.key.to_string());
                 ui.memory_mut(|memory| {
@@ -1266,6 +1274,9 @@ impl ListView {
             if let (Some(from), Some((_, step))) = (from, pass.step) {
                 target = crate::fit::step_target(step, from, keys.len(), usable);
             }
+            if let (Some(from), Some((down, page))) = (from, pass.page) {
+                target = page_target(down, from, page, keys.len(), usable);
+            }
             if let (Some(from), true) = (from, pass.typed) {
                 // Typeahead wins over a step pressed in the same pass.
                 target = pass
@@ -1274,9 +1285,6 @@ impl ListView {
                     .step(
                         ui,
                         TYPEAHEAD_SECONDS,
-            if let (Some(from), Some((down, page))) = (from, pass.page) {
-                target = page_target(down, from, page, keys.len(), usable);
-            }
                         TypeaheadFold::Lowercase,
                         from,
                         keys.len(),
@@ -1381,6 +1389,13 @@ impl<'s> Pass<'s> {
         if self.memory.pointer_drag.is_some() {
             let mut content = ui.min_rect();
             content.min.y -= above;
+            // A list as high as its rows leaves the scrolling to the views around it.
+            let (_, height): (f32, f32) = ui
+                .data(|data| data.get_temp(self.id.with("offset")))
+                .unwrap_or_default();
+            if content.height() <= height + 0.5 {
+                return;
+            }
             auto_scroll(ui, ui.clip_rect(), content, egui::Vec2b::new(false, true));
         }
     }

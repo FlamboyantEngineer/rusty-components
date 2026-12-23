@@ -946,3 +946,51 @@ fn a_disabled_table_closes_its_column_filter() {
     harness.run_steps(20);
     assert!(!shown(&harness), "the page came back");
 }
+
+#[test]
+fn a_row_held_at_the_edge_scrolls_the_page_around_the_table() {
+    // RC-DRAG-HANDLE-1.5: the table has no height of its own.
+    let rows: Vec<String> = (0..40).map(|n| format!("row {n}")).collect();
+    let columns = [TableColumn::new("name", "Name", |row: &String| {
+        row.as_str().into()
+    })];
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 300.0))
+        .build_ui_state(
+            move |ui, offset: &mut f32| {
+                *offset = egui::ScrollArea::vertical()
+                    .max_height(200.0)
+                    .show(ui, |ui| {
+                        ui.set_max_height(3000.0);
+                        let _ = Table::new("Items", &rows, &columns, String::clone)
+                            .reorder(DragTrigger::Row)
+                            .show(ui, &mut TableState::default());
+                    })
+                    .state
+                    .clamped_offset()
+                    .y;
+            },
+            0.0,
+        );
+    harness.run();
+    let from = harness
+        .get_by_role_and_label(Role::RowHeader, "row 1")
+        .rect()
+        .center();
+    harness.event(Event::PointerMoved(from));
+    harness.step();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(button(from, true));
+    harness.step();
+    let edge = pos2(from.x, 204.0);
+    harness.event(Event::PointerMoved(edge));
+    harness.run_steps(120);
+    assert!(*harness.state() > 100.0, "scrolled {}", harness.state());
+    harness.event(button(edge, false));
+    harness.run();
+}

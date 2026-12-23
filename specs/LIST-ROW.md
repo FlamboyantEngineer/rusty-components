@@ -94,7 +94,8 @@ acts on, reorders, searches by typing or scrolls through at length.
   spot, Enter drops, and Escape or the handle losing focus cancels. A drop reports one `ListMove`
   (keys, target, before or after a row that stays); spots that would leave the order unchanged are
   refused, and rows disabled by the drop are left
-  out. The list never reorders itself.
+  out. A row held at the edge of the views around the list scrolls them (RC-DRAG-HANDLE-1.5). The
+  list never reorders itself.
 - **3.6** `virtualized(Some(true))` draws only the rows in view at `row_height` (48 px by
   default; a height not above 0 means 48, one below 4 means 4), headers included. Where its
   container offers no bounded height and `max_height` is unset, such a list takes at most the

@@ -166,6 +166,8 @@ struct Memory {
     /// The rows a pointer drag moves, and the spot it would drop them at.
     row_drag: Option<Vec<String>>,
     row_drop: Option<usize>,
+    /// What is left to scroll the views around the table by, for a row held at their edge.
+    owed: f32,
     key_drag: Option<KeyDrag>,
     /// Each detail row's measured height, by its key.
     detail_heights: std::collections::BTreeMap<String, f32>,
@@ -1416,6 +1418,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 });
         });
         let response = inner.response;
+        if self.memory.row_drag.is_some() {
+            auto_scroll_around(ui, response.rect, &mut self.memory.owed);
+        }
         let label = self.table.label.clone();
         let rows = self.body_count() + 1 + usize::from(self.has_footer());
         let columns = self.lanes.len();
@@ -1477,6 +1482,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         viewport: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
+        self.hold_typed_space(ui);
         self.view = viewport;
         self.origin = origin;
         let header = self.header_height();
@@ -1484,7 +1490,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let header_top = if self.table.sticky_header {
             origin.y + viewport.min.y
         } else {
-        self.hold_typed_space(ui);
             origin.y
         };
         let body_top = origin.y + header;
@@ -2094,6 +2099,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             view.min.y += self.header_height();
         }
         let size = vec2(self.content_width(), self.content_height());
+        if size.y <= self.view.height() + 0.5 {
+            // A table as high as its rows leaves the scrolling to the views around it.
+            return;
+        }
         let mut content = Rect::from_min_size(self.origin, size);
         if self.table.sticky_header {
             content.min.y += self.header_height();
@@ -2395,12 +2404,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             } else {
                 self.cell_content(
                     ui,
+                    id,
                     kind,
                     row,
                     lane,
                     content_rect,
                     mark,
-                    id,
                     disabled,
                     hovered,
                     selected,
@@ -2534,12 +2543,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     fn cell_content(
         &self,
         ui: &mut Ui,
+        id: Id,
         kind: Lane,
         row: &T,
         lane: usize,
         rect: Rect,
         mark: RowMark,
-        id: Id,
         disabled: bool,
         hovered: bool,
         selected: bool,
@@ -2580,6 +2589,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     return;
                 };
                 if column.custom {
+                    let inner = rect.shrink2(vec2(PADDING, 0.0));
+                    let mut add = |ui: &mut Ui| {
+                        ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+                        cell(ui, row, TableSlot::Cell(&column.id));
+                    };
                     // A left-to-right layout ignores its main alignment, so an end-aligned
                     // cell lays out from the right.
                     let layout = match column.align {
@@ -3112,6 +3126,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             self.next = Some(spot);
             self.memory.refocus = true;
         }
+        crate::overlay::note_open(ui.ctx(), id, open);
         self.memory.filter_open = open.then_some(column_id);
     }
 
@@ -3122,7 +3137,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         {
             self.state.layout = layout;
             self.out.layout_changed = true;
-        crate::overlay::note_open(ui.ctx(), id, open);
         }
     }
 
@@ -3582,19 +3596,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
-    /// Letters typed on a row move focus to the next row whose header starts with them
-    /// (RC-TABLE-3.4).
-    fn find_typed(&mut self, ui: &Ui, at: Spot) {
-        let typed = ui.input(|input| {
-            let is_text = |event: &egui::Event| matches!(event, egui::Event::Text(_));
-            input.events.iter().any(is_text)
-        });
-        let rows = self.page.len();
-        if !typed || self.notice.is_some() || at.row == 0 || at.row > rows {
-            return;
-        }
-        let header = self.columns().get(self.row_header);
-        let names: Vec<Option<String>> = self
     /// Takes a space typed during a search from the focused row or cell, which it would press
     /// (RC-TABLE-3.4).
     fn hold_typed_space(&self, ui: &Ui) {
@@ -3613,6 +3614,19 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
+    /// Letters typed on a row move focus to the next row whose header starts with them
+    /// (RC-TABLE-3.4).
+    fn find_typed(&mut self, ui: &Ui, at: Spot) {
+        let typed = ui.input(|input| {
+            let is_text = |event: &egui::Event| matches!(event, egui::Event::Text(_));
+            input.events.iter().any(is_text)
+        });
+        let rows = self.page.len();
+        if !typed || self.notice.is_some() || at.row == 0 || at.row > rows {
+            return;
+        }
+        let header = self.columns().get(self.row_header);
+        let names: Vec<Option<String>> = self
             .page
             .iter()
             .map(|node| {

@@ -1246,3 +1246,51 @@ fn page_keys_move_by_a_view_of_rows() {
         assert_eq!(row(&harness), 1);
     }
 }
+
+// RC-DRAG-HANDLE-1.5, RC-LIST-ROW-3.5: a row held at the edge scrolls the page around a list that
+// has no height of its own.
+#[test]
+fn a_row_held_at_the_edge_scrolls_the_page_around_the_list() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 300.0))
+        .build_ui_state(
+            |ui, offset: &mut f32| {
+                let entries: Vec<ListViewEntry> = (1..=40)
+                    .map(|n| ListViewItem::new(format!("{n}"), format!("Row {n}")).into())
+                    .collect();
+                *offset = egui::ScrollArea::vertical()
+                    .max_height(200.0)
+                    .show(ui, |ui| {
+                        ui.set_max_height(3000.0);
+                        ListView::new("numbered")
+                            .reorder(Some(DragTrigger::Row))
+                            .show(ui, &entries, &mut BTreeSet::new(), |_, _| ());
+                    })
+                    .state
+                    .clamped_offset()
+                    .y;
+            },
+            0.0,
+        );
+    harness.run();
+    let from = harness
+        .get_by_role_and_label(Role::Row, "Row 2")
+        .rect()
+        .center();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(Event::PointerMoved(from));
+    harness.step();
+    harness.event(button(from, true));
+    harness.step();
+    let edge = pos2(from.x, 204.0);
+    harness.event(Event::PointerMoved(edge));
+    harness.run_steps(120);
+    assert!(*harness.state() > 100.0, "scrolled {}", harness.state());
+    harness.event(button(edge, false));
+    harness.run();
+}
