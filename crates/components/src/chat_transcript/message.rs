@@ -12,7 +12,10 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Avatar, Bubble, BubbleVariant, Button, Glyph, MessageAlign, PresenceStatus, RelativeTime,
     Variant,
-    common::galley,
+    common::{
+        galley,
+        memory::{keep_drawn, recall_drawn},
+    },
     relative_time::{RelativeDescription, describe_relative_time},
     strings,
 };
@@ -615,7 +618,7 @@ impl<'a> ChatMessage<'a> {
         let tokens = theme.tokens;
         let id = Self::focus_id(self.row, &self.id, ui);
         let memory_id = id.with("memory");
-        let mut memory: Memory = ui.data(|d| d.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = recall_drawn(ui.ctx(), memory_id).unwrap_or_default();
         if std::mem::take(&mut memory.takes_focus) {
             ui.memory_mut(|m| m.request_focus(id));
         }
@@ -967,7 +970,7 @@ impl<'a> ChatMessage<'a> {
             );
         }
         memory.rect = Some(rect);
-        ui.data_mut(|d| d.insert_temp(memory_id, memory));
+        keep_drawn(ui.ctx(), memory_id, memory);
         ChatMessageResponse {
             response,
             inner,

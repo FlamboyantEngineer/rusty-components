@@ -2016,3 +2016,22 @@ fn rc_chat_4_6_progress_line_after_the_host_was_busy() {
     harness.run_steps(5);
     harness.get_by_role_and_label(Role::Status, "Sending\u{2026}");
 }
+
+// RC-CHAT-TRANSCRIPT-2: a message, and a file, that is no longer drawn leaves nothing behind.
+#[test]
+fn rc_chat_transcript_2_messages_shown_before_leave_no_state() {
+    let mut harness = harness(host(conversation(), ChatPreset::Standard));
+    let mut kept = |topic: u32| {
+        harness.state_mut().messages = (0..6)
+            .map(|index| {
+                let id = format!("{topic}-{index}");
+                message(&id, Some("ana"), "2026-03-02T09:40:00Z", "Hello")
+            })
+            .collect();
+        harness.run_steps(4);
+        harness.ctx.data(egui::util::IdTypeMap::len)
+    };
+    let first = (0..3).map(&mut kept).last();
+    let later = (3..9).map(&mut kept).last();
+    assert_eq!(first, later);
+}
