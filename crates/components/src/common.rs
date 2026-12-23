@@ -164,16 +164,9 @@ pub(crate) fn group_left_on_press(ui: &Ui, focused: bool, own: Rect) -> bool {
 /// Whether the pointer was pressed outside `own`, a field on `layer`, and not on a floating layer
 /// over it.
 fn pressed_elsewhere(ctx: &egui::Context, layer: egui::LayerId, own: Rect) -> bool {
-    let pressed = ctx.input(|input| {
-        let pointer = &input.pointer;
-        pointer
-            .any_pressed()
-            .then(|| pointer.interact_pos())
-            .flatten()
-    });
     // A zoomed scene draws on a layer of its own, which egui finds as the one it is part of.
     let scene_of = ctx.memory(|memory| memory.areas().parent_layer(layer));
-    pressed.is_some_and(|pos| {
+    press::pressed_at(ctx).is_some_and(|pos| {
         if let Some(other) = ctx.layer_id_at(pos)
             && other != layer
             && scene_of != Some(other)
@@ -181,8 +174,7 @@ fn pressed_elsewhere(ctx: &egui::Context, layer: egui::LayerId, own: Rect) -> bo
             return other.order < egui::Order::Foreground;
         }
         // `own` is laid out in the layer, before the scene's zoom.
-        let transform = ctx.layer_transform_from_global(layer);
-        !own.contains(transform.map_or(pos, |transform| transform * pos))
+        !own.contains(press::in_layer(ctx, layer, pos))
     })
 }
 

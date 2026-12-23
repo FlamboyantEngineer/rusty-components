@@ -1,6 +1,6 @@
 //! Painting above everything else of a layer, in its own coordinates.
 
-use egui::{Id, LayerId, Order, Painter, Pos2, Ui};
+use egui::{Id, LayerId, Order, Painter, Ui};
 
 /// A painter on a layer of `order` above the one `ui` draws on, with the same coordinates: where
 /// `ui` stands in a zoomed scene, what it paints is placed and scaled as `ui` paints it.
@@ -16,17 +16,11 @@ pub(crate) fn painter_over(ui: &Ui, order: Order, id: Id) -> Painter {
     ctx.layer_painter(layer)
 }
 
-/// `at`, a place on the screen such as the pointer's, in the coordinates `ui` draws in.
-pub(crate) fn from_screen(ui: &Ui, at: Pos2) -> Pos2 {
-    ui.ctx()
-        .layer_transform_from_global(ui.layer_id())
-        .map_or(at, |from_global| from_global * at)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Color32, Context, RawInput, Rect, Shape, pos2, vec2};
+    use crate::common::press::in_layer;
+    use egui::{Color32, Context, Pos2, RawInput, Rect, Shape, pos2, vec2};
 
     /// RC-SPLIT-TABS-2.1, RC-DIAGRAM-CANVAS-5.3: what is painted over a zoomed scene lands where the
     /// scene paints the same place, and the pointer is read there.
@@ -52,12 +46,12 @@ mod tests {
                                 ui.painter().rect_filled(spot, 0.0, Color32::RED);
                                 painter_over(ui, Order::Foreground, Id::unique("over"))
                                     .rect_filled(spot, 0.0, Color32::BLUE);
-                                read = ui
-                                    .ctx()
-                                    .layer_transform_to_global(ui.layer_id())
-                                    .map_or(Pos2::ZERO, |to_global| {
-                                        from_screen(ui, to_global * spot.center())
-                                    });
+                                read = ui.ctx().layer_transform_to_global(ui.layer_id()).map_or(
+                                    Pos2::ZERO,
+                                    |to_global| {
+                                        in_layer(ui.ctx(), ui.layer_id(), to_global * spot.center())
+                                    },
+                                );
                             });
                 });
             out.textures_delta.clear();

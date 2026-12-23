@@ -12,7 +12,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 pub use layout::{SplitTabsDrop, SplitTabsGroup, SplitTabsMove, SplitTabsNode, SplitTabsSplit};
 
-use crate::common::layer::{from_screen, painter_over};
+use crate::common::{layer::painter_over, press::in_layer};
 use crate::{
     DropPosition, Orientation, Pane, SplitView, Tabs,
     common::galley,
@@ -456,7 +456,11 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
     fn drop_target(&self, ui: &Ui, layout: &SplitTabsNode<T>) -> Option<SplitTabsDrop<T>> {
         let (source, key, _) = self.dragging.as_ref()?;
         // Also where a finger lifted, in the frame that ends the pointer.
-        let pointer = from_screen(ui, ui.input(|input| input.pointer.interact_pos())?);
+        let pointer = in_layer(
+            ui.ctx(),
+            ui.layer_id(),
+            ui.input(|input| input.pointer.interact_pos())?,
+        );
         let theme = Theme::of(ui);
         let layer = painter_over(ui, Order::Foreground, self.root.with("drop"));
         paint_ghost(ui, &layer, pointer, (self.tab_label)(key));
