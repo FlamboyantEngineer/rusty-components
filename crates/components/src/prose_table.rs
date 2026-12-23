@@ -467,11 +467,8 @@ impl ProseTable {
                     .clip_rect()
                     .top()
                     .clamp(head_y, (y - measures.head).max(head_y));
-                let painter = ui.painter().clone().with_layer_id(egui::LayerId::new(
-                    egui::Order::Middle,
-                    ui.scope_id().with("sticky-header"),
-                ));
-                let painter = painter.with_clip_rect(ui.clip_rect());
+                // Painted last, it covers the rows on their own layer.
+                let painter = ui.painter();
                 let mut x = left;
                 for (column, width) in widths.iter().enumerate() {
                     let galley = layout(&heading(column), strong.clone(), width - PAD_X * 2.0);
