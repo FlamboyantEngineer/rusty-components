@@ -5,10 +5,7 @@ use std::ops::Range;
 
 use egui::{
     Align, Area, Color32, Galley, Id, Key, Layout, Modifiers, Order, Pos2, Rect, RichText, Ui,
-    UiBuilder, accesskit, pos2,
-    text::{CCursor, CCursorRange},
-    text_edit::TextEditState,
-    vec2,
+    UiBuilder, accesskit, pos2, text::CCursor, vec2,
 };
 use rusty_theme::Theme;
 
@@ -25,12 +22,8 @@ const TIP_LINGER: f64 = 0.3;
 
 /// Selects `range` (bytes of `text`) in the text area `text_id`.
 pub(crate) fn select(ui: &Ui, text_id: Id, text: &str, range: &Range<usize>) {
-    let mut state = TextEditState::load(ui.ctx(), text_id).unwrap_or_default();
-    state.cursor.set_char_range(Some(CCursorRange::two(
-        CCursor::new(byte_to_char(text, range.start)),
-        CCursor::new(byte_to_char(text, range.end)),
-    )));
-    state.store(ui.ctx(), text_id);
+    let chars = byte_to_char(text, range.start)..byte_to_char(text, range.end);
+    crate::common::text_edit::select_chars(ui, text_id, chars);
 }
 
 impl CodeEditor<'_> {

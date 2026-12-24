@@ -6,12 +6,13 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use egui::{
-    Align, Id, IdSalt, Key, Layout, Modifiers, Popup, Rect, Response, RichText, Sense, Shape,
-    TextEdit, Ui, UiBuilder, Widget as _, WidgetInfo, accesskit, pos2, vec2,
+    Align, Id, IdSalt, Key, Layout, Modifiers, Popup, Rect, Response, RichText, Sense, Shape, Ui,
+    UiBuilder, WidgetInfo, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::text_edit::{BareText, select_all};
 use crate::{
     Button, DropdownMenu, Glyph, SearchField, Variant,
     common::{
@@ -20,7 +21,6 @@ use crate::{
         live_region,
     },
     field::{FrameState, frame_shapes},
-    input_group::{BareText, bare_edit},
     strings,
 };
 
@@ -294,14 +294,7 @@ fn describe_status(count: Option<usize>, current: Option<usize>, pending: bool) 
 /// Focuses the text box `id` and selects its `text`.
 pub(crate) fn select_text(ui: &Ui, id: Id, text: &str) {
     ui.memory_mut(|memory| memory.request_focus(id));
-    let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
-    state
-        .cursor
-        .set_char_range(Some(egui::text::CCursorRange::two(
-            egui::text::CCursor::new(0),
-            egui::text::CCursor::new(text.chars().count()),
-        )));
-    state.store(ui.ctx(), id);
+    select_all(ui, id, text);
 }
 
 /// What the bar remembers between frames.
@@ -767,17 +760,12 @@ impl<'a> FindBar<'a> {
             );
             let mut edit_ui = child(ui, text_rect, "replacement");
             let look = BareText {
-                id: edit_id,
-                font: &font,
-                color: theme.text(),
-                width: text_rect.width().max(0.0),
-                hint: None,
+                color: Some(theme.text()),
                 enabled: ui.is_enabled(),
+                frame: Some(box_rect),
+                ..BareText::new(edit_id, &font, text_rect.width().max(0.0))
             };
-            crate::common::typing::before_edit(ui, edit_id, replacement);
-            let edit = bare_edit(TextEdit::singleline(replacement), &look)
-                .return_key(None)
-                .ui(&mut edit_ui);
+            let edit = look.show(&mut edit_ui, replacement).response.response;
             let hit = ui.interact(box_rect, id.with("replacement-frame"), Sense::CLICK);
             if hit.clicked() {
                 ui.memory_mut(|memory| memory.request_focus(edit_id));
@@ -785,7 +773,6 @@ impl<'a> FindBar<'a> {
             accesskit_node(ui.ctx(), edit_id, &mut |node| {
                 node.set_label(strings::REPLACE_WITH);
             });
-            crate::common::reveal_focus_at(&edit, box_rect);
             let focused = edit.has_focus();
             ui.painter().set(
                 frame,

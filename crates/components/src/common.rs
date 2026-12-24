@@ -20,6 +20,7 @@ pub(crate) mod memory;
 pub(crate) mod press;
 pub(crate) mod reveal;
 pub(crate) mod rove;
+pub(crate) mod text_edit;
 pub(crate) mod touch;
 pub(crate) mod typing;
 

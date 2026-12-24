@@ -2,12 +2,13 @@
 //! `ChatList` and owns the actual switch. Focus stays in the search field while picking.
 
 use egui::{
-    Frame, Key, Margin, Modifiers, Rect, Response, ScrollArea, Sense, Stroke, TextEdit, Ui,
-    UiBuilder, Vec2, accesskit::Role, pos2, vec2,
+    Frame, Key, Modifiers, Rect, Response, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2,
+    accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{Chat, search::OPTIONS};
+use crate::common::text_edit::BareText;
 use crate::{
     ChatConversation, Glyph, InitialFocus, Placement, PlacementAlign, Popover,
     chat_transcript::chat_timestamp, common::access, fit::one_line, split_match_terms, strings,
@@ -214,24 +215,16 @@ fn search_field(ui: &mut Ui, theme: &Theme, text: &mut String) -> Response {
     );
     input.min.x += side + 8.0;
     let font = theme.font(tokens.font_size_sm, Weight::Regular);
-    let hint = crate::common::placeholder(ui, strings::CHAT_HISTORY_SEARCH, &font, theme.muted());
     let field_id = ui.make_persistent_id("chat-history-search");
-    crate::common::typing::before_edit(ui, field_id, text);
-    let field = ui.place(
-        input,
-        TextEdit::singleline(text)
-            .id(field_id)
-            .interactive(ui.is_enabled())
-            .frame(Frame::NONE)
-            .margin(Margin::ZERO)
-            .desired_width(input.width())
-            .min_size(input.size())
-            .align(egui::Align2::LEFT_CENTER)
-            .return_key(None)
-            .hint_text(hint)
-            .font(font),
-    );
-    crate::common::reveal_focus_at(&field, rect);
+    let look = BareText {
+        placeholder: Some(strings::CHAT_HISTORY_SEARCH),
+        min_size: input.size(),
+        align: Some(egui::Align2::LEFT_CENTER),
+        enabled: ui.is_enabled(),
+        frame: Some(rect),
+        ..BareText::new(field_id, &font, input.width())
+    };
+    let field = ui.place(input, |ui: &mut Ui| look.show(ui, text).response.response);
     crate::fit::hold_arrows(ui, &field);
     access::accesskit_node(ui.ctx(), field.id, &mut |node| {
         node.set_role(Role::SearchInput);

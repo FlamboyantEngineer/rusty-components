@@ -5,13 +5,11 @@ use std::fmt;
 
 use egui::{
     IdSalt, Key, Modifiers, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui,
-    UiBuilder, WidgetInfo,
-    text::{CCursor, CCursorRange},
-    text_edit::TextEditState,
-    vec2,
+    UiBuilder, WidgetInfo, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::text_edit::select_all;
 use crate::{
     Button, Glyph, InlineError, Variant,
     common::focus_visible,
@@ -653,10 +651,5 @@ struct Outcome {
 fn focus_editor(ui: &Ui, id: egui::Id, draft: &str) {
     let control_id = id.with("control");
     ui.memory_mut(|memory| memory.request_focus(control_id));
-    let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
-    state.cursor.set_char_range(Some(CCursorRange::two(
-        CCursor::new(0),
-        CCursor::new(draft.chars().count()),
-    )));
-    state.store(ui.ctx(), control_id);
+    select_all(ui, control_id, draft);
 }

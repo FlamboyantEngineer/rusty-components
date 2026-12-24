@@ -4,11 +4,12 @@
 use std::fmt;
 
 use egui::{
-    Align, Id, IdSalt, Key, Layout, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui,
-    UiBuilder, Widget as _, accesskit, pos2, vec2,
+    Align, Id, IdSalt, Key, Layout, Modifiers, Rect, Response, Sense, Shape, Ui, UiBuilder,
+    accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::text_edit::BareText;
 use crate::{
     Button, Glyph, Spinner, Variant,
     common::keys::{CommitKeys, CommitRule, commit_keys},
@@ -17,7 +18,6 @@ use crate::{
         frame_shapes,
     },
     field_value::TextCheck,
-    input_group::{BareText, bare_edit, unchanged},
     strings,
 };
 
@@ -329,36 +329,17 @@ impl<'a> SearchField<'a> {
                 .layout(Layout::top_down(Align::Min)),
         );
         let color = if enabled { theme.text() } else { theme.muted() };
-        let placeholder = self.placeholder.as_ref().map(|text| {
-            let color = if enabled {
-                theme.muted()
-            } else {
-                theme.disabled(theme.muted())
-            };
-            crate::common::placeholder(ui, text, &font, color)
-        });
         let look = BareText {
-            id: control_id,
-            font: &font,
-            color,
-            width: text_rect.width(),
-            hint: placeholder.as_ref(),
+            color: Some(color),
+            placeholder: self.placeholder.as_deref(),
+            placeholder_color: (!enabled).then(|| theme.disabled(theme.muted())),
             enabled,
+            locked: self.read_only,
+            frame: Some(rect),
+            ..BareText::new(control_id, &font, text_rect.width())
         };
-        crate::common::typing::before_edit(ui, control_id, self.value);
-        let mut response = if self.read_only {
-            unchanged(
-                bare_edit(TextEdit::singleline(&mut self.value.as_str()), &look)
-                    .return_key(None)
-                    .ui(&mut child),
-            )
-        } else {
-            bare_edit(TextEdit::singleline(self.value), &look)
-                .return_key(None)
-                .ui(&mut child)
-        };
+        let mut response = look.show(&mut child, self.value).response.response;
         changed |= response.changed();
-        crate::common::reveal_focus_at(&response, rect);
         // After the text edit has run, so it does not take the press as one outside it.
         if hit.clicked() && enabled {
             ui.memory_mut(|memory| memory.request_focus(control_id));

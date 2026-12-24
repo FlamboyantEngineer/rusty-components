@@ -6,11 +6,12 @@ mod picker;
 mod value;
 
 use egui::{
-    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, TextEdit, Ui, WidgetInfo,
-    accesskit::Role, pos2, vec2,
+    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Ui, WidgetInfo, accesskit::Role, pos2,
+    vec2,
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::text_edit::BareText;
 use crate::{
     FieldReport, Issue, Placement, PlacementAlign, Validation, Validity,
     color_swatch::paint_swatch,
@@ -668,26 +669,20 @@ impl<'a> ColorField<'a> {
                 .max_rect(text_rect)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        let hint = crate::common::placeholder(&child, placeholder, &font, theme.muted());
         crate::common::typing::settle_composition(ui.ctx(), control_id);
-        crate::common::typing::before_edit(ui, control_id, &text);
-        let edit = TextEdit::singleline(&mut text)
-            .id(control_id)
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin::ZERO)
-            .font(font)
-            .text_color(if disabled {
+        let look = BareText {
+            color: Some(if disabled {
                 theme.muted()
             } else {
                 theme.text()
-            })
-            .hint_text(hint)
-            .desired_width(text_rect.width())
-            .return_key(None)
-            .interactive(editable)
-            .min_size(vec2(text_rect.width(), line));
-        let response = edit.show(&mut child).response.response;
-        crate::common::reveal_focus_at(&response, rect);
+            }),
+            placeholder: Some(&placeholder),
+            min_size: vec2(text_rect.width(), line),
+            enabled: editable,
+            frame: Some(rect),
+            ..BareText::new(control_id, &font, text_rect.width())
+        };
+        let response = look.show(&mut child, &mut text).response.response;
         let read_only = self.options.read_only;
         ui.ctx().accesskit_node_builder(control_id, |node| {
             if read_only {

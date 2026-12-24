@@ -10,11 +10,12 @@ mod keys;
 mod message;
 
 use std::hash::Hash;
+use std::ops::Range;
 use std::sync::Arc;
 
 use egui::{
     Event, Id, IdSalt, Key, Layout, Margin, Modifiers, Rect, Response, Sense, Shape, Stroke,
-    TextEdit, Ui, UiBuilder, text::CCursorRange, text_edit::TextEditState, vec2,
+    TextEdit, Ui, UiBuilder, text::CCursorRange, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -28,6 +29,7 @@ pub use keys::ComposerShortcuts;
 pub use message::{ComposerMessage, MessageToken, TokenKind, TokenTrigger};
 
 use crate::common::dashed_rect;
+use crate::common::text_edit::selected_bytes;
 use crate::completion::{Answer, composing_key, set_caret, set_selection};
 use crate::composer_drafts;
 use crate::{
@@ -1952,7 +1954,10 @@ fn paste_through(
     let mut answers = Vec::new();
     let mut changed = false;
     for text in pastes {
-        let (from, to) = selection_bytes(ui, control_id, &message.text);
+        let Range {
+            start: from,
+            end: to,
+        } = selected_bytes(ui, control_id, &message.text);
         let answer = hook(&ComposerPaste {
             text,
             range: from..to,
@@ -1973,18 +1978,6 @@ fn paste_through(
     changed
 }
 
-/// The selection as byte offsets, sorted; the end of the text without one.
-fn selection_bytes(ui: &Ui, control_id: Id, text: &str) -> (usize, usize) {
-    let state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
-    state
-        .cursor
-        .char_range()
-        .map_or((text.len(), text.len()), |range| {
-            let [a, b] = range.sorted_cursors();
-            (byte_index(text, a.index.0), byte_index(text, b.index.0))
-        })
-}
-
 /// Inserts `insert` in place of the selection (at the end without one), as far as the length
 /// limit allows in whole characters, and puts the caret after it; nothing changes when none fits.
 fn insert_text(
@@ -1994,7 +1987,10 @@ fn insert_text(
     insert: &str,
     limit: Option<usize>,
 ) {
-    let (from, to) = selection_bytes(ui, control_id, &message.text);
+    let Range {
+        start: from,
+        end: to,
+    } = selected_bytes(ui, control_id, &message.text);
     let count = message.text.chars().count();
     let selected = message
         .text
@@ -2020,7 +2016,7 @@ fn insert_pill(
     token: MessageToken,
     rich: bool,
 ) {
-    let (_, mut at) = selection_bytes(ui, control_id, &message.text);
+    let mut at = selected_bytes(ui, control_id, &message.text).end;
     if message
         .text
         .get(..at)
@@ -2043,7 +2039,10 @@ fn insert_pill(
 /// Wraps the selection in `marker` (`**`, `_`), keeping it selected, or puts a pair around the
 /// caret (RC-MESSAGE-COMPOSER-4.6).
 fn wrap_selection(ui: &Ui, control_id: Id, message: &mut ComposerMessage, marker: &str) {
-    let (from, to) = selection_bytes(ui, control_id, &message.text);
+    let Range {
+        start: from,
+        end: to,
+    } = selected_bytes(ui, control_id, &message.text);
     message.replace(to, to, marker);
     message.replace(from, from, marker);
     set_selection(
