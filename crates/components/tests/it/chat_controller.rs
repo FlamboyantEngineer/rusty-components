@@ -694,6 +694,49 @@ fn harness() -> Harness<'static, Host> {
 }
 
 #[test]
+fn rc_chat_controller_3_5_pasted_pixels_follow_the_upload_pipeline() {
+    let mut harness = harness();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    let pixels = Arc::new(egui::ColorImage::filled([2, 1], egui::Color32::RED));
+    harness.event(egui::Event::PasteImage(Arc::clone(&pixels)));
+    harness.run_steps(3);
+    let upload = {
+        let uploads = harness.state().fixture.uploads.borrow();
+        assert_eq!(uploads.len(), 1);
+        let (file, upload) = &uploads[0];
+        assert_eq!(file.name, "pasted.png");
+        assert_eq!(file.media_type, "image/png");
+        let data = file
+            .data
+            .as_ref()
+            .and_then(|data| data.downcast_ref::<egui::ColorImage>());
+        assert_eq!(data, Some(pixels.as_ref()));
+        upload.clone()
+    };
+    assert_eq!(
+        harness.state().fixture.controller.attachments()[0].status,
+        Some(AttachmentStatus::Uploading)
+    );
+    upload.complete(ChatUploadResult::default());
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().fixture.controller.attachments()[0].status,
+        Some(AttachmentStatus::Complete)
+    );
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    let sent = &harness.state().fixture.controller.messages()[0];
+    let ChatPart::Files(files) = &sent.parts[0] else {
+        panic!("expected the uploaded image");
+    };
+    assert_eq!(files.attachments[0].name, "pasted.png");
+}
+
+#[test]
 fn rc_chat_controller_3_4_a_chat_sends_through_the_controller() {
     let mut harness = harness();
     harness.run_steps(2);

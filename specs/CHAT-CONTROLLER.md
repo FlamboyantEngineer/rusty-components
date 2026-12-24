@@ -133,3 +133,7 @@ and the stream adapter examples of UIC-CHAT-15.2.
   Stop, Retry, Steer, queue changes and queued edits, decisions, answers, and files dropped,
   removed or retried. Edits, deletions, the reader's reactions, copies, ratings, the "+" menu
   and the file chooser that `attach` asks for stay with the host.
+- **3.5** With `upload`, `apply(response)` attaches each file in `response.pasted_files`
+  (RC-CHAT-4.12) through the same upload handler as a drop. Progress, failure, retry, removal
+  and sending follow 3.1 and 3.2. The host can read pasted image pixels from `ChatFile::data`
+  before encoding them. Without `upload` the controller accepts no pasted files.

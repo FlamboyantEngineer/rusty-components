@@ -18,6 +18,7 @@ use super::{
 };
 use crate::conversation_labs::{
     LAB_EFFORT_INFO, LAB_MORE_MODELS_INFO, approval_options, chat_lab_models, lab_efforts,
+    sample_clipboard,
 };
 use crate::section::{caption, either, either_mut, section};
 
@@ -162,6 +163,7 @@ fn host_menu(planning: bool) -> Vec<ComposerMenuSection> {
 #[derive(Debug)]
 struct DraftFiles {
     tower: bool,
+    paste_samples: bool,
     switch_at: Option<f64>,
     drafts: [Vec<AttachmentData>; 2],
     attached: usize,
@@ -430,6 +432,7 @@ pub(crate) fn host_controls(ui: &mut Ui, lab: &mut ChatLab) {
 pub(crate) fn draft_files(ui: &mut Ui, lab: &mut ChatLab) {
     let drafts = lab.hosting.drafts.get_or_insert_with(|| DraftFiles {
         tower: false,
+        paste_samples: false,
         switch_at: None,
         drafts: [
             vec![AttachmentData::new(
@@ -456,8 +459,9 @@ pub(crate) fn draft_files(ui: &mut Ui, lab: &mut ChatLab) {
     section(
         ui,
         "Draft files across conversations",
-        "Schedule a switch, then open the file picker. The next conversation starts with its own files. Choosing a file after the switch leaves both drafts unchanged.",
+        "Schedule a switch, then open the file picker. The next conversation starts with its own files. Choosing a file after the switch leaves both drafts unchanged. Turn on sample files and paste text into a draft. Switch conversations to check which draft keeps the files.",
         |ui| {
+            let clipboard = sample_clipboard(ui, &mut drafts.paste_samples);
             let label = if drafts.switch_at.is_some() {
                 "Switching…"
             } else {
@@ -486,6 +490,7 @@ pub(crate) fn draft_files(ui: &mut Ui, lab: &mut ChatLab) {
                     .label(title)
                     .height(360.0)
                     .accepts_files(true)
+                    .clipboard_files(clipboard)
                     .attachments(either(&drafts.drafts, drafts.tower).as_slice())
                     .composer_start_controls(|ui, controls| {
                         controls.attach(ui);
@@ -498,6 +503,14 @@ pub(crate) fn draft_files(ui: &mut Ui, lab: &mut ChatLab) {
                     format!("draft-file-{}", drafts.attached),
                     format!("Notes {}.pdf", drafts.attached),
                     "application/pdf",
+                ));
+            }
+            for file in out.pasted_files {
+                drafts.attached += 1;
+                either_mut(&mut drafts.drafts, drafts.tower).push(AttachmentData::new(
+                    format!("draft-file-{}", drafts.attached),
+                    file.name,
+                    file.media_type,
                 ));
             }
             if let Some(id) = &out.attachment_removed {

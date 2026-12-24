@@ -19,8 +19,8 @@ Not ported: code blocks and their keys, record reference chips (a reference is a
 label), the handle's selection and range edits (insertions from outside go through a queue,
 4.10), host triggers, a separate
 pill look for commands (all pills share the mention look), the
-system file chooser (the host opens its own on `attach`), pasted files (egui hands over no
-clipboard files), the "+" menu's search field, the compact row wrapping its controls, IME key code
+system file chooser (the host opens its own on `attach`), the "+" menu's search field, the
+compact row wrapping its controls, IME key code
 229, `Activity` hiding, hook classes and caller attributes.
 
 ## RC-MESSAGE-COMPOSER-1 Composing
@@ -91,6 +91,15 @@ clipboard files), the "+" menu's search field, the compact row wrapping its cont
   `submitted` for the host to queue (with `allows_pending_submit`), and the `send_now` chords
   (Ctrl+Enter) report `submitted_now` with `submit_now`, for a host that stops the reply and sends
   at once; without `submit_now` they act as `queue`.
+- **3.11** Pasting files requires `accepts_files` and focus in the enabled text box. The
+  composer reports `pasted_files` once per paste, in order, without changing the draft. While
+  editing a message or waiting for the host to accept one it takes no pasted files.
+  `egui::Event::PasteImage` supplies `pasted.png` with media type `image/png` and the original
+  `Arc<egui::ColorImage>` in `ChatFile::data`. This skips the host's file reader. For a text
+  paste, the optional `clipboard_files` reader can supply a list of `ChatFile`s instead of the
+  clipboard's text representation. An empty list leaves the text to `on_paste` (4.12) and
+  normal text editing. On desktop a paste shortcut with no text or image event also asks the
+  reader for files on key release. A shortcut that already delivered a paste never adds it twice.
 
 ## RC-MESSAGE-COMPOSER-4 Rich mode
 
