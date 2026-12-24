@@ -10,21 +10,26 @@ use std::{
 };
 
 use egui::{
-    CursorIcon, Id, IdSalt, Key, Rect, Response, Role, ScrollArea, Sense, Stroke, TextureId, Ui,
-    Vec2, WidgetInfo, pos2, vec2,
+    CursorIcon, Id, IdSalt, Key, Modifiers, Rect, Response, Role, ScrollArea, Sense, Stroke,
+    TextureId, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     DragHandle, EmptyState, EmptyVariant, Glyph, Tone,
-    choice::{CheckMark, paint_checkbox_mark},
+    choice::{CheckMark, row_check},
     common::{
         auto_scroll::{auto_scroll, auto_scroll_around},
         drag_abandoned,
         drop_spot::{drop_at, next_spot, spot_allowed},
-        focus_is_free, focus_visible, paint_focus_inset, touch,
+        focus_is_free, focus_visible, paint_focus_inset,
+        selection::{Range, Select, Selecting, between, clear},
+        touch,
     },
-    fit::{Step, hold_arrows, nearest_remaining_by, one_line, step_pressed_with_modifiers},
+    fit::{
+        Arrows, Step, hold_arrows, hold_row_keys, nearest_remaining_by, one_line,
+        step_pressed_with_modifiers,
+    },
     list_row::{Leading, LeadingVariant, ListLoading, ListRowContent},
 };
 
@@ -281,7 +286,7 @@ struct ViewMemory {
     /// The number of rows the list last asked for more at.
     load_asked: Option<usize>,
     pending_focus: Option<String>,
-    anchor: Option<String>,
+    range: Range,
     typeahead: Typeahead,
     handle_focus: Option<String>,
     key_drag: Option<KeyDrag>,
@@ -821,37 +826,6 @@ impl ListView {
         }
     }
 
-    /// A row's selection checkbox, painted as `state` in the place and under the id given.
-    fn row_checkbox(
-        &self,
-        ui: &Ui,
-        pass: &mut Pass<'_>,
-        item: &ListViewItem<'_>,
-        (mark, id): (Rect, Id),
-        mut state: CheckMark,
-        theme: &Theme,
-    ) {
-        let sense = if state.enabled {
-            Sense::CLICK
-        } else {
-            Sense::hover()
-        };
-        let check = ui.interact(mark.expand(2.0), id, sense);
-        crate::common::access::widget_info(&check, &|| {
-            WidgetInfo::selected(
-                Role::CheckBox,
-                state.enabled,
-                state.checked,
-                format!("Select {}", item.content.title()),
-            )
-        });
-        if check.clicked() {
-            self.toggle(pass, &item.key);
-        }
-        state.hovered = check.hovered();
-        paint_checkbox_mark(ui, mark, state, theme);
-    }
-
     #[expect(clippy::too_many_arguments, reason = "A row's parts in order")]
     fn draw_item<'s>(
         &self,
@@ -947,7 +921,10 @@ impl ListView {
                 enabled: !disabled,
                 ..CheckMark::default()
             };
-            self.row_checkbox(ui, pass, item, (mark, row_id.with("check")), state, theme);
+            let title = item.content.title();
+            if row_check(ui, row_id.with("check"), mark, state, title, theme).clicked() {
+                self.select(pass, |selection| selection.toggle(&item.key));
+            }
         }
         // Trailing controls.
         let trail_rect = Rect::from_min_max(
@@ -1005,8 +982,8 @@ impl ListView {
         if response.has_focus() {
             pass.focused = Some(item.key.to_string());
             pass.focused_id = Some(row_id);
-            hold_arrows(ui, &response);
-            if let Some(step) = step_pressed_with_modifiers(ui, true, false) {
+            self.hold_keys(ui, pass, row_id);
+            if let Some(step) = step_pressed_with_modifiers(ui, Arrows::Vertical, false) {
                 pass.step = Some((index, step));
             }
             let (enter, space, right, [down, up]) = ui.input(|input| {
@@ -1027,11 +1004,14 @@ impl ListView {
                 self.press(ui, pass, item);
             }
             if space && selectable {
-                self.toggle(pass, &item.key);
+                self.select(pass, |selection| selection.toggle(&item.key));
             }
             let select_all = ui.input(|input| input.modifiers.command && input.key_pressed(Key::A));
             if select_all && self.selection_mode == SelectionMode::Multiple {
-                self.select_all(pass);
+                // Every enabled row, drawn or not.
+                let all = pass.order.iter().filter(|key| !self.is_disabled(key));
+                let all: Vec<String> = all.map(|key| (*key).to_owned()).collect();
+                self.select(pass, |selection| selection.select_all(all));
             }
             if right && self.reorder.is_some() {
                 pass.memory.handle_focus = Some(item.key.to_string());
@@ -1197,18 +1177,12 @@ impl ListView {
     fn press(&self, ui: &Ui, pass: &mut Pass<'_>, item: &ListViewItem<'_>) {
         let selectable = self.selection_mode != SelectionMode::None;
         match self.selection_behavior {
-            SelectionBehavior::Toggle if selectable && !self.actions && item.url.is_none() => {
-                self.toggle(pass, &item.key);
+            SelectionBehavior::Toggle if self.actions || item.url.is_some() => {
+                self.act(ui, pass, item);
             }
-            SelectionBehavior::Replace if selectable => {
+            SelectionBehavior::Toggle | SelectionBehavior::Replace if selectable => {
                 let modifiers = ui.input(|input| input.modifiers);
-                if modifiers.command {
-                    self.toggle(pass, &item.key);
-                } else if modifiers.shift && self.selection_mode == SelectionMode::Multiple {
-                    self.select_range(pass, &item.key);
-                } else {
-                    self.replace(pass, &item.key);
-                }
+                self.select(pass, |selection| selection.press(modifiers, &item.key));
             }
             SelectionBehavior::Toggle | SelectionBehavior::Replace => self.act(ui, pass, item),
         }
@@ -1226,71 +1200,32 @@ impl ListView {
         }
     }
 
-    /// Ctrl+A or Cmd+A: every enabled row, drawn or not.
-    fn select_all(&self, pass: &mut Pass<'_>) {
-        let all: BTreeSet<String> = pass
-            .order
-            .iter()
-            .filter(|key| !self.is_disabled(key))
-            .map(|key| (*key).to_owned())
-            .collect();
-        if *pass.selection != all {
-            *pass.selection = all;
-            pass.selection_changed = true;
-        }
+    /// Reports what `change` did to the selection.
+    fn select(&self, pass: &mut Pass<'_>, change: impl FnOnce(&mut Selecting<'_>) -> bool) {
+        let order = &pass.order;
+        pass.selection_changed |= change(&mut Selecting {
+            mode: self.selection_mode,
+            behavior: self.selection_behavior,
+            disallow_empty: self.disallow_empty,
+            range: &mut pass.memory.range,
+            selected: &mut *pass.selection,
+            between: &|from, to| between(order, from, to),
+            enabled: &|key| !self.is_disabled(key),
+        });
     }
 
-    fn toggle(&self, pass: &mut Pass<'_>, key: &str) {
-        if self.selection_mode == SelectionMode::None || self.is_disabled(key) {
-            return;
+    /// Keeps the arrow keys on the focused row. Escape clears the selection when there is one and no
+    /// drag to leave.
+    fn hold_keys(&self, ui: &Ui, pass: &mut Pass<'_>, row_id: Id) {
+        let clears = self.selection_mode != SelectionMode::None
+            && !self.disallow_empty
+            && !pass.selection.is_empty()
+            && pass.memory.key_drag.is_none()
+            && pass.memory.pointer_drag.is_none();
+        hold_row_keys(ui, row_id, clears);
+        if clears && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.select(pass, clear);
         }
-        if pass.selection.contains(key) {
-            if self.disallow_empty && pass.selection.len() == 1 {
-                return;
-            }
-            pass.selection.remove(key);
-        } else {
-            if self.selection_mode == SelectionMode::Single {
-                pass.selection.clear();
-            }
-            pass.selection.insert(key.to_owned());
-        }
-        pass.memory.anchor = Some(key.to_owned());
-        pass.selection_changed = true;
-    }
-
-    fn replace(&self, pass: &mut Pass<'_>, key: &str) {
-        if self.selection_mode == SelectionMode::None || self.is_disabled(key) {
-            return;
-        }
-        let already = pass.selection.len() == 1 && pass.selection.contains(key);
-        if !already {
-            pass.selection.clear();
-            pass.selection.insert(key.to_owned());
-            pass.selection_changed = true;
-        }
-        pass.memory.anchor = Some(key.to_owned());
-    }
-
-    fn select_range(&self, pass: &mut Pass<'_>, key: &str) {
-        let order = pass.memory_items().to_vec();
-        // With no row pressed yet, the range starts at the first row reached.
-        let anchor = pass.memory.anchor.get_or_insert_with(|| key.to_owned());
-        let anchor = anchor.clone();
-        let (Some(from), Some(to)) = (
-            order.iter().position(|k| *k == anchor),
-            order.iter().position(|k| *k == key),
-        ) else {
-            return self.replace(pass, key);
-        };
-        let (low, high) = (from.min(to), from.max(to));
-        pass.selection.clear();
-        for key in order.get(low..=high).unwrap_or_default() {
-            if !self.is_disabled(key) {
-                pass.selection.insert((*key).to_owned());
-            }
-        }
-        pass.selection_changed = true;
     }
 
     /// After every row drew: arrow moves, typeahead, the pointer drag's landing spot and the
@@ -1298,7 +1233,7 @@ impl ListView {
     fn finish(&self, ui: &Ui, pass: &mut Pass<'_>, items: &[&ListViewItem<'_>]) {
         let keys: Vec<&str> = items.iter().map(|item| &*item.key).collect();
         let usable = |index: usize| keys.get(index).is_some_and(|key| !self.is_disabled(key));
-        let mut target: Option<usize> = None;
+        let (mut target, mut found) = (None, None);
         if let Some(focused) = &pass.focused {
             let from = keys.iter().position(|key| key == focused);
             if let (Some(from), Some((_, step))) = (from, pass.step) {
@@ -1309,41 +1244,33 @@ impl ListView {
             }
             if let (Some(from), true) = (from, pass.typed) {
                 // Typeahead wins over a step pressed in the same pass.
-                target = pass
-                    .memory
-                    .typeahead
-                    .step(
-                        ui,
-                        crate::fit::TYPEAHEAD_PAUSE,
-                        TypeaheadFold::Lowercase,
-                        from,
-                        keys.len(),
-                        |index| {
-                            items
-                                .get(index)
-                                .filter(|_| usable(index))
-                                .map(|item| item.text())
-                        },
-                    )
-                    .or(target);
+                found = pass.memory.typeahead.step(
+                    ui,
+                    crate::fit::TYPEAHEAD_PAUSE,
+                    TypeaheadFold::Lowercase,
+                    from,
+                    keys.len(),
+                    |index| {
+                        items
+                            .get(index)
+                            .filter(|_| usable(index))
+                            .map(|item| item.text())
+                    },
+                );
+                target = found.or(target);
             }
         }
         if let Some(target) = target
             && let Some(&key) = keys.get(target)
         {
             let key = key.to_owned();
-            if self.selection_behavior == SelectionBehavior::Replace
-                && self.selection_mode != SelectionMode::None
-                && !ui.input(|input| input.modifiers.command)
-            {
-                if ui.input(|input| input.modifiers.shift)
-                    && self.selection_mode == SelectionMode::Multiple
-                {
-                    self.select_range(pass, &key);
-                } else {
-                    self.replace(pass, &key);
-                }
-            }
+            // Typing never extends: Shift is part of a capital letter.
+            let select = if found.is_some() {
+                Select::Follow
+            } else {
+                Select::with(ui.input(|input| input.modifiers))
+            };
+            self.select(pass, |selection| selection.moved(select, &key));
             pass.memory.stop = Some(key.clone());
             pass.memory.pending_focus = Some(key);
             ui.ctx().request_repaint();

@@ -31,6 +31,7 @@ use rusty_theme::{Size, Theme};
 use crate::{
     CodeSyntax, CodeToken, Completion, Severity,
     code_syntax::{Reader, TokenColors, retokenize, tokenize_with},
+    common::memory,
     field::{FrameState, ValidationStatus, control_frame_shapes},
     text_mask::changed_range,
 };
@@ -391,6 +392,11 @@ impl<'a> CodeEditor<'a> {
         let hash = egui::util::hash(self.value.as_str());
         memory.follow_source(ui, text_id, hash);
 
+        // RC-CODE-EDITOR-1.13: the undo steps are copies of the whole source.
+        crate::common::hidden::release_when_hidden(ui.ctx(), text_id, |ctx, text_id| {
+            crate::common::typing::forget_undo(ctx, text_id);
+            true
+        });
         crate::common::typing::settle_typing(ui.ctx(), text_id);
         let focused = ui.memory(|m| m.has_focus(text_id));
         let mut marks = self.marks(ui, id, hash);
@@ -511,12 +517,13 @@ impl<'a> CodeEditor<'a> {
             ));
         }
         if memory.search.open {
-            let shown: Vec<(usize, Range<usize>)> =
-                search::find_matches(self.value, &memory.search.query)
-                    .into_iter()
-                    .enumerate()
-                    .filter(|(_, range)| near(range))
-                    .collect();
+            let matches = memory.search.matches(self.value);
+            let shown: Vec<(usize, Range<usize>)> = matches
+                .iter()
+                .cloned()
+                .enumerate()
+                .filter(|(_, range)| near(range))
+                .collect();
             behind_shapes.extend(match_shapes(
                 self.value,
                 &shown,
@@ -641,6 +648,7 @@ impl<'a> CodeEditor<'a> {
                 &mut memory,
             )
         {
+            memory.said.clear();
             response.mark_changed();
         }
         memory.hash = Some(egui::util::hash(self.value.as_str()));
@@ -743,7 +751,7 @@ impl<'a> CodeEditor<'a> {
     /// The ranges the diagnostics mark, kept until they or the source (of this `hash`) change.
     fn marks(&self, ui: &Ui, id: Id, hash: u64) -> Arc<Vec<diagnostics::Mark>> {
         let inputs = (hash, self.diagnostics, self.first_line_number);
-        crate::common::memory::memo(ui.ctx(), id.with("marks"), &inputs, || {
+        memory::memo(ui.ctx(), id.with("marks"), &inputs, || {
             Arc::new(diagnostics::marks(
                 self.value,
                 self.diagnostics,
@@ -767,7 +775,7 @@ impl<'a> CodeEditor<'a> {
         self.tokenize.is_some().hash(&mut hasher);
         let reads = hasher.finish();
         let slot = id.with("tokens");
-        let kept = ui.data(|d| d.get_temp::<KeptTokens>(slot));
+        let kept: Option<KeptTokens> = memory::recall_drawn(ui.ctx(), slot);
         let source = self.value.as_str();
         if let Some(kept) = &kept
             && kept.reads == reads
@@ -789,16 +797,12 @@ impl<'a> CodeEditor<'a> {
             Vec::new()
         };
         let tokens = Arc::new(tokens);
-        ui.data_mut(|d| {
-            d.insert_temp(
-                slot,
-                KeptTokens {
-                    reads,
-                    text: Arc::new(source.to_owned()),
-                    tokens: tokens.clone(),
-                },
-            );
-        });
+        let kept = KeptTokens {
+            reads,
+            text: Arc::new(source.to_owned()),
+            tokens: tokens.clone(),
+        };
+        memory::keep_drawn(ui.ctx(), slot, kept);
         tokens
     }
 
@@ -1043,6 +1047,36 @@ struct SearchMemory {
     current: Option<usize>,
     /// The find box takes focus next frame.
     focus_query: bool,
+    /// The matches last searched for.
+    found: Option<Found>,
+}
+
+/// The matches of a query in a source of this `hash`.
+#[derive(Clone, Debug)]
+struct Found {
+    hash: u64,
+    query: String,
+    matches: Arc<Vec<Range<usize>>>,
+}
+
+impl SearchMemory {
+    /// The query's matches in `source`, searched for again only when either changes.
+    fn matches(&mut self, source: &str) -> Arc<Vec<Range<usize>>> {
+        let hash = egui::util::hash(source);
+        if let Some(found) = &self.found
+            && found.hash == hash
+            && found.query == self.query
+        {
+            return Arc::clone(&found.matches);
+        }
+        let matches = Arc::new(search::find_matches(source, &self.query));
+        self.found = Some(Found {
+            hash,
+            query: self.query.clone(),
+            matches: Arc::clone(&matches),
+        });
+        matches
+    }
 }
 
 /// The hover tip: where it points, whether F8 pinned it, and when an unpinned tip goes.
@@ -1081,6 +1115,8 @@ pub(crate) struct Memory {
     /// The hover tip, and where it was drawn last frame.
     tip: Option<Tip>,
     tip_rect: Option<Rect>,
+    /// What the caller's hover content said of the characters under the pointer and the tip.
+    said: Vec<(usize, Option<String>)>,
     /// The last problem F8 read out.
     announcement: String,
     /// The reader's resized height and width.
@@ -1100,16 +1136,22 @@ impl Memory {
             crate::common::typing::forget_undo(ui.ctx(), text_id);
         }
         self.tip = None;
+        self.said.clear();
         self.completion.snippet = None;
     }
 
     fn load(ui: &Ui, id: Id) -> Self {
-        ui.data(|d| d.get_temp::<Self>(id.with("memory")))
-            .unwrap_or_default()
+        memory::recall_settled(ui.ctx(), id.with("memory")).unwrap_or_default()
     }
 
     fn store(self, ui: &Ui, id: Id) {
-        ui.data_mut(|d| d.insert_temp(id.with("memory"), self));
+        // Only the reader's size and find row outlive an editor out of view (RC-CODE-EDITOR-1.13).
+        let settled = self.height.is_none()
+            && self.width.is_none()
+            && !self.search.open
+            && self.search.query.is_empty()
+            && self.search.replacement.is_empty();
+        memory::keep_settled(ui.ctx(), id.with("memory"), self, settled);
     }
 }
 

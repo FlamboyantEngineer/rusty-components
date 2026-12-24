@@ -23,8 +23,8 @@ Reference: ui-components `specs/ACTION-ROW.md`, `labs/reference/action-row.css`.
 - **2.1** Lead content draws before the actions, muted, in the room they leave, 8 px from them;
   `lead_scroll` scrolls it sideways when wider than its room.
 - **2.2** `size` sizes every button; buttons are 2 px apart (4 px at lg).
-- **2.4** `toolbar(label)` makes the actions one toolbar: one tab stop, Left and Right moving
-  focus between the actions and the more button.
+- **2.4** `toolbar(label)` makes the actions one toolbar (RC-FOCUS-1.6): one tab stop, Left and
+  Right moving focus between the actions and the more button. Home and End move nothing.
 - **2.5** With `ActionOverflow::Menu` the row draws only the actions that fit (the lead keeps at
   most half the row), a higher `priority` staying longest and actions of one priority leaving from
   the end. The hidden ones are listed in a more menu named `N more items`, toggles as check rows

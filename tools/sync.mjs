@@ -14,23 +14,12 @@
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import vm from 'node:vm';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
+import { flag, loadChromium, option, root } from './browser.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const args = process.argv.slice(2);
-const option = (name, fallback) => {
-  const index = args.indexOf(`--${name}`);
-  return index === -1 ? fallback : args[index + 1];
-};
-const check = args.includes('--check');
+const check = flag('check');
 const source = resolve(option('ui-components', join(root, '..', 'ui-components')));
-
-// Playwright is preinstalled globally in agent containers and installed by `npm ci` in tools/.
-const require = createRequire(join(root, 'tools', 'package.json'));
-const { chromium } = require('playwright');
 
 const read = (path) => readFileSync(join(source, path), 'utf8');
 const files = {
@@ -49,7 +38,8 @@ for (const match of rootBlock.slice(0, rootBlock.search(/^\}/m)).matchAll(/^\s*(
 }
 
 // How each token is read. Composite strokes and easing curves are derived in Rust from the parts
-// they name (the focus color, the durations) instead of being parsed here.
+// they name (the focus color, the durations) instead of being parsed here. A token no widget reads
+// is left out.
 const skipped = new Set([
   '--ref-focus-ring',
   '--ref-focus-ring-thin',
@@ -58,6 +48,11 @@ const skipped = new Set([
   '--ref-dirty-outline',
   '--ref-ease-spin',
   '--ref-script',
+  // Nothing in the widgets reads these: the medium and the strong text come from their own fonts,
+  // and no overlay dims with the weak scrim.
+  '--ref-font-weight-medium',
+  '--ref-font-weight-strong',
+  '--ref-scrim-weak',
 ]);
 function kindOf(name) {
   if (skipped.has(name)) return null;
@@ -148,7 +143,7 @@ function resolveTokens(tokens) {
   return out;
 }
 
-const browser = await chromium.launch();
+const browser = await loadChromium().launch();
 const page = await browser.newPage();
 const tokens = names.map((name) => [name, kindOf(name)]).filter(([, kind]) => kind);
 const values = {};

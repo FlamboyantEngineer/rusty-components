@@ -2,8 +2,8 @@
 
 use crate::common::{access, drag};
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, EventFilter, Id, Key, Pos2, Rect, Response, Role,
-    Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Id, Key, Pos2, Rect, Response, Role, Sense, Shape,
+    Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -1475,15 +1475,7 @@ fn move_by_keys(
     permanent: bool,
     linked: &mut LinkedMemory,
 ) {
-    ui.memory_mut(|m| {
-        m.set_focus_lock_filter(
-            slider,
-            EventFilter {
-                horizontal_arrows: true,
-                ..EventFilter::default()
-            },
-        );
-    });
+    crate::fit::hold_arrows_along(ui, slider, crate::fit::Arrows::Horizontal);
     let scale = axis.scale;
     let shown = |value: f64| scale.forward(value).unwrap_or(0.0);
     let span = shown(axis.domain.1) - shown(axis.domain.0);

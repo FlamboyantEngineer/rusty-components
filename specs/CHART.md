@@ -94,6 +94,12 @@ view, the keyboard's value) and returns a `ChartResponse`.
   height, diameter or size that is not a finite number of at least zero, as an endless container's
   available height, leaves the chart's own.
 
+- **4.7** `active` names the value by its series' id and its `index` in the list the host gave: a
+  bar's category, a point's place among its series' points, an event's among the chart's events,
+  zero for a donut's segment. The index is the host's also when the chart draws the list in
+  another order or leaves unreadable values out. A heatmap's is the day's offset from the first
+  day drawn.
+
 ## RC-CHART-5 Bar chart
 
 - **5.1** A band per category (padding 0.2), a bar per finite value of each shown series, filled
@@ -174,10 +180,12 @@ view, the keyboard's value) and returns a `ChartResponse`.
   that still do not fit scroll sideways under the scale. Month names label each month's first column
   (when the next is at least 3 columns away) and weekday names every other row, 4 px from the edge,
   in muted `--ref-font-size-sm`; the days start after the widest weekday name (measured as the axes
-  measure, RC-CHART-4.6) plus 12 px and 18 px below the top. At most ten years (3,660 days) draw:
-  where the days lie further apart, the ten years at the `end` or the `start` the host fixed, else
-  the ten years that hold the most given days, so a stray placeholder day does not push the others
-  out.
+  measure, RC-CHART-4.6) plus 12 px and 18 px below the top. `start` and `end`
+  together draw any span; one longer than twenty years (7,305 days) draws, and gives assistive
+  technology, only the weeks in view, the current day's and the first and last. A bound the host
+  leaves out never stretches the drawing over more than twenty years, so a stray placeholder day
+  cannot fill it: with one bound it takes the furthest given day within twenty years of it, with
+  none the twenty years that hold the most given days, the latest of equals.
 - **11.2** A value's level runs from 0 (at or below `min_value`, zero or the lowest value) to
   `levels` (4, at most 100) (at or above `max_value`, the highest value), each level an equal step;
   its square is `--ref-category-0` mixed into the canvas at level / levels. A day given without a
@@ -224,13 +232,13 @@ view, the keyboard's value) and returns a `ChartResponse`.
   plot.
 - **14.2** The plot is a focusable pane named `<label> plot`. Dragging a zoomed plot pans it,
   Shift+drag zooms to an interval (shaded while it is chosen, and ending at the plot's edge when the
-  pointer leaves it, and given up by Escape), Ctrl+wheel or a pinch zooms around the pointer, over a cursor, a point or an
-  event as well. Focused, Left and Right pan a fifth of the view, + and − zoom at its centre by 0.8
-  and 1.25, Home resets. Every move works in the displayed scale and stays inside the extent; the
-  plot's menu has Reset view. A finger that moves down the plot, an axis or a cursor scrolls the
-  page. Zooming in stops at a millionth of the extent, or sooner where the
-  values are too large for its ticks to differ; zoomed out to the whole extent, the view shows the
-  whole extent as data is added.
+  pointer leaves it, and given up by Escape), Ctrl+wheel or a pinch zooms around the pointer, over a
+  cursor, a point or an event as well. Focused, Left and Right pan a fifth of the view, + (or =) and
+  − zoom at its centre by 0.8 and 1.25, Home resets; with Ctrl, Command or Alt held the keys are
+  left to the page. Every move works in the displayed scale and stays inside the extent; the plot's
+  menu has Reset view. A finger that moves down the plot, an axis or a cursor scrolls the page.
+  Zooming in stops at a millionth of the extent, or sooner where the values are too large for its
+  ticks to differ; zoomed out to the whole extent, the view shows the whole extent as data is added.
 
 ## RC-CHART-15 Linked line chart
 

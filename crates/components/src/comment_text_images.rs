@@ -247,9 +247,10 @@ fn paint_picture(ui: &Ui, rect: Rect, texture: Option<egui::load::SizedTexture>,
 /// `.ui-comment-text__image[data-missing]`: the alt text, else `imageMissing`, muted in a dashed
 /// border.
 pub(crate) fn paint_missing_frame(ui: &Ui, rect: Rect, theme: &Theme) {
+    let corner = rusty_theme::radius(theme.tokens.radius_sm);
     let stroke = Stroke::new(1.0, theme.border());
     ui.painter()
-        .extend(dashed_rect(rect.expand(0.5), stroke, 3.0, 3.0));
+        .extend(dashed_rect(rect.expand(0.5), corner, stroke, 3.0, 3.0));
 }
 
 /// What a missing image says: its alt text, else `imageMissing`.

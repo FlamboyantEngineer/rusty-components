@@ -17,7 +17,7 @@ mod text;
 mod wakes;
 mod zoom;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::{
@@ -28,12 +28,12 @@ use egui::{
 use rusty_theme::{Size, Theme};
 
 use crate::common::{focus_visible, overlay_frame, paint_focus_inset, rove};
-use crate::feedback::InlineError;
+use crate::feedback::{Banner, InlineError};
 use crate::number_field::{Decimal, NumberField};
 use crate::text_field::{TextField, TextFieldType};
 use crate::theme::radius;
-use crate::zoom_control::{ZoomControl, find_next_zoom_level};
-use crate::{Button, Glyph, LabelLayout, LoadingRegion, Variant};
+use crate::zoom_control::{ZoomControl, find_next_zoom_level, zoom_key};
+use crate::{Button, Glyph, LabelLayout, LoadingRegion, Tone, Variant};
 
 use engine::{Done, Engine, OpenError, RenderKey};
 use find::FindState;
@@ -45,7 +45,7 @@ use navigation::Navigation;
 pub use navigation::{PageAction, PdfDestination, PdfLinkTarget, PdfOutlineItem};
 use reading::{OpenMenu, Selection};
 pub use reading::{PdfMenuEntries, PdfMenuTarget, PdfPageSpot, PdfSelection};
-pub use search::{PdfMatch, PdfSearchOptions};
+pub use search::PdfSearchOptions;
 use text::PageText;
 pub use zoom::{PdfZoom, pdf_zoom_levels, resolve_zoom_levels, resolve_zoom_percent, zoom_scale};
 
@@ -83,6 +83,12 @@ mod strings {
     pub const ROTATE_CLOCKWISE: &str = "Rotate clockwise";
     pub const ROTATE_COUNTERCLOCKWISE: &str = "Rotate counterclockwise";
     pub const DOWNLOAD: &str = "Download";
+
+    pub fn maps_missing(names: &str) -> String {
+        format!(
+            "Some text may not show or be found: the document uses character maps this application does not have ({names})."
+        )
+    }
 
     pub fn of_total(total: usize) -> String {
         format!("of {total}")
@@ -141,6 +147,9 @@ pub struct PdfViewerResponse {
     pub visible_position: Option<PdfPosition>,
     /// Pages near the view are still being drawn.
     pub drawing: bool,
+    /// The predefined character maps the pages drawn so far name and this build does not have, by
+    /// name: their text is missing (RC-PDF-VIEWER-2.7).
+    pub missing_character_maps: Arc<[String]>,
     /// The sidebar shows (RC-PDF-VIEWER-10.1).
     pub sidebar_open: bool,
     /// The reader's rotation of every page, clockwise degrees: 0, 90, 180 or 270
@@ -224,17 +233,69 @@ fn bitmap_size(ui: &Ui, size: Vec2, pixels_per_point: f32) -> [u32; 2] {
     [pixels.x, pixels.y].map(|side| side.round().clamp(1.0, longest) as u32)
 }
 
+/// The document's bytes, as a viewer holds them.
+#[derive(Default)]
+enum Source {
+    /// The host has none yet.
+    #[default]
+    Missing,
+    /// Shared with the host.
+    Held(Arc<[u8]>),
+    /// Given back while the viewer was not shown: what tells the same bytes when the host hands
+    /// them in again (RC-PDF-VIEWER-1.8).
+    Released { len: usize, hash: u64 },
+}
+
+impl Source {
+    fn bytes(&self) -> Option<&Arc<[u8]>> {
+        match self {
+            Self::Held(bytes) => Some(bytes),
+            Self::Missing | Self::Released { .. } => None,
+        }
+    }
+
+    /// Lets the bytes go, keeping what knows them again.
+    fn release(&mut self) {
+        if let Self::Held(bytes) = self {
+            *self = Self::Released {
+                len: bytes.len(),
+                hash: egui::util::hash(bytes),
+            };
+        }
+    }
+
+    /// Whether `given` is the document these bytes are, which takes released bytes back.
+    fn accept(&mut self, given: Option<&Arc<[u8]>>) -> bool {
+        match (&*self, given) {
+            (Self::Held(held), Some(given)) => Arc::ptr_eq(held, given),
+            (Self::Released { len, hash }, Some(given)) => {
+                let same = *len == given.len() && *hash == egui::util::hash(given);
+                if same {
+                    *self = Self::Held(Arc::clone(given));
+                }
+                same
+            }
+            (Self::Missing, None) => true,
+            (Self::Held(_) | Self::Released { .. }, None) | (Self::Missing, Some(_)) => false,
+        }
+    }
+}
+
 /// What a viewer keeps between frames.
 #[derive(Default)]
 struct Inner {
     engine: Engine,
-    source: Option<Arc<[u8]>>,
+    source: Source,
     lifetime: u64,
     phase: Phase,
     sizes: Vec<Vec2>,
     textures: HashMap<usize, PageTexture>,
     requested: HashSet<RenderKey>,
     failed: HashMap<usize, (RenderKey, String)>,
+    /// The character maps the pages drawn so far miss, in order of name, and whether the reader
+    /// closed the notice about them.
+    missing_maps: Arc<[String]>,
+    maps_dismissed: bool,
     own_zoom: PdfZoom,
     applied: Option<f64>,
     reported_zoom: Option<(PdfZoom, f64)>,
@@ -282,7 +343,7 @@ impl Inner {
         // What outlives a document; everything else starts afresh.
         *self = Self {
             engine: std::mem::take(&mut self.engine),
-            source: source.cloned(),
+            source: source.cloned().map_or(Source::Missing, Source::Held),
             lifetime: self.lifetime + 1,
             own_zoom: self.own_zoom,
             reported_zoom: self.reported_zoom,
@@ -305,10 +366,11 @@ impl Inner {
         }
     }
 
-    /// Gives back everything the engine made and the engine itself, keeping the reader's place,
-    /// choices and find, for a viewer that is not shown (RC-PDF-VIEWER-1.8).
+    /// Gives back the document's bytes, everything the engine made and the engine itself, keeping
+    /// the reader's place, choices and find, for a viewer that is not shown (RC-PDF-VIEWER-1.8).
     fn release(&mut self) {
         self.engine.release();
+        self.source.release();
         self.textures = HashMap::new();
         self.sidebar.thumbs = HashMap::new();
         self.requested.clear();
@@ -326,7 +388,7 @@ impl Inner {
     fn resume(&mut self, ctx: &Context) {
         self.released = false;
         if matches!(self.phase, Phase::Loading | Phase::Open)
-            && let Some(bytes) = self.source.clone()
+            && let Some(bytes) = self.source.bytes().cloned()
         {
             self.engine
                 .open(ctx, self.lifetime, bytes, self.unlocked.clone());
@@ -335,6 +397,17 @@ impl Inner {
 }
 
 impl Inner {
+    /// Adds the character maps a page misses to those of the document; a new one shows the
+    /// notice again (RC-PDF-VIEWER-2.7).
+    fn note_missing_maps(&mut self, names: BTreeSet<String>) {
+        if names.iter().all(|name| self.missing_maps.contains(name)) {
+            return;
+        }
+        let all: BTreeSet<String> = self.missing_maps.iter().cloned().chain(names).collect();
+        self.missing_maps = all.into_iter().collect();
+        self.maps_dismissed = false;
+    }
+
     /// Each page's size as displayed, at the reader's turns.
     fn shown_sizes(&self) -> Vec<Vec2> {
         self.sizes
@@ -589,11 +662,7 @@ impl<'a> PdfViewer<'a> {
             inner.sidebar.seeded = true;
             inner.sidebar.open = self.default_sidebar_open;
         }
-        let same_source = match (&inner.source, self.source) {
-            (Some(held), Some(given)) => Arc::ptr_eq(held, given),
-            (None, None) => inner.lifetime > 0,
-            _ => false,
-        };
+        let same_source = inner.source.accept(self.source) && inner.lifetime > 0;
         if !same_source {
             inner.own_zoom = self.default_zoom;
             inner.load(ui.ctx(), self.source);
@@ -633,6 +702,7 @@ impl<'a> PdfViewer<'a> {
                             ui.set_min_size(ui.available_size());
                             ui.spacing_mut().item_spacing = Vec2::ZERO;
                             self.toolbar(ui, id, &mut inner, &levels, &mut out);
+                            Self::maps_notice(ui, id, &mut inner);
                             self.stage(ui, id, &mut inner, &levels, &mut out);
                         })
                         .response
@@ -663,7 +733,7 @@ impl<'a> PdfViewer<'a> {
         if inner.find.reveal || inner.find.pending != searching || reading {
             ui.ctx().request_repaint();
         }
-        let search = self.search_report(&inner);
+        let search = self.search_report(&mut inner);
         PdfViewerResponse {
             response,
             status,
@@ -675,6 +745,7 @@ impl<'a> PdfViewer<'a> {
             error: out.error,
             page_error: out.page_error,
             visible_position: out.visible_position,
+            missing_character_maps: Arc::clone(&inner.missing_maps),
             drawing: ready && inner.requested.iter().any(|key| !key.thumbnail),
             sidebar_open: ready && inner.sidebar.open,
             rotation: inner.turns.degrees(),
@@ -748,8 +819,10 @@ impl<'a> PdfViewer<'a> {
                 Done::Rendered {
                     lifetime,
                     key,
+                    missing_maps,
                     result,
                 } if lifetime == inner.lifetime => {
+                    inner.note_missing_maps(missing_maps);
                     if !inner.requested.remove(&key) {
                         continue;
                     }
@@ -978,6 +1051,20 @@ impl<'a> PdfViewer<'a> {
         }
     }
 
+    /// The notice under the toolbar that text is missing, with the character maps the document
+    /// names and this build does not have, until the reader closes it (RC-PDF-VIEWER-2.7).
+    fn maps_notice(ui: &mut Ui, id: Id, inner: &mut Inner) {
+        if inner.missing_maps.is_empty() || inner.maps_dismissed {
+            return;
+        }
+        let notice = Banner::new(id.with("missing-maps"))
+            .tone(Tone::Warning)
+            .description(strings::maps_missing(&inner.missing_maps.join(", ")))
+            .dismissible(true)
+            .show(ui);
+        inner.maps_dismissed = notice.dismissed;
+    }
+
     /// The stage under the toolbar: the page scroller, covered while loading, with the error or
     /// the password form over it (RC-PDF-VIEWER-1.3, 1.4, 1.6).
     fn stage(&mut self, ui: &mut Ui, id: Id, inner: &mut Inner, levels: &[f64], out: &mut Report) {
@@ -1023,7 +1110,7 @@ impl<'a> PdfViewer<'a> {
                             .show(ui)
                             .retry
                         {
-                            let source = inner.source.clone();
+                            let source = inner.source.bytes().cloned();
                             inner.load(ui.ctx(), source.as_ref());
                         }
                     });
@@ -1085,7 +1172,7 @@ impl<'a> PdfViewer<'a> {
             });
         if submit
             && !pending
-            && let Some(bytes) = inner.source.clone()
+            && let Some(bytes) = inner.source.bytes().cloned()
         {
             inner.phase = Phase::Locked {
                 incorrect: false,
@@ -1349,20 +1436,14 @@ impl<'a> PdfViewer<'a> {
             .is_some_and(|focused| rect.contains_rect(focused.rect));
         if focus_inside {
             let step = |up: bool| find_next_zoom_level(levels, applied, up);
-            let (zoom_in, zoom_out, reset) = ctx.input_mut(|input| {
+            let (zoom, reset) = ctx.input_mut(|input| {
                 let command = egui::Modifiers::COMMAND;
-                let plus = input.consume_key(command, Key::Plus)
-                    || input.consume_key(command, Key::Equals)
-                    || input.consume_key(command | egui::Modifiers::SHIFT, Key::Plus)
-                    || input.consume_key(command | egui::Modifiers::SHIFT, Key::Equals);
-                let minus = input.consume_key(command, Key::Minus);
-                let zero = input.consume_key(command, Key::Num0);
-                (plus, minus, zero)
+                (
+                    zoom_key(input, command),
+                    input.consume_key(command, Key::Num0),
+                )
             });
-            if zoom_in && let Some(level) = step(true) {
-                self.request_zoom(inner, PdfZoom::Percent(level));
-            }
-            if zoom_out && let Some(level) = step(false) {
+            if let Some(level) = zoom.and_then(step) {
                 self.request_zoom(inner, PdfZoom::Percent(level));
             }
             if reset {
@@ -1519,7 +1600,7 @@ impl PdfViewer<'_> {
                 ui.ctx().request_repaint();
             }
             Some(Command::Download) => {
-                if let Some(bytes) = &inner.source {
+                if let Some(bytes) = inner.source.bytes() {
                     out.download = Some(PdfDownload {
                         bytes: Arc::clone(bytes),
                         file_name: format!("{}.pdf", self.label),

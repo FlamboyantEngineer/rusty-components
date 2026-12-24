@@ -11,34 +11,11 @@ use rusty_components::{
     Variant,
 };
 
-use crate::section::{caption, section};
-
-/// A row of fields aligned at their tops, wrapping when narrow.
-fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
-    let layout = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(16.0, 12.0);
-        content(ui);
-    });
-}
-
-/// A column of `width` inside a row.
-fn column(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
-    ui.allocate_ui_with_layout(
-        egui::vec2(width, 0.0),
-        egui::Layout::top_down(egui::Align::Min),
-        |ui| {
-            ui.set_width(width);
-            ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-            content(ui);
-        },
-    );
-}
+use crate::section::{caption, column, log, row_top as row, section};
 
 /// What the simple field samples keep between frames.
 #[derive(Debug)]
 pub struct SimpleFieldState {
-    events: Vec<String>,
     notes: [String; 4],
     group: [String; 6],
     captions: [String; 3],
@@ -58,7 +35,6 @@ pub struct SimpleFieldState {
 impl Default for SimpleFieldState {
     fn default() -> Self {
         Self {
-            events: Vec::new(),
             notes: [
                 String::new(),
                 "Two lines of notes,\nwrapped in the frame.".to_owned(),
@@ -132,29 +108,6 @@ impl Default for SimpleFieldState {
     }
 }
 
-impl SimpleFieldState {
-    /// What the samples reported.
-    pub fn events(&self) -> &[String] {
-        &self.events
-    }
-
-    fn log(&mut self, event: String) {
-        self.events.push(event);
-        if self.events.len() > 40 {
-            self.events.remove(0);
-        }
-    }
-
-    fn log_pick<T: std::fmt::Debug>(&mut self, label: &str, response: &PickResponse<T>) {
-        if let Some(value) = &response.committed {
-            self.log(format!("{label} committed {value:?}"));
-        }
-        if response.restored {
-            self.log(format!("{label} restored"));
-        }
-    }
-}
-
 /// The textarea lab.
 pub fn textarea(ui: &mut Ui, state: &mut SimpleFieldState) {
     section(
@@ -209,6 +162,15 @@ pub fn textarea(ui: &mut Ui, state: &mut SimpleFieldState) {
             });
         },
     );
+}
+
+fn log_pick<T: std::fmt::Debug>(ui: &Ui, label: &str, response: &PickResponse<T>) {
+    if let Some(value) = &response.committed {
+        log(ui, format!("{label} committed {value:?}"));
+    }
+    if response.restored {
+        log(ui, format!("{label} restored"));
+    }
 }
 
 /// The input group lab.
@@ -326,10 +288,10 @@ pub fn input_group(ui: &mut Ui, state: &mut SimpleFieldState) {
     );
     if cleared {
         state.group[1].clear();
-        state.log("Address cleared".to_owned());
+        log(ui, "Address cleared");
     }
     if sent {
-        state.log(format!("Reply sent: {}", state.group[3]));
+        log(ui, format!("Reply sent: {}", state.group[3]));
     }
 }
 
@@ -359,10 +321,10 @@ pub fn inline_text_field(ui: &mut Ui, state: &mut SimpleFieldState) {
                     if let Some(slot) = state.captions.get_mut(index) {
                         text.trim().clone_into(slot);
                     }
-                    state.log(format!("{label} committed {text:?}"));
+                    log(ui, format!("{label} committed {text:?}"));
                 }
                 if edit.cancelled {
-                    state.log(format!("{label} cancelled"));
+                    log(ui, format!("{label} cancelled"));
                 }
                 ui.add_space(8.0);
             }
@@ -377,7 +339,6 @@ pub fn inline_text_field(ui: &mut Ui, state: &mut SimpleFieldState) {
 
 /// The search field lab.
 pub fn search_field(ui: &mut Ui, state: &mut SimpleFieldState) {
-    let mut events = Vec::new();
     section(
         ui,
         "Search boxes",
@@ -390,10 +351,10 @@ pub fn search_field(ui: &mut Ui, state: &mut SimpleFieldState) {
                         .placeholder("Search files")
                         .show(ui);
                     if let Some(query) = search.submitted {
-                        events.push(format!("Searched {query:?}"));
+                        log(ui, format!("Searched {query:?}"));
                     }
                     if search.cleared {
-                        events.push("Search cleared".to_owned());
+                        log(ui, "Search cleared");
                     }
                 });
                 column(ui, 240.0, |ui| {
@@ -453,9 +414,6 @@ pub fn search_field(ui: &mut Ui, state: &mut SimpleFieldState) {
             });
         },
     );
-    for event in events {
-        state.log(event);
-    }
 }
 
 /// The boolean field lab.
@@ -560,7 +518,7 @@ pub fn boolean_field(ui: &mut Ui, state: &mut SimpleFieldState) {
         },
     );
     for (name, response) in responses {
-        state.log_pick(name, &response);
+        log_pick(ui, name, &response);
     }
 }
 
@@ -584,7 +542,6 @@ fn plan_choices() -> Vec<Choice<&'static str>> {
 
 /// The choice group lab.
 pub fn choice_group(ui: &mut Ui, state: &mut SimpleFieldState) {
-    let mut events = Vec::new();
     section(
         ui,
         "Single choice",
@@ -597,7 +554,7 @@ pub fn choice_group(ui: &mut Ui, state: &mut SimpleFieldState) {
                     .width(300.0)
                     .show(ui);
                 if let Some(value) = response.committed {
-                    events.push(format!("Plan committed {value:?}"));
+                    log(ui, format!("Plan committed {value:?}"));
                 }
                 column(ui, 340.0, |ui| {
                     let response = ChoiceGroup::new("Size", &mut state.plans[0])
@@ -608,7 +565,7 @@ pub fn choice_group(ui: &mut Ui, state: &mut SimpleFieldState) {
                         .width(340.0)
                         .show(ui);
                     if let Some(value) = response.committed {
-                        events.push(format!("Size committed {value:?}"));
+                        log(ui, format!("Size committed {value:?}"));
                     }
                     let _ = ChoiceGroup::new("Saved plan", &mut state.plans[1])
                         .choices(
@@ -662,7 +619,7 @@ pub fn choice_group(ui: &mut Ui, state: &mut SimpleFieldState) {
                     .width(260.0)
                     .show(ui);
                 if let Some(value) = response.committed {
-                    events.push(format!("Toppings committed {value:?}"));
+                    log(ui, format!("Toppings committed {value:?}"));
                 }
                 let _ = MultiChoiceGroup::new("Days", &mut state.days)
                     .choices(
@@ -684,9 +641,6 @@ pub fn choice_group(ui: &mut Ui, state: &mut SimpleFieldState) {
             });
         },
     );
-    for event in events {
-        state.log(event);
-    }
 }
 
 /// The rating field lab.
@@ -767,7 +721,7 @@ pub fn rating_field(ui: &mut Ui, state: &mut SimpleFieldState) {
         },
     );
     for (name, response) in responses {
-        state.log_pick(name, &response);
+        log_pick(ui, name, &response);
     }
 }
 
@@ -837,13 +791,13 @@ pub fn pin_input(ui: &mut Ui, state: &mut SimpleFieldState) {
     );
     for (name, response) in responses {
         if let Some(code) = &response.committed {
-            state.log(format!("{name} committed {code}"));
+            log(ui, format!("{name} committed {code}"));
         }
         if let Some(code) = &response.completed {
-            state.log(format!("{name} completed {code}"));
+            log(ui, format!("{name} completed {code}"));
         }
         if response.restored {
-            state.log(format!("{name} restored"));
+            log(ui, format!("{name} restored"));
         }
     }
 }
@@ -917,10 +871,10 @@ pub fn masked_text_field(ui: &mut Ui, state: &mut SimpleFieldState) {
     );
     for (name, response) in responses {
         if let Some(raw) = &response.committed {
-            state.log(format!("{name} committed {raw:?}"));
+            log(ui, format!("{name} committed {raw:?}"));
         }
         if response.refused {
-            state.log(format!("{name} refused a paste"));
+            log(ui, format!("{name} refused a paste"));
         }
     }
 }
@@ -1034,7 +988,7 @@ pub fn color_swatch(ui: &mut Ui, state: &mut SimpleFieldState) {
     );
     for (name, picked) in picks {
         if let Some(color) = picked {
-            state.log(format!("{name} picked {color}"));
+            log(ui, format!("{name} picked {color}"));
         }
     }
 }
@@ -1080,6 +1034,6 @@ pub fn grid_size_picker(ui: &mut Ui, state: &mut SimpleFieldState) {
     );
     if let Some(size) = chosen {
         state.table = Some(size);
-        state.log(format!("Chose {} × {}", size.rows, size.columns));
+        log(ui, format!("Chose {} × {}", size.rows, size.columns));
     }
 }

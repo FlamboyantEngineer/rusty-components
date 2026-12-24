@@ -601,3 +601,123 @@ fn rc_chat_list_12_1_the_menu_is_named() {
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::Menu, "Actions for Trip notes");
 }
+
+/// Types `text` a letter a frame on the first of the rows titled `titles`; gives the title focused
+/// after it.
+fn title_after_typing(titles: &[&str], text: &str) -> Option<String> {
+    let mut harness = harness(Host {
+        conversations: titles
+            .iter()
+            .map(|title| ChatConversation::new(*title, *title))
+            .collect(),
+        ..Host::default()
+    });
+    harness.run_steps(2);
+    let first = harness.query_all_by_role(Role::Row).next();
+    first?.focus();
+    harness.run_steps(2);
+    for letter in text.chars() {
+        harness.event(egui::Event::Text(letter.to_string()));
+        harness.step();
+    }
+    harness.run_steps(2);
+    focused_row(&harness)
+}
+
+// RC-CHAT-LIST-3.2, RC-LIST-ROW-3.2: typed letters ignore accents, and a letter that matches no
+// title ends the search, so the next one starts another.
+#[test]
+fn rc_chat_list_3_2_typeahead_ignores_accents_and_starts_over_after_a_miss() {
+    let titles = ["Apples", "\u{c9}clairs", "Notes"];
+    assert_eq!(
+        title_after_typing(&titles, "e").as_deref(),
+        Some("\u{c9}clairs")
+    );
+    assert_eq!(title_after_typing(&titles, "xn").as_deref(), Some("Notes"));
+}
+
+/// `count` conversations with a last message, "Note 000" and so on.
+fn many(count: usize) -> Host {
+    Host {
+        conversations: (0..count)
+            .map(|n| ChatConversation::new(format!("n{n}"), format!("Note {n:03}")))
+            .map(|note| note.last_message("Bring the map"))
+            .collect(),
+        ..Host::default()
+    }
+}
+
+// RC-CHAT-LIST-1.7: past 100 conversations only the rows in view and the tab stop are drawn, and
+// keys, typed letters and focus still reach every row and scroll it in.
+#[test]
+fn rc_chat_list_1_7_a_long_list_draws_the_rows_in_view() {
+    let mut short = harness(many(100));
+    short.run_steps(2);
+    assert_eq!(row_labels(&short).len(), 100);
+
+    let mut harness = harness(many(400));
+    harness.run_steps(2);
+    let rows = row_labels(&harness).len();
+    assert!((5..40).contains(&rows), "{rows} rows drawn");
+    let first = harness.query_all_by_role(Role::Row).next();
+    first.expect("a row").focus();
+    harness.run_steps(2);
+    let expect_in_view = |harness: &Harness<'_, Host>, title: &str| {
+        assert_eq!(focused_row(harness).as_deref(), Some(title));
+        let row = harness.get_by_role_and_label(Role::Row, title).rect();
+        assert!(row.top() >= 0.0 && row.bottom() <= 520.0, "{title}: {row}");
+    };
+    harness.key_press(Key::End);
+    harness.run_steps(3);
+    expect_in_view(&harness, "Note 399");
+    assert!(row_labels(&harness).len() < 40);
+    harness.key_press(Key::Home);
+    harness.run_steps(3);
+    expect_in_view(&harness, "Note 000");
+    harness.key_press(Key::PageDown);
+    harness.run_steps(3);
+    let page = focused_row(&harness).expect("a focused row");
+    assert!(
+        page.as_str() > "Note 005" && page.as_str() < "Note 020",
+        "{page}"
+    );
+    for letter in "note 25".chars() {
+        harness.event(egui::Event::Text(letter.to_string()));
+        // The scroll to a row ends before the next letter.
+        harness.run_steps(3);
+    }
+    expect_in_view(&harness, "Note 250");
+    harness.key_press(Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(harness.state().log, ["select n250"]);
+}
+
+// RC-CHAT-LIST-1.7: the row with focus stays in the tree while it is scrolled out of view, so the
+// keys go on from it.
+#[test]
+fn rc_chat_list_1_7_the_focused_row_stays_out_of_view() {
+    let mut harness = harness(many(400));
+    harness.run_steps(2);
+    let first = harness.query_all_by_role(Role::Row).next();
+    first.expect("a row").focus();
+    harness.run_steps(2);
+    harness.hover_at(egui::pos2(150.0, 300.0));
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -4000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run_steps(30);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Row, "Note 001")
+            .is_none(),
+        "the list scrolled away from its start"
+    );
+    assert_eq!(focused_row(&harness).as_deref(), Some("Note 000"));
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(3);
+    assert_eq!(focused_row(&harness).as_deref(), Some("Note 001"));
+}

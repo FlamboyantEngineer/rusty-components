@@ -24,6 +24,9 @@ and reduced motion for the activity dots.
   Load more row.
 - **1.6** The list fills the width and the height it is given (`height`, else the space left),
   down to none.
+- **1.7** Past 100 conversations, only the rows in view, the tab stop and a row being focused are
+  drawn. Keys, typed letters and focus reach every row and scroll it in. An avatar's picture is
+  fetched once its row comes into view, in a shorter list too.
 
 ## RC-CHAT-LIST-2 Rows
 
@@ -47,7 +50,8 @@ and reduced motion for the activity dots.
   (unless it has its own avatar), its unread count ("2 unread messages"), "muted", its status
   label, its activity and its time as shown; its last message is its description.
 - **3.2** Typing letters on a focused row moves focus to the next row whose title starts with
-  them; a pause of a second starts over.
+  them, as in a list view (RC-LIST-ROW-3.2): case and accents are ignored, letters within a
+  second of each other join one search, and a letter that matches no title ends the search.
 
 ## RC-CHAT-LIST-4 Selection
 

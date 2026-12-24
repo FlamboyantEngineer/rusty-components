@@ -11,15 +11,17 @@ for line so both libraries answer the same hunks.
 - **1.1** `diff_lines(old, new)` answers equal, deleted and inserted hunks in order, each with
   its lines (without their breaks) and its first 1-based line number in the old and the new
   text; the hunks rebuild both texts.
-- **1.2** `split_lines` splits at `\n`, `\r\n` and `\r`; a final break ends the last line rather
+- **1.2** Lines end at `\n`, `\r\n` and `\r`; a final break ends the last line rather
   than starting an empty one.
 - **1.3** Past its work allowance the search stops refining and answers a correct, coarser diff.
 
 ## RC-DIFF-2 Word diff
 
-- **2.1** `diff_words(old, new)` diffs runs of letters, digits, marks and `_` (`split_words`),
-  and single other characters, answering equal, deleted and inserted runs of text.
-- **2.2** `diff_words_with` shares one `DiffWork` allowance across many diffs.
+- **2.1** `diff_words(old, new)` diffs runs of letters, digits, marks and `_`,
+  runs of spaces and single other characters, answering equal, deleted and inserted runs of text.
+- **2.2** A comparison that diffs the words of many lines or blocks shares one work allowance
+  among them; once it is spent, the changed middle of each diff left is one deletion and one
+  insertion.
 - **2.3** A run of only spaces between two changes folds into them, so a changed phrase reads as
   one change.
 

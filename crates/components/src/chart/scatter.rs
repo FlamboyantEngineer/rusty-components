@@ -272,6 +272,7 @@ impl ScatterChart {
         let mut marks = Vec::new();
         for (row, (slot, series)) in shown.iter().enumerate() {
             let color = series_color(&theme, *slot, series.tone);
+            let owner = marks::Series::new(id, &series.id);
             let mut order: Vec<(usize, &_)> = series
                 .points
                 .iter()
@@ -287,7 +288,8 @@ impl ScatterChart {
                     None => seen.next((point.x.to_bits(), point.y.to_bits())),
                 };
                 marks.push(Mark {
-                    key: (series.id.clone(), place),
+                    series: owner,
+                    place,
                     index,
                     row,
                     along: point.x,
@@ -297,7 +299,7 @@ impl ScatterChart {
             }
         }
         let spans = self.spans();
-        let describe = |_: usize, mark: &Mark| {
+        let describe = |_: usize, mark: &Mark<'_>| {
             let series = shown.get(mark.row)?.1;
             let point = series.points.get(mark.index)?;
             let coordinates = self.coordinates(point, spans);

@@ -468,10 +468,9 @@ impl<'a> Dialog<'a> {
         if on_top && self.primary.is_some() && !ctx.text_edit_focused() {
             control.run_primary = take_submit();
         }
-        // A pending action holds it open against every dismissal (RC-DIALOG-2.4).
-        let dismiss = self.dismissible();
-        let escape_dismiss = self.escape_dismiss;
-        let outside_dismiss = self.outside_dismiss;
+        let escape_dismiss = self.dismiss && self.escape_dismiss;
+        // A pending action holds it open against a press outside alone (RC-DIALOG-2.4).
+        let outside_dismiss = self.dismiss && self.outside_dismiss && !self.pending();
         let cancel_closes = self.cancel_closes;
         let size = self.size;
         let edge = self.side;
@@ -538,8 +537,8 @@ impl<'a> Dialog<'a> {
             &focus,
             open,
             [control.close, cancelled],
-            dismiss && escape_dismiss,
-            (dismiss && outside_dismiss && outside).then_some(CloseReason::Outside),
+            escape_dismiss,
+            (outside_dismiss && outside).then_some(CloseReason::Outside),
         );
         if closed.is_some() {
             ctx.data_mut(|data| data.remove_temp::<(u64, InitialFocus)>(opened_id));
@@ -700,7 +699,7 @@ impl<'a> Dialog<'a> {
         let title = self.title.clone();
         let description = self.description.clone();
         let close_button = self.close_button;
-        let dismiss = self.dismissible();
+        let dismiss = self.dismiss;
         let actions = self.header_actions.take();
         // The header is as tall as what it holds, not egui's control height: the body starts
         // 8 + 4 px under the title (RC-DIALOG-1.2).
@@ -766,12 +765,7 @@ impl<'a> Dialog<'a> {
             CancelSlot::Default => self.primary.is_some() || self.secondary.is_some(),
             CancelSlot::Hidden => false,
         };
-        shown && self.dismissible()
-    }
-
-    /// Whether the reader may dismiss it now: not refused, and no action pending.
-    fn dismissible(&self) -> bool {
-        self.dismiss && !self.pending()
+        shown && self.dismiss
     }
 
     /// Whether one of its actions is running.
@@ -811,7 +805,7 @@ impl<'a> Dialog<'a> {
         let primary_pending = self.primary.as_ref().is_some_and(|action| action.pending);
         let secondary_pending = self.secondary.as_ref().is_some_and(|action| action.pending);
         let tone = self.tone;
-        let dismiss = self.dismissible();
+        let dismiss = self.dismiss;
         let focus = self.focus;
         let footer_content = self.footer_content.take();
         let message = self

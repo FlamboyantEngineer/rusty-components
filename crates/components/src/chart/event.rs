@@ -121,13 +121,14 @@ impl EventChart {
     }
 
     /// The valid events by start, keeping their order at ties.
-    fn ordered(&self) -> Vec<&ChartEvent> {
-        let mut events: Vec<&ChartEvent> = self
+    fn ordered(&self) -> Vec<(usize, &ChartEvent)> {
+        let mut events: Vec<(usize, &ChartEvent)> = self
             .events
             .iter()
-            .filter(|event| event.is_valid())
+            .enumerate()
+            .filter(|(_, event)| event.is_valid())
             .collect();
-        events.sort_by(|a, b| a.start.total_cmp(&b.start));
+        events.sort_by(|(_, a), (_, b)| a.start.total_cmp(&b.start));
         events
     }
 
@@ -138,15 +139,15 @@ impl EventChart {
         let mut view = ViewState::load(ui, id, &self.view);
         let scale = self.view.scale;
         let ordered = self.ordered();
-        let drawable: Vec<&ChartEvent> = ordered
+        let drawable: Vec<(usize, &ChartEvent)> = ordered
             .iter()
             .copied()
-            .filter(|event| scale.forward(event.start).is_some())
+            .filter(|(_, event)| scale.forward(event.start).is_some())
             .collect();
         let extent = viewport::extent(
             drawable
                 .iter()
-                .flat_map(|event| [event.start, event.end.unwrap_or(event.start)]),
+                .flat_map(|(_, event)| [event.start, event.end.unwrap_or(event.start)]),
             scale,
         )
         .map(|ends| viewport::widen(ends, scale));
@@ -157,7 +158,7 @@ impl EventChart {
             columns: vec!["Point".to_owned(), "Start".to_owned(), "End".to_owned()],
             rows: ordered
                 .iter()
-                .map(|event| {
+                .map(|(_, event)| {
                     vec![
                         event.label.clone(),
                         self.write(event.start),
@@ -201,7 +202,7 @@ impl EventChart {
         ui: &mut Ui,
         id: egui::Id,
         memory: &mut frame::Memory,
-        events: &[&ChartEvent],
+        events: &[(usize, &ChartEvent)],
         extent: (f64, f64),
         view: &mut ViewState,
     ) -> (Option<frame::ValueRef>, (f64, f64)) {
@@ -236,9 +237,8 @@ impl EventChart {
         frame::paint_axis(ui, line, Side::Bottom, &ticks, false);
         let centre = rect.min.y + CENTRE_Y;
         let mut seen = marks::Places::default();
-        let marks: Vec<Mark> = events
+        let marks: Vec<Mark<'_>> = events
             .iter()
-            .enumerate()
             .filter(|(_, event)| {
                 event.start <= axis.domain.1 && event.end.unwrap_or(event.start) >= axis.domain.0
             })
@@ -259,8 +259,9 @@ impl EventChart {
                     ))
                 };
                 Some(Mark {
-                    key: (event.id.clone(), seen.next(&event.id)),
-                    index,
+                    series: marks::Series::new(id, &event.id),
+                    place: seen.next(&event.id),
+                    index: *index,
                     row: 0,
                     along: event.start,
                     hit,
@@ -268,8 +269,8 @@ impl EventChart {
                 })
             })
             .collect();
-        let describe = |_: usize, mark: &Mark| {
-            let event = events.get(mark.index)?;
+        let describe = |_: usize, mark: &Mark<'_>| {
+            let event = self.events.get(mark.index)?;
             let detail = self.detail(event);
             let name = format!("{}, {detail}", event.label);
             let tip = Tip {

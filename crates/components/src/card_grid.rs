@@ -6,7 +6,11 @@ use std::collections::BTreeSet;
 use egui::{IdSalt, Key, Rect, Response, Role, Sense, Ui, UiBuilder, pos2, vec2};
 use rusty_theme::Theme;
 
-use crate::{CardSelection, SelectionMode, common::paint_focus_halo, fit::hold_arrows};
+use crate::{
+    CardSelection, SelectionMode,
+    common::paint_focus_halo,
+    fit::{grid_target, hold_arrows},
+};
 
 /// One card of a [`CardGrid`] (`CardGridItem`).
 #[derive(Clone, Debug)]
@@ -190,7 +194,6 @@ impl CardGrid {
         let mut selection_changed = false;
         let mut action = None;
         let mut focused: Option<usize> = None;
-        let mut step: Option<Key> = None;
         let top = ui.cursor().min;
         let mut y = top.y;
         for (row_index, row) in items.chunks(columns).enumerate() {
@@ -275,20 +278,6 @@ impl CardGrid {
                 if response.has_focus() {
                     focused = Some(index);
                     hold_arrows(ui, &response);
-                    let keys = ui.input(|input| {
-                        let pressed = |key| input.key_pressed(key) && !input.modifiers.any();
-                        [
-                            Key::ArrowLeft,
-                            Key::ArrowRight,
-                            Key::ArrowUp,
-                            Key::ArrowDown,
-                            Key::Home,
-                            Key::End,
-                        ]
-                        .into_iter()
-                        .find(|key| pressed(*key))
-                    });
-                    step = keys;
                     let (enter, space) = ui.input(|input| {
                         (
                             crate::common::press::down(input, Key::Enter),
@@ -320,18 +309,8 @@ impl CardGrid {
         // Arrow keys in two dimensions, Home and End, typeahead (RC-CARD-5.1).
         if let Some(from) = focused {
             let count = items.len();
-            let usable_at = |i: &usize| items.get(*i).is_some_and(|item| usable(&item.key));
-            let target = match step {
-                Some(Key::ArrowRight) => (from + 1..count).find(usable_at),
-                Some(Key::ArrowLeft) => (0..from).rev().find(usable_at),
-                Some(Key::ArrowDown) => (from + columns..count).step_by(columns).find(usable_at),
-                Some(Key::ArrowUp) => from
-                    .checked_sub(columns)
-                    .and_then(|above| (0..=above).rev().step_by(columns).find(usable_at)),
-                Some(Key::Home) => (0..count).find(usable_at),
-                Some(Key::End) => (0..count).rev().find(usable_at),
-                _ => None,
-            };
+            let usable_at = |i: usize| items.get(i).is_some_and(|item| usable(&item.key));
+            let target = grid_target(ui, from, columns, count, usable_at);
             // Typeahead wins over a step pressed in the same pass.
             let target = memory
                 .typeahead

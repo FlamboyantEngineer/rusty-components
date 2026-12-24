@@ -22,7 +22,7 @@ use crate::glyph::Glyph;
 use crate::overlay::Focus;
 use crate::strings;
 use crate::theme::radius;
-use crate::zoom_control::{DEFAULT_ZOOM_LEVELS, ZoomControl, find_next_zoom_level};
+use crate::zoom_control::{DEFAULT_ZOOM_LEVELS, ZoomControl, find_next_zoom_level, zoom_key};
 use crate::zoom_view::{self, ZoomView};
 use crate::{BodyLayout, Dialog, DialogFocus, DialogSize};
 
@@ -473,12 +473,8 @@ impl<'a> MediaViewer<'a> {
                 } else {
                     moved = false;
                 }
-                let up = input.consume_key(none, Key::Plus)
-                    || input.consume_key(Modifiers::SHIFT, Key::Plus)
-                    || input.consume_key(none, Key::Equals);
-                let down = input.consume_key(none, Key::Minus);
-                if ready
-                    && (up || down)
+                if let Some(up) = zoom_key(input, none)
+                    && ready
                     && let Some(level) = find_next_zoom_level(&DEFAULT_ZOOM_LEVELS, zoom.get(), up)
                 {
                     ask(level);

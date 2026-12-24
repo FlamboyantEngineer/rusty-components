@@ -8,12 +8,16 @@ use egui_kittest::{
 };
 #[cfg(feature = "code")]
 use rusty_components::{CodeEditor, CodeField, ExpressionField};
+use rusty_components::{
+    ColorField, DateTimeField, Decimal, InlineTextField, Input, InputGroup, MaskedTextField,
+    NumberField, SearchField, TextField, Textarea,
+};
 #[cfg(feature = "conversation")]
 use rusty_components::{ComposerMessage, MessageComposer};
-use rusty_components::{
-    InlineTextField, Input, InputGroup, MaskedTextField, NumberField, SearchField, TextField,
-    Textarea,
-};
+#[cfg(feature = "rich-text")]
+use rusty_components::{RichTextDocument, RichTextEditor};
+#[cfg(feature = "canvas")]
+use rusty_components::{SignaturePad, SignatureValue};
 
 /// A text control over `value`, disabled when the last argument says so; tells whether it
 /// reported a change or a commit.
@@ -240,4 +244,158 @@ fn a_read_only_number_field_offers_no_edit() {
     assert_eq!(field.value().as_deref(), Some("5"));
     assert!(!data.supports_action(Action::SetValue));
     assert!(!data.supports_action(Action::ReplaceSelectedText));
+}
+
+/// How the host holds a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lock {
+    Open,
+    Disabled,
+    ReadOnly,
+}
+
+/// What the fields of the next test edit, one value for each kind.
+struct Record {
+    lock: Lock,
+    text: String,
+    number: Option<Decimal>,
+    date: Option<String>,
+    color: Option<String>,
+    #[cfg(feature = "canvas")]
+    signature: Option<SignatureValue>,
+    #[cfg(feature = "rich-text")]
+    document: RichTextDocument,
+    changed: bool,
+    commits: usize,
+}
+
+/// Draws a field, read-only when asked: whether it changed and committed.
+type Show = fn(&mut Ui, &mut Record, bool) -> (bool, bool);
+
+fn fields() -> Vec<(&'static str, Show)> {
+    vec![
+        ("TextField", |ui, record, read_only| {
+            let shown = TextField::new("F", &mut record.text)
+                .read_only(read_only)
+                .show(ui);
+            (shown.changed, shown.committed.is_some())
+        }),
+        ("NumberField", |ui, record, read_only| {
+            let shown = NumberField::new("F", &mut record.number)
+                .read_only(read_only)
+                .show(ui);
+            (shown.response.changed(), shown.committed)
+        }),
+        ("InlineTextField", |ui, record, read_only| {
+            let shown = InlineTextField::new("F", &record.text)
+                .read_only(read_only)
+                .show(ui);
+            (shown.response.changed(), shown.committed.is_some())
+        }),
+        ("DateTimeField", |ui, record, read_only| {
+            let shown = DateTimeField::date("F", &mut record.date)
+                .read_only(read_only)
+                .show(ui);
+            (shown.changed, shown.committed)
+        }),
+        ("ColorField", |ui, record, read_only| {
+            let shown = ColorField::new("F", &mut record.color)
+                .allows_typing(true)
+                .read_only(read_only)
+                .show(ui);
+            (shown.changed, shown.committed)
+        }),
+        #[cfg(feature = "canvas")]
+        ("SignaturePad", |ui, record, read_only| {
+            let shown = SignaturePad::new("F", &mut record.signature)
+                .read_only(read_only)
+                .show(ui);
+            (shown.changed, shown.committed)
+        }),
+        #[cfg(feature = "rich-text")]
+        ("RichTextEditor", |ui, record, read_only| {
+            let shown = RichTextEditor::new("F", &mut record.document)
+                .read_only(read_only)
+                .show(ui);
+            (shown.changed, shown.committed.is_some())
+        }),
+    ]
+}
+
+fn record_of(show: Show) -> Harness<'static, Record> {
+    Harness::new_ui_state(
+        move |ui, record: &mut Record| {
+            ui.scope(|ui| {
+                if record.lock == Lock::Disabled {
+                    ui.disable();
+                }
+                let (changed, committed) = show(ui, record, record.lock == Lock::ReadOnly);
+                record.changed |= changed;
+                record.commits += usize::from(committed);
+            });
+            ui.add(Input::new(&mut String::new()).label("Other"));
+        },
+        Record {
+            lock: Lock::Open,
+            text: "a".to_owned(),
+            number: Some(1.into()),
+            date: Some("2026-03-04".to_owned()),
+            color: Some("#112233".to_owned()),
+            #[cfg(feature = "canvas")]
+            signature: Some(SignatureValue::Typed("A".to_owned())),
+            #[cfg(feature = "rich-text")]
+            document: RichTextDocument::empty(),
+            changed: false,
+            commits: 0,
+        },
+    )
+}
+
+/// Focuses the field and edits it: a date's month, or the text.
+fn edit(harness: &mut Harness<'_, Record>, name: &str) {
+    if name == "DateTimeField" {
+        harness.get_by_label("Month, F").focus();
+        harness.run();
+        harness.key_press(Key::ArrowUp);
+        harness.run();
+        return;
+    }
+    harness
+        .get_by(|node| {
+            node.label().as_deref() == Some("F")
+                && matches!(node.role(), Role::TextInput | Role::MultilineTextInput)
+        })
+        .focus();
+    harness.run();
+    harness.key_press(Key::End);
+    harness.run();
+    if name == "ColorField" {
+        harness.key_press(Key::Backspace);
+        harness.run();
+    }
+    harness.event(Event::Text("7".to_owned()));
+    harness.run();
+}
+
+// RC-FIELD-6.7: a field locked in the middle of an edit commits nothing, neither then nor while it
+// stays locked, where leaving it open commits once.
+#[test]
+fn a_field_commits_nothing_in_the_frame_it_is_locked() {
+    for (name, show) in fields() {
+        let mut harness = record_of(show);
+        edit(&mut harness, name);
+        assert!(harness.state().changed, "{name} took no edit");
+        harness.get_by_label("Other").focus();
+        harness.run();
+        assert_eq!(harness.state().commits, 1, "{name} left open");
+        for lock in [Lock::Disabled, Lock::ReadOnly] {
+            let mut harness = record_of(show);
+            edit(&mut harness, name);
+            harness.state_mut().lock = lock;
+            harness.run();
+            harness.get_by_label("Other").focus();
+            harness.run();
+            assert_eq!(harness.state().commits, 0, "{name}, {lock:?}");
+        }
+    }
 }

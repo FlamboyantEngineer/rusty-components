@@ -12,7 +12,9 @@ searched, and can list the ticked values first. The owner keeps the ticked value
   strong, muted and uppercase, naming a `Group` of small checkboxes, one per shown option in
   order, 2 px apart, each the full width with its label (truncated) after the mark and, when the
   option has a `count`, the count in English grouping (`1,284`), sm and muted, at the end, 8 px
-  from the label at least. The parts stand 6 px apart. A disabled option cannot be ticked.
+  from the label at least. The parts stand 6 px apart. A disabled option cannot be ticked. A
+  checkbox takes the keys of [Checkbox](CHOICE.md): a press of Space ticks it once however long
+  the key is held, and Enter ticks nothing.
 - **1.2** A tick writes the ticked values in option order, then any ticked values no option shows,
   in their previous order, so a value whose option is gone for now stays ticked; `changed`
   reports it.

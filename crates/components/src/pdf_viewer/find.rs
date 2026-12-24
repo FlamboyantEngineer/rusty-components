@@ -63,7 +63,7 @@ pub struct PdfSearch {
     /// The current match, zero-based.
     pub current: Option<usize>,
     /// Every match in order, only while the viewer draws no find controls of its own.
-    pub results: Vec<PdfSearchResult>,
+    pub results: Arc<[PdfSearchResult]>,
 }
 
 /// What the find keeps between frames.
@@ -72,6 +72,9 @@ pub(super) struct FindState {
     pub query: String,
     pub options: PdfSearchOptions,
     pub matches: Vec<PdfMatch>,
+    /// The matches as the response lists them, until they change: written out once, when a caller
+    /// draws the find controls (RC-PDF-VIEWER-5.9).
+    results: Option<Arc<[PdfSearchResult]>>,
     /// The query and matching options the matches were found for.
     searched: Option<(String, (bool, bool, bool))>,
     /// The pages the matches were found in.
@@ -92,6 +95,7 @@ impl FindState {
     /// Forgets the matches of a closed document.
     pub(super) fn reset(&mut self) {
         self.matches.clear();
+        self.results = None;
         self.searched = None;
         self.searched_pages.clear();
         self.current = None;
@@ -113,6 +117,7 @@ impl FindState {
         self.searched = Some((key.0.to_owned(), key.1));
         self.searched_pages.clear();
         self.matches.clear();
+        self.results = None;
         self.current = None;
         self.written_index = None;
         true
@@ -129,6 +134,7 @@ impl FindState {
         pages.sort_unstable_by_key(|(page, _)| *page);
         for &(page, text) in &pages {
             self.searched_pages.insert(page);
+            self.results = None;
             let found = find_matches([(page, text.as_ref())], &self.query, self.options);
             let at = self.matches.partition_point(|m| m.page < page);
             if let Some(current) = self.current.as_mut().filter(|current| **current >= at) {
@@ -337,8 +343,8 @@ impl PdfViewer<'_> {
     }
 
     /// The find as the response reports it.
-    pub(super) fn search_report(&self, inner: &Inner) -> PdfSearch {
-        let find = &inner.find;
+    pub(super) fn search_report(&self, inner: &mut Inner) -> PdfSearch {
+        let find = &mut inner.find;
         let blank = find.query.trim().is_empty();
         let status = if blank {
             PdfSearchStatus::Idle
@@ -352,21 +358,22 @@ impl PdfViewer<'_> {
             PdfSearchStatus::Ready
         };
         let results = if self.find_controls {
-            Vec::new()
+            Arc::default()
         } else {
-            find.matches
-                .iter()
-                .map(|found| PdfSearchResult {
-                    page: found.page,
-                    text: inner
-                        .texts
-                        .get(&found.page)
-                        .map(|text| text.slice(found.start..found.end))
-                        .unwrap_or_default(),
-                    start: found.start,
-                    end: found.end,
-                })
-                .collect()
+            let (matches, texts) = (&find.matches, &inner.texts);
+            let write = |found: &PdfMatch| PdfSearchResult {
+                page: found.page,
+                text: texts
+                    .get(&found.page)
+                    .map(|text| text.slice(found.start..found.end))
+                    .unwrap_or_default(),
+                start: found.start,
+                end: found.end,
+            };
+            let listed = find
+                .results
+                .get_or_insert_with(|| matches.iter().map(write).collect());
+            Arc::clone(listed)
         };
         PdfSearch {
             query: find.query.clone(),

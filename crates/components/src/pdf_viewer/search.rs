@@ -40,7 +40,7 @@ impl PdfSearchOptions {
 
 /// One occurrence of the query, as character offsets into its page's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct PdfMatch {
+pub(crate) struct PdfMatch {
     /// The page, zero-based.
     pub page: usize,
     /// The first character.

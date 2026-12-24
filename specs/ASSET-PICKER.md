@@ -38,5 +38,8 @@ Not ported: aborting the previous search (the owner drops it on the next `search
 - **1.3** With `cancellable` the actions, at the end of the row, start with Cancel (`cancelled`).
   The choice belongs to one `search_key`: a new key clears it at once and hides the old results
   for that pass, so Insert waits for a choice in the new source even if a key is reused.
+- **1.5** Only the results in view draw their thumbnail and name; the others keep their place, role
+  and name for the keyboard and assistive technology, and a thumbnail loads when its result first
+  comes into view.
 - **1.4** A new `search_key` (such as a folder) asks for the shown query again from its first page
   and drops a pending typed search; an unchanged key never searches again.

@@ -155,17 +155,45 @@ pub(crate) fn hold_arrows(ui: &Ui, response: &Response) {
 
 /// [`hold_arrows`] for the focused widget `id`, where the caller has no `Response`.
 pub(crate) fn hold_arrows_of(ui: &Ui, id: Id) {
-    crate::common::rove::keep_arrows(ui.ctx(), id);
+    hold_arrows_along(ui, id, Arrows::Both);
+}
+
+/// [`hold_arrows_of`] for the arrows of one axis only. A bar the widget stands in keeps Left and
+/// Right where the widget has no use for them.
+pub(crate) fn hold_arrows_along(ui: &Ui, id: Id, arrows: Arrows) {
+    let (horizontal_arrows, vertical_arrows) = match arrows {
+        Arrows::Horizontal => (true, false),
+        Arrows::Vertical => (false, true),
+        Arrows::Both | Arrows::Rising => (true, true),
+    };
+    if horizontal_arrows {
+        crate::common::rove::keep_arrows(ui.ctx(), id);
+    }
     ui.memory_mut(|memory| {
         memory.set_focus_lock_filter(
             id,
             EventFilter {
-                horizontal_arrows: true,
-                vertical_arrows: true,
+                horizontal_arrows,
+                vertical_arrows,
                 ..EventFilter::default()
             },
         );
     });
+}
+
+/// [`hold_arrows_of`] for the focused row `id` of a selection that Escape clears (`clears`): egui
+/// would drop focus on it.
+pub(crate) fn hold_row_keys(ui: &Ui, id: Id, clears: bool) {
+    hold_arrows_of(ui, id);
+    if clears {
+        let filter = EventFilter {
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            escape: true,
+            ..EventFilter::default()
+        };
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(id, filter));
+    }
 }
 
 /// Asks for the on-screen keyboard and the input method at `rect`, for a focused control that reads
@@ -267,32 +295,61 @@ pub(crate) enum Step {
     Last,
 }
 
-/// Reads the move pressed this frame, with no modifier held: `vertical` groups move with Up and
-/// Down, horizontal ones with Left and Right, mirrored right to left (`rtl`).
-pub(crate) fn step_pressed(ui: &Ui, vertical: bool, rtl: bool) -> Option<Step> {
+/// The arrow keys that move along a group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Arrows {
+    /// Right goes on, Left back.
+    Horizontal,
+    /// Down goes on, Up back.
+    Vertical,
+    /// Right and Down go on, as in a group of radios.
+    Both,
+    /// Right and Up go on, as on a scale.
+    Rising,
+}
+
+impl Arrows {
+    /// The arrows of a group that stands upright, or lies in a row.
+    pub(crate) fn upright(vertical: bool) -> Self {
+        if vertical {
+            Self::Vertical
+        } else {
+            Self::Horizontal
+        }
+    }
+}
+
+/// Reads the move pressed this frame, with no modifier held (RC-FOCUS-1.8): Left and Right are
+/// mirrored right to left (`rtl`).
+pub(crate) fn step_pressed(ui: &Ui, arrows: Arrows, rtl: bool) -> Option<Step> {
     if ui.input(|input| input.modifiers.any()) {
         return None;
     }
-    step_pressed_with_modifiers(ui, vertical, rtl)
+    step_pressed_with_modifiers(ui, arrows, rtl)
 }
 
 /// [`step_pressed`] for a list whose selection reads Shift and Ctrl or Cmd with the move; Alt
 /// still belongs to others.
-pub(crate) fn step_pressed_with_modifiers(ui: &Ui, vertical: bool, rtl: bool) -> Option<Step> {
+pub(crate) fn step_pressed_with_modifiers(ui: &Ui, arrows: Arrows, rtl: bool) -> Option<Step> {
     ui.input(|input| {
         if input.modifiers.alt {
             return None;
         }
-        let (forward, back) = if vertical {
-            (Key::ArrowDown, Key::ArrowUp)
-        } else if rtl {
-            (Key::ArrowLeft, Key::ArrowRight)
+        let along = if rtl {
+            [Key::ArrowLeft, Key::ArrowRight]
         } else {
-            (Key::ArrowRight, Key::ArrowLeft)
+            [Key::ArrowRight, Key::ArrowLeft]
         };
-        if input.key_pressed(forward) {
+        let down = [Key::ArrowDown, Key::ArrowUp];
+        let pairs = match arrows {
+            Arrows::Horizontal => [along; 2],
+            Arrows::Vertical => [down; 2],
+            Arrows::Both => [along, down],
+            Arrows::Rising => [along, [Key::ArrowUp, Key::ArrowDown]],
+        };
+        if pairs.iter().any(|&[forward, _]| input.key_pressed(forward)) {
             Some(Step::Next)
-        } else if input.key_pressed(back) {
+        } else if pairs.iter().any(|&[_, back]| input.key_pressed(back)) {
             Some(Step::Previous)
         } else if input.key_pressed(Key::Home) {
             Some(Step::First)
@@ -312,12 +369,45 @@ pub(crate) fn step_target(
     count: usize,
     usable: impl Fn(usize) -> bool,
 ) -> Option<usize> {
+    stride_target(step, from, 1, count, usable)
+}
+
+/// [`step_target`] in strides of `stride` items, which in a grid with that many columns stay in the
+/// column.
+fn stride_target(
+    step: Step,
+    from: usize,
+    stride: usize,
+    count: usize,
+    usable: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let usable = |&index: &usize| usable(index);
     match step {
-        Step::Next => (from + 1..count).find(|&index| usable(index)),
-        Step::Previous => (0..from).rev().find(|&index| usable(index)),
-        Step::First => (0..count).find(|&index| usable(index)),
-        Step::Last => (0..count).rev().find(|&index| usable(index)),
+        Step::Next => (from + stride..count).step_by(stride).find(usable),
+        Step::Previous => (0..from)
+            .rev()
+            .skip(stride - 1)
+            .step_by(stride)
+            .find(usable),
+        Step::First => (0..count).find(usable),
+        Step::Last => (0..count).rev().find(usable),
     }
+}
+
+/// The cell the key pressed this frame reaches from `from` in a grid of `count` cells in rows of
+/// `columns`, passing over those `usable` refuses: Left and Right go on into the row before or
+/// after, Up and Down stay in the column, Home and End reach the grid's first and last cell.
+pub(crate) fn grid_target(
+    ui: &Ui,
+    from: usize,
+    columns: usize,
+    count: usize,
+    usable: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let (step, stride) = step_pressed(ui, Arrows::Horizontal, false)
+        .map(|step| (step, 1))
+        .or_else(|| step_pressed(ui, Arrows::Vertical, false).map(|step| (step, columns)))?;
+    stride_target(step, from, stride.max(1), count, usable)
 }
 
 /// The position Page Down (or with `down` false Page Up) reaches among `count` items from `from`:
@@ -529,6 +619,20 @@ mod tests {
         assert_eq!(kept, vec![0, 3, 4]);
         let narrow = kept_items(&sizes, &priorities, 10.0, 0.0, 20.0, CollapseFrom::Start, 2);
         assert_eq!(narrow, vec![0, 4]);
+    }
+
+    // RC-CARD-5.1: across a grid a step passes over what cannot be used and stays in its column, also
+    // above a short last row.
+    #[test]
+    fn strides_stay_in_the_column() {
+        let usable = |index: usize| index != 4;
+        let to = |step, from, stride| stride_target(step, from, stride, 8, usable);
+        assert_eq!(to(Step::Next, 3, 1), Some(5));
+        assert_eq!(to(Step::Next, 1, 3), Some(7), "past the cell below");
+        assert_eq!(to(Step::Previous, 7, 3), Some(1));
+        assert_eq!(to(Step::Next, 5, 3), None, "nothing below in the column");
+        assert_eq!(to(Step::Previous, 2, 3), None);
+        assert_eq!(to(Step::Last, 0, 3), Some(7));
     }
 
     // RC-LIST-ROW-1.2: the nearest usable item, after its place first, then before it.

@@ -46,13 +46,14 @@ fn describe(selection: &EmojiSelection) -> String {
     }
 }
 
-/// The note of the first section: the web labs bundle no Twemoji images (RC-LABS-2.2).
+/// The note of the first section: the web labs bundle neither Twemoji images nor a
+/// monochrome emoji font (RC-LABS-2.2).
 #[cfg(not(target_arch = "wasm32"))]
 const NOTE: &str = "Color emoji from the system's emoji font, as ui-components draws them, falling back to the bundled Twemoji images (CC-BY 4.0, Twitter and contributors) for an emoji the font lacks; switch to compare. Search by name, shortcode, keyword or the emoji itself; Down moves into the grid, Enter chooses. Arrow keys, Home, End and typed letters move in the grid. The choice leads the Recently used tab; custom emoji have their own tab, and one whose image fails shows its shortcode.";
 #[cfg(target_arch = "wasm32")]
-const NOTE: &str = "Color emoji from the browser's emoji font, as ui-components draws them; switch to compare with the font's monochrome glyphs. The web labs bundle no Twemoji images: the native labs show them. Search by name, shortcode, keyword or the emoji itself; Down moves into the grid, Enter chooses. Arrow keys, Home, End and typed letters move in the grid. The choice leads the Recently used tab; custom emoji have their own tab, and one whose image fails shows its shortcode.";
+const NOTE: &str = "Color emoji from the browser's emoji font, as ui-components draws them. The native labs also show the bundled Twemoji images and the monochrome glyphs. Search by name, shortcode, keyword or the emoji itself; Down moves into the grid, Enter chooses. Arrow keys, Home, End and typed letters move in the grid. The choice leads the Recently used tab; custom emoji have their own tab, and one whose image fails shows its shortcode.";
 
-/// The art switch: the native labs also offer the bundled Twemoji images.
+/// The art switch, which the web labs leave out: they have one drawing.
 #[cfg(not(target_arch = "wasm32"))]
 const ARTS: [(EmojiArt, &str); 3] = [
     (EmojiArt::System, "System font"),
@@ -60,16 +61,29 @@ const ARTS: [(EmojiArt, &str); 3] = [
     (EmojiArt::Font, "Monochrome"),
 ];
 #[cfg(target_arch = "wasm32")]
-const ARTS: [(EmojiArt, &str); 2] = [
-    (EmojiArt::System, "System font"),
-    (EmojiArt::Font, "Monochrome"),
-];
+const ARTS: [(EmojiArt, &str); 1] = [(EmojiArt::System, "System font")];
+
+/// The title, note and drawing of the narrowed picker.
+#[cfg(not(target_arch = "wasm32"))]
+const NARROWED: (&str, &str, EmojiArt) = (
+    "Monochrome, categories and versions",
+    "Drawn in the font's monochrome glyphs, which offers only what the font draws as one glyph; only food and nature, food first, up to Emoji 1.0, without the skin tone choice.",
+    EmojiArt::Font,
+);
+#[cfg(target_arch = "wasm32")]
+const NARROWED: (&str, &str, EmojiArt) = (
+    "Categories and versions",
+    "Only food and nature, food first, up to Emoji 1.0, without the skin tone choice.",
+    EmojiArt::System,
+);
 
 /// Emoji pickers: inline with recent and custom emoji, from a button, and narrowed.
 pub fn emoji_picker(ui: &mut Ui, state: &mut EmojiState) {
     install_lab_images(ui.ctx());
     section(ui, "Choose an emoji", NOTE, |ui| {
-        ui.add(SegmentedChoice::new(&mut state.art, ARTS).size(Size::Sm));
+        if cfg!(not(target_arch = "wasm32")) {
+            ui.add(SegmentedChoice::new(&mut state.art, ARTS).size(Size::Sm));
+        }
         let font = system_emoji_font();
         caption(
             ui,
@@ -82,7 +96,7 @@ pub fn emoji_picker(ui: &mut Ui, state: &mut EmojiState) {
                 }
                 (EmojiArt::System, None) => {
                     if cfg!(target_arch = "wasm32") {
-                        "No color emoji font: drawn in the font's monochrome glyphs".to_owned()
+                        "No color emoji font in this browser: emoji draw as boxes".to_owned()
                     } else {
                         "No system color emoji font: drawn from Twemoji".to_owned()
                     }
@@ -124,33 +138,29 @@ pub fn emoji_picker(ui: &mut Ui, state: &mut EmojiState) {
             });
         },
     );
-    section(
-        ui,
-        "Monochrome, categories and versions",
-        "Drawn in the font's monochrome glyphs, which offers only what the font draws as one glyph; only food and nature, food first, up to Emoji 1.0, without the skin tone choice.",
-        |ui| {
-            let picker = EmojiPicker::new("snacks")
-                .label("Snack picker")
-                .categories([EmojiCategory::Food, EmojiCategory::Nature])
-                .emoji_version(1.0)
-                .art(EmojiArt::Font)
-                .hide_skin_tones(true)
-                .show(ui);
-            if let Some(selection) = picker.chosen {
-                state.snack.push_str(&selection.text());
-            }
-            caption(ui, &format!("Chosen: {}", state.snack));
-        },
-    );
+    let (title, note, art) = NARROWED;
+    section(ui, title, note, |ui| {
+        let picker = EmojiPicker::new("snacks")
+            .label("Snack picker")
+            .categories([EmojiCategory::Food, EmojiCategory::Nature])
+            .emoji_version(1.0)
+            .art(art)
+            .hide_skin_tones(true)
+            .show(ui);
+        if let Some(selection) = picker.chosen {
+            state.snack.push_str(&selection.text());
+        }
+        caption(ui, &format!("Chosen: {}", state.snack));
+    });
 }
 
 #[cfg(test)]
 mod tests {
-    // RC-LABS-2.2: only the native labs take the bundled Twemoji images: the shared feature list
-    // leaves `color-emoji` out and the native target adds it, and natively the emoji lab offers the
-    // Twemoji drawing.
+    // RC-LABS-2.2: only the native labs take the bundled Twemoji images and the monochrome fonts:
+    // the shared feature list leaves both out and the native target adds them, and natively the
+    // emoji lab offers both drawings.
     #[test]
-    fn only_native_labs_offer_twemoji() {
+    fn only_native_labs_bundle_emoji() {
         let manifest = include_str!("../Cargo.toml");
         let shared = manifest
             .split("[dependencies]")
@@ -163,12 +173,17 @@ mod tests {
             .and_then(|rest| rest.split("] }").next())
             .unwrap_or_default();
         assert!(components.contains("\"system-emoji\""), "{components}");
-        assert!(!components.contains("\"color-emoji\""), "{components}");
+        for bundled in ["color-emoji", "monochrome-emoji"] {
+            assert!(!components.contains(bundled), "{components}");
+        }
         let native = manifest
             .split("[target.'cfg(not(target_arch = \"wasm32\"))'.dependencies]")
             .nth(1)
             .unwrap_or_default();
-        assert!(native.contains("features = [\"color-emoji\"]"), "{native}");
+        assert!(
+            native.contains("features = [\"color-emoji\", \"monochrome-emoji\"]"),
+            "{native}"
+        );
         let labels: Vec<&str> = super::ARTS.iter().map(|(_, label)| *label).collect();
         assert_eq!(labels, ["System font", "Twemoji", "Monochrome"]);
     }

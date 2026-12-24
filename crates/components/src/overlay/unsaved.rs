@@ -45,7 +45,7 @@ pub enum LeaveDecision {
     /// Discard these editors' changes, then leave (RC-UNSAVED-2.4).
     Discard(Vec<String>),
     /// Save these editors, then call [`UnsavedChangesGuard::finish_save`]; the question stays
-    /// open, pending, meanwhile (RC-UNSAVED-2.3).
+    /// open, pending, until then or until the reader stays (RC-UNSAVED-2.3).
     Save(Vec<String>),
     /// The save finished: leave.
     Leave,
@@ -201,10 +201,11 @@ impl UnsavedChangesGuard {
 
     /// Ends a save the guard reported with [`LeaveDecision::Save`]: `Ok` closes the question and
     /// the next [`Self::show`] reports [`LeaveDecision::Leave`]; `Err` keeps it open with the
-    /// error in its footer.
+    /// error in its footer. It does nothing once the reader chose to stay instead of waiting
+    /// (RC-UNSAVED-2.5).
     pub fn finish_save(&self, ctx: &Context, result: Result<(), String>) {
         let mut state = self.state(ctx);
-        if let Some(question) = &mut state.question {
+        if let Some(question) = state.question.as_mut().filter(|asked| asked.saving) {
             question.saving = false;
             match result {
                 Ok(()) => question.saved = true,

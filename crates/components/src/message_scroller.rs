@@ -6,10 +6,10 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
-use egui::{Align, Key, Layout, Modifiers, Rect, Response, Role, Sense, Ui, UiBuilder, pos2, vec2};
-use rusty_theme::{Size, Theme};
+use egui::{Align, Key, Layout, Modifiers, Response, Role, Sense, Ui, UiBuilder, vec2};
 
-use crate::{Announcer, Button, Glyph, Politeness, Variant, strings};
+use crate::scroll_feed::{Feed, PADDING, Rows, Span, jump_button, page_step, settle, spacer};
+use crate::{Announcer, Button, Glyph, Politeness, strings};
 
 /// How the scroller moves as messages arrive (`scrollMode`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -103,12 +103,7 @@ struct Memory {
     anchors: HashMap<String, bool>,
     pending: HashSet<String>,
     heights: Vec<(Option<String>, f32)>,
-    offset: f32,
-    following: bool,
-    anchor: Option<String>,
-    place: Option<(String, f32)>,
-    content: f32,
-    viewport: f32,
+    feed: Feed,
     open_at: Option<String>,
     /// The opening position, held against measured heights until it settles.
     settle: Option<Settle>,
@@ -148,13 +143,12 @@ pub struct MessageScroller<'a> {
     buttons: Vec<(ScrollerEdge, Option<String>)>,
 }
 
-/// The viewport's padding and the rows' gap (`padding: 12px`, `margin-block-end: 12px`).
-const PADDING: f32 = 12.0;
+/// How near an edge counts as there.
+const EDGE: f32 = 1.0;
 
 impl Memory {
-    /// Where the view settles this frame, from the tops measured this frame: the anchor's row,
-    /// the end it follows or settles to, the row it opened at, or, while the reader `still` does
-    /// not scroll, the row it was placed at.
+    /// Where the view settles this frame, from the tops measured this frame: where the feed does,
+    /// or, neither anchored nor following, at the end or row it opened at.
     fn target(
         &self,
         anchor_top: Option<f32>,
@@ -162,20 +156,16 @@ impl Memory {
         still: bool,
         measured_top: &dyn Fn(&str) -> Option<f32>,
     ) -> Option<f32> {
-        if let Some(top) = anchor_top {
-            Some(top - PADDING)
-        } else if self.following {
-            Some(limit)
-        } else if let Some(settle) = &self.settle {
-            match settle {
+        if anchor_top.is_none()
+            && !self.feed.following
+            && let Some(settle) = &self.settle
+        {
+            return match settle {
                 Settle::End => Some(limit),
                 Settle::Row(key) => measured_top(key).map(|top| top - PADDING),
-            }
-        } else if still && let Some((key, delta)) = &self.place {
-            measured_top(key).map(|top| top - delta)
-        } else {
-            None
+            };
         }
+        self.feed.target(anchor_top, limit, still, measured_top)
     }
 
     /// Each item's height as last frame measured it, by its message where it has one, else by
@@ -221,7 +211,7 @@ impl Memory {
         } else if opening == ScrollerOpening::Start {
             0.0
         } else {
-            self.following = follows;
+            self.feed.following = follows;
             self.settle = Some(Settle::End);
             limit
         }
@@ -251,8 +241,8 @@ impl Memory {
         });
         if mode == ScrollerMode::Anchor && newly_marked {
             if self.opened {
-                self.anchor.clone_from(&last_anchor);
-                self.following = true;
+                self.feed.anchor.clone_from(&last_anchor);
+                self.feed.following = true;
             } else {
                 self.open_at.clone_from(&last_anchor);
             }
@@ -261,14 +251,14 @@ impl Memory {
             self.open_at.clone_from(&last_anchor);
         }
         if mode != ScrollerMode::Anchor {
-            self.anchor = None;
+            self.feed.anchor = None;
         }
-        if let Some(anchor) = &self.anchor
+        if let Some(anchor) = &self.feed.anchor
             && !items
                 .iter()
                 .any(|i| i.message_id.as_ref() == Some(anchor) && i.scroll_anchor)
         {
-            self.anchor = None;
+            self.feed.anchor = None;
         }
         let mut count = 0;
         let streaming: HashMap<&str, bool> = items
@@ -307,7 +297,7 @@ impl Memory {
 /// viewport less a line, Home and End to the ends.
 fn scroll_keys(ui: &Ui, offset: f32, viewport: f32, limit: f32) -> f32 {
     let step = |key: Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
-    let page = (viewport - 40.0).max(40.0);
+    let page = page_step(viewport);
     let next = if step(Key::ArrowDown) {
         offset + 40.0
     } else if step(Key::ArrowUp) {
@@ -389,7 +379,6 @@ impl<'a> MessageScroller<'a> {
     ) -> ScrollerResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let ctx = ui.ctx().clone();
-        let theme = Theme::of(ui);
         let memory_id = id.with("memory");
         let mut memory: Memory = ctx
             .data_mut(|d| d.remove_temp(memory_id))
@@ -405,12 +394,7 @@ impl<'a> MessageScroller<'a> {
 
         // Estimates from last frame.
         let heights = memory.estimated_heights(self.items);
-        let mut tops = Vec::with_capacity(heights.len());
-        let mut y = PADDING;
-        for h in &heights {
-            tops.push(y);
-            y += h + PADDING;
-        }
+        let rows = Rows::stack(PADDING, heights);
         let height = self
             .height
             .unwrap_or_else(|| ui.available_height())
@@ -421,34 +405,20 @@ impl<'a> MessageScroller<'a> {
                 .iter()
                 .position(|i| i.message_id.as_deref() == Some(key))
         };
-        let spacer = |bottom: f32, anchor_top: Option<f32>| {
-            anchor_top.map_or(0.0, |top| {
-                (viewport - PADDING - (bottom - (top - PADDING))).max(0.0)
-            })
-        };
-        let top_at = |index: usize| tops.get(index).copied();
-        let anchor_top_est = memory.anchor.as_deref().and_then(index_of).and_then(top_at);
-        let content_est = y + spacer(y - PADDING, anchor_top_est);
+        let reserve =
+            |bottom: f32, top: Option<f32>| top.map_or(0.0, |top| spacer(viewport, bottom, top));
+        let top_of = |key: &str| index_of(key).and_then(|index| rows.top(index));
+        let anchor_top_est = memory.feed.anchor.as_deref().and_then(top_of);
+        let content_est = rows.bottom + PADDING + reserve(rows.bottom, anchor_top_est);
         let limit_est = (content_est - viewport).max(0.0);
 
         // Where to start this frame.
-        let mut offset = memory.offset;
-        if !memory.opened && !self.items.is_empty() {
-            let open_top = memory
-                .open_at
-                .as_deref()
-                .and_then(index_of)
-                .and_then(top_at);
-            offset = memory.open(open_top, self.opening, (limit_est, follows));
-        } else if let Some(top) = anchor_top_est {
-            offset = top - PADDING;
-        } else if memory.following {
-            offset = limit_est;
-        } else if let Some((key, delta)) = &memory.place
-            && let Some(top) = index_of(key).and_then(top_at)
-        {
-            offset = top - delta;
-        }
+        let offset = if !memory.opened && !self.items.is_empty() {
+            let open_top = memory.open_at.as_deref().and_then(top_of);
+            memory.open(open_top, self.opening, (limit_est, follows))
+        } else {
+            memory.feed.start(anchor_top_est, limit_est, &top_of)
+        };
         let used = offset.clamp(0.0, limit_est);
 
         // The viewport: a named region that is a keyboard scroll stop.
@@ -456,7 +426,7 @@ impl<'a> MessageScroller<'a> {
             .label
             .clone()
             .unwrap_or_else(|| strings::CONVERSATION.to_owned());
-        let mut measured: Vec<Option<(f32, f32)>> = vec![None; self.items.len()];
+        let mut measured: Vec<Option<Span>> = vec![None; self.items.len()];
         let mut anchor_top = None;
         let width = ui.available_width();
         let region = UiBuilder::new()
@@ -505,12 +475,13 @@ impl<'a> MessageScroller<'a> {
                             if let Some(slot) = measured.get_mut(index) {
                                 *slot = Some((top - origin, rect.max.y.max(top) - top));
                             }
-                            if memory.anchor.is_some() && memory.anchor == item.message_id {
+                            if memory.feed.anchor.is_some() && memory.feed.anchor == item.message_id
+                            {
                                 anchor_top = Some(top - origin);
                             }
                         }
                         let bottom = ui.min_rect().max.y - origin;
-                        let space = spacer(bottom, anchor_top);
+                        let space = reserve(bottom, anchor_top);
                         if space > 0.0 {
                             ui.add_space(space);
                         }
@@ -525,28 +496,23 @@ impl<'a> MessageScroller<'a> {
         crate::common::access::info_labeled(&response, Role::Region, true, &label);
         let content = scroll.content_size.y;
         let at = scroll.state.clamped_offset().y;
-        let limit = (content - viewport).max(0.0);
         memory.heights = self
             .items
             .iter()
             .zip(&measured)
             .map(|(item, m)| (item.message_id.clone(), m.map_or(40.0, |(_, h)| h)))
             .collect();
-        let previous_limit = (memory.content - memory.viewport).max(0.0);
-        memory.content = content;
-        memory.viewport = viewport;
         if !self.items.is_empty() {
             memory.opened = true;
             memory.open_at = None;
         }
 
         // The reader's scrolling stops following and anchoring; the end follows again.
-        let moved = (at - used).abs();
-        // An offset past last frame's end is clamped to it before the content grows.
-        let clamped = used > at && at >= previous_limit.min(limit) - 0.5;
-        if moved >= 1.0 && !clamped {
-            memory.following = follows && at >= limit - 1.0;
-            memory.anchor = None;
+        let scrolled = (memory.feed).measure((used, at), (content, viewport), EDGE);
+        let limit = scrolled.limit;
+        if scrolled.by_reader {
+            memory.feed.following = follows && scrolled.at_end;
+            memory.feed.anchor = None;
             memory.settle = None;
         }
         // Growth that used up the anchor's reserve follows.
@@ -554,25 +520,22 @@ impl<'a> MessageScroller<'a> {
             && content - (top - PADDING) > viewport + 0.5
             && self.mode == ScrollerMode::Anchor
         {
-            memory.anchor = None;
-            memory.following = true;
+            memory.feed.anchor = None;
+            memory.feed.following = true;
         }
         let measured_top = |key: &str| {
             index_of(key)
                 .and_then(|index| measured.get(index).copied().flatten())
                 .map(|(top, _)| top)
         };
-        let target = memory.target(anchor_top, limit, moved < 1.0, &measured_top);
+        let target = memory.target(anchor_top, limit, scrolled.still, &measured_top);
         let mut next = at;
-        if let Some(target) = target {
-            let target = target.clamp(0.0, limit);
-            if (target - at).abs() > 0.5 {
-                next = target;
-                ctx.request_discard("message scroller settles its scroll position");
-                ctx.request_repaint();
-            } else {
-                memory.settle = None;
-            }
+        if let Some(to) = settle(target, at, limit) {
+            next = to;
+            ctx.request_discard("message scroller settles its scroll position");
+            ctx.request_repaint();
+        } else if target.is_some() {
+            memory.settle = None;
         }
 
         // The keyboard scroll stop: arrows, page keys, Home and End scroll the viewport.
@@ -580,30 +543,24 @@ impl<'a> MessageScroller<'a> {
             let before = next;
             next = scroll_keys(ui, next, viewport, limit);
             if (next - before).abs() > 0.0 {
-                memory.following = follows && next >= limit - 1.0;
-                memory.anchor = None;
-                memory.place = None;
+                memory.feed.following = follows && next >= limit - EDGE;
+                memory.feed.anchor = None;
+                memory.feed.place = None;
                 ctx.request_repaint();
             }
             ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
         }
-        memory.offset = next;
-        memory.place = measured
-            .iter()
-            .zip(self.items)
-            .filter(|(_, item)| item.message_id.is_some())
-            .find(|(m, _)| m.is_some_and(|(t, h)| t + h > next))
-            .and_then(|(m, item)| {
-                m.map(|(t, _)| (item.message_id.clone().unwrap_or_default(), t - next))
-            });
+        memory.feed.offset = next;
+        let ids = self.items.iter().map(|item| item.message_id.as_deref());
+        (memory.feed).keep_place(ids.zip(measured.iter().copied()), next, next);
 
         // The jump buttons (RC-MESSAGE-SCROLLER-2.2).
         let mut jumped = None;
         let rect = response.rect;
         for (edge, text) in &self.buttons {
             let shown = match edge {
-                ScrollerEdge::Start => next > 1.0,
-                ScrollerEdge::End => limit - next > 1.0,
+                ScrollerEdge::Start => next > EDGE,
+                ScrollerEdge::End => limit - next > EDGE,
             };
             if !shown {
                 continue;
@@ -619,39 +576,21 @@ impl<'a> MessageScroller<'a> {
                 ScrollerEdge::Start => Glyph::ArrowUp,
                 ScrollerEdge::End => Glyph::ArrowDown,
             };
-            let h = theme.tokens.control_height_sm;
-            let y = match edge {
-                ScrollerEdge::Start => rect.min.y + 12.0,
-                ScrollerEdge::End => rect.max.y - 12.0 - h,
-            };
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_size(
-                        pos2(rect.min.x, y),
-                        vec2(rect.width(), h),
-                    ))
-                    .layout(Layout::top_down(Align::Center)),
-            );
-            let button = Button::new(words)
-                .start_glyph(glyph)
-                .variant(Variant::Outline)
-                .size(Size::Sm);
-            if child
-                .push_id(id.with(("jump", *edge as u8)), |ui| ui.add(button))
-                .inner
-                .clicked()
-            {
+            let at_top = *edge == ScrollerEdge::Start;
+            let id = id.with(("jump", *edge as u8));
+            let button = Button::new(words).start_glyph(glyph);
+            if jump_button(ui, rect, at_top, id, button) {
                 jumped = Some(*edge);
-                memory.anchor = None;
-                memory.place = None;
+                memory.feed.anchor = None;
+                memory.feed.place = None;
                 match edge {
                     ScrollerEdge::Start => {
-                        memory.offset = 0.0;
-                        memory.following = false;
+                        memory.feed.offset = 0.0;
+                        memory.feed.following = false;
                     }
                     ScrollerEdge::End => {
-                        memory.offset = limit;
-                        memory.following = follows;
+                        memory.feed.offset = limit;
+                        memory.feed.following = follows;
                     }
                 }
                 response.request_focus();

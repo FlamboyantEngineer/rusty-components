@@ -71,11 +71,6 @@ impl ChartCursor {
     pub fn name(&self) -> &str {
         self.label.as_deref().unwrap_or(&self.id)
     }
-
-    /// Whether the line can be deleted.
-    pub fn is_permanent(&self) -> bool {
-        self.permanent
-    }
 }
 
 /// How a linked chart lays out its channels.

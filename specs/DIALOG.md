@@ -22,8 +22,10 @@
   dialog refuses outside presses by default.
 - **2.3** `dismiss_disabled` refuses every way of dismissing it: Cancel and the close button are
   disabled, Escape and outside presses ignored; actions and the content can still close it.
-- **2.4** A pending action keeps the dialog open against every dismissal.
-- **2.5** An Escape the dialog refuses, because of 2.2, 2.3 or 2.4, leaves keyboard focus where it
+- **2.4** A pending action keeps the dialog open against a press outside. Cancel, the close button
+  and Escape still close it, so a reader is never held by work that hangs; a caller whose work goes
+  on after that ignores its late answer.
+- **2.5** An Escape the dialog refuses, because of 2.2 or 2.3, leaves keyboard focus where it
   was.
 
 ## RC-DIALOG-3 Focus

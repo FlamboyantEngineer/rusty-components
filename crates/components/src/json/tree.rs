@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, hash_map::Entry};
 
-use super::{Kind, Placed, decimal::Decimal, decimal::read_decimal, find_error, placed_tokens};
+use super::{Kind, Placed, decimal::Decimal, decimal::read_decimal, placed_tokens};
 
 /// A scalar's value.
 #[derive(Debug)]
@@ -186,13 +186,16 @@ fn attach(node: Node, stack: &mut [Open], root: &mut Option<Node>) {
 }
 
 /// The tree of JSON text; `None` when it is blank or does not parse.
+#[cfg(test)]
 pub(crate) fn parse_tree(source: &str) -> Option<Node> {
-    if source.trim().is_empty() || find_error(source).is_some() {
-        return None;
-    }
+    super::Read::new(source).tree()
+}
+
+/// The tree of the `tokens` of JSON text that parses.
+pub(super) fn build(source: &str, tokens: &[Placed]) -> Option<Node> {
     let mut stack: Vec<Open> = Vec::new();
     let mut root = None;
-    for token in placed_tokens(source) {
+    for token in tokens {
         let text = source.get(token.start..token.end).unwrap_or_default();
         match text {
             ":" | "," => continue,

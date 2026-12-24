@@ -1,6 +1,8 @@
 //! A command palette's entries: the commands on each page, and how a query ranks them
 //! (RC-COMMAND-PALETTE-2.7, RC-COMMAND-PALETTE-2.8).
 
+use std::sync::Arc;
+
 use crate::{Glyph, MatchOptions, Tone, normalize_match_text};
 
 /// One entry of a command palette.
@@ -305,9 +307,109 @@ pub(crate) fn commands_in(entries: &[CommandEntry]) -> Vec<&Command> {
     out
 }
 
+/// The commands a typed text keeps on a page, ranked once for as long as neither changes
+/// (RC-COMMAND-PALETTE-2.9).
+#[derive(Debug)]
+pub(crate) struct Ranked {
+    query: String,
+    page: Vec<CommandEntry>,
+    pub shown: Vec<CommandEntry>,
+}
+
+impl Ranked {
+    /// The ranking of `page` for `query`: the one `kept`, where it still holds.
+    pub fn of(kept: &mut Option<Arc<Self>>, page: &[CommandEntry], query: &str) -> Arc<Self> {
+        if let Some(kept) = kept
+            && kept.query == query
+            && kept.page == page
+        {
+            return Arc::clone(kept);
+        }
+        Arc::clone(kept.insert(Arc::new(Self {
+            query: query.to_owned(),
+            page: page.to_vec(),
+            shown: rank_commands(page, query, None),
+        })))
+    }
+}
+
+/// One row of a palette's list.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum PaletteRow<'e> {
+    /// A line between groups.
+    Separator,
+    /// A section's heading.
+    Title(&'e str),
+    /// A command.
+    Command(&'e Command),
+}
+
+/// What a row's height depends on: its texts never wrap, so its lines are those it is written in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum RowKind {
+    /// A line between groups.
+    Separator,
+    /// A heading of so many lines.
+    Title(usize),
+    /// A command whose label and description have so many lines.
+    Command(usize, Option<usize>),
+}
+
+impl PaletteRow<'_> {
+    /// What its height depends on.
+    pub fn kind(&self) -> RowKind {
+        let lines = |text: &str| text.matches('\n').count();
+        match self {
+            Self::Separator => RowKind::Separator,
+            Self::Title(title) => RowKind::Title(lines(title)),
+            Self::Command(command) => RowKind::Command(
+                lines(&command.label),
+                command.description.as_deref().map(lines),
+            ),
+        }
+    }
+}
+
+/// The rows of `entries` in reading order, the sections' under their headings.
+pub(crate) fn rows_of(entries: &[CommandEntry]) -> Vec<PaletteRow<'_>> {
+    let mut rows = Vec::new();
+    for entry in entries {
+        match entry {
+            CommandEntry::Separator => rows.push(PaletteRow::Separator),
+            CommandEntry::Command(command) => rows.push(PaletteRow::Command(command)),
+            CommandEntry::Section { title, entries } => {
+                rows.push(PaletteRow::Title(title));
+                rows.extend(rows_of(entries));
+            }
+        }
+    }
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // RC-COMMAND-PALETTE-2.9: the commands are ranked again only for another text or page.
+    #[test]
+    fn a_ranking_is_kept_while_nothing_changed() {
+        let mut kept = None;
+        let mut page = sample();
+        let first = Ranked::of(&mut kept, &page, "open");
+        assert_eq!(labels(&first.shown).len(), 3);
+        assert!(Arc::ptr_eq(
+            &first,
+            &Ranked::of(&mut kept, &page.clone(), "open")
+        ));
+        let typed = Ranked::of(&mut kept, &page, "open re");
+        assert_eq!(labels(&typed.shown), ["Open recent", "Reopen closed tab"]);
+        page.push(Command::new("h", "Open remote").into());
+        let grown = Ranked::of(&mut kept, &page, "open re");
+        assert_eq!(
+            labels(&grown.shown),
+            ["Open recent", "Reopen closed tab", "Open remote"]
+        );
+    }
 
     fn labels(entries: &[CommandEntry]) -> Vec<String> {
         commands_in(entries)

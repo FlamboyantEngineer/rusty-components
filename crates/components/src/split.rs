@@ -3,12 +3,13 @@
 mod sizes;
 
 use egui::{
-    Align, Context, CornerRadius, CursorIcon, EventFilter, Id, Key, Layout, Rect, Response, Role,
-    Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    Align, Context, CornerRadius, CursorIcon, Id, Key, Layout, Rect, Response, Role, Sense, Stroke,
+    Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, radius};
 
 use crate::common::{access::Adjustable, focus_visible, memory, paint_focus_inset};
+use crate::fit::{Arrows, hold_arrows_along};
 use crate::layout::{finite_area, length_or};
 
 /// The share of the whole one arrow key press moves (RC-SPLIT-1.2).
@@ -71,16 +72,7 @@ pub(crate) fn key_step(
     coarse: f32,
     fine: f32,
 ) -> Option<KeyStep> {
-    ui.memory_mut(|memory| {
-        memory.set_focus_lock_filter(
-            id,
-            EventFilter {
-                horizontal_arrows: axis == 0,
-                vertical_arrows: axis == 1,
-                ..EventFilter::default()
-            },
-        );
-    });
+    hold_arrows_along(ui, id, Arrows::upright(axis == 1));
     let step = ui.input(|input| {
         let (back, forward) = if axis == 0 {
             (Key::ArrowLeft, Key::ArrowRight)

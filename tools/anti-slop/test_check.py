@@ -179,23 +179,6 @@ class Check(unittest.TestCase):
         held = json.loads((self.root / "tools/anti-slop/baseline.json").read_text())
         self.assertEqual(held, {"placeholder-comment": {rel: 1}})
 
-    def test_clippy_messages_count_once_per_span_and_only_ratcheted_lints(self):
-        def message(code, file, line):
-            return json.dumps({"reason": "compiler-message", "message": {
-                "message": "m", "code": {"code": code},
-                "spans": [{"is_primary": True, "file_name": file, "line_start": line,
-                           "column_start": 1}]}})
-        report = self.seed("clippy.json", "\n".join([
-            message("clippy::unwrap_used", "crates/widgets/src/lib.rs", 3),
-            message("clippy::unwrap_used", "crates/widgets/src/lib.rs", 3),
-            message("clippy::unwrap_used", str(self.root / "crates/widgets/src/a.rs"), 9),
-            message("clippy::needless_return", "crates/widgets/src/lib.rs", 4),
-            message("clippy::unwrap_used", "crates/widgets/tests/it/helpers.rs", 5),
-            '{"reason": "build-finished", "success": true}', "Checking widgets"]))
-        found = self.m.clippy_findings(report)
-        self.assertEqual(self.m.counts(found), {"clippy::unwrap_used": {
-            "crates/widgets/src/a.rs": 1, "crates/widgets/src/lib.rs": 1}})
-
 
 if __name__ == "__main__":
     unittest.main()

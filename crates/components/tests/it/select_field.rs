@@ -1027,3 +1027,112 @@ fn a_list_of_disabled_options_is_not_empty() {
     assert!(harness.query_by_label("Quince").is_some());
     assert!(harness.query_by_label("No results").is_none());
 }
+
+/// Where the rows of the open long list show: 320 pixels at most, under the search box.
+fn list_rect(harness: &Harness<'_, Picks>) -> egui::Rect {
+    let search = harness.get_by_label("Filter Fruit").rect();
+    let trigger = harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .rect();
+    // The search box ends 6 pixels above the rows' own border.
+    egui::Rect::from_x_y_ranges(
+        trigger.x_range(),
+        search.bottom()..=search.bottom() + 6.0 + 1.0 + 320.0,
+    )
+}
+
+/// An open select of `count` options, every seventh with a description.
+fn open_long(count: usize) -> Harness<'static, Picks> {
+    let options: Vec<PickerEntry> = (1..=count)
+        .map(|at| {
+            let option = PickerOption::new(format!("o{at}"), format!("Option {at}"));
+            let described = option.clone().description("In the other warehouse");
+            if at % 7 == 0 { described } else { option }.into()
+        })
+        .collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 600.0))
+        .build_ui_state(
+            move |ui, picks: &mut Picks| {
+                let response = SelectField::single("Fruit", &mut picks.value)
+                    .options_ref(&options)
+                    .show(ui);
+                record(picks, &response);
+            },
+            Picks::default(),
+        );
+    open(&mut harness);
+    harness
+}
+
+// RC-SELECT-FIELD-3.7: past 100 rows only the options near the view exist; the keys and the search
+// box reach the others, and the highlighted one is in view.
+#[test]
+fn a_long_list_draws_the_options_near_the_view() {
+    let drawn =
+        |harness: &Harness<'_, Picks>| harness.query_all_by_role(Role::ListBoxOption).count();
+    let active_in_view = |harness: &Harness<'_, Picks>| {
+        let list = list_rect(harness);
+        let row = harness
+            .query_all_by_role(Role::ListBoxOption)
+            .find(egui_kittest::Node::is_focused)
+            .expect("an active option");
+        assert!(
+            list.contains_rect(row.rect()),
+            "{:?} outside {list:?}",
+            row.rect()
+        );
+        row.accesskit_node().label().unwrap_or_default()
+    };
+    assert_eq!(drawn(&open_long(100)), 100);
+    let mut harness = open_long(5_000);
+    assert!(drawn(&harness) < 60, "{} options", drawn(&harness));
+    for (key, option) in [
+        (Key::End, "Option 5000"),
+        (Key::ArrowUp, "Option 4999"),
+        (Key::Home, "Option 1"),
+        (Key::ArrowDown, "Option 2"),
+    ] {
+        harness.key_press(key);
+        harness.run_steps(60);
+        assert_eq!(active_in_view(&harness), option);
+        assert!(drawn(&harness) < 60, "{} options", drawn(&harness));
+    }
+    for _ in 0..3 {
+        harness.key_press(Key::PageDown);
+        harness.run_steps(60);
+        active_in_view(&harness);
+    }
+    harness.event(egui::Event::Text("4321".to_owned()));
+    harness.run_steps(10);
+    assert_eq!(active_in_view(&harness), "Option 4321");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().value.as_deref(), Some("o4321"));
+}
+
+// RC-SELECT-FIELD-3.7: the wheel brings in the options out of view, and leaves the ones it passed.
+#[test]
+fn the_wheel_brings_in_the_options_out_of_view() {
+    let mut harness = open_long(5_000);
+    let list = list_rect(&harness);
+    harness.event(egui::Event::PointerMoved(list.center()));
+    harness.run_steps(2);
+    for _ in 0..20 {
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -200.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run_steps(4);
+    }
+    harness.run_steps(60);
+    assert!(harness.query_by_label("Option 3").is_none());
+    let shown = harness
+        .query_all_by_role(Role::ListBoxOption)
+        .filter(|row| list.contains_rect(row.rect()))
+        .count();
+    assert!(shown >= 5, "{shown} options in the view");
+}

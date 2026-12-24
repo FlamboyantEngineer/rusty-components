@@ -7,8 +7,7 @@ mod tree;
 use std::fmt;
 
 use egui::{
-    Align, Frame, Id, IdSalt, Key, Margin, Modifiers, Rect, Response, RichText, Sense, Stroke, Ui,
-    UiBuilder,
+    Align, Frame, Id, IdSalt, Key, Margin, Rect, Response, RichText, Sense, Stroke, Ui, UiBuilder,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -21,7 +20,7 @@ use crate::common::access::accesskit_node;
 use crate::{
     Button, Density, DropdownMenu, FilterCondition, FilterField, Glyph, LabelLayout, MenuItem,
     PickerOption, SegmentedChoice, SelectField, Variant,
-    common::row_with_trail,
+    common::{reorder::alt_step, row_with_trail},
     context_menu,
     filter::editor::{EditorLayout, condition_fields},
     strings,
@@ -565,13 +564,14 @@ fn actions_menu(ui: &mut Ui, scope: &mut Scope<'_, '_>, id: &str, place: Place) 
     if let Some(button_id) = button_id
         && ui.memory(|memory| memory.has_focus(button_id))
     {
-        let up = ui.input_mut(|input| input.consume_key(Modifiers::ALT, Key::ArrowUp));
-        let down = ui.input_mut(|input| input.consume_key(Modifiers::ALT, Key::ArrowDown));
-        if up && place.position > 0 {
-            scope.actions.push(Action::Move(id.to_owned(), -1));
-        }
-        if down && place.position + 1 < place.count {
-            scope.actions.push(Action::Move(id.to_owned(), 1));
+        match alt_step(ui, Key::ArrowUp, Key::ArrowDown) {
+            Some(false) if place.position > 0 => {
+                scope.actions.push(Action::Move(id.to_owned(), -1));
+            }
+            Some(true) if place.position + 1 < place.count => {
+                scope.actions.push(Action::Move(id.to_owned(), 1));
+            }
+            Some(_) | None => {}
         }
     }
     let (button, chosen) = DropdownMenu::from_button(

@@ -2,7 +2,7 @@
 //! scanners need that contrast, inside a token border; a dashed surface frame when the value has
 //! no symbol (ui-components `labs/reference/qr-code.css`, `barcode.css`).
 
-use egui::{Color32, Painter, Rect, Stroke, StrokeKind};
+use egui::{Color32, Mesh, Painter, Rect, Stroke, StrokeKind, Vec2, emath::GuiRounding as _};
 use rusty_theme::Theme;
 
 use crate::common::dashed_rect;
@@ -46,5 +46,44 @@ pub(crate) fn paint_symbol_frame(painter: &Painter, rect: Rect, frame: &SymbolFr
         return;
     }
     // `outline-style: dashed`: browsers draw dashes about three times the line's width.
-    painter.extend(dashed_rect(rect.expand(0.5), frame.border, 3.0, 3.0));
+    painter.extend(dashed_rect(
+        rect.expand(0.5),
+        rusty_theme::radius(frame.corner),
+        frame.border,
+        3.0,
+        3.0,
+    ));
+}
+
+/// The runs of dark modules along a row, as half-open ranges: one rectangle per run.
+pub(crate) fn dark_runs(row: &[bool]) -> Vec<(usize, usize)> {
+    let mut runs = Vec::new();
+    let mut start = None;
+    for (index, &dark) in row.iter().enumerate() {
+        match (dark, start) {
+            (true, None) => start = Some(index),
+            (false, Some(from)) => {
+                runs.push((from, index));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(from) = start {
+        runs.push((from, row.len()));
+    }
+    runs
+}
+
+/// Fills the dark `runs` of a symbol as one shape, however many there are, each cut to whole
+/// pixels as a filled rectangle is, and at least one wide.
+pub(crate) fn paint_runs(painter: &Painter, runs: impl Iterator<Item = Rect>, ink: Color32) {
+    let pixels_per_point = painter.pixels_per_point();
+    let mut mesh = Mesh::default();
+    for run in runs {
+        let mut run = run.round_to_pixels(pixels_per_point);
+        run.max = run.max.max(run.min + Vec2::splat(1.0 / pixels_per_point));
+        mesh.add_colored_rect(run, ink);
+    }
+    painter.add(mesh);
 }

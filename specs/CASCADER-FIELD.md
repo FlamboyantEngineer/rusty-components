@@ -41,6 +41,9 @@ loads, right-to-left mirroring and locales other than English.
   opens its level, closing deeper levels. On a leaf it sets the value to the path down to it,
   closes the popover and returns focus to the trigger; choosing the chosen leaf again reports a
   change and closes.
+- **2.3** In a level of more than 100 options only the options in view, about three past each edge,
+  and the focused one are drawn and in the accessibility tree; the panel keeps its full height, and
+  the keys and typing reach every option.
 
 ## RC-CASCADER-FIELD-3 Loading children
 

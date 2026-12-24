@@ -15,23 +15,16 @@
 // --out says otherwise. Exits 0 unless --fail is given and a case differs beyond the tolerances.
 
 import { execFileSync } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, normalize, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { flag, launch, option, root, serve, settled } from '../browser.mjs';
 import { measure } from './measure.mjs';
 import { writeReport } from './report.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, '..', '..');
-const args = process.argv.slice(2);
-const option = (name, fallback) => {
-  const index = args.indexOf(`--${name}`);
-  return index >= 0 && index + 1 < args.length ? args[index + 1] : fallback;
-};
-const flag = (name) => args.includes(`--${name}`);
 const list = (name, fallback) => option(name, fallback).split(',').filter(Boolean);
 
 const work = join(tmpdir(), 'rusty-pixel-parity');
@@ -111,55 +104,6 @@ async function buildUi(checkout) {
   return { uiOut, commit: commit.trim() };
 }
 
-const types = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.mjs': 'text/javascript',
-  '.css': 'text/css',
-  '.wasm': 'application/wasm',
-  '.woff2': 'font/woff2',
-  '.svg': 'image/svg+xml',
-};
-
-/** Serves /ui/ from the ui build and /rusty/ from dist/web. */
-function serve(mounts) {
-  const server = createServer((request, response) => {
-    const path = decodeURIComponent(new URL(request.url ?? '/', 'http://x').pathname);
-    const mount = Object.keys(mounts).find((prefix) => path.startsWith(prefix));
-    const file = mount && normalize(join(mounts[mount], path.slice(mount.length)));
-    if (!file || !file.startsWith(mounts[mount]) || !existsSync(file) || !statSync(file).isFile()) {
-      response.writeHead(404).end();
-      return;
-    }
-    response.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' });
-    createReadStream(file).pipe(response);
-  });
-  return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server)));
-}
-
-function loadPlaywright() {
-  for (const base of [join(root, 'tools', 'package.json'), join(process.cwd(), 'package.json')]) {
-    try {
-      return createRequire(base)('playwright');
-    } catch {
-      // Try the next place, then the global install.
-    }
-  }
-  return createRequire('/opt/node22/lib/node_modules/')('playwright');
-}
-
-/** Screenshots until two pictures in a row match: egui paints a few frames after loading. */
-async function settled(page) {
-  let previous = await page.screenshot();
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    await page.waitForTimeout(150);
-    const next = await page.screenshot();
-    if (next.equals(previous)) return next;
-    previous = next;
-  }
-  return previous;
-}
-
 async function main() {
   const checkout = uiCheckout();
   install(checkout);
@@ -167,9 +111,8 @@ async function main() {
   if (!flag('skip-web-build')) run(join(root, 'tools', 'build-web.sh'), [], root);
   const rustyOut = join(root, 'dist', 'web');
   const server = await serve({ '/ui/': uiOut, '/rusty/': rustyOut });
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const { chromium } = loadPlaywright();
-  const browser = await chromium.launch();
+  const { base } = server;
+  const browser = await launch();
   const results = [];
   mkdirSync(join(out, 'shots'), { recursive: true });
   try {

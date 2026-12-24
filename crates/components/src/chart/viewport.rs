@@ -3,9 +3,8 @@
 
 use crate::common::layer::{in_layer, pointer_over};
 use crate::common::{access, drag, drag_dropped};
-use egui::{
-    CornerRadius, CursorIcon, EventFilter, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo,
-};
+use crate::zoom_control::zoom_key;
+use egui::{CornerRadius, CursorIcon, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo};
 use rusty_theme::Theme;
 
 use super::frame::Tick;
@@ -543,27 +542,22 @@ pub(crate) fn viewport(
         state.menu_at = Some(axis_now(state).invert(pos.x));
     }
     if response.has_focus() {
-        ui.memory_mut(|m| {
-            m.set_focus_lock_filter(
-                response.id,
-                EventFilter {
-                    horizontal_arrows: true,
-                    ..EventFilter::default()
-                },
-            );
-        });
+        crate::fit::hold_arrows_along(ui, response.id, crate::fit::Arrows::Horizontal);
         let centre = shown_at(state, f32::midpoint(x_range.0, x_range.1));
         let pressed = |key| ui.input(|input| input.key_pressed(key) && !input.modifiers.any());
         if pressed(Key::ArrowLeft) {
             state.pan(scale, extent, -0.2);
         } else if pressed(Key::ArrowRight) {
             state.pan(scale, extent, 0.2);
-        } else if ui.input(|input| input.key_pressed(Key::Plus) || input.key_pressed(Key::Equals)) {
-            state.zoom(scale, extent, 0.8, centre);
-        } else if pressed(Key::Minus) {
-            state.zoom(scale, extent, 1.25, centre);
         } else if pressed(Key::Home) {
             state.reset();
+        } else if let Some(up) = ui.input_mut(|input| {
+            // egui matches a key without Alt also while Alt is held.
+            (!input.modifiers.alt)
+                .then(|| zoom_key(input, egui::Modifiers::NONE))
+                .flatten()
+        }) {
+            state.zoom(scale, extent, if up { 0.8 } else { 1.25 }, centre);
         }
         if crate::common::focus_visible(&response) {
             crate::common::paint_focus_inset(

@@ -5,17 +5,16 @@
 use std::borrow::Cow;
 
 use egui::{
-    Align2, Color32, CornerRadius, EventFilter, FontFamily, FontId, Frame, Id, IdSalt, Key, Margin,
-    Rect, Response, ScrollArea, Sense, Stroke, Ui, WidgetInfo,
-    accesskit::{self, Role},
-    pos2, vec2,
+    Align2, Color32, EventFilter, FontFamily, FontId, Id, IdSalt, Key, Rect, Response, ScrollArea,
+    Sense, Stroke, Ui, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
 use crate::common::reveal::RevealingScroll as _;
-use crate::common::{focus_visible, memory, paint_focus_inset};
-use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
+use crate::common::{focus_visible, memory};
+use crate::fit::{TYPEAHEAD_PAUSE, Typeahead};
+use crate::symbol_grid::{self, Vertical};
 use crate::text_match::{MatchOptions, split_match_terms, text_matches_terms};
 use crate::{SearchField, strings};
 
@@ -245,6 +244,8 @@ const HEADING_HEIGHT: f32 = 24.0;
 const CELL_GAP: f32 = 2.0;
 /// `.ui-character-grid__section { margin-bottom: 6px }`
 const SECTION_GAP: f32 = 6.0;
+/// Past this many rows of characters only those near the view are drawn (RC-CHARACTER-GRID-1.7).
+const AUTO_VIRTUALIZE_ROWS: usize = 100;
 /// `.ui-character-grid { width: 300px }`
 const GRID_WIDTH: f32 = 300.0;
 /// `.ui-character-grid { padding: 8px; gap: 6px }`
@@ -256,8 +257,6 @@ const PREVIEW_CHAR_WIDTH: f32 = 32.0;
 const PREVIEW_GAP: f32 = 8.0;
 const PREVIEW_HEIGHT: f32 = 36.0;
 const PREVIEW_PADDING_TOP: f32 = 6.0;
-/// `.ui-character-grid__message { padding: 16px }`
-const MESSAGE_PADDING: f32 = 16.0;
 /// `grid-template-columns: repeat(8, minmax(0, 1fr))`
 const DEFAULT_COLUMNS: usize = 8;
 
@@ -363,17 +362,7 @@ impl<'a> CharacterGrid<'a> {
             .label
             .clone()
             .unwrap_or_else(|| strings::CHARACTER_GRID.to_owned());
-        let frame = if self.framed {
-            // `border: 1px solid var(--ref-border); border-radius: var(--ref-radius);
-            // background: var(--ref-raised)`.
-            Frame::new()
-                .inner_margin(Margin::same(GRID_PADDING))
-                .stroke(Stroke::new(1.0, theme.border()))
-                .corner_radius(theme.tokens.radius)
-                .fill(theme.raised())
-        } else {
-            Frame::new()
-        };
+        let frame = symbol_grid::frame(&theme, self.framed, GRID_PADDING);
         let width = if self.framed {
             GRID_WIDTH - 2.0 * f32::from(GRID_PADDING) - 2.0
         } else {
@@ -394,10 +383,7 @@ impl<'a> CharacterGrid<'a> {
         if let Some(character) = &chosen {
             let recent = self.recent.as_deref().unwrap_or(&memory.recent);
             let next = record_recent_character(recent, &character.char, self.categories);
-            match self.recent.as_deref_mut() {
-                Some(owned) => *owned = next,
-                None => memory.recent = next,
-            }
+            symbol_grid::set_recent(self.recent.as_deref_mut(), &mut memory.recent, next);
         }
         store_memory(ui, id, memory, self.persist);
         let mut response = response;
@@ -417,14 +403,13 @@ impl<'a> CharacterGrid<'a> {
         label: &str,
     ) -> Option<GridCharacter> {
         let before = memory.query.clone();
-        let search = SearchField::new(strings::SEARCH_CHARACTERS, &mut memory.query)
-            .id_salt(id.with("search"))
-            .width(ui.available_width())
-            .show(ui);
-        if self.auto_focus && !memory.focused_once {
-            search.response.request_focus();
-        }
-        memory.focused_once = true;
+        let search = symbol_grid::search(
+            ui,
+            id,
+            SearchField::new(strings::SEARCH_CHARACTERS, &mut memory.query),
+            self.auto_focus,
+            &mut memory.focused_once,
+        );
         if memory.query != before {
             memory.preview = None;
         }
@@ -439,7 +424,7 @@ impl<'a> CharacterGrid<'a> {
         }
         let down = search.response.has_focus() && ui.input(|i| i.key_pressed(Key::ArrowDown));
         if sections.is_empty() {
-            Self::message(ui, id);
+            symbol_grid::message(ui, id, theme, None, strings::NO_RESULTS);
         } else {
             let picked = self.grid(ui, id, theme, memory, label, &sections, down);
             chosen = chosen.or(picked);
@@ -503,26 +488,6 @@ impl<'a> CharacterGrid<'a> {
         sections
     }
 
-    /// The message that stands for the grid when a search matches nothing.
-    fn message(ui: &mut Ui, id: Id) {
-        let theme = Theme::of(ui);
-        let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
-        let galley =
-            ui.painter()
-                .layout_no_wrap(strings::NO_RESULTS.to_owned(), font, theme.muted());
-        let height = galley.size().y + 2.0 * MESSAGE_PADDING;
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-        let message = ui.interact(rect, id.with("message"), Sense::hover());
-        crate::common::live_region(ui, message.id, Role::Status, accesskit::Live::Polite);
-        accesskit_node(ui.ctx(), message.id, &mut |node| {
-            node.set_label(strings::NO_RESULTS);
-        });
-        let at = Align2::CENTER_CENTER
-            .anchor_size(rect.center(), galley.size())
-            .min;
-        ui.painter().galley(at, galley, theme.muted());
-    }
-
     /// The scrolling grid of headed sections; returns the character a click or Enter chose.
     #[expect(
         clippy::too_many_arguments,
@@ -553,6 +518,7 @@ impl<'a> CharacterGrid<'a> {
             }
             row += chars.len().div_ceil(columns);
         }
+        let is_windowed = row > AUTO_VIRTUALIZE_ROWS;
         let focus = ui.memory(egui::Memory::focused);
         let focused = places
             .iter()
@@ -596,6 +562,12 @@ impl<'a> CharacterGrid<'a> {
                     let height = rows as f32 * (CELL_HEIGHT + CELL_GAP) - CELL_GAP;
                     let (area, _) =
                         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+                    // A view's height around the view, and the cell Tab reaches or keys moved to.
+                    let near = if is_windowed {
+                        ui.clip_rect().expand2(vec2(0.0, max_height))
+                    } else {
+                        Rect::EVERYTHING
+                    };
                     for (index, character) in chars.iter().enumerate() {
                         let cell = Rect::from_min_size(
                             pos2(
@@ -604,8 +576,13 @@ impl<'a> CharacterGrid<'a> {
                             ),
                             vec2(cell_width, CELL_HEIGHT),
                         );
+                        let is_stop = flat == stop;
+                        flat += 1;
+                        if !is_stop && !near.intersects(cell) {
+                            continue;
+                        }
                         let this = cell_id(section, index);
-                        let sense = if flat == stop {
+                        let sense = if is_stop {
                             Sense::click()
                         } else {
                             Sense::CLICK
@@ -618,7 +595,6 @@ impl<'a> CharacterGrid<'a> {
                             ui.scroll_to_rect(cell, None);
                             memory.reveal = None;
                         }
-                        flat += 1;
                     }
                     ui.add_space(SECTION_GAP);
                 }
@@ -647,16 +623,6 @@ impl<'a> CharacterGrid<'a> {
         at: usize,
     ) -> Option<usize> {
         let place = *places.get(at)?;
-        let (left, right, up, down, home, end) = ui.input(|i| {
-            (
-                i.key_pressed(Key::ArrowLeft),
-                i.key_pressed(Key::ArrowRight),
-                i.key_pressed(Key::ArrowUp),
-                i.key_pressed(Key::ArrowDown),
-                i.key_pressed(Key::Home),
-                i.key_pressed(Key::End),
-            )
-        });
         let row_target = |row: usize| {
             let in_row: Vec<(usize, &Place)> = places
                 .iter()
@@ -669,41 +635,20 @@ impl<'a> CharacterGrid<'a> {
                 .or_else(|| in_row.last())
                 .map(|&(p, _)| p)
         };
-        if left {
-            return at.checked_sub(1);
-        }
-        if right {
-            return (at + 1 < places.len()).then_some(at + 1);
-        }
-        if up {
-            return place.row.checked_sub(1).and_then(row_target);
-        }
-        if down {
-            return row_target(place.row + 1);
-        }
-        if home {
-            return Some(0);
-        }
-        if end {
-            return places.len().checked_sub(1);
-        }
-        // From the focused cell on, wrapping, so the same letter steps through the names.
-        memory
-            .typeahead
-            .step(
-                ui,
-                TYPEAHEAD_PAUSE,
-                TypeaheadFold::Lowercase,
-                at,
-                places.len(),
-                |p| {
-                    places
-                        .get(p)
-                        .and_then(|place| character_at(sections, place))
-                        .map(|character| character.name.as_str())
-                },
-            )
-            .filter(|&p| p != at)
+        symbol_grid::key_target(
+            ui,
+            &mut memory.typeahead,
+            at,
+            places.len(),
+            |vertical| match vertical {
+                Vertical::Up => place.row.checked_sub(1).and_then(row_target),
+                Vertical::Down => row_target(place.row + 1),
+            },
+            |index| {
+                let place = places.get(index)?;
+                character_at(sections, place).map(|character| character.name.clone())
+            },
+        )
     }
 
     /// A section's heading row: sm, strong and muted (`.ui-character-grid__heading`).
@@ -754,19 +699,9 @@ impl<'a> CharacterGrid<'a> {
         if response.hovered() || response.gained_focus() {
             memory.preview = Some(character.char.clone());
         }
-        let rect = response.rect;
-        let corner = CornerRadius::from(theme.tokens.radius_sm);
-        let painter = ui.painter();
-        if response.is_pointer_button_down_on() {
-            painter.rect_filled(rect, corner, theme.pressed());
-        } else if response.hovered() {
-            painter.rect_filled(rect, corner, theme.hover());
-        }
-        if focus_visible(response) {
-            paint_focus_inset(painter, rect, corner, theme);
-        }
-        painter.text(
-            rect.center(),
+        symbol_grid::paint_cell(ui, theme, response, focus_visible(response));
+        ui.painter().text(
+            response.rect.center(),
             Align2::CENTER_CENTER,
             &character.char,
             self.character_font(theme, theme.tokens.font_size_xl),
@@ -812,14 +747,8 @@ impl<'a> CharacterGrid<'a> {
             self.color.unwrap_or_else(|| theme.text()),
         );
         let text_left = char_rect.right() + PREVIEW_GAP;
-        let name_font = theme.font(theme.tokens.font_size_sm, Weight::Regular);
-        let mut job = egui::text::LayoutJob::simple_singleline(
-            character.name.clone(),
-            name_font,
-            theme.text(),
-        );
-        job.wrap = egui::text::TextWrapping::truncate_at_width(body.right() - text_left);
-        let name = ui.fonts_mut(|fonts| fonts.layout_job(job));
+        let name =
+            symbol_grid::preview_name(ui, theme, character.name.clone(), body.right() - text_left);
         let code = painter.layout_no_wrap(
             format_code_points(&character.char),
             theme.mono(theme.tokens.font_size_xs),
@@ -835,17 +764,11 @@ impl<'a> CharacterGrid<'a> {
 
 fn load_memory(ui: &Ui, id: Id) -> GridMemory {
     let mut state: GridMemory = memory::load(ui.ctx(), id).unwrap_or_default();
-    if state.recent.is_empty()
-        && let Some(recent) = memory::load_kept(ui.ctx(), id.with("recent"))
-    {
-        state.recent = recent;
-    }
+    symbol_grid::load_recent(ui, id, &mut state.recent);
     state
 }
 
 fn store_memory(ui: &Ui, id: Id, state: GridMemory, persist: bool) {
-    if persist {
-        memory::store_kept(ui.ctx(), id.with("recent"), state.recent.clone(), true);
-    }
+    symbol_grid::store_recent(ui, id, &state.recent, persist);
     memory::store(ui.ctx(), id, state);
 }

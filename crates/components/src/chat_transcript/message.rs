@@ -826,65 +826,24 @@ impl<'a> ChatMessage<'a> {
             if !self.deleted
                 && let Some(reactions) = self.reactions.take()
             {
-                // At the end (`justify-content: flex-end`), placed by last frame's width and
-                // drawn left to right, so the chips and their focus keep their order.
-                let full = body_ui.available_rect_before_wrap();
-                // Measured at full width first; a pixel of slack keeps the chips on one line.
-                let x = if memory.reactions_width > 0.0 {
-                    (full.max.x - memory.reactions_width - 1.0).max(full.min.x)
-                } else {
-                    full.min.x
+                // `justify-content: flex-end`; a pixel of slack keeps the chips on one line.
+                // Measured at full width first.
+                let room = body_ui.available_rect_before_wrap().width();
+                let shift = (memory.reactions_width + 1.0).min(room);
+                let shift = (memory.reactions_width > 0.0).then_some(shift);
+                let place = EndRow {
+                    shift,
+                    reason: Some("new reactions take their place"),
                 };
-                let drawn = body_ui
-                    .scope_builder(
-                        UiBuilder::new()
-                            .max_rect(Rect::from_min_size(
-                                pos2(x, full.min.y),
-                                vec2(full.max.x - x, 20.0),
-                            ))
-                            .layout(Layout::left_to_right(Align::Center)),
-                        reactions,
-                    )
-                    .response
-                    .rect;
-                if (drawn.width() - memory.reactions_width).abs() > 0.5 {
-                    if memory.reactions_width <= 0.0 {
-                        body_ui
-                            .ctx()
-                            .request_discard("new reactions take their place");
-                    }
-                    memory.reactions_width = drawn.width();
-                    body_ui.ctx().request_repaint();
-                }
+                place.show(&mut body_ui, &mut memory.reactions_width, reactions);
             }
             if let Some(readers) = self.readers.take() {
-                // The readers sit at the end of a sent message: placed by last frame's width,
-                // drawn left to right.
-                let full = body_ui.available_rect_before_wrap();
-                let x = if sent {
-                    full.max.x - memory.readers_width
-                } else {
-                    full.min.x
+                // At the end of a sent message, else at its start.
+                let place = EndRow {
+                    shift: sent.then_some(memory.readers_width),
+                    reason: sent.then_some("new readers take their place"),
                 };
-                let rect = Rect::from_min_size(pos2(x, full.min.y), vec2(full.max.x - x, 20.0));
-                let drawn = body_ui
-                    .scope_builder(
-                        UiBuilder::new()
-                            .max_rect(rect)
-                            .layout(Layout::left_to_right(Align::Center)),
-                        readers,
-                    )
-                    .response
-                    .rect;
-                if (drawn.width() - memory.readers_width).abs() > 0.5 {
-                    if sent && memory.readers_width <= 0.0 {
-                        body_ui
-                            .ctx()
-                            .request_discard("new readers take their place");
-                    }
-                    memory.readers_width = drawn.width();
-                    body_ui.ctx().request_repaint();
-                }
+                place.show(&mut body_ui, &mut memory.readers_width, readers);
             }
             let body = body_ui.min_rect();
             ui.advance_cursor_after_rect(Rect::from_min_max(
@@ -1305,4 +1264,35 @@ fn pressed_beside_controls(ui: &Ui, rect: Rect) -> bool {
     ctx.interaction_snapshot(|snapshot| snapshot.clicked)
         .and_then(|clicked| ctx.read_response(clicked))
         .is_none_or(|clicked| !clicked.sense.is_focusable())
+}
+
+/// A row under a message placed by last frame's width and drawn left to right, so its parts and
+/// their focus keep their order.
+struct EndRow {
+    /// How far before the end the row starts; none at the start of the room.
+    shift: Option<f32>,
+    /// Why the first measure asks for another pass; none when the place does not depend on it.
+    reason: Option<&'static str>,
+}
+
+impl EndRow {
+    /// Draws the row and keeps its `width`.
+    fn show(self, ui: &mut Ui, width: &mut f32, draw: Slot<'_>) {
+        let full = ui.available_rect_before_wrap();
+        let x = self.shift.map_or(full.min.x, |shift| full.max.x - shift);
+        let rect = Rect::from_min_size(pos2(x, full.min.y), vec2(full.max.x - x, 20.0));
+        let builder = UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::left_to_right(Align::Center));
+        let drawn = ui.scope_builder(builder, draw).response.rect;
+        if (drawn.width() - *width).abs() > 0.5 {
+            if let Some(reason) = self.reason
+                && *width <= 0.0
+            {
+                ui.ctx().request_discard(reason);
+            }
+            *width = drawn.width();
+            ui.ctx().request_repaint();
+        }
+    }
 }

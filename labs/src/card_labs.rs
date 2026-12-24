@@ -8,12 +8,11 @@ use rusty_components::{
     PresentationSteps, ProgressBar, SelectionMode, Size, Switch, Tone, Variant,
 };
 
-use crate::section::{row, section};
+use crate::section::{log, row, section};
 
 /// What the card labs keep between frames.
 #[derive(Debug)]
 pub struct CardState {
-    events: Vec<String>,
     expanded: bool,
     loading: bool,
     width: f32,
@@ -23,25 +22,10 @@ pub struct CardState {
 impl Default for CardState {
     fn default() -> Self {
         Self {
-            events: Vec::new(),
             expanded: false,
             loading: true,
             width: 420.0,
             picked: BTreeSet::new(),
-        }
-    }
-}
-
-impl CardState {
-    /// What the samples reported.
-    pub fn events(&self) -> impl Iterator<Item = &String> {
-        self.events.iter()
-    }
-
-    fn log(&mut self, event: impl Into<String>) {
-        self.events.push(event.into());
-        if self.events.len() > 40 {
-            self.events.remove(0);
         }
     }
 }
@@ -89,7 +73,7 @@ pub fn card(ui: &mut Ui, state: &mut CardState) {
                         ui.label("Two hundred varieties, sorted by sowing month.");
                     });
                 if response.activated {
-                    state.log("card: opened the seed catalogue");
+                    log(right, "card: opened the seed catalogue");
                 }
             });
         },
@@ -153,7 +137,7 @@ pub fn card(ui: &mut Ui, state: &mut CardState) {
                     });
                 if let Some(expanded) = response.expand_requested {
                     state.expanded = expanded;
-                    state.log(format!("card: expanded {expanded}"));
+                    log(left, format!("card: expanded {expanded}"));
                 }
                 Card::new("loading")
                     .title("Weather")
@@ -247,11 +231,11 @@ pub fn card_grid(ui: &mut Ui, state: &mut CardState) {
                     });
                 });
             if let Some(key) = response.action {
-                state.log(format!("card grid: opened {key}"));
+                log(ui, format!("card grid: opened {key}"));
             }
             if response.selection_changed {
                 let keys: Vec<&str> = state.picked.iter().map(String::as_str).collect();
-                state.log(format!("card grid: selected {}", keys.join(", ")));
+                log(ui, format!("card grid: selected {}", keys.join(", ")));
             }
         },
     );

@@ -466,3 +466,125 @@ fn page_keys_page_a_pane() {
     harness.run_steps(60);
     assert!(seen(&harness, 1), "a page up comes back");
 }
+
+/// `count` conflicts, each two changed lines after a shared one.
+fn many_conflicts(count: usize) -> [String; 3] {
+    ["base", "ours", "theirs"].map(|side| {
+        (1..=count).fold(String::new(), |text, at| {
+            text + &format!("shared {at}\n{side} {at}\n")
+        })
+    })
+}
+
+fn many(count: usize) -> Harness<'static, Vec<MergeConflictResolution>> {
+    let [base, ours, theirs] = many_conflicts(count);
+    Harness::builder()
+        .with_size(egui::vec2(900.0, 700.0))
+        .build_ui_state(
+            move |ui, held: &mut Vec<MergeConflictResolution>| {
+                let _ = MergeView::new("many", &base, &ours, &theirs)
+                    .resolutions(held)
+                    .show(ui);
+            },
+            Vec::new(),
+        )
+}
+
+/// The conflicts whose blocks are drawn, by number.
+fn drawn_conflicts(harness: &Harness<'_, Vec<MergeConflictResolution>>, of: usize) -> Vec<usize> {
+    let found: Vec<String> = harness
+        .query_all_by_role(Role::Group)
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    (1..=of)
+        .filter(|at| found.contains(&format!("Conflict {at} of {of}")))
+        .collect()
+}
+
+// RC-MERGE-VIEW-2.7: only the conflicts in view are drawn, with the ones beside them, the first
+// and the last, and the others keep their height.
+#[test]
+fn only_the_conflicts_in_view_are_drawn() {
+    let mut harness = many(150);
+    harness.run_steps(4);
+    let drawn = drawn_conflicts(&harness, 150);
+    assert!(drawn.len() <= 7, "{drawn:?}");
+    assert!(
+        drawn.starts_with(&[1, 2]) && drawn.ends_with(&[150]),
+        "{drawn:?}"
+    );
+    let top = |harness: &Harness<'_, Vec<MergeConflictResolution>>, at: usize| {
+        harness
+            .get_by_role_and_label(
+                Role::MultilineTextInput,
+                &format!("Result of conflict {at}"),
+            )
+            .rect()
+            .top()
+    };
+    let far = top(&harness, 150) - top(&harness, 1);
+    // Down the list by Tab: every conflict's editor in turn, drawn before it takes the focus.
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Result of conflict 1")
+        .focus();
+    harness.run_steps(4);
+    for at in 2..=8 {
+        for _ in 0..5 {
+            harness.key_press(egui::Key::Tab);
+            harness.run_steps(3);
+        }
+        let name = format!("Result of conflict {at}");
+        assert!(
+            harness
+                .get_by_role_and_label(Role::MultilineTextInput, &name)
+                .is_focused(),
+            "{name}"
+        );
+    }
+    let kept = top(&harness, 150) - top(&harness, 1);
+    assert!((kept - far).abs() < 0.5, "{far} became {kept}");
+}
+
+// RC-MERGE-VIEW-2.7, 3.2: Next conflict reaches a conflict that was not drawn and focuses its
+// editor.
+#[test]
+fn next_conflict_reaches_one_out_of_view() {
+    let mut harness = many(40);
+    harness.run_steps(4);
+    for _ in 0..12 {
+        harness
+            .get_by_role_and_label(Role::Button, "Next conflict")
+            .click();
+        harness.run_steps(4);
+    }
+    harness.run_steps(60);
+    let editor = harness.get_by_role_and_label(Role::MultilineTextInput, "Result of conflict 12");
+    assert!(editor.is_focused());
+    assert!(editor.rect().top() > 340.0 && editor.rect().bottom() < 700.0);
+    let drawn = drawn_conflicts(&harness, 40);
+    assert!(drawn.contains(&12) && drawn.len() <= 8, "{drawn:?}");
+}
+
+// RC-MERGE-VIEW-2.7: a conflict the host resolves out of view takes its new height as it comes
+// into view.
+#[test]
+fn a_conflict_resolved_out_of_view_takes_its_new_height() {
+    let mut harness = many(40);
+    harness.run_steps(4);
+    let top = |harness: &Harness<'_, Vec<MergeConflictResolution>>| {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Result of conflict 40")
+            .rect()
+            .top()
+    };
+    let before = top(&harness);
+    let long: String = (0..12).fold(String::new(), |text, at| text + &format!("line {at}\n"));
+    let mut resolutions = vec![MergeConflictResolution::Unresolved; 40];
+    resolutions[19] = MergeConflictResolution::Edited(long);
+    *harness.state_mut() = resolutions;
+    harness.run_steps(4);
+    assert!(
+        top(&harness) - before > 60.0,
+        "the taller block moves the rest"
+    );
+}

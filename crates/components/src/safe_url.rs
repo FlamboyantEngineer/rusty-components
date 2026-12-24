@@ -45,6 +45,13 @@ pub(crate) fn is_openable_url(url: &str, schemes: &[&str]) -> bool {
     opens(url, schemes, cfg!(target_arch = "wasm32"))
 }
 
+/// Whether the platform can resolve `url`, one a host gave: an address with any scheme, the host's
+/// own included, or in a web page a relative one too (RC-MESSAGE-REFERENCE-1.2).
+#[cfg(feature = "conversation")]
+pub(crate) fn resolves(url: &str) -> bool {
+    cfg!(target_arch = "wasm32") || scheme(&compact(url)).is_some()
+}
+
 /// Whether Download can be offered for `url`: opening it saves a web address's file, but shows
 /// the content of a `data:` or `blob:` one as a page, and one of egui's own means nothing outside
 /// it; those only the host can save (RC-ATTACHMENT-1.8, RC-MEDIA-VIEWER-4.2). Outside a web page

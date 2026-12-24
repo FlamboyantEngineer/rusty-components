@@ -6,7 +6,7 @@ mod list;
 mod rules;
 
 use egui::{
-    Align, Color32, CornerRadius, Id, IdSalt, Layout, Margin, Rect, Response, Sense, Shape, Stroke,
+    Align, Color32, CornerRadius, Id, IdSalt, Layout, Margin, Rect, Response, Sense, Stroke,
     StrokeKind, Ui, UiBuilder, Vec2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
@@ -400,7 +400,7 @@ impl<'a> FileUpload<'a> {
         let locked = !enabled || self.read_only;
         // A drag let go while no list drew is over (RC-FOCUS-3.3).
         if crate::common::drag::over(ui.ctx()) {
-            memory.drag = None;
+            memory.drag.retain(|_| false);
         }
         // A new list is the owner's answer: the files handed on count again from it.
         let key = egui::util::hash(self.files.iter().map(|file| &file.id).collect::<Vec<_>>());
@@ -409,7 +409,7 @@ impl<'a> FileUpload<'a> {
             memory.handed = 0;
             // A file removed during its drag takes the drag with it (RC-FILE-UPLOAD-3.10).
             let listed = |key: &String| self.files.iter().any(|file| file.id == *key);
-            memory.drag = memory.drag.take().filter(listed);
+            memory.drag.retain(listed);
         }
         let (max_files, listed) = (self.rules.max_files, self.files.len());
         let places =
@@ -763,16 +763,8 @@ pub(crate) fn paint_border(
     dashed: bool,
 ) {
     if dashed {
-        let mut points = Vec::new();
-        egui::epaint::tessellator::path::rounded_rectangle(
-            &mut points,
-            egui::epaint::RoundedRect::new(rect.shrink(0.5), radius),
-        );
-        if let Some(first) = points.first().copied() {
-            points.push(first);
-        }
-        ui.painter()
-            .extend(Shape::dashed_line(&points, stroke, 4.0, 3.0));
+        let border = crate::common::dashed_rect(rect.shrink(0.5), radius, stroke, 4.0, 3.0);
+        ui.painter().extend(border);
     } else {
         ui.painter()
             .rect_stroke(rect, radius, stroke, StrokeKind::Inside);
@@ -857,13 +849,13 @@ pub(crate) struct Memory {
     /// Focus the command this frame.
     pub focus_command: bool,
     /// The file being dragged by its handle.
-    pub drag: Option<String>,
-    /// The file whose drag ended this frame.
-    pub dropped: Option<String>,
+    pub drag: crate::common::reorder::RowDrag,
     /// The removed file and its place, until the owner drops it from the list.
     pub removing: Option<(String, usize)>,
     /// The remove button to focus once the removed row is gone.
     pub focus_remove: Option<String>,
+    /// The file whose row holds the focus.
+    pub focused: Option<String>,
 }
 
 #[derive(Default)]

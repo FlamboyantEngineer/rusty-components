@@ -7,7 +7,10 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::{common::focus_visible, strings};
+use crate::{
+    common::{focus_visible, rove::focus_clicked},
+    strings,
+};
 
 /// A number of rows and columns, from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -279,6 +282,7 @@ impl GridSizePicker {
                     if cell_response.hovered() {
                         memory.preview = size;
                     }
+                    focus_clicked(&cell_response);
                     if cell_response.has_focus() && !is_focused {
                         // Focus moved here (a press): the keys go on from this cell.
                         memory.focused = size;

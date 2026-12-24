@@ -29,7 +29,7 @@ use self::{
     value::{Moment, Time, display, parse, parse_bound, write},
 };
 use crate::{
-    Date, FieldReport, Glyph, Issue, Validation,
+    Date, FieldReport, Glyph, Issue, Validation, Validity,
     ascii_digits::to_ascii_digit,
     common::{focus_visible, galley, paint_focus_halo},
     field::{FrameState, control_frame_shapes},
@@ -421,24 +421,30 @@ impl DateTimeField<'_> {
 
     /// The field's own issue with `moments` (one value or a range's ends), if any
     /// (RC-DATE-TIME-FIELD-1.4, RC-DATE-TIME-FIELD-3.1).
-    fn refusal(&self, moments: &[Moment]) -> Option<String> {
+    fn refusal(&self, moments: &[Moment]) -> Option<Issue> {
         let show = |moment: Moment| display(moment, self.granularity, self.hour_cycle);
+        let too_early = |bound: &str| {
+            Issue::error(strings::date_too_early(bound)).with_validity(Validity::RangeUnderflow)
+        };
         for moment in moments {
             if let Some(min) = self.bound(false)
                 && *moment < min
             {
-                return Some(strings::date_too_early(&self.first_allowed(min)));
+                return Some(too_early(&self.first_allowed(min)));
             }
             if let Some(max) = self.bound(true)
                 && *moment > max
             {
-                return Some(strings::date_too_late(&show(max)));
+                return Some(
+                    Issue::error(strings::date_too_late(&show(max)))
+                        .with_validity(Validity::RangeOverflow),
+                );
             }
         }
         if let [start, end] = moments
             && end < start
         {
-            return Some(strings::date_too_early(&show(*start)));
+            return Some(too_early(&show(*start)));
         }
         if let Some(refuse) = &self.unavailable {
             let mut ends = moments.iter().filter_map(|moment| moment.date);
@@ -452,7 +458,9 @@ impl DateTimeField<'_> {
                     (1..days).any(|offset| refuse(start.add_days(offset)))
                 })
             {
-                return Some(strings::DATE_UNAVAILABLE.to_owned());
+                return Some(
+                    Issue::error(strings::DATE_UNAVAILABLE).with_validity(Validity::CustomError),
+                );
             }
         }
         None
@@ -700,11 +708,7 @@ impl DateTimeField<'_> {
             pos2(x, row.center() - shown.size().y / 2.0 - 1.0),
             vec2(shown.size().x + 2.0, shown.size().y + 2.0),
         );
-        let sense = if pass.enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
+        let sense = crate::common::click_sense(pass.enabled);
         let response = ui.interact(rect, pass.segment_id((part, kind)), sense);
         let name = self.segment_name(pass.range, (part, kind));
         let value_text = if placeholder { String::new() } else { text };
@@ -1024,7 +1028,9 @@ impl DateTimeField<'_> {
         {
             correct_parts(ui, &mut run.memory, moments, pass.cycle);
         }
-        let did_commit = (run.enter || left || run.commit_now)
+        // Locking the field takes its focus, which commits nothing (RC-FIELD-6.7).
+        let did_commit = pass.editable
+            && (run.enter || left || run.commit_now)
             && own.is_none()
             && run.memory.committed.as_ref() != Some(&key);
         let empty = key.is_empty() && !filled.incomplete;
@@ -1037,18 +1043,19 @@ impl DateTimeField<'_> {
             &mut run.memory.shown,
             (run.changed, left),
             empty,
-            own.iter().map(Issue::error).collect(),
+            own.into_iter().collect(),
             self.error.as_ref(),
         );
         (validation, actual, did_commit)
     }
 
     /// The field's own issue: an unreadable value, unfinished segments or a refused value.
-    fn own_issue(&self, memory: &Memory, incomplete: bool, key: &str) -> Option<String> {
+    fn own_issue(&self, memory: &Memory, incomplete: bool, key: &str) -> Option<Issue> {
+        let unread = |message: &str| Issue::error(message).with_validity(Validity::BadInput);
         if memory.unreadable {
-            Some(strings::DATE_UNREADABLE.to_owned())
+            Some(unread(strings::DATE_UNREADABLE))
         } else if incomplete {
-            Some(strings::DATE_INCOMPLETE.to_owned())
+            Some(unread(strings::DATE_INCOMPLETE))
         } else {
             self.moments_of(key)
                 .and_then(|moments| self.refusal(&moments))
@@ -1256,11 +1263,7 @@ impl Pass {
             } else {
                 Rect::from_min_max(pos2(steps.left(), steps.center().y), steps.max)
             };
-            let sense = if self.editable {
-                Sense::CLICK
-            } else {
-                Sense::hover()
-            };
+            let sense = crate::common::mark_sense(self.editable);
             let response = ui.interact(rect, self.id.with(("step", later)), sense);
             response.widget_info(|| WidgetInfo::labeled(Role::Button, self.editable, name));
             if response.clicked() {
@@ -1281,11 +1284,7 @@ impl Pass {
         let theme = Theme::of(ui);
         let side = row.height - 6.0;
         let rect = Rect::from_min_size(pos2(x, row.center() - side / 2.0), Vec2::splat(side));
-        let sense = if self.editable {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
+        let sense = crate::common::click_sense(self.editable);
         let response =
             crate::common::press::once(ui.interact(rect, self.id.with("calendar-button"), sense));
         response

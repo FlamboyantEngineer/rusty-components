@@ -58,6 +58,13 @@ paragraphs that changed).
   or replacement ends the application, whatever characters the source holds.
 - **1.12** The text is laid out again when the display's scale changes and when egui clears its
   font atlas, so it stays sharp and whole.
+- **1.13** An editor that its window has not shown for 60 passes (about a second of drawing), or
+  whose window closed, gives back its undo steps, each a copy of the source; within another second
+  its tokens, its checked JSON and its caches follow. It comes back with the caller's source, the
+  caret, a height or width the reader dragged and an open find row, but nothing to undo. An editor
+  in view keeps its steps, and so does one hidden for a shorter while. Editors under ever new ids
+  so leave nothing behind but what egui keeps for a text edit and a scroll area. A code field does
+  the same and keeps its committed value while its text differs from it.
 
 ## RC-CODE-EDITOR-2 Line numbers
 
@@ -91,7 +98,9 @@ paragraphs that changed).
   included), a tooltip under that character lists each problem marked there in its severity's tone,
   then the caller's text (`max-width: 360px; padding: 6px 8px`, the popup surface). The tip
   stays while the pointer moves into it, hides 0.3 s after the pointer leaves both, and closes on
-  Escape (which goes no further), on an edit and when the text area loses focus.
+  Escape (which goes no further), on an edit and when the text area loses focus. `hover` is asked
+  when the pointer reaches another character and after an edit, not again while the pointer rests:
+  an answer that changes meanwhile shows at the next move.
 
 ## RC-CODE-EDITOR-4 Completions
 

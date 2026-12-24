@@ -4,17 +4,19 @@
 pub(crate) mod salts;
 
 use egui::{
-    Align, Align2, CornerRadius, CursorIcon, EventFilter, Key, Layout, Modifiers, Rect, Response,
-    Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, Widget, WidgetText, accesskit::Action,
-    pos2, scroll_area::ScrollBarVisibility, vec2,
+    Align, Align2, CornerRadius, CursorIcon, Key, Layout, Modifiers, Rect, Response, Role,
+    ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, Widget, WidgetText, accesskit::Action, pos2,
+    scroll_area::ScrollBarVisibility, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use self::salts::Salt;
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::rove::{Group, focus_clicked};
+use crate::fit::Arrows;
 use crate::{
     DropPosition, Glyph,
-    common::{drag_dropped, focus_visible, galley, paint_focus_inset, touch},
+    common::{drag_dropped, focus_visible, galley, paint_focus_inset, reorder::alt_step, touch},
     menu::{Menu, MenuItem, context_menu_opened},
     strings,
     text::Badge,
@@ -479,16 +481,6 @@ impl Strip<'_> {
         (closes, reorder, has_menu): (bool, bool, bool),
     ) -> FocusedKeys {
         let count = self.labels.len();
-        crate::common::rove::keep_arrows(ui.ctx(), id);
-        ui.memory_mut(|memory| {
-            memory.set_focus_lock_filter(
-                id,
-                EventFilter {
-                    horizontal_arrows: true,
-                    ..EventFilter::default()
-                },
-            );
-        });
         let moved = if reorder {
             self.alt_move(ui, index, count)
         } else {
@@ -505,24 +497,12 @@ impl Strip<'_> {
             None
         };
         let menu = crate::menu::context_menu_shortcut(ui.ctx(), has_menu);
-        let usable = |at: &usize| !self.is_disabled(*at);
-        let step = ui.input(|input| {
-            if input.modifiers.alt {
-                None
-            } else if input.key_pressed(Key::ArrowRight) {
-                (1..count).map(|by| (index + by) % count).find(usable)
-            } else if input.key_pressed(Key::ArrowLeft) {
-                (1..count)
-                    .map(|by| (index + count - by) % count)
-                    .find(usable)
-            } else if input.key_pressed(Key::Home) {
-                (0..count).find(usable)
-            } else if input.key_pressed(Key::End) {
-                (0..count).rev().find(usable)
-            } else {
-                None
-            }
-        });
+        let keys = Group {
+            arrows: Arrows::Horizontal,
+            wraps: true,
+            ends: true,
+        };
+        let step = keys.target(ui, id, index, count, |at| !self.is_disabled(at));
         FocusedKeys {
             moved,
             removal,
@@ -552,18 +532,10 @@ impl Strip<'_> {
         index: usize,
         count: usize,
     ) -> Option<(usize, usize, DropPosition)> {
-        let (back, forward) = ui.input_mut(|input| {
-            (
-                input.consume_key(Modifiers::ALT, Key::ArrowLeft),
-                input.consume_key(Modifiers::ALT, Key::ArrowRight),
-            )
-        });
-        if back && index > 0 {
-            self.tab_move(index, index - 1, DropPosition::Before)
-        } else if forward && index + 1 < count {
-            self.tab_move(index, index + 1, DropPosition::After)
-        } else {
-            None
+        match alt_step(ui, Key::ArrowLeft, Key::ArrowRight)? {
+            false if index > 0 => self.tab_move(index, index - 1, DropPosition::Before),
+            true if index + 1 < count => self.tab_move(index, index + 1, DropPosition::After),
+            _ => None,
         }
     }
 
@@ -725,6 +697,7 @@ impl Strip<'_> {
                     {
                         removal = self.removal(TabRemovalKind::Close, index);
                     }
+                    focus_clicked(&response);
                     if response.clicked() {
                         pick = Some(index);
                     }

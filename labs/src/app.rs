@@ -12,7 +12,8 @@ use rusty_components::{
 };
 
 use crate::lab_groups::LabGroup;
-use crate::labs::{Lab, State};
+use crate::labs::State;
+use crate::registry::Lab;
 use crate::section::{PageSection, begin_page_sections, take_page_sections};
 
 /// The narrowest window that shows the outline beside the lab, as ui-components' labs do.
@@ -452,9 +453,13 @@ mod tests {
         harness.get_by_role_and_label(Role::ComboBox, "Lab").click();
         harness.run();
         expect_search_focused(&harness, "Glyphs");
+        // Only the labs near the view are drawn; each says how many the list holds.
         assert_eq!(
-            harness.query_all_by_role(Role::ListBoxOption).count(),
-            Lab::ALL.len()
+            harness
+                .get_by_role_and_label(Role::ListBoxOption, "Glyphs")
+                .accesskit_node()
+                .size_of_set(),
+            Some(Lab::ALL.len())
         );
     }
 

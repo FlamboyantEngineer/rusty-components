@@ -1,7 +1,7 @@
 //! Asset picker: browses and searches the owner's assets as a grid of thumbnails and returns the
 //! chosen one (`specs/ASSET-PICKER.md`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use egui::{Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Size, Theme, Weight};
@@ -381,6 +381,14 @@ impl<'a> AssetPicker<'a> {
         }
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
+        let assets: HashMap<&str, &AssetPickerItem> = results
+            .iter()
+            // Of two with one id the first counts.
+            .rev()
+            .map(|asset| (asset.id.as_str(), asset))
+            .collect();
+        let font = theme.font(tokens.font_size_sm, Weight::Regular);
+        let name_height = crate::common::galley(ui, "A", font.clone()).size().y;
         let mut wanted = false;
         egui::ScrollArea::vertical()
             .id_salt(id.with("results"))
@@ -403,12 +411,19 @@ impl<'a> AssetPicker<'a> {
                     .min_item_width(120.0)
                     .gap(8.0)
                     .show(ui, &items, &mut selection, |ui, item, slot| {
-                        let Some(asset) = results.iter().find(|asset| asset.id == item.key())
-                        else {
+                        let Some(asset) = assets.get(item.key()) else {
                             return;
                         };
                         let width = ui.available_width();
                         // `.ui-asset-picker__item { padding: 4px; gap: 4px }`.
+                        let inner = (width - 8.0).max(0.0);
+                        // Out of view the item keeps its room, without its thumbnail and name
+                        // (RC-ASSET-PICKER-1.5).
+                        let size = vec2(width, inner * 0.75 + 4.0 + name_height + 8.0);
+                        if !ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, size)) {
+                            ui.allocate_exact_size(size, Sense::hover());
+                            return;
+                        }
                         // `[data-selected] { background: var(--ref-selected) }`.
                         let fill = if slot.selected {
                             theme.selected()
@@ -421,7 +436,6 @@ impl<'a> AssetPicker<'a> {
                             .fill(fill)
                             .corner_radius(radius);
                         let frame = frame.show(ui, |ui| {
-                            let inner = (width - 8.0).max(0.0);
                             ui.set_width(inner);
                             ui.spacing_mut().item_spacing.y = 4.0;
                             // `.ui-asset-picker__thumbnail { aspect-ratio: 4 / 3 }`.
@@ -435,10 +449,7 @@ impl<'a> AssetPicker<'a> {
                             .show(ui);
                             let mut job = egui::text::LayoutJob::single_section(
                                 asset.name.clone(),
-                                egui::TextFormat::simple(
-                                    theme.font(tokens.font_size_sm, Weight::Regular),
-                                    theme.text(),
-                                ),
+                                egui::TextFormat::simple(font.clone(), theme.text()),
                             );
                             job.wrap = egui::text::TextWrapping::truncate_at_width(inner);
                             let name = ui.fonts_mut(|fonts| fonts.layout_job(job));

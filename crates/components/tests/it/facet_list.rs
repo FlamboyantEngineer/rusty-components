@@ -204,3 +204,24 @@ fn enter_on_a_value_submits_the_form() {
     harness.run();
     assert_eq!(harness.state(), &(vec!["done".to_owned()], 1));
 }
+
+// RC-FOCUS-1.4, RC-FACET-LIST-1.1: holding Space ticks a value once.
+#[test]
+fn a_held_space_ticks_a_value_once() {
+    let mut harness = harness_small();
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Done")
+        .focus();
+    harness.run();
+    for repeat in [false, true] {
+        harness.event(egui::Event::Key {
+            key: egui::Key::Space,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+    }
+    assert_eq!(*harness.state(), ["done"]);
+}

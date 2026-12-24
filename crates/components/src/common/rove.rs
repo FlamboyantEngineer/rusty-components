@@ -7,12 +7,81 @@
 //! field, a slider, a group of radios) keeps them, and Tab goes on from it to the next control of
 //! the bar, so nothing in the bar is out of reach.
 
-use egui::{Context, EventFilter, FocusDirection, Id, Key, LayerId, Modifiers, Ui};
+use egui::{
+    Context, EventFilter, FocusDirection, Id, Key, LayerId, Modifiers, PointerButton, Response, Ui,
+};
+
+use crate::fit::{Arrows, Step, hold_arrows_along, step_pressed, step_target};
 
 use super::{
     memory,
     reveal::{self, Turn, focus_by_key},
 };
+
+/// Leaves focus on `item`, a tab, a radio or another item of a group, when a press chose it, so
+/// that the arrows and Tab go on from there (RC-FOCUS-1.9). egui takes focus away at a click and
+/// gives none to what was clicked. A press takes the ring of the keyboard away as well. Plain
+/// buttons do not call it.
+pub(crate) fn focus_clicked(item: &Response) {
+    if item.clicked_by(PointerButton::Primary) {
+        item.request_focus();
+    }
+}
+
+/// How the keys move focus along a group that is one Tab stop and draws its items itself: tabs,
+/// radios, launchers.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Group {
+    pub(crate) arrows: Arrows,
+    /// Whether the arrows go round at the ends.
+    pub(crate) wraps: bool,
+    /// Whether Home and End go to the first and the last item.
+    pub(crate) ends: bool,
+}
+
+impl Group {
+    /// A group of radios: every arrow, round and round.
+    pub(crate) const RADIOS: Self = Self {
+        arrows: Arrows::Both,
+        wraps: true,
+        ends: false,
+    };
+
+    /// A line of items that stops at its ends, which Home and End reach.
+    pub(crate) fn line(arrows: Arrows) -> Self {
+        Self {
+            arrows,
+            wraps: false,
+            ends: true,
+        }
+    }
+
+    /// Keeps the group's arrows with its item `focused`, at `from` of `count`, and says which
+    /// item the key of this pass moves to, passing over those `usable` refuses: `focused` itself
+    /// where it is the only one.
+    pub(crate) fn target(
+        self,
+        ui: &Ui,
+        focused: Id,
+        from: usize,
+        count: usize,
+        usable: impl Fn(usize) -> bool,
+    ) -> Option<usize> {
+        hold_arrows_along(ui, focused, self.arrows);
+        let step = step_pressed(ui, self.arrows, false)?;
+        let round = match step {
+            Step::Next => Step::First,
+            Step::Previous => Step::Last,
+            Step::First | Step::Last if !self.ends => return None,
+            Step::First | Step::Last => step,
+        };
+        step_target(step, from, count, &usable).or_else(|| {
+            self.wraps
+                .then(|| step_target(round, from, count, &usable))
+                .flatten()
+        })
+    }
+}
 
 /// How the keys move along a bar.
 #[derive(Clone, Copy, Debug, Default)]

@@ -1,13 +1,11 @@
 //! The shown question: its title and text, its options, Other and free-text fields, and the
 //! preview of an option (RC-CHAT-QUESTION-1).
 
-use egui::{
-    EventFilter, Frame, Id, Key, Margin, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2,
-    accesskit::Role, pos2, vec2,
-};
+use egui::{Frame, Id, Margin, Pos2, Rect, Shape, Stroke, Ui, Vec2, accesskit::Role, pos2, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{Kept, OTHER, model::QuestionDraft, split_question};
+use crate::common::rove::{Group, focus_clicked};
 use crate::{
     Badge, ChatQuestionItem, ChatQuestionOption, Glyph, Input, Markdown, QuestionSelection, Tone,
     common::{
@@ -298,11 +296,7 @@ fn rows(
             // its end for the check or the box.
             let left = ui.cursor().min.x;
             let row_width = ui.available_width();
-            let sense = if tab_stop {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            };
+            let sense = crate::common::stop_sense(tab_stop);
             // Interact before the content, at last frame's size, so links in a description stay
             // pressable above the row.
             let guess = last_rect.unwrap_or_else(|| {
@@ -436,30 +430,11 @@ fn rows(
             if request.as_deref() == Some(value.as_str()) || (focus_answer && index == stop) {
                 response.request_focus();
             }
+            focus_clicked(&response);
             if response.has_focus() {
                 focused = option.map(|option| option.id.clone());
                 if single {
-                    ui.memory_mut(|memory| {
-                        memory.set_focus_lock_filter(
-                            row_id,
-                            EventFilter {
-                                horizontal_arrows: true,
-                                vertical_arrows: true,
-                                ..EventFilter::default()
-                            },
-                        );
-                    });
-                    let moved = ui.input(|input| {
-                        if input.key_pressed(Key::ArrowDown) || input.key_pressed(Key::ArrowRight) {
-                            Some((index + 1) % count)
-                        } else if input.key_pressed(Key::ArrowUp)
-                            || input.key_pressed(Key::ArrowLeft)
-                        {
-                            Some((index + count - 1) % count)
-                        } else {
-                            None
-                        }
-                    });
+                    let moved = Group::RADIOS.target(ui, row_id, index, count, |_| true);
                     if let Some(next) = moved {
                         picked = Some((next, true));
                     }

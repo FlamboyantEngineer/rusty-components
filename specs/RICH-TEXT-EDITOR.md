@@ -90,6 +90,10 @@ of reported documents) have no egui counterpart: each edit reports the whole doc
   the input method is told of. The editor then takes typing and keys as before.
 - **3.7** Text an input method commits becomes one paragraph per line, as pasted text does. A line
   break committed alone ends the composition and adds nothing: the Enter key arrives by itself.
+- **3.8** An editor that its window has not shown for 60 passes (about a second of drawing), or
+  whose window closed, closes its document, layout and undo steps. It opens the caller's value
+  again when it comes back, scrolled as it was, with the caret at the start and nothing to undo.
+  An editor in view, or hidden for a shorter while, keeps them.
 
 ## RC-RICH-TEXT-EDITOR-4 Field behaviour
 

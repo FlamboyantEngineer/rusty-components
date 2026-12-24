@@ -331,11 +331,7 @@ impl<'a> PeriodField<'a> {
         let trigger = crate::common::press::once(ui.interact(
             trigger_rect,
             trigger_id,
-            if disabled {
-                Sense::hover()
-            } else {
-                Sense::click()
-            },
+            crate::common::click_sense(!disabled),
         ));
         let placeholder = self
             .placeholder

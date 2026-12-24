@@ -6,11 +6,12 @@ mod picker;
 mod value;
 
 use egui::{
-    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, TextEdit, Ui, WidgetInfo,
-    accesskit::Role, pos2, vec2,
+    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Ui, WidgetInfo, accesskit::Role, pos2,
+    vec2,
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::text_edit::BareText;
 use crate::{
     FieldReport, Issue, Placement, PlacementAlign, Validation, Validity,
     color_swatch::paint_swatch,
@@ -309,11 +310,7 @@ impl<'a> ColorField<'a> {
         let shown_galley = galley(ui, shown, font);
         let width = (9.0 + side + 6.0 + shown_galley.size().x + 9.0).min(ui.available_width());
         let rect = Rect::from_min_size(ui.cursor().min, vec2(width, height));
-        let sense = if disabled {
-            Sense::hover()
-        } else {
-            Sense::click()
-        };
+        let sense = crate::common::click_sense(!disabled);
         let trigger = crate::common::press::once(ui.interact(rect, control_id, sense));
         let label = self.options.label.clone();
         let current = shown.to_owned();
@@ -506,6 +503,8 @@ impl<'a> ColorField<'a> {
             // Closing commits what the picker set (RC-COLOR-FIELD-2.1).
             outcome.committed |= memory.closed();
         }
+        // Locking the field closes it, which commits nothing (RC-FIELD-6.7).
+        outcome.committed &= editable;
         if focus_trigger {
             ui.memory_mut(|m| m.request_focus(opener.id));
         }
@@ -610,11 +609,7 @@ impl<'a> ColorField<'a> {
         let button = ui.interact(
             button_rect,
             id.with("opener"),
-            if editable {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
+            crate::common::click_sense(editable),
         );
         let name = strings::color_picker(&self.options.label);
         button.widget_info(|| WidgetInfo::labeled(Role::Button, editable, &name));
@@ -668,26 +663,20 @@ impl<'a> ColorField<'a> {
                 .max_rect(text_rect)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        let hint = crate::common::placeholder(&child, placeholder, &font, theme.muted());
         crate::common::typing::settle_composition(ui.ctx(), control_id);
-        crate::common::typing::before_edit(ui, control_id, &text);
-        let edit = TextEdit::singleline(&mut text)
-            .id(control_id)
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin::ZERO)
-            .font(font)
-            .text_color(if disabled {
+        let look = BareText {
+            color: Some(if disabled {
                 theme.muted()
             } else {
                 theme.text()
-            })
-            .hint_text(hint)
-            .desired_width(text_rect.width())
-            .return_key(None)
-            .interactive(editable)
-            .min_size(vec2(text_rect.width(), line));
-        let response = edit.show(&mut child).response.response;
-        crate::common::reveal_focus_at(&response, rect);
+            }),
+            placeholder: Some(&placeholder),
+            min_size: vec2(text_rect.width(), line),
+            enabled: editable,
+            frame: Some(rect),
+            ..BareText::new(control_id, &font, text_rect.width())
+        };
+        let response = look.show(&mut child, &mut text).response.response;
         let read_only = self.options.read_only;
         ui.ctx().accesskit_node_builder(control_id, |node| {
             if read_only {

@@ -5,14 +5,16 @@ use std::collections::BTreeSet;
 
 use egui::{
     Color32, CornerRadius, Event, FontId, Id, IdSalt, Key, Modifiers, Rect, Response, Sense,
-    Stroke, StrokeKind, TextEdit, Ui, accesskit, pos2, vec2,
+    Stroke, StrokeKind, Ui, accesskit, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::rove::Group;
+use crate::common::text_edit::{BareText, select_all};
 use crate::{
     Glyph, SelectionMode, Tone,
     common::{focus_visible, paint_focus_halo},
-    fit::one_line,
+    fit::{Arrows, Step, one_line, step_pressed},
     strings,
 };
 
@@ -349,8 +351,8 @@ pub(crate) struct TagsLayout<'t, 'e> {
 
 /// `.ui-tag-group__remove { width: 16px; height: 16px }`, `gap: 4px`, and the tag's end padding
 /// of 3px beside it.
-const REMOVE: f32 = 16.0;
-const REMOVE_END: f32 = 3.0;
+pub(crate) const REMOVE: f32 = 16.0;
+pub(crate) const REMOVE_END: f32 = 3.0;
 
 impl TagsLayout<'_, '_> {
     pub fn tag_id(&self, index: usize) -> Id {
@@ -519,18 +521,7 @@ impl TagsLayout<'_, '_> {
                 let remove = ui.interact(button, remove_id, Sense::CLICK);
                 let name = format!("{} {}", strings::REMOVE, tag.text);
                 remove.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
-                if remove.hovered() {
-                    painter.circle_filled(button.center(), REMOVE / 2.0, theme.hover());
-                }
-                if remove.is_pointer_button_down_on() {
-                    painter.circle_filled(button.center(), REMOVE / 2.0, theme.pressed());
-                }
-                // `.ui-tag-group__remove .ui-icon { width: 12px; height: 12px }`.
-                Glyph::XMark.paint(
-                    &painter,
-                    Rect::from_center_size(button.center(), vec2(12.0, 12.0)),
-                    theme.muted(),
-                );
+                paint_remove(&painter, &remove, &theme);
                 if remove.clicked() {
                     remove_at = Some(vec![index]);
                 }
@@ -575,33 +566,17 @@ impl TagsLayout<'_, '_> {
             return;
         }
         let count = self.tags.len();
-        let (next, previous, home, end) = ui.input(|input| {
-            (
-                input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowDown),
-                input.key_pressed(Key::ArrowLeft) || input.key_pressed(Key::ArrowUp),
-                input.key_pressed(Key::Home),
-                input.key_pressed(Key::End),
-            )
-        });
         let usable = |at: usize| self.usable(at);
-        if next {
-            let after = (index + 1..count).find(|at| usable(*at));
-            match after {
-                Some(at) => *move_to = Some(at),
-                None if !self.wrap_ends => out.leave_end = true,
-                None => *move_to = (0..index).find(|at| usable(*at)),
-            }
-        } else if previous {
-            *move_to = (0..index).rev().find(|at| usable(*at)).or_else(|| {
-                (index + 1..count)
-                    .rev()
-                    .find(|at| usable(*at))
-                    .filter(|_| self.wrap_ends)
-            });
-        } else if home {
-            *move_to = (0..count).find(|at| usable(*at));
-        } else if end {
-            *move_to = (0..count).rev().find(|at| usable(*at));
+        let keys = Group {
+            arrows: Arrows::Both,
+            wraps: self.wrap_ends,
+            ends: true,
+        };
+        let target = keys.target(ui, self.tag_id(index), index, count, usable);
+        if target.is_some() {
+            *move_to = target;
+        } else if step_pressed(ui, Arrows::Both, false) == Some(Step::Next) {
+            out.leave_end = !self.wrap_ends;
         }
         if self.editable
             && ui.input_mut(|input| {
@@ -677,34 +652,19 @@ impl TagsLayout<'_, '_> {
             .rect_stroke(frame, corner, Stroke::new(1.0, border), StrokeKind::Inside);
         if edit.focus {
             ui.memory_mut(|memory| memory.request_focus(editor_id));
-            let mut state =
-                egui::text_edit::TextEditState::load(ui.ctx(), editor_id).unwrap_or_default();
-            state
-                .cursor
-                .set_char_range(Some(egui::text::CCursorRange::two(
-                    egui::text::CCursor::new(0),
-                    egui::text::CCursor::new(edit.draft.chars().count()),
-                )));
-            state.store(ui.ctx(), editor_id);
+            select_all(ui, editor_id, edit.draft);
         }
         let inner = frame.shrink2(vec2(5.0, 1.0));
         let line = crate::common::edit_line(ui, &self.look.font);
         let text_rect = Rect::from_center_size(inner.center(), vec2(inner.width(), line));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
-        crate::common::typing::before_edit(ui, editor_id, edit.draft);
-        let response = TextEdit::singleline(edit.draft)
-            .id(editor_id)
-            .interactive(ui.is_enabled())
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin::ZERO)
-            .font(self.look.font.clone())
-            .text_color(theme.text())
-            .desired_width(text_rect.width())
-            .return_key(None)
-            .show(&mut child)
-            .response
-            .response;
-        crate::common::reveal_focus_at(&response, frame);
+        let look = BareText {
+            color: Some(theme.text()),
+            enabled: ui.is_enabled(),
+            frame: Some(frame),
+            ..BareText::new(editor_id, &self.look.font, text_rect.width())
+        };
+        let response = look.show(&mut child, edit.draft).response.response;
         let tag = self
             .tags
             .get(edit.index)
@@ -727,17 +687,31 @@ fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
 }
 
 /// How one tag's body looks this frame.
-struct TagState {
-    tone: Tone,
-    usable: bool,
-    selected: bool,
+pub(crate) struct TagState {
+    pub tone: Tone,
+    pub usable: bool,
+    pub selected: bool,
     /// Hovered where a press selects it.
-    hovered: bool,
-    ring: bool,
+    pub hovered: bool,
+    pub ring: bool,
+}
+
+/// Paints a tag's remove button: its hover and press, and the cross.
+pub(crate) fn paint_remove(painter: &egui::Painter, button: &Response, theme: &Theme) {
+    let centre = button.rect.center();
+    if button.hovered() {
+        painter.circle_filled(centre, REMOVE / 2.0, theme.hover());
+    }
+    if button.is_pointer_button_down_on() {
+        painter.circle_filled(centre, REMOVE / 2.0, theme.pressed());
+    }
+    // `.ui-tag-group__remove .ui-icon { width: 12px; height: 12px }`.
+    let icon = Rect::from_center_size(centre, vec2(12.0, 12.0));
+    Glyph::XMark.paint(painter, icon, theme.muted());
 }
 
 /// Paints a tag's body and gives the painter for what it holds, faded when it is disabled.
-fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> egui::Painter {
+pub(crate) fn paint_tag(ui: &Ui, theme: &Theme, rect: Rect, look: &TagState) -> egui::Painter {
     // `.ui-tag-group__tag[data-disabled] { opacity: var(--ref-disabled-opacity) }`.
     let mut painter = ui.painter().clone();
     if !look.usable {

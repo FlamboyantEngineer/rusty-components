@@ -249,6 +249,9 @@ fn the_font_emoji_zone_and_persistence_features() {
     turns_on("time-zones", "jiff?/tzdb-bundle-always");
     turns_on("system-time-zones", "jiff?/tzdb-zoneinfo");
     turns_on("persistence", "egui/persistence");
+    // RC-FEATURES-1.10
+    turns_on("pdf-cmaps", "pdf");
+    turns_on("pdf-cmaps", "hayro/embed-cmaps");
 }
 
 // RC-FEATURES-3.1, 3.2: the defaults are the text fonts alone, and `full` is every feature but

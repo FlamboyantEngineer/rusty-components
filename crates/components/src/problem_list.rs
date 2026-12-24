@@ -15,9 +15,10 @@ use crate::{
     common::{
         focus_visible, galley, live_region,
         memory::{keep_drawn, recall_drawn},
-        paint_focus_halo,
+        near_view, paint_focus_halo,
     },
     heading::next_level,
+    list_view::AUTO_VIRTUALIZE_ROWS,
     strings,
 };
 
@@ -176,8 +177,9 @@ impl<'a> ProblemList<'a> {
                 }
                 // `.ui-problem-list__items { margin-top: 8px; gap: 2px }`.
                 ui.add_space(8.0);
+                let windowed = problems.len() > AUTO_VIRTUALIZE_ROWS;
                 for problem in problems {
-                    if let Some(chosen) = self.item(ui, &theme, id, problem) {
+                    if let Some(chosen) = self.item(ui, &theme, id, problem, windowed) {
                         action = Some(chosen);
                     }
                     ui.add_space(2.0);
@@ -189,8 +191,16 @@ impl<'a> ProblemList<'a> {
         ProblemListResponse { response, action }
     }
 
-    /// One problem: its glyph, its label and message, a button when it leads somewhere.
-    fn item(&self, ui: &mut Ui, theme: &Theme, id: Id, problem: &Problem) -> Option<String> {
+    /// One problem: its glyph, its label and message, a button when it leads somewhere. In a
+    /// `windowed` list one far from the view, without focus, only takes its room.
+    fn item(
+        &self,
+        ui: &mut Ui,
+        theme: &Theme,
+        id: Id,
+        problem: &Problem,
+        windowed: bool,
+    ) -> Option<String> {
         let tokens = theme.tokens;
         let font = theme.font(tokens.font_size_md, Weight::Regular);
         let strong = theme.font(tokens.font_size_md, Weight::Strong);
@@ -224,6 +234,14 @@ impl<'a> ProblemList<'a> {
         let kept = recall_drawn::<(Id, Vec2)>(ui.ctx(), item_id)
             .filter(|(of, _)| *of == text)
             .map(|(_, size)| size);
+        if windowed
+            && let Some(size) = kept
+            && !near_view(ui, size)
+            && !ui.memory(|memory| memory.has_focus(item_id))
+        {
+            ui.allocate_space(vec2(width, size.y));
+            return None;
+        }
         let hidden = kept
             .filter(|size| !ui.is_rect_visible(Rect::from_min_size(place, vec2(width, size.y))));
         let (size, texts) = if let Some(size) = hidden {
@@ -264,11 +282,7 @@ impl<'a> ProblemList<'a> {
         let response = crate::common::press::once(ui.interact(
             hit,
             item_id,
-            if pressable {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
+            crate::common::click_sense(pressable),
         ));
         let role = if pressable {
             egui::Role::Button

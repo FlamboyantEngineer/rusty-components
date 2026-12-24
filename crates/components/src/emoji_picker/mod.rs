@@ -23,9 +23,8 @@ use std::sync::Arc;
 
 use egui::{
     Align2, Color32, CornerRadius, EventFilter, FontFamily, FontId, Frame, Id, IdSalt, Key, Margin,
-    Rect, Response, ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo,
-    accesskit::{self, Role},
-    pos2, vec2,
+    Rect, Response, ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo, accesskit::Role, pos2,
+    vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -37,7 +36,8 @@ use self::catalog::{
 use self::search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji_index};
 use crate::common::access::{accesskit_node, placed_at, widget_info};
 use crate::common::{focus_visible, memory, paint_focus_inset};
-use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
+use crate::fit::Typeahead;
+use crate::symbol_grid::{self, Vertical};
 use crate::{InitialFocus, Placement, Popover};
 use crate::{SearchField, strings};
 
@@ -80,8 +80,6 @@ const PREVIEW_GAP: f32 = 6.0;
 /// { gap: 1px }`
 const TONE_SIZE: f32 = 22.0;
 const TONE_GAP: f32 = 1.0;
-/// `.ui-emoji-picker__message { padding: 16px }`
-const MESSAGE_PADDING: f32 = 16.0;
 /// The raised hand each skin tone radio shows.
 const TONE_HAND: &str = "\u{270B}";
 
@@ -258,6 +256,11 @@ struct PickerMemory {
     focused_once: bool,
     /// The pass it last drew in.
     pass: u64,
+}
+
+/// What a picker works out from its emoji, kept while it is drawn.
+#[derive(Clone, Default)]
+struct Derived {
     /// The offered emoji and the tabs while what they come from stays the same.
     lists: Option<Arc<Lists>>,
     found: Option<Arc<Found>>,
@@ -469,16 +472,7 @@ impl<'a> EmojiPicker<'a> {
             .label
             .clone()
             .unwrap_or_else(|| strings::EMOJI_PICKER.to_owned());
-        let frame = if self.framed {
-            // `border: 1px solid var(--ref-border); border-radius: var(--ref-radius);
-            // background: var(--ref-raised)`.
-            Frame::new()
-                .stroke(Stroke::new(1.0, theme.border()))
-                .corner_radius(theme.tokens.radius)
-                .fill(theme.raised())
-        } else {
-            Frame::new()
-        };
+        let frame = symbol_grid::frame(&theme, self.framed, 0);
         let size = vec2(
             (PICKER_WIDTH - 2.0).min(ui.available_width()),
             PICKER_HEIGHT - 2.0,
@@ -505,10 +499,7 @@ impl<'a> EmojiPicker<'a> {
         if let Some(entry) = &out.chosen {
             let recent = self.recent.as_deref().unwrap_or(&memory.recent);
             let next = add_recent_emoji(recent, &entry.key(), RECENT_EMOJI_LIMIT);
-            match self.recent.as_deref_mut() {
-                Some(owned) => *owned = next,
-                None => memory.recent = next,
-            }
+            symbol_grid::set_recent(self.recent.as_deref_mut(), &mut memory.recent, next);
             response.mark_changed();
         }
         if let Some(tone) = self.skin_tone.as_deref_mut() {
@@ -582,9 +573,9 @@ impl<'a> EmojiPicker<'a> {
     /// The offered emoji and the tabs, built again only when what they come from changed. A
     /// caller's `keep` test may answer differently from one frame to the next, so a filter
     /// with one is built every frame.
-    fn lists(&self, memory: &mut PickerMemory, recent: &[String], support: &Support) -> Arc<Lists> {
+    fn lists(&self, derived: &mut Derived, recent: &[String], support: &Support) -> Arc<Lists> {
         if self.filter.keep.is_none()
-            && let Some(lists) = &memory.lists
+            && let Some(lists) = &derived.lists
             && lists.key.matches(self, recent, support)
         {
             return lists.clone();
@@ -605,7 +596,7 @@ impl<'a> EmojiPicker<'a> {
             tabs,
             index: std::sync::OnceLock::new(),
         });
-        memory.lists = Some(lists.clone());
+        derived.lists = Some(lists.clone());
         lists
     }
 
@@ -630,7 +621,9 @@ impl<'a> EmojiPicker<'a> {
         }
         let support = support(ui, &cell_font, drawn_art);
         let recent = self.recent.as_deref().unwrap_or(&memory.recent).clone();
-        let lists = self.lists(memory, &recent, &support);
+        let derived_id = id.with("lists");
+        let mut derived: Derived = memory::recall_drawn(ui.ctx(), derived_id).unwrap_or_default();
+        let lists = self.lists(&mut derived, &recent, &support);
         let tabs = &lists.tabs;
         let mut out = Outcome::default();
 
@@ -638,17 +631,11 @@ impl<'a> EmojiPicker<'a> {
         let search = Frame::new()
             .inner_margin(SEARCH_MARGIN)
             .show(ui, |ui| {
-                SearchField::new(strings::SEARCH_EMOJI, &mut memory.query)
-                    .placeholder(strings::SEARCH_EMOJI)
-                    .id_salt(id.with("search"))
-                    .width(ui.available_width())
-                    .show(ui)
+                let field = SearchField::new(strings::SEARCH_EMOJI, &mut memory.query)
+                    .placeholder(strings::SEARCH_EMOJI);
+                symbol_grid::search(ui, id, field, self.auto_focus, &mut memory.focused_once)
             })
             .inner;
-        if self.auto_focus && !memory.focused_once {
-            search.response.request_focus();
-        }
-        memory.focused_once = true;
         out.search_changed = memory.query != before;
         let searching = !memory.query.trim().is_empty();
 
@@ -661,7 +648,10 @@ impl<'a> EmojiPicker<'a> {
             ),
         );
         let (list_id, entries) = if searching {
-            ("search".to_owned(), self.found(memory, &lists))
+            (
+                "search".to_owned(),
+                self.found(&mut derived, &memory.query, &lists),
+            )
         } else {
             let selected = memory
                 .tab
@@ -674,6 +664,7 @@ impl<'a> EmojiPicker<'a> {
                 selected.map(|tab| tab.entries.clone()).unwrap_or_default(),
             )
         };
+        memory::keep_drawn(ui.ctx(), derived_id, derived);
         if memory.list != list_id {
             memory.list = list_id;
             memory.active = 0;
@@ -692,12 +683,9 @@ impl<'a> EmojiPicker<'a> {
                 self.tab_list(ui, id, theme, memory, tabs, &support);
             }
             if entries.is_empty() {
-                message(
-                    ui,
-                    id,
-                    theme,
-                    if searching { strings::NO_RESULTS } else { "" },
-                );
+                let room = Rect::from_min_max(ui.cursor().min, ui.max_rect().max);
+                let text = if searching { strings::NO_RESULTS } else { "" };
+                symbol_grid::message(ui, id, theme, Some(room), text);
             } else {
                 let name = strings::emoji_category(&memory.list).to_owned();
                 let picked = self.grid(ui, id, theme, memory, &entries, &name, down);
@@ -710,10 +698,15 @@ impl<'a> EmojiPicker<'a> {
 
     /// The search results for the query, ranked again only when the query or the lists change;
     /// the index under them is built once per lists.
-    fn found(&self, memory: &mut PickerMemory, lists: &Arc<Lists>) -> Arc<Vec<EmojiEntry>> {
-        if let Some(found) = &memory.found
+    fn found(
+        &self,
+        derived: &mut Derived,
+        query: &str,
+        lists: &Arc<Lists>,
+    ) -> Arc<Vec<EmojiEntry>> {
+        if let Some(found) = &derived.found
             && Arc::ptr_eq(&found.lists, lists)
-            && found.query == memory.query
+            && found.query == query
         {
             return found.entries.clone();
         }
@@ -730,10 +723,10 @@ impl<'a> EmojiPicker<'a> {
                 .collect();
             Arc::new(index_emoji(&entries))
         });
-        let entries = Arc::new(search_emoji_index(index, &memory.query, EMOJI_SEARCH_LIMIT));
-        memory.found = Some(Arc::new(Found {
+        let entries = Arc::new(search_emoji_index(index, query, EMOJI_SEARCH_LIMIT));
+        derived.found = Some(Arc::new(Found {
             lists: lists.clone(),
-            query: memory.query.clone(),
+            query: query.to_owned(),
             entries: entries.clone(),
         }));
         entries
@@ -1164,13 +1157,8 @@ impl<'a> EmojiPicker<'a> {
             }
         };
         let left = rect.left() + glyph_width + PREVIEW_GAP;
-        let mut job = egui::text::LayoutJob::simple_singleline(
-            entry.label(),
-            theme.font(theme.tokens.font_size_sm, Weight::Regular),
-            theme.text(),
-        );
-        job.wrap = egui::text::TextWrapping::truncate_at_width((rect.right() - left).max(0.0));
-        let name = ui.fonts_mut(|fonts| fonts.layout_job(job));
+        let name =
+            symbol_grid::preview_name(ui, theme, entry.label(), (rect.right() - left).max(0.0));
         let top = rect.center().y - name.size().y / 2.0;
         ui.painter().galley(pos2(left, top), name, theme.text());
     }
@@ -1291,16 +1279,7 @@ fn paint_cell(
     let label = entry.label();
     widget_info(response, &|| WidgetInfo::labeled(Role::Row, true, &label));
     let rect = response.rect;
-    let corner = CornerRadius::from(theme.tokens.radius_sm);
-    let painter = ui.painter();
-    if response.is_pointer_button_down_on() {
-        painter.rect_filled(rect, corner, theme.pressed());
-    } else if response.hovered() {
-        painter.rect_filled(rect, corner, theme.hover());
-    }
-    if ring {
-        paint_focus_inset(painter, rect, corner, theme);
-    }
+    symbol_grid::paint_cell(ui, theme, response, ring);
     match entry {
         EmojiEntry::Native(emoji) => {
             art::paint_glyph(
@@ -1327,7 +1306,7 @@ fn paint_cell(
                 let at = Align2::CENTER_CENTER
                     .anchor_size(rect.center(), text.size())
                     .min;
-                painter.galley(at, text, theme.muted());
+                ui.painter().galley(at, text, theme.muted());
             } else {
                 image.paint_at(ui, Rect::from_center_size(rect.center(), size));
             }
@@ -1340,96 +1319,39 @@ fn paint_cell(
 fn key_target(ui: &Ui, memory: &mut PickerMemory, entries: &[EmojiEntry]) -> Option<usize> {
     let at = memory.active;
     let last = entries.len().checked_sub(1)?;
-    let (left, right, up, down, home, end) = ui.input(|i| {
-        (
-            i.key_pressed(Key::ArrowLeft),
-            i.key_pressed(Key::ArrowRight),
-            i.key_pressed(Key::ArrowUp),
-            i.key_pressed(Key::ArrowDown),
-            i.key_pressed(Key::Home),
-            i.key_pressed(Key::End),
-        )
-    });
-    if left {
-        return at.checked_sub(1);
-    }
-    if right {
-        return (at < last).then_some(at + 1);
-    }
-    if up {
-        return at.checked_sub(COLUMNS);
-    }
-    if down {
-        // Down from a row above a shorter last row lands on its last emoji.
-        let row = at / COLUMNS;
-        return (row < last / COLUMNS).then(|| (at + COLUMNS).min(last));
-    }
-    if home {
-        return Some(0);
-    }
-    if end {
-        return Some(last);
-    }
-    // Labels are built only on a pass with typed text.
-    if !ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_)))) {
-        return None;
-    }
-    let labels: Vec<String> = entries.iter().map(EmojiEntry::label).collect();
-    memory
-        .typeahead
-        .step(
-            ui,
-            TYPEAHEAD_PAUSE,
-            TypeaheadFold::Lowercase,
-            at,
-            labels.len(),
-            |index| labels.get(index).map(String::as_str),
-        )
-        .filter(|&index| index != at)
-}
-
-/// The message that stands for the grid: no results for a search (RC-EMOJI-PICKER-2.1).
-fn message(ui: &mut Ui, id: Id, theme: &Theme, text: &str) {
-    let rect = Rect::from_min_max(ui.cursor().min, ui.max_rect().max);
-    let response = ui.interact(rect, id.with("message"), Sense::hover());
-    crate::common::live_region(ui, response.id, Role::Status, accesskit::Live::Polite);
-    let text = text.to_owned();
-    accesskit_node(ui.ctx(), response.id, &mut |node| {
-        node.set_label(text.clone());
-    });
-    let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
-    let galley = ui.painter().layout_no_wrap(text, font, theme.muted());
-    let at = Align2::CENTER_CENTER
-        .anchor_size(rect.shrink(MESSAGE_PADDING).center(), galley.size())
-        .min;
-    ui.painter().galley(at, galley, theme.muted());
-    ui.allocate_rect(rect, Sense::hover());
+    symbol_grid::key_target(
+        ui,
+        &mut memory.typeahead,
+        at,
+        entries.len(),
+        |vertical| match vertical {
+            Vertical::Up => at.checked_sub(COLUMNS),
+            // Down from a row above a shorter last row lands on its last emoji.
+            Vertical::Down => (at / COLUMNS < last / COLUMNS).then(|| (at + COLUMNS).min(last)),
+        },
+        |index| entries.get(index).map(EmojiEntry::label),
+    )
 }
 
 fn load_memory(ui: &Ui, id: Id) -> PickerMemory {
-    let mut state: PickerMemory = memory::load(ui.ctx(), id).unwrap_or_default();
+    let mut state: PickerMemory = memory::recall_settled(ui.ctx(), id).unwrap_or_default();
     let pass = ui.ctx().cumulative_pass_nr();
     if state.pass + 1 < pass {
         // It was away: a new picker, but for what the reader chose (RC-EMOJI-PICKER-3.2).
         state = PickerMemory {
             recent: state.recent,
             tone: state.tone,
-            lists: state.lists,
             ..PickerMemory::default()
         };
     }
     state.pass = pass;
-    if state.recent.is_empty()
-        && let Some(recent) = memory::load_kept(ui.ctx(), id.with("recent"))
-    {
-        state.recent = recent;
-    }
+    symbol_grid::load_recent(ui, id, &mut state.recent);
     state
 }
 
 fn store_memory(ui: &Ui, id: Id, state: PickerMemory, persist: bool) {
-    if persist {
-        memory::store_kept(ui.ctx(), id.with("recent"), state.recent.clone(), true);
-    }
-    memory::store(ui.ctx(), id, state);
+    symbol_grid::store_recent(ui, id, &state.recent, persist);
+    // Anything else starts anew once the picker was away.
+    let settled = state.recent.is_empty() && state.tone == SkinTone::default();
+    memory::keep_settled(ui.ctx(), id, state, settled);
 }

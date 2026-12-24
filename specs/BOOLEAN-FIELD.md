@@ -12,8 +12,8 @@ the dropdown and toggle button (UIC-BOOLEAN-FIELD-3.4).
   without `allows_unset`) for consent: only `true` fills it. It asks the other variants for an
   answer: they are invalid while unset, and `false` is a value.
 - **1.2** `variant` chooses the control: `Checkbox` (the default; mixed while unset), `Switch`
-  (the Switch's size scale; its thumb centered while unset), `Segmented` (a false and a true
-  segment), `Dropdown` (a select of the true and false values, the unset label as its
+  (drawn as the [Switch](CHOICE.md), with its size scale and the ring inside its track while
+  pressed; its thumb centered while unset), `Segmented` (a false and a true segment), `Dropdown` (a select of the true and false values, the unset label as its
   placeholder) or `ToggleButton` (pressed while true). Every variant takes the field's `size`.
 - **1.3** `true_label`, `false_label` and `unset_label` ("True", "False", "Unset") name the
   values: the segments, the options, the toggle button's caption. A switch draws a caption only

@@ -7,7 +7,7 @@ use rusty_components::{
     Button, CommitBehavior, Decimal, LabelLayout, NumberField, Rounding, Size, Switch, Variant,
 };
 
-use crate::section::{caption, row, section};
+use crate::section::{caption, log, row, section};
 
 /// Fields side by side, top-aligned so their labels share a line, wrapping when narrow.
 fn fields(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
@@ -21,7 +21,6 @@ fn fields(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
 /// What the number field samples keep between frames.
 #[derive(Debug)]
 pub struct NumberFieldState {
-    events: Vec<String>,
     levels: [Option<Decimal>; 2],
     applied: [Option<Decimal>; 2],
     submissions: u32,
@@ -40,7 +39,6 @@ impl Default for NumberFieldState {
     fn default() -> Self {
         let d = |text: &str| text.parse().ok();
         Self {
-            events: Vec::new(),
             levels: [d("250"), d("1200")],
             applied: [d("250"), d("1200")],
             submissions: 0,
@@ -54,17 +52,6 @@ impl Default for NumberFieldState {
             empty: None,
             states: [d("42.5"), d("42.5"), d("42.5")],
         }
-    }
-}
-
-impl NumberFieldState {
-    fn log(&mut self, event: impl Into<String>) {
-        self.events.push(event.into());
-    }
-
-    /// The events the samples reported, newest last.
-    pub fn events(&self) -> &[String] {
-        &self.events
     }
 }
 
@@ -92,7 +79,7 @@ pub fn number_field(ui: &mut Ui, state: &mut NumberFieldState) {
                     .show(ui);
                 if edit.committed {
                     let value = text(state.gain);
-                    state.log(format!("Gain committed {value}"));
+                    log(ui, format!("Gain committed {value}"));
                 }
                 let edit = NumberField::new("Limit", &mut state.limit)
                     .min(0)
@@ -104,7 +91,7 @@ pub fn number_field(ui: &mut Ui, state: &mut NumberFieldState) {
                     .show(ui);
                 if edit.committed {
                     let value = text(state.limit);
-                    state.log(format!("Limit committed {value}"));
+                    log(ui, format!("Limit committed {value}"));
                 }
             });
         },
@@ -125,7 +112,7 @@ pub fn number_field(ui: &mut Ui, state: &mut NumberFieldState) {
                     .show(ui);
                 if edit.committed {
                     let value = text(state.port);
-                    state.log(format!("Port committed {value}"));
+                    log(ui, format!("Port committed {value}"));
                 }
                 let _ = NumberField::new("Exact", &mut state.exact)
                     .rounding(Rounding::HalfEven)
@@ -239,9 +226,9 @@ fn apply_row(ui: &mut Ui, state: &mut NumberFieldState, index: usize) {
             }
             state.submissions += 1;
             let value = text(level);
-            state.log(format!("Level {} submitted {value} mV", index + 1));
+            log(ui, format!("Level {} submitted {value} mV", index + 1));
         } else if apply.clicked() || edit.entered {
-            state.log(format!("Level {} not submitted: invalid", index + 1));
+            log(ui, format!("Level {} not submitted: invalid", index + 1));
         }
     });
 }

@@ -255,8 +255,13 @@ impl Image {
                         if status == ImageStatus::Error {
                             // `border: 1px dashed`.
                             let stroke = Stroke::new(1.0, theme.border());
-                            ui.painter()
-                                .extend(dashed_rect(rect.shrink(0.5), stroke, 3.0, 3.0));
+                            ui.painter().extend(dashed_rect(
+                                rect.shrink(0.5),
+                                corner,
+                                stroke,
+                                3.0,
+                                3.0,
+                            ));
                         }
                         if let Some(text) = text {
                             let galley =

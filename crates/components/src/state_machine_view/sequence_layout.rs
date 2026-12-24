@@ -394,11 +394,7 @@ pub(crate) fn layout_sequence(input: &LayoutInput<'_>) -> SequenceLayout {
         .filter_map(|(at, transition)| {
             let from = *index_of.get(transition.from.as_str())?;
             let to = *index_of.get(transition.to.as_str())?;
-            let named = transition
-                .label
-                .as_deref()
-                .is_some_and(|label| !label.trim().is_empty());
-            let label_size = if named {
+            let label_size = if transition.shown_label().is_some() {
                 input
                     .measured
                     .labels

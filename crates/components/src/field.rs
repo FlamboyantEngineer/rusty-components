@@ -5,7 +5,7 @@ use std::hash::Hash;
 
 use egui::{
     Align, Color32, CornerRadius, Id, Layout, Painter, Rect, RichText, Sense, Shape, Stroke,
-    StrokeKind, Ui, accesskit, pos2, vec2,
+    StrokeKind, Ui, accesskit, vec2,
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
@@ -860,7 +860,7 @@ pub(crate) fn frame_parts(
     let mut body = vec![Shape::rect_filled(rect, corner, fade(fill))];
     let stroke = Stroke::new(1.0, fade(border));
     if state.read_only {
-        dashed_frame(&mut body, rect, stroke);
+        dashed_frame(&mut body, rect, corner, stroke);
     } else {
         body.push(Shape::rect_stroke(rect, corner, stroke, StrokeKind::Inside));
     }
@@ -877,17 +877,14 @@ fn grow(corner: CornerRadius, amount: f32) -> CornerRadius {
     }
 }
 
-/// `border-style: dashed`: 3 pixel dashes 3 pixels apart, half a pixel in from the edge.
-pub(crate) fn dashed_frame(shapes: &mut Vec<Shape>, rect: Rect, stroke: Stroke) {
-    let r = rect.shrink(stroke.width / 2.0);
-    let corners = [
-        pos2(r.min.x, r.min.y),
-        pos2(r.max.x, r.min.y),
-        pos2(r.max.x, r.max.y),
-        pos2(r.min.x, r.max.y),
-        pos2(r.min.x, r.min.y),
-    ];
-    for pair in corners.windows(2) {
-        shapes.extend(Shape::dashed_line(pair, stroke, 3.0, 3.0));
-    }
+/// `border-style: dashed`: 3 pixel dashes 3 pixels apart, half a pixel in from the edge
+/// and along its corners.
+pub(crate) fn dashed_frame(
+    shapes: &mut Vec<Shape>,
+    rect: Rect,
+    corner: CornerRadius,
+    stroke: Stroke,
+) {
+    let middle = rect.shrink(stroke.width / 2.0);
+    shapes.extend(crate::common::dashed_rect(middle, corner, stroke, 3.0, 3.0));
 }

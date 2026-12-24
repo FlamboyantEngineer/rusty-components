@@ -9,22 +9,27 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 # actions/checkout initialises a SHA-1 repository and cannot fetch from this SHA-256 one, so
-# every job checks out by hand.
+# every job checks out by hand: the commit by its id, so that a re-run gets the same one, with a
+# token that no later step can read.
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out
+      - &checkout
+        name: Check out
         env: { TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}", SHA: "${{ github.sha }}" }
         run: |
           git init --object-format=sha256 .
-          git remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}.git"
-          git fetch --depth=1 origin "${{ github.ref }}"
-          git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$SHA"
-      # A fixed version in every job, bumped on purpose: a new Rust brings new lints, and
-      # clean-build.py has to know the output layout of its Cargo.
+          git remote add origin "https://github.com/${REPO}.git"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c http.extraheader="Authorization: Basic $auth" fetch --depth=1 origin "$SHA"
+          git checkout --detach "$SHA"
+      # A fixed version in every job, bumped on purpose: a new Rust brings new lints.
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -51,48 +56,25 @@ jobs:
         run: cargo deny --locked check
       - name: No unused dependencies
         run: cargo machete
-      - name: Lint workspace, persistence, defaults, no defaults, each feature in isolation, the web and the anti-slop ratchet
+      - name: Lint workspace, persistence, defaults, no defaults, each feature in isolation and the web, then the API documentation
         run: python3 tools/clean-build.py lint
-      - name: API documentation without warnings
-        env: { RUSTDOCFLAGS: -D warnings }
-        run: python3 tools/clean-build.py doc --locked --no-deps --workspace --all-features
-      - name: Check the libraries with the declared rust-version
-        env: { RUSTUP_TOOLCHAIN: 1.95.0 }
-        run: |
-          rustup toolchain install 1.95.0 --profile minimal
-          python3 tools/clean-build.py check --locked --workspace --lib
 
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out
-        env: { TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}", SHA: "${{ github.sha }}" }
-        run: |
-          git init --object-format=sha256 .
-          git remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}.git"
-          git fetch --depth=1 origin "${{ github.ref }}"
-          git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$SHA"
+      - *checkout
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
-          targets: wasm32-unknown-unknown
       - name: System libraries for the native labs and a color emoji font for the emoji tests
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev fonts-noto-color-emoji
-      - name: Test with every widget family and with none, build the native and web labs
+      - name: Test with every widget family and with none
         run: python3 tools/clean-build.py verify
 
   web:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out
-        env: { TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}", SHA: "${{ github.sha }}" }
-        run: |
-          git init --object-format=sha256 .
-          git remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}.git"
-          git fetch --depth=1 origin "${{ github.ref }}"
-          git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$SHA"
+      - *checkout
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -116,6 +98,14 @@ jobs:
         with:
           name: web-labs
           path: dist/web/
+      # Here because this job is the shortest. It reuses nothing: another toolchain builds anew.
+      - name: System libraries for the native labs
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev
+      - name: Check the libraries with the declared rust-version
+        env: { RUSTUP_TOOLCHAIN: 1.95.0 }
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          python3 tools/clean-build.py check --locked --workspace --lib
 
   # The one check the branch rules require.
   check:

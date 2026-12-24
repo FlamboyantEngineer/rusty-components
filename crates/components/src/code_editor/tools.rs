@@ -5,10 +5,7 @@ use std::ops::Range;
 
 use egui::{
     Align, Area, Color32, Galley, Id, Key, Layout, Modifiers, Order, Pos2, Rect, RichText, Ui,
-    UiBuilder, accesskit, pos2,
-    text::{CCursor, CCursorRange},
-    text_edit::TextEditState,
-    vec2,
+    UiBuilder, accesskit, pos2, text::CCursor, vec2,
 };
 use rusty_theme::Theme;
 
@@ -25,12 +22,8 @@ const TIP_LINGER: f64 = 0.3;
 
 /// Selects `range` (bytes of `text`) in the text area `text_id`.
 pub(crate) fn select(ui: &Ui, text_id: Id, text: &str, range: &Range<usize>) {
-    let mut state = TextEditState::load(ui.ctx(), text_id).unwrap_or_default();
-    state.cursor.set_char_range(Some(CCursorRange::two(
-        CCursor::new(byte_to_char(text, range.start)),
-        CCursor::new(byte_to_char(text, range.end)),
-    )));
-    state.store(ui.ctx(), text_id);
+    let chars = byte_to_char(text, range.start)..byte_to_char(text, range.end);
+    crate::common::text_edit::select_chars(ui, text_id, chars);
 }
 
 impl CodeEditor<'_> {
@@ -102,7 +95,7 @@ impl CodeEditor<'_> {
         memory: &mut Memory,
     ) -> (Option<Range<usize>>, bool) {
         let search = &mut memory.search;
-        let mut matches = search::find_matches(self.value, &search.query);
+        let mut matches = search.matches(self.value);
         if search
             .current
             .is_none_or(|current| current >= matches.len())
@@ -127,7 +120,7 @@ impl CodeEditor<'_> {
         let mut reveal = None;
         let mut replaced = false;
         if response.query_changed {
-            matches = search::find_matches(self.value, &search.query);
+            matches = search.matches(self.value);
             let caret = selection(ui, text_id, self.value).map_or(0, |range| range.start);
             search.current = search::first_from(&matches, caret);
             reveal = search.current.and_then(|index| matches.get(index).cloned());
@@ -151,7 +144,7 @@ impl CodeEditor<'_> {
             let after = range.start + with.len();
             apply_edit(ui, text_id, self.value, &edit(range, with, after..after));
             replaced = true;
-            matches = search::find_matches(self.value, &search.query);
+            matches = search.matches(self.value);
             search.current = search::first_from(&matches, after);
             reveal = search.current.and_then(|index| matches.get(index).cloned());
         }
@@ -161,7 +154,7 @@ impl CodeEditor<'_> {
         {
             apply_edit(ui, text_id, self.value, &all);
             replaced = true;
-            matches = search::find_matches(self.value, &search.query);
+            matches = search.matches(self.value);
             search.current = search::first_from(&matches, 0);
         }
         if replaced && matches.is_empty() {
@@ -171,6 +164,7 @@ impl CodeEditor<'_> {
         if response.close {
             // RC-CODE-EDITOR-7.4: focus returns to the text area with the current match selected.
             search.open = false;
+            search.found = None;
             if let Some(range) = search.current.and_then(|index| matches.get(index)) {
                 select(ui, text_id, self.value, range);
             }
@@ -194,13 +188,21 @@ impl CodeEditor<'_> {
         if response.changed() || (response.lost_focus() && memory.tip.is_some_and(|t| t.pinned)) {
             memory.tip = None;
         }
+        if response.changed() {
+            memory.said.clear();
+        }
         let pointer = ui.input(|input| input.pointer.hover_pos());
         let under = pointer
             .filter(|_| response.hovered())
             .map(|pos| crate::common::layer::in_layer(ui.ctx(), response.layer_id, pos))
             .and_then(|pos| self.offset_under(galley, galley_pos, pos));
         let over_tip = pointer.is_some_and(|pos| memory.tip_rect.is_some_and(|r| r.contains(pos)));
-        match under.filter(|&offset| !self.tip_content(theme, marks, offset).is_empty()) {
+        // The caller is asked once for each character the pointer reaches (RC-CODE-EDITOR-3.6).
+        let said = &mut memory.said;
+        said.retain(|(at, _)| {
+            Some(*at) == under || memory.tip.is_some_and(|tip| tip.offset == *at)
+        });
+        match under.filter(|&offset| !self.tip_content(theme, marks, offset, said).is_empty()) {
             Some(offset) => {
                 memory.tip = Some(Tip {
                     offset,
@@ -229,7 +231,7 @@ impl CodeEditor<'_> {
             memory.tip_rect = None;
             return;
         };
-        let content = self.tip_content(theme, marks, tip.offset);
+        let content = self.tip_content(theme, marks, tip.offset, &mut memory.said);
         if content.is_empty() {
             memory.tip = None;
             memory.tip_rect = None;
@@ -268,8 +270,14 @@ impl CodeEditor<'_> {
     }
 
     /// The tip's lines at byte `offset`: each problem marked there in its severity's tone, then
-    /// the caller's content in the text tone.
-    fn tip_content(&self, theme: &Theme, marks: &[Mark], offset: usize) -> Vec<(String, Color32)> {
+    /// the caller's content in the text tone, asked for unless `said` holds it.
+    fn tip_content(
+        &self,
+        theme: &Theme,
+        marks: &[Mark],
+        offset: usize,
+        said: &mut Vec<(usize, Option<String>)>,
+    ) -> Vec<(String, Color32)> {
         let mut lines: Vec<(String, Color32)> = marks
             .iter()
             .filter(|mark| {
@@ -284,10 +292,16 @@ impl CodeEditor<'_> {
                 ))
             })
             .collect();
-        if let Some(hover) = self.hover
-            && let Some(text) = hover(self.value, offset)
-        {
-            lines.push((text, theme.text()));
+        if let Some(hover) = self.hover {
+            let known = said.iter().find(|(at, _)| *at == offset);
+            let text = if let Some((_, text)) = known {
+                text.clone()
+            } else {
+                let text = hover(self.value, offset);
+                said.push((offset, text.clone()));
+                text
+            };
+            lines.extend(text.map(|text| (text, theme.text())));
         }
         lines
     }

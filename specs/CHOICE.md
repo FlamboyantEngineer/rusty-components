@@ -15,13 +15,15 @@
 
 - **1.1** A radio sets the bound value to its own on click and on Space; the current one draws a
   filled dot. Enter leaves the value, and submits the form around it (RC-FORM-1.9).
+- **1.2** The mark is the choice group's (RC-CHOICE-GROUP-1.5): the ring thickens to its dot over
+  `--ref-duration-fast` as the radio is picked, and thins back as another is.
 
 ## RC-SWITCH-1 Switch
 
 - **1.1** A track with a sliding thumb flips its bound value on click and on Space; role switch. Enter
   submits the form around it, as on a checkbox. Tracks are
   22×12, 26×14, 30×18 and 34×20 px with 6, 8, 10 and 12 px thumbs; the thumb slides over
-  `--ref-duration-fast`.
+  `--ref-duration-fast`. While pressed the track draws the focus ring inside its edge.
 
 ## RC-SEGMENTED-1 Segmented choice
 

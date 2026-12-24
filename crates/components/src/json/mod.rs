@@ -318,19 +318,101 @@ fn string_error(source: &str, start: usize, end: usize) -> Option<usize> {
     None
 }
 
-/// Where JSON text stops parsing (RC-CODE-EDITOR-9.1, 9.2): the first token that breaks JSON's
-/// grammar, else the first place inside a string JSON refuses; `None` when it parses. Blank text
-/// parses as no value.
-pub(crate) fn find_error(source: &str) -> Option<Location> {
-    if source.trim().is_empty() {
-        return None;
+/// JSON text whose tokens were read once, for everything a field asks of them.
+pub(crate) struct Read<'s> {
+    source: &'s str,
+    tokens: Vec<Placed>,
+    /// Where the text stops parsing (RC-CODE-EDITOR-9.1, 9.2): the first token that breaks JSON's
+    /// grammar, else the first place inside a string JSON refuses; `None` when it parses. Blank
+    /// text parses as no value.
+    pub error: Option<Location>,
+    /// It holds a whole value: not blank, and it parses.
+    has_value: bool,
+}
+
+impl<'s> Read<'s> {
+    pub(crate) fn new(source: &'s str) -> Self {
+        let tokens: Vec<Placed> = placed_tokens(source).collect();
+        let is_blank = source.trim().is_empty();
+        let error = if is_blank {
+            None
+        } else {
+            error_in(source, &tokens)
+        };
+        Self {
+            source,
+            tokens,
+            error,
+            has_value: !is_blank && error.is_none(),
+        }
     }
+
+    /// The text as a tree; `None` when it is blank or does not parse.
+    pub(crate) fn tree(&self) -> Option<tree::Node> {
+        (self
+            .has_value
+            .then(|| tree::build(self.source, &self.tokens)))
+        .flatten()
+    }
+
+    /// Whether formatting would change valid, non-blank text, stopping at the first gap that
+    /// differs (RC-CODE-EDITOR-10.1).
+    pub(crate) fn can_format(&self, indent: usize) -> bool {
+        if !self.has_value {
+            return false;
+        }
+        let (mut end, mut is_same) = (0, true);
+        self.lay_out(indent, |token, gap| {
+            is_same = self.source.get(end..token.start).unwrap_or_default() == gap;
+            end = token.end;
+            is_same
+        });
+        !is_same || end != self.source.len()
+    }
+
+    /// Hands `each` the tokens, each with the gap formatting puts before it, while it answers
+    /// `true`: a line break and `indent` spaces a level where a container opens or closes (an
+    /// empty one stays on one line) and after a comma, a space after a colon, nothing elsewhere.
+    fn lay_out(&self, indent: usize, mut each: impl FnMut(Placed, &str) -> bool) {
+        let width = indent.min(10);
+        let mut depth: usize = 0;
+        let mut previous = "";
+        let mut gap = String::new();
+        for &token in &self.tokens {
+            let text = self.source.get(token.start..token.end).unwrap_or_default();
+            let opens = previous == "{" || previous == "[";
+            let closes = text == "}" || text == "]";
+            if opens && !closes {
+                depth += 1;
+            }
+            if closes && !opens {
+                depth = depth.saturating_sub(1);
+            }
+            let line_break = opens != closes || previous == ",";
+            gap.clear();
+            if width > 0 && line_break {
+                gap.push('\n');
+                let spaces = width * depth.min(MAX_INDENTED_DEPTH);
+                gap.extend(std::iter::repeat_n(' ', spaces));
+            } else if width > 0 && previous == ":" {
+                gap.push(' ');
+            }
+            if !each(token, &gap) {
+                return;
+            }
+            previous = text;
+        }
+    }
+}
+
+/// [`Read::error`] of text that is not blank.
+fn error_in(source: &str, tokens: &[Placed]) -> Option<Location> {
     let mut stack = vec![Frame {
         container: Container::Root,
         expects: Expects::Value,
     }];
     let mut first_bad_string = None;
-    for token in placed_tokens(source) {
+    for &token in tokens {
         if !follows_grammar(&mut stack, source, token) {
             return Some(location_at(source, token.start));
         }
@@ -349,64 +431,20 @@ pub(crate) fn find_error(source: &str) -> Option<Location> {
 /// size would grow with the square of its depth.
 const MAX_INDENTED_DEPTH: usize = 100;
 
-/// The tokens with the gap formatting puts before each: a line break and `indent` spaces a level
-/// where a container opens or closes (an empty one stays on one line) and after a comma, a space
-/// after a colon, nothing elsewhere.
-fn layout(source: &str, indent: usize) -> impl Iterator<Item = (Placed, String)> + '_ {
-    let width = indent.min(10);
-    let mut depth: usize = 0;
-    let mut previous = "";
-    placed_tokens(source).map(move |token| {
-        let text = source.get(token.start..token.end).unwrap_or_default();
-        let opens = previous == "{" || previous == "[";
-        let closes = text == "}" || text == "]";
-        if opens && !closes {
-            depth += 1;
-        }
-        if closes && !opens {
-            depth = depth.saturating_sub(1);
-        }
-        let line_break = opens != closes || previous == ",";
-        let gap = if width > 0 && line_break {
-            format!("\n{}", " ".repeat(width * depth.min(MAX_INDENTED_DEPTH)))
-        } else if width > 0 && previous == ":" {
-            " ".to_owned()
-        } else {
-            String::new()
-        };
-        previous = text;
-        (token, gap)
-    })
-}
-
-/// Whether formatting would change valid, non-blank text, stopping at the first gap that differs
-/// (RC-CODE-EDITOR-10.1).
-pub(crate) fn can_format(source: &str, indent: usize) -> bool {
-    if source.trim().is_empty() || find_error(source).is_some() {
-        return false;
-    }
-    let mut end = 0;
-    for (token, gap) in layout(source, indent) {
-        if source.get(end..token.start).unwrap_or_default() != gap {
-            return true;
-        }
-        end = token.end;
-    }
-    end != source.len()
-}
-
 /// Valid text laid out with `indent` spaces a level, only its white space changed, so every
 /// number, string and repeated key keeps the text it was written with; `None` for blank text or
 /// text that does not parse.
 pub(crate) fn format(source: &str, indent: usize) -> Option<String> {
-    if source.trim().is_empty() || find_error(source).is_some() {
+    let read = Read::new(source);
+    if !read.has_value {
         return None;
     }
     let mut result = String::with_capacity(source.len());
-    for (token, gap) in layout(source, indent) {
-        result.push_str(&gap);
+    read.lay_out(indent, |token, gap| {
+        result.push_str(gap);
         result.push_str(source.get(token.start..token.end).unwrap_or_default());
-    }
+        true
+    });
     Some(result)
 }
 
@@ -426,7 +464,11 @@ mod tests {
     }
 
     fn error(source: &str) -> Option<(usize, usize)> {
-        find_error(source).map(|at| (at.line, at.column))
+        Read::new(source).error.map(|at| (at.line, at.column))
+    }
+
+    fn can_format(source: &str, indent: usize) -> bool {
+        Read::new(source).can_format(indent)
     }
 
     // RC-CODE-EDITOR-8.2

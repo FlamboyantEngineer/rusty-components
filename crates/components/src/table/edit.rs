@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use super::{CellValue, rows::unsigned_zero};
+use super::CellValue;
 
 /// One cell's new value, reported by an editor's commit or an edit history's undo or redo
 /// (`onCellsChange`, `TableCellChange`, RC-TABLE-11.2, RC-TABLE-17.1). The table never changes its
@@ -100,13 +100,10 @@ impl Eq for CellEditor<'_> {}
 /// The default editor's starting text: the text, the number, `true` or `false`, the ISO day, and
 /// nothing for an empty cell (RC-TABLE-11.2).
 pub(super) fn editor_text(value: &CellValue) -> String {
-    match value {
-        CellValue::Empty => String::new(),
-        CellValue::Text(text) => text.clone(),
-        CellValue::Number(number) if number.is_nan() => String::new(),
-        CellValue::Number(number) => unsigned_zero(*number).to_string(),
-        CellValue::Bool(yes) => yes.to_string(),
-        CellValue::Date(date) => date.to_string(),
+    if matches!(value, CellValue::Number(number) if number.is_nan()) {
+        String::new()
+    } else {
+        value.plain()
     }
 }
 

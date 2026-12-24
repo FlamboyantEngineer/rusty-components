@@ -843,3 +843,165 @@ fn the_ring_follows_the_arrows_in_every_group() {
             });
     });
 }
+
+/// Checks that `key` moves the focus within the group `name`, which `tabs` Tabs reach, and that it
+/// moves nothing while a modifier is held.
+fn assert_only_a_bare_key_moves(
+    name: &str,
+    tabs: usize,
+    key: Key,
+    show: impl FnMut(&mut egui::Ui) + 'static,
+) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui(show);
+    harness.run();
+    for _ in 0..tabs {
+        harness.key_press(Key::Tab);
+        harness.run();
+    }
+    let (first, _) = focused(&harness).expect("the group takes focus");
+    for modifiers in [Modifiers::COMMAND, Modifiers::ALT, Modifiers::SHIFT] {
+        harness.key_press_modifiers(modifiers, key);
+        harness.run();
+        let (now, _) = focused(&harness).expect("the focus stays in the group");
+        assert_eq!(now, first, "{name} with {modifiers:?}");
+    }
+    harness.key_press(key);
+    harness.run();
+    let (now, _) = focused(&harness).expect("the focus stays in the group");
+    assert_ne!(now, first, "{name} moves with the key alone");
+}
+
+// RC-FOCUS-1.8: an arrow, Home or End held with a modifier is somebody else's shortcut.
+#[test]
+fn a_group_leaves_an_arrow_with_a_modifier_alone() {
+    use rusty_components::{NavigationRail, RailItem, RatingField, Tabs};
+    let options = [(0, "One"), (1, "Two"), (2, "Three")];
+    for key in [Key::ArrowRight, Key::End] {
+        let mut tab = 0;
+        assert_only_a_bare_key_moves("tabs", 1, key, move |ui| {
+            ui.add(Tabs::new(&mut tab, options));
+        });
+    }
+    let mut side = 0;
+    assert_only_a_bare_key_moves("segments", 1, Key::ArrowRight, move |ui| {
+        ui.add(SegmentedChoice::new(&mut side, options));
+    });
+    let mut rating = Some(1.0);
+    assert_only_a_bare_key_moves("a rating", 1, Key::ArrowUp, move |ui| {
+        let _ = RatingField::new("Rating", &mut rating).show(ui);
+    });
+    for key in [Key::ArrowDown, Key::End] {
+        assert_only_a_bare_key_moves("a rail", 2, key, |ui| {
+            let _ = NavigationRail::new("rail", "Main", &mut false).show(ui, |rail| {
+                let _ = rail.item(RailItem::new("Inbox"));
+                let _ = rail.item(RailItem::new("Archive"));
+            });
+        });
+    }
+}
+
+/// Checks that a click on `item` of a group leaves the focus there without a ring, on a page that
+/// reads the focus before the group draws, that `key` then moves on to `next`, and that Tab leaves
+/// for the control after the group.
+fn assert_a_click_keeps_focus(
+    item: (Role, &str),
+    key: Key,
+    next: &str,
+    mut show: impl FnMut(&mut egui::Ui) + 'static,
+) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui_state(
+            move |ui, read: &mut usize| {
+                let focused = ui.memory(egui::Memory::focused);
+                *read += usize::from(focused.and_then(|id| ui.ctx().read_response(id)).is_some());
+                ui.add(Button::new("Before"));
+                show(ui);
+                ui.add(Button::new("After"));
+            },
+            0,
+        );
+    harness.run();
+    // The focus stands in the group already, or on nothing.
+    for tabs in [0, 2] {
+        for _ in 0..tabs {
+            harness.key_press(Key::Tab);
+            harness.run();
+        }
+        harness.get_by_role_and_label(item.0, item.1).click();
+        harness.run();
+        // The border of a box under the pointer has the color of the ring.
+        harness.hover_at(egui::pos2(590.0, 390.0));
+        harness.run();
+        let place = focused(&harness).map(|(label, _)| label);
+        assert_eq!(place.as_deref(), Some(item.1), "after {tabs} Tabs");
+        assert_eq!(rings(&harness), [], "a click shows no ring on {}", item.1);
+        harness.key_press(key);
+        harness.run();
+        let place = focused(&harness).map(|(label, _)| label);
+        assert_eq!(place.as_deref(), Some(next), "{key:?} after the click");
+        harness.ctx.memory_mut(|memory| {
+            if let Some(id) = memory.focused() {
+                memory.surrender_focus(id);
+            }
+        });
+        harness.run();
+    }
+    assert!(*harness.state() > 0, "the page read the focused control");
+}
+
+// RC-FOCUS-1.9: a click on a tab, a segment, a grid cell or a group's checkbox focuses it.
+#[test]
+fn a_click_in_a_group_leaves_the_focus_on_what_was_clicked() {
+    use rusty_components::{Choice, GridSizePicker, MultiChoiceGroup, Tabs};
+    let options = [(0, "One"), (1, "Two"), (2, "Three")];
+    let mut tab = 0;
+    assert_a_click_keeps_focus((Role::Tab, "Two"), Key::ArrowRight, "Three", move |ui| {
+        ui.add(Tabs::new(&mut tab, options));
+    });
+    let mut side = 0;
+    assert_a_click_keeps_focus(
+        (Role::RadioButton, "Two"),
+        Key::ArrowRight,
+        "Three",
+        move |ui| {
+            ui.add(SegmentedChoice::new(&mut side, options));
+        },
+    );
+    assert_a_click_keeps_focus(
+        (Role::Cell, "2 rows by 2 columns"),
+        Key::ArrowRight,
+        "2 rows by 3 columns",
+        |ui| {
+            let _ = GridSizePicker::new().show(ui);
+        },
+    );
+    // The host keeps nothing ticked: a ticked box's border has the color of the ring.
+    assert_a_click_keeps_focus((Role::CheckBox, "Tue"), Key::Tab, "After", |ui| {
+        let _ = MultiChoiceGroup::new("Days", &mut Vec::new())
+            .choice(Choice::new("mon", "Mon"))
+            .choice(Choice::new("tue", "Tue"))
+            .show(ui);
+    });
+}
+
+// RC-FOCUS-1.9: a plain button and a checkbox of its own take no focus from a click.
+#[test]
+fn a_click_on_a_plain_button_takes_no_focus() {
+    let mut harness = Harness::new_ui_state(
+        |ui, ticked: &mut bool| {
+            ui.add(Button::new("Save"));
+            ui.add(rusty_components::Checkbox::new(ticked, "Done"));
+        },
+        false,
+    );
+    harness.run();
+    for name in ["Save", "Done"] {
+        harness.get_by_label(name).click();
+        harness.run();
+        assert_eq!(focused(&harness), None, "{name}");
+    }
+    assert!(*harness.state());
+}

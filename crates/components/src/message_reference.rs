@@ -40,7 +40,7 @@ pub struct MessageReferenceLink {
     pub label: String,
     /// The host's glyph for the destination; [`Glyph::outline`] takes its own SVG path.
     pub icon: Glyph,
-    /// The destination, opened through egui's `open_url`.
+    /// The destination, opened through egui's `open_url` when it has a scheme, or in a web page.
     pub href: String,
     /// Opens the destination in a new tab.
     pub external: bool,
@@ -566,7 +566,7 @@ pub(crate) fn icon_rect(galley: &Galley, origin: Pos2, icon: &ChipIcon) -> Rect 
 }
 
 /// Draws a chip's icons over its galley at `origin` and makes its label link and icon links
-/// clickable; follows the link clicked this frame through `open_url` and answers it.
+/// clickable; follows the link clicked this frame (see [`open`]) and answers it.
 pub(crate) fn interact_chip(
     ui: &mut Ui,
     theme: &Theme,
@@ -626,11 +626,7 @@ pub(crate) fn chip_context_menus(
         {
             let rect = rect.translate(origin.to_vec2());
             // A link reference takes focus once, on its first row, and reads as a link there.
-            let sense = if menu.link.is_some() && row == 0 {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            };
+            let sense = crate::common::stop_sense(menu.link.is_some() && row == 0);
             let mut area = ui.interact(rect, id.with(("reference-menu-area", index, row)), sense);
             if let Some(text) = &menu.link {
                 area = area.on_hover_cursor(CursorIcon::PointingHand);
@@ -814,8 +810,13 @@ fn menu_id(button: &Response) -> Id {
     button.id.with("links-menu")
 }
 
-/// Follows `href` as any link of a host (RC-LINK-1.3).
+/// Follows `href` as any link of a host (RC-LINK-1.3), unless nothing here resolves it: outside a
+/// web page a relative address is only answered, for the host to follow
+/// (RC-MESSAGE-REFERENCE-1.2).
 fn open(ui: &Ui, href: &str, external: bool) {
+    if !crate::safe_url::resolves(href) {
+        return;
+    }
     let new_tab = external || crate::safe_url::leaves_page(href);
     crate::common::press::open_link(ui.ctx(), href, new_tab);
 }

@@ -54,8 +54,14 @@ const MONTHS: f32 = 18.0;
 /// The most levels a heatmap shades: more read as one gradient, and the scale names each.
 const MOST_LEVELS: u32 = 100;
 
-/// The most days a heatmap draws, ten years: a stray far-off day must not draw thousands of years.
-const MOST_DAYS: i64 = 3660;
+/// The longest span a heatmap takes from the given days, about twenty years: a stray far-off day
+/// must not draw thousands of years. A longer one, which the host asks for with both ends, draws
+/// only the weeks in view.
+const LONGEST_SPAN: i64 = 7305;
+
+/// The weeks drawn beside those in view: a month's name starts up to five weeks before its last
+/// column and gives way to one that starts within three.
+const WEEKS_BESIDE: i64 = 6;
 
 /// A value's level from 0 to `levels`, and the scale's ends.
 #[derive(Clone, Copy)]
@@ -178,21 +184,25 @@ impl CalendarHeatmap {
         (first <= last).then_some((first, last))
     }
 
-    /// The first and last day drawn: those asked for, or where they lie more than ten years apart
-    /// the ten years at the end the host fixed, else those holding the most given days, the latest
+    /// The first and last day drawn: with both ends given those, with one the furthest given day
+    /// within twenty years of it, else the twenty years that hold the most given days, the latest
     /// of equals (RC-CHART-11.1).
     fn range(&self) -> Option<(Date, Date)> {
-        let (first, last) = self.asked()?;
-        if last.days() - first.days() < MOST_DAYS {
-            return Some((first, last));
-        }
-        if self.end.is_some() {
-            return Some((last.add_days(1 - MOST_DAYS), last));
-        }
-        if let Some(start) = self.start {
-            return Some((start, start.add_days(MOST_DAYS - 1)));
-        }
-        crate::date::densest_span(self.days.keys().copied().collect(), MOST_DAYS - 1)
+        let (from, to) = match (self.start, self.end) {
+            (Some(start), Some(end)) => return (start <= end).then_some((start, end)),
+            (Some(start), None) => (start, start.add_days(LONGEST_SPAN)),
+            (None, Some(end)) => (end.add_days(-LONGEST_SPAN), end),
+            (None, None) => {
+                return crate::date::densest_span(
+                    self.days.keys().copied().collect(),
+                    LONGEST_SPAN,
+                );
+            }
+        };
+        let mut given = self.days.range(from..=to).map(|(date, _)| *date);
+        let first = given.next()?;
+        let last = given.next_back().unwrap_or(first);
+        Some((self.start.unwrap_or(first), self.end.unwrap_or(last)))
     }
 
     fn state(&self, date: Date) -> DayState {
@@ -373,10 +383,19 @@ impl CalendarHeatmap {
             painter.galley(pos2(rect.min.x + 4.0, y), text, theme.muted());
         }
         let mut months: Vec<(usize, Date)> = Vec::new();
+        // One series, which has no id.
+        let owner = marks::Series::new(id, "");
         let mut marks = Vec::new();
         let mut states = Vec::new();
         let heat = tokens.category_0.color();
-        for offset in 0..=(last.days() - first.days()) {
+        // The columns the clip rectangle shows.
+        let column_at = |x: f32| ((x - rect.min.x - left) / pitch) as i64;
+        let clip = ui.clip_rect();
+        let in_view = (column_at(clip.min.x), column_at(clip.max.x));
+        for offset in offsets(last.days() - first.days(), in_view, {
+            let current = memory.current.as_ref();
+            current.map(|(_, (day, _))| day.cast_signed() - first.days())
+        }) {
             let date = first.add_days(offset);
             let place = (date.days() - first_week.days()) as usize;
             let (column, row) = (place / 7, place % 7);
@@ -397,7 +416,8 @@ impl CalendarHeatmap {
                 DayState::Missing | DayState::Absent => theme.canvas(),
             };
             marks.push(Mark {
-                key: (String::new(), (date.days().cast_unsigned(), 0)),
+                series: owner,
+                place: (date.days().cast_unsigned(), 0),
                 index: offset as usize,
                 row: 0,
                 along: offset as f64,
@@ -418,7 +438,7 @@ impl CalendarHeatmap {
             }
         }
         let span = self.span();
-        let describe = |at: usize, mark: &Mark| {
+        let describe = |at: usize, mark: &Mark<'_>| {
             let date = first.add_days(i64::try_from(mark.index).unwrap_or_default());
             let text = Self::day_text(*states.get(at)?, span);
             let name = format!("{}: {text}", date.medium());
@@ -519,6 +539,32 @@ impl CalendarHeatmap {
     }
 }
 
+/// The days to draw of those from 0 to `last`: all of them up to the longest span a heatmap takes
+/// by itself; of more, those near the columns in view and those the keyboard can reach from the
+/// `current` one: a week either way, and the first and last week.
+fn offsets(last: i64, (left, right): (i64, i64), current: Option<i64>) -> Vec<i64> {
+    if last <= LONGEST_SPAN {
+        return (0..=last).collect();
+    }
+    let sevens = last / 7;
+    let current = current.map_or(0, |day| day / 7);
+    let mut drawn: Vec<i64> = [
+        (0, 0),
+        (current - 1, current + 1),
+        (left - WEEKS_BESIDE, right + WEEKS_BESIDE),
+        (sevens - 1, sevens),
+    ]
+    .into_iter()
+    .flat_map(|(from, to)| from.max(0)..=to.min(sevens))
+    .collect();
+    drawn.sort_unstable();
+    drawn.dedup();
+    drawn
+        .into_iter()
+        .flat_map(|seven| seven * 7..=(seven * 7 + 6).min(last))
+        .collect()
+}
+
 /// A day's square or its swatch in the scale, dashed when missing and faded when absent.
 fn paint_square(
     painter: &egui::Painter,
@@ -537,7 +583,7 @@ fn paint_square(
                 StrokeKind::Middle => 0.0,
                 StrokeKind::Outside => -border.width / 2.0,
             };
-            painter.extend(dashed_rect(square.shrink(inset), border, 2.0, 2.0));
+            painter.extend(dashed_rect(square.shrink(inset), corner, border, 2.0, 2.0));
         }
         DayState::Absent => {
             let border = Stroke::new(border.width, theme.disabled(border.color));

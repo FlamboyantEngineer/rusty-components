@@ -1185,26 +1185,28 @@ fn each_way_out_can_be_refused() {
     assert_eq!(alert.state().closed, Some(CloseReason::CloseButton));
 }
 
-// RC-DIALOG-2.4: while an action is pending, neither Escape, an outside press nor Cancel closes
-// the dialog.
+// RC-DIALOG-2.4: while an action is pending an outside press leaves the dialog open; Escape, Cancel
+// and the close button close it.
 #[test]
-fn a_pending_action_holds_the_dialog_open() {
-    let mut harness = closable(false, (false, false), true);
-    harness.key_press(Key::Escape);
-    harness.run_steps(PASSES);
-    press_at(&mut harness, Pos2::new(4.0, 4.0));
-    harness.run_steps(PASSES);
-    for way_out in ["Cancel", "Close"] {
-        let button = harness.get_by_role_and_label(Role::Button, way_out);
-        assert!(
-            button.accesskit_node().is_disabled(),
-            "{way_out} is disabled"
-        );
-        button.click();
+fn a_pending_action_can_be_left() {
+    for (way_out, reason) in [
+        ("Escape", CloseReason::Escape),
+        ("Cancel", CloseReason::CloseButton),
+        ("Close", CloseReason::CloseButton),
+    ] {
+        let mut harness = closable(false, (false, false), true);
+        press_at(&mut harness, Pos2::new(4.0, 4.0));
         harness.run_steps(PASSES);
+        assert!(harness.state().open, "a press outside is refused");
+        if way_out == "Escape" {
+            harness.key_press(Key::Escape);
+        } else {
+            harness.get_by_role_and_label(Role::Button, way_out).click();
+        }
+        harness.run_steps(PASSES);
+        assert_eq!(harness.state().closed, Some(reason), "{way_out}");
+        assert!(!harness.state().open);
     }
-    assert!(harness.state().open);
-    assert_eq!(harness.state().closed, None);
 }
 
 // RC-DIALOG-5.6, RC-DIALOG-6.3: the caller's footer content comes before the actions; the content
@@ -1282,6 +1284,13 @@ fn a_confirmation_with_a_third_action_pending_and_failed() {
     harness.run_steps(PASSES);
     assert_eq!(harness.state().1, []);
     assert!(harness.state().0);
+    // RC-DIALOG-2.4: Cancel still answers it.
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    harness.run_steps(PASSES);
+    assert_eq!(harness.state().1, [ConfirmOutcome::Cancel]);
+    assert!(!harness.state().0);
 }
 
 /// Where a popover opened against a trigger lands, with `build` setting its placement options.

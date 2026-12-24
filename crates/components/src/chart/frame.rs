@@ -5,14 +5,16 @@ use crate::common::access;
 use std::sync::Arc;
 
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, EventFilter, Galley, Id, Key, Painter, Pos2, Rect,
-    Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Galley, Id, Painter, Pos2, Rect, Response, Role,
+    Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use super::scale::{Linear, tick_count};
 use super::{Options, Reference, XValue};
+use crate::common::rove::Group;
 use crate::common::{dashed_line, focus_visible, galley, paint_focus_halo};
+use crate::fit::Arrows;
 use crate::{Glyph, ProseColumn, ProseRow, ProseTable};
 
 /// Where a drawn value sits along its series (an x, a category, a day), and how many values before
@@ -62,8 +64,9 @@ impl Memory {
 pub struct ValueRef {
     /// Its series' id (a donut segment's id, or empty for a heatmap's one series).
     pub series: String,
-    /// Its place along the series: a bar's category, a point's position, a heatmap day's offset
-    /// from the first day drawn.
+    /// Its index in the list the host gave: a bar's category, a point among its series' points, an
+    /// event among the chart's events, also when others are unreadable or the list is out of
+    /// order. Zero for a donut's segment; a heatmap day's offset from the first day drawn.
     pub index: usize,
 }
 
@@ -343,30 +346,9 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
     memory.legend_focus = memory.legend_focus.min(count.saturating_sub(1));
     let focused = (0..count).find(|index| ui.memory(|m| m.has_focus(group_id.with(index))));
     if let Some(index) = focused {
-        ui.memory_mut(|m| {
-            m.set_focus_lock_filter(
-                group_id.with(index),
-                EventFilter {
-                    horizontal_arrows: true,
-                    vertical_arrows: true,
-                    ..EventFilter::default()
-                },
-            );
-        });
-        let next = ui.input(|input| {
-            if input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowDown) {
-                Some((index + 1).min(count - 1))
-            } else if input.key_pressed(Key::ArrowLeft) || input.key_pressed(Key::ArrowUp) {
-                Some(index.saturating_sub(1))
-            } else if input.key_pressed(Key::Home) {
-                Some(0)
-            } else if input.key_pressed(Key::End) {
-                Some(count - 1)
-            } else {
-                None
-            }
-        });
+        let keys = Group::line(Arrows::Both);
         memory.legend_focus = index;
+        let next = keys.target(ui, group_id.with(index), index, count, |_| true);
         if let Some(next) = next.filter(|next| *next != index) {
             memory.legend_focus = next;
             ui.memory_mut(|m| m.request_focus(group_id.with(next)));
@@ -374,11 +356,7 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
     }
     for (index, ((item, text), place)) in items.iter().zip(galleys).zip(places).enumerate() {
         let rect = place.translate(bar.min.to_vec2());
-        let sense = if index == memory.legend_focus {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let sense = crate::common::stop_sense(index == memory.legend_focus);
         let response = crate::common::press::once(ui.interact(rect, group_id.with(index), sense))
             .on_hover_cursor(CursorIcon::PointingHand);
         let shown = !memory.is_hidden(&item.id);

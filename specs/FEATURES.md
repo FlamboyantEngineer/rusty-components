@@ -29,7 +29,9 @@ The Cargo features of `rusty-components`, `rusty-theme` and `rusty-labs`. The
   [completion list](COMPLETION-LIST.md) is there without it.
 - **1.8** `math` adds the [math preview and math field](MATH-PREVIEW.md).
 - **1.9** `rich-text` adds the [rich text editor](RICH-TEXT-EDITOR.md).
-- **1.10** `pdf` adds the [PDF viewer](PDF-VIEWER.md).
+- **1.10** `pdf` adds the [PDF viewer](PDF-VIEWER.md) with the standard fonts. `pdf-cmaps` turns
+  `pdf` on and adds the predefined character maps of Chinese, Japanese and Korean fonts, for files
+  that name one instead of embedding their own (RC-PDF-VIEWER-2.7); the labs leave it out.
 - **1.11** `conversation` turns `code` and `compare` on and adds [Markdown](MARKDOWN.md), the
   [chat](CHAT.md) family, the [comment thread](COMMENT-THREAD.md), the
   [comment](COMMENT-COMPOSER.md) and [message](MESSAGE-COMPOSER.md) composers, the
@@ -60,5 +62,5 @@ The Cargo features of `rusty-components`, `rusty-theme` and `rusty-labs`. The
 - **3.4** `rusty-labs` has `a11y`, off by default (specs/LABS.md, Tools and process).
 
 The lint gate compiles the crate with `full`, with the defaults, without them and with each feature
-alone; the test gate runs the tests with `full` and with no feature (`crates/components/tests/it/main.rs` names the
+that changes its source alone; the test gate runs the tests with `full` and with no feature (`crates/components/tests/it/main.rs` names the
 feature of each test module).

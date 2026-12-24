@@ -20,9 +20,12 @@ pill of its label), hook classes and caller attributes.
   and returns the presentation, or `None` for the label alone. The chip reads as its label, name
   and description, separated by spaces.
 - **1.2** Label link: with `href`, the label and name are a link in the accent ink, underlined,
-  which a press or Enter follows through egui's `open_url` (in a new tab when `external` or the
-  destination is absolute) and the response reports in `opened`. `label_link: false` keeps the
-  label from linking, so only the icon links navigate.
+  which a press or Enter follows and the response reports in `opened` (Markdown and Chat in
+  `clicked_link`). An address with a scheme, the host's own included, opens through egui's
+  `open_url`, in a new tab when `external` or on another site. A relative one, such as
+  `#note-4`, opens so in a web page only; elsewhere the platform would take it for a file, so it
+  is only reported, for the host to follow, as a link in Markdown (RC-MARKDOWN-2.3).
+  `label_link: false` keeps the label from linking, so only the icon links navigate.
 - **1.3** Icon links: each of `links` draws, after the label and before the description, as a
   small icon-only ghost link (1.5em square) with the host's glyph (`MessageReferenceLink::icon`,
   any `Glyph`, such as `Glyph::outline` with the host's own path), named by its `label`, which

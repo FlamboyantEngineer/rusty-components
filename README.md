@@ -244,7 +244,8 @@ egui's included; features share crates, and `full` comes to 169.
 | `code` | code block, code editor, JSON editing, expression field | regex-automata, serde_json | 7 |  |
 | `conversation` | Markdown, chat, comments, composers, message scroller (with `code` and `compare`) | pulldown-cmark, jiff | 11 | Markdown alone 1.0 MB |
 | `time-zones` | the IANA time zone database on every platform, for `data-views` and `conversation` | jiff's bundle | 0 | 0.2 MB once zones are read |
-| `pdf` | the PDF viewer | hayro | 39 |  |
+| `pdf` | the PDF viewer | hayro | 35 |  |
+| `pdf-cmaps` | the predefined character maps of Chinese, Japanese and Korean fonts in PDFs; without it such text is missing, and the viewer says so | hayro | 39 (with `pdf`) | 0.45 MB |
 | `persistence` (not in `full`) | split view and dock panel sizes kept by eframe | serde | 7 |  |
 | `system-time-zones` (not in `full`) | reads `/usr/share/zoneinfo` instead of bundling; use without `time-zones` |  | 0 |  |
 

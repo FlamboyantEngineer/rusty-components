@@ -2,8 +2,8 @@
 //! optional presets and a reset (`specs/ZOOM-CONTROL.md`).
 
 use egui::{
-    CursorIcon, Event, Id, Key, Modifiers, MouseWheelUnit, Rect, Response, Role, Sense, Stroke, Ui,
-    Vec2, WidgetInfo, pos2, vec2,
+    CursorIcon, Event, Id, InputState, Key, Modifiers, MouseWheelUnit, Rect, Response, Role, Sense,
+    Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -55,6 +55,17 @@ pub fn find_next_zoom_level(levels: &[f64], value: f64, up: bool) -> Option<f64>
             .into_iter()
             .rev()
             .find(|&level| level < value - TOLERANCE)
+    }
+}
+
+/// The zoom key pressed with `modifiers`, taken from `input`: `+` or `=` zooms in (`true`), `-`
+/// out. Shift may be held too, as some keyboards need it for `+`.
+pub(crate) fn zoom_key(input: &mut InputState, modifiers: Modifiers) -> Option<bool> {
+    let mut pressed = |key| input.consume_key(modifiers, key);
+    if pressed(Key::Plus) || pressed(Key::Equals) {
+        Some(true)
+    } else {
+        pressed(Key::Minus).then_some(false)
     }
 }
 

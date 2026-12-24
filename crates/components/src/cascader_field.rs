@@ -3,19 +3,25 @@
 //! `CascaderField`).
 
 use egui::{
-    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, WidgetInfo,
+    Id, Key, Modifiers, Order, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo,
     accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, FieldReport, Glyph, Placement, PlacementAlign, Validation,
-    common::{focus_visible, galley, press::pressed_within},
+    common::{
+        focus_visible,
+        memory::{keep_drawn, recall_drawn},
+        near_view,
+        press::pressed_within,
+    },
     field::{FrameState, control_frame_shapes},
     field_value::{self, FieldOptions, field_option_setters},
     fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
+    list_view::AUTO_VIRTUALIZE_ROWS,
     overlay::{height_left, left_popup},
-    picker::field_popup,
+    picker::{LevelLook, PickerOption, RowLook, field_popup, option_row, status_row},
     strings,
 };
 
@@ -96,6 +102,15 @@ impl CascaderOption {
     /// Whether the option opens a level.
     pub fn is_branch(&self) -> bool {
         self.children.is_some() || self.has_children
+    }
+
+    /// The option as the row a picker draws.
+    fn row(&self) -> PickerOption {
+        let mut row =
+            PickerOption::new(self.id.as_str(), self.label.as_str()).disabled(self.disabled);
+        row.description.clone_from(&self.description);
+        row.icon = self.icon;
+        row
     }
 }
 
@@ -677,14 +692,14 @@ impl<'a> CascaderField<'a> {
                                                                     &mut chosen,
                                                                 ),
                                                             Level::Loading => {
-                                                                status_line(
+                                                                status_row(
                                                                     ui,
                                                                     id.with(("status", level)),
                                                                     strings::LOADING,
                                                                 );
                                                             }
                                                             Level::Failed => {
-                                                                status_line(
+                                                                status_row(
                                                                     ui,
                                                                     id.with(("status", level)),
                                                                     strings::CASCADER_LOAD_FAILED,
@@ -784,7 +799,7 @@ impl<'a> CascaderField<'a> {
         chosen: &mut Option<Vec<String>>,
     ) {
         if options.is_empty() {
-            status_line(ui, id.with(("status", level)), strings::NO_RESULTS);
+            status_row(ui, id.with(("status", level)), strings::NO_RESULTS);
             return;
         }
         if let Some((at, option)) = &memory.focus
@@ -815,7 +830,31 @@ impl<'a> CascaderField<'a> {
                     && path.get(level) == Some(&option.id)
             });
             let row_id = id.with(("option", level, option.id.as_str()));
-            let response = option_row(ui, row_id, option, focused, active || chosen_leaf);
+            // A long level draws the rows in view: another takes the room it took last.
+            if options.len() > AUTO_VIRTUALIZE_ROWS
+                && !focused
+                && let Some(size) = recall_drawn::<Vec2>(ui.ctx(), row_id)
+                && !near_view(ui, size)
+            {
+                ui.allocate_space(size);
+                continue;
+            }
+            let look = RowLook {
+                size: Size::Md,
+                highlighted: focused && !option.disabled,
+                selected: active || chosen_leaf,
+                checkbox: None,
+                query: None,
+                tree: None,
+                blocked: false,
+                level: Some(LevelLook {
+                    branch: option.is_branch(),
+                    tab_stop: focused,
+                }),
+            };
+            let row = option_row(ui, row_id, &option.row(), &look).row;
+            let response = crate::common::press::once(row);
+            keep_drawn(ui.ctx(), row_id, response.rect.size());
             if focused && focus_now {
                 response.request_focus();
             }
@@ -896,138 +935,6 @@ enum Move {
     Focus(usize, String),
     /// Open a branch, focusing it, or with `true` moving into its level.
     Open(usize, String, bool),
-}
-
-/// A level's loading, failure or empty message (`.ui-cascader-field__status { padding: 8px }`).
-fn status_line(ui: &mut Ui, id: Id, text: &str) {
-    let theme = Theme::of(ui);
-    let galley = galley(
-        ui,
-        text,
-        theme.font(theme.tokens.font_size_md, Weight::Regular),
-    );
-    let (rect, _) = ui.allocate_exact_size(
-        vec2(ui.available_width(), galley.size().y + 16.0),
-        Sense::hover(),
-    );
-    ui.painter().galley(
-        pos2(rect.left() + 8.0, rect.top() + 8.0),
-        galley,
-        theme.muted(),
-    );
-    let text = text.to_owned();
-    ui.ctx().accesskit_node_builder(id, |node| {
-        node.set_role(Role::Status);
-        node.set_label(text);
-    });
-    ui.interact(rect, id, Sense::hover());
-}
-
-/// An option row: icon, label, description under it and a branch's forward glyph
-/// (`.ui-cascader-field__option { min-height: control-height-md; padding: 2px 8px;
-/// column-gap: 8px }`).
-fn option_row(
-    ui: &mut Ui,
-    id: Id,
-    option: &CascaderOption,
-    focused: bool,
-    selected: bool,
-) -> Response {
-    let theme = Theme::of(ui);
-    let tokens = theme.tokens;
-    let width = ui.available_width();
-    let font = theme.control_font(Size::Md, Weight::Regular);
-    let icon_size = Size::Md.icon_size(tokens);
-    let lead = option.icon.map_or(0.0, |_| icon_size + 8.0);
-    let trail = if option.is_branch() { 16.0 + 8.0 } else { 0.0 };
-    let text_width = (width - 16.0 - lead - trail).max(20.0);
-    let fade = |color| {
-        if option.disabled {
-            theme.disabled(color)
-        } else {
-            color
-        }
-    };
-    let layout = |text: &str, font: egui::FontId, color| {
-        let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, text_width);
-        job.wrap.max_width = text_width;
-        ui.fonts_mut(|fonts| fonts.layout_job(job))
-    };
-    let label = layout(&option.label, font, fade(theme.text()));
-    let description = option.description.as_deref().map(|text| {
-        layout(
-            text,
-            theme.font(tokens.font_size_sm, Weight::Regular),
-            fade(theme.muted()),
-        )
-    });
-    let content = label.size().y + description.as_ref().map_or(0.0, |galley| galley.size().y);
-    let height = (content + 4.0).max(Size::Md.control_height(tokens));
-    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    let sense = if option.disabled {
-        Sense::hover()
-    } else if focused {
-        Sense::click()
-    } else {
-        Sense::CLICK
-    };
-    let response = crate::common::press::once(ui.interact(rect, id, sense));
-    let name = option.label.clone();
-    let branch = option.is_branch();
-    response.widget_info(|| WidgetInfo::labeled(Role::ListBoxOption, !option.disabled, &name));
-    let description_text = option.description.clone();
-    ui.ctx().accesskit_node_builder(id, |node| {
-        node.set_selected(selected);
-        // A branch is described as opening more options, outside its name.
-        let mut described = Vec::new();
-        if let Some(text) = &description_text {
-            described.push(text.clone());
-        }
-        if branch {
-            described.push(strings::CASCADER_OPENS_LEVEL.to_owned());
-        }
-        if !described.is_empty() {
-            node.set_description(described.join(". "));
-        }
-    });
-    let painter = ui.painter();
-    let corner = rusty_theme::radius(tokens.radius_sm);
-    if selected {
-        painter.rect_filled(rect, corner, theme.selected());
-    } else if (focused || response.hovered()) && !option.disabled {
-        painter.rect_filled(rect, corner, theme.hover());
-    }
-    if focus_visible(&response) && response.has_focus() {
-        crate::common::paint_focus_inset(painter, rect, corner, &theme);
-    }
-    let top = rect.center().y - content / 2.0;
-    let first_line = top + label.size().y / 2.0;
-    let mut x = rect.left() + 8.0;
-    if let Some(icon) = option.icon {
-        icon.paint(
-            painter,
-            Rect::from_center_size(
-                pos2(x + icon_size / 2.0, first_line),
-                vec2(icon_size, icon_size),
-            ),
-            fade(theme.text()),
-        );
-        x += icon_size + 8.0;
-    }
-    let label_height = label.size().y;
-    painter.galley(pos2(x, top), label, theme.text());
-    if let Some(description) = description {
-        painter.galley(pos2(x, top + label_height), description, theme.muted());
-    }
-    if branch {
-        // `.ui-cascader-field__branch-icon { width: 16px }`.
-        Glyph::ChevronRight.paint(
-            painter,
-            Rect::from_center_size(pos2(rect.right() - 16.0, first_line), vec2(16.0, 16.0)),
-            fade(theme.muted()),
-        );
-    }
-    response
 }
 
 struct Outcome {

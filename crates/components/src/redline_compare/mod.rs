@@ -7,8 +7,8 @@ mod text;
 use std::{collections::BTreeMap, hash::Hash, sync::Arc};
 
 use egui::{
-    Align, CornerRadius, Id, IdSalt, Layout, Margin, OpenUrl, Rect, Response, RichText, Sense,
-    Shape, Stroke, Ui, UiBuilder,
+    Align, CornerRadius, Id, IdSalt, Layout, OpenUrl, Rect, Response, RichText, Sense, Shape,
+    Stroke, Ui, UiBuilder,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -24,10 +24,10 @@ use crate::{
         BlockChange, BlockChangeCounts, BlockComparison, BlockMove, ComparedBlockRow,
         DocumentBlock, DocumentBlockType, DocumentMarkType, compare_blocks,
     },
+    comparison::{Step, change_navigation, header_strip, paint_filler, step_keys},
     inline_links::{InlineLink, interact_links},
     safe_url::{DEFAULT_URL_SCHEMES, is_openable_url},
     strings,
-    text_diff::{Step, change_navigation, paint_filler, step_keys},
 };
 use text::{RedlineSide, RedlineWords, WordChange, redline_words, side_block};
 
@@ -301,46 +301,29 @@ impl<'a> RedlineCompare<'a> {
     ) -> Option<Step> {
         let tokens = theme.tokens;
         let mut step = None;
-        // `padding: 2px 4px 2px 12px`, `border-bottom`, surface.
-        let header = egui::Frame::new()
-            .fill(theme.surface())
-            .inner_margin(Margin {
-                left: 12,
-                right: 4,
-                top: 2,
-                bottom: 2,
-            })
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.set_min_height(Size::Sm.control_height(tokens));
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let summary = strings::redline_summary(
-                        counts.added,
-                        counts.removed,
-                        counts.changed,
-                        counts.moved,
-                    );
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(summary)
-                                .font(theme.font(tokens.font_size_md, Weight::Strong))
-                                .color(theme.text()),
-                        )
-                        .selectable(false),
-                    );
-                    let labels = [
-                        strings::REDLINE_PREVIOUS_CHANGE,
-                        strings::REDLINE_NEXT_CHANGE,
-                    ];
-                    step = change_navigation(ui, labels, can_move, navigation, 0.0, true);
-                });
-            });
-        let rect = header.response.rect;
-        ui.painter().hline(
-            rect.x_range(),
-            rect.bottom(),
-            Stroke::new(1.0, theme.border()),
-        );
+        header_strip(ui, theme, |ui| {
+            ui.set_min_height(Size::Sm.control_height(tokens));
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let summary = strings::redline_summary(
+                counts.added,
+                counts.removed,
+                counts.changed,
+                counts.moved,
+            );
+            ui.add(
+                egui::Label::new(
+                    RichText::new(summary)
+                        .font(theme.font(tokens.font_size_md, Weight::Strong))
+                        .color(theme.text()),
+                )
+                .selectable(false),
+            );
+            let labels = [
+                strings::REDLINE_PREVIOUS_CHANGE,
+                strings::REDLINE_NEXT_CHANGE,
+            ];
+            step = change_navigation(ui, labels, can_move, navigation, 0.0, true);
+        });
         step
     }
 

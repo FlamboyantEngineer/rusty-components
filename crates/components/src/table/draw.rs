@@ -36,9 +36,11 @@ use crate::{
         auto_scroll::{auto_scroll, auto_scroll_around},
         drag_abandoned, drag_dropped, drop_spot, focus_visible, lay_out_again,
         memory::{keep_drawn, recall_drawn},
-        paint_focus_inset, press, touch,
+        paint_focus_inset, press,
+        selection::{Range, Select, Selecting, between, clear, toggles},
+        touch,
     },
-    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold, hold_arrows, one_line},
+    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold, hold_row_keys, one_line},
     strings,
 };
 
@@ -151,9 +153,7 @@ struct Memory {
     /// The error notice's Retry link while it holds focus.
     retry_focus: Option<Id>,
     trailing_height: f32,
-    /// The row Shift extends the selection from, and the row it last extended to.
-    anchor: Option<String>,
-    extended_to: Option<String>,
+    range: Range,
     /// The row the last pointer press toggled, and the selection before it.
     toggled: Option<(String, BTreeSet<String>)>,
     /// The letters typed to find a row.
@@ -209,16 +209,17 @@ type OptionsKey = (u64, usize, String);
 
 /// Records the commits of this pass in the table's edit history, then applies the step it waits
 /// for: each change whose row is still among the rows, nested ones included, and enabled, whose
-/// column still takes edits and whose cell still holds the value the entry left, reported back
-/// as a change for the owner to apply (RC-TABLE-17.1, RC-TABLE-17.3).
+/// column still takes edits and whose cell still holds the value the entry left, or will once the
+/// owner applies what was reported, reported back as a change for the owner to apply
+/// (RC-TABLE-17.1, RC-TABLE-17.3).
 fn step_history<T>(table: &mut Table<'_, T>, changes: &mut Vec<CellChange>) {
     let Some(history) = table.history.as_deref_mut() else {
         return;
     };
-    history.record(changes);
-    let Some(step) = history.take_pending() else {
+    if !history.needs_rows() {
+        history.record(changes);
         return;
-    };
+    }
     let forest = Forest::build(table.rows, table.child_rows.as_ref());
     let rows: BTreeMap<String, &T> = forest
         .rows
@@ -227,36 +228,22 @@ fn step_history<T>(table: &mut Table<'_, T>, changes: &mut Vec<CellChange>) {
         .collect();
     let columns = table.columns;
     let disabled = &table.disabled;
-    let applied = history.step(step, |entry| {
-        entry
-            .iter()
-            .filter(|change| {
-                let Some(row) = rows.get(&change.row) else {
-                    return false;
-                };
-                let Some(column) = columns.iter().find(|column| column.id == change.column) else {
-                    return false;
-                };
-                let expected = match step {
-                    Step::Undo => &change.value,
-                    Step::Redo => &change.before,
-                };
-                column.editable
-                    && !disabled.contains(&change.row)
-                    && (column.value)(row) == *expected
-            })
-            .cloned()
-            .collect()
-    });
-    changes.extend(applied.into_iter().map(|change| match step {
-        Step::Undo => CellChange {
-            row: change.row.clone(),
-            column: change.column.clone(),
-            before: change.value,
-            value: change.before,
-        },
-        Step::Redo => change,
-    }));
+    let held = |row: &str, column: &str| {
+        let column = columns.iter().find(|known| known.id == column)?;
+        Some((column.value)(rows.get(row)?))
+    };
+    history.settle(held);
+    history.record(changes);
+    let Some(step) = history.take_pending() else {
+        return;
+    };
+    let writes = |change: &CellChange| {
+        !disabled.contains(&change.row)
+            && columns
+                .iter()
+                .any(|column| column.id == change.column && column.editable)
+    };
+    changes.extend(history.apply(step, writes, held));
 }
 
 /// Which notice replaces the rows (RC-TABLE-6.1): an error wins over loading, loading over
@@ -870,11 +857,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             run.memory.key_drag = None;
         }
         if run.table.child_rows.is_some() || run.table.has_detail.is_some() || grouped {
-            let named = run.table.tree_column.as_ref().and_then(|id| {
-                run.lanes
-                    .iter()
-                    .position(|lane| matches!(lane, Lane::Data(at) if run.column(*at).is_some_and(|column| column.id == *id)))
-            });
+            let named = run
+                .table
+                .tree_column
+                .as_ref()
+                .and_then(|id| run.lane_of(id));
             run.tree_lane = named.or_else(|| {
                 run.lanes
                     .iter()
@@ -895,10 +882,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let drawn: BTreeSet<&str> = self
             .lanes
             .iter()
-            .filter_map(|lane| match lane {
-                Lane::Data(at) => self.table.columns.get(*at).map(|column| column.id.as_str()),
-                Lane::Select | Lane::Actions => None,
-            })
+            .filter_map(|lane| Some(self.column_of(*lane)?.id.as_str()))
             .collect();
         let gone = |column: &str| !drawn.contains(column);
         let memory = &mut *self.memory;
@@ -924,6 +908,26 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     fn column(&self, at: usize) -> Option<&'a TableColumn<'a, T>> {
         self.columns().get(at)
+    }
+
+    /// The data column a lane shows; none for the selection and the row actions.
+    fn column_of(&self, lane: Lane) -> Option<&'a TableColumn<'a, T>> {
+        match lane {
+            Lane::Data(at) => self.column(at),
+            Lane::Select | Lane::Actions => None,
+        }
+    }
+
+    /// The data column drawn at `lane`.
+    fn data_column(&self, lane: usize) -> Option<&'a TableColumn<'a, T>> {
+        self.column_of(self.lane(lane)?)
+    }
+
+    /// The lane that shows the column `id`.
+    fn lane_of(&self, id: &str) -> Option<usize> {
+        self.lanes
+            .iter()
+            .position(|lane| self.column_of(*lane).is_some_and(|column| column.id == id))
     }
 
     /// A body row's top from the body's start; past the last row, the body's end.
@@ -961,7 +965,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         match lane {
             Lane::Select => "\u{0}select",
             Lane::Actions => "\u{0}actions",
-            Lane::Data(at) => self.column(at).map_or("", |column| column.id.as_str()),
+            Lane::Data(_) => self.column_of(lane).map_or("", |column| column.id.as_str()),
         }
     }
 
@@ -970,10 +974,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     /// The declared track of a data column, with a kept or previewed width over it.
-    fn track(&self, ui: &Ui, at: usize) -> Track {
-        let Some(column) = self.column(at) else {
-            return Track::default();
-        };
+    fn track(&self, ui: &Ui, column: &TableColumn<'_, T>) -> Track {
         let declared = Track {
             width: column.width,
             min: column.min_width,
@@ -995,7 +996,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
         if declared.width == ColumnWidth::Content {
             return Track {
-                width: ColumnWidth::Points(self.measure_column(ui, at).clamp(min, max)),
+                width: ColumnWidth::Points(self.measure_column(ui, column).clamp(min, max)),
                 ..declared
             };
         }
@@ -1003,10 +1004,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     /// The widest header or text cell of a `content` column (RC-TABLE-4.1).
-    fn measure_column(&self, ui: &Ui, at: usize) -> f32 {
-        let Some(column) = self.column(at) else {
-            return 0.0;
-        };
+    fn measure_column(&self, ui: &Ui, column: &TableColumn<'_, T>) -> f32 {
         let tokens = self.theme.tokens;
         let header_font = self.theme.font(tokens.font_size_md, Weight::Strong);
         let font = self.theme.font(tokens.font_size_md, Weight::Regular);
@@ -1053,7 +1051,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     min: None,
                     max: None,
                 },
-                Lane::Data(at) => self.track(ui, *at),
+                Lane::Data(at) => self
+                    .column(*at)
+                    .map_or_else(Track::default, |column| self.track(ui, column)),
             })
             .collect();
         self.widths = track_widths(&tracks, available)
@@ -1112,20 +1112,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     /// Each body row's top: a fixed row height, or, where a cell wraps, its tallest text
     /// (RC-TABLE-1.6).
     fn layout_rows(&mut self, ui: &Ui) {
-        let wrapping: Vec<(usize, usize)> = self
+        let wrapping: Vec<(usize, &TableColumn<'_, T>)> = self
             .lanes
             .iter()
             .enumerate()
-            .filter_map(|(lane, kind)| match kind {
-                Lane::Data(at)
-                    if self.column(*at).is_some_and(|column| {
-                        self.wrap_of(column) != CellWrap::NoWrap && !column.custom
-                    }) =>
-                {
-                    Some((lane, *at))
-                }
-                Lane::Select | Lane::Data(_) | Lane::Actions => None,
-            })
+            .filter_map(|(lane, kind)| Some((lane, self.column_of(*kind)?)))
+            .filter(|(_, column)| self.wrap_of(column) != CellWrap::NoWrap && !column.custom)
             .collect();
         let mut tops = Vec::with_capacity(self.page.len() + 1);
         let mut top = 0.0;
@@ -1151,10 +1143,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 top += height.ceil();
                 continue;
             }
-            for &(lane, at) in &wrapping {
-                let Some(column) = self.column(at) else {
-                    continue;
-                };
+            for &(lane, column) in &wrapping {
                 if let Some(text) = column.text_of(node.row) {
                     let strong = column.is_strong(node.row);
                     let galley =
@@ -1352,11 +1341,13 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn resizable(&self, lane: usize) -> bool {
-        matches!(self.lanes.get(lane), Some(Lane::Data(at)) if self.column(*at).is_some_and(|column| column.resizable))
+        self.data_column(lane)
+            .is_some_and(|column| column.resizable)
     }
 
     fn filterable(&self, lane: usize) -> bool {
-        matches!(self.lanes.get(lane), Some(Lane::Data(at)) if self.column(*at).is_some_and(|column| column.filter.is_some()))
+        self.data_column(lane)
+            .is_some_and(|column| column.filter.is_some())
     }
 
     fn notice_id(&self) -> Id {
@@ -1372,7 +1363,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn header_id(&self, lane: Lane) -> Id {
-        self.id.with(("header", self.lane_key(lane)))
+        self.column_header_id(self.lane_key(lane))
+    }
+
+    fn column_header_id(&self, key: &str) -> Id {
+        self.id.with(("header", key))
     }
 
     fn resizer_id(&self, lane: Lane) -> Id {
@@ -1596,11 +1591,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             return;
         };
         // A hidden column falls back to the row.
-        let lane = column.and_then(|id| {
-            self.lanes
-                .iter()
-                .position(|lane| matches!(lane, Lane::Data(at) if self.column(*at).is_some_and(|column| column.id == *id)))
-        });
+        let lane = column.and_then(|id| self.lane_of(&id));
         if focus {
             self.current = Some(Spot {
                 row: at + 1,
@@ -2326,7 +2317,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let row_response = crate::common::press::once(ui.interact(
             rect,
             row_id,
-            crate::common::press_sense(!row_current),
+            crate::common::click_sense(row_current),
         ));
         let name = self
             .columns()
@@ -2542,9 +2533,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         response.widget_info(|| {
             let label = match kind {
                 Lane::Select => strings::SELECT_ROW.to_owned(),
-                Lane::Actions => String::new(),
-                Lane::Data(at) => self
-                    .column(at)
+                Lane::Data(_) | Lane::Actions => self
+                    .column_of(kind)
                     .and_then(|column| column.text_of(row))
                     .unwrap_or_default(),
             };
@@ -2678,16 +2668,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 None,
             );
         }
-        hold_arrows(ui, response);
-        if self.escape_clears(spot) && response.has_focus() {
-            // Escape clears the selection first; egui would drop focus on it.
-            let filter = egui::EventFilter {
-                horizontal_arrows: true,
-                vertical_arrows: true,
-                escape: true,
-                ..egui::EventFilter::default()
-            };
-            ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, filter));
+        if response.has_focus() {
+            hold_row_keys(ui, response.id, self.escape_clears(spot));
         }
         if response.has_focus() && focus_visible(response) {
             paint_focus_inset(ui.painter(), rect, CornerRadius::ZERO, &self.theme);
@@ -2751,15 +2733,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .iter()
             .zip(&self.pins)
             .map(|(lane, pin)| {
-                let group = match lane {
-                    Lane::Data(at) => self.column(*at).and_then(|data| {
-                        self.table
-                            .groups
-                            .iter()
-                            .position(|group| group.columns.contains(&data.id))
-                    }),
-                    Lane::Select | Lane::Actions => None,
-                };
+                let group = self.column_of(*lane).and_then(|data| {
+                    self.table
+                        .groups
+                        .iter()
+                        .position(|group| group.columns.contains(&data.id))
+                });
                 (group, *pin)
             })
             .collect();
@@ -2843,7 +2822,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         };
         let is_current = self.current == Some(spot);
         let id = self.header_id(kind);
-        let reorderable = matches!(kind, Lane::Data(at) if self.column(at).is_some_and(|column| column.reorderable));
+        let column = self.column_of(kind);
+        let reorderable = column.is_some_and(|column| column.reorderable);
         let mut sense = if is_current {
             Sense::click()
         } else {
@@ -2857,12 +2837,11 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let (label, sort) = match kind {
             Lane::Select => (strings::SELECT_ALL.to_owned(), None),
             Lane::Actions => (strings::ROW_ACTIONS.to_owned(), None),
-            Lane::Data(at) => self.column(at).map_or((String::new(), None), |column| {
+            Lane::Data(_) => column.map_or((String::new(), None), |column| {
                 (column.header.clone(), self.sort_of(&column.id))
             }),
         };
-        let sortable =
-            matches!(kind, Lane::Data(at) if self.column(at).is_some_and(|column| column.sortable));
+        let sortable = column.is_some_and(|column| column.sortable);
         let role = if kind == Lane::Select {
             accesskit::Role::CheckBox
         } else {
@@ -2923,19 +2902,19 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 }
             }
             // The actions column's label is visually hidden, as the reference stylesheet hides it.
-            Lane::Actions => {}
-            Lane::Data(at) => {
-                // A cut label shows whole in a tooltip.
-                let (cut, filter) = self.paint_header(ui, at, rect, hovered, sort, sortable);
-                if cut && hovered {
-                    response.clone().on_hover_text(&label);
-                }
-                if reorderable {
-                    self.column_drag(ui, &response, at, rect);
-                }
-                if let Some(button) = filter {
-                    self.filter_button(ui, lane, at, button);
-                }
+            Lane::Actions | Lane::Data(_) => {}
+        }
+        if let Some(column) = column {
+            // A cut label shows whole in a tooltip.
+            let (cut, filter) = self.paint_header(ui, column, rect, hovered, sort, sortable);
+            if cut && hovered {
+                response.clone().on_hover_text(&label);
+            }
+            if reorderable {
+                self.column_drag(ui, &response, column, rect);
+            }
+            if let (Some(button), Some(filter)) = (filter, &column.filter) {
+                self.filter_button(ui, spot, column, filter, button);
             }
         }
 
@@ -2966,27 +2945,28 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// A header dragged by pointer: where it would land, drawn as a line at that edge of the
     /// target header, and the move when it drops (RC-TABLE-8.4).
-    fn column_drag(&mut self, ui: &Ui, response: &Response, at: usize, rect: Rect) {
+    fn column_drag(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        TableColumn {
+            id: column, pin, ..
+        }: &TableColumn<'_, T>,
+        rect: Rect,
+    ) {
         let theme = self.theme;
-        let Some(column) = self.column(at).map(|column| column.id.clone()) else {
-            return;
-        };
         if touch::drag_started(ui, response) {
             self.memory.column_drag = Some(column.clone());
             self.memory.column_drop = None;
         }
-        let dragging = self.memory.column_drag.as_ref() == Some(&column);
+        let dragging = self.memory.column_drag.as_ref() == Some(column);
         if dragging
             && response.dragged()
             && let Some(pointer) = response.interact_pointer_pos()
         {
-            let pin = self.column(at).and_then(|column| column.pin);
             self.memory.column_drop = self.lanes.iter().enumerate().find_map(|(lane, kind)| {
-                let Lane::Data(target) = *kind else {
-                    return None;
-                };
-                let target_column = self.column(target)?;
-                if target == at || target_column.pin != pin {
+                let target = self.column_of(*kind)?;
+                if target.id == *column || target.pin != *pin {
                     return None;
                 }
                 let left = self.origin.x + self.lane_left(lane);
@@ -2997,7 +2977,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                     } else {
                         ColumnPosition::After
                     };
-                    (target_column.id.clone(), position)
+                    (target.id.clone(), position)
                 })
             });
         }
@@ -3005,12 +2985,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             if let Some((target, position)) = self.memory.column_drop.take()
                 && drag_dropped(response)
             {
-                self.move_to(&column, &target, position);
+                self.move_to(column, &target, position);
             }
             self.memory.column_drag = None;
         }
         let painter = ui.painter();
-        if self.memory.column_drag.as_ref() == Some(&column) {
+        if self.memory.column_drag.as_ref() == Some(column) {
             // `[data-dragging] { opacity: var(--ref-dragging-opacity) }`.
             painter.rect_filled(
                 rect,
@@ -3021,7 +3001,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             );
         }
         if let Some((target, position)) = &self.memory.column_drop
-            && *target == column
+            && target == column
             && self.memory.column_drag.is_some()
         {
             // `[data-drop-position] { box-shadow: inset 2px 0 0 var(--ref-accent) }`.
@@ -3039,24 +3019,23 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
 
     /// A header's filter button, and the dialog it opens with the field of the column's filter
     /// type and Clear filter; each change filters the rows at once (RC-TABLE-2.8).
-    fn filter_button(&mut self, ui: &Ui, lane: usize, at: usize, rect: Rect) {
+    fn filter_button(
+        &mut self,
+        ui: &Ui,
+        header: Spot,
+        column: &TableColumn<'_, T>,
+        kind: &ColumnFilter,
+        rect: Rect,
+    ) {
         let theme = self.theme;
-        let Some(column) = self.column(at) else {
-            return;
-        };
-        let Some(kind) = column.filter.clone() else {
-            return;
-        };
         let column_id = column.id.clone();
-        let header = column.header.clone();
-        let title = strings::filter_label(&header);
+        let title = strings::filter_label(&column.header);
         let spot = Spot {
-            row: 0,
-            lane: Some(lane),
             part: Part::Filter,
+            ..header
         };
         let is_current = self.current == Some(spot);
-        let id = self.header_id(Lane::Data(at)).with("filter");
+        let id = self.column_header_id(&column.id).with("filter");
         let response = crate::common::press::once(ui.interact(
             rect,
             id,
@@ -3105,7 +3084,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             self.memory.filter_open.take_if(|known| *known == column_id);
             return;
         }
-        let options = match &kind {
+        let options = match kind {
             ColumnFilter::Set(given) => self.filter_options(column, given),
             ColumnFilter::Text | ColumnFilter::Number | ColumnFilter::Date => Vec::new(),
         };
@@ -3122,7 +3101,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 anchor,
                 |ui, _close| {
                     ui.set_min_width(FIELD_WIDTH);
-                    filter_fields(ui, &header, &kind, &options, now, &mut value)
+                    filter_fields(ui, &column.header, kind, &options, now, &mut value)
                 },
             );
         if shown.inner == Some(true) {
@@ -3170,7 +3149,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     fn paint_header(
         &self,
         ui: &Ui,
-        at: usize,
+        column: &TableColumn<'_, T>,
         rect: Rect,
         hovered: bool,
         sort: Option<(usize, SortDirection)>,
@@ -3178,9 +3157,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     ) -> (bool, Option<Rect>) {
         let theme = self.theme;
         let tokens = theme.tokens;
-        let Some(column) = self.column(at) else {
-            return (false, None);
-        };
         let color = if hovered || sort.is_some() {
             theme.text()
         } else {
@@ -3255,13 +3231,10 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     }
 
     fn resizer(&mut self, ui: &Ui, lane: usize, header: Rect) {
-        let Some(kind @ Lane::Data(at)) = self.lane(lane) else {
+        let (Some(kind), Some(column)) = (self.lane(lane), self.data_column(lane)) else {
             return;
         };
         let theme = self.theme;
-        let Some(column) = self.column(at) else {
-            return;
-        };
         let column_id = column.id.clone();
         let rect = Rect::from_min_max(
             pos2(header.right() - RESIZER_WIDTH, header.top()),
@@ -3465,8 +3438,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     fn activate_header(&mut self, ui: &Ui, kind: Lane) {
         match kind {
             Lane::Select => self.toggle_all(),
-            Lane::Data(at)
-                if let Some(column) = self.column(at).filter(|column| column.sortable) =>
+            Lane::Data(_)
+                if let Some(column) = self.column_of(kind).filter(|column| column.sortable) =>
             {
                 let keep = self.table.multiple_sort && ui.input(|input| input.modifiers.shift);
                 let column = column.id.clone();
@@ -3481,47 +3454,52 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     fn toggle_all(&mut self) {
         let (all, _) = self.select_all_state();
         let keys: Vec<String> = self.selectable_keys().cloned().collect();
-        self.out.selection_pressed = true;
-        let before = self.state.selected.clone();
-        self.memory.anchor = None;
-        self.memory.extended_to = None;
-        if all {
-            if !self.table.disallow_empty {
-                for key in &keys {
-                    self.state.selected.remove(key);
-                }
+        let keeps = self.table.disallow_empty;
+        self.select(|selection| {
+            if !all {
+                return selection.select_all(keys);
             }
-        } else {
-            self.state.selected.extend(keys);
-        }
-        self.out.selection_changed |= before != self.state.selected;
+            *selection.range = Range::default();
+            let before = selection.selected.len();
+            if !keeps {
+                selection.selected.retain(|key| !keys.contains(key));
+            }
+            selection.selected.len() != before
+        });
+    }
+
+    /// Reports a selection press and what `change` did to the selection.
+    fn select(&mut self, change: impl FnOnce(&mut Selecting<'_>) -> bool) {
+        let table = &*self.table;
+        let (page, presented) = (&self.page, &self.presented);
+        // Each page groups its own rows, so only ungrouped pages follow on.
+        let follows_on = self.groups.is_empty();
+        let changed = change(&mut Selecting {
+            mode: table.selection_mode,
+            behavior: table.selection_behavior,
+            disallow_empty: table.disallow_empty,
+            range: &mut self.memory.range,
+            selected: &mut self.state.selected,
+            // As the page draws the rows, or as the table presents them while one is on another
+            // page; none when a page's groups or a closed row hide either (RC-TABLE-3.1).
+            between: &|from, to| {
+                let drawn = page.iter().filter(|node| node.kind == NodeKind::Data);
+                let drawn: Vec<&str> = drawn.map(|node| node.key.as_str()).collect();
+                between(&drawn, from, to).or_else(|| {
+                    let presented: Vec<&str> = presented.iter().map(String::as_str).collect();
+                    follows_on.then(|| between(&presented, from, to))?
+                })
+            },
+            enabled: &|key| !table.disabled.contains(key),
+        });
+        self.out.selection_pressed = true;
+        self.out.selection_changed |= changed;
     }
 
     fn toggle(&mut self, key: &str) {
-        if self.table.selection_mode == SelectionMode::None || self.is_disabled(key) {
-            return;
+        if self.table.selection_mode != SelectionMode::None && !self.is_disabled(key) {
+            self.select(|selection| selection.toggle(key));
         }
-        self.out.selection_pressed = true;
-        let before = self.state.selected.clone();
-        if self.state.selected.contains(key) {
-            if !(self.table.disallow_empty && self.state.selected.len() == 1) {
-                self.state.selected.remove(key);
-            }
-        } else {
-            if self.table.selection_mode == SelectionMode::Single {
-                self.state.selected.clear();
-            }
-            self.state.selected.insert(key.to_owned());
-            self.anchor_at(key);
-        }
-        self.out.selection_changed |= before != self.state.selected;
-    }
-
-    /// Toggles the row a pointer pressed, which a second press may take back.
-    fn press_toggle(&mut self, key: &str) {
-        let before = self.state.selected.clone();
-        self.toggle(key);
-        self.memory.toggled = Some((key.to_owned(), before));
     }
 
     /// Takes back the toggle of a double click's first press, once the second opens an editor
@@ -3536,53 +3514,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
-    fn replace(&mut self, key: &str) {
-        self.out.selection_pressed = true;
-        let next: BTreeSet<String> = std::iter::once(key.to_owned()).collect();
-        self.out.selection_changed |= self.state.selected != next;
-        self.state.selected = next;
-        self.anchor_at(key);
-    }
-
-    /// Starts a range at `key`.
-    fn anchor_at(&mut self, key: &str) {
-        self.memory.anchor = Some(key.to_owned());
-        self.memory.extended_to = Some(key.to_owned());
-    }
-
-    /// Selects the rows from the anchor to `key` in place of the range selected from it last; the
-    /// other selected rows stay (RC-TABLE-3.1).
-    fn select_range(&mut self, key: &str) {
-        // With no row pressed yet, the range starts at the first row reached.
-        let anchor = self.memory.anchor.get_or_insert_with(|| key.to_owned());
-        let anchor = anchor.clone();
-        let mut keys = self.keys_between(&anchor, key);
-        let mut next = self.state.selected.clone();
-        if keys.is_empty() {
-            // The anchor is no longer shown: a range starts here.
-            keys = vec![key.to_owned()];
-            self.memory.anchor = Some(key.to_owned());
-        } else if let Some(last) = &self.memory.extended_to {
-            for known in self.keys_between(&anchor, last) {
-                next.remove(&known);
-            }
-        }
-        self.memory.extended_to = Some(key.to_owned());
-        next.extend(keys.into_iter().filter(|known| !self.is_disabled(known)));
-        self.out.selection_pressed = true;
-        self.out.selection_changed |= self.state.selected != next;
-        self.state.selected = next;
-    }
-
-    /// Escape: no row stays selected.
-    fn clear_selection(&mut self) {
-        self.state.selected.clear();
-        self.memory.anchor = None;
-        self.memory.extended_to = None;
-        self.out.selection_pressed = true;
-        self.out.selection_changed = true;
-    }
-
     /// The selection after a key moved focus to body row `row` (from 1): Shift extends it there,
     /// and where a press replaces the selection, it follows focus. A disabled row takes focus
     /// with no selection (RC-TABLE-3.1).
@@ -3594,18 +3525,18 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             return;
         }
         let key = node.key.clone();
-        let mode = self.table.selection_mode;
-        if select == Select::Extend && mode == SelectionMode::Multiple {
-            self.select_range(&key);
-        } else if select != Select::Keep
-            && mode != SelectionMode::None
-            && self.table.selection_behavior == SelectionBehavior::Replace
+        let follows = self.table.selection_behavior == SelectionBehavior::Replace;
+        let extends =
+            select == Select::Extend && self.table.selection_mode == SelectionMode::Multiple;
+        if self.table.selection_mode == SelectionMode::None
+            || !(extends || follows && select != Select::Keep)
         {
-            if !self.is_disabled(&key) {
-                self.replace(&key);
-            } else if !self.table.disallow_empty && !self.state.selected.is_empty() {
-                self.clear_selection();
-            }
+            return;
+        }
+        if extends || !self.is_disabled(&key) {
+            self.select(|selection| selection.moved(select, &key));
+        } else if !self.table.disallow_empty && !self.state.selected.is_empty() {
+            self.select(clear);
         }
     }
 
@@ -3687,31 +3618,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
-    /// The rows from `from` to `to`, either way round, as the page draws them, or as the table
-    /// presents them while one is on another page; none when a page's groups or a closed row
-    /// hide either (RC-TABLE-3.1).
-    fn keys_between(&self, from: &str, to: &str) -> Vec<String> {
-        let between = |keys: &[&str]| -> Option<Vec<String>> {
-            let from = keys.iter().position(|key| *key == from)?;
-            let to = keys.iter().position(|key| *key == to)?;
-            let range = keys.get(from.min(to)..=from.max(to)).unwrap_or_default();
-            Some(range.iter().map(|key| (*key).to_owned()).collect())
-        };
-        let drawn: Vec<&str> = self
-            .page
-            .iter()
-            .filter(|node| node.kind == NodeKind::Data)
-            .map(|node| node.key.as_str())
-            .collect();
-        between(&drawn)
-            .or_else(|| {
-                // Each page groups its own rows, so only ungrouped pages follow on.
-                let presented: Vec<&str> = self.presented.iter().map(String::as_str).collect();
-                self.groups.is_empty().then(|| between(&presented))?
-            })
-            .unwrap_or_default()
-    }
-
     /// A press on a row by pointer (`double` for a double click) or Enter: an action or a
     /// selection, as React Aria reads it for the selection behaviour (RC-TABLE-3.1,
     /// RC-TABLE-3.2).
@@ -3719,29 +3625,19 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if self.is_disabled(key) {
             return;
         }
-        let selectable = self.table.selection_mode != SelectionMode::None;
-        match self.table.selection_behavior {
-            SelectionBehavior::Replace if selectable && !double => {
-                let modifiers = ui.input(|input| input.modifiers);
-                if modifiers.command {
-                    self.press_toggle(key);
-                } else if modifiers.shift && self.table.selection_mode == SelectionMode::Multiple {
-                    self.select_range(key);
-                } else {
-                    self.replace(key);
-                }
-            }
-            SelectionBehavior::Toggle if selectable && !self.table.actions => {
-                if self.table.selection_mode == SelectionMode::Multiple
-                    && ui.input(|input| input.modifiers.shift)
-                {
-                    self.select_range(key);
-                } else {
-                    self.press_toggle(key);
-                }
-            }
-            _ if self.table.actions => self.out.row_action = Some(key.to_owned()),
-            SelectionBehavior::Toggle | SelectionBehavior::Replace => {}
+        let (mode, behavior) = (self.table.selection_mode, self.table.selection_behavior);
+        let selects = match behavior {
+            SelectionBehavior::Replace => !double,
+            SelectionBehavior::Toggle => !self.table.actions,
+        };
+        if selects && mode != SelectionMode::None {
+            let modifiers = ui.input(|input| input.modifiers);
+            // A second press may take back a toggle.
+            let before = toggles(mode, behavior, modifiers).then(|| self.state.selected.clone());
+            self.select(|selection| selection.press(modifiers, key));
+            self.memory.toggled = before.map(|before| (key.to_owned(), before));
+        } else if self.table.actions {
+            self.out.row_action = Some(key.to_owned());
         }
     }
 
@@ -3750,7 +3646,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if self.escape_clears(at)
             && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
         {
-            self.clear_selection();
+            self.select(clear);
             return;
         }
         let has_history = self.table.history.is_some();
@@ -3860,8 +3756,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 // (RC-TABLE-8.5).
                 if at.row == 0
                     && at.part == Part::Cell
-                    && let Some(Lane::Data(column)) = at.lane.and_then(|lane| self.lanes.get(lane))
-                    && let Some(column) = self.column(*column).filter(|column| column.reorderable)
+                    && let Some(column) = at.lane.and_then(|lane| self.data_column(lane))
+                    && column.reorderable
                 {
                     let (ids, pins) = self.column_keys();
                     let id = column.id.clone();
@@ -3979,7 +3875,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             }
         } else if self.table.selection_behavior == SelectionBehavior::Replace {
             if self.table.selection_mode != SelectionMode::None && !self.is_disabled(key) {
-                self.replace(key);
+                self.select(|selection| selection.replace(key));
             }
         } else {
             self.toggle(key);
@@ -4150,17 +4046,6 @@ enum Press {
     Edit,
     /// Control or Command with Z, Shift+Z or Y: the edit history steps (RC-TABLE-17.2).
     History(Step),
-}
-
-/// What a move of focus does to the selection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Select {
-    /// The row focus reaches replaces it, where a press would.
-    Follow,
-    /// It extends to the row focus reaches.
-    Extend,
-    /// Nothing.
-    Keep,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

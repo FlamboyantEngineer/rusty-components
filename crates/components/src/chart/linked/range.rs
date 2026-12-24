@@ -1,13 +1,12 @@
 //! The Set range dialog of a y axis (RC-CHART-15.9).
 
-use egui::text::{CCursor, CCursorRange};
-use egui::text_edit::TextEditState;
 use egui::{Id, Ui};
 
 use super::LinkedMemory;
 use super::channel::LinkedChannel;
 use crate::chart::scale::tick_step;
 use crate::chart::viewport::AxisScale;
+use crate::common::text_edit::select_chars;
 use crate::format;
 use crate::{Decimal, Density, Dialog, DialogAction, DialogActionKind, DialogSize, NumberField};
 
@@ -54,12 +53,7 @@ fn decimal(value: f64, span: f64) -> Option<Decimal> {
 fn focus_all(ui: &Ui, control: Id, value: Option<Decimal>) {
     let length = value.map_or(0, |value| value.to_string().chars().count());
     ui.memory_mut(|memory| memory.request_focus(control));
-    let mut state = TextEditState::load(ui.ctx(), control).unwrap_or_default();
-    state.cursor.set_char_range(Some(CCursorRange::two(
-        CCursor::new(0),
-        CCursor::new(length),
-    )));
-    state.store(ui.ctx(), control);
+    select_chars(ui, control, 0..length);
 }
 
 fn number(value: Decimal) -> Option<f64> {

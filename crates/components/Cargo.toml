@@ -43,7 +43,7 @@ pulldown-cmark = { version = "0.13", default-features = false, optional = true }
 # The PDF viewer parses and renders pages in pure Rust (also on the web): hayro draws a page to
 # pixels, and the hayro-interpret and hayro-syntax it exports read the glyphs for the text layer, the
 # links and the outline.
-hayro = { version = "0.10", optional = true }
+hayro = { version = "0.10", optional = true, default-features = false, features = ["embed-fonts"] }
 # The rich text editor runs on the canvist engine (Unlicense): its ProseMirror-shaped document
 # model, commands, keymaps, history and input rules, and its layout (line breaking, hit testing,
 # caret motion, display lists), which this crate measures and paints with egui. canvist is young:
@@ -80,7 +80,7 @@ default = ["geist", "fallback-fonts"]
 # `system-time-zones`, which are the application's choice.
 full = [
   "charts", "data-views", "canvas", "compare", "codes", "rich-text", "math", "code",
-  "conversation", "time-zones", "geist", "fallback-fonts", "monochrome-emoji", "color-emoji", "system-emoji", "pdf",
+  "conversation", "time-zones", "geist", "fallback-fonts", "monochrome-emoji", "color-emoji", "system-emoji", "pdf", "pdf-cmaps",
 ]
 # Bar, line, scatter, donut and event charts, sparklines, the heatmap and linked line charts.
 charts = []
@@ -122,8 +122,11 @@ fallback-fonts = ["rusty-theme/fallback-fonts"]
 # egui's monochrome emoji fonts (about 0.7 MB), which reaction chips and the monochrome emoji
 # drawing use.
 monochrome-emoji = ["egui/monochrome_emoji_fonts"]
-# The PDF viewer, rendered by hayro with its embedded standard fonts and CMaps.
+# The PDF viewer, rendered by hayro with its embedded standard fonts.
 pdf = ["dep:hayro"]
+# The predefined character maps (CMaps) of Chinese, Japanese and Korean fonts: a PDF that names one
+# instead of embedding its own shows and finds that text only with them.
+pdf-cmaps = ["pdf", "hayro/embed-cmaps"]
 # Draws emoji in color from the bundled Twemoji images (about 4 MB); without it the emoji picker
 # draws the font's monochrome glyphs.
 color-emoji = ["dep:twemoji-assets", "dep:image"]

@@ -4,14 +4,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{
-    Align, Align2, FocusDirection, Key, Layout, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder,
-    WidgetInfo, pos2, vec2,
+    Align, Align2, Key, Layout, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, WidgetInfo,
+    pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::button::{Button, Variant};
 use crate::common::access::widget_info;
-use crate::common::{Tone, drag_dropped, galley};
+use crate::common::reorder::{RowDrag, alt_step, drop_line, row_under_pointer};
+use crate::common::{Tone, galley};
 use crate::drag_handle::DragHandle;
 use crate::feedback::EmptyState;
 use crate::field::{Density, LabelLayout};
@@ -204,9 +205,7 @@ struct EditorMemory {
     focus: Option<FocusTarget>,
     focusing: Option<FocusTarget>,
     /// The step being dragged by its handle.
-    drag: Option<String>,
-    /// The step whose drag ended this frame, to drop where the pointer is.
-    dropped: Option<String>,
+    drag: RowDrag,
 }
 
 /// What a step's controls asked for this frame.
@@ -369,7 +368,7 @@ impl<'a> StepListEditor<'a> {
             .is_some_and(|committed| is_step_list_dirty(steps, committed, self.columns));
         // A step removed under its drag never reports that the drag stopped.
         if !ui.input(|input| input.pointer.any_down()) {
-            memory.drag = None;
+            memory.drag.retain(|_| false);
         }
         if memory.focus.is_some() {
             ui.ctx().request_repaint();
@@ -441,7 +440,7 @@ impl<'a> StepListEditor<'a> {
         let dirty =
             self.committed.is_some() && is_step_dirty(current, committed_step, self.columns);
         let step_id = current.id.clone();
-        let dragging = memory.drag.as_deref() == Some(step_id.as_str());
+        let dragging = memory.drag.is(&step_id);
         let mut out = StepOutcome {
             rect: Rect::NOTHING,
             edited: false,
@@ -472,13 +471,7 @@ impl<'a> StepListEditor<'a> {
                                     DragHandle::new(format!("Move step {number}")).tab_stop(true),
                                 )
                             });
-                            if handle.drag_started() {
-                                memory.drag = Some(step_id.clone());
-                            }
-                            if handle.drag_stopped() {
-                                let drag = memory.drag.take();
-                                memory.dropped = drag.filter(|_| drag_dropped(&handle));
-                            }
+                            memory.drag.follow(&handle, &step_id);
                             keyed.push(handle);
                         }
                         Self::number(ui, &number);
@@ -501,27 +494,12 @@ impl<'a> StepListEditor<'a> {
                         }
                         // Alt+Arrow on the handle or the menu button moves the step
                         // (RC-STEP-LIST-EDITOR-2.3); a text field keeps the chord.
-                        if !self.read_only && keyed.iter().any(Response::has_focus) {
-                            let moved = ui.input(|input| {
-                                let only_alt = input.modifiers.alt
-                                    && !input.modifiers.shift
-                                    && !input.modifiers.command
-                                    && !input.modifiers.ctrl;
-                                if !only_alt {
-                                    None
-                                } else if input.key_pressed(Key::ArrowUp) {
-                                    Some(false)
-                                } else if input.key_pressed(Key::ArrowDown) {
-                                    Some(true)
-                                } else {
-                                    None
-                                }
-                            });
-                            if let Some(down) = moved {
-                                ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
-                                out.action = Some(StepAction::Move(down));
-                                out.by_keys = true;
-                            }
+                        if !self.read_only
+                            && keyed.iter().any(Response::has_focus)
+                            && let Some(down) = alt_step(ui, Key::ArrowUp, Key::ArrowDown)
+                        {
+                            out.action = Some(StepAction::Move(down));
+                            out.by_keys = true;
                         }
                     });
                 })
@@ -660,34 +638,23 @@ impl<'a> StepListEditor<'a> {
         memory: &mut EditorMemory,
         action: &mut Option<(String, StepAction)>,
     ) {
-        let pointer = crate::common::layer::interact_pos(ui);
-        let target = pointer.and_then(|pointer| {
-            rows.iter()
-                .find(|(_, rect)| rect.y_range().contains(pointer.y))
-                .map(|(key, rect)| (key.clone(), *rect))
-        });
-        if let Some(dropped) = memory.dropped.take() {
+        let Some((drag, dropped)) = memory.drag.moving() else {
+            return;
+        };
+        let target = row_under_pointer(ui, rows.iter().map(|(_, rect)| *rect));
+        let target = target.and_then(|at| rows.get(at));
+        if dropped {
             if let Some((target, _)) = target {
-                *action = Some((dropped, StepAction::Drop(target)));
+                *action = Some((drag, StepAction::Drop(target.clone())));
             }
             return;
         }
-        let Some(drag) = &memory.drag else {
-            return;
-        };
-        // The step under the pointer shows where the dragged one lands: a top or bottom rule in
+        // The step under the pointer shows where the dragged one lands: its top or bottom border in
         // the accent.
         if let Some((target, rect)) = target
-            && let Some(change) = resolve_step_drop(steps, drag, &target)
+            && let Some(change) = resolve_step_drop(steps, &drag, target)
         {
-            let theme = Theme::of(ui);
-            let y = if change.after {
-                rect.max.y - 0.5
-            } else {
-                rect.min.y + 0.5
-            };
-            ui.painter()
-                .hline(rect.x_range(), y, Stroke::new(1.0, theme.accent()));
+            drop_line(ui, *rect, change.after, (1.0, 0.5));
         }
         ui.ctx().request_repaint();
     }

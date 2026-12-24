@@ -5,17 +5,16 @@
 use std::fmt;
 
 use egui::{
-    Align, Id, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, accesskit, pos2,
-    vec2,
+    Align, Id, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::text_edit::BareText;
 use crate::{
     Glyph, PropertyRow,
     common::{focus_visible, galley, live_region, paint_focus_halo},
     field::dashed_frame,
-    input_group::{BareText, bare_edit},
     property_panel::{letter_size, paint_letter_at, panel_info},
     strings,
 };
@@ -484,14 +483,6 @@ impl Strip<'_> {
             Some(FourSideValueAlign::End) => Align::Max,
             _ => Align::Min,
         };
-        let look = BareText {
-            id: control_id,
-            font: &font,
-            color: theme.text(),
-            width: rect.width() - pad * 2.0,
-            hint: None,
-            enabled: ui.is_enabled(),
-        };
         // The line centred in the box, as the browser centres an input's line box.
         let text_rect = rect.shrink2(vec2(pad, 0.0));
         // The frame around the text focuses it when pressed.
@@ -504,15 +495,15 @@ impl Strip<'_> {
                 .max_rect(text_rect)
                 .layout(egui::Layout::top_down(Align::Min)),
         );
-        crate::common::typing::before_edit(ui, control_id, value);
-        let response = bare_edit(TextEdit::singleline(value), &look)
-            .align(egui::Align2([align, Align::Center]))
-            .return_key(None)
-            .min_size(text_rect.size())
-            .show(&mut child)
-            .response
-            .response;
-        crate::common::reveal_focus_at(&response, rect);
+        let look = BareText {
+            color: Some(theme.text()),
+            min_size: text_rect.size(),
+            align: Some(egui::Align2([align, Align::Center])),
+            enabled: ui.is_enabled(),
+            frame: Some(rect),
+            ..BareText::new(control_id, &font, rect.width() - pad * 2.0)
+        };
+        let response = look.show(&mut child, value).response.response;
         accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_label(name.as_str());
             if invalid {
@@ -546,7 +537,7 @@ impl Strip<'_> {
         shapes.push(Shape::rect_filled(rect, corner, fill));
         let stroke = Stroke::new(1.0, border);
         if linked {
-            dashed_frame(&mut shapes, rect, stroke);
+            dashed_frame(&mut shapes, rect, corner, stroke);
         } else {
             shapes.push(Shape::rect_stroke(rect, corner, stroke, StrokeKind::Inside));
         }

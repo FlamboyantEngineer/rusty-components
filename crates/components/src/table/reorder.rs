@@ -1,7 +1,7 @@
 //! Row reordering's pure parts: the move a drop reports and the helper that applies
 //! a move to the owner's rows (RC-TABLE-5).
 
-use crate::DropPosition;
+use crate::{DropPosition, common::drop_spot::move_beside};
 
 /// A drop of dragged rows (`reorder.onMove`, RC-TABLE-5.1). The table never reorders its rows
 /// itself: the owner applies the move ([`apply_table_move`]) and passes the new order.
@@ -22,29 +22,13 @@ pub fn apply_table_move<T: Clone>(
     key: impl Fn(&T) -> String,
     moved: &TableMove,
 ) -> Vec<T> {
-    let keys: Vec<String> = rows.iter().map(&key).collect();
-    if !keys.contains(&moved.target) || moved.keys.contains(&moved.target) {
-        return rows.to_vec();
-    }
-    let moving = |key: &String| moved.keys.contains(key);
-    let taken: Vec<T> = rows
-        .iter()
-        .zip(&keys)
-        .filter(|(_, key)| moving(key))
-        .map(|(row, _)| row.clone())
-        .collect();
-    let mut out: Vec<T> = Vec::with_capacity(rows.len());
-    for (row, key) in rows.iter().zip(&keys).filter(|(_, key)| !moving(key)) {
-        let is_target = *key == moved.target;
-        if is_target && moved.position == DropPosition::Before {
-            out.extend(taken.iter().cloned());
-        }
-        out.push(row.clone());
-        if is_target && moved.position == DropPosition::After {
-            out.extend(taken.iter().cloned());
-        }
-    }
-    out
+    move_beside(
+        rows,
+        |row| moved.keys.contains(&key(row)),
+        |row| key(row) == moved.target,
+        moved.position == DropPosition::After,
+    )
+    .unwrap_or_else(|| rows.to_vec())
 }
 
 #[cfg(test)]

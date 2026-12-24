@@ -401,7 +401,8 @@ impl<'a> RichTextEditor<'a> {
             },
         );
         ui.painter().set(frame_slot, Shape::Vec(shapes));
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        let at_rest = memory.baseline.is_start(self.value);
+        crate::common::memory::keep_settled(ui.ctx(), memory_id, memory, at_rest);
 
         let report = FieldReport {
             validation: validation.clone(),

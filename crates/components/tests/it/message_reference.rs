@@ -94,10 +94,8 @@ fn follows_the_label_and_each_icon_link() {
         harness.state().opened,
         ["#note-4", "#note-4/diagram", "#note-4/text"]
     );
-    assert_eq!(
-        harness.state().urls.last(),
-        Some(&("#note-4/text".to_owned(), true))
-    );
+    // A relative address is the host's to follow: the platform would take it for a file.
+    assert_eq!(harness.state().urls, Vec::<(String, bool)>::new());
     harness
         .get_by_role_and_label(Role::Button, "Remove NOTE-4")
         .click();
@@ -142,6 +140,7 @@ fn tabs_through_the_links_in_order() {
 struct InText {
     format: Option<ChatTextFormat>,
     text: String,
+    clicked: Vec<String>,
     urls: Vec<(String, bool)>,
 }
 
@@ -171,19 +170,20 @@ fn in_text(text: &str, format: ChatTextFormat) -> Harness<'static, InText> {
                 let resolve: &dyn Fn(
                     &MessageReferenceData,
                 ) -> Option<MessageReferencePresentation> = &lookup;
-                let _ = ChatParts::new("m1", &parts).references(resolve).show(ui);
+                let shown = ChatParts::new("m1", &parts).references(resolve).show(ui);
+                state.clicked.extend(shown.clicked_link);
                 state.urls.extend(opened_urls(ui));
             },
             InText {
                 format: Some(format),
                 text: text.to_owned(),
-                urls: Vec::new(),
+                ..InText::default()
             },
         )
 }
 
-// RC-CHAT-PARTS-2.4: a reference token draws as its chip in both formats, with its icon links; a
-// reference the host does not know stays a pill of its label.
+// RC-CHAT-PARTS-2.4, RC-MESSAGE-REFERENCE-1.3: a reference token draws as its chip in both formats,
+// with its icon links, whose relative address is reported and not opened; a reference the host does not know stays a pill of its label.
 #[test]
 fn draws_reference_chips_in_both_formats() {
     for format in [ChatTextFormat::Markdown, ChatTextFormat::Plain] {
@@ -193,9 +193,10 @@ fn draws_reference_chips_in_both_formats() {
             .get_by_role_and_label(Role::Link, "Open in text editor")
             .click();
         harness.run_steps(2);
+        assert_eq!(harness.state().clicked, ["#note-4/text"], "{format:?}");
         assert_eq!(
             harness.state().urls,
-            [("#note-4/text".to_owned(), true)],
+            Vec::<(String, bool)>::new(),
             "{format:?}"
         );
         assert!(
@@ -426,7 +427,7 @@ fn puts_the_links_in_a_menu() {
         .get_by_role_and_label(Role::MenuItem, "Open in text editor")
         .click();
     harness.run_steps(3);
-    assert_eq!(harness.state().urls, [("#note-4/text".to_owned(), true)]);
+    assert_eq!(harness.state().urls, Vec::<(String, bool)>::new());
     assert_eq!(harness.state().clicked, ["#note-4/text".to_owned()]);
 }
 
@@ -537,4 +538,60 @@ fn a_reference_to_a_script_address_opens_nothing() {
     let (opened, urls) = harness.state();
     assert_eq!(opened.as_slice(), [script, script]);
     assert!(urls.is_empty(), "{urls:?}");
+}
+
+// RC-MESSAGE-REFERENCE-1.2, 1.3, 1.7: an address with a scheme, a host's own included, is opened
+// from the label, an icon link and the links menu, in a new tab when it is external or on the web.
+#[test]
+fn opens_addresses_with_a_scheme() {
+    for menu in [None, Some("Open in…")] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(640.0, 300.0))
+            .build_ui_state(
+                |ui, (opened, urls): &mut (Vec<String>, Vec<(String, bool)>)| {
+                    let response = MessageReference::new("NOTE-4")
+                        .presentation(MessageReferencePresentation {
+                            href: Some("https://notes.example/4".into()),
+                            links: vec![
+                                MessageReferenceLink::new("Desk", EDITOR, "desk:note-4"),
+                                MessageReferenceLink::new("Window", EDITOR, "desk:note-4/window")
+                                    .external(true),
+                            ],
+                            links_menu: menu.map(str::to_owned),
+                            ..presentation(true)
+                        })
+                        .show(ui);
+                    opened.extend(response.opened);
+                    urls.extend(opened_urls(ui));
+                },
+                Default::default(),
+            );
+        harness.run_steps(2);
+        harness
+            .get_by_role_and_label(Role::Link, "NOTE-4 Packing list")
+            .click();
+        harness.run_steps(2);
+        for name in ["Desk", "Window"] {
+            if let Some(menu) = menu {
+                harness.get_by_role_and_label(Role::Button, menu).click();
+                harness.run_steps(3);
+                harness.get_by_role_and_label(Role::MenuItem, name).click();
+            } else {
+                harness.get_by_role_and_label(Role::Link, name).click();
+            }
+            harness.run_steps(3);
+        }
+        let (opened, urls) = harness.state();
+        let expected = [
+            ("https://notes.example/4", true),
+            ("desk:note-4", false),
+            ("desk:note-4/window", true),
+        ];
+        assert_eq!(opened.as_slice(), expected.map(|(url, _)| url), "{menu:?}");
+        assert_eq!(
+            urls.as_slice(),
+            expected.map(|(url, new_tab)| (url.to_owned(), new_tab)),
+            "{menu:?}"
+        );
+    }
 }

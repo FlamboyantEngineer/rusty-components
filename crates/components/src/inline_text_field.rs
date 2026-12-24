@@ -4,10 +4,8 @@
 use std::fmt;
 
 use crate::common::keys::{CommitKeys, CommitRule, commit_keys};
-use egui::{
-    Frame, IdSalt, Key, Margin, Modifiers, Response, Stroke, StrokeKind, TextEdit, Ui, Widget as _,
-    vec2,
-};
+use crate::common::text_edit::BareText;
+use egui::{IdSalt, Key, Margin, Modifiers, Response, Stroke, StrokeKind, Ui, vec2};
 use rusty_theme::{Theme, Weight};
 
 use crate::common::focus_visible;
@@ -136,10 +134,12 @@ impl<'a> InlineTextField<'a> {
             self.value.clone_into(&mut draft.base);
         }
 
+        // Locking the field takes its focus, which commits nothing (RC-FIELD-6.7).
+        let editable = !self.read_only && ui.is_enabled();
         // Enter and Escape, read before the text edit; an input method's own Enter is left alone.
         let CommitKeys { enter, escape } = commit_keys(
             ui,
-            draft.focused && !self.read_only,
+            draft.focused && editable,
             &mut draft.composing,
             CommitRule::default(),
         );
@@ -158,34 +158,18 @@ impl<'a> InlineTextField<'a> {
         let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
         let width = self.width.unwrap_or_else(|| ui.available_width());
         let line = crate::common::edit_line(ui, &font);
-        crate::common::typing::before_edit(ui, id, &draft.text);
         let before = draft.text.clone();
-        let hint = self
-            .placeholder
-            .as_ref()
-            .map(|text| crate::common::placeholder(ui, text, &font, theme.muted()));
         let background = ui.painter().add(egui::Shape::Noop);
-        let mut edit = |text: &mut dyn egui::TextBuffer| {
-            let mut edit = TextEdit::singleline(text)
-                .id(id)
-                .interactive(ui.is_enabled())
-                .frame(Frame::NONE)
-                .margin(Margin::symmetric(5, 3))
-                .font(font.clone())
-                .text_color(theme.text())
-                .desired_width(width - 10.0)
-                .min_size(vec2(width, line + 6.0))
-                .return_key(None);
-            if let Some(hint) = &hint {
-                edit = edit.hint_text(hint.clone());
-            }
-            edit.ui(ui)
+        let look = BareText {
+            color: Some(theme.text()),
+            placeholder: self.placeholder.as_deref(),
+            margin: Margin::symmetric(5, 3),
+            min_size: vec2(width, line + 6.0),
+            enabled: ui.is_enabled(),
+            locked: self.read_only,
+            ..BareText::new(id, &font, width - 10.0)
         };
-        let mut response = if self.read_only {
-            edit(&mut before.as_str())
-        } else {
-            edit(&mut draft.text)
-        };
+        let mut response = look.show(ui, &mut draft.text).response.response;
 
         crate::common::leave_on_press(&response, response.rect);
         let mut committed = None;
@@ -213,7 +197,7 @@ impl<'a> InlineTextField<'a> {
         // sets has no focus to leave later: it commits at once.
         let focused = response.has_focus() || enter || reverts;
         let set = draft.text != before && !focused && !draft.focused;
-        if (draft.focused && !focused || set) && !self.read_only {
+        if (draft.focused && !focused || set) && editable {
             let settled = match &draft.settled {
                 Settled::Discarded => true,
                 Settled::Committed(text) => *text == draft.text,

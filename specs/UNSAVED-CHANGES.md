@@ -19,7 +19,8 @@
   failure shows as the question's error, a success reports `Leave`.
 - **2.4** When one cannot save, it offers Discard, destructive, and Stay. Discard reports the
   dirty editors.
-- **2.5** Stay, Escape and Cancel close the question and change nothing.
+- **2.5** Stay, Escape and Cancel close the question and change nothing, also while its save runs:
+  the save's late result is then ignored, and nothing leaves.
 - **2.6** Asking again while the question is open replaces it, but not while its save runs: that
   question stays, its actions pending, and the window, if that is what asked, closes once the save
   is done.

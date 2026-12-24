@@ -1,16 +1,13 @@
 //! Facet list: the values of one facet of a collection as checkboxes with record counts, as
 //! ui-components' `FacetList` (RC-FACET-LIST).
 
-use egui::{
-    Align, Align2, CursorIcon, Layout, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo,
-    pos2, vec2,
-};
+use egui::{Align, CursorIcon, Layout, Response, Role, Sense, Ui, UiBuilder, Vec2, WidgetInfo};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::button::{Button, Variant};
-use crate::choice::{CheckMark, paint_checkbox_mark, paint_focus_outline};
+use crate::choice::{CheckMark, FullRow, MARK_GAP, MarkRow, paint_focused_mark};
 use crate::common::access::{accesskit_node, widget_info};
-use crate::common::{focus_visible, galley};
+use crate::common::galley;
 use crate::heading::next_level;
 use crate::search_field::SearchField;
 use crate::segmented_bar::format_count;
@@ -162,10 +159,6 @@ struct FacetMemory {
 const GAP: f32 = 6.0;
 /// `.ui-facet-list__options { gap: 2px }`.
 const OPTION_GAP: f32 = 2.0;
-/// `.ui-facet-list__count { padding-inline-start: 8px }`.
-const COUNT_GAP: f32 = 8.0;
-/// The checkbox's gap between its mark and its label (`.ui-checkbox { gap: 6px }`).
-const MARK_GAP: f32 = 6.0;
 
 /// The values of one facet as small checkboxes with right-aligned record counts, under a small
 /// uppercase heading, with a search past 10 values, a fold past `limit` and optionally the
@@ -367,33 +360,24 @@ fn facet_option(
     option: &FacetOption,
     value: &[String],
 ) -> Response {
-    let tokens = theme.tokens;
-    let font = theme.control_font(Size::Sm, Weight::Regular);
     let count = option.count.map(|count| format_count(count as f64));
-    let count_galley = count.as_ref().map(|count| {
-        galley(
-            ui,
-            count.as_str(),
-            theme.font(tokens.font_size_sm, Weight::Regular),
-        )
-    });
-    let mark_side = Size::Sm.mark_size(tokens);
-    let count_width = count_galley
-        .as_ref()
-        .map_or(0.0, |galley| galley.size().x + COUNT_GAP);
-    let label_width = (width - mark_side - MARK_GAP - count_width).max(0.0);
-    let mut job =
-        egui::text::LayoutJob::simple_singleline(option.label.clone(), font, theme.text());
-    job.wrap = egui::text::TextWrapping::truncate_at_width(label_width);
-    let label_galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let height = Size::Sm.control_height(tokens).max(label_galley.size().y);
     let enabled = ui.is_enabled() && !option.disabled;
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
+    let label = option.label.as_str().into();
+    let row = MarkRow {
+        id: None,
+        size: Size::Sm,
+        mark: Vec2::splat(Size::Sm.mark_size(theme.tokens)),
+        gap: MARK_GAP,
+        label: &label,
+        full: Some(FullRow {
+            width,
+            trailing: count.as_deref(),
+        }),
+        sense: crate::common::click_sense(enabled),
+        enabled,
     };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+    let text = row.text(ui, theme);
+    let (mark, response) = row.show(ui, text, theme);
     let checked = value.contains(&option.value);
     let name = match &count {
         // `labelWithCount`
@@ -403,45 +387,14 @@ fn facet_option(
     widget_info(&response, &|| {
         WidgetInfo::selected(Role::CheckBox, enabled, checked, &name)
     });
-    if ui.is_rect_visible(rect) {
-        let mark = Rect::from_min_size(
-            pos2(rect.min.x, rect.center().y - mark_side / 2.0),
-            vec2(mark_side, mark_side),
-        );
-        let corner = paint_checkbox_mark(
-            ui,
-            mark,
-            CheckMark {
-                checked,
-                hovered: response.hovered(),
-                enabled,
-                ..CheckMark::default()
-            },
-            theme,
-        );
-        if focus_visible(&response) {
-            paint_focus_outline(ui, mark, corner, theme);
-        }
-        let color = |color| {
-            if enabled {
-                color
-            } else {
-                theme.disabled(color)
-            }
+    if ui.is_rect_visible(mark) {
+        let state = CheckMark {
+            checked,
+            hovered: response.hovered(),
+            enabled,
+            ..CheckMark::default()
         };
-        let at = Align2::LEFT_CENTER
-            .anchor_size(
-                pos2(mark.max.x + MARK_GAP, rect.center().y),
-                label_galley.size(),
-            )
-            .min;
-        ui.painter().galley(at, label_galley, color(theme.text()));
-        if let Some(count) = count_galley {
-            let at = Align2::RIGHT_CENTER
-                .anchor_size(pos2(rect.max.x, rect.center().y), count.size())
-                .min;
-            ui.painter().galley(at, count, color(theme.muted()));
-        }
+        paint_focused_mark(ui, &response, mark, state, theme);
     }
     if enabled {
         response.on_hover_cursor(CursorIcon::PointingHand)

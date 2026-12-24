@@ -34,6 +34,9 @@ Picker.
 - **1.6** Hovering a cell shows a tooltip reading the character and its code: `Alt+0` and the
   decimal code point for one code point up to U+00FF (`© Alt+0169`), else its code points
   (`€ U+20AC`). The cell keeps its name.
+- **1.7** A grid of more than 100 rows of characters draws, and hands to assistive technology, only
+  the cells within its own height of the view, and the cell Tab reaches; the headings stay. Its
+  scroll bar spans every row, and keys, typed letters and the search still reach every character.
 
 ## RC-CHARACTER-GRID-2 Search and recent characters
 

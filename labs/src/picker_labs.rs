@@ -9,35 +9,19 @@ use rusty_components::{
     SelectField, Size, Switch, TimeZoneField, TreeNode, ValidationMode, ValueDisplay,
 };
 
-use crate::section::{caption, section};
-
-/// A row of controls aligned at their tops, wrapping when narrow.
-fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
-    let layout = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(16.0, 12.0);
-        content(ui);
-    });
-}
+use crate::section::{caption, log, row_top as row, section};
 
 /// A captioned column of `width` inside a row.
 fn column(ui: &mut Ui, width: f32, title: &str, content: impl FnOnce(&mut Ui)) {
-    ui.allocate_ui_with_layout(
-        egui::vec2(width, 0.0),
-        egui::Layout::top_down(egui::Align::Min),
-        |ui| {
-            ui.set_width(width);
-            ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-            caption(ui, title);
-            content(ui);
-        },
-    );
+    crate::section::column(ui, width, |ui| {
+        caption(ui, title);
+        content(ui);
+    });
 }
 
 /// What the picker samples keep between frames.
 #[derive(Debug)]
 pub struct PickerState {
-    events: Vec<String>,
     singles: [Option<String>; 12],
     multiples: [Vec<String>; 3],
     fruits: Vec<PickerOption>,
@@ -76,7 +60,6 @@ impl Default for PickerState {
         singles[4] = Some("plum".to_owned());
         singles[5] = Some("fig".to_owned());
         Self {
-            events: Vec::new(),
             singles,
             multiples: [
                 vec!["apple".to_owned(), "kiwi".to_owned()],
@@ -210,15 +193,6 @@ impl Default for PickerState {
     }
 }
 
-impl PickerState {
-    fn log(&mut self, event: String) {
-        self.events.push(event);
-        if self.events.len() > 6 {
-            self.events.remove(0);
-        }
-    }
-}
-
 fn fruits() -> Vec<PickerOption> {
     [
         ("apple", "Apple"),
@@ -272,16 +246,16 @@ fn garden() -> Vec<PickerEntry> {
     ]
 }
 
-fn report(state: &mut PickerState, name: &str, response: &rusty_components::ComboboxResponse) {
+fn report(ui: &Ui, name: &str, response: &rusty_components::ComboboxResponse) {
     if let Some(reason) = response.changed {
         let value = response.value.join(", ");
-        state.log(format!("{name}: value {value:?} ({reason:?})"));
+        log(ui, format!("{name}: value {value:?} ({reason:?})"));
     }
     if let Some((open, reason)) = response.open_changed {
-        state.log(format!("{name}: open {open} ({reason:?})"));
+        log(ui, format!("{name}: open {open} ({reason:?})"));
     }
     if let Some(text) = &response.created {
-        state.log(format!("{name}: add {text:?}"));
+        log(ui, format!("{name}: add {text:?}"));
     }
 }
 
@@ -299,7 +273,7 @@ pub fn combobox(ui: &mut Ui, state: &mut PickerState) {
                         .placeholder("Pick a fruit")
                         .default_items(state.fruits.clone())
                         .show(ui);
-                    report(state, "default", &response);
+                    report(ui, "default", &response);
                 });
                 column(ui, 240.0, "search", |ui| {
                     let response = Combobox::single("search", &mut state.singles[1])
@@ -307,7 +281,7 @@ pub fn combobox(ui: &mut Ui, state: &mut PickerState) {
                         .variant(ComboboxVariant::Search)
                         .default_items(state.fruits.clone())
                         .show(ui);
-                    report(state, "search", &response);
+                    report(ui, "search", &response);
                 });
             });
             row(ui, |ui| {
@@ -395,7 +369,7 @@ pub fn combobox(ui: &mut Ui, state: &mut PickerState) {
                         .highlight_matches(true)
                         .default_items(garden())
                         .show(ui);
-                    report(state, "garden", &response);
+                    report(ui, "garden", &response);
                 });
             });
         },
@@ -413,7 +387,7 @@ pub fn combobox(ui: &mut Ui, state: &mut PickerState) {
                         .placeholder("Add fruit")
                         .default_items(state.fruits.clone())
                         .show(ui);
-                    report(state, "multiple", &response);
+                    report(ui, "multiple", &response);
                 });
                 column(ui, 300.0, "with icons", |ui| {
                     Combobox::multiple("garden-tags", &mut state.multiples[1])
@@ -447,7 +421,7 @@ pub fn combobox(ui: &mut Ui, state: &mut PickerState) {
                         .auto_highlight(true)
                         .default_items(state.fruits.clone())
                         .show(ui);
-                    report(state, "create", &response);
+                    report(ui, "create", &response);
                     if let Some(text) = response.created {
                         let id = text.to_lowercase();
                         state.fruits.push(PickerOption::new(id.clone(), text));
@@ -464,9 +438,6 @@ pub fn combobox(ui: &mut Ui, state: &mut PickerState) {
             });
         },
     );
-    if !state.events.is_empty() {
-        caption(ui, &state.events.join("\n"));
-    }
 }
 
 /// The combobox field lab.
@@ -541,7 +512,7 @@ pub fn select_field(ui: &mut Ui, state: &mut PickerState) {
                     .description("Shown on your card.")
                     .show(ui);
                 if response.changed {
-                    state.log(format!("fruit: {:?}", response.value));
+                    log(ui, format!("fruit: {:?}", response.value));
                 }
                 SelectField::single("Pear by default", &mut state.selects[1])
                     .options(state.fruits.clone())
@@ -565,7 +536,7 @@ pub fn select_field(ui: &mut Ui, state: &mut PickerState) {
                     .clearable(true)
                     .show(ui);
                 if response.changed {
-                    state.log(format!("fruits: {:?}", response.value));
+                    log(ui, format!("fruits: {:?}", response.value));
                 }
                 SelectField::multiple("Plants", &mut state.select_many[1])
                     .options(garden())
@@ -621,9 +592,6 @@ pub fn select_field(ui: &mut Ui, state: &mut PickerState) {
             });
         },
     );
-    if !state.events.is_empty() {
-        caption(ui, &state.events.join("\n"));
-    }
 }
 
 /// The tree select field lab.
@@ -681,7 +649,7 @@ pub fn date_time_field(ui: &mut Ui, state: &mut PickerState) {
                     .now(now)
                     .show(ui);
                 if response.committed {
-                    state.log(format!("due date: commit {:?}", state.dates[0]));
+                    log(ui, format!("due date: commit {:?}", state.dates[0]));
                 }
                 DateTimeField::time("Start time", &mut state.dates[1])
                     .now(now)
@@ -768,9 +736,6 @@ pub fn date_time_field(ui: &mut Ui, state: &mut PickerState) {
             });
         },
     );
-    if !state.events.is_empty() {
-        caption(ui, &state.events.join("\n"));
-    }
 }
 
 /// The multi date field lab.
@@ -786,7 +751,7 @@ pub fn multi_date_field(ui: &mut Ui, state: &mut PickerState) {
                     .now(now)
                     .show(ui);
                 if response.changed {
-                    state.log(format!("team days: {:?}", state.date_sets[0]));
+                    log(ui, format!("team days: {:?}", state.date_sets[0]));
                 }
                 MultiDateField::new("Office days", &mut state.date_sets[1])
                     .now(now)
@@ -834,9 +799,6 @@ pub fn multi_date_field(ui: &mut Ui, state: &mut PickerState) {
             });
         },
     );
-    if !state.events.is_empty() {
-        caption(ui, &state.events.join("\n"));
-    }
 }
 
 /// The last day of the month of a wall clock reading.
@@ -858,7 +820,7 @@ pub fn relative_date_field(ui: &mut Ui, state: &mut PickerState) {
                     .now(now)
                     .show(ui);
                 if response.changed {
-                    state.log(format!("follow up: {:?}", state.relative[0]));
+                    log(ui, format!("follow up: {:?}", state.relative[0]));
                 }
                 RelativeDateField::date_time("Reminder", &mut state.relative[1])
                     .now(now)
@@ -938,9 +900,6 @@ pub fn relative_date_field(ui: &mut Ui, state: &mut PickerState) {
             });
         },
     );
-    if !state.events.is_empty() {
-        caption(ui, &state.events.join("\n"));
-    }
 }
 
 /// The period field lab.
@@ -957,7 +916,7 @@ pub fn period_field(ui: &mut Ui, state: &mut PickerState) {
                     .clearable(true)
                     .show(ui);
                 if response.changed {
-                    state.log(format!("billing month: {:?}", state.periods[0]));
+                    log(ui, format!("billing month: {:?}", state.periods[0]));
                 }
                 PeriodField::year("Fiscal year", &mut state.periods[1])
                     .now(now)
@@ -1025,9 +984,6 @@ pub fn period_field(ui: &mut Ui, state: &mut PickerState) {
             });
         },
     );
-    if !state.events.is_empty() {
-        caption(ui, &state.events.join("\n"));
-    }
 }
 
 /// The time zone field lab.
@@ -1044,7 +1000,7 @@ pub fn time_zone_field(ui: &mut Ui, state: &mut PickerState) {
                     .clearable(true)
                     .show(ui);
                 if response.changed {
-                    state.log(format!("time zone: {:?}", state.zones[0]));
+                    log(ui, format!("time zone: {:?}", state.zones[0]));
                 }
                 TimeZoneField::new("Office", &mut state.zones[1])
                     .reference_time(now)
@@ -1088,9 +1044,6 @@ pub fn time_zone_field(ui: &mut Ui, state: &mut PickerState) {
             });
         },
     );
-    if !state.events.is_empty() {
-        caption(ui, &state.events.join("\n"));
-    }
 }
 
 const PRESETS: [&str; 8] = [
@@ -1108,10 +1061,10 @@ pub fn color_field(ui: &mut Ui, state: &mut PickerState) {
                     .swatches(PRESETS)
                     .show(ui);
                 if response.changed {
-                    state.log(format!("accent: {:?}", state.colors[0]));
+                    log(ui, format!("accent: {:?}", state.colors[0]));
                 }
                 if response.committed {
-                    state.log(format!("accent committed: {:?}", state.colors[0]));
+                    log(ui, format!("accent committed: {:?}", state.colors[0]));
                 }
                 ColorField::new("Highlight", &mut state.colors[1])
                     .description("Without presets.")
@@ -1140,7 +1093,7 @@ pub fn color_field(ui: &mut Ui, state: &mut PickerState) {
                     .show(ui);
                 if let Some(format) = response.format_changed {
                     state.color_format = format;
-                    state.log(format!("format: {}", format.name()));
+                    log(ui, format!("format: {}", format.name()));
                 }
                 ColorField::new("Overlay", &mut state.colors[2]).show(ui);
                 ColorField::new("Shadow", &mut state.colors[8])
@@ -1191,9 +1144,6 @@ pub fn color_field(ui: &mut Ui, state: &mut PickerState) {
             });
         },
     );
-    if !state.events.is_empty() {
-        caption(ui, &state.events.join("\n"));
-    }
 }
 
 /// A sample hierarchy of regions, areas and towns; the far islands load their children.
@@ -1292,10 +1242,10 @@ pub fn cascader_field(ui: &mut Ui, state: &mut PickerState) {
                     .options(&places)
                     .show(ui);
                 if response.changed {
-                    state.log(format!("place: {:?}", state.paths[0]));
+                    log(ui, format!("place: {:?}", state.paths[0]));
                 }
                 for path in response.load_requested {
-                    state.log(format!("load {path:?}"));
+                    log(ui, format!("load {path:?}"));
                     if let Some(islands) = state
                         .places
                         .iter_mut()
@@ -1338,9 +1288,6 @@ pub fn cascader_field(ui: &mut Ui, state: &mut PickerState) {
             });
         },
     );
-    if !state.events.is_empty() {
-        caption(ui, &state.events.join("\n"));
-    }
 }
 
 /// The lab's directory of people and groups.
@@ -1399,7 +1346,7 @@ pub fn people_picker(ui: &mut Ui, state: &mut PickerState) {
                     state.people_asked = Some((response.query.clone(), now));
                 }
                 if response.field.combobox.changed.is_some() {
-                    state.log(format!("owner: {:?}", state.owners[0]));
+                    log(ui, format!("owner: {:?}", state.owners[0]));
                 }
                 let response = PeoplePicker::multiple("Reviewers", &mut state.reviewers)
                     .current_user(me.clone())
@@ -1441,7 +1388,4 @@ pub fn people_picker(ui: &mut Ui, state: &mut PickerState) {
             });
         },
     );
-    if !state.events.is_empty() {
-        caption(ui, &state.events.join("\n"));
-    }
 }

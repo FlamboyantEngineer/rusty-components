@@ -62,6 +62,10 @@ referrer policy (egui's loaders fetch), caller attributes and hook classes.
 - **2.4** When the owner drops an attachment whose remove button held focus, focus moves to the
   next attachment's remove button, else the previous one's, else to `final_focus`.
 
+- **2.5** A list of more than 100 attachments draws only those in view, the one with the focus and
+  its neighbours; the others keep last frame's size and are left out of the accessibility tree. Tab
+  still walks through every attachment, and the viewer still pages through every image.
+
 ## RC-ATTACHMENT-3 Composed attachments
 
 - **3.1** `AttachmentParts::new(title)` composes an attachment, after shadcn/ui's: media (a
