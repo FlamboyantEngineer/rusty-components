@@ -140,3 +140,10 @@ caller attributes.
 - **3.8** A Markdown image the host does not resolve (3.6) loads from its address once it comes near
   the view (RC-IMAGE-1.7); `markup_images(MarkupImagePolicy::Link)`, on `CommentText` and the
   thread, makes each a link instead, for writers the reader does not trust.
+- **3.9** Not in ui-components, whose comment text has no host tokens: in Markdown text,
+  `CommentText::tokens` (and `ThreadComment::tokens` in a thread) draws the host's byte ranges of
+  the text as written as pills, and `references(resolver)` draws the reference tokens among them
+  as record chips with their links, as Markdown does (RC-MARKDOWN-2.15); a token over a mention or
+  an image is left out, and the resolver is asked only for the host's own tokens.
+  `CommentText::show` and the thread's response report the link followed in a comment's text in
+  `clicked_link`: a Markdown link or a chip's link.

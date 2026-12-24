@@ -32,6 +32,7 @@ pub use parse::{
 };
 
 use crate::common::reveal::RevealingScroll as _;
+use crate::prose_table::{CellAt, Part, TableCells};
 use crate::{
     ChatSource, Checkbox, ColumnAlign, Image, MessageReferenceResolver, MessageToken, ProseColumn,
     ProseRow, ProseTable, Separator, TokenKind,
@@ -308,7 +309,9 @@ impl<'a> Markdown<'a> {
             {
                 scroll_to = Some(heading);
                 ui.ctx().request_repaint();
-            } else if is_openable_url(href, &DEFAULT_URL_SCHEMES) {
+            } else if !crate::host_links::take(ui.ctx(), href)
+                && is_openable_url(href, &DEFAULT_URL_SCHEMES)
+            {
                 ui.ctx().open_url(OpenUrl {
                     url: href.clone(),
                     new_tab: leaves_page(href),
@@ -712,7 +715,8 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
     ui.allocate_exact_size(vec2(width, bottom - top), Sense::hover());
 }
 
-/// A table through [`ProseTable`], each cell its plain text, scrolling sideways in its frame.
+/// A table through [`ProseTable`], scrolling sideways in its frame. Its cells draw their
+/// emphasis, code, links and chips as a paragraph does (RC-MARKDOWN-2.19).
 fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable) {
     let key = context.key();
     let columns = table.header.iter().enumerate().map(|(index, cell)| {
@@ -723,18 +727,106 @@ fn draw_table(ui: &mut Ui, context: &mut Context<'_, '_>, table: &MarkdownTable)
         };
         ProseColumn::new(restore_pill_text(markdown_plain_text(cell), &context.pills)).align(align)
     });
-    let rows = table.rows.iter().map(|row| {
-        ProseRow::new(row.iter().map(|cell| {
-            restore_pill_text(markdown_plain_text(cell), &context.pills).replace('\n', " ")
-        }))
-    });
+    let rows = table.rows.iter().map(|_| ProseRow::default());
     let prose = ProseTable::new(columns).rows(rows);
+    let theme = context.theme;
+    let size = theme.tokens.font_size_md;
+    let mut cells = MarkdownCells {
+        context,
+        table,
+        key,
+        size,
+        line_height: theme.line_height(size) / size,
+    };
     egui::ScrollArea::horizontal()
         .id_salt(key)
         .auto_shrink([false, true])
         .show_revealing(ui, |ui| {
-            ui.add(prose);
+            prose.show_cells(ui, &mut cells);
         });
+}
+
+/// A Markdown table's cells, each laid out as a paragraph's text.
+struct MarkdownCells<'m, 'c, 'r> {
+    context: &'m mut Context<'c, 'r>,
+    table: &'m MarkdownTable,
+    /// The table's own key, which its cells' links and chips key theirs on.
+    key: Id,
+    size: f32,
+    /// The rows' line height, as a multiple of `size`.
+    line_height: f32,
+}
+
+impl MarkdownCells<'_, '_, '_> {
+    fn nodes(&self, at: CellAt) -> &[MarkdownInline] {
+        let cell = match at.part {
+            Part::Head => self.table.header.get(at.column),
+            Part::Body => self
+                .table
+                .rows
+                .get(at.row)
+                .and_then(|row| row.get(at.column)),
+            Part::Foot => None,
+        };
+        cell.map_or(&[], Vec::as_slice)
+    }
+
+    /// The cell's first run of text: a cell holds no images or display math.
+    fn piece(&self, ui: &Ui, at: CellAt, strong: bool) -> TextPiece {
+        let base = InlineStyle {
+            strong,
+            ..InlineStyle::default()
+        };
+        let pieces = layout_inlines(
+            ui,
+            &*self.context,
+            self.nodes(at),
+            self.size,
+            self.line_height,
+            base,
+        );
+        pieces
+            .into_iter()
+            .find_map(|piece| match piece {
+                Piece::Text(piece) => Some(piece),
+                Piece::Image { .. } => None,
+                #[cfg(feature = "math")]
+                Piece::Math(..) => None,
+            })
+            .unwrap_or_default()
+    }
+}
+
+impl TableCells for MarkdownCells<'_, '_, '_> {
+    fn key(&self) -> u64 {
+        egui::util::hash((self.table, &self.context.pills))
+    }
+
+    fn plain(&self, at: CellAt) -> String {
+        restore_pill_text(markdown_plain_text(self.nodes(at)), &self.context.pills)
+            .replace('\n', " ")
+    }
+
+    fn job(&self, ui: &Ui, at: CellAt, strong: bool, wrap: f32) -> LayoutJob {
+        let mut job = self.piece(ui, at, strong).job;
+        job.wrap.max_width = wrap;
+        job
+    }
+
+    fn paint(&mut self, ui: &mut Ui, at: CellAt, galley: Arc<egui::Galley>, origin: egui::Pos2) {
+        let strong = at.part == Part::Head;
+        let piece = self.piece(ui, at, strong);
+        // The cell's own keys, which stay put while other cells scroll out of a long table.
+        let next = self.context.next;
+        self.context.next = 0;
+        let id = self.context.id;
+        self.context.id = self.key.with(at);
+        let rect = Rect::from_min_size(origin, galley.size());
+        let text = selectable_text(ui, self.context.id.with("text"), rect);
+        draw_text_piece(ui, self.context, &piece, galley, (origin, &text));
+        self.context.id = id;
+        self.context.next = next;
+    }
 }
 
 /// A run of laid-out text and what draws over it: links, chip icons, chip menus and pills.
@@ -833,72 +925,19 @@ fn draw_inlines(
     let mut response = None;
     for piece in pieces {
         match piece {
-            Piece::Text(TextPiece {
-                mut job,
-                links,
-                icons,
-                menus,
-                spans,
-                #[cfg(feature = "math")]
-                rooms,
-            }) => {
+            Piece::Text(mut piece) => {
+                let mut job = std::mem::take(&mut piece.job);
                 job.wrap.max_width = width;
                 let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-                let (rect, text) = ui.allocate_exact_size(
+                let (rect, line) = ui.allocate_exact_size(
                     vec2(width, galley.size().y.max(size * line_height)),
                     Sense::hover(),
                 );
-                paint_spans(ui, context.theme, &galley, rect.min, &spans);
-                // Under the links, so they keep their own presses.
-                let menus_key = context.key();
-                if let Some(href) =
-                    chip_context_menus(ui, context.theme, &galley, rect.min, &menus, menus_key)
-                {
-                    context.followed = Some(href);
-                }
-                let key = context.key();
-                context.stops += links.len() + icons.len() + menus.len();
-                let citations = context.citations;
-                let clicked = interact_links_with(
-                    ui,
-                    context.theme,
-                    &galley,
-                    rect.min,
-                    &links,
-                    key,
-                    |_| true,
-                    |ui, index, response| {
-                        if let Some(number) = links
-                            .get(index)
-                            .and_then(|link| citation_number(&link.href))
-                            && let Some(citation) =
-                                number.checked_sub(1).and_then(|at| citations.get(at))
-                        {
-                            citation_card(ui, number, citation, response);
-                        }
-                    },
-                );
-                if let Some(link) = clicked.and_then(|index| links.get(index)) {
-                    if let Some(number) = citation_number(&link.href) {
-                        // Its card opened the source.
-                        let source = number.checked_sub(1).and_then(|at| citations.get(at));
-                        if let Some(url) = source.and_then(crate::ChatSource::safe_url) {
-                            context.followed = Some(url.to_owned());
-                        }
-                    } else {
-                        context.clicked = Some(link.href.clone());
-                    }
-                }
-                let icons_key = context.key();
-                if let Some(href) =
-                    paint_icons(ui, context.theme, &galley, rect.min, &icons, icons_key)
-                {
-                    context.followed = Some(href);
-                }
-                #[cfg(feature = "math")]
-                math::paint_rooms(ui, (&galley, rect.min), &rooms, context.key());
-                ui.painter().galley(rect.min, galley, context.theme.text());
-                response = Some(response.map_or(text.clone(), |all: Response| all.union(text)));
+                // Dragging across the text selects it (RC-MARKDOWN-2.20), over the text alone.
+                let text =
+                    selectable_text(ui, line.id, Rect::from_min_size(rect.min, galley.size()));
+                draw_text_piece(ui, context, &piece, galley, (rect.min, &text));
+                response = Some(response.map_or(line.clone(), |all: Response| all.union(line)));
             }
             Piece::Image { src, alt } => {
                 let key = context.key();
@@ -927,6 +966,95 @@ fn draw_inlines(
         let (_, empty) = ui.allocate_exact_size(vec2(width, size * line_height), Sense::hover());
         empty
     })
+}
+
+/// Draws a laid-out run of text at `origin`, with what draws over it: chip washes, links, chip
+/// icons and menus and inline math, through egui's label selection, so a drag across it, chips
+/// included, selects its text (RC-MARKDOWN-2.20). `text` is the run's response, which senses
+/// drags.
+/// What text in `rect` senses: drags that select it while egui's `selectable_labels` is on,
+/// else only the pointer over it, so a pressable row around it keeps its presses.
+fn selectable_text(ui: &Ui, id: egui::Id, rect: Rect) -> Response {
+    let sense = if ui.style().interaction.selectable_labels {
+        Sense::DRAG
+    } else {
+        Sense::hover()
+    };
+    ui.interact(rect, id.with("selectable"), sense)
+}
+
+fn draw_text_piece(
+    ui: &mut Ui,
+    context: &mut Context<'_, '_>,
+    piece: &TextPiece,
+    galley: Arc<egui::Galley>,
+    (origin, text): (egui::Pos2, &Response),
+) {
+    paint_spans(ui, context.theme, &galley, origin, &piece.spans);
+    // Under the links, so they keep their own presses.
+    let menus_key = context.key();
+    if let Some(href) =
+        chip_context_menus(ui, context.theme, &galley, origin, &piece.menus, menus_key)
+    {
+        context.followed = Some(href);
+    }
+    let key = context.key();
+    context.stops += piece.links.len() + piece.icons.len() + piece.menus.len();
+    let citations = context.citations;
+    let clicked = interact_links_with(
+        ui,
+        context.theme,
+        &galley,
+        origin,
+        &piece.links,
+        key,
+        |_| true,
+        |ui, index, response| {
+            if let Some(number) = piece
+                .links
+                .get(index)
+                .and_then(|link| citation_number(&link.href))
+                && let Some(citation) = number.checked_sub(1).and_then(|at| citations.get(at))
+            {
+                citation_card(ui, number, citation, response);
+            }
+        },
+    );
+    if let Some(link) = clicked.and_then(|index| piece.links.get(index)) {
+        if let Some(number) = citation_number(&link.href) {
+            // Its card opened the source.
+            let source = number.checked_sub(1).and_then(|at| citations.get(at));
+            if let Some(url) = source.and_then(crate::ChatSource::safe_url) {
+                context.followed = Some(url.to_owned());
+            }
+        } else {
+            context.clicked = Some(link.href.clone());
+        }
+    }
+    let icons_key = context.key();
+    if let Some(href) = paint_icons(ui, context.theme, &galley, origin, &piece.icons, icons_key) {
+        context.followed = Some(href);
+    }
+    #[cfg(feature = "math")]
+    math::paint_rooms(ui, (&galley, origin), &piece.rooms, context.key());
+    let color = context.theme.text();
+    if ui.style().interaction.selectable_labels {
+        // A link under the pointer keeps its hand over the text cursor of the selectable text.
+        let link_cursor = ui.ctx().output(|output| output.cursor_icon);
+        egui::text_selection::LabelSelectionState::label_text_selection(
+            ui,
+            text,
+            origin,
+            galley,
+            color,
+            Stroke::NONE,
+        );
+        if link_cursor == egui::CursorIcon::PointingHand {
+            ui.set_cursor_icon(link_cursor);
+        }
+    } else {
+        ui.painter().galley(origin, galley, color);
+    }
 }
 
 /// Text with its token markers written back as the pills' text.

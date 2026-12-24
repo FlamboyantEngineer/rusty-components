@@ -5,7 +5,7 @@
 use std::fmt;
 use std::sync::{Arc, PoisonError};
 
-use egui::{CursorIcon, OpenUrl, Pos2, Rect, Response, Ui, UiBuilder, Vec2, vec2};
+use egui::{CursorIcon, Pos2, Rect, Response, Ui, UiBuilder, Vec2, vec2};
 
 use super::geometry::{Column, PADDING};
 use super::navigation::{PageAction, PageLink, PdfDestination, PdfLinkTarget};
@@ -128,7 +128,7 @@ impl PdfViewer<'_> {
     pub(super) fn follow(ui: &Ui, inner: &mut Inner, target: &PdfLinkTarget, out: &mut Report) {
         let last = inner.sizes.len().saturating_sub(1);
         match target {
-            PdfLinkTarget::Uri(uri) => ui.ctx().open_url(OpenUrl::new_tab(uri)),
+            PdfLinkTarget::Uri(uri) => crate::common::press::open_link(ui.ctx(), uri, true),
             PdfLinkTarget::Destination(destination) => {
                 inner.target = Some(Target::Destination(*destination));
             }

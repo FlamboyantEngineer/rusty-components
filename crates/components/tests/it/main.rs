@@ -112,6 +112,8 @@ mod forms;
 mod glyphs;
 #[cfg(all(feature = "code", feature = "rich-text"))]
 mod hidden_editors;
+#[cfg(feature = "conversation")]
+mod host_links;
 #[cfg(feature = "canvas")]
 mod image_hotspots;
 mod layout_corners;
@@ -194,6 +196,8 @@ mod tabs;
 #[cfg(feature = "compare")]
 mod text_diff;
 mod text_fields;
+#[cfg(feature = "conversation")]
+mod text_references;
 mod theme;
 #[cfg(feature = "data-views")]
 mod time_zone_field;

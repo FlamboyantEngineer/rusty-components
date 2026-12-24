@@ -199,6 +199,7 @@ mod four_side_property_strip;
 pub mod glyph;
 mod grid_size_picker;
 pub mod heading;
+mod host_links;
 mod image;
 #[cfg(feature = "canvas")]
 mod image_hotspots;
@@ -502,7 +503,9 @@ pub use comment_mentions::{
     parse_mentions, serialize_mention,
 };
 #[cfg(feature = "conversation")]
-pub use comment_text::{CommentFormat, CommentMention, CommentText, MentionCard};
+pub use comment_text::{
+    CommentFormat, CommentMention, CommentText, CommentTextResponse, MentionCard,
+};
 #[cfg(feature = "conversation")]
 pub use comment_text_images::ImageResolver;
 #[cfg(feature = "conversation")]
@@ -628,6 +631,7 @@ pub use four_side_property_strip::{
 pub use glyph::{AnimatedGlyph, Glyph, GlyphStroke};
 pub use grid_size_picker::{GridSize, GridSizePicker, GridSizeResponse, move_grid_size};
 pub use heading::Heading;
+pub use host_links::{clear_host_links, host_link_followed, set_host_links};
 pub use image::{Image, ImageResponse, ImageStatus};
 #[cfg(feature = "canvas")]
 pub use image_hotspots::{Hotspot, HotspotRect, ImageHotspots, ImageHotspotsResponse};
