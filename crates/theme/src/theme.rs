@@ -199,6 +199,11 @@ impl Theme {
     pub fn disabled(&self, color: Color32) -> Color32 {
         color.gamma_multiply(self.tokens.disabled_opacity)
     }
+
+    /// `color`, [dimmed](Self::disabled) unless `enabled`.
+    pub fn faded(&self, color: Color32, enabled: bool) -> Color32 {
+        if enabled { color } else { self.disabled(color) }
+    }
 }
 
 fn flavor_id() -> Id {

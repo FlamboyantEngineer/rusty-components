@@ -1963,11 +1963,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if enabled && (response.hovered() || response.dragged()) {
             painter.rect_filled(rect, rusty_theme::radius(tokens.radius_sm), theme.hover());
         }
-        let color = if enabled {
-            theme.muted()
-        } else {
-            theme.disabled(theme.muted())
-        };
+        let color = theme.faded(theme.muted(), enabled);
         Glyph::GripVertical.paint(
             &painter,
             Rect::from_center_size(rect.center(), egui::Vec2::splat(tokens.icon_size_md)),

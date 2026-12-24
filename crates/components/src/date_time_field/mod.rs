@@ -1397,11 +1397,7 @@ fn paint_step(ui: &Ui, rect: Rect, glyph: Glyph, (hovered, editable): (bool, boo
             theme.hover(),
         );
     }
-    let color = if editable {
-        theme.muted()
-    } else {
-        theme.disabled(theme.muted())
-    };
+    let color = theme.faded(theme.muted(), editable);
     glyph.paint(
         ui.painter(),
         Rect::from_center_size(rect.center(), Vec2::splat(theme.tokens.icon_size_sm)),

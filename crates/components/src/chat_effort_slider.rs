@@ -73,13 +73,7 @@ impl EffortSlider<'_> {
         let header = ui
             .allocate_response(vec2(width, label.size().y), Sense::hover())
             .rect;
-        let fade = |color| {
-            if enabled {
-                color
-            } else {
-                theme.disabled(color)
-            }
-        };
+        let fade = |color| theme.faded(color, enabled);
         ui.painter().galley(
             pos2(header.min.x + 12.0, header.min.y),
             label,

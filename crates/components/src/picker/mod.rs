@@ -452,13 +452,7 @@ pub(crate) fn option_row(
     } else {
         theme.text()
     };
-    let fade = |color: Color32| {
-        if disabled {
-            theme.disabled(color)
-        } else {
-            color
-        }
-    };
+    let fade = |color| theme.faded(color, !disabled);
     let label = {
         let mut job = egui::text::LayoutJob::default();
         // A group's name is set in italics (`.ui-people-picker__person[data-kind='group']`).

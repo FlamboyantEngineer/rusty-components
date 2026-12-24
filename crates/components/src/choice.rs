@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Galley, Id, Rect, Response, Role, Sense, Stroke,
-    StrokeKind, Ui, Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
+    Align2, CornerRadius, CursorIcon, Galley, Id, Rect, Response, Role, Sense, Stroke, StrokeKind,
+    Ui, Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -126,13 +126,7 @@ impl MarkRow<'_> {
             self.mark,
         );
         if ui.is_rect_visible(rect) {
-            let fade = |color| {
-                if self.enabled {
-                    color
-                } else {
-                    theme.disabled(color)
-                }
-            };
+            let fade = |color| theme.faded(color, self.enabled);
             if has_label {
                 let pos = Align2::LEFT_CENTER
                     .anchor_size(pos2(mark.max.x + self.gap, rect.center().y), text.size())
@@ -358,15 +352,8 @@ pub(crate) fn paint_checkbox_mark(
         theme.border_strong()
     };
     let fill = if on { theme.accent() } else { theme.canvas() };
-    let (fill, border, glyph) = if state.enabled {
-        (fill, border, theme.on_fill())
-    } else {
-        (
-            theme.disabled(fill),
-            theme.disabled(border),
-            theme.disabled(theme.on_fill()),
-        )
-    };
+    let fade = |color| theme.faded(color, state.enabled);
+    let (fill, border, glyph) = (fade(fill), fade(border), fade(theme.on_fill()));
     let corner = rusty_theme::radius(tokens.radius_sm);
     let painter = ui.painter();
     painter.rect_filled(mark, corner, fill);
@@ -401,13 +388,7 @@ pub(crate) fn paint_radio_mark(
     theme: &Theme,
 ) -> CornerRadius {
     let side = rect.width();
-    let fade = |color: Color32| {
-        if look.enabled {
-            color
-        } else {
-            theme.disabled(color)
-        }
-    };
+    let fade = |color| theme.faded(color, look.enabled);
     let painter = ui.painter();
     // `transition: border-width var(--ref-duration-fast)`: the ring thickens from 1 px to
     // 30% of the mark as it is selected, and thins back; colors change at once
@@ -550,13 +531,7 @@ pub(crate) fn paint_switch(
     theme: &Theme,
 ) {
     let (_, _, thumb) = switch_size(look.size);
-    let fade = |color: Color32| {
-        if look.enabled {
-            color
-        } else {
-            theme.disabled(color)
-        }
-    };
+    let fade = |color| theme.faded(color, look.enabled);
     let on = look.on == Some(true);
     let border = if look.invalid {
         theme.tokens.danger.color()
@@ -886,13 +861,7 @@ fn segmented_core(
     );
     let corner = rusty_theme::radius(tokens.radius);
     let enabled = ui.is_enabled();
-    let fade = |color: Color32| {
-        if enabled {
-            color
-        } else {
-            theme.disabled(color)
-        }
-    };
+    let fade = |color| theme.faded(color, enabled);
     let border = if invalid {
         tokens.danger.color()
     } else {

@@ -83,13 +83,7 @@ fn paint_item(
     enabled: bool,
 ) {
     let (icon, empty_icon) = glyphs;
-    let fade = |color| {
-        if enabled {
-            color
-        } else {
-            theme.disabled(color)
-        }
-    };
+    let fade = |color| theme.faded(color, enabled);
     let split = rect.min.x + rect.width() * share;
     if share < 1.0 {
         let clip = Rect::from_min_max(pos2(split, rect.min.y), rect.max);

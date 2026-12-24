@@ -396,11 +396,7 @@ impl NavigationMenuUi<'_> {
             enabled,
             &theme,
         );
-        let color = if enabled {
-            theme.text()
-        } else {
-            theme.disabled(theme.text())
-        };
+        let color = theme.faded(theme.text(), enabled);
         let pos = pos2(rect.min.x + 10.0, rect.center().y - text.size().y / 2.0);
         let text_width = text.size().x;
         self.ui.painter().galley(pos, text, color);

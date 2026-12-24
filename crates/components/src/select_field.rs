@@ -1071,11 +1071,7 @@ impl TriggerText {
     fn paint(&self, ui: &Ui, line: Rect, font: egui::FontId, (disabled, texts): (bool, bool)) {
         let theme = Theme::of(ui);
         let painter = ui.painter();
-        let muted = if disabled {
-            theme.disabled(theme.muted())
-        } else {
-            theme.muted()
-        };
+        let muted = theme.faded(theme.muted(), !disabled);
         let center = line.center().y;
         let chevron =
             Rect::from_center_size(pos2(line.right() - 8.0 - 8.0, center), Vec2::splat(16.0));

@@ -823,7 +823,7 @@ impl<'a> DockPanel<'a> {
                 painter.rect_filled(rect, corner, theme.hover());
             }
             let color = if hovered { theme.text() } else { theme.muted() };
-            let color = if usable { color } else { theme.disabled(color) };
+            let color = theme.faded(color, usable);
             // Beside a side edge the launcher reads bottom to top: icon at the bottom, then the
             // label turned a quarter, then the count, which stay upright.
             let mut along = 8.0;

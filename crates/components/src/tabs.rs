@@ -1007,11 +1007,7 @@ fn tab_sense(ui: &Ui, enabled: bool, reorder: bool, tab_stop: bool) -> Sense {
 /// A tab's ink: the text while it is selected or hovered, else muted; faded while disabled.
 fn tab_color(theme: &Theme, strong: bool, enabled: bool) -> egui::Color32 {
     let color = if strong { theme.text() } else { theme.muted() };
-    if enabled {
-        color
-    } else {
-        theme.disabled(color)
-    }
+    theme.faded(color, enabled)
 }
 
 /// Paints a tab's close mark (`.ui-tabs__remove { color: muted; border-radius: sm } :hover {

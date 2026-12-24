@@ -397,7 +397,7 @@ impl<'a> ZoomControl<'a> {
             painter.rect_filled(
                 track_rect,
                 rusty_theme::radius(tokens.radius_full.min(127.0)),
-                fade(theme.border_strong(), enabled, &theme),
+                theme.faded(theme.border_strong(), enabled),
             );
             let center = pos2(x_of(index), rect.center().y);
             let ring = if enabled {
@@ -443,14 +443,6 @@ impl<'a> ZoomControl<'a> {
         let color = if enabled { theme.text() } else { theme.muted() };
         ui.painter()
             .galley(pos2(rect.max.x - text.size().x, rect.min.y), text, color);
-    }
-}
-
-fn fade(color: egui::Color32, enabled: bool, theme: &Theme) -> egui::Color32 {
-    if enabled {
-        color
-    } else {
-        theme.disabled(color)
     }
 }
 

@@ -3,9 +3,8 @@
 use crate::common::access::{accesskit_node, info_labeled, widget_info};
 use crate::common::memory;
 use egui::{
-    Align2, Color32, FocusDirection, Id, InnerResponse, Key, LayerId, Modifiers, Popup,
-    PopupCloseBehavior, Rect, Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget,
-    WidgetInfo, WidgetText,
+    Align2, FocusDirection, Id, InnerResponse, Key, LayerId, Modifiers, Popup, PopupCloseBehavior,
+    Rect, Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget, WidgetInfo, WidgetText,
     containers::menu::{MenuConfig, MenuState, SubMenu},
     pos2,
     text::LayoutJob,
@@ -336,13 +335,7 @@ impl MenuItem {
         } else {
             theme.text()
         };
-        let fade = |color: Color32| {
-            if enabled {
-                color
-            } else {
-                theme.disabled(color)
-            }
-        };
+        let fade = |color| theme.faded(color, enabled);
         let mut x = rect.min.x + padding_x;
         let top = rect.center().y - text_height / 2.0;
         let label_center_y = top + label.size().y / 2.0;
@@ -1762,13 +1755,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             } else {
                 theme.surface()
             };
-            let fade = |color: Color32| {
-                if enabled {
-                    color
-                } else {
-                    theme.disabled(color)
-                }
-            };
+            let fade = |color| theme.faded(color, enabled);
             let border = if self.invalid {
                 tokens.danger.color()
             } else if open {

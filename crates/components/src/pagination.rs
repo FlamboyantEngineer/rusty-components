@@ -145,11 +145,7 @@ impl<'a> Pagination<'a> {
                             egui::vec2(24.0_f32.max(text.size().x), height),
                             egui::Sense::empty(),
                         );
-                        let color = if enabled {
-                            theme.muted()
-                        } else {
-                            theme.disabled(theme.muted())
-                        };
+                        let color = theme.faded(theme.muted(), enabled);
                         ui.painter()
                             .galley(rect.center() - text.size() / 2.0, text, color);
                     }

@@ -2,9 +2,7 @@
 //! segments, a dropdown or a toggle button (`specs/BOOLEAN-FIELD.md`, after ui-components'
 //! `BooleanField`).
 
-use egui::{
-    Align2, Color32, CursorIcon, Rect, Role, Sense, Stroke, Ui, WidgetInfo, accesskit, pos2, vec2,
-};
+use egui::{Align2, CursorIcon, Rect, Role, Sense, Stroke, Ui, WidgetInfo, accesskit, pos2, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::Describe as _;
@@ -326,11 +324,7 @@ impl Look {
             let pos = Align2::LEFT_CENTER
                 .anchor_size(pos2(track.max.x + 8.0, row.center().y), caption.size())
                 .min;
-            let color = if enabled {
-                theme.text()
-            } else {
-                theme.disabled(theme.text())
-            };
+            let color = theme.faded(theme.text(), enabled);
             ui.painter().galley(pos, caption, color);
             // While unset, the caption describes the switch, which reports only on and off.
             let unset = self.unset_label.clone();
@@ -474,13 +468,7 @@ impl Look {
         } else {
             border
         };
-        let fade = |color: Color32| {
-            if enabled {
-                color
-            } else {
-                theme.disabled(color)
-            }
-        };
+        let fade = |color| theme.faded(color, enabled);
         let painter = ui.painter();
         painter.rect_filled(rect, corner, fade(fill));
         let stroke = Stroke::new(1.0, fade(border));

@@ -688,11 +688,7 @@ impl<'a> FileUpload<'a> {
                 egui::pos2(icon.center().x, row.center().y),
                 Vec2::splat(Size::Md.icon_size(tokens)),
             ),
-            if enabled {
-                theme.accent_ink()
-            } else {
-                theme.disabled(theme.accent_ink())
-            },
+            theme.faded(theme.accent_ink(), enabled),
         );
         let rect = shown.response.rect;
         memory::store(ui.ctx(), zone_id, rect);
@@ -702,11 +698,7 @@ impl<'a> FileUpload<'a> {
         } else {
             border
         };
-        let border = if enabled {
-            border
-        } else {
-            theme.disabled(border)
-        };
+        let border = theme.faded(border, enabled);
         paint_border(ui, rect, radius, Stroke::new(1.0, border), dashed);
         if drop_target && !acceptable {
             ui.ctx().set_cursor_icon(egui::CursorIcon::NoDrop);

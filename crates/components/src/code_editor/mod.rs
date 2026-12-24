@@ -825,11 +825,7 @@ impl<'a> CodeEditor<'a> {
             reveal,
         } = plan;
         let font = theme.mono(metrics.font_size);
-        let color = if ui.is_enabled() {
-            theme.text()
-        } else {
-            theme.disabled(theme.text())
-        };
+        let color = theme.faded(theme.text(), ui.is_enabled());
         let colors = TokenColors::in_editor(theme, color);
         let wrap = self.multiline && self.wrap == CodeWrap::Soft;
         let line = metrics.line;

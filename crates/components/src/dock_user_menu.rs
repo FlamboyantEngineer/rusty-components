@@ -547,10 +547,7 @@ impl Widget for DockUserAppearance<'_> {
                 }
             }
         }
-        let mut border = theme.border();
-        if !self.enabled {
-            border = theme.disabled(border);
-        }
+        let border = theme.faded(theme.border(), self.enabled);
         ui.painter().rect_stroke(
             group,
             rusty_theme::radius(tokens.radius),
@@ -599,10 +596,7 @@ fn mode_item(
     } else if enabled && (item.hovered() || item.has_focus()) {
         painter.rect_filled(cell, corner, theme.hover());
     }
-    let mut ink = theme.text();
-    if !enabled {
-        ink = theme.disabled(ink);
-    }
+    let ink = theme.faded(theme.text(), enabled);
     let icon = Rect::from_center_size(cell.center(), Vec2::splat(14.0));
     if checked {
         // `span { padding: 3px } … box-shadow: inset 0 0 0 1px currentColor`.

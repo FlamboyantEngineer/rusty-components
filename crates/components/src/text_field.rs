@@ -308,11 +308,7 @@ fn text_box_upright(
             .layout(Layout::top_down(Align::Min)),
     );
     let placeholder = options.placeholder.map(|text| {
-        let color = if options.frame.disabled {
-            theme.disabled(theme.muted())
-        } else {
-            theme.muted()
-        };
+        let color = theme.faded(theme.muted(), !options.frame.disabled);
         crate::common::placeholder(ui, text, &font, color)
     });
     let look = (&font, text_color, (text_width, height), placeholder);

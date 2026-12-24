@@ -289,11 +289,7 @@ impl<'a> SearchField<'a> {
             pos2(rect.min.x + 8.0 + glyph_side / 2.0, rect.center().y),
             vec2(glyph_side, glyph_side),
         );
-        let glyph_color = if enabled {
-            theme.muted()
-        } else {
-            theme.disabled(theme.muted())
-        };
+        let glyph_color = theme.faded(theme.muted(), enabled);
         Glyph::MagnifyingGlass.paint(ui.painter(), glyph_rect, glyph_color);
 
         let show_clear = editable && !self.value.is_empty();

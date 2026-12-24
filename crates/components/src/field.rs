@@ -633,13 +633,7 @@ impl Field {
             (None, None) => None,
         };
         let enabled = ui.is_enabled();
-        let fade = |color: Color32| {
-            if enabled {
-                color
-            } else {
-                theme.disabled(color)
-            }
-        };
+        let fade = |color| theme.faded(color, enabled);
         // Help without a button shows inline on its own line before the description, as
         // ui-components draws it, and describes the control too.
         let inline_help = self.help.as_ref().filter(|_| !self.help_button);
@@ -851,13 +845,7 @@ pub(crate) fn frame_parts(
         _ if state.focused => theme.focus(),
         ValidationStatus::Valid | ValidationStatus::Pending => tokens.field_border.color(),
     };
-    let fade = |color: Color32| {
-        if state.disabled {
-            theme.disabled(color)
-        } else {
-            color
-        }
-    };
+    let fade = |color| theme.faded(color, !state.disabled);
     let mut rings = Vec::new();
     let ring = |shapes: &mut Vec<Shape>, out: f32, width: f32, color: Color32| {
         shapes.push(Shape::rect_stroke(

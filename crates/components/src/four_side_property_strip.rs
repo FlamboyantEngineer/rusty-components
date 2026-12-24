@@ -529,11 +529,7 @@ impl Strip<'_> {
                 StrokeKind::Inside,
             ));
         }
-        let fill = if ui.is_enabled() {
-            tokens.field_fill.color()
-        } else {
-            theme.disabled(tokens.field_fill.color())
-        };
+        let fill = theme.faded(tokens.field_fill.color(), ui.is_enabled());
         shapes.push(Shape::rect_filled(rect, corner, fill));
         let stroke = Stroke::new(1.0, border);
         if linked {

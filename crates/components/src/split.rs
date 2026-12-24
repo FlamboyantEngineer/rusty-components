@@ -139,11 +139,7 @@ pub(crate) fn paint_handle(
     } else {
         theme.tokens.border_strong.color()
     };
-    let grip_color = if enabled {
-        grip_color
-    } else {
-        theme.disabled(grip_color)
-    };
+    let grip_color = theme.faded(grip_color, enabled);
     painter.rect_filled(
         Rect::from_center_size(rect.center(), grip_size),
         radius(theme.tokens.radius_xs),
