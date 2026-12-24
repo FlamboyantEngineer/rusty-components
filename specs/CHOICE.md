@@ -16,7 +16,8 @@
 - **1.1** A radio sets the bound value to its own on click and on Space; the current one draws a
   filled dot. Enter leaves the value, and submits the form around it (RC-FORM-1.9).
 - **1.2** The mark is the choice group's (RC-CHOICE-GROUP-1.5): the ring thickens to its dot over
-  `--ref-duration-fast` as the radio is picked, and thins back as another is.
+  `--ref-duration-fast` as the radio is picked, and thins back as another is. Picked or not, it is
+  as wide as `--ref-mark-size-*` at rest.
 
 ## RC-SWITCH-1 Switch
 
@@ -24,6 +25,11 @@
   submits the form around it, as on a checkbox. Tracks are
   22×12, 26×14, 30×18 and 34×20 px with 6, 8, 10 and 12 px thumbs; the thumb slides over
   `--ref-duration-fast`. While pressed the track draws the focus ring inside its edge.
+- **1.2** A disabled track is see-through in one piece: its edge is no darker than its fill.
+- **1.3** A read-only track (a boolean field's, RC-BOOLEAN-FIELD-2.3) has a dashed edge that follows
+  its rounded ends. While it is on, one pixel of the ground shows between the dashes and the fill,
+  since both are in the accent color; ui-components draws the dashes on the fill, where they cannot
+  be seen.
 
 ## RC-SEGMENTED-1 Segmented choice
 

@@ -1018,3 +1018,58 @@ fn rc_combobox_6_1_open_reasons_include_focus_and_dismiss() {
         ]
     );
 }
+
+// RC-COMBOBOX-3.1, RC-TAG-GROUP-1.3: a chip's remove button draws a disc while the pointer is over
+// it, and a deeper one over that while it is held.
+#[test]
+fn a_held_remove_button_draws_its_disc() {
+    let mut harness = Harness::new_ui_state(
+        |ui, picks: &mut Picks| {
+            let _ = Combobox::multiple("fruits", &mut picks.values)
+                .label("Fruit")
+                .default_items(fruits())
+                .show(ui);
+        },
+        Picks {
+            values: vec!["pear".to_owned()],
+            ..Picks::default()
+        },
+    );
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let button = harness
+        .get_by_role_and_label(Role::Button, "Remove Pear")
+        .rect();
+    let discs = |harness: &Harness<'_, Picks>| -> Vec<egui::Color32> {
+        let shapes = &harness.output().shapes;
+        shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                // The cross ends in round caps, far smaller.
+                egui::Shape::Circle(disc)
+                    if button.contains(disc.center) && disc.radius > button.width() / 4.0 =>
+                {
+                    Some(disc.fill)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(discs(&harness).is_empty(), "none at rest");
+    let at = button.center();
+    harness.event(egui::Event::PointerMoved(at));
+    harness.run();
+    assert_eq!(discs(&harness), [theme.hover()]);
+    let press = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    harness.event(press(true));
+    harness.run_steps(3);
+    assert_eq!(discs(&harness), [theme.hover(), theme.pressed()]);
+    harness.event(press(false));
+    harness.run();
+    assert!(harness.state().values.is_empty(), "letting go removes it");
+}
