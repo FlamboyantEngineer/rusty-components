@@ -23,6 +23,7 @@ use super::{
     DiagramViewport, MAX_ZOOM, MIN_ZOOM, Memory, Moving, effective_selection, node_id, select,
 };
 use crate::common::keys::removal_pressed;
+use crate::fit::one_line_job;
 use crate::{
     SelectionMode,
     common::{
@@ -720,10 +721,9 @@ fn node_content(
         );
     } else if child.is_rect_visible(screen) {
         let node_font = theme.font(theme.tokens.font_size_md * view.scale, Weight::Regular);
-        let mut job =
+        let job =
             egui::text::LayoutJob::simple_singleline(node.label.clone(), node_font, theme.text());
-        job.wrap = egui::text::TextWrapping::truncate_at_width(inner.width().max(1.0));
-        let galley = child.fonts_mut(|fonts| fonts.layout_job(job));
+        let galley = one_line_job(&child, job, inner.width().max(1.0));
         let at = pos2(inner.left(), inner.center().y - galley.size().y / 2.0);
         child.painter().galley(at, galley, theme.text());
     }

@@ -37,6 +37,7 @@ use self::search::{EMOJI_SEARCH_LIMIT, IndexedEmoji, index_emoji, search_emoji_i
 use crate::common::access::{accesskit_node, placed_at, widget_info};
 use crate::common::{focus_visible, memory, paint_focus_inset};
 use crate::fit::Typeahead;
+use crate::fit::one_line_job;
 use crate::symbol_grid::{self, Vertical};
 use crate::{InitialFocus, Placement, Popover};
 use crate::{SearchField, strings};
@@ -1296,13 +1297,12 @@ fn paint_cell(
             let size = vec2(IMAGE_SIZE, IMAGE_SIZE);
             // A custom image that fails to load gives way to its `:shortcode:`.
             if image.load_for_size(ui.ctx(), size).is_err() {
-                let mut job = egui::text::LayoutJob::simple_singleline(
+                let job = egui::text::LayoutJob::simple_singleline(
                     format!(":{}:", emoji.shortcode),
                     theme.font(theme.tokens.font_size_xs, Weight::Regular),
                     theme.muted(),
                 );
-                job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 2.0);
-                let text = ui.fonts_mut(|fonts| fonts.layout_job(job));
+                let text = one_line_job(ui, job, rect.width() - 2.0);
                 let at = Align2::CENTER_CENTER
                     .anchor_size(rect.center(), text.size())
                     .min;

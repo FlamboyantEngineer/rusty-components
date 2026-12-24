@@ -6,6 +6,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::fit::one_line_job;
 use crate::{
     Glyph, TooltipExt as _,
     common::{galley, row_scope},
@@ -266,9 +267,8 @@ impl Widget for Label {
         let text_room = (width - glyph_width - between).max(0.0);
         let cut = show_text && self.truncate && full.size().x > text_room + 0.5;
         let text = if cut {
-            let mut job = egui::text::LayoutJob::simple_singleline(self.text.clone(), font, color);
-            job.wrap = egui::text::TextWrapping::truncate_at_width(text_room);
-            ui.fonts_mut(|fonts| fonts.layout_job(job))
+            let job = egui::text::LayoutJob::simple_singleline(self.text.clone(), font, color);
+            one_line_job(ui, job, text_room)
         } else {
             full
         };

@@ -8,6 +8,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::Describe as _;
 use crate::common::memory;
+use crate::fit::one_line;
 use crate::{
     Button, CardGrid, CardGridItem, EmptyState, EmptyVariant, Image, SearchField, SelectionMode,
     Variant, strings,
@@ -449,12 +450,8 @@ impl<'a> AssetPicker<'a> {
                             .size(vec2(inner, inner * 0.75))
                             .fallback(strings::ASSET_THUMBNAIL_UNAVAILABLE)
                             .show(ui);
-                            let mut job = egui::text::LayoutJob::single_section(
-                                asset.name.clone(),
-                                egui::TextFormat::simple(font.clone(), theme.text()),
-                            );
-                            job.wrap = egui::text::TextWrapping::truncate_at_width(inner);
-                            let name = ui.fonts_mut(|fonts| fonts.layout_job(job));
+                            let (name, _) =
+                                one_line(ui, &asset.name, font.clone(), theme.text(), inner);
                             let (rect, _) =
                                 ui.allocate_exact_size(vec2(inner, name.size().y), Sense::hover());
                             ui.painter().galley(rect.min, name, theme.text());

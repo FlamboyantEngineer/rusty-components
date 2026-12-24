@@ -6,13 +6,14 @@
 use egui::{
     Align2, CornerRadius, Frame, Galley, Id, Key, Rect, Response, Sense, Stroke, Ui,
     accesskit::{self, Role},
-    text::{LayoutJob, TextWrapping},
+    text::LayoutJob,
     vec2,
 };
 use rusty_theme::{Theme, Weight};
 
 use crate::common::access::accesskit_node;
 use crate::common::{memory, paint_focus_inset};
+use crate::fit::one_line_job;
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use crate::{SearchField, SearchFieldResponse};
 
@@ -152,9 +153,11 @@ pub(crate) fn preview_name(
     width: f32,
 ) -> std::sync::Arc<Galley> {
     let font = theme.font(theme.tokens.font_size_sm, Weight::Regular);
-    let mut job = LayoutJob::simple_singleline(name, font, theme.text());
-    job.wrap = TextWrapping::truncate_at_width(width);
-    ui.fonts_mut(|fonts| fonts.layout_job(job))
+    one_line_job(
+        ui,
+        LayoutJob::simple_singleline(name, font, theme.text()),
+        width,
+    )
 }
 
 /// The message in place of the grid, a status in the middle of `room`, or of a line of its own.

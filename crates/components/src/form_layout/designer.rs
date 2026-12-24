@@ -7,8 +7,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use egui::{
-    Align, CursorIcon, Frame, Id, IdSalt, Key, Margin, Modifiers, Pos2, Rect, Response, RichText,
-    Sense, Shape, Stroke, Ui, WidgetInfo, text::LayoutJob, vec2,
+    CursorIcon, Frame, Id, IdSalt, Key, Margin, Modifiers, Pos2, Rect, Response, RichText, Sense,
+    Shape, Stroke, Ui, WidgetInfo, text::LayoutJob, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -21,6 +21,7 @@ use super::tree::{
 use super::{FormLayoutMode, arrange};
 use crate::common::access::{accesskit_node, widget_info};
 use crate::common::memory;
+use crate::fit::one_line_job;
 use crate::{
     Button, Glyph,
     common::{focus_visible, galley, paint_focus_halo},
@@ -1102,10 +1103,8 @@ impl Canvas<'_> {
             let room = if can_edit { remove_width + 4.0 } else { 0.0 };
             let width = (ui.available_width() - room).max(0.0);
             let font = theme.font(tokens.font_size_sm, Weight::Regular);
-            let mut job = LayoutJob::simple_singleline(label.to_owned(), font, theme.muted());
-            job.wrap = egui::text::TextWrapping::truncate_at_width(width);
-            job.halign = Align::LEFT;
-            let title = ui.fonts_mut(|fonts| fonts.layout_job(job));
+            let job = LayoutJob::simple_singleline(label.to_owned(), font, theme.muted());
+            let title = one_line_job(ui, job, width);
             let (rect, _) = ui.allocate_exact_size(vec2(width, title.size().y), Sense::hover());
             ui.painter().galley(rect.min, title, theme.muted());
             if can_edit {

@@ -13,6 +13,7 @@ use super::{
 };
 use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
+use crate::fit::one_line_job;
 use crate::{
     DiagramCanvas, DiagramEdge, DiagramNode, DiagramNodeState, DiagramPort, DiagramPortSide,
     DiagramView, LayeredEdge, LayeredNode, Orientation, layout_layered_graph, strings,
@@ -413,13 +414,12 @@ fn paint_state(
         painter.circle_filled(centre, size / 2.0, theme.text());
     }
     let inner = rect.shrink2(vec2(STATE_PADDING * scale, 0.0));
-    let mut job = egui::text::LayoutJob::simple_singleline(
+    let job = egui::text::LayoutJob::simple_singleline(
         node.label.clone(),
         theme.font(theme.tokens.font_size_md * scale, Weight::Regular),
         ink,
     );
-    job.wrap = egui::text::TextWrapping::truncate_at_width(inner.width().max(1.0));
-    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let galley = one_line_job(ui, job, inner.width().max(1.0));
     let at = Rect::from_center_size(inner.center(), galley.size()).min;
     painter.with_clip_rect(rect).galley(at, galley, ink);
 }

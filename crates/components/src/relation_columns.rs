@@ -16,6 +16,7 @@ use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::sort::OrderOnce as _;
 use crate::feedback::EmptyState;
+use crate::fit::one_line_job;
 use crate::list_view::{ListView, ListViewEntry, ListViewItem, SelectionBehavior, SelectionMode};
 
 /// One item of a walk: its key and the text that titles it and that typeahead matches.
@@ -469,12 +470,9 @@ fn draw_column(
                 count.to_string(),
                 theme.font(tokens.font_size_sm, Weight::Regular),
             );
-            let mut job =
-                egui::text::LayoutJob::simple_singleline(title.clone(), font, theme.text());
-            job.wrap = egui::text::TextWrapping::truncate_at_width(
-                COLUMN_WIDTH - 2.0 * HEADER_PADDING.x - count_galley.size().x - GAP,
-            );
-            let title_galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+            let job = egui::text::LayoutJob::simple_singleline(title.clone(), font, theme.text());
+            let room = COLUMN_WIDTH - 2.0 * HEADER_PADDING.x - count_galley.size().x - GAP;
+            let title_galley = one_line_job(ui, job, room);
             let height = title_galley.size().y.max(count_galley.size().y) + 2.0 * HEADER_PADDING.y;
             let (header, _) =
                 ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());

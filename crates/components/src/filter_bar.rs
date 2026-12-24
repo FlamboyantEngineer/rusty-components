@@ -11,6 +11,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
 use crate::common::memory;
+use crate::fit::one_line_job;
 use crate::{
     Button, DropdownMenu, FilterCondition, FilterField, Glyph, Popover, Variant,
     common::{focus_visible, paint_focus_inset},
@@ -321,10 +322,7 @@ fn chip(
         );
     }
     // `.ui-filter-bar__chip-button { max-width: 320px; text-overflow: ellipsis }`.
-    job.wrap.max_width = 320.0 - 2.0 * CHIP_PADDING;
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
-    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let galley = one_line_job(ui, job, 320.0 - 2.0 * CHIP_PADDING);
     let (frame, button_rect) = pill(ui, &theme, galley.size().x);
     let corner = rusty_theme::radius(tokens.radius_full);
     let border = if *open {

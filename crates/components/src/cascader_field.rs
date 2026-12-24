@@ -12,6 +12,7 @@ use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::keys::removal_pressed;
 use crate::common::memory;
+use crate::fit::one_line_job;
 use crate::{
     Button, FieldReport, Glyph, Placement, PlacementAlign, Validation,
     common::{
@@ -396,13 +397,9 @@ impl<'a> CascaderField<'a> {
                 );
             }
         }
-        job.wrap.max_rows = 1;
-        job.wrap.break_anywhere = true;
-        job.wrap.overflow_character = Some('…');
-        let natural = ui.fonts_mut(|fonts| fonts.layout_job(job.clone())).size().x;
+        let natural = one_line_job(ui, job.clone(), f32::INFINITY).size().x;
         let width = (natural + 18.0).max(192.0).min(ui.available_width());
-        job.wrap.max_width = width - 18.0;
-        let text = ui.fonts_mut(|fonts| fonts.layout_job(job));
+        let text = one_line_job(ui, job, width - 18.0);
         let top_left = ui.cursor().min;
         let trigger_rect = Rect::from_min_size(top_left, vec2(width, height));
         let frame_shape = ui.painter().add(Shape::Noop);
