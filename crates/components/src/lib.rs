@@ -150,6 +150,8 @@ mod common;
 mod compare_blocks;
 #[cfg(feature = "compare")]
 mod compare_trees;
+#[cfg(feature = "compare")]
+mod comparison;
 #[cfg(feature = "conversation")]
 mod completion;
 mod completion_list;

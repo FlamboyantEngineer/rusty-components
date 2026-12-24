@@ -20,8 +20,9 @@ use crate::{
     Button, CompareTreeNode, ComparedTreeRow, Glyph, Switch, Tree, TreeChange, TreeChangeCounts,
     TreeComparison, TreeNode, TreeRowLabel, TreeState, Variant,
     common::memory::memo,
-    compare_trees_with, strings,
-    text_diff::{Step, change_navigation, paint_filler},
+    compare_trees_with,
+    comparison::{Step, change_navigation, paint_filler},
+    strings,
 };
 
 /// Which tree a cell shows.
