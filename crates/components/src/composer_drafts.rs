@@ -27,7 +27,7 @@ impl<T> Default for Saved<T> {
 #[cfg(feature = "persistence")]
 impl<T: Kept> Saved<T> {
     fn with<R>(ctx: &Context, change: impl FnOnce(&mut Self) -> R) -> R {
-        let id = Id::new("rusty-components composer drafts");
+        let id = Id::unique("rusty-components composer drafts");
         ctx.data_mut(|data| change(data.get_persisted_mut_or_default::<Self>(id)))
     }
 
@@ -89,7 +89,7 @@ mod tests {
     }
 
     fn draft(ctx: &Context, id: &str) -> Option<String> {
-        load_draft(ctx, Id::new(id), true)
+        load_draft(ctx, Id::unique(id), true)
     }
 
     // RC-MESSAGE-COMPOSER-3.6, RC-COMMENT-COMPOSER-1.5: a long draft of one conversation leaves
@@ -99,12 +99,12 @@ mod tests {
         let mut ctx = Context::default();
         store_draft(
             &ctx,
-            Id::new("first"),
+            Id::unique("first"),
             true,
             Some("a careful answer".to_owned()),
         );
         ctx = restarted(&restarted(&ctx));
-        store_draft(&ctx, Id::new("second"), true, Some("x".repeat(300_000)));
+        store_draft(&ctx, Id::unique("second"), true, Some("x".repeat(300_000)));
         ctx = restarted(&restarted(&ctx));
         assert_eq!(draft(&ctx, "first").as_deref(), Some("a careful answer"));
         assert_eq!(draft(&ctx, "second").map(|text| text.len()), Some(300_000));
@@ -114,7 +114,7 @@ mod tests {
     // and moves among the others.
     #[test]
     fn drafts_of_earlier_versions_are_found() {
-        let id = Id::new("first");
+        let id = Id::unique("first");
         let mut ctx = Context::default();
         ctx.data_mut(|data| data.insert_persisted(id, "from before".to_owned()));
         ctx = restarted(&ctx);
@@ -129,11 +129,11 @@ mod tests {
     fn the_oldest_draft_goes_past_the_bound() {
         let ctx = Context::default();
         for index in 0..=SAVED {
-            store_draft(&ctx, Id::new(index), true, Some(index.to_string()));
+            store_draft(&ctx, Id::unique(index), true, Some(index.to_string()));
             // The first is still being written.
-            store_draft(&ctx, Id::new(0_usize), true, Some("kept".to_owned()));
+            store_draft(&ctx, Id::unique(0_usize), true, Some("kept".to_owned()));
         }
-        let kept = |index: usize| load_draft::<String>(&ctx, Id::new(index), true);
+        let kept = |index: usize| load_draft::<String>(&ctx, Id::unique(index), true);
         assert_eq!(kept(0).as_deref(), Some("kept"));
         assert_eq!(kept(1), None);
         assert_eq!(kept(2).as_deref(), Some("2"));
