@@ -94,6 +94,12 @@ view, the keyboard's value) and returns a `ChartResponse`.
   height, diameter or size that is not a finite number of at least zero, as an endless container's
   available height, leaves the chart's own.
 
+- **4.7** `active` names the value by its series' id and its `index` in the list the host gave: a
+  bar's category, a point's place among its series' points, an event's among the chart's events,
+  zero for a donut's segment. The index is the host's also when the chart draws the list in
+  another order or leaves unreadable values out. A heatmap's is the day's offset from the first
+  day drawn.
+
 ## RC-CHART-5 Bar chart
 
 - **5.1** A band per category (padding 0.2), a bar per finite value of each shown series, filled

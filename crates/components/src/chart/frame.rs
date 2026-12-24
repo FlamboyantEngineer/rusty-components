@@ -62,8 +62,9 @@ impl Memory {
 pub struct ValueRef {
     /// Its series' id (a donut segment's id, or empty for a heatmap's one series).
     pub series: String,
-    /// Its place along the series: a bar's category, a point's position, a heatmap day's offset
-    /// from the first day drawn.
+    /// Its index in the list the host gave: a bar's category, a point among its series' points, an
+    /// event among the chart's events, also when others are unreadable or the list is out of
+    /// order. Zero for a donut's segment; a heatmap day's offset from the first day drawn.
     pub index: usize,
 }
 

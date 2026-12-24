@@ -316,3 +316,67 @@ fn expect_borders_inside_clip<State>(harness: &Harness<'_, State>) {
     }
     assert!(strokes > 0, "the table draws its cell borders");
 }
+
+// RC-CHART-4.7: the active event's index is its place in the host's list, also when the list is
+// not in order of start or holds an event that is not drawn.
+#[test]
+fn an_events_active_index_is_the_hosts() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 260.0))
+        .build_ui_state(
+            |ui, active: &mut Option<(String, usize)>| {
+                *active = EventChart::new("events", "Test run")
+                    .events([
+                        ChartEvent::point("late", "Late", 5.0),
+                        ChartEvent::interval("bad", "Reversed", 6.0, 4.0),
+                        ChartEvent::point("early", "Early", 1.0),
+                    ])
+                    .show(ui)
+                    .chart
+                    .active
+                    .map(|value| (value.series, value.index));
+            },
+            None,
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Image, "Early, 1")
+        .focus();
+    harness.run();
+    assert_eq!(*harness.state(), Some(("early".to_owned(), 2)));
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    assert_eq!(focused(&harness).as_deref(), Some("Late, 5"));
+    assert_eq!(*harness.state(), Some(("late".to_owned(), 0)));
+}
+
+// RC-CHART-14.2: the plot leaves + and - pressed with Ctrl or Alt to the page.
+#[test]
+fn plot_zoom_keys_take_no_ctrl_or_alt() {
+    let mut harness = event_harness();
+    harness
+        .get_by_role_and_label(Role::Pane, "Time plot")
+        .focus();
+    harness.run();
+    for modifiers in [
+        egui::Modifiers::ALT,
+        egui::Modifiers::COMMAND,
+        egui::Modifiers::CTRL,
+    ] {
+        for key in [Key::Plus, Key::Equals, Key::Minus] {
+            harness.key_press_modifiers(modifiers, key);
+            harness.run();
+            assert_eq!(
+                harness.state().visible,
+                (0.0, 10.0),
+                "{modifiers:?} {key:?}"
+            );
+        }
+    }
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::Plus);
+    harness.run();
+    assert_eq!(harness.state().visible, (1.0, 9.0));
+    harness.key_press(Key::Minus);
+    harness.run();
+    assert_eq!(harness.state().visible, (0.0, 10.0));
+}

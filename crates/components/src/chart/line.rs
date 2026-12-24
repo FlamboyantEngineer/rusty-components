@@ -87,6 +87,8 @@ struct Read<'a> {
     series: &'a LineSeries,
     /// The host's own points when they are in order and all readable, as they mostly are.
     points: Cow<'a, [(XValue, f64)]>,
+    /// Where each of `points` stands in the host's list, when that is not where it stands here.
+    host: Option<Vec<usize>>,
     dates: bool,
     /// The finite values' count and range.
     values: Spread,
@@ -104,16 +106,19 @@ impl<'a> Read<'a> {
                     .zip(place(b))
                     .is_some_and(|(a, b)| a.total_cmp(&b).is_le())
             });
-        let points = if ready {
-            Cow::Borrowed(series.points.as_slice())
+        let (points, host) = if ready {
+            (Cow::Borrowed(series.points.as_slice()), None)
         } else {
-            let mut points: Vec<(f64, (XValue, f64))> = series
+            let mut places: Vec<(f64, usize)> = series
                 .points
                 .iter()
-                .filter_map(|point| place(point).map(|x| (x, *point)))
+                .enumerate()
+                .filter_map(|(index, point)| place(point).map(|x| (x, index)))
                 .collect();
-            points.sort_by(|a, b| a.0.total_cmp(&b.0));
-            Cow::Owned(points.into_iter().map(|(_, point)| point).collect())
+            places.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let host: Vec<usize> = places.into_iter().map(|(_, index)| index).collect();
+            let points = host.iter().filter_map(|index| series.points.get(*index));
+            (Cow::Owned(points.copied().collect()), Some(host))
         };
         let ends = points
             .first()
@@ -126,6 +131,7 @@ impl<'a> Read<'a> {
             values: Spread::of(finite),
             xs: ends.unwrap_or((f64::INFINITY, f64::NEG_INFINITY)),
             points,
+            host,
             dates,
         }
     }
@@ -139,6 +145,15 @@ impl<'a> Read<'a> {
     fn at(&self, index: usize) -> Option<(f64, f64, XValue)> {
         let point = self.points.get(index)?;
         Some((self.x(point), point.1, point.0))
+    }
+
+    /// The host's index of the point at `index` (RC-CHART-4.7).
+    fn host_index(&self, index: usize) -> usize {
+        self.host
+            .as_ref()
+            .and_then(|host| host.get(index))
+            .copied()
+            .unwrap_or(index)
     }
 }
 
@@ -447,7 +462,7 @@ impl LineChart {
                     let at = (point.0.to_bits(), index - first);
                     marks.push(Mark {
                         key: (series.series.id.clone(), at),
-                        index,
+                        index: series.host_index(index),
                         row,
                         along: point.0,
                         hit: Hit::Circle(place(point), 3.0),
@@ -464,8 +479,8 @@ impl LineChart {
         }
         let describe = |_: usize, mark: &Mark| {
             let series = read.get(mark.row)?;
-            let point = series.at(mark.index)?;
-            let (place, text) = (point.2.text(spans.0), format::number_in(point.1, spans.1));
+            let (x, y) = series.series.points.get(mark.index)?;
+            let (place, text) = (x.text(spans.0), format::number_in(*y, spans.1));
             let name = format!("{}, {place}: {text}", series.series.label);
             let tip = Tip {
                 title: Some(place),
