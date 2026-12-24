@@ -85,9 +85,9 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **2.9** `column_filter_matches` matches a cell: `Text` keeps cells whose text contains it,
   ignoring case and accents; `Number` keeps number cells within its bounds, either open; `Date`
   keeps date cells, or text starting with a `YYYY-MM-DD` day, on or between its days, in years 1
-  to 9999; `Set` keeps cells whose value (`filter_set_text`: text, the number as shown, `Infinity` included, the
-  `YYYY-MM-DD` day, `true` or `false`) is one of its values. Empty text, an empty set and a range
-  with no bound filter nothing.
+  to 9999; `Set` keeps cells whose value (`filter_set_text`: text, the number as shown,
+  `Infinity` included, the `YYYY-MM-DD` day, `true` or `false`) is one of its values. Empty text,
+  an empty set and a range with no bound filter nothing.
 
 ## RC-TABLE-3 Selection and row actions
 

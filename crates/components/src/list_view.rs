@@ -17,7 +17,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     DragHandle, EmptyState, EmptyVariant, Glyph, Tone,
-    choice::{CheckMark, paint_checkbox_mark},
+    choice::{CheckMark, row_check},
     common::{
         auto_scroll::{auto_scroll, auto_scroll_around},
         drag_abandoned,
@@ -826,37 +826,6 @@ impl ListView {
         }
     }
 
-    /// A row's selection checkbox, painted as `state` in the place and under the id given.
-    fn row_checkbox(
-        &self,
-        ui: &Ui,
-        pass: &mut Pass<'_>,
-        item: &ListViewItem<'_>,
-        (mark, id): (Rect, Id),
-        mut state: CheckMark,
-        theme: &Theme,
-    ) {
-        let sense = if state.enabled {
-            Sense::CLICK
-        } else {
-            Sense::hover()
-        };
-        let check = ui.interact(mark.expand(2.0), id, sense);
-        crate::common::access::widget_info(&check, &|| {
-            WidgetInfo::selected(
-                Role::CheckBox,
-                state.enabled,
-                state.checked,
-                format!("Select {}", item.content.title()),
-            )
-        });
-        if check.clicked() {
-            self.select(pass, |selection| selection.toggle(&item.key));
-        }
-        state.hovered = check.hovered();
-        paint_checkbox_mark(ui, mark, state, theme);
-    }
-
     #[expect(clippy::too_many_arguments, reason = "A row's parts in order")]
     fn draw_item<'s>(
         &self,
@@ -952,7 +921,10 @@ impl ListView {
                 enabled: !disabled,
                 ..CheckMark::default()
             };
-            self.row_checkbox(ui, pass, item, (mark, row_id.with("check")), state, theme);
+            let title = item.content.title();
+            if row_check(ui, row_id.with("check"), mark, state, title, theme).clicked() {
+                self.select(pass, |selection| selection.toggle(&item.key));
+            }
         }
         // Trailing controls.
         let trail_rect = Rect::from_min_max(

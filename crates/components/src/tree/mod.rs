@@ -18,7 +18,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Glyph, MenuEntry, SelectionBehavior, SelectionMode,
-    choice::{CheckMark, paint_checkbox_mark},
+    choice::{CheckMark, row_check},
     common::{
         focus_is_free, focus_visible, galley,
         memory::memo,
@@ -1081,39 +1081,15 @@ impl<'a> Tree<'a> {
         if self.checkboxes && selects {
             let side = tokens.mark_size_sm;
             let mark = Rect::from_min_size(pos2(x, center - side / 2.0), vec2(side, side));
-            let check = ui.interact(
-                mark.expand(2.0),
-                row_id.with("check"),
-                if node.disabled {
-                    Sense::hover()
-                } else {
-                    Sense::CLICK
-                },
-            );
-            let indeterminate = pass.mixed.contains(&node.id);
-            crate::common::access::widget_info(&check, &|| {
-                WidgetInfo::selected(
-                    Role::CheckBox,
-                    !node.disabled,
-                    selected,
-                    format!("Select {name}"),
-                )
-            });
-            if check.clicked() {
+            let state = CheckMark {
+                checked: selected,
+                indeterminate: pass.mixed.contains(&node.id),
+                enabled: !node.disabled,
+                ..CheckMark::default()
+            };
+            if row_check(ui, row_id.with("check"), mark, state, name, theme).clicked() {
                 self.toggle_selected(pass, &node.id);
             }
-            paint_checkbox_mark(
-                ui,
-                mark,
-                CheckMark {
-                    checked: selected,
-                    indeterminate,
-                    hovered: check.hovered(),
-                    enabled: !node.disabled,
-                    ..CheckMark::default()
-                },
-                theme,
-            );
             x += side + 4.0;
         }
         x += self.paint_state_marks(&painter, pos2(x, center), theme, (current, selected));
