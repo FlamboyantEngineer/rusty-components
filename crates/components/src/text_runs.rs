@@ -60,7 +60,12 @@ mod tests {
         let runs = runs.iter().map(|range| (range.clone(), marked.clone()));
         pieces(text, base, runs, &TextFormat::default())
             .into_iter()
-            .map(|(range, format)| (text[range].to_owned(), format.italics))
+            .map(|(range, format)| {
+                (
+                    text.get(range).unwrap_or_default().to_owned(),
+                    format.italics,
+                )
+            })
             .collect()
     }
 
