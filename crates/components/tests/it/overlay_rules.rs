@@ -1593,11 +1593,7 @@ fn a_panel_opens_at_its_trigger_in_a_zoomed_layer() {
             ui.add_space(120.0);
             picker.show(ui, value);
         });
-        let is_plain = matches!(
-            picker,
-            Picker::Navigation | Picker::Menu | Picker::PlainSelect
-        );
-        let trigger = if is_plain {
+        let trigger = if matches!(picker, Picker::Navigation | Picker::Menu) {
             harness.get_by_label("Pick").rect()
         } else {
             harness
@@ -1607,12 +1603,23 @@ fn a_panel_opens_at_its_trigger_in_a_zoomed_layer() {
                 .unwrap()
         };
         let trigger = zoomed() * trigger;
-        let at = pos2(trigger.right() - 16.0, trigger.center().y);
-        click_at(&mut harness, at);
+        if matches!(picker, Picker::Combobox | Picker::People) {
+            // A press on their text only places the caret.
+            picker.open(&mut harness);
+        } else {
+            let at = pos2(trigger.right() - 16.0, trigger.center().y);
+            click_at(&mut harness, at);
+        }
         let panels = panels(&harness);
+        // The calendar opens at the start of the date's field, not of its button.
+        let start = if *picker == Picker::Date {
+            zoomed().translation.x
+        } else {
+            trigger.left()
+        };
         assert!(
             panels.iter().any(|panel| {
-                (panel.left() - trigger.left()).abs() < 24.0
+                (panel.left() - start).abs() < 24.0
                     && (0.0..40.0).contains(&(panel.top() - trigger.bottom()))
             }),
             "{picker:?}: {panels:?} against {trigger}"
@@ -1670,7 +1677,12 @@ fn a_floating_panel_opens_at_its_anchor_in_a_zoomed_layer() {
             harness.hover_at(trigger.center());
             harness.run_steps(PASSES);
         }
-        let inside = harness.get_all_by_label("Inside").next().unwrap().rect();
+        let role = if kind == "tour" {
+            Role::Heading
+        } else {
+            Role::Button
+        };
+        let inside = harness.get_by_role_and_label(role, "Inside").rect();
         assert!(
             (inside.center().x - trigger.center().x).abs() < 160.0
                 && (0.0..80.0).contains(&(inside.top() - trigger.bottom())),
