@@ -214,11 +214,7 @@ fn trigger(
             0.0
         };
         let width = (ui.available_width() - actions_width).max(glyph_size + padding.x * 2.0);
-        let sense = if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
+        let sense = crate::common::click_sense(enabled);
         let (_, rect) = ui.allocate_space(vec2(width, height));
         let response = crate::common::press::once(ui.interact(rect, id.with("trigger"), sense));
         let painter = ui.painter_at(rect);

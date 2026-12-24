@@ -122,7 +122,7 @@ pub fn scroll_region(ui: &mut Ui, state: &mut ScrollState) {
     section(
         ui,
         "Visibility",
-        "Overlay bars shown always, while scrolling, or while hovered.",
+        "Overlay bars shown always, while scrolling and 1.5 s after, or while hovered.",
         |ui| {
             ui.horizontal_top(|ui| {
                 for (name, visibility) in [
@@ -135,6 +135,7 @@ pub fn scroll_region(ui: &mut Ui, state: &mut ScrollState) {
                         ScrollRegion::new(("visibility", name))
                             .scrollbar(ScrollbarMode::Overlay)
                             .scrollbar_visibility(visibility)
+                            .hide_delay(1.5)
                             .max_height(120.0)
                             .max_width(160.0)
                             .show(ui, |ui| list_rows(ui, 16));

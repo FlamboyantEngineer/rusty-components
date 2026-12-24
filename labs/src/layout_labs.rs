@@ -20,6 +20,7 @@ pub struct LayoutState {
     bold: bool,
     italic: bool,
     handle: f32,
+    share: f32,
     narrow_width: f32,
     appearance: AppearanceMode,
     workspace: SplitTabsNode<&'static str>,
@@ -34,6 +35,7 @@ impl Default for LayoutState {
             bold: true,
             italic: false,
             handle: 220.0,
+            share: 40.0,
             narrow_width: 520.0,
             appearance: AppearanceMode::System,
             workspace: SplitTabsNode::split(
@@ -558,6 +560,40 @@ pub fn split_view(ui: &mut Ui, state: &mut LayoutState) {
             });
         },
     );
+    section(
+        ui,
+        "Resize handle in another unit",
+        "The box after the handle is a share of a 400 px row, kept in percent: a drag to the left grows it, 0.25 % a pixel.",
+        |ui| share_handle(ui, state),
+    );
+}
+
+/// A row whose second box takes a share of it, in percent, resized from its start.
+fn share_handle(ui: &mut Ui, state: &mut LayoutState) {
+    let theme = Theme::of(ui);
+    let row = 400.0;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.allocate_space(vec2(row * (1.0 - state.share / 100.0), 64.0));
+        ui.add(
+            ResizeHandle::new(&mut state.share, Orientation::Horizontal)
+                .range(20.0..=80.0)
+                .units_per_pixel(100.0 / row)
+                .reversed(true)
+                .length(64.0)
+                .label("Resize the share"),
+        );
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(row * state.share / 100.0, 64.0), Sense::hover());
+        ui.painter().rect_filled(rect, 0.0, theme.surface());
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            format!("{:.0} %", state.share),
+            theme.font(theme.tokens.font_size_sm, Weight::Regular),
+            theme.muted(),
+        );
+    });
 }
 
 fn files_pane(pane: DockPaneUi<'_>) {
@@ -733,12 +769,14 @@ fn user_menu_frame(ui: &mut Ui, state: &mut LayoutState, id: &str, expanded: boo
             .position(DockPosition::Start)
             .default_size(260.0)
             .default_expanded(expanded)
+            .resizable_while_collapsed(false)
             .pane(DockPane::new("projects", "Projects").glyph(Glyph::Folder))
             .pane(DockPane::new("search", "Search").glyph(Glyph::MagnifyingGlass))
             .user_menu(
                 DockUserMenu::new("Maria Santos", |menu| {
                     person_menu(menu, &mut mode);
                 })
+                .menu_label("Maria's account")
                 .description("Engineer")
                 .badge("--"),
             )
@@ -772,7 +810,7 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
     section(
         ui,
         "User menu in the collapsed rail",
-        "Collapsed, the foot holds the avatar alone, named in a tooltip; opening the menu expands the panel.",
+        "Collapsed, the foot holds the avatar alone, named in a tooltip; opening the menu expands the panel. Its separator does not drag while it is collapsed.",
         |ui| user_menu_frame(ui, state, "lab-user-menu-rail", false, 460.0),
     );
     section(

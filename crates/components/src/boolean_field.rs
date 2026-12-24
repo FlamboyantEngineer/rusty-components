@@ -221,11 +221,7 @@ impl Look {
     }
 
     fn sense(state: ControlState) -> Sense {
-        if state.enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        }
+        crate::common::click_sense(state.enabled)
     }
 
     fn checkbox(
@@ -488,11 +484,7 @@ impl Look {
             Sense::hover(),
         );
         // A read-only button stays focusable and refuses presses.
-        let sense = if state.enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
+        let sense = crate::common::click_sense(state.enabled);
         let response = crate::common::press::once(ui.interact(rect, id, sense));
         let pick = response.clicked().then(|| self.next(value));
         let on = value == Some(true);

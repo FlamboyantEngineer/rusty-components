@@ -126,11 +126,7 @@ pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
         && run.drag_mode == CalendarDragMode::Move
         && run.may(event, CalendarChangeKind::Move);
     let resizable = changes && run.may(event, CalendarChangeKind::Resize);
-    let mut sense = if drawn.tab_stop || takes_focus(ui, id) {
-        Sense::click()
-    } else {
-        Sense::CLICK
-    };
+    let mut sense = crate::common::stop_sense(drawn.tab_stop || takes_focus(ui, id));
     if movable {
         sense |= Sense::DRAG;
     }

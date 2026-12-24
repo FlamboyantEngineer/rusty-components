@@ -428,11 +428,7 @@ impl Steps {
         let can_press = self.pressable && status.settled() && current != Some(index);
         let enabled = self.enabled && step.enabled;
         let id = ui.scope_id().with(("step", index));
-        let sense = if can_press && enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
+        let sense = crate::common::click_sense(can_press && enabled);
         let response = crate::common::press::once(ui.interact(step_rect, id, sense));
         let mut name = step.label.clone();
         if let Some(words) = status.words() {

@@ -579,7 +579,7 @@ impl<'a> NumberField<'a> {
                 };
                 let active = editable && rules.step_from(shown, up).is_some();
                 // Out of the tab order, as a spinbutton's buttons are.
-                let sense = if active { Sense::CLICK } else { Sense::hover() };
+                let sense = crate::common::mark_sense(active);
                 let button = ui.interact(rect, id.with(("step", up)), sense);
                 button.widget_info(|| WidgetInfo::labeled(egui::Role::Button, active, &name));
                 paint_stepper(ui, &theme, &button, rect, up, active, self.size);

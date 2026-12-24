@@ -33,11 +33,7 @@ const GUTTER: f32 = 52.0;
 /// (RC-CALENDAR-VIEW-4.1, 4.2).
 fn cell(ui: &Ui, run: &mut Run<'_>, date: Date, rect: Rect) -> Response {
     let focused = date == run.focus;
-    let sense = if focused {
-        Sense::click()
-    } else {
-        Sense::CLICK
-    };
+    let sense = crate::common::stop_sense(focused);
     let id = run.id.with(("day", date.days()));
     let response = ui.interact(rect, id, sense);
     let mut name = day_name(date);

@@ -570,11 +570,7 @@ fn mode_item(
     mode: AppearanceMode,
     (checked, enabled): (bool, bool),
 ) -> Response {
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
+    let sense = crate::common::click_sense(enabled);
     let item = crate::common::press::once(ui.interact(cell, id, sense));
     item.widget_info(|| WidgetInfo::selected(Role::MenuItemRadio, enabled, checked, mode.label()));
     if enabled {

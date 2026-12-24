@@ -50,6 +50,10 @@ pub struct OverflowList {
     priorities: Vec<i32>,
     min_visible: usize,
     gap: f32,
+    /// The row's own id, where its owner gives one instead of a salt.
+    id: Option<Id>,
+    /// The height of a row whose items stand against its end.
+    against_end: Option<f32>,
 }
 
 /// What an overflow list drew.
@@ -118,6 +122,17 @@ impl OverflowList {
             min_visible: 0,
             // .ui-overflow-list { gap: 6px }
             gap: 6.0,
+            id: None,
+            against_end: None,
+        }
+    }
+
+    /// The row `id` of another widget, `height` tall, with its items against its end.
+    pub(crate) fn against_end(id: Id, height: f32) -> Self {
+        Self {
+            id: Some(id),
+            against_end: Some(height),
+            ..Self::new("against-end")
         }
     }
 
@@ -146,6 +161,30 @@ impl OverflowList {
         self
     }
 
+    /// How wide the row is with every item, for an owner that shares its room with it. Measures the
+    /// items not seen before.
+    pub(crate) fn natural_width<T, K: Hash + std::fmt::Debug>(
+        &self,
+        ui: &mut Ui,
+        items: &[T],
+        key: impl Fn(&T) -> K,
+        item: &mut dyn FnMut(&mut Ui, &T, usize),
+    ) -> f32 {
+        let id = self.row_id(ui);
+        let keys: Vec<Id> = items.iter().map(|entry| id.with(key(entry))).collect();
+        let mut widths = Widths::load(ui.ctx(), id);
+        if measure_new(ui, &mut widths, items, &keys, item) {
+            widths.clone().store(ui.ctx(), id);
+        }
+        let all: f32 = keys.iter().filter_map(|&key| widths.get(key)).sum();
+        all + self.gap * keys.len().saturating_sub(1) as f32
+    }
+
+    fn row_id(&self, ui: &Ui) -> Id {
+        self.id
+            .unwrap_or_else(|| ui.make_persistent_id(self.id_salt))
+    }
+
     /// Draws the items that fit through `item(ui, item, position)`, keyed by `key`, and
     /// `overflow(ui, hidden)` for the rest while any are hidden.
     pub fn show<T, K: Hash + std::fmt::Debug>(
@@ -168,18 +207,12 @@ impl OverflowList {
         mut item: impl FnMut(&mut Ui, &T, usize),
         overflow: impl FnOnce(&mut Ui, &[&T]),
     ) -> OverflowResponse {
-        let id = ui.make_persistent_id(self.id_salt);
+        let id = self.row_id(ui);
         let keys: Vec<Id> = items.iter().map(|entry| id.with(key(entry))).collect();
         let indicator_key = id.with("indicator");
         let mut widths = Widths::load(ui.ctx(), id);
         let available = ui.available_width();
-        // Items seen for the first time are measured off screen, at their natural size.
-        for (index, (entry, &key)) in items.iter().zip(&keys).enumerate() {
-            if widths.get(key).is_none() {
-                let width = measure(ui, key, |ui| item(ui, entry, index));
-                widths.record(key, width);
-            }
-        }
+        measure_new(ui, &mut widths, items, &keys, &mut item);
         let sizes: Vec<f32> = keys
             .iter()
             .map(|key| widths.get(*key).unwrap_or(0.0))
@@ -203,15 +236,24 @@ impl OverflowList {
             .collect();
         let layout = Layout::left_to_right(Align::Center);
         let mut remeasure = false;
-        let inner = ui.allocate_ui_with_layout(vec2(available, 0.0), layout, |ui| {
+        let height = self.against_end.unwrap_or(0.0);
+        let part_height = self.against_end.unwrap_or(ui.spacing().interact_size.y);
+        let inner = ui.allocate_ui_with_layout(vec2(available, height), layout, |ui| {
             ui.spacing_mut().item_spacing.x = self.gap;
+            if self.against_end.is_some() {
+                let parts = visible.len() + usize::from(!hidden.is_empty());
+                let kept: f32 = visible.iter().filter_map(|&index| sizes.get(index)).sum();
+                let indicator = if hidden.is_empty() { 0.0 } else { indicator };
+                let gaps = self.gap * parts.saturating_sub(1) as f32;
+                ui.add_space(available - kept - indicator - gaps);
+            }
             let mut overflow = Some(overflow);
             let mut draw_indicator = |ui: &mut Ui, widths: &mut Widths| -> bool {
                 match overflow.take() {
                     Some(overflow) if !hidden_items.is_empty() => {
                         let drawn = ui
                             .scope_builder(UiBuilder::new().id_salt(indicator_key), |ui| {
-                                ui.horizontal(|ui| overflow(ui, &hidden_items)).response
+                                in_row(ui, part_height, |ui| overflow(ui, &hidden_items))
                             })
                             .inner;
                         widths.record(indicator_key, drawn.rect.width())
@@ -228,7 +270,7 @@ impl OverflowList {
                 };
                 let drawn = ui
                     .scope_builder(UiBuilder::new().id_salt(key), |ui| {
-                        ui.horizontal(|ui| item(ui, entry, index)).response
+                        in_row(ui, part_height, |ui| item(ui, entry, index))
                     })
                     .inner;
                 remeasure |= widths.record(key, drawn.rect.width());
@@ -253,9 +295,35 @@ impl OverflowList {
     }
 }
 
+/// Draws a part of the row in a row of its own, `height` tall.
+fn in_row(ui: &mut Ui, height: f32, content: impl FnOnce(&mut Ui)) -> Response {
+    let size = vec2(ui.available_width(), height);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), content)
+        .response
+}
+
+/// Measures the items seen for the first time off screen, at their natural size, and says whether
+/// there were any.
+fn measure_new<T>(
+    ui: &mut Ui,
+    widths: &mut Widths,
+    items: &[T],
+    keys: &[Id],
+    item: &mut dyn FnMut(&mut Ui, &T, usize),
+) -> bool {
+    let mut measured = false;
+    for (index, (entry, &key)) in items.iter().zip(keys).enumerate() {
+        if widths.get(key).is_none() {
+            let width = measure(ui, key, |ui| item(ui, entry, index));
+            measured |= widths.record(key, width);
+        }
+    }
+    measured
+}
+
 /// The natural width of what `content` draws, laid out in an invisible sizing pass that takes
 /// no room in `ui`.
-pub(crate) fn measure(ui: &mut Ui, key: Id, content: impl FnOnce(&mut Ui)) -> f32 {
+fn measure(ui: &mut Ui, key: Id, content: impl FnOnce(&mut Ui)) -> f32 {
     let mut child = ui.new_child(
         UiBuilder::new()
             .id_salt(key.with("measure"))

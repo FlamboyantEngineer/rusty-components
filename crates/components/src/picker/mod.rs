@@ -580,11 +580,7 @@ pub(crate) fn option_row(
 
 /// The sense of an option row.
 fn row_sense(disabled: bool) -> Sense {
-    if disabled {
-        Sense::hover()
-    } else {
-        Sense::CLICK
-    }
+    crate::common::mark_sense(!disabled)
 }
 
 /// What a row's kept height was measured for: the option's texts and the list's width.

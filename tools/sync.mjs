@@ -38,7 +38,8 @@ for (const match of rootBlock.slice(0, rootBlock.search(/^\}/m)).matchAll(/^\s*(
 }
 
 // How each token is read. Composite strokes and easing curves are derived in Rust from the parts
-// they name (the focus color, the durations) instead of being parsed here.
+// they name (the focus color, the durations) instead of being parsed here. A token no widget reads
+// is left out.
 const skipped = new Set([
   '--ref-focus-ring',
   '--ref-focus-ring-thin',
@@ -47,6 +48,11 @@ const skipped = new Set([
   '--ref-dirty-outline',
   '--ref-ease-spin',
   '--ref-script',
+  // Nothing in the widgets reads these: the medium and the strong text come from their own fonts,
+  // and no overlay dims with the weak scrim.
+  '--ref-font-weight-medium',
+  '--ref-font-weight-strong',
+  '--ref-scrim-weak',
 ]);
 function kindOf(name) {
   if (skipped.has(name)) return null;

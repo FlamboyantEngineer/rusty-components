@@ -357,11 +357,7 @@ impl NavigationMenuUi<'_> {
         let size = top_level_size(text.size(), 4.0 + indicator);
         let trigger_id = self.id.with(("trigger", &key));
         let (rect, _) = self.ui.allocate_exact_size(size, Sense::hover());
-        let sense = if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
+        let sense = crate::common::click_sense(enabled);
         let response = crate::common::press::once(self.ui.interact(rect, trigger_id, sense));
         self.items.push(key.clone());
         self.trigger_ids.push((key.clone(), trigger_id));

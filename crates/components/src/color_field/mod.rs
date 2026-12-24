@@ -309,11 +309,7 @@ impl<'a> ColorField<'a> {
         let shown_galley = galley(ui, shown, font);
         let width = (9.0 + side + 6.0 + shown_galley.size().x + 9.0).min(ui.available_width());
         let rect = Rect::from_min_size(ui.cursor().min, vec2(width, height));
-        let sense = if disabled {
-            Sense::hover()
-        } else {
-            Sense::click()
-        };
+        let sense = crate::common::click_sense(!disabled);
         let trigger = crate::common::press::once(ui.interact(rect, control_id, sense));
         let label = self.options.label.clone();
         let current = shown.to_owned();
@@ -610,11 +606,7 @@ impl<'a> ColorField<'a> {
         let button = ui.interact(
             button_rect,
             id.with("opener"),
-            if editable {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
+            crate::common::click_sense(editable),
         );
         let name = strings::color_picker(&self.options.label);
         button.widget_info(|| WidgetInfo::labeled(Role::Button, editable, &name));

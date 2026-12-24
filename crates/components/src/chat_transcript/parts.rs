@@ -59,11 +59,7 @@ impl ChatQuote {
             name.size().x.max(excerpt.size().x) + 19.0,
             name.size().y + 1.0 + excerpt.size().y + 8.0,
         );
-        let sense = if self.pressable {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
+        let sense = crate::common::click_sense(self.pressable);
         let (rect, response) = ui.allocate_exact_size(size, sense);
         let response = crate::common::press::once(response);
         if self.pressable {

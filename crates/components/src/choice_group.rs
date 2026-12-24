@@ -5,11 +5,12 @@
 use std::hash::Hash;
 
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Id, Key, Rect, Response, RichText, Role, Sense,
-    Stroke, StrokeKind, Ui, WidgetInfo, WidgetText, accesskit, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Id, Rect, Response, RichText, Role, Sense, Stroke,
+    StrokeKind, Ui, WidgetInfo, WidgetText, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::rove::{Group, focus_clicked};
 use crate::{
     choice::{CheckMark, paint_checkbox_mark, paint_focus_outline},
     common::{focus_visible, wrapping_galley},
@@ -314,19 +315,11 @@ fn radios<K: Clone + PartialEq + Hash>(
             }
             if response.has_focus() {
                 focus_within = true;
-                crate::fit::hold_arrows_of(ui, choice_id);
-                let direction = ui.input(|input| {
-                    if input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowDown) {
-                        Some(1)
-                    } else if input.key_pressed(Key::ArrowLeft) || input.key_pressed(Key::ArrowUp) {
-                        Some(-1)
-                    } else {
-                        None
-                    }
-                });
-                if let Some(direction) = direction {
-                    move_to = next_enabled(choices, index, direction);
-                }
+                move_to = Group::RADIOS
+                    .target(ui, choice_id, index, choices.len(), |at| {
+                        choices.get(at).is_some_and(|choice| !choice.disabled)
+                    })
+                    .or(move_to);
             }
         }
         focus_within
@@ -348,17 +341,6 @@ fn radios<K: Clone + PartialEq + Hash>(
         stop: stop.map(|index| id.with(("choice", index))),
         name: None,
     }
-}
-
-/// The next enabled index from `index` in direction `step`, wrapping at the ends.
-fn next_enabled<K>(choices: &[Choice<K>], index: usize, step: i32) -> Option<usize> {
-    let count = choices.len();
-    (1..=count)
-        .map(|offset| {
-            let offset = if step > 0 { offset } else { count - offset };
-            (index + offset) % count
-        })
-        .find(|next| choices.get(*next).is_some_and(|c| !c.disabled))
 }
 
 /// The indicator a choice draws.
@@ -709,11 +691,7 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
             ui,
             all_id,
             &parent,
-            if box_enabled {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
+            crate::common::click_sense(box_enabled),
             Mark::Check(CheckMark {
                 checked: all,
                 indeterminate: some && !all,
@@ -733,6 +711,7 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
                 node.set_toggled(accesskit::Toggled::Mixed);
             });
         }
+        focus_clicked(&response);
         focus_within |= response.has_focus();
         if crate::form::flips(ui, &response) && !state.locked {
             // Ticks every enabled choice, or clears them all once all are ticked; disabled and
@@ -771,11 +750,7 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
                 ui,
                 choice_id,
                 choice,
-                if enabled {
-                    Sense::click()
-                } else {
-                    Sense::hover()
-                },
+                crate::common::click_sense(enabled),
                 Mark::Check(CheckMark {
                     checked,
                     invalid: state.invalid,
@@ -792,6 +767,7 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
             response.widget_info(|| {
                 WidgetInfo::selected(Role::CheckBox, enabled, checked, choice.label.text())
             });
+            focus_clicked(&response);
             focus_within |= response.has_focus();
             if crate::form::flips(ui, &response) && !state.locked {
                 let next = if checked {

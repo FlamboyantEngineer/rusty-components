@@ -1,8 +1,7 @@
 //! Attribution: who did something and when, as one sentence (`specs/ATTRIBUTION.md`).
 
 use egui::{
-    CornerRadius, Label, Rect, Response, RichText, Sense, Stroke, Ui, Vec2, WidgetInfo,
-    accesskit::Role,
+    CornerRadius, Label, Rect, Response, RichText, Stroke, Ui, Vec2, WidgetInfo, accesskit::Role,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -302,11 +301,7 @@ impl PersonPart<'_> {
         } else {
             text.size().y
         };
-        let sense = if card.is_some() {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
+        let sense = crate::common::click_sense(card.is_some());
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(lead + text.size().x, height), sense);
         let role = if card.is_some() {

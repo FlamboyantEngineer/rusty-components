@@ -1,11 +1,12 @@
 //! Checkbox, radio, switch and segmented choice: picking among values (`specs/CHOICE.md`).
 
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Key, Rect, Response, Role, Sense, Stroke,
-    StrokeKind, Ui, Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
+    Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::rove::{Group, focus_clicked};
 use crate::{
     Glyph,
     common::{access::accesskit_node, focus_visible, galley, paint_focus_inset, wrapping_galley},
@@ -63,11 +64,7 @@ fn mark_row(
     let has_label = !label.is_empty();
     let width = mark.x + if has_label { gap + text.size().x } else { 0.0 };
     let height = size.control_height(tokens).max(text.size().y);
-    let sense = if ui.is_enabled() {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
+    let sense = crate::common::click_sense(ui.is_enabled());
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
     let response = crate::common::press::once(response);
     let mark_rect = Rect::from_min_size(pos2(rect.min.x, rect.center().y - mark.y / 2.0), mark);
@@ -754,23 +751,13 @@ fn segmented_core(
         crate::common::access::widget_info(&response, &|| {
             WidgetInfo::selected(Role::RadioButton, enabled, selected, label_text.text())
         });
+        focus_clicked(&response);
         if response.clicked() {
             pick = Some(index);
         }
         if response.has_focus() && pick.is_none() {
             // The segments take the arrow keys, which egui would otherwise use to move focus.
-            crate::fit::hold_arrows(ui, &response);
-            let step = ui.input(|input| {
-                if input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowDown) {
-                    Some(1)
-                } else if input.key_pressed(Key::ArrowLeft) || input.key_pressed(Key::ArrowUp) {
-                    Some(count - 1)
-                } else {
-                    None
-                }
-            });
-            if let Some(step) = step {
-                let next = (index + step) % count;
+            if let Some(next) = Group::RADIOS.target(ui, id, index, count, |_| true) {
                 pick = Some(next);
                 moved = Some(next);
             }

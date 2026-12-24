@@ -462,11 +462,7 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> Pass<'_, T> {
             self.focus = None;
         }
         // egui keeps focus only on a widget that Tab may reach, so it is one while it has focus.
-        let sense = if view.memory(|memory| memory.has_focus(id)) {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let sense = crate::common::stop_sense(view.memory(|memory| memory.has_focus(id)));
         let response = view.interact(body, id, sense);
         let name = self.empty.map(|empty| empty.text().to_owned());
         let name = name.or_else(|| self.list_label(&group.id));

@@ -437,11 +437,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         let hit = ui.interact(
             memory.canvas.unwrap_or(Rect::NOTHING),
             id.with("canvas"),
-            if empty {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
+            crate::common::click_sense(empty),
         );
         if memory.focus == Some(FocusTarget::Canvas) && empty {
             hit.request_focus();
@@ -932,15 +928,7 @@ impl Canvas<'_> {
             .find(|drawn| drawn.id == node.id)
             .map_or(Rect::NOTHING, |drawn| drawn.rect);
         let tab_stop = self.tab_stop == Some(node.id.as_str());
-        let hit = ui.interact(
-            last,
-            id,
-            if tab_stop {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            },
-        );
+        let hit = ui.interact(last, id, crate::common::stop_sense(tab_stop));
         if self.focus == Some(&FocusTarget::Node(node.id.clone())) {
             hit.request_focus();
         }

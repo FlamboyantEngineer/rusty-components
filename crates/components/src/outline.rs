@@ -1,7 +1,7 @@
 //! The outline of a document's headings and outline numbers (`specs/OUTLINE.md`).
 
 use crate::common::{flag, set_flag};
-use crate::fit::{Typeahead, TypeaheadFold};
+use crate::fit::{Arrows, Typeahead, TypeaheadFold, step_pressed, step_target};
 use std::collections::HashMap;
 
 use egui::{
@@ -537,17 +537,11 @@ impl<'a> Outline<'a> {
             let pressed = |key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
             let has_children = nodes.get(focused).is_some_and(|node| node.has_children);
             let mut target = None;
-            if pressed(Key::ArrowDown) {
-                target = visible.get(place + 1).copied();
-            } else if pressed(Key::ArrowUp) {
-                target = place
-                    .checked_sub(1)
-                    .and_then(|place| visible.get(place))
-                    .copied();
-            } else if pressed(Key::Home) {
-                target = visible.first().copied();
-            } else if pressed(Key::End) {
-                target = visible.last().copied();
+            let onward = step_pressed(ui, Arrows::Vertical, false)
+                .and_then(|step| step_target(step, place, visible.len(), |_| true))
+                .and_then(|place| visible.get(place).copied());
+            if onward.is_some() {
+                target = onward;
             } else if pressed(Key::ArrowRight) {
                 if has_children && !flag(&expanded, focused) {
                     set_flag(&mut expanded, focused, true);
@@ -625,11 +619,7 @@ impl<'a> Outline<'a> {
                 }
                 let width = ui.available_width().max(toggle_size);
                 let (rect, _) = ui.allocate_exact_size(vec2(width, row_height), Sense::hover());
-                let sense = if index == stop {
-                    Sense::click()
-                } else {
-                    Sense::CLICK
-                };
+                let sense = crate::common::stop_sense(index == stop);
                 let response = crate::common::press::once(ui.interact(rect, link_id(index), sense));
                 let number = self
                     .numbers

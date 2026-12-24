@@ -381,6 +381,26 @@ pub fn action_row(ui: &mut Ui, state: &mut NavigationState) {
     );
     section(
         ui,
+        "Scrolling lead",
+        "Lead content wider than its room scrolls sideways; the actions keep up to half the row.",
+        |ui| {
+            width_slider(ui, "Width", &mut state.row_width, 120.0..=720.0);
+            let actions = edit_actions(state);
+            boxed(ui, state.row_width, |ui| {
+                let response = ActionRow::new("lead-scroll")
+                    .overflow(ActionOverflow::Menu)
+                    .lead_scroll(true)
+                    .show_with_lead(ui, &actions, |ui| {
+                        for bed in ["Row four", "South wall", "Greenhouse", "Cold frame"] {
+                            ui.add(Badge::new(bed));
+                        }
+                    });
+                apply(state, &response);
+            });
+        },
+    );
+    section(
+        ui,
         "Overflow menu",
         "Actions that do not fit move to a more menu; Pin has a higher priority and stays longest.",
         |ui| {

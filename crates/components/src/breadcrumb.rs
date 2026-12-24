@@ -10,7 +10,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::{
     Button, DropdownMenu, Glyph, MenuEntry, Variant,
     common::{focus_visible, paint_focus_halo},
-    fit::{TOLERANCE, hold_arrows, kept_items, one_line, step_pressed, step_target},
+    fit::{Arrows, TOLERANCE, hold_arrows, kept_items, one_line, step_pressed, step_target},
     menu_entries::show_entries,
     overflow_list::{CollapseFrom, more_menu},
     tooltip::tooltip,
@@ -301,7 +301,7 @@ impl Breadcrumb {
                         if response.has_focus() {
                             hold_arrows(ui, &response);
                             let rtl = false;
-                            if let Some(step) = step_pressed(ui, false, rtl) {
+                            if let Some(step) = step_pressed(ui, Arrows::Horizontal, rtl) {
                                 focus_to = step_target(step, index, count, focusable);
                             }
                         }
@@ -392,11 +392,7 @@ impl Breadcrumb {
         let (label, cut) = one_line(ui, &crumb.label, font, color, width + TOLERANCE);
         let size = vec2(label.size().x, line);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let sense = if active {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
+        let sense = crate::common::click_sense(active);
         let response = crate::common::press::once(ui.interact(rect, id, sense));
         let text = crumb.label.clone();
         crate::common::access::widget_info(&response, &|| {

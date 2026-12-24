@@ -2326,7 +2326,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let row_response = crate::common::press::once(ui.interact(
             rect,
             row_id,
-            crate::common::press_sense(!row_current),
+            crate::common::click_sense(row_current),
         ));
         let name = self
             .columns()

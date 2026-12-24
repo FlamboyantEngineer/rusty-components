@@ -41,13 +41,33 @@ pub(crate) fn repaint_after_seconds(ctx: &egui::Context, seconds: f64) {
     }
 }
 
-/// How a control that presses takes the pointer: a disabled one only shows it, and takes no
-/// focus.
-pub(crate) fn press_sense(disabled: bool) -> Sense {
-    if disabled {
-        Sense::hover()
-    } else {
+/// How a control that presses takes the pointer: Tab reaches it while it is `enabled`; a disabled one
+/// only shows the pointer, and takes no focus.
+pub(crate) fn click_sense(enabled: bool) -> Sense {
+    if enabled {
         Sense::click()
+    } else {
+        Sense::hover()
+    }
+}
+
+/// How an item of a group that is one Tab stop takes the pointer: every item presses, and Tab
+/// reaches only the one that `is_stop`.
+pub(crate) fn stop_sense(is_stop: bool) -> Sense {
+    if is_stop {
+        Sense::click()
+    } else {
+        Sense::CLICK
+    }
+}
+
+/// How a mark or an area that presses for a control beside it takes the pointer: Tab never reaches
+/// it, `enabled` or not.
+pub(crate) fn mark_sense(enabled: bool) -> Sense {
+    if enabled {
+        Sense::CLICK
+    } else {
+        Sense::hover()
     }
 }
 

@@ -239,10 +239,8 @@ impl InputGroup<'_> {
             end_height = end_height.max(used.height());
         }
         let measured_end = right - control_rect.max.x;
-        if (measured_end - end_width).abs() > 0.5 {
-            ui.data_mut(|data| data.insert_temp(id.with("end-width"), measured_end));
-            ui.ctx().request_discard("input group end addons measured");
-        }
+        let reason = "an input group's end addons";
+        crate::common::keep_size(ui, id.with("end-width"), end_width, measured_end, reason);
         y = row_top + control_height.max(start_height).max(end_height);
         y = block_addons(ui, &mut addons, AddonAlign::BlockEnd, top_left.x, y, width);
 

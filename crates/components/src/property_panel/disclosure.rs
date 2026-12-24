@@ -90,11 +90,7 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
     };
     let height = content_height + padding.y * 2.0;
     let rect = Rect::from_min_size(origin, vec2((width - actions_room).max(0.0), height));
-    let sense = if header.enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
+    let sense = crate::common::click_sense(header.enabled);
     let response = crate::common::press::once(ui.interact(rect, header.id.with("trigger"), sense));
     if header.enabled && (response.hovered() || response.is_pointer_button_down_on()) {
         ui.painter().rect_filled(rect, corner, theme.hover());

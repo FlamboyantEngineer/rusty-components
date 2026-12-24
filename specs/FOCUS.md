@@ -29,6 +29,15 @@
   to the next one of the bar, so each control is in reach.
 - **1.7** A key that scrolls the focused content (the arrows on code, math, a diff's pane or a merge
   view's side) leaves the focus on it.
+- **1.8** The arrows, Home and End move within a group (tabs, segments, radios, a rating, tags, a
+  navigation rail, a dock's launchers, search results, an outline, swatches, a chart's legend) only while no
+  modifier key is held: with Ctrl, Alt, Shift or Cmd they are left to whoever else reads them, but
+  for the uses a widget's own specification names. Tabs and radios go round at the ends; the others
+  stop there.
+- **1.9** A click on an item of a group that takes focus (a tab, a segment, a radio, a checkbox of
+  a group, a cell of the grid size picker, an answer) leaves the focus on that item: the
+  arrows and Tab go on from there. A plain button, and a checkbox or switch of its own, takes no
+  focus from a click, as in browsers that leave buttons alone.
 
 ## RC-FOCUS-2 Assistive technology
 
