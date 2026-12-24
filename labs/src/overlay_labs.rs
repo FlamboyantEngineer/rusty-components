@@ -779,6 +779,43 @@ pub fn loading_overlay(ui: &mut Ui, state: &mut OverlayState) {
             }
         },
     );
+    section(
+        ui,
+        "Loading region over busy content",
+        "More than 200 shapes lie under the overlay, so each is blurred with fewer copies.",
+        |ui| {
+            let _ = LoadingRegion::new("stock")
+                .loading(state.loading)
+                .presentation(LoadingPresentation::Card)
+                .card(LoadingCard::new().label("Refreshing the stock list"))
+                .show(ui, stock_list);
+        },
+    );
+}
+
+/// A dense list of captions: 240 painted texts, above the 200 shapes where the blur thins out.
+fn stock_list(ui: &mut Ui) {
+    const NAMES: [&str; 6] = ["Basil", "Fennel", "Lavender", "Rosemary", "Sorrel", "Thyme"];
+    const BEDS: [&str; 5] = [
+        "South wall",
+        "Greenhouse",
+        "Cold frame",
+        "Row four",
+        "Orchard",
+    ];
+    let _ = egui::Grid::new("stock-list").num_columns(8).show(ui, |ui| {
+        for line in 0..30_usize {
+            caption(ui, cycled(&NAMES, line * 5 + 1));
+            caption(ui, cycled(&BEDS, line * 3 + 2));
+            caption(ui, &format!("Lot {}", 1204 + line * 13));
+            caption(ui, &format!("{} trays", 17 * (line + 3)));
+            caption(ui, &format!("{}.{} kg", line + 4, line % 10));
+            caption(ui, &format!("{} %", (line * 37) % 100));
+            caption(ui, &format!("Week {}", line % 52 + 1));
+            caption(ui, &format!("{} plants", 12 * (line + 2)));
+            ui.end_row();
+        }
+    });
 }
 
 /// Tours.
