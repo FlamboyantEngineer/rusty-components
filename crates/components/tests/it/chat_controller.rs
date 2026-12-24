@@ -765,7 +765,11 @@ fn rc_chat_controller_3_6_pasted_pictures_show_their_thumbnail_at_once() {
     harness.run_steps(3);
     harness.key_press(egui::Key::Enter);
     harness.run_steps(3);
-    assert!(harness.state().fixture.controller.attachments().is_empty());
+    assert_eq!(
+        harness.state().fixture.controller.attachments().len(),
+        0,
+        "the sent picture leaves the composer"
+    );
     harness.get_by_role_and_label(Role::Button, "View pasted.png");
 }
 
