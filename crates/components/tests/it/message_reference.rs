@@ -299,8 +299,9 @@ fn markdown_flow(width: f32) -> Harness<'static, Flow> {
 // reported.
 #[test]
 fn flows_reference_chips_through_markdown() {
+    let mut harness = markdown_flow(160.0);
     for width in (160..480).step_by(4) {
-        let mut harness = markdown_flow(width as f32);
+        harness.set_size(egui::vec2(width as f32, 400.0));
         harness.run_steps(3);
         let mut rects: Vec<egui::Rect> = Vec::new();
         for label in ["Open in diagram editor", "Open in text editor"] {
