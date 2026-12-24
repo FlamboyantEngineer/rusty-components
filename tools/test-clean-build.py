@@ -170,6 +170,16 @@ class CleanBuild(unittest.TestCase):
             m.cargo(["clippy"], compact=True)
             self.assertEqual(run.call_args.kwargs["env"]["CARGO_PROFILE_DEV_INCREMENTAL"], "true")
 
+    def test_added_rustflags_keep_the_callers_and_paths_with_spaces(self):
+        m = self.m
+        with patch.object(m.subprocess, "run") as run:
+            for given, first in [({"RUSTFLAGS": "-C debuginfo=1"}, ["-C", "debuginfo=1"]),
+                                 ({"CARGO_ENCODED_RUSTFLAGS": "-Clto"}, ["-Clto"]), ({}, [])]:
+                with patch.dict(os.environ, given):
+                    m.cargo(["build"], rustflags=["--remap-path-prefix=/a b=/c"])
+                flags = run.call_args.kwargs["env"]["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+                self.assertEqual(flags, [*first, "--remap-path-prefix=/a b=/c"])
+
     def test_two_real_builds_cold_with_shared_overrides(self):
         m = self.m
         external = self.seed(self.root / "shared/not-ours.txt")
@@ -388,8 +398,11 @@ fn main() {
         self.seed(self.root / "Cargo.lock", 'name = "wasm-bindgen"\nversion = "0.2.130"\n')
         self.seed(m.LEGACY / "wasm-bindgen.exe")
 
-        def link(args, **_):
+        def link(args, rustflags=(), **_):
             self.assertTrue((m.STATE / "active").is_file())
+            if args[0] == "fetch":
+                return
+            self.assertEqual(rustflags, [f"--remap-path-prefix={index}=/c"])
             profile = args[args.index("--profile") + 1]
             self.seed(m.OUT / "wasm32-unknown-unknown" / profile / "rusty_labs.wasm")
 
@@ -400,7 +413,10 @@ fn main() {
             self.seed(dest / "rusty_labs_bg.wasm")
             self.seed(dest / "rusty_labs.js")
 
-        with m.exclusive(), patch.object(m, "stage", side_effect=link) as compile_step, \
+        index = self.root / "cargo home/registry/src/index"
+        index.mkdir(parents=True)
+        with m.exclusive(), patch.dict(os.environ, {"CARGO_HOME": str(self.root / "cargo home")}), \
+                patch.object(m, "stage", side_effect=link) as compile_step, \
                 patch.object(m.subprocess, "check_output", return_value="wasm-bindgen 0.2.130"), \
                 patch.object(m.subprocess, "run", side_effect=bind) as bindgen:
             for args, profile in [([], "web"), (["--debug"], "release")]:

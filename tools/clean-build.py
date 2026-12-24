@@ -302,7 +302,7 @@ def cargo_env(target, work):
             "CARGO_BUILD_BUILD_DIR": str(work), "CARGO_CACHE_RUSTC_INFO": "0"}
 
 
-def cargo(args, target=OUT, work=WORK, *, compact=False, **kwargs):
+def cargo(args, target=OUT, work=WORK, *, compact=False, rustflags=(), **kwargs):
     # Config overrides win even if the caller inherited shared CI/Cargo output paths.
     config = []
     for key, path in (("target-dir", target), ("build-dir", work)):
@@ -311,6 +311,11 @@ def cargo(args, target=OUT, work=WORK, *, compact=False, **kwargs):
     if compact:
         # Each isolated feature combination is visited just once in lint.
         env.setdefault("CARGO_PROFILE_DEV_INCREMENTAL", "false")
+    if rustflags:
+        # The encoded form, which wins over RUSTFLAGS, takes paths with spaces.
+        given = env.get("CARGO_ENCODED_RUSTFLAGS")
+        given = given.split("\x1f") if given else env.get("RUSTFLAGS", "").split()
+        env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join([*given, *rustflags])
     return subprocess.run(["cargo", *config, *args], check=True, env=env, **kwargs)
 
 
@@ -472,8 +477,13 @@ def web(args, proof=False):
         require(shutil.which("wasm-opt"), "--wasm-opt needs binaryen's wasm-opt on PATH")
     dest = OUT / triple / profile / "bundle" if proof else ROOT / "dist" / "web"
     safe_chain(dest)
+    # A panic location in a dependency carries its full path, the builder's home directory in it.
+    # Fetching first makes sure that the registries' folders are there to name.
+    stage(["fetch", "--locked", "--manifest-path", ROOT / "Cargo.toml", "--target", triple], cwd=ROOT)
+    sources = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo") / "registry" / "src"
     stage(["rustc", "--locked", "--manifest-path", ROOT / "Cargo.toml", "-p", "rusty-labs", "--lib",
-           "--profile", profile, "--target", triple, "--crate-type", "cdylib"], cwd=ROOT)
+           "--profile", profile, "--target", triple, "--crate-type", "cdylib"], cwd=ROOT,
+          rustflags=[f"--remap-path-prefix={index}=/c" for index in sorted(sources.glob("*"))])
     capacity(1)
     dest.mkdir(parents=True, exist_ok=True)
     for name in ("rusty_labs.js", "rusty_labs_bg.wasm", "index.html"):
