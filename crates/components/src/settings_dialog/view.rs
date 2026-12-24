@@ -627,7 +627,7 @@ fn page_header(
                 )
                 .clicked();
         }
-        let title = ui.add(Heading::new(&section.label, 2));
+        let title = ui.add(Heading::new(&section.label, 2).keeps_focus());
         // `tabindex={-1}`: a focus stop only while it has the focus it was given.
         match focus {
             Some(FocusRing::Shown) => focus_by_key(ui.ctx(), title.id),
