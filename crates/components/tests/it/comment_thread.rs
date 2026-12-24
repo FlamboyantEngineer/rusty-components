@@ -186,10 +186,11 @@ fn deletes_after_confirmation() {
     harness
         .get_by_role_and_label(Role::Button, "Delete")
         .click();
-    harness.run();
-    harness.run();
+    // The deleted comment's menu button hands focus to the next control (RC-OVERLAY-3.3).
+    harness.run_steps(8);
     assert_eq!(harness.state().comments.len(), 1);
     assert_eq!(articles(&harness), 1);
+    assert!(harness.ctx.memory(egui::Memory::focused).is_some());
 }
 
 // RC-COMMENT-THREAD-1.5: with visible replies set, the opener and the last replies show, and
