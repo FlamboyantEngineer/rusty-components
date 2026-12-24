@@ -10,6 +10,8 @@ use hayro::hayro_syntax::object::dict::keys;
 use hayro::hayro_syntax::object::{Array, Dict, Name, Number, Object, ObjectIdentifier};
 use hayro::kurbo::{Affine, Point};
 
+use crate::safe_url::document_address;
+
 /// Where a destination lands: a page and, when the destination names one, a spot on it in page
 /// coordinates (points from the top-left corner of the page as displayed); a missing coordinate
 /// keeps the view's own.
@@ -26,7 +28,8 @@ pub struct PdfDestination {
 /// What following a link or an outline entry does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PdfLinkTarget {
-    /// Opens a web address, for the host to open (only `http`, `https` and `mailto`).
+    /// Opens a web address, for the host to open (only `http`, `https` and `mailto`), without
+    /// the white space at its ends.
     Uri(String),
     /// Goes to a place in the document.
     Destination(PdfDestination),
@@ -118,14 +121,6 @@ pub(crate) fn text_string(bytes: &[u8]) -> String {
         return String::from_utf8_lossy(rest).into_owned();
     }
     bytes.iter().map(|byte| char::from(*byte)).collect()
-}
-
-/// Whether a web address is one the viewer offers to open: not `javascript:` or a file.
-pub(crate) fn is_safe_uri(uri: &str) -> bool {
-    let lower = uri.trim().to_ascii_lowercase();
-    ["http://", "https://", "mailto:"]
-        .iter()
-        .any(|scheme| lower.starts_with(scheme))
 }
 
 struct Reader<'p> {
@@ -283,7 +278,8 @@ impl<'p> Reader<'p> {
             "URI" => {
                 let uri = action.get::<hayro::hayro_syntax::object::String<'_>>(keys::URI)?;
                 let uri = text_string(uri.as_bytes());
-                is_safe_uri(&uri).then_some(PdfLinkTarget::Uri(uri))
+                document_address(&uri, &["http", "https", "mailto"])
+                    .map(|uri| PdfLinkTarget::Uri(uri.to_owned()))
             }
             "GoTo" => self
                 .destination(action.get::<Object<'_>>(keys::D)?)
@@ -417,15 +413,11 @@ pub(crate) fn read_navigation(pdf: &Pdf) -> Navigation {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_safe_uri, text_string};
+    use super::text_string;
 
     #[test]
-    fn rc_pdf_viewer_2_4_text_strings_and_safe_addresses() {
+    fn rc_pdf_viewer_2_4_text_strings() {
         assert_eq!(text_string(b"Markets"), "Markets");
         assert_eq!(text_string(&[0xfe, 0xff, 0x00, 0x41, 0x00, 0xe9]), "Aé");
-        assert!(is_safe_uri("https://example.com/"));
-        assert!(is_safe_uri("mailto:someone@example.com"));
-        assert!(!is_safe_uri("javascript:alert(1)"));
-        assert!(!is_safe_uri("file:///etc/passwd"));
     }
 }

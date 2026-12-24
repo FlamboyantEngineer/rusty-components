@@ -72,7 +72,11 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   show the pointing hand and the focus ring. A click, or Enter on the focused link, follows it:
   a place in the document goes there (RC-PDF-VIEWER-4.5), a page action (next, previous, first,
   last page) goes to that page, and a web address opens in a new tab through egui's
-  `open_url`, only for `http`, `https` and `mailto`; other addresses make no link.
+  `open_url`. An address makes a link by the rule every widget checks addresses by
+  (RC-MARKDOWN-2.3), without the white space at its ends, which the link does not carry either:
+  its scheme is `http`, `https` or `mailto`, in any case and with or without slashes after it
+  (`http:page`), and it holds no ASCII control character. A relative address makes no link, in a
+  web page neither: it is relative to the document's own place, which the viewer does not know.
   Hover and keyboard focus show a web address in a tooltip as RC-MARKDOWN-2.18 says.
   `link_followed` reports the target, once. Up to 1,000 links a page and 20,000 a document are
   read, cut to their page; links out of view are left out of the frame but for the ones next to

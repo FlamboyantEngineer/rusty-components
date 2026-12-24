@@ -1136,11 +1136,11 @@ fn rc_pdf_viewer_2_1_3_7_sizes_that_are_no_numbers() {
     assert!((percent(f64::NAN, &[50.0, 200.0]) - 100.0).abs() < f64::EPSILON);
 }
 
-/// A link annotation to `https://example.com/{name}` over `rect`.
-fn link(rect: &str, name: &str) -> String {
+/// A link annotation to `address`, as a PDF string writes it, over `rect`.
+fn link(rect: &str, address: &str) -> String {
     format!(
         "<< /Type /Annot /Subtype /Link /Rect [{rect}] \
-         /A << /S /URI /URI (https://example.com/{name}) >> >>"
+         /A << /S /URI /URI ({address}) >> >>"
     )
 }
 
@@ -1152,7 +1152,11 @@ fn rc_pdf_viewer_2_4_bounds_links() {
         "/MediaBox [0 0 300 9000] /Annots [{}]",
         "5 0 R ".repeat(20_000)
     );
-    let mut host = Host::new(Some(page_pdf(&entries, "", [link("0 0 50 50", "same")])));
+    let mut host = Host::new(Some(page_pdf(
+        &entries,
+        "",
+        [link("0 0 50 50", "https://example.com/same")],
+    )));
     host.zoom = PdfZoom::Percent(100.0);
     let harness = open(host);
     assert_eq!(harness.query_all_by_role(Role::Link).count(), 2);
@@ -1160,12 +1164,54 @@ fn rc_pdf_viewer_2_4_bounds_links() {
     let far = "9".repeat(39);
     let entries = "/MediaBox [0 0 300 300] /Annots [5 0 R 6 0 R]";
     let extra = [
-        link(&format!("-{far} 0 {far} 50"), "far"),
-        link("0 0 50 50", "near"),
+        link(&format!("-{far} 0 {far} 50"), "https://example.com/far"),
+        link("0 0 50 50", "https://example.com/near"),
     ];
     let harness = open(Host::new(Some(page_pdf(entries, "", extra))));
     assert!(harness.shows_label("https://example.com/near"));
     assert_eq!(harness.query_all_by_role(Role::Link).count(), 1);
+}
+
+// RC-PDF-VIEWER-2.4: a short form is a link and opens as written, and white space at the ends of an
+// address is left out of it; a control character inside one and a relative address make no link.
+#[test]
+fn rc_pdf_viewer_2_4_checks_the_addresses_of_links() {
+    let addresses = [
+        "http:page",
+        r" https://example.com/padded\r\n",
+        r"https://example.com/a\tb",
+        r"https://example.com/\000",
+        "page.html",
+        "//example.com/page",
+        "tel:+15550100",
+    ];
+    let extra = addresses.iter().zip(0..).map(|(address, row)| {
+        let top = 300 - row * 40;
+        link(&format!("0 {} 200 {top}", top - 30), address)
+    });
+    let entries = "/MediaBox [0 0 300 300] /Annots \
+        [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R]";
+    let mut harness = open(Host::new(Some(page_pdf(entries, "", extra))));
+    assert_eq!(harness.query_all_by_role(Role::Link).count(), 2);
+    for address in ["http:page", "https://example.com/padded"] {
+        harness.click(Role::Link, address);
+        // The frame that takes the click asks the platform to open the address.
+        let opened = (0..4).find_map(|_| {
+            harness.step();
+            let mut commands = harness.output().platform_output.commands.iter();
+            commands.find_map(|command| match command {
+                egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
+                egui::OutputCommand::CopyText(_)
+                | egui::OutputCommand::TextSelectionSettled(_)
+                | egui::OutputCommand::CopyImage(_) => None,
+            })
+        });
+        assert_eq!(opened.as_deref(), Some(address));
+        assert_eq!(
+            harness.state().followed.last(),
+            Some(&PdfLinkTarget::Uri(address.to_owned()))
+        );
+    }
 }
 
 // RC-PDF-VIEWER-1.9: a file without its pages, such as one cut short, fails to open.
