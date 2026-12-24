@@ -17,10 +17,6 @@ use rusty_components::{
 
 use super::support::{Drive as _, primary};
 
-fn button(pos: Pos2, pressed: bool) -> Event {
-    primary(pos, pressed)
-}
-
 /// How often `show` reports a move (it returns whether it did) when what `ends` finds first is
 /// dragged onto what it finds second, pressing Escape before letting go when `escape` is set.
 fn moves(
@@ -38,7 +34,7 @@ fn moves(
     let (from, to) = ends(&harness);
     harness.event(Event::PointerMoved(from));
     harness.run_steps(2);
-    harness.event(button(from, true));
+    harness.event(primary(from, true));
     harness.run_steps(2);
     for step in 1..=5_u8 {
         harness.event(Event::PointerMoved(from.lerp(to, f32::from(step) / 5.0)));
@@ -50,7 +46,7 @@ fn moves(
         harness.event(Event::PointerMoved(to + vec2(1.0, 1.0)));
         harness.run_steps(2);
     }
-    harness.event(button(to, false));
+    harness.event(primary(to, false));
     harness.run_steps(2);
     harness.run_steps(2);
     *harness.state()
@@ -63,10 +59,6 @@ fn assert_escape_abandons(
 ) {
     assert_eq!(moves(false, show.clone(), &ends), 1, "the drag moves");
     assert_eq!(moves(true, show, &ends), 0, "Escape abandons it");
-}
-
-fn labelled(harness: &Harness<'_, usize>, label: &str) -> Rect {
-    harness.rect_of_label(label)
 }
 
 /// The far corner of `rect`, inside it.
@@ -92,8 +84,8 @@ fn escape_abandons_a_list_row_drag() {
             },
             |harness| {
                 (
-                    labelled(harness, "Drag Apples").center(),
-                    far(labelled(harness, "Plums")),
+                    harness.rect_of_label("Drag Apples").center(),
+                    far(harness.rect_of_label("Plums")),
                 )
             },
         );
@@ -115,8 +107,8 @@ fn escape_abandons_a_tab_drag() {
         },
         |harness| {
             (
-                labelled(harness, "Notes").center(),
-                far(labelled(harness, "Ideas")),
+                harness.rect_of_label("Notes").center(),
+                far(harness.rect_of_label("Ideas")),
             )
         },
     );
@@ -144,8 +136,8 @@ fn escape_abandons_a_split_tab_drag() {
         },
         |harness| {
             (
-                labelled(harness, "Drafts").center(),
-                far(labelled(harness, "Later")),
+                harness.rect_of_label("Drafts").center(),
+                far(harness.rect_of_label("Later")),
             )
         },
     );
@@ -164,8 +156,8 @@ fn escape_abandons_a_step_drag() {
         },
         |harness| {
             (
-                labelled(harness, "Move step 1").center(),
-                labelled(harness, "Move step 3").center(),
+                harness.rect_of_label("Move step 1").center(),
+                harness.rect_of_label("Move step 3").center(),
             )
         },
     );
@@ -189,8 +181,8 @@ fn escape_abandons_a_file_drag() {
         },
         |harness| {
             (
-                labelled(harness, "Move one.pdf").center(),
-                labelled(harness, "Move three.pdf").center(),
+                harness.rect_of_label("Move one.pdf").center(),
+                harness.rect_of_label("Move three.pdf").center(),
             )
         },
     );
@@ -221,7 +213,7 @@ fn escape_abandons_a_timeline_drag() {
                     .is_some()
             },
             |harness| {
-                let bar = labelled(harness, "Draft");
+                let bar = harness.rect_of_label("Draft");
                 let from = bar.center() + vec2(grab * (bar.width() / 2.0 - 2.0), 0.0);
                 (from, from + vec2(96.0, 0.0))
             },
@@ -243,7 +235,7 @@ fn escape_abandons_a_tile_drag() {
                     .changed
             },
             |harness| {
-                let from = labelled(harness, handle).center();
+                let from = harness.rect_of_label(handle).center();
                 (from, from + vec2(210.0, 0.0))
             },
         );
@@ -275,8 +267,8 @@ fn escape_abandons_a_table_row_drag() {
         },
         |harness| {
             (
-                labelled(harness, "a Code").center(),
-                far(labelled(harness, "c Code")),
+                harness.rect_of_label("a Code").center(),
+                far(harness.rect_of_label("c Code")),
             )
         },
     );
@@ -295,8 +287,8 @@ fn escape_abandons_a_table_column_drag() {
         },
         |harness| {
             (
-                labelled(harness, "Name").center(),
-                far(labelled(harness, "Note")),
+                harness.rect_of_label("Name").center(),
+                far(harness.rect_of_label("Note")),
             )
         },
     );
@@ -378,7 +370,7 @@ mod diagram {
     #[test]
     fn escape_abandons_a_palette_drag() {
         assert_escape_abandons(canvas(|shown| shown.node_add.is_some()), |harness| {
-            (labelled(harness, "Tank").center(), pos2(400.0, 350.0))
+            (harness.rect_of_label("Tank").center(), pos2(400.0, 350.0))
         });
     }
 
@@ -439,7 +431,7 @@ fn escape_abandons_a_swipe() {
             index != before
         },
         |harness| {
-            let from = labelled(harness, "Slide 0").left_top() + vec2(300.0, 60.0);
+            let from = harness.rect_of_label("Slide 0").left_top() + vec2(300.0, 60.0);
             (from, from - vec2(200.0, 0.0))
         },
     );
