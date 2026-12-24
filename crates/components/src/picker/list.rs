@@ -169,6 +169,7 @@ impl List<'_, '_> {
                                                     .and_then(|looks| looks.get(&option.id))
                                                     .copied(),
                                                 blocked,
+                                                level: None,
                                             },
                                         );
                                         if parts.expand.is_some_and(|part| part.clicked()) {

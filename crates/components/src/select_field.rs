@@ -553,7 +553,10 @@ impl SelectField<'_> {
         if multiple && !inside && !named.is_empty() {
             let room = Rect::from_min_size(
                 pos2(top_left.x, used.bottom() + 4.0),
-                vec2(ui.available_width(), chips::chip_height(self.options.size)),
+                vec2(
+                    ui.available_width(),
+                    chips::chip_look(&theme, self.options.size).height,
+                ),
             );
             let salts = (id.with("chips"), id.with("below"));
             let (below, chip) = self.chips(ui, salts, (room, None), &named, (editable, trigger_id));

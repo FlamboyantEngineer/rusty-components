@@ -1,25 +1,25 @@
 //! The chips of a multiple combobox: one pill per chosen option, with a remove button while the
 //! combobox is editable (RC-COMBOBOX-3.1, RC-COMBOBOX-3.5; `labs/reference/tag-group.css`).
 
-use egui::{
-    Id, Key, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role,
-    pos2, vec2,
-};
-use rusty_theme::{Size, Theme, Weight};
+use egui::{Id, Key, Modifiers, Rect, Sense, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2};
+use rusty_theme::{Size, Theme};
 
 use crate::{
-    Glyph,
+    Glyph, TagGroupSize, Tone,
     common::{focus_visible, galley, paint_focus_halo},
+    fit::one_line,
     strings,
+    tag_group::{GAP, REMOVE, REMOVE_END, TagLook, TagState, paint_remove, paint_tag},
 };
 
-/// `.ui-tag-group__tag`: 22 px tall, 18 px at `sm` (an `xs` or `sm` field), 26 px at `lg`.
-pub(crate) fn chip_height(size: Size) -> f32 {
-    match size {
-        Size::Xs | Size::Sm => 18.0,
-        Size::Md => 22.0,
-        Size::Lg => 26.0,
-    }
+/// The chips of a field of `size`: the tags of a tag group, small ones in an `xs` or `sm` field.
+pub(crate) fn chip_look(theme: &Theme, size: Size) -> TagLook {
+    let size = match size {
+        Size::Xs | Size::Sm => TagGroupSize::Sm,
+        Size::Md => TagGroupSize::Md,
+        Size::Lg => TagGroupSize::Lg,
+    };
+    TagLook::of_size(theme, size)
 }
 
 /// A chip: the chosen id, its label, and its icon or a person's avatar.
@@ -35,17 +35,10 @@ pub(crate) fn chips(
     input_id: Id,
 ) -> Option<String> {
     let theme = Theme::of(ui);
-    let tokens = theme.tokens;
-    let height = chip_height(size);
-    let (font_size, pad) = match size {
-        Size::Xs | Size::Sm => (tokens.font_size_2xs, 6.0),
-        Size::Md => (tokens.font_size_sm, 8.0),
-        Size::Lg => (tokens.font_size, 10.0),
-    };
-    let font = theme.font(font_size, Weight::Regular);
+    let TagLook { height, pad, font } = chip_look(&theme, size);
     let mut removed = None;
     for (chosen_id, label, icon, avatar) in chosen {
-        let text = galley(ui, label.as_str(), font.clone());
+        let mut text = galley(ui, label.as_str(), font.clone());
         // A person's avatar fills the 16 px chip icon box (`.ui-people-picker__avatar`).
         let icon_room = if avatar.is_some() {
             16.0 + 4.0
@@ -54,28 +47,24 @@ pub(crate) fn chips(
         } else {
             0.0
         };
-        // `[data-allows-removing] { padding-inline-end: 3px }`; the remove button is 16 px, 4 px
-        // after the label.
-        let end = if editable { 4.0 + 16.0 + 3.0 } else { pad };
+        let end = if editable {
+            GAP + REMOVE + REMOVE_END
+        } else {
+            pad
+        };
         let max = ui.max_rect().width();
-        let width = (pad + icon_room + text.size().x + end).min(max);
+        let natural = pad + icon_room + text.size().x + end;
+        let width = natural.min(max);
         let (rect, chip) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         chip.widget_info(|| WidgetInfo::labeled(Role::Label, true, label));
-        let painter = ui.painter();
-        painter.rect(
-            rect,
-            rusty_theme::radius(tokens.radius_full),
-            theme.surface(),
-            Stroke::new(
-                1.0,
-                if chip.hovered() {
-                    theme.border_strong()
-                } else {
-                    theme.border()
-                },
-            ),
-            StrokeKind::Inside,
-        );
+        let look = TagState {
+            tone: Tone::Neutral,
+            usable: true,
+            selected: false,
+            hovered: chip.hovered(),
+            ring: false,
+        };
+        let painter = paint_tag(ui, &theme, rect, &look);
         let mut x = rect.left() + pad;
         if let Some(avatar) = avatar {
             let avatar_rect =
@@ -87,24 +76,19 @@ pub(crate) fn chips(
             x += icon_room - 2.0;
         } else if let Some(glyph) = icon {
             let glyph_rect = Rect::from_min_size(pos2(x, rect.center().y - 7.0), Vec2::splat(14.0));
-            glyph.paint(painter, glyph_rect, theme.muted());
+            glyph.paint(&painter, glyph_rect, theme.muted());
             x += icon_room;
         }
-        let text_room = rect.right() - end - x;
-        painter
-            .with_clip_rect(Rect::from_min_max(
-                pos2(x, rect.top()),
-                pos2(x + text_room, rect.bottom()),
-            ))
-            .galley(
-                pos2(x, rect.center().y - text.size().y / 2.0),
-                text,
-                theme.text(),
-            );
+        if width < natural {
+            let room = rect.right() - end - x;
+            text = one_line(ui, label, font.clone(), theme.text(), room).0;
+        }
+        let at = pos2(x, rect.center().y - text.size().y / 2.0);
+        painter.galley(at, text, theme.text());
         if editable {
             let button = Rect::from_center_size(
-                pos2(rect.right() - 3.0 - 8.0, rect.center().y),
-                Vec2::splat(16.0),
+                pos2(rect.right() - REMOVE_END - REMOVE / 2.0, rect.center().y),
+                Vec2::splat(REMOVE),
             );
             let response = ui.interact(
                 button,
@@ -113,15 +97,7 @@ pub(crate) fn chips(
             );
             let name = strings::remove_item(label);
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-            if response.hovered() {
-                ui.painter()
-                    .circle_filled(button.center(), 8.0, theme.hover());
-            }
-            Glyph::XMark.paint(
-                ui.painter(),
-                Rect::from_center_size(button.center(), Vec2::splat(12.0)),
-                theme.muted(),
-            );
+            paint_remove(&painter, &response, &theme);
             if focus_visible(&response) {
                 paint_focus_halo(ui.painter(), button, rusty_theme::radius(8.0), &theme);
             }
