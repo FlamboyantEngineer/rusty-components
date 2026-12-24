@@ -17,8 +17,8 @@ pub use model::{
 };
 use row::{MIN_HEIGHT, PAD_X, RowPaint, paint_row, row_height, row_label, time_text, veil};
 
-use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, paint_focus_inset};
+use crate::common::{reveal::RevealingScroll as _, setters};
 use crate::fit::{Typeahead, TypeaheadFold};
 use crate::relative_time::Clock;
 use crate::text_match::{MatchOptions, TextMatchQuery, normalize_match_text};
@@ -147,86 +147,38 @@ impl<'a> ChatList<'a> {
         self
     }
 
-    /// Names the list, in place of its heading or "Conversations".
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// A heading above the rows, such as "Recents", which names the list unless a label does.
-    pub fn heading(mut self, heading: impl Into<String>) -> Self {
-        self.heading = Some(heading.into());
-        self
-    }
-
-    /// Shows the search field above the rows (RC-CHAT-LIST-6).
-    pub fn show_search(mut self, show: bool) -> Self {
-        self.show_search = show;
-        self
-    }
-
-    /// The host searches: each change of the text is reported as
-    /// [`ChatListResponse::search`] and the conversations show as given. Left out, the list
-    /// keeps the conversations whose title or last message holds the text.
-    pub fn host_search(mut self, host: bool) -> Self {
-        self.host_search = host;
-        self
-    }
-
-    /// Shows the New chat row; a press reports [`ChatListResponse::new_chat`].
-    pub fn new_chat(mut self, show: bool) -> Self {
-        self.new_chat = show;
-        self
-    }
-
-    /// Shows a Load more row after the rows while more can load; a press reports
-    /// [`ChatListResponse::load_more`]. Leave it off once nothing is left (RC-CHAT-LIST-11).
-    pub fn load_more(mut self, more: bool) -> Self {
-        self.load_more = more;
-        self
-    }
-
-    /// Fades the last two rows toward the Load more row. Off by default.
-    pub fn edge_fades(mut self, fades: bool) -> Self {
-        self.edge_fades = fades;
-        self
-    }
-
-    /// What is loading: `Loading` puts placeholder rows in place of the rows; `LoadingMore`
-    /// adds two after them and keeps the Load more row pending (RC-CHAT-LIST-8).
-    pub fn loading(mut self, loading: Option<ListLoading>) -> Self {
-        self.loading = loading;
-        self
-    }
-
-    /// The shape of the placeholder rows.
-    pub fn loading_rows(mut self, rows: ChatListLoadingRows) -> Self {
-        self.loading_rows = rows;
-        self
-    }
-
-    /// What a list without conversations says, in place of "No conversations yet".
-    pub fn empty_state(mut self, text: impl Into<String>) -> Self {
-        self.empty_state = Some(text.into());
-        self
-    }
-
-    /// The host's commands for a conversation, drawn into its context menu (RC-CHAT-LIST-12).
-    pub fn context_menu(mut self, menu: impl FnMut(&mut Menu<'_>, &ChatConversation) + 'a) -> Self {
-        self.context_menu = Some(Box::new(menu));
-        self
-    }
-
-    /// Which conversations offer the menu; all of them by default.
-    pub fn has_context_menu(mut self, has: impl Fn(&ChatConversation) -> bool + 'a) -> Self {
-        self.has_context_menu = Some(Box::new(has));
-        self
-    }
-
-    /// Now, in seconds since 1970, that the times read against.
-    pub fn now(mut self, now: f64) -> Self {
-        self.now = now;
-        self
+    setters! {
+        /// Names the list, in place of its heading or "Conversations".
+        label(label: impl Into<String>) = Some(label.into());
+        /// A heading above the rows, such as "Recents", which names the list unless a label does.
+        heading(heading: impl Into<String>) = Some(heading.into());
+        /// Shows the search field above the rows (RC-CHAT-LIST-6).
+        show_search(show: bool) = show;
+        /// The host searches: each change of the text is reported as
+        /// [`ChatListResponse::search`] and the conversations show as given. Left out, the list
+        /// keeps the conversations whose title or last message holds the text.
+        host_search(host: bool) = host;
+        /// Shows the New chat row; a press reports [`ChatListResponse::new_chat`].
+        new_chat(show: bool) = show;
+        /// Shows a Load more row after the rows while more can load; a press reports
+        /// [`ChatListResponse::load_more`]. Leave it off once nothing is left (RC-CHAT-LIST-11).
+        load_more(more: bool) = more;
+        /// Fades the last two rows toward the Load more row. Off by default.
+        edge_fades(fades: bool) = fades;
+        /// What is loading: `Loading` puts placeholder rows in place of the rows; `LoadingMore`
+        /// adds two after them and keeps the Load more row pending (RC-CHAT-LIST-8).
+        loading(loading: Option<ListLoading>) = loading;
+        /// The shape of the placeholder rows.
+        loading_rows(rows: ChatListLoadingRows) = rows;
+        /// What a list without conversations says, in place of "No conversations yet".
+        empty_state(text: impl Into<String>) = Some(text.into());
+        /// The host's commands for a conversation, drawn into its context menu (RC-CHAT-LIST-12).
+        context_menu(menu: impl FnMut(&mut Menu<'_>, &ChatConversation) + 'a)
+            = Some(Box::new(menu));
+        /// Which conversations offer the menu; all of them by default.
+        has_context_menu(has: impl Fn(&ChatConversation) -> bool + 'a) = Some(Box::new(has));
+        /// Now, in seconds since 1970, that the times read against.
+        now(now: f64) = now;
     }
 
     /// The reader's clock, this many minutes east of UTC.
@@ -242,16 +194,11 @@ impl<'a> ChatList<'a> {
         self
     }
 
-    /// Times older than this many days read as dates; 7 by default.
-    pub fn fallback_after_days(mut self, days: u32) -> Self {
-        self.fallback_after_days = days;
-        self
-    }
-
-    /// The list's height; the space left by default.
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = Some(height);
-        self
+    setters! {
+        /// Times older than this many days read as dates; 7 by default.
+        fallback_after_days(days: u32) = days;
+        /// The list's height; the space left by default.
+        height(height: f32) = Some(height);
     }
 
     fn has_menu(&self, conversation: &ChatConversation) -> bool {

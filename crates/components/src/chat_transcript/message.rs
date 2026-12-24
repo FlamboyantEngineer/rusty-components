@@ -15,6 +15,7 @@ use crate::{
     common::{
         galley,
         memory::{keep_drawn, recall_drawn},
+        setters,
     },
     relative_time::{RelativeDescription, describe_relative_time},
     strings,
@@ -172,22 +173,13 @@ impl ChatAuthor {
         }
     }
 
-    /// The avatar's initials.
-    pub fn initials(mut self, initials: impl Into<String>) -> Self {
-        self.initials = Some(initials.into());
-        self
-    }
-
-    /// The key the avatar's color is picked by.
-    pub fn color_key(mut self, key: impl Into<String>) -> Self {
-        self.color_key = Some(key.into());
-        self
-    }
-
-    /// A presence on the avatar (RC-CHAT-TRANSCRIPT-2.5).
-    pub fn status(mut self, status: PresenceStatus) -> Self {
-        self.status = Some(status);
-        self
+    setters! {
+        /// The avatar's initials.
+        initials(initials: impl Into<String>) = Some(initials.into());
+        /// The key the avatar's color is picked by.
+        color_key(key: impl Into<String>) = Some(key.into());
+        /// A presence on the avatar (RC-CHAT-TRANSCRIPT-2.5).
+        status(status: PresenceStatus) = Some(status);
     }
 
     /// The name shown: the name, or "Unnamed" when blank.
@@ -352,65 +344,28 @@ impl<'a> ChatMessage<'a> {
         }
     }
 
-    /// Who it is from (RC-CHAT-TRANSCRIPT-2.2).
-    pub fn origin(mut self, origin: ChatOrigin) -> Self {
-        self.origin = origin;
-        self
-    }
-
-    /// Whether it is complete (RC-CHAT-TRANSCRIPT-2.2).
-    pub fn status(mut self, status: ChatStatus) -> Self {
-        self.status = status;
-        self
-    }
-
-    /// A streaming message waiting for the reader: not busy, so its controls stay available.
-    pub fn awaiting_response(mut self, awaiting: bool) -> Self {
-        self.awaiting_response = awaiting;
-        self
-    }
-
-    /// Its author: avatar and name.
-    pub fn author(mut self, author: ChatAuthor) -> Self {
-        self.author = Some(author);
-        self
-    }
-
-    /// When it was written (an ISO 8601 date and time), read against [`Self::now`].
-    pub fn time(mut self, time: impl Into<Cow<'a, str>>) -> Self {
-        self.time = Some(time.into());
-        self
-    }
-
-    /// Now, in seconds since 1970 (UTC), for the relative time.
-    pub fn now(mut self, now: f64) -> Self {
-        self.now = now;
-        self
-    }
-
-    /// The reader's clock offset east of UTC when it was written, in minutes, for its absolute
-    /// time; UTC by default (RC-CHAT-TRANSCRIPT-2.15).
-    pub fn utc_offset_minutes(mut self, minutes: i32) -> Self {
-        self.utc_offset_minutes = minutes;
-        self
-    }
-
-    /// Its place in a run by one author (RC-CHAT-TRANSCRIPT-2.6).
-    pub fn group_position(mut self, position: GroupPosition) -> Self {
-        self.group = position;
-        self
-    }
-
-    /// Where a message the reader sent has got to (RC-CHAT-TRANSCRIPT-2.8).
-    pub fn delivery(mut self, delivery: ChatDelivery) -> Self {
-        self.delivery = Some(delivery);
-        self
-    }
-
-    /// How a sending message shows it (RC-CHAT-TRANSCRIPT-2.8).
-    pub fn delivery_presentation(mut self, presentation: DeliveryPresentation) -> Self {
-        self.delivery_presentation = presentation;
-        self
+    setters! {
+        /// Who it is from (RC-CHAT-TRANSCRIPT-2.2).
+        origin(origin: ChatOrigin) = origin;
+        /// Whether it is complete (RC-CHAT-TRANSCRIPT-2.2).
+        status(status: ChatStatus) = status;
+        /// A streaming message waiting for the reader: not busy, so its controls stay available.
+        awaiting_response(awaiting: bool) = awaiting;
+        /// Its author: avatar and name.
+        author(author: ChatAuthor) = Some(author);
+        /// When it was written (an ISO 8601 date and time), read against [`Self::now`].
+        time(time: impl Into<Cow<'a, str>>) = Some(time.into());
+        /// Now, in seconds since 1970 (UTC), for the relative time.
+        now(now: f64) = now;
+        /// The reader's clock offset east of UTC when it was written, in minutes, for its absolute
+        /// time; UTC by default (RC-CHAT-TRANSCRIPT-2.15).
+        utc_offset_minutes(minutes: i32) = minutes;
+        /// Its place in a run by one author (RC-CHAT-TRANSCRIPT-2.6).
+        group_position(position: GroupPosition) => group = position;
+        /// Where a message the reader sent has got to (RC-CHAT-TRANSCRIPT-2.8).
+        delivery(delivery: ChatDelivery) = Some(delivery);
+        /// How a sending message shows it (RC-CHAT-TRANSCRIPT-2.8).
+        delivery_presentation(presentation: DeliveryPresentation) = presentation;
     }
 
     /// An error after the content (RC-CHAT-TRANSCRIPT-2.9).
@@ -421,76 +376,31 @@ impl<'a> ChatMessage<'a> {
         self
     }
 
-    /// Offers Retry on a failed message or with an error (`onRetry`).
-    pub fn retry(mut self, retry: bool) -> Self {
-        self.retry = retry;
-        self
-    }
-
-    /// Marks it edited (RC-CHAT-TRANSCRIPT-2.10).
-    pub fn edited(mut self, edited: bool) -> Self {
-        self.edited = edited;
-        self
-    }
-
-    /// Replaces its content with "Message deleted" (RC-CHAT-TRANSCRIPT-2.10).
-    pub fn deleted(mut self, deleted: bool) -> Self {
-        self.deleted = deleted;
-        self
-    }
-
-    /// A quoted message before the content (RC-CHAT-TRANSCRIPT-2.11).
-    pub fn quote(mut self, quote: ChatQuoteData) -> Self {
-        self.quote = Some(quote);
-        self
-    }
-
-    /// On a bubble or as plain text (RC-CHAT-TRANSCRIPT-2.13).
-    pub fn variant(mut self, variant: ChatVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// How wide it may grow; full for a plain received message, inset otherwise.
-    pub fn width(mut self, width: ChatWidth) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// Shows the author's avatar (default true).
-    pub fn show_avatar(mut self, show: bool) -> Self {
-        self.show_avatar = show;
-        self
-    }
-
-    /// Shows the author's name (default true).
-    pub fn show_author_name(mut self, show: bool) -> Self {
-        self.show_author_name = show;
-        self
-    }
-
-    /// Where the time shows (RC-CHAT-TRANSCRIPT-2.13).
-    pub fn time_placement(mut self, placement: TimePlacement) -> Self {
-        self.time_placement = placement;
-        self
-    }
-
-    /// A footer holding only the time takes no room until it shows.
-    pub fn collapse_footer_time(mut self, collapse: bool) -> Self {
-        self.collapse_footer_time = collapse;
-        self
-    }
-
-    /// Draws `▍` after a received message's content while it streams.
-    pub fn streaming_caret(mut self, caret: bool) -> Self {
-        self.streaming_caret = caret;
-        self
-    }
-
-    /// Draws a received bubble as a faint wash over the surface below, for an embedded transcript.
-    pub fn embedded(mut self, embedded: bool) -> Self {
-        self.embedded = embedded;
-        self
+    setters! {
+        /// Offers Retry on a failed message or with an error (`onRetry`).
+        retry(retry: bool) = retry;
+        /// Marks it edited (RC-CHAT-TRANSCRIPT-2.10).
+        edited(edited: bool) = edited;
+        /// Replaces its content with "Message deleted" (RC-CHAT-TRANSCRIPT-2.10).
+        deleted(deleted: bool) = deleted;
+        /// A quoted message before the content (RC-CHAT-TRANSCRIPT-2.11).
+        quote(quote: ChatQuoteData) = Some(quote);
+        /// On a bubble or as plain text (RC-CHAT-TRANSCRIPT-2.13).
+        variant(variant: ChatVariant) = variant;
+        /// How wide it may grow; full for a plain received message, inset otherwise.
+        width(width: ChatWidth) = Some(width);
+        /// Shows the author's avatar (default true).
+        show_avatar(show: bool) = show;
+        /// Shows the author's name (default true).
+        show_author_name(show: bool) = show;
+        /// Where the time shows (RC-CHAT-TRANSCRIPT-2.13).
+        time_placement(placement: TimePlacement) = placement;
+        /// A footer holding only the time takes no room until it shows.
+        collapse_footer_time(collapse: bool) = collapse;
+        /// Draws `▍` after a received message's content while it streams.
+        streaming_caret(caret: bool) = caret;
+        /// Draws a received bubble as a faint wash over the surface below, for an embedded transcript.
+        embedded(embedded: bool) = embedded;
     }
 
     /// The transcript row it draws, which gives it its tab stop, position and highlight
@@ -501,30 +411,17 @@ impl<'a> ChatMessage<'a> {
         self
     }
 
-    /// The actions bar, shown over the bubble's top corner on hover and focus
-    /// (RC-CHAT-TRANSCRIPT-2.7): small icon buttons.
-    pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.actions = Some(Box::new(actions));
-        self
-    }
-
-    /// Keeps the actions bar shown while one of its overlays is open (`data-open`,
-    /// RC-CHAT-TRANSCRIPT-2.7), as [`crate::ChatMessageActions::is_open`] reports.
-    pub fn actions_held(mut self, held: bool) -> Self {
-        self.actions_held = held;
-        self
-    }
-
-    /// Reactions after the content, such as a [`crate::ReactionBar`] (RC-CHAT-TRANSCRIPT-2.12).
-    pub fn reactions(mut self, reactions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.reactions = Some(Box::new(reactions));
-        self
-    }
-
-    /// Who has read up to it, such as [`crate::ChatReadReceipts`] (RC-CHAT-TRANSCRIPT-2.12).
-    pub fn readers(mut self, readers: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.readers = Some(Box::new(readers));
-        self
+    setters! {
+        /// The actions bar, shown over the bubble's top corner on hover and focus
+        /// (RC-CHAT-TRANSCRIPT-2.7): small icon buttons.
+        actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
+        /// Keeps the actions bar shown while one of its overlays is open (`data-open`,
+        /// RC-CHAT-TRANSCRIPT-2.7), as [`crate::ChatMessageActions::is_open`] reports.
+        actions_held(held: bool) = held;
+        /// Reactions after the content, such as a [`crate::ReactionBar`] (RC-CHAT-TRANSCRIPT-2.12).
+        reactions(reactions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(reactions));
+        /// Who has read up to it, such as [`crate::ChatReadReceipts`] (RC-CHAT-TRANSCRIPT-2.12).
+        readers(readers: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(readers));
     }
 
     /// The article's name: the author and the absolute time (RC-CHAT-TRANSCRIPT-2.4).

@@ -17,7 +17,7 @@ use rusty_theme::{Size, Theme};
 
 use crate::{
     Button, Glyph, Submission, Variant,
-    common::{live_region, rove, row_scope},
+    common::{live_region, rove, row_scope, setters},
     strings,
 };
 
@@ -197,23 +197,14 @@ impl<'a> ChatMessageActions<'a> {
         }
     }
 
-    /// Icons for the menu's commands (`menuIcons`): a glyph replaces the command's own, `None`
-    /// removes it (RC-CHAT-MESSAGE-ACTIONS-4.3). The action bar keeps its own icons.
-    pub fn menu_icons(mut self, icons: &'a [(ChatMessageMenuAction, Option<Glyph>)]) -> Self {
-        self.menu_icons = icons;
-        self
-    }
-
-    /// The text Copy puts on the clipboard; shows Copy (`copyText`).
-    pub fn copy_text(mut self, text: &'a str) -> Self {
-        self.copy_text = Some(text);
-        self
-    }
-
-    /// Shows the ratings, reported in [`ChatMessageActionsResponse::feedback`] (`onFeedback`).
-    pub fn ratings(mut self, ratings: bool) -> Self {
-        self.ratings = ratings;
-        self
+    setters! {
+        /// Icons for the menu's commands (`menuIcons`): a glyph replaces the command's own, `None`
+        /// removes it (RC-CHAT-MESSAGE-ACTIONS-4.3). The action bar keeps its own icons.
+        menu_icons(icons: &'a [(ChatMessageMenuAction, Option<Glyph>)]) = icons;
+        /// The text Copy puts on the clipboard; shows Copy (`copyText`).
+        copy_text(text: &'a str) = Some(text);
+        /// Shows the ratings, reported in [`ChatMessageActionsResponse::feedback`] (`onFeedback`).
+        ratings(ratings: bool) = ratings;
     }
 
     /// The current rating, controlled (`feedback`; `None` for none). Left out, the actions keep
@@ -240,16 +231,11 @@ impl<'a> ChatMessageActions<'a> {
         self
     }
 
-    /// Shows Reply (`onReply`).
-    pub fn reply(mut self, reply: bool) -> Self {
-        self.reply = reply;
-        self
-    }
-
-    /// Shows React (`onReact`).
-    pub fn react(mut self, react: bool) -> Self {
-        self.react = react;
-        self
+    setters! {
+        /// Shows Reply (`onReply`).
+        reply(reply: bool) = reply;
+        /// Shows React (`onReact`).
+        react(react: bool) = react;
     }
 
     /// The emoji React offers; the reaction bar's quick emoji by default.
@@ -258,35 +244,18 @@ impl<'a> ChatMessageActions<'a> {
         self
     }
 
-    /// Shows Edit (`onEdit`).
-    pub fn edit(mut self, edit: bool) -> Self {
-        self.edit = edit;
-        self
-    }
-
-    /// Shows Delete, which asks before it reports (`onDelete`).
-    pub fn delete(mut self, delete: bool) -> Self {
-        self.delete = delete;
-        self
-    }
-
-    /// How the host handles a confirmed delete: `Pending` keeps the confirmation waiting,
-    /// `Failed` keeps it open with an error, and `Idle` closes it (`onDelete`'s promise).
-    pub fn delete_request(mut self, request: Submission) -> Self {
-        self.delete_request = request;
-        self
-    }
-
-    /// The bar's button size; `Sm` by default (`Xs` inside a [`crate::ChatMessage`] bar).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Names the bar and the menu; "Message actions" by default.
-    pub fn label(mut self, label: impl Into<Cow<'a, str>>) -> Self {
-        self.label = label.into();
-        self
+    setters! {
+        /// Shows Edit (`onEdit`).
+        edit(edit: bool) = edit;
+        /// Shows Delete, which asks before it reports (`onDelete`).
+        delete(delete: bool) = delete;
+        /// How the host handles a confirmed delete: `Pending` keeps the confirmation waiting,
+        /// `Failed` keeps it open with an error, and `Idle` closes it (`onDelete`'s promise).
+        delete_request(request: Submission) = request;
+        /// The bar's button size; `Sm` by default (`Xs` inside a [`crate::ChatMessage`] bar).
+        size(size: Size) = size;
+        /// Names the bar and the menu; "Message actions" by default.
+        label(label: impl Into<Cow<'a, str>>) = label.into();
     }
 
     /// Whether any command shows.

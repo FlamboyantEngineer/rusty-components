@@ -6,7 +6,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::common::galley;
+use crate::common::{galley, setters};
 
 /// Which side of the conversation a bubble or message sits on (`data-align`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -331,34 +331,17 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// Its side of the conversation; an end-aligned message puts its avatar on the end side.
-    pub fn align(mut self, align: MessageAlign) -> Self {
-        self.align = align;
-        self
-    }
-
-    /// The author's initials in a round avatar slot.
-    pub fn avatar(mut self, initials: impl Into<String>) -> Self {
-        self.avatar = Some(initials.into());
-        self
-    }
-
-    /// The author's name, the time or other metadata before the body, muted.
-    pub fn header(mut self, header: impl Into<String>) -> Self {
-        self.header = Some(header.into());
-        self
-    }
-
-    /// Metadata or actions after the body, such as copy and retry buttons.
-    pub fn footer(mut self, footer: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.footer = Some(Box::new(footer));
-        self
-    }
-
-    /// Marks the article busy while its content streams in.
-    pub fn streaming(mut self, streaming: bool) -> Self {
-        self.streaming = streaming;
-        self
+    setters! {
+        /// Its side of the conversation; an end-aligned message puts its avatar on the end side.
+        align(align: MessageAlign) = align;
+        /// The author's initials in a round avatar slot.
+        avatar(initials: impl Into<String>) = Some(initials.into());
+        /// The author's name, the time or other metadata before the body, muted.
+        header(header: impl Into<String>) = Some(header.into());
+        /// Metadata or actions after the body, such as copy and retry buttons.
+        footer(footer: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(footer));
+        /// Marks the article busy while its content streams in.
+        streaming(streaming: bool) = streaming;
     }
 
     /// Shows the message with `body` as its content.

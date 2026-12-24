@@ -20,7 +20,7 @@ use crate::{
         Gallery, ImageBlock, ImageResolver, gallery_images, image_blocks, image_row, inline_size,
         missing_text, paint_inline, paint_missing_frame, picture_button,
     },
-    common::memory::memo,
+    common::{memory::memo, setters},
     parse_comment_images, parse_mentions, strings,
 };
 
@@ -83,52 +83,31 @@ impl<'a> CommentText<'a> {
         }
     }
 
-    /// Shows the images the text names (`![alt|size](source)`, RC-COMMENT-THREAD-3.6): each
-    /// loads from the address `resolve` gives its source, alone or in a row on a line of images
-    /// only, at the text's height inside a sentence, and opens the media viewer on a press. A
-    /// source `resolve` answers nothing for shows its alt text. Without it, image tokens read as
-    /// written.
-    pub fn images(mut self, resolve: ImageResolver<'a>) -> Self {
-        self.images = Some(resolve);
-        self
-    }
-
-    /// What Markdown images in Markdown text draw
-    /// (RC-COMMENT-THREAD-3.8): the picture, fetched from its address once it comes near the view (the
-    /// default), or, for writers the reader does not trust, a link, which fetches nothing until
-    /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
-    pub fn markup_images(mut self, images: crate::MarkupImagePolicy) -> Self {
-        self.markup_images = images;
-        self
-    }
-
-    /// Whether Markdown text typesets `$…$` and `$$…$$` as math (RC-COMMENT-THREAD-3.7): on by
-    /// default; off keeps the dollars as text. Plain text never reads math, nor does a build
-    /// without the `math` feature.
-    pub fn math(mut self, math: bool) -> Self {
-        self.math = math;
-        self
-    }
-
-    /// Typesets comment math with `renderer` instead of [`crate::render_latex_math`].
-    #[cfg(feature = "math")]
-    pub fn math_renderer(mut self, renderer: crate::MathRenderer<'a>) -> Self {
-        self.math_renderer = Some(renderer);
-        self
-    }
-
-    /// The card a mention's chip opens while the pointer rests on it or focus reaches it, and
-    /// holds open after a press (`renderCard`, RC-COMMENT-THREAD-3.4). The closure answers
-    /// whether a mention has a card when given no `Ui`, and draws it when given one.
-    pub fn mention_card(mut self, card: MentionCard<'a>) -> Self {
-        self.card = Some(card);
-        self
-    }
-
-    /// How the text reads.
-    pub fn format(mut self, format: CommentFormat) -> Self {
-        self.format = format;
-        self
+    setters! {
+        /// Shows the images the text names (`![alt|size](source)`, RC-COMMENT-THREAD-3.6): each
+        /// loads from the address `resolve` gives its source, alone or in a row on a line of images
+        /// only, at the text's height inside a sentence, and opens the media viewer on a press. A
+        /// source `resolve` answers nothing for shows its alt text. Without it, image tokens read as
+        /// written.
+        images(resolve: ImageResolver<'a>) = Some(resolve);
+        /// What Markdown images in Markdown text draw
+        /// (RC-COMMENT-THREAD-3.8): the picture, fetched from its address once it comes near the view (the
+        /// default), or, for writers the reader does not trust, a link, which fetches nothing until
+        /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
+        markup_images(images: crate::MarkupImagePolicy) = images;
+        /// Whether Markdown text typesets `$…$` and `$$…$$` as math (RC-COMMENT-THREAD-3.7): on by
+        /// default; off keeps the dollars as text. Plain text never reads math, nor does a build
+        /// without the `math` feature.
+        math(math: bool) = math;
+        /// Typesets comment math with `renderer` instead of [`crate::render_latex_math`].
+        #[cfg(feature = "math")]
+        math_renderer(renderer: crate::MathRenderer<'a>) = Some(renderer);
+        /// The card a mention's chip opens while the pointer rests on it or focus reaches it, and
+        /// holds open after a press (`renderCard`, RC-COMMENT-THREAD-3.4). The closure answers
+        /// whether a mention has a card when given no `Ui`, and draws it when given one.
+        mention_card(card: MentionCard<'a>) => card = Some(card);
+        /// How the text reads.
+        format(format: CommentFormat) = format;
     }
 
     /// Tells comments apart, for Markdown's kept state; the place by default.

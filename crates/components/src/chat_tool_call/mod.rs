@@ -6,8 +6,8 @@ mod approval;
 mod body;
 mod format;
 
-use crate::chat_activity::Choice;
 use crate::common::focus_within;
+use crate::{chat_activity::Choice, common::setters};
 use egui::{
     Align2, Color32, CornerRadius, FontId, Frame, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2,
     accesskit::Role, text::LayoutJob, vec2,
@@ -247,59 +247,26 @@ impl<'a> ChatToolCall<'a> {
         }
     }
 
-    /// A card (the default) or a row among steps.
-    pub fn variant(mut self, variant: ToolCallVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// The tool's own glyph, shown once the call succeeded.
-    pub fn glyph(mut self, glyph: Option<Glyph>) -> Self {
-        self.glyph = glyph;
-        self
-    }
-
-    /// Unless false, a running call shows its kind's animated glyph in place of the spinner, as ui-components' `animatesGlyph` (RC-GLYPH-3.4).
-    pub fn animates_glyph(mut self, animates: bool) -> Self {
-        self.animates_glyph = animates;
-        self
-    }
-
-    /// Holds the reader's choice: `None` follows the status, the reader's presses write it.
-    pub fn expanded(mut self, choice: &'a mut Option<bool>) -> Self {
-        self.choice = Some(choice);
-        self
-    }
-
-    /// Starts open or closed whatever the status, until the reader toggles it.
-    pub fn default_expanded(mut self, expanded: bool) -> Self {
-        self.default_expanded = Some(expanded);
-        self
-    }
-
-    /// Offers Approve while the approval waits.
-    pub fn approvable(mut self, approve: bool) -> Self {
-        self.approve = approve;
-        self
-    }
-
-    /// Offers Deny, with an optional reason, while the approval waits.
-    pub fn deniable(mut self, deny: bool) -> Self {
-        self.deny = deny;
-        self
-    }
-
-    /// Offers Always allow while the approval waits.
-    pub fn always_allowable(mut self, always: bool) -> Self {
-        self.always = always;
-        self
-    }
-
-    /// Draws the body in place of the arguments and result, such as a forecast card for a
-    /// weather tool.
-    pub fn body(mut self, body: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.body = Some(Box::new(body));
-        self
+    setters! {
+        /// A card (the default) or a row among steps.
+        variant(variant: ToolCallVariant) = variant;
+        /// The tool's own glyph, shown once the call succeeded.
+        glyph(glyph: Option<Glyph>) = glyph;
+        /// Unless false, a running call shows its kind's animated glyph in place of the spinner, as ui-components' `animatesGlyph` (RC-GLYPH-3.4).
+        animates_glyph(animates: bool) = animates;
+        /// Holds the reader's choice: `None` follows the status, the reader's presses write it.
+        expanded(choice: &'a mut Option<bool>) => choice = Some(choice);
+        /// Starts open or closed whatever the status, until the reader toggles it.
+        default_expanded(expanded: bool) = Some(expanded);
+        /// Offers Approve while the approval waits.
+        approvable(approve: bool) => approve = approve;
+        /// Offers Deny, with an optional reason, while the approval waits.
+        deniable(deny: bool) => deny = deny;
+        /// Offers Always allow while the approval waits.
+        always_allowable(always: bool) => always = always;
+        /// Draws the body in place of the arguments and result, such as a forecast card for a
+        /// weather tool.
+        body(body: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(body));
     }
 
     /// Draws the call.

@@ -3,7 +3,7 @@
 use egui::{Layout, Rect, Sense, Stroke, Ui, UiBuilder, accesskit::Role, pos2, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::{Avatar, AvatarGroup, fit::one_line, heading::next_level};
+use crate::{Avatar, AvatarGroup, common::setters, fit::one_line, heading::next_level};
 
 type Actions<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 
@@ -50,16 +50,11 @@ impl<'a> ChatHeader<'a> {
         self
     }
 
-    /// Whether the participants show (`showIdentity`, true by default).
-    pub fn show_identity(mut self, show: bool) -> Self {
-        self.show_identity = show;
-        self
-    }
-
-    /// The actions at the end, such as a search button.
-    pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.actions = Some(Box::new(actions));
-        self
+    setters! {
+        /// Whether the participants show (`showIdentity`, true by default).
+        show_identity(show: bool) = show;
+        /// The actions at the end, such as a search button.
+        actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
     }
 
     /// Draws the header.

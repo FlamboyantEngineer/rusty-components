@@ -20,7 +20,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
-use crate::common::flag;
+use crate::common::{flag, setters};
 use crate::scroll_feed::{GAP, PADDING, Rows, Span, jump_button, page_step, settle, spacer};
 use crate::{Announcer, Button, Glyph, Politeness, Spinner, Variant, motion, strings};
 
@@ -69,16 +69,11 @@ impl<'a> TranscriptMessage<'a> {
         }
     }
 
-    /// Its author's display name.
-    pub fn author(mut self, author: impl Into<Cow<'a, str>>) -> Self {
-        self.author = Some(author.into());
-        self
-    }
-
-    /// Its status.
-    pub fn status(mut self, status: ChatStatus) -> Self {
-        self.status = status;
-        self
+    setters! {
+        /// Its author's display name.
+        author(author: impl Into<Cow<'a, str>>) = Some(author.into());
+        /// Its status.
+        status(status: ChatStatus) = status;
     }
 
     /// Its error.
@@ -247,73 +242,32 @@ impl<'a> ChatTranscript<'a> {
         self
     }
 
-    /// Names the feed ("Conversation" by default).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Follows the latest message or anchors the reader's (RC-CHAT-TRANSCRIPT-1.2, 1.5).
-    pub fn scroll_mode(mut self, mode: ScrollMode) -> Self {
-        self.scroll_mode = mode;
-        self
-    }
-
-    /// A reply is running (`isReplying`): a message sent now that stops it is a steer, which
-    /// keeps the view where it is rather than gliding (RC-CHAT-TRANSCRIPT-1.5).
-    pub fn replying(mut self, replying: bool) -> Self {
-        self.replying = replying;
-        self
-    }
-
-    /// Older messages remain to load (RC-CHAT-TRANSCRIPT-4.1).
-    pub fn has_older(mut self, has_older: bool) -> Self {
-        self.has_older = has_older;
-        self
-    }
-
-    /// Older messages are loading: a spinner above the feed (RC-CHAT-TRANSCRIPT-4.1).
-    pub fn loading_older(mut self, loading: bool) -> Self {
-        self.loading_older = loading;
-        self
-    }
-
-    /// The opening history is loading: arrivals are not announced until it settles
-    /// (RC-CHAT-TRANSCRIPT-1.6).
-    pub fn loading_initial(mut self, loading: bool) -> Self {
-        self.loading_initial = loading;
-        self
-    }
-
-    /// Scrolls to, focuses and marks this message (RC-CHAT-TRANSCRIPT-4.3).
-    pub fn highlighted(mut self, key: Option<&'a str>) -> Self {
-        self.highlighted = key;
-        self
-    }
-
-    /// The first unread message, for the unread bar (RC-CHAT-TRANSCRIPT-4.5).
-    pub fn first_unread(mut self, key: Option<&'a str>) -> Self {
-        self.first_unread = key;
-        self
-    }
-
-    /// Draws only the rows near the view (RC-CHAT-TRANSCRIPT-1.6).
-    pub fn virtualized(mut self, virtualized: bool) -> Self {
-        self.virtualized = virtualized;
-        self
-    }
-
-    /// Keeps this row drawn while virtualized, such as a message whose menu is open
-    /// (RC-CHAT-TRANSCRIPT-1.6).
-    pub fn keep(mut self, key: Option<&'a str>) -> Self {
-        self.kept = key;
-        self
-    }
-
-    /// Its frame (RC-CHAT-TRANSCRIPT-1.7).
-    pub fn presentation(mut self, presentation: TranscriptPresentation) -> Self {
-        self.presentation = presentation;
-        self
+    setters! {
+        /// Names the feed ("Conversation" by default).
+        label(label: impl Into<String>) = Some(label.into());
+        /// Follows the latest message or anchors the reader's (RC-CHAT-TRANSCRIPT-1.2, 1.5).
+        scroll_mode(mode: ScrollMode) = mode;
+        /// A reply is running (`isReplying`): a message sent now that stops it is a steer, which
+        /// keeps the view where it is rather than gliding (RC-CHAT-TRANSCRIPT-1.5).
+        replying(replying: bool) = replying;
+        /// Older messages remain to load (RC-CHAT-TRANSCRIPT-4.1).
+        has_older(has_older: bool) = has_older;
+        /// Older messages are loading: a spinner above the feed (RC-CHAT-TRANSCRIPT-4.1).
+        loading_older(loading: bool) = loading;
+        /// The opening history is loading: arrivals are not announced until it settles
+        /// (RC-CHAT-TRANSCRIPT-1.6).
+        loading_initial(loading: bool) = loading;
+        /// Scrolls to, focuses and marks this message (RC-CHAT-TRANSCRIPT-4.3).
+        highlighted(key: Option<&'a str>) = key;
+        /// The first unread message, for the unread bar (RC-CHAT-TRANSCRIPT-4.5).
+        first_unread(key: Option<&'a str>) = key;
+        /// Draws only the rows near the view (RC-CHAT-TRANSCRIPT-1.6).
+        virtualized(virtualized: bool) = virtualized;
+        /// Keeps this row drawn while virtualized, such as a message whose menu is open
+        /// (RC-CHAT-TRANSCRIPT-1.6).
+        keep(key: Option<&'a str>) => kept = key;
+        /// Its frame (RC-CHAT-TRANSCRIPT-1.7).
+        presentation(presentation: TranscriptPresentation) = presentation;
     }
 
     /// Names the conversation: a new one starts the transcript over (RC-CHAT-TRANSCRIPT-3.7).
@@ -325,28 +279,15 @@ impl<'a> ChatTranscript<'a> {
         self
     }
 
-    /// Its height; the space left by default.
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = Some(height);
-        self
-    }
-
-    /// Makes the log unavailable while an overlay works (RC-CHAT-TRANSCRIPT-1.8).
-    pub fn inert(mut self, inert: bool) -> Self {
-        self.inert = inert;
-        self
-    }
-
-    /// Drawn in the log while there are no rows, such as suggested first questions.
-    pub fn empty_state(mut self, empty: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.empty = Some(Box::new(empty));
-        self
-    }
-
-    /// Drawn over the log (RC-CHAT-TRANSCRIPT-1.8).
-    pub fn overlay(mut self, overlay: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.overlay = Some(Box::new(overlay));
-        self
+    setters! {
+        /// Its height; the space left by default.
+        height(height: f32) = Some(height);
+        /// Makes the log unavailable while an overlay works (RC-CHAT-TRANSCRIPT-1.8).
+        inert(inert: bool) = inert;
+        /// Drawn in the log while there are no rows, such as suggested first questions.
+        empty_state(empty: impl FnOnce(&mut Ui) + 'a) => empty = Some(Box::new(empty));
+        /// Drawn over the log (RC-CHAT-TRANSCRIPT-1.8).
+        overlay(overlay: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(overlay));
     }
 
     /// The key of the entry at `index`.

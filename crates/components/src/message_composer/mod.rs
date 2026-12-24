@@ -30,8 +30,8 @@ pub use insert::{ComposerInsertion, ComposerInsertions, InsertOutcome};
 pub use keys::ComposerShortcuts;
 pub use message::{ComposerMessage, MessageToken, TokenKind, TokenTrigger};
 
-use crate::common::dashed_rect;
 use crate::common::text_edit::selected_bytes;
+use crate::common::{dashed_rect, setters};
 use crate::completion::{Answer, composing_key, set_caret, set_selection};
 use crate::composer_drafts;
 use crate::{
@@ -85,17 +85,12 @@ impl ComposerSuggestion {
         }
     }
 
-    /// A note under the label.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Runs the command when picked instead of inserting its pill
-    /// ([`MessageComposerResponse::ran`], `onRun`, RC-MESSAGE-COMPOSER-4.4).
-    pub fn runs(mut self, runs: bool) -> Self {
-        self.runs = runs;
-        self
+    setters! {
+        /// A note under the label.
+        description(description: impl Into<String>) = Some(description.into());
+        /// Runs the command when picked instead of inserting its pill
+        /// ([`MessageComposerResponse::ran`], `onRun`, RC-MESSAGE-COMPOSER-4.4).
+        runs(runs: bool) = runs;
     }
 }
 
@@ -377,35 +372,18 @@ impl<'a> MessageComposer<'a> {
         }
     }
 
-    /// Controls the draft: the composer edits `value` and empties it once a message is sent.
-    pub fn value(mut self, value: &'a mut ComposerMessage) -> Self {
-        self.value = Some(value);
-        self
-    }
-
-    /// The draft an uncontrolled composer starts with when nothing is stored.
-    pub fn default_value(mut self, value: impl Into<ComposerMessage>) -> Self {
-        self.default_value = value.into();
-        self
-    }
-
-    /// Keeps the uncontrolled draft under `key` (one per conversation) as the reader writes, in
-    /// egui's memory, persisted with the `persistence` feature (RC-MESSAGE-COMPOSER-3.6).
-    pub fn persist_key(mut self, key: impl Into<String>) -> Self {
-        self.persist_key = Some(key.into());
-        self
-    }
-
-    /// The text box's name; "Message" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// The text shown while the box is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
+    setters! {
+        /// Controls the draft: the composer edits `value` and empties it once a message is sent.
+        value(value: &'a mut ComposerMessage) = Some(value);
+        /// The draft an uncontrolled composer starts with when nothing is stored.
+        default_value(value: impl Into<ComposerMessage>) = value.into();
+        /// Keeps the uncontrolled draft under `key` (one per conversation) as the reader writes, in
+        /// egui's memory, persisted with the `persistence` feature (RC-MESSAGE-COMPOSER-3.6).
+        persist_key(key: impl Into<String>) = Some(key.into());
+        /// The text box's name; "Message" by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// The text shown while the box is empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
     }
 
     /// The rows the box shows while short; 1 by default.
@@ -420,58 +398,29 @@ impl<'a> MessageComposer<'a> {
         self
     }
 
-    /// The most characters the box holds.
-    pub fn max_length(mut self, length: usize) -> Self {
-        self.max_length = Some(length);
-        self
-    }
-
-    /// The chords that send, queue and send now.
-    pub fn shortcuts(mut self, shortcuts: ComposerShortcuts) -> Self {
-        self.shortcuts = shortcuts;
-        self
-    }
-
-    /// A reply is on its way: the composer sends nothing (unless
-    /// [`MessageComposer::allows_pending_submit`]) and its button becomes Stop with
-    /// [`MessageComposer::stoppable`], or a spinner (RC-MESSAGE-COMPOSER-1.3).
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
-    }
-
-    /// While pending, the button is Stop and reports
-    /// [`MessageComposerResponse::stopped`] (`onStop`).
-    pub fn stoppable(mut self, stoppable: bool) -> Self {
-        self.stoppable = stoppable;
-        self
-    }
-
-    /// While pending, Enter and the button still send, for a host that queues the message
-    /// (RC-MESSAGE-COMPOSER-3.8).
-    pub fn allows_pending_submit(mut self, allows: bool) -> Self {
-        self.allows_pending_submit = allows;
-        self
-    }
-
-    /// A blank message can be sent, as when attachments carry it.
-    pub fn allows_empty_submit(mut self, allows: bool) -> Self {
-        self.allows_empty_submit = allows;
-        self
-    }
-
-    /// While pending, Ctrl+Enter sends at once through
-    /// [`MessageComposerResponse::submitted_now`] (`onSubmitNow`, RC-MESSAGE-COMPOSER-3.10).
-    pub fn submit_now(mut self, submit_now: bool) -> Self {
-        self.submit_now = submit_now;
-        self
-    }
-
-    /// Where the last sent message stands, as the host reports it the frames after sending
-    /// (RC-MESSAGE-COMPOSER-3.9).
-    pub fn submission(mut self, submission: Submission) -> Self {
-        self.submission = submission;
-        self
+    setters! {
+        /// The most characters the box holds.
+        max_length(length: usize) = Some(length);
+        /// The chords that send, queue and send now.
+        shortcuts(shortcuts: ComposerShortcuts) = shortcuts;
+        /// A reply is on its way: the composer sends nothing (unless
+        /// [`MessageComposer::allows_pending_submit`]) and its button becomes Stop with
+        /// [`MessageComposer::stoppable`], or a spinner (RC-MESSAGE-COMPOSER-1.3).
+        pending(pending: bool) = pending;
+        /// While pending, the button is Stop and reports
+        /// [`MessageComposerResponse::stopped`] (`onStop`).
+        stoppable(stoppable: bool) = stoppable;
+        /// While pending, Enter and the button still send, for a host that queues the message
+        /// (RC-MESSAGE-COMPOSER-3.8).
+        allows_pending_submit(allows: bool) = allows;
+        /// A blank message can be sent, as when attachments carry it.
+        allows_empty_submit(allows: bool) = allows;
+        /// While pending, Ctrl+Enter sends at once through
+        /// [`MessageComposerResponse::submitted_now`] (`onSubmitNow`, RC-MESSAGE-COMPOSER-3.10).
+        submit_now(submit_now: bool) = submit_now;
+        /// Where the last sent message stands, as the host reports it the frames after sending
+        /// (RC-MESSAGE-COMPOSER-3.9).
+        submission(submission: Submission) = submission;
     }
 
     /// Draws the composer as a chat's (`.ui-chat__composer`): one box rounded to `radius_xl` with
@@ -518,48 +467,27 @@ impl<'a> MessageComposer<'a> {
         self
     }
 
-    /// Up in the empty composer reports [`MessageComposerResponse::edit_last`]
-    /// (`onEditLast`, RC-MESSAGE-COMPOSER-3.4).
-    pub fn edit_last(mut self, edit_last: bool) -> Self {
-        self.edit_last = edit_last;
-        self
-    }
-
-    /// The reader's earlier messages, oldest first, which Up and Down recall
-    /// (RC-MESSAGE-COMPOSER-3.5).
-    pub fn history(mut self, history: &'a [ComposerMessage]) -> Self {
-        self.history = history;
-        self
-    }
-
-    /// People `@` completes into mention pills (RC-MESSAGE-COMPOSER-4.4).
-    pub fn mentions(mut self, mentions: &'a [ComposerSuggestion]) -> Self {
-        self.mentions = mentions;
-        self
-    }
-
-    /// Commands `/` completes into command pills, sent for the host to act on
-    /// (RC-MESSAGE-COMPOSER-4.4).
-    pub fn commands(mut self, commands: &'a [ComposerSuggestion]) -> Self {
-        self.commands = commands;
-        self
-    }
-
-    /// The host takes files: the attach button shows and dropped files are reported
-    /// (`onAttach`, RC-MESSAGE-COMPOSER-3.2).
-    pub fn accepts_files(mut self, accepts: bool) -> Self {
-        self.accepts_files = accepts;
-        self
-    }
-
-    /// Reads the host's clipboard file list on paste (RC-MESSAGE-COMPOSER-3.11).
-    /// Return an empty list for plain text so [`Self::on_paste`] and the text box can handle it.
-    /// With [`Self::accepts_files`], the focused draft reports pasted files in
-    /// [`MessageComposerResponse::pasted_files`]. Image events need no reader and supply
-    /// `pasted.png` with [`egui::ColorImage`] pixels in [`crate::ChatFile::data`].
-    pub fn clipboard_files(mut self, read: impl FnMut() -> Vec<crate::ChatFile> + 'a) -> Self {
-        self.clipboard_files = Some(Box::new(read));
-        self
+    setters! {
+        /// Up in the empty composer reports [`MessageComposerResponse::edit_last`]
+        /// (`onEditLast`, RC-MESSAGE-COMPOSER-3.4).
+        edit_last(edit_last: bool) = edit_last;
+        /// The reader's earlier messages, oldest first, which Up and Down recall
+        /// (RC-MESSAGE-COMPOSER-3.5).
+        history(history: &'a [ComposerMessage]) = history;
+        /// People `@` completes into mention pills (RC-MESSAGE-COMPOSER-4.4).
+        mentions(mentions: &'a [ComposerSuggestion]) = mentions;
+        /// Commands `/` completes into command pills, sent for the host to act on
+        /// (RC-MESSAGE-COMPOSER-4.4).
+        commands(commands: &'a [ComposerSuggestion]) = commands;
+        /// The host takes files: the attach button shows and dropped files are reported
+        /// (`onAttach`, RC-MESSAGE-COMPOSER-3.2).
+        accepts_files(accepts: bool) = accepts;
+        /// Reads the host's clipboard file list on paste (RC-MESSAGE-COMPOSER-3.11).
+        /// Return an empty list for plain text so [`Self::on_paste`] and the text box can handle it.
+        /// With [`Self::accepts_files`], the focused draft reports pasted files in
+        /// [`MessageComposerResponse::pasted_files`]. Image events need no reader and supply
+        /// `pasted.png` with [`egui::ColorImage`] pixels in [`crate::ChatFile::data`].
+        clipboard_files(read: impl FnMut() -> Vec<crate::ChatFile> + 'a) = Some(Box::new(read));
     }
 
     /// The chat already owns boxed callbacks, which the composer can use directly.
@@ -573,68 +501,35 @@ impl<'a> MessageComposer<'a> {
         self
     }
 
-    /// The line above everything else: the message being replied to or edited
-    /// (RC-MESSAGE-COMPOSER-3.1).
-    pub fn banner(mut self, banner: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.banner = Some(Box::new(banner));
-        self
-    }
-
-    /// The message's attachments, above the text (RC-MESSAGE-COMPOSER-1.5).
-    pub fn attachments(mut self, attachments: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.attachments = Some(Box::new(attachments));
-        self
-    }
-
-    /// The controls at the start of the row (RC-MESSAGE-COMPOSER-6.2).
-    pub fn start_controls(
-        mut self,
-        controls: impl FnMut(&mut Ui, &mut ComposerControls<'_>) + 'a,
-    ) -> Self {
-        self.start = Some(Box::new(controls));
-        self
-    }
-
-    /// The controls at the end of the row, before the send button unless they place it
-    /// (RC-MESSAGE-COMPOSER-6.2, 6.3).
-    pub fn end_controls(
-        mut self,
-        controls: impl FnMut(&mut Ui, &mut ComposerControls<'_>) + 'a,
-    ) -> Self {
-        self.end = Some(Box::new(controls));
-        self
-    }
-
-    /// Sections added to every "+" menu among the controls, or held by a "+" of the composer's
-    /// own, first in the row, when the host places none (RC-MESSAGE-COMPOSER-5.6).
-    pub fn menu_sections(mut self, sections: Vec<ComposerMenuSection>) -> Self {
-        self.menu_sections = sections;
-        self
-    }
-
-    /// The composer's width; the space left by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// Whether the device has a touch screen, where a bare Enter breaks the line
-    /// (RC-MESSAGE-COMPOSER-1.7); by default on Android and iOS.
-    pub fn touch(mut self, touch: bool) -> Self {
-        self.touch = Some(touch);
-        self
-    }
-
-    /// Pills that controls outside the composer ask to insert (RC-MESSAGE-COMPOSER-4.10): each
-    /// time it is shown the composer takes every waiting request, in order, and inserts its
-    /// tokens at the caret (where the caret was when the text box lost focus, else at the end),
-    /// each followed by a space, then focuses the text box with the caret after them. A request
-    /// for a conversation other than [`MessageComposer::persist_key`], or while the composer is
-    /// disabled, editing or waiting for the host to accept a sent message, changes nothing. The
-    /// outcomes are in [`MessageComposerResponse::insertions`].
-    pub fn insertions(mut self, insertions: &'a mut ComposerInsertions) -> Self {
-        self.insertions = Some(insertions);
-        self
+    setters! {
+        /// The line above everything else: the message being replied to or edited
+        /// (RC-MESSAGE-COMPOSER-3.1).
+        banner(banner: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(banner));
+        /// The message's attachments, above the text (RC-MESSAGE-COMPOSER-1.5).
+        attachments(attachments: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(attachments));
+        /// The controls at the start of the row (RC-MESSAGE-COMPOSER-6.2).
+        start_controls(controls: impl FnMut(&mut Ui, &mut ComposerControls<'_>) + 'a)
+            => start = Some(Box::new(controls));
+        /// The controls at the end of the row, before the send button unless they place it
+        /// (RC-MESSAGE-COMPOSER-6.2, 6.3).
+        end_controls(controls: impl FnMut(&mut Ui, &mut ComposerControls<'_>) + 'a)
+            => end = Some(Box::new(controls));
+        /// Sections added to every "+" menu among the controls, or held by a "+" of the composer's
+        /// own, first in the row, when the host places none (RC-MESSAGE-COMPOSER-5.6).
+        menu_sections(sections: Vec<ComposerMenuSection>) = sections;
+        /// The composer's width; the space left by default.
+        width(width: f32) = Some(width);
+        /// Whether the device has a touch screen, where a bare Enter breaks the line
+        /// (RC-MESSAGE-COMPOSER-1.7); by default on Android and iOS.
+        touch(touch: bool) = Some(touch);
+        /// Pills that controls outside the composer ask to insert (RC-MESSAGE-COMPOSER-4.10): each
+        /// time it is shown the composer takes every waiting request, in order, and inserts its
+        /// tokens at the caret (where the caret was when the text box lost focus, else at the end),
+        /// each followed by a space, then focuses the text box with the caret after them. A request
+        /// for a conversation other than [`MessageComposer::persist_key`], or while the composer is
+        /// disabled, editing or waiting for the host to accept a sent message, changes nothing. The
+        /// outcomes are in [`MessageComposerResponse::insertions`].
+        insertions(insertions: &'a mut ComposerInsertions) = Some(insertions);
     }
 
     /// Matches insertions against `conversation` rather than the persist key.
@@ -643,19 +538,15 @@ impl<'a> MessageComposer<'a> {
         self
     }
 
-    /// The text box's id, apart from the composer's own (`inputId`, RC-MESSAGE-COMPOSER-4.11): a
-    /// control outside the composer focuses it with `ctx.memory_mut(|m| m.request_focus(id))`.
-    pub fn input_id(mut self, id: Id) -> Self {
-        self.input_id = Some(id);
-        self
-    }
-
-    /// Sees pasted text first, with the range it replaces, and answers whether the composer
-    /// pastes it, refuses it or pastes a fragment in its place (`onPaste`,
-    /// RC-MESSAGE-COMPOSER-4.12).
-    pub fn on_paste(mut self, paste: impl FnMut(&ComposerPaste) -> PasteAnswer + 'a) -> Self {
-        self.paste = Some(Box::new(paste));
-        self
+    setters! {
+        /// The text box's id, apart from the composer's own (`inputId`, RC-MESSAGE-COMPOSER-4.11): a
+        /// control outside the composer focuses it with `ctx.memory_mut(|m| m.request_focus(id))`.
+        input_id(id: Id) = Some(id);
+        /// Sees pasted text first, with the range it replaces, and answers whether the composer
+        /// pastes it, refuses it or pastes a fragment in its place (`onPaste`,
+        /// RC-MESSAGE-COMPOSER-4.12).
+        on_paste(paste: impl FnMut(&ComposerPaste) -> PasteAnswer + 'a)
+            => paste = Some(Box::new(paste));
     }
 
     /// Adds one of the host's own vocabularies, opened by its character (`triggers`,

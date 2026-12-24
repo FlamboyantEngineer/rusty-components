@@ -17,7 +17,7 @@ use std::task::{Context, Poll, Waker};
 
 use crate::{
     ApprovalDecision, AttachmentData, ChatMessageData, ChatQuestionAnswer, ChatQuestionStatus,
-    ChatStreamEvent,
+    ChatStreamEvent, common::setters,
 };
 
 /// Streams the assistant's reply to the conversation, which ends with the reader's message
@@ -375,39 +375,22 @@ impl ChatFile {
         }
     }
 
-    /// Its media type.
-    #[must_use]
-    pub fn media_type(mut self, media_type: impl Into<String>) -> Self {
-        self.media_type = media_type.into();
-        self
-    }
-
-    /// Its size in bytes.
-    #[must_use]
-    pub fn size(mut self, size: u64) -> Self {
-        self.size = Some(size);
-        self
-    }
-
-    /// The host's own handle to the file.
-    #[must_use]
-    pub fn data(mut self, data: Arc<dyn Any + Send + Sync>) -> Self {
-        self.data = Some(data);
-        self
-    }
-
-    /// An image to show for the file before the host stores it.
-    #[must_use]
-    pub fn thumbnail_url(mut self, url: impl Into<String>) -> Self {
-        self.thumbnail_url = Some(url.into());
-        self
-    }
-
-    /// An image's width and height in pixels.
-    #[must_use]
-    pub fn dimensions(mut self, dimensions: egui::Vec2) -> Self {
-        self.dimensions = Some(dimensions);
-        self
+    setters! {
+        /// Its media type.
+        #[must_use]
+        media_type(media_type: impl Into<String>) = media_type.into();
+        /// Its size in bytes.
+        #[must_use]
+        size(size: u64) = Some(size);
+        /// The host's own handle to the file.
+        #[must_use]
+        data(data: Arc<dyn Any + Send + Sync>) = Some(data);
+        /// An image to show for the file before the host stores it.
+        #[must_use]
+        thumbnail_url(url: impl Into<String>) = Some(url.into());
+        /// An image's width and height in pixels.
+        #[must_use]
+        dimensions(dimensions: egui::Vec2) = Some(dimensions);
     }
 
     /// The attachment `id` for the file: its name, type, size, and the thumbnail and dimensions
