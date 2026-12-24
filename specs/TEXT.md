@@ -15,6 +15,20 @@
 - **1.4** An external link opens in a new tab, and with a URL its name ends in "(opens in a new
   tab)"; a disabled one opens nothing and does not say so (UIC-LINK-2.2).
 
+## RC-LINK-2 Host links
+
+ui-components follows a link to its own page through the provider's `navigate`
+(UIC-PROVIDER-5.2). egui knows no page origin, so the host names its own links with a predicate.
+
+- **2.1** `set_host_links(ctx, accepts)` is one policy for every widget that opens a link: a link,
+  a row or a card with an address, Markdown and the reference chips in it, a message reference,
+  comment text and a comment thread, chat and its parts, citations, the redline comparison and the
+  links of a PDF. A link `accepts` answers `true` for is never opened, on the desktop and in a web
+  page alike: the widget reports it as it reports any followed link (`clicked_link`, `opened`,
+  `clicked`). Other links open as before; without a policy every link does.
+- **2.2** `host_link_followed(ctx)` reports the accepted link followed in the pass, whichever
+  widget the reader followed it in. `clear_host_links(ctx)` removes the policy.
+
 ## RC-BADGE-1 Badge
 
 - **1.1** A pill 18, 22 or 26 px tall in tone neutral, info, success, warning or danger and

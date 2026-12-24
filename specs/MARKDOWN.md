@@ -6,8 +6,9 @@ Reference: ui-components `specs/MARKDOWN.md`, `labs/reference/markdown.css`.
 on, HTML output off) and turns its events into ui-components' node model; ui-components' own
 parser is not ported, so edge cases follow `pulldown-cmark`'s reading of CommonMark. Not ported:
 streaming (incomplete syntax, settled blocks, cached finished blocks), inline node overrides
-(`render_block` sees blocks only), formatting inside table cells and task labels (they draw
-their plain text), find highlighting, images inside a line of text (an image that shows draws on
+(`render_block` sees blocks only), formatting inside task labels (they draw their plain text),
+images and display math inside table cells (a cell draws its first run of text), find
+highlighting, images inside a line of text (an image that shows draws on
 a line of its own), the code-reads-left-to-right isolation, caller attributes and hook classes.
 
 ## RC-MARKDOWN-1 Parsing
@@ -96,6 +97,14 @@ a line of its own), the code-reads-left-to-right isolation, caller attributes an
   ones with links before and after it, so Tab goes on from link to link; the others keep the
   height they had when last drawn. In a text of more than 100 links, those near the view, the
   focused one and their neighbours are link nodes.
+- **2.19** A table cell draws its emphasis, strong text, strikethrough, code spans, links and
+  token pills and reference chips as a paragraph does; a link or a chip's link in a cell is
+  followed and reported as one in a paragraph is. The cell's node is named by its plain text.
+- **2.20** A reader selects text by dragging across it, as across any egui label, also from one
+  paragraph or cell to the next and across pills and reference chips; Ctrl+C (Cmd+C on a Mac)
+  copies the selected text whole, a chip as its label and the name it resolves to. A link or a
+  chip's link still takes a press. Turning egui's `selectable_labels` off turns selection off, as
+  the library's own pressable rows do for the text inside them.
 
 ## RC-MARKDOWN-3 Accessibility
 

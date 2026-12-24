@@ -815,6 +815,8 @@ fn menu_id(button: &Response) -> Id {
 /// (RC-MESSAGE-REFERENCE-1.2).
 fn open(ui: &Ui, href: &str, external: bool) {
     if !crate::safe_url::resolves(href) {
+        // The host may still follow it itself (RC-LINK-2.1).
+        crate::host_links::take(ui.ctx(), href);
         return;
     }
     let new_tab = external || crate::safe_url::leaves_page(href);

@@ -335,6 +335,8 @@ fn rows(
                     {
                         ui.scope(|ui| {
                             ui.visuals_mut().override_text_color = Some(theme.muted());
+                            // The row takes the press: its description selects no text.
+                            ui.style_mut().interaction.selectable_labels = false;
                             let shown = Markdown::new(("description", index), description.as_str())
                                 .images(kept.images)
                                 .show(ui);

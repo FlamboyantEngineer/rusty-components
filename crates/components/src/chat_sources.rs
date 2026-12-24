@@ -390,10 +390,7 @@ pub(crate) fn citation_card(
     let mut pinned: bool = ui.data(|data| data.get_temp(pinned_id)).unwrap_or(false);
     if response.clicked() {
         match &url {
-            Some(url) => ui.ctx().open_url(egui::OpenUrl {
-                url: url.clone(),
-                new_tab: leaves_page(url),
-            }),
+            Some(url) => crate::common::press::open_link(ui.ctx(), url, leaves_page(url)),
             None => pinned = !pinned,
         }
     }

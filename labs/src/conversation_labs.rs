@@ -590,6 +590,47 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
     );
     section(
         ui,
+        "References in comments",
+        "A comment's text takes the host's reference tokens and resolver, as Markdown does: TASK-12 draws as a resolved chip, and its link and the comment's links are reported to the host.",
+        |ui| {
+            const TEXT: &str =
+                "Blocked by TASK-12 until the [schedule](https://example.com/schedule) is final.";
+            let start = TEXT.find("TASK-12").unwrap_or(0);
+            let mut token = rusty_components::MessageToken::new(
+                rusty_components::TokenKind::Reference,
+                "task-12",
+                "TASK-12",
+            );
+            token.range = start..start + "TASK-12".len();
+            let mut comment = ThreadComment::new("r1", person("Kenji Watanabe"), TEXT)
+                .time("2025-12-15T09:00:00Z")
+                .tokens(vec![token]);
+            comment.format = rusty_components::CommentFormat::Markdown;
+            let resolve = |reference: &rusty_components::MessageReferenceData| {
+                (reference.id == "task-12").then(|| {
+                    rusty_components::MessageReferencePresentation {
+                        name: Some("Order the oven parts".into()),
+                        links: vec![rusty_components::MessageReferenceLink::new(
+                            "Open the task",
+                            Glyph::ArrowTopRightOnSquare,
+                            "#task/12",
+                        )],
+                        ..rusty_components::MessageReferencePresentation::default()
+                    }
+                })
+            };
+            let thread = CommentThread::new("lab-references", std::slice::from_ref(&comment))
+                .now(NOW)
+                .references(&resolve)
+                .width(460.0)
+                .show(ui);
+            if let Some(link) = thread.clicked_link {
+                samples.event = Some(format!("Followed {link}."));
+            }
+        },
+    );
+    section(
+        ui,
         "Mentions, emoji and reactions",
         "The reply box is a message composer: @ inserts a person as a pill and the emoji button opens the emoji picker at the caret. Mentions stay chips in the posted comment; rest on one, or press it, for the person's card. Emoji draw in color, and the face button under a comment opens the emoji picker.",
         |ui| {
