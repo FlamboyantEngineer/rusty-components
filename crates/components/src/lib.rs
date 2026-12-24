@@ -289,6 +289,7 @@ pub mod strings;
 mod swatch_color;
 #[cfg(feature = "codes")]
 mod symbol;
+mod symbol_grid;
 #[cfg(feature = "data-views")]
 mod table;
 mod tabs;
