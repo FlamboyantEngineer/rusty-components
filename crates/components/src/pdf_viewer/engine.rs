@@ -2,7 +2,7 @@
 //! natively and one job per frame on the web, where a page cannot leave the UI thread
 //! (RC-PDF-VIEWER-1.1, 2.1).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::{
@@ -121,6 +121,7 @@ impl Work {
             Self::Render(key) => Done::Rendered {
                 lifetime,
                 key,
+                missing_maps: BTreeSet::new(),
                 result: Err(format!("page {} takes too long to draw", key.page + 1)),
             },
             Self::Text(page) => Done::Text {
@@ -147,6 +148,8 @@ pub(crate) enum Done {
     Rendered {
         lifetime: u64,
         key: RenderKey,
+        /// The predefined character maps its fonts name and this build does not have.
+        missing_maps: BTreeSet<String>,
         result: Result<ColorImage, String>,
     },
     /// A page's text was read, or could not be.
@@ -209,10 +212,12 @@ impl Worker {
                 if *open_lifetime != lifetime {
                     return None;
                 }
-                let result = render(pdf, key);
+                let missing = MissingMaps::default();
+                let result = render(pdf, key, &missing);
                 Some(Done::Rendered {
                     lifetime,
                     key,
+                    missing_maps: std::mem::take(&mut lock(&missing)),
                     result,
                 })
             }
@@ -289,8 +294,30 @@ fn open(bytes: Arc<[u8]>, password: Option<&str>) -> Result<Pdf, OpenError> {
     })
 }
 
+/// The names of the predefined character maps a page asked for in vain.
+type MissingMaps = Arc<Mutex<BTreeSet<String>>>;
+
+/// The engine's settings, noting in `missing` each predefined character map this build does not
+/// have: all but the identities without the `pdf-cmaps` feature, else only ones no reader has
+/// (RC-PDF-VIEWER-2.7).
+fn settings(missing: &MissingMaps) -> InterpreterSettings {
+    let settings = InterpreterSettings::default();
+    let known = Arc::clone(&settings.cmap_resolver);
+    let missing = Arc::clone(missing);
+    InterpreterSettings {
+        cmap_resolver: Arc::new(move |name| {
+            let found = known(name);
+            if found.is_none() {
+                lock(&missing).insert(String::from_utf8_lossy(name.to_bytes()).into_owned());
+            }
+            found
+        }),
+        ..settings
+    }
+}
+
 /// Draws a page on white paper at `key`'s size; a page the engine panics on fails alone.
-fn render(pdf: &Pdf, key: RenderKey) -> Result<ColorImage, String> {
+fn render(pdf: &Pdf, key: RenderKey, missing: &MissingMaps) -> Result<ColorImage, String> {
     let page = pdf
         .pages()
         .get(key.page)
@@ -310,7 +337,7 @@ fn render(pdf: &Pdf, key: RenderKey) -> Result<ColorImage, String> {
         Some(hayro::render(
             page,
             &cache,
-            &InterpreterSettings::default(),
+            &settings(missing),
             &RenderSettings::default(),
             &PixmapSettings {
                 x_scale: target_width as f32 / width,

@@ -29,7 +29,7 @@ MANIFESTS = {ROOT / p for p in (
     "Cargo.toml", "crates/theme/Cargo.toml", "crates/components/Cargo.toml", "labs/Cargo.toml")}
 COMMANDS = {"build", "check", "clippy", "test", "run", "bench", "doc", "rustc", "rustdoc"}
 FEATURES = ("charts data-views canvas compare codes rich-text math code conversation "
-            "time-zones geist fallback-fonts monochrome-emoji color-emoji system-emoji pdf "
+            "time-zones geist fallback-fonts monochrome-emoji color-emoji system-emoji pdf pdf-cmaps "
             "persistence system-time-zones").split()
 NATIVE_LOCKS = {".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"}
 TRIPLE = re.compile(r"[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)?(?:-[a-zA-Z0-9_.]+){2,}"

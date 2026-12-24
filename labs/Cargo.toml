@@ -18,8 +18,9 @@ a11y = ["eframe/accesskit"]
 egui.workspace = true
 eframe.workspace = true
 rusty-theme.workspace = true
-# Every feature but the bundled Twemoji images, which only the native labs take: the browser
-# draws emoji in its own font (RC-LABS-2.2).
+# Every feature but the bundled Twemoji images, which only the native labs take (the browser
+# draws emoji in its own font, RC-LABS-2.2), and the PDF viewer's character maps for East Asian
+# fonts (`pdf-cmaps`), which no lab's document names.
 rusty-components = { workspace = true, features = [
   "charts", "data-views", "canvas", "compare", "codes", "rich-text", "math", "code",
   "conversation", "time-zones", "geist", "fallback-fonts", "monochrome-emoji", "system-emoji", "pdf",

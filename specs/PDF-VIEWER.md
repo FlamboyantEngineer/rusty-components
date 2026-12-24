@@ -82,6 +82,12 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   the `/Names` tree, and `GoTo`, `URI` and `Named` actions, with at most 200,000 nodes and names of
   the tree and destination dictionaries at most 4 deep, so a tree or a dictionary that holds itself
   ends; text strings are read as UTF-16 with a byte order mark, UTF-8 with one, or PDFDocEncoding.
+- **2.7** A document whose Chinese, Japanese or Korean font names a predefined character map this
+  build does not have opens and draws without that font's text. The predefined maps other than
+  `Identity-H` and `Identity-V` come with the `pdf-cmaps` feature (RC-FEATURES-1.10). A dismissible
+  warning under the toolbar says that some text may not show or be found and names the maps, and
+  `missing_character_maps` reports them, as the pages that name them are drawn; the notice returns
+  when a page names another one.
 - **2.6** A page whose bitmap fails to draw shows an inline error "Page {n} could not be drawn."
   with Retry over the page, and reports `page_error` once; other pages keep working. Retry, a new
   zoom or the page coming back into view draws it again.
