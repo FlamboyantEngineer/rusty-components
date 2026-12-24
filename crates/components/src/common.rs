@@ -664,30 +664,26 @@ pub(crate) fn remember_trail(ui: &Ui, id: egui::Id, trail: f32) {
 /// layout has left, placed by the size `add` took the pass before: next to the widget before it,
 /// aligned across as the layout asks (RC-LAYOUT-3.1). Every widget that reads its corner from the
 /// cursor starts with this.
+#[expect(clippy::expect_used, reason = "the widget is laid out exactly once")]
 pub(crate) fn upright<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let (mut add, mut inner) = (Some(add), None);
+    upright_dyn(ui, &mut |ui| inner = add.take().map(|add| add(ui)));
+    inner.expect("the widget is laid out once")
+}
+
+/// [`upright`]'s body, compiled once.
+fn upright_dyn(ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)) {
     if ui.cursor().min.is_finite() {
         return add(ui);
     }
-    let (key, last, builder) = upright_begin(ui);
-    let shown = ui.scope_builder(builder, add);
-    upright_end(ui, key, last, shown.response.rect.size());
-    shown.inner
-}
-
-/// The parts of [`upright`] that do not depend on its closure, compiled once.
-fn upright_begin(ui: &Ui) -> (egui::Id, Option<egui::Vec2>, egui::UiBuilder) {
     let key = ui
         .unique_id()
         .with(("rusty-components/upright", ui.next_auto_id()));
-    let last: Option<egui::Vec2> = memory::load(ui.ctx(), key);
+    let last: Option<Vec2> = memory::load(ui.ctx(), key);
     let builder = egui::UiBuilder::new()
         .max_rect(upright_rect(ui, last))
         .layout(egui::Layout::top_down(egui::Align::Min));
-    (key, last, builder)
-}
-
-/// Keeps the size [`upright`]'s content took, and lays the pass out again when it changed.
-fn upright_end(ui: &Ui, key: egui::Id, last: Option<egui::Vec2>, size: egui::Vec2) {
+    let size = ui.scope_builder(builder, add).response.rect.size();
     if last.is_none_or(|last| (last - size).abs().max_elem() > 0.5) {
         memory::store(ui.ctx(), key, size);
         let reason = "a widget in a layout from the end";

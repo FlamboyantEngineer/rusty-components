@@ -16,7 +16,7 @@
 
 use std::{
     any::{Any, TypeId},
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     hash::Hash,
 };
 
@@ -105,53 +105,44 @@ pub(crate) fn store_kept<T: Kept>(ctx: &Context, id: Id, state: T, persist: bool
     store(ctx, id, state);
 }
 
-/// How many passes of its window [`memo`]'s results outlive the last one that asked for them: none.
-const AT_ONCE: u64 = 1;
-
-/// How many passes of its window [`recall_drawn`] state may outlive the last one that asked for it.
-const LINGER: u64 = 64;
-
-/// What a widget keeps while it is drawn: the inputs' hash it was computed from (0 for state that
-/// has none), and the window and pass that last asked for it.
-struct Slot<V> {
-    viewport: ViewportId,
-    used: u64,
-    key: u64,
-    value: V,
+/// How long a kept value may go unasked for.
+#[derive(Clone, Copy)]
+enum Life {
+    /// [`memo`]'s results go with the first pass of their window that does not ask for them.
+    AtOnce,
+    /// [`recall_drawn`] state outlives the last pass that asked for it by some passes.
+    Lingers,
 }
 
-/// The slots of one value type that are freed once their window drew `PASSES` passes without
-/// asking for them.
-struct Slots<V, const PASSES: u64>(HashMap<Id, Slot<V>>);
-
-/// Frees what no widget asks for any more.
-trait Sweep: Any + Send + Sync {
-    /// After the pass `now` of its window; `is_open` tells whether another window still is.
-    fn sweep(&mut self, now: (ViewportId, u64), is_open: &dyn Fn(ViewportId) -> bool);
-}
-
-impl<V: 'static + Send + Sync, const PASSES: u64> Sweep for Slots<V, PASSES> {
-    fn sweep(&mut self, (viewport, pass): (ViewportId, u64), is_open: &dyn Fn(ViewportId) -> bool) {
-        // Every pass for a memo, now and then for what lingers.
-        if !pass.is_multiple_of(PASSES) {
-            return;
+impl Life {
+    /// How many passes of its window a value may go without being asked for.
+    const fn passes(self) -> u64 {
+        match self {
+            Self::AtOnce => 1,
+            Self::Lingers => 64,
         }
-        self.0.retain(|_, slot| {
-            if slot.viewport == viewport {
-                pass.saturating_sub(slot.used) < PASSES
-            } else {
-                is_open(slot.viewport)
-            }
-        });
     }
 }
 
-/// Every [`Slots`] of the application, by type. A slot's age counts the passes of its own window:
+/// What a widget keeps while it is drawn: the inputs' hash it was computed from (0 for state that
+/// has none), and the window and pass that last asked for it.
+struct Slot {
+    viewport: ViewportId,
+    used: u64,
+    key: u64,
+    value: Box<dyn Any + Send + Sync>,
+}
+
+/// Slots by the widget's id and the value's type: one table for every type, so it is compiled once.
+type Slots = HashMap<(Id, TypeId), Slot>;
+
+/// Every slot of the application. A slot's age counts the passes of its own window:
 /// a window at rest draws none while another animates, and what it shows stays (RC-MOTION-1.8).
 /// egui's own caches are swept after the pass of any window, without saying which.
 #[derive(Default)]
 struct Store {
-    slots: BTreeMap<TypeId, Box<dyn Sweep>>,
+    memos: Slots,
+    drawn: Slots,
     /// The windows drawing now and the pass each is in: several while one draws another inside it.
     passes: Vec<(ViewportId, u64)>,
 }
@@ -160,6 +151,13 @@ impl Store {
     fn now(&self, ctx: &Context) -> (ViewportId, u64) {
         let now = self.passes.last().copied();
         now.unwrap_or_else(|| (ctx.viewport_id(), ctx.cumulative_pass_nr()))
+    }
+
+    fn slots(&mut self, life: Life) -> &mut Slots {
+        match life {
+            Life::AtOnce => &mut self.memos,
+            Life::Lingers => &mut self.drawn,
+        }
     }
 }
 
@@ -173,62 +171,100 @@ impl egui::Plugin for Store {
             .push((ui.ctx().viewport_id(), ui.ctx().cumulative_pass_nr()));
     }
 
+    /// Frees what no widget asks for any more.
     fn on_end_pass(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx();
-        let now = self.now(ctx);
+        let (viewport, pass) = self.now(ctx);
         self.passes.pop();
         let is_open = |viewport| ctx.input(|input| input.raw.viewports.contains_key(&viewport));
-        for slots in self.slots.values_mut() {
-            slots.sweep(now, &is_open);
+        for life in [Life::AtOnce, Life::Lingers] {
+            // Every pass for a memo, now and then for what lingers.
+            if !pass.is_multiple_of(life.passes()) {
+                continue;
+            }
+            self.slots(life).retain(|_, slot| {
+                if slot.viewport == viewport {
+                    pass.saturating_sub(slot.used) < life.passes()
+                } else {
+                    is_open(slot.viewport)
+                }
+            });
         }
     }
 }
 
-/// Runs `with` on the slots of one type, with the window and pass that ask.
-fn slots<V, const PASSES: u64, R>(
-    ctx: &Context,
-    with: impl FnOnce(&mut HashMap<Id, Slot<V>>, (ViewportId, u64)) -> R,
-) -> Option<R>
-where
-    V: 'static + Send + Sync,
-{
+/// Runs `with` on the slots of one life, with the window and pass that ask.
+fn slots(ctx: &Context, life: Life, with: &mut dyn FnMut(&mut Slots, (ViewportId, u64))) {
     let store = ctx.plugin_or_default::<Store>();
     let mut store = store.lock();
     let now = store.now(ctx);
-    let slots: &mut dyn Any = store
-        .slots
-        .entry(TypeId::of::<Slots<V, PASSES>>())
-        .or_insert_with(|| Box::new(Slots::<V, PASSES>(HashMap::new())))
-        .as_mut();
-    let Slots(slots) = slots.downcast_mut::<Slots<V, PASSES>>()?;
-    Some(with(slots, now))
+    with(store.slots(life), now);
 }
 
 /// The value under `id` when it was kept for inputs hashing to `key`, marked as asked for in this pass.
-fn recall_slot<V, const PASSES: u64>(ctx: &Context, id: Id, key: u64) -> Option<V>
+fn recall_slot<V>(ctx: &Context, life: Life, id: Id, key: u64) -> Option<V>
 where
     V: 'static + Clone + Send + Sync,
 {
-    slots::<V, PASSES, _>(ctx, |slots, now| {
-        let slot = slots.get_mut(&id).filter(|slot| slot.key == key)?;
-        (slot.viewport, slot.used) = now;
-        Some(slot.value.clone())
-    })?
+    let mut found = None;
+    slots(ctx, life, &mut |slots, now| {
+        if let Some(slot) = slots.get_mut(&(id, TypeId::of::<V>()))
+            && slot.key == key
+        {
+            (slot.viewport, slot.used) = now;
+            found = slot.value.downcast_ref::<V>().cloned();
+        }
+    });
+    found
 }
 
-fn keep_slot<V, const PASSES: u64>(ctx: &Context, id: Id, key: u64, value: V)
+fn keep_slot<V>(ctx: &Context, life: Life, id: Id, key: u64, value: V)
 where
     V: 'static + Send + Sync,
 {
-    slots::<V, PASSES, _>(ctx, |slots, (viewport, used)| {
-        let slot = Slot {
-            viewport,
-            used,
-            key,
-            value,
-        };
-        slots.insert(id, slot);
+    set_slot(
+        ctx,
+        life,
+        (id, TypeId::of::<V>()),
+        key,
+        Some(Box::new(value)),
+    );
+}
+
+/// Keeps `value` in the slot at `place`, or frees the slot.
+fn set_slot(
+    ctx: &Context,
+    life: Life,
+    place: (Id, TypeId),
+    key: u64,
+    mut value: Option<Box<dyn Any + Send + Sync>>,
+) {
+    slots(ctx, life, &mut |slots, (viewport, used)| {
+        if let Some(value) = value.take() {
+            let slot = Slot {
+                viewport,
+                used,
+                key,
+                value,
+            };
+            slots.insert(place, slot);
+        } else {
+            slots.remove(&place);
+        }
     });
+}
+
+/// How many values of type `V` are kept.
+#[cfg(test)]
+fn count<V: 'static>(ctx: &Context, life: Life) -> usize {
+    let mut count = 0;
+    slots(ctx, life, &mut |slots, _| {
+        count = slots
+            .keys()
+            .filter(|(_, kind)| *kind == TypeId::of::<V>())
+            .count();
+    });
+    count
 }
 
 /// The result `compute` derives from `inputs` for the widget `id`: computed again only when the
@@ -255,7 +291,7 @@ pub(crate) fn recall<V>(ctx: &Context, id: Id, key: u64) -> Option<V>
 where
     V: 'static + Clone + Send + Sync,
 {
-    recall_slot::<V, AT_ONCE>(ctx, id, key)
+    recall_slot(ctx, Life::AtOnce, id, key)
 }
 
 /// Keeps `value` as the [`memo`] result under `id`, computed from inputs hashing to `key`.
@@ -263,7 +299,7 @@ pub(crate) fn remember<V>(ctx: &Context, id: Id, key: u64, value: V)
 where
     V: 'static + Send + Sync,
 {
-    keep_slot::<V, AT_ONCE>(ctx, id, key, value);
+    keep_slot(ctx, Life::AtOnce, id, key, value);
 }
 
 /// The state [`keep_drawn`] keeps under `id` while the part it belongs to is drawn: freed some
@@ -273,7 +309,7 @@ pub(crate) fn recall_drawn<V>(ctx: &Context, id: Id) -> Option<V>
 where
     V: 'static + Clone + Send + Sync,
 {
-    recall_slot::<V, LINGER>(ctx, id, 0)
+    recall_slot(ctx, Life::Lingers, id, 0)
 }
 
 /// Keeps `value` under `id` for [`recall_drawn`].
@@ -281,7 +317,7 @@ pub(crate) fn keep_drawn<V>(ctx: &Context, id: Id, value: V)
 where
     V: 'static + Send + Sync,
 {
-    keep_slot::<V, LINGER>(ctx, id, 0, value);
+    keep_slot(ctx, Life::Lingers, id, 0, value);
 }
 
 /// The state [`keep_settled`] keeps under `id`.
@@ -305,13 +341,13 @@ pub(crate) fn keep_settled<V: Temp>(ctx: &Context, id: Id, value: V, settled: bo
 /// Forgets the state [`keep_settled`] keeps under `id`.
 pub(crate) fn forget_settled<V: Temp>(ctx: &Context, id: Id) {
     ctx.data_mut(|data| data.remove::<V>(id));
-    slots::<V, LINGER, _>(ctx, |slots, _| slots.remove(&id));
+    set_slot(ctx, Life::Lingers, (id, TypeId::of::<V>()), 0, None);
 }
 
 /// How many [`memo`] results of type `V` are kept.
 #[cfg(test)]
 pub(crate) fn held<V: 'static + Send + Sync>(ctx: &Context) -> usize {
-    slots::<V, AT_ONCE, _>(ctx, |slots, _| slots.len()).unwrap_or_default()
+    count::<V>(ctx, Life::AtOnce)
 }
 
 #[cfg(test)]
@@ -425,12 +461,7 @@ mod tests {
             });
             output.textures_delta.clear();
         };
-        let kept = || {
-            [
-                held::<u8>(&ctx),
-                slots::<u8, LINGER, _>(&ctx, |slots, _| slots.len()).unwrap_or_default(),
-            ]
-        };
+        let kept = || [held::<u8>(&ctx), count::<u8>(&ctx, Life::Lingers)];
         let both = [ViewportId::ROOT, resting];
         run(ViewportId::ROOT, &both, false);
         run(resting, &both, true);
