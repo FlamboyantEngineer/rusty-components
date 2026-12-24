@@ -216,7 +216,7 @@ pub(super) fn draw(
         ));
     }
     if shown.retry {
-        out.retried = Some(id.clone());
+        out.retried = Some(id);
     }
     if let Some(Some(parts)) = shown.inner {
         out.approved = parts.approved.or(out.approved.take());
@@ -226,9 +226,6 @@ pub(super) fn draw(
         out.dismissed_question = parts.dismissed_question.or(out.dismissed_question.take());
         out.applied_code = parts.applied_code.or(out.applied_code.take());
         out.clicked_link = parts.clicked_link.or(out.clicked_link.take());
-        if let Some(attachment) = parts.retried_attachment {
-            out.retried_attachment = Some((id, attachment));
-        }
     }
 }
 
