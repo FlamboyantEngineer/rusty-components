@@ -7,6 +7,8 @@ use egui::{Event, Role, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{CommentComposer, FileUpload, FileUploadVariant, MessageComposer};
 
+use super::support::Drive as _;
+
 /// A file dropped on the window, known by its path alone.
 #[derive(Debug)]
 struct Dropped(PathBuf);
@@ -123,17 +125,11 @@ fn a_drop_without_a_pointer_goes_to_one_place() {
     drop_file(&mut harness);
     assert_eq!(harness.state().taken(), [0, 1, 0, 0]);
 
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Comment")
-        .focus();
-    harness.run();
+    harness.focus(Role::MultilineTextInput, "Comment").run();
     drop_file(&mut harness);
     assert_eq!(harness.state().taken(), [0, 1, 0, 1]);
 
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .focus();
-    harness.run();
+    harness.focus(Role::MultilineTextInput, "Message").run();
     drop_file(&mut harness);
     assert_eq!(harness.state().taken(), [0, 1, 1, 1]);
 }

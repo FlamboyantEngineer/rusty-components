@@ -7,6 +7,8 @@ use egui_kittest::{
 };
 use rusty_components::{FacetList, FacetOption, Form, list_facet_options, order_ticked};
 
+use super::support::Drive as _;
+
 fn statuses() -> Vec<FacetOption> {
     vec![
         FacetOption::new("open", "Open").count(1284),
@@ -56,10 +58,7 @@ fn heading_group_and_counted_names() {
         checkboxes(&harness),
         ["Open, 1,284", "In review, 96", "Done", "Archived, 0"]
     );
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Archived, 0")
-        .click();
-    harness.run();
+    harness.click(Role::CheckBox, "Archived, 0").run();
     assert_eq!(harness.state(), &Vec::<String>::new());
 }
 
@@ -69,14 +68,8 @@ fn heading_group_and_counted_names() {
 fn ticks_follow_option_order() {
     let mut harness = harness(statuses(), &["gone"], |list| list);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Done")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Open, 1,284")
-        .click();
-    harness.run();
+    harness.click(Role::CheckBox, "Done").run();
+    harness.click(Role::CheckBox, "Open, 1,284").run();
     assert_eq!(*harness.state(), ["open", "done", "gone"]);
     assert_eq!(
         harness
@@ -101,10 +94,7 @@ fn fold_reveals_and_folds_again() {
     toggle.click();
     harness.run();
     assert_eq!(checkboxes(&harness).len(), 8);
-    harness
-        .get_by_role_and_label(Role::Button, "Show less")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Show less").run();
     assert_eq!(checkboxes(&harness).len(), 5);
 }
 
@@ -120,14 +110,12 @@ fn search_narrows_the_values() {
     search.focus();
     harness.run();
     harness
-        .get_by_role_and_label(Role::SearchInput, "Filter Status")
-        .type_text("CAFÉ");
-    harness.run();
+        .type_in(Role::SearchInput, "Filter Status", "CAFÉ")
+        .run();
     assert_eq!(checkboxes(&harness), ["Cafe\u{301} corner"]);
     harness
-        .get_by_role_and_label(Role::SearchInput, "Filter Status")
-        .type_text("zz");
-    harness.run();
+        .type_in(Role::SearchInput, "Filter Status", "zz")
+        .run();
     harness.get_by_label("No results");
     let small = harness_small();
     assert!(small.query_by_role(Role::SearchInput).is_none());
@@ -155,10 +143,7 @@ fn selected_first_orders_ticked_values() {
     harness.run();
     assert_eq!(checkboxes(&harness)[0], "Value 3");
     // Ticking while focus is inside moves nothing under the reader.
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Value 1")
-        .click();
-    harness.run();
+    harness.click(Role::CheckBox, "Value 1").run();
     assert_eq!(
         checkboxes(&harness),
         ["Value 3", "Value 0", "Value 1", "Value 2"]
@@ -193,15 +178,10 @@ fn enter_on_a_value_submits_the_form() {
         (Vec::new(), 0),
     );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Done")
-        .focus();
-    harness.run();
-    harness.key_press(egui::Key::Enter);
-    harness.run();
+    harness.focus(Role::CheckBox, "Done").run();
+    harness.press(egui::Key::Enter).run();
     assert_eq!(harness.state(), &(Vec::new(), 1));
-    harness.key_press(egui::Key::Space);
-    harness.run();
+    harness.press(egui::Key::Space).run();
     assert_eq!(harness.state(), &(vec!["done".to_owned()], 1));
 }
 
@@ -209,10 +189,7 @@ fn enter_on_a_value_submits_the_form() {
 #[test]
 fn a_held_space_ticks_a_value_once() {
     let mut harness = harness_small();
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Done")
-        .focus();
-    harness.run();
+    harness.focus(Role::CheckBox, "Done").run();
     for repeat in [false, true] {
         harness.event(egui::Event::Key {
             key: egui::Key::Space,

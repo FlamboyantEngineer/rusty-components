@@ -13,6 +13,8 @@ use rusty_components::{
     Button, FindBar, FindOption, ReplaceMode, SearchPane, SearchResult, SearchStatus,
 };
 
+use super::support::Drive as _;
+
 /// A host of one find bar over `count` matches.
 #[derive(Default)]
 struct BarHost {
@@ -72,10 +74,7 @@ fn bar_harness(host: BarHost) -> Harness<'static, BarHost> {
 }
 
 fn focus_find(harness: &mut Harness<'_, BarHost>) {
-    harness
-        .get_by_role_and_label(Role::SearchInput, "Find")
-        .click();
-    harness.run();
+    harness.click(Role::SearchInput, "Find").run();
 }
 
 // RC-FIND-BAR-1.1, 1.2: the bar is a search landmark named "Find", and its count reads the
@@ -90,16 +89,16 @@ fn find_bar_reads_its_count() {
     });
     harness.run();
     assert_eq!(harness.query_all_by_role(Role::Search).count(), 1);
-    assert!(harness.query_by_label("2 of 5").is_some());
+    assert!(harness.shows_label("2 of 5"));
     harness.state_mut().current = None;
     harness.run();
-    assert!(harness.query_by_label("5 matches").is_some());
+    assert!(harness.shows_label("5 matches"));
     harness.state_mut().count = Some(0);
     harness.run();
-    assert!(harness.query_by_label("No results").is_some());
+    assert!(harness.shows_label("No results"));
     harness.state_mut().pending = true;
     harness.run_steps(2);
-    assert!(harness.query_by_label("Searching…").is_some());
+    assert!(harness.shows_label("Searching…"));
 }
 
 // RC-FIND-BAR-1.3: Enter steps forward and Shift+Enter back; the arrows step and are disabled
@@ -114,14 +113,9 @@ fn find_bar_steps_with_enter_and_the_arrows() {
     });
     harness.run();
     focus_find(&mut harness);
-    harness.key_press(Key::Enter);
-    harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Next match")
-        .click();
-    harness.run();
+    harness.press(Key::Enter).run();
+    harness.press_with(Modifiers::SHIFT, Key::Enter).run();
+    harness.click(Role::Button, "Next match").run();
     assert_eq!(harness.state().nexts, 2);
     assert_eq!(harness.state().previouses, 1);
     harness.state_mut().count = Some(0);
@@ -129,8 +123,7 @@ fn find_bar_steps_with_enter_and_the_arrows() {
     let next = harness.get_by_role_and_label(Role::Button, "Next match");
     assert!(next.accesskit_node().is_disabled());
     focus_find(&mut harness);
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().nexts, 2);
 }
 
@@ -145,12 +138,10 @@ fn find_bar_closes_on_escape() {
     });
     harness.run();
     focus_find(&mut harness);
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().closes, 1);
     assert_eq!(harness.state().query, "bed");
-    harness.get_by_role_and_label(Role::Button, "Close").click();
-    harness.run();
+    harness.click(Role::Button, "Close").run();
     assert_eq!(harness.state().closes, 2);
 }
 
@@ -165,32 +156,16 @@ fn find_bar_replaces() {
         ..BarHost::default()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Replace")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Replace all")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Replace with")
-        .click();
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.click(Role::Button, "Replace").run();
+    harness.click(Role::Button, "Replace all").run();
+    harness.click(Role::TextInput, "Replace with").run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().replaced, ["border", "border"]);
     assert_eq!(harness.state().replaced_all, ["border"]);
     harness.state_mut().replace_disabled = true;
     harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Replace")
-            .accesskit_node()
-            .is_disabled()
-    );
-    harness.key_press(Key::Enter);
-    harness.run();
+    assert!(harness.is_disabled(Role::Button, "Replace"));
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().replaced.len(), 2);
 }
 
@@ -205,15 +180,10 @@ fn find_bar_options_stay_open() {
         ..BarHost::default()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Find options")
-        .click();
-    harness.run();
-    harness.get_by_label("Match case").click();
-    harness.run();
+    harness.click(Role::Button, "Find options").run();
+    harness.click_label("Match case").run();
     assert!(harness.state().selected.contains("case"));
-    harness.get_by_label("Whole word").click();
-    harness.run();
+    harness.click_label("Whole word").run();
     assert_eq!(harness.state().selected.len(), 2);
 }
 
@@ -230,23 +200,13 @@ fn find_bar_moves_focus_off_a_disabled_button() {
     focus_find(&mut harness);
     // The find box's clear button, Previous match, then Next match.
     for _ in 0..3 {
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
     }
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Next match")
-            .is_focused()
-    );
-    harness.key_press(Key::Enter);
-    harness.run();
+    assert!(harness.has_focus(Role::Button, "Next match"));
+    harness.press(Key::Enter).run();
     harness.run();
     assert_eq!(harness.state().nexts, 1);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::SearchInput, "Find")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::SearchInput, "Find"));
 }
 
 /// A host of one search pane over a few paragraphs.
@@ -340,33 +300,23 @@ fn pane_harness(host: PaneHost) -> Harness<'static, PaneHost> {
 fn search_pane_lists_and_chooses_results() {
     let mut harness = pane_harness(PaneHost::default());
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Search, "Search")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ListBox, "Search results")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Search, "Search"));
+    assert!(harness.shows(Role::ListBox, "Search results"));
     let options: Vec<String> = harness
         .query_all_by_role(Role::ListBoxOption)
         .filter_map(|node| node.accesskit_node().label())
         .collect();
     assert_eq!(options.len(), 4);
     assert_eq!(options[0], "Paragraph 1 The north bed is shaded.");
-    assert!(harness.query_by_label("4 matches").is_some());
+    assert!(harness.shows_label("4 matches"));
     harness
-        .get_by_role_and_label(Role::ListBoxOption, "Paragraph 3 A path runs past the bed.")
-        .click();
-    harness.run();
+        .click(Role::ListBoxOption, "Paragraph 3 A path runs past the bed.")
+        .run();
     assert_eq!(harness.state().current.as_deref(), Some("2-21"));
-    assert!(harness.query_by_label("4 of 4").is_some());
+    assert!(harness.shows_label("4 of 4"));
     harness
-        .get_by_role_and_label(Role::ListBoxOption, "Paragraph 3 A path runs past the bed.")
-        .click();
-    harness.run();
+        .click(Role::ListBoxOption, "Paragraph 3 A path runs past the bed.")
+        .run();
     assert_eq!(harness.state().revealed, ["2-21", "2-21"]);
 }
 
@@ -376,30 +326,15 @@ fn search_pane_lists_and_chooses_results() {
 fn search_pane_steps_with_wrapping() {
     let mut harness = pane_harness(PaneHost::default());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Previous match")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Previous match").run();
     assert_eq!(harness.state().current.as_deref(), Some("2-21"));
-    harness
-        .get_by_role_and_label(Role::Button, "Next match")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Next match").run();
     assert_eq!(harness.state().current.as_deref(), Some("0-10"));
     let first = "Paragraph 1 The north bed is shaded.";
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, first)
-        .focus();
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::ListBoxOption, first)
-            .is_focused()
-    );
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.focus(Role::ListBoxOption, first).run();
+    assert!(harness.has_focus(Role::ListBoxOption, first));
+    harness.press(Key::ArrowDown).run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().current.as_deref(), Some("1-10"));
 }
 
@@ -411,18 +346,18 @@ fn search_pane_shows_its_states() {
         ..PaneHost::default()
     });
     harness.run();
-    assert!(harness.query_by_label("Type to search.").is_some());
+    assert!(harness.shows_label("Type to search."));
     harness.state_mut().query = "gravel".to_owned();
     harness.run();
     // The bar's count and the pane's message both read it.
     assert_eq!(harness.query_all_by_label("No results").count(), 2);
     harness.state_mut().status = SearchStatus::Error;
     harness.run();
-    assert!(harness.query_by_label("The search failed.").is_some());
+    assert!(harness.shows_label("The search failed."));
     assert!(harness.query_by_role(Role::Alert).is_some());
     harness.state_mut().status = SearchStatus::Unavailable;
     harness.run();
-    assert!(harness.query_by_label("Search is unavailable.").is_some());
+    assert!(harness.shows_label("Search is unavailable."));
 }
 
 // RC-SEARCH-PANE-4.1, 4.2, 3.1: the toggle shows the replace controls; Replace is disabled on a
@@ -435,36 +370,21 @@ fn search_pane_replaces_one_after_another() {
         ..PaneHost::default()
     });
     harness.run();
-    assert!(harness.query_by_label("Replace with").is_none());
-    harness
-        .get_by_role_and_label(Role::Button, "Toggle replace")
-        .click();
-    harness.run();
-    assert!(harness.query_by_label("Replace with").is_some());
-    harness
-        .get_by_role_and_label(Role::Button, "Next match")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Replace")
-        .click();
-    harness.run();
+    assert!(!harness.shows_label("Replace with"));
+    harness.click(Role::Button, "Toggle replace").run();
+    assert!(harness.shows_label("Replace with"));
+    harness.click(Role::Button, "Next match").run();
+    harness.click(Role::Button, "Replace").run();
     harness.run();
     assert_eq!(harness.state().texts[0], "The north border is shaded.");
     assert_eq!(harness.state().current.as_deref(), Some("1-10"));
     harness
-        .get_by_role_and_label(
+        .click(
             Role::ListBoxOption,
             "Paragraph 3 Can’t be replaced A path runs past the bed.",
         )
-        .click();
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Replace")
-            .accesskit_node()
-            .is_disabled()
-    );
+        .run();
+    assert!(harness.is_disabled(Role::Button, "Replace"));
 }
 
 // RC-SEARCH-PANE-3.3: only a page of rows is drawn; Show more turns to the next page.
@@ -476,10 +396,7 @@ fn search_pane_pages_its_rows() {
     });
     harness.run();
     assert_eq!(harness.query_all_by_role(Role::ListBoxOption).count(), 3);
-    harness
-        .get_by_role_and_label(Role::Button, "Show 1 more result")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Show 1 more result").run();
     harness.run();
     assert_eq!(harness.query_all_by_role(Role::ListBoxOption).count(), 1);
     assert!(
@@ -497,22 +414,13 @@ fn search_pane_pages_its_rows() {
 fn search_pane_escape_keeps_or_closes() {
     let mut harness = pane_harness(PaneHost::default());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::SearchInput, "Find")
-        .click();
-    harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.click(Role::SearchInput, "Find").run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().query, "bed");
-    assert!(
-        harness
-            .get_by_role_and_label(Role::SearchInput, "Find")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::SearchInput, "Find"));
     harness.state_mut().closable = true;
     harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().closes, 1);
 }
 
@@ -526,17 +434,11 @@ fn find_bar_focuses_and_selects_on_request() {
         ..BarHost::default()
     });
     harness.run();
-    harness.get_by_label("Elsewhere").focus();
-    harness.run();
+    harness.focus_label("Elsewhere").run();
     harness.state_mut().focus_query = true;
     harness.run();
     harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::SearchInput, "Find")
-            .accesskit_node()
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::SearchInput, "Find"));
     harness
         .input_mut()
         .events
@@ -581,10 +483,7 @@ fn search_pane_keeps_the_row_with_focus_in_view() {
         (node.rect(), node.is_focused())
     };
     let top = row(&harness, 0).0.top();
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "bed 0")
-        .focus();
-    harness.run();
+    harness.focus(Role::ListBoxOption, "bed 0").run();
     let mut last = top;
     for at in 1..=12 {
         harness.key_press(Key::ArrowDown);
@@ -602,8 +501,7 @@ fn search_pane_keeps_the_row_with_focus_in_view() {
             "row {at} is out of view, at {rect:?}"
         );
     }
-    harness.key_press(Key::End);
-    harness.run_steps(60);
+    harness.press(Key::End).run_steps(60);
     let (rect, focused) = row(&harness, 149);
     assert!(focused, "the last row has focus");
     assert!(rect.bottom() <= top + 300.5, "{rect:?}");
@@ -634,10 +532,8 @@ fn pane_of_width(width: f32) -> Harness<'static, PaneHost> {
 #[test]
 fn rc_search_pane_1_2_the_find_row_in_the_pane() {
     let wide = pane_of_width(620.0);
-    let find = wide.get_by_role_and_label(Role::SearchInput, "Find").rect();
-    let next = wide
-        .get_by_role_and_label(Role::Button, "Next match")
-        .rect();
+    let find = wide.rect_of(Role::SearchInput, "Find");
+    let next = wide.rect_of(Role::Button, "Next match");
     assert!(
         find.top() < next.bottom() && find.bottom() > next.top(),
         "one row: {find:?} {next:?}"
@@ -646,8 +542,8 @@ fn rc_search_pane_1_2_the_find_row_in_the_pane() {
         find.width() > 260.0,
         "grows past a bar's largest width: {find:?}"
     );
-    let replace = wide.get_by_label("Replace with").rect();
-    let button = wide.get_by_role_and_label(Role::Button, "Replace").rect();
+    let replace = wide.rect_of_label("Replace with");
+    let button = wide.rect_of(Role::Button, "Replace");
     assert!(
         replace.top() >= find.bottom() - 0.5,
         "the replace group below the find row"
@@ -657,19 +553,15 @@ fn rc_search_pane_1_2_the_find_row_in_the_pane() {
         "the box beside its buttons: {replace:?} {button:?}"
     );
     let narrower = pane_of_width(500.0);
-    let shrunk = narrower.get_by_label("Replace with").rect();
+    let shrunk = narrower.rect_of_label("Replace with");
     assert!(
         (replace.width() - shrunk.width() - 120.0).abs() < 4.0,
         "the box takes what the buttons leave: {replace:?} {shrunk:?}"
     );
 
     let narrow = pane_of_width(280.0);
-    let find = narrow
-        .get_by_role_and_label(Role::SearchInput, "Find")
-        .rect();
-    let next = narrow
-        .get_by_role_and_label(Role::Button, "Next match")
-        .rect();
+    let find = narrow.rect_of(Role::SearchInput, "Find");
+    let next = narrow.rect_of(Role::Button, "Next match");
     assert!(
         next.top() >= find.bottom() - 0.5,
         "the find box on its own line: {find:?} {next:?}"

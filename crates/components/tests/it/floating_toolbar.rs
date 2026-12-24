@@ -8,6 +8,8 @@ use egui_kittest::{
 
 use rusty_components::{Button, FloatingToolbar, Glyph, Input, ToggleButton};
 
+use super::support::Drive as _;
+
 struct Host {
     text: String,
     open: bool,
@@ -59,9 +61,7 @@ fn harness() -> Harness<'static, Host> {
 }
 
 fn toolbar_shown(harness: &Harness<'_, Host>) -> bool {
-    harness
-        .query_by_role_and_label(Role::Toolbar, "Format")
-        .is_some()
+    harness.shows(Role::Toolbar, "Format")
 }
 
 // RC-FLOATING-TOOLBAR-1.1, RC-FLOATING-TOOLBAR-1.2: a toolbar named by its label floats over the
@@ -70,8 +70,7 @@ fn toolbar_shown(harness: &Harness<'_, Host>) -> bool {
 fn it_floats_without_taking_focus() {
     let mut harness = harness();
     harness.run();
-    harness.get_by_label("Notes").focus();
-    harness.run();
+    harness.focus_label("Notes").run();
     assert!(toolbar_shown(&harness));
     let bold = harness.get_by_role_and_label(Role::Button, "Bold");
     let bounds = bold.accesskit_node().bounding_box().expect("bounds");
@@ -96,14 +95,12 @@ fn it_hides_with_its_target_unless_focused() {
     harness.state_mut().top = 200.0;
     harness.run();
     assert!(toolbar_shown(&harness));
-    harness.get_by_role_and_label(Role::Button, "Bold").focus();
-    harness.run();
+    harness.focus(Role::Button, "Bold").run();
     assert_eq!(harness.state().entered, 1);
     harness.state_mut().top = 40.0;
     harness.run();
     assert!(toolbar_shown(&harness));
-    harness.get_by_label("Notes").focus();
-    harness.run();
+    harness.focus_label("Notes").run();
     harness.run();
     assert_eq!(harness.state().left, 1);
     assert!(!toolbar_shown(&harness));
@@ -115,16 +112,12 @@ fn it_hides_with_its_target_unless_focused() {
 fn escape_inside_closes() {
     let mut harness = harness();
     harness.run();
-    harness.get_by_label("Notes").focus();
-    harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.focus_label("Notes").run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().closes, 0);
     assert!(toolbar_shown(&harness));
-    harness.get_by_role_and_label(Role::Button, "Bold").focus();
-    harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.focus(Role::Button, "Bold").run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().closes, 1);
     assert!(!toolbar_shown(&harness));
 }
@@ -149,8 +142,7 @@ fn a_floating_toolbar_is_one_tab_stop() {
         });
     harness.run();
     let mut focus_after = |key| {
-        harness.key_press(key);
-        harness.run();
+        harness.press(key).run();
         let focused = harness.get_by(|node| node.is_focused() && node.label().is_some());
         focused.accesskit_node().label().unwrap_or_default()
     };

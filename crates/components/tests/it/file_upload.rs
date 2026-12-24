@@ -14,6 +14,8 @@ use rusty_components::{
     FileVerdict, OfferedFile, RejectionReason,
 };
 
+use super::support::{Drive as _, primary};
+
 #[derive(Default)]
 struct UploadState {
     files: Vec<FileUploadItem>,
@@ -132,10 +134,7 @@ fn counts_listed_and_handed_on_files_against_the_limit() {
         max_files: Some(2),
         ..UploadState::default()
     });
-    harness
-        .get_by_role_and_label(Role::Button, "Upload files")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Upload files").run();
     assert_eq!(harness.state().selected, ["b.pdf"]);
     assert_eq!(
         harness.state().refused,
@@ -143,10 +142,7 @@ fn counts_listed_and_handed_on_files_against_the_limit() {
     );
     // The owner has not listed b.pdf yet: the place it took stays counted.
     harness.state_mut().chooser = vec![OfferedFile::new("d.pdf", "application/pdf", 10)];
-    harness
-        .get_by_role_and_label(Role::Button, "Upload files")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Upload files").run();
     assert_eq!(harness.state().selected, ["b.pdf"]);
     harness.get_by_role_and_label(Role::Alert, "1 file is over the file limit.");
 }
@@ -161,10 +157,7 @@ fn removes_a_file_and_keeps_focus_in_the_list() {
     });
     harness.get_by_role_and_label(Role::List, "Attachments");
     assert_eq!(harness.query_all_by_role(Role::ListItem).count(), 3);
-    harness
-        .get_by_role_and_label(Role::Button, "Remove two.pdf")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Remove two.pdf").run();
     let names: Vec<String> = harness
         .state()
         .files
@@ -172,11 +165,7 @@ fn removes_a_file_and_keeps_focus_in_the_list() {
         .map(|file| file.name.clone())
         .collect();
     assert_eq!(names, ["one.pdf", "three.pdf"]);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Remove three.pdf")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Button, "Remove three.pdf"));
 }
 
 /// RC-FILE-UPLOAD-3.10: Alt+ArrowDown on a row's handle moves the file one place.
@@ -186,10 +175,8 @@ fn moves_a_file_with_alt_and_the_arrow_keys() {
         files: listed(&["one.pdf", "two.pdf"]),
         ..UploadState::default()
     });
-    harness.get_by_label("Move one.pdf").focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
-    harness.run();
+    harness.focus_label("Move one.pdf").run();
+    harness.press_with(Modifiers::ALT, Key::ArrowDown).run();
     let state = harness.state();
     let names: Vec<&str> = state.files.iter().map(|file| file.name.as_str()).collect();
     assert_eq!(names, ["two.pdf", "one.pdf"]);
@@ -271,10 +258,7 @@ fn names_the_command_and_offers_downloads() {
 #[test]
 fn removes_and_restores_a_file() {
     let mut harness = field(&["a", "b", "c"], &["a", "b", "c"]);
-    harness
-        .get_by_role_and_label(Role::Button, "Remove b.pdf")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Remove b.pdf").run();
     let ids = |harness: &Harness<'_, FieldState>| -> Vec<String> {
         harness
             .state()
@@ -285,16 +269,9 @@ fn removes_and_restores_a_file() {
     };
     assert_eq!(ids(&harness), ["a", "c"]);
     harness.get_by_role_and_label(Role::Group, "Removed files");
-    harness
-        .get_by_role_and_label(Role::Button, "Restore b.pdf")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Restore b.pdf").run();
     assert_eq!(ids(&harness), ["a", "b", "c"]);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Removed files")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Group, "Removed files"));
 }
 
 /// RC-FILE-FIELD-1.2: a single-file field takes one file and reads `Add a file`.
@@ -429,14 +406,12 @@ fn a_form_waits_for_a_running_upload() {
             ..State::default()
         },
     );
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+    harness.click(Role::Button, "Save").run();
     assert_eq!((harness.state().submitted, harness.state().blocked), (0, 1));
     harness.get_by_label_contains("Validating");
     harness.state_mut().uploads.clear();
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+    harness.click(Role::Button, "Save").run();
     assert_eq!((harness.state().submitted, harness.state().blocked), (1, 1));
 }
 
@@ -556,14 +531,9 @@ fn a_file_removed_during_its_drag_is_not_dragged_when_it_returns() {
         ..UploadState::default()
     });
     harness.run();
-    let from = harness.get_by_label("Move one.pdf").rect().center();
-    let to = harness.get_by_label("Move three.pdf").rect().center();
-    let button = |pos, pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
+    let from = harness.rect_of_label("Move one.pdf").center();
+    let to = harness.rect_of_label("Move three.pdf").center();
+    let button = |pos, pressed| primary(pos, pressed);
     harness.event(egui::Event::PointerMoved(from));
     harness.event(button(from, true));
     harness.step();
@@ -615,18 +585,8 @@ fn a_disabled_upload_takes_nothing() {
         },
         Drops::default(),
     );
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Browse")
-            .accesskit_node()
-            .is_disabled()
-    );
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Remove report.pdf")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Browse"));
+    assert!(harness.is_disabled(Role::Button, "Remove report.pdf"));
     drop_file(&mut harness, "/tmp/contacts.csv");
     assert_eq!(harness.state().names(), Vec::<&str>::new());
 }
@@ -645,11 +605,7 @@ fn a_read_only_upload_only_lists() {
     });
     harness.get_by_role_and_label(Role::ListItem, "report.pdf");
     harness.get_by_role_and_label(Role::ListItem, "plan.pdf");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Upload files")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Upload files"));
     assert_eq!(
         harness
             .query_all_by_role(Role::Button)
@@ -682,11 +638,7 @@ fn uploading_and_failed_files_say_so() {
         bar.accesskit_node().numeric_value().map(f64::round),
         Some(40.0)
     );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ProgressIndicator, "plan.pdf")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::ProgressIndicator, "plan.pdf"));
     harness.get_by_role_and_label(Role::Alert, "The server refused it");
 }
 
@@ -717,14 +669,10 @@ fn the_owners_preview_and_actions_take_their_places() {
         0,
         "the preview's row has none"
     );
-    let cover = harness.get_by_label("Cover of report.pdf").rect();
-    let size = harness.get_by_label("10 B").rect();
-    let share = harness
-        .get_by_role_and_label(Role::Button, "Share report.pdf")
-        .rect();
-    let remove = harness
-        .get_by_role_and_label(Role::Button, "Remove report.pdf")
-        .rect();
+    let cover = harness.rect_of_label("Cover of report.pdf");
+    let size = harness.rect_of_label("10 B");
+    let share = harness.rect_of(Role::Button, "Share report.pdf");
+    let remove = harness.rect_of(Role::Button, "Remove report.pdf");
     assert!(
         cover.min.x < size.min.x,
         "the preview leads the row: {cover:?} {size:?}"
@@ -785,19 +733,15 @@ fn caller_actions_and_previews_for_held_files() {
         &["report"],
         vec![FileUploadItem::new("sending", "sending.pdf")],
     );
-    let link = harness
-        .get_by_role_and_label(Role::Link, "Download report.pdf")
-        .rect();
-    let share = harness
-        .get_by_role_and_label(Role::Button, "Share report.pdf")
-        .rect();
+    let link = harness.rect_of(Role::Link, "Download report.pdf");
+    let share = harness.rect_of(Role::Button, "Share report.pdf");
     assert!(
         share.left() >= link.right(),
         "{share:?} is not after {link:?}"
     );
-    assert!(harness.query_by_label("Preview of report.pdf").is_some());
-    assert!(harness.query_by_label("Share sending.pdf").is_none());
-    assert!(harness.query_by_label("Preview of sending.pdf").is_none());
+    assert!(harness.shows_label("Preview of report.pdf"));
+    assert!(!harness.shows_label("Share sending.pdf"));
+    assert!(!harness.shows_label("Preview of sending.pdf"));
 }
 
 /// RC-FILE-FIELD-2.5: with reordering, Alt+ArrowDown on a held file's handle moves it and commits
@@ -805,10 +749,8 @@ fn caller_actions_and_previews_for_held_files() {
 #[test]
 fn reordering_held_files_commits() {
     let mut harness = field_with_extras(&["one", "two"], Vec::new());
-    harness.get_by_label("Move one.pdf").focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
-    harness.run();
+    harness.focus_label("Move one.pdf").run();
+    harness.press_with(Modifiers::ALT, Key::ArrowDown).run();
     let order: Vec<&str> = harness
         .state()
         .value
@@ -842,12 +784,8 @@ fn files_not_committed_are_marked_added() {
             }
         })
         .collect();
-    let extra = harness
-        .get_by_role_and_label(Role::Link, "Download extra.pdf")
-        .rect();
-    let report = harness
-        .get_by_role_and_label(Role::Link, "Download report.pdf")
-        .rect();
+    let extra = harness.rect_of(Role::Link, "Download extra.pdf");
+    let report = harness.rect_of(Role::Link, "Download report.pdf");
     assert!(
         marked.iter().any(|row| row.contains_rect(extra)),
         "{marked:?}"
@@ -991,7 +929,7 @@ fn a_file_let_go_unseen_stays() {
             })
         },
         |harness| {
-            let handle = |label| harness.get_by_label(label).rect().center();
+            let handle = |label| harness.rect_of_label(label).center();
             (handle("Move one.pdf"), handle("Move three.pdf"))
         },
         |harness| {
@@ -1022,7 +960,7 @@ fn strokes_before_size(harness: &Harness<'_>) -> usize {
             _ => 0,
         }
     }
-    let size = harness.get_by_label("10 B").rect();
+    let size = harness.rect_of_label("10 B");
     let area = egui::Rect::from_min_max(egui::pos2(0.0, size.top() - 4.0), size.left_bottom());
     let shapes = &harness.output().shapes;
     shapes
@@ -1162,33 +1100,15 @@ fn rc_file_field_1_4_required_and_validated() {
 fn rc_file_field_1_5_read_only_and_disabled() {
     let read_only = checked_field(&["report"], |field| field.read_only(true));
     read_only.get_by_role_and_label(Role::Link, "Download report.pdf");
-    assert!(
-        read_only
-            .query_by_role_and_label(Role::Button, "Attachments Add a file")
-            .is_none()
-    );
-    assert!(
-        read_only
-            .query_by_role_and_label(Role::Button, "Remove report.pdf")
-            .is_none()
-    );
+    assert!(!read_only.shows(Role::Button, "Attachments Add a file"));
+    assert!(!read_only.shows(Role::Button, "Remove report.pdf"));
 
     let enabled = checked_field(&["report"], |field| field);
     let disabled = checked_field(&["report"], |field| field.enabled(false));
     for name in ["Attachments Add a file", "Remove report.pdf"] {
-        assert!(
-            disabled
-                .get_by_role_and_label(Role::Button, name)
-                .accesskit_node()
-                .is_disabled(),
-            "{name}"
-        );
+        assert!(disabled.is_disabled(Role::Button, name), "{name}");
     }
-    let row = |harness: &Harness<'_, Checked>| {
-        harness
-            .get_by_role_and_label(Role::ListItem, "report.pdf")
-            .rect()
-    };
+    let row = |harness: &Harness<'_, Checked>| harness.rect_of(Role::ListItem, "report.pdf");
     let border = |harness: &Harness<'_, Checked>| {
         crate::drawing::frame_over(&harness.output().shapes, row(harness))
             .map_or(0.0, |(_, stroke)| stroke.width)
@@ -1346,18 +1266,15 @@ fn a_long_list_draws_the_rows_in_view() {
 #[test]
 fn tab_walks_through_a_long_list() {
     let mut harness = long_list(150);
-    harness.get_by_label("Remove file 0.pdf").focus();
-    harness.run_steps(2);
+    harness.focus_label("Remove file 0.pdf").run_steps(2);
     for index in 1..40 {
         for name in ["Move", "Remove"] {
-            harness.key_press(Key::Tab);
-            harness.run_steps(2);
+            harness.press(Key::Tab).run_steps(2);
             let expected = format!("{name} file {index}.pdf");
             assert_eq!(focused_button(&harness), Some(expected));
         }
     }
-    harness.key_press(Key::Enter);
-    harness.run_steps(4);
+    harness.press(Key::Enter).run_steps(4);
     assert_eq!(harness.state().0.len(), 149);
     assert_eq!(
         focused_button(&harness).as_deref(),
