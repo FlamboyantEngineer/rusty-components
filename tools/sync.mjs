@@ -14,23 +14,12 @@
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import vm from 'node:vm';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
+import { flag, loadChromium, option, root } from './browser.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const args = process.argv.slice(2);
-const option = (name, fallback) => {
-  const index = args.indexOf(`--${name}`);
-  return index === -1 ? fallback : args[index + 1];
-};
-const check = args.includes('--check');
+const check = flag('check');
 const source = resolve(option('ui-components', join(root, '..', 'ui-components')));
-
-// Playwright is preinstalled globally in agent containers and installed by `npm ci` in tools/.
-const require = createRequire(join(root, 'tools', 'package.json'));
-const { chromium } = require('playwright');
 
 const read = (path) => readFileSync(join(source, path), 'utf8');
 const files = {
@@ -148,7 +137,7 @@ function resolveTokens(tokens) {
   return out;
 }
 
-const browser = await chromium.launch();
+const browser = await loadChromium().launch();
 const page = await browser.newPage();
 const tokens = names.map((name) => [name, kindOf(name)]).filter(([, kind]) => kind);
 const values = {};
