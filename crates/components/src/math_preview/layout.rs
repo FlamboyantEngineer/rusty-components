@@ -525,12 +525,11 @@ impl Layout<'_, '_> {
         }
         let mut laid: Option<MathBox> = None;
         for (run, own) in runs {
-            let next = match (own, self.letters.clone()) {
-                (Some(own), Some(family)) => self.run(run, style, own, [family.clone(), family]),
-                _ => {
-                    let families = [style.family(variant), FontFamily::Proportional];
-                    self.run(run, style, variant, families)
-                }
+            let next = if let (Some(own), Some(family)) = (own, self.letters.clone()) {
+                self.run(run, style, own, [family.clone(), family])
+            } else {
+                let families = [style.family(variant), FontFamily::Proportional];
+                self.run(run, style, variant, families)
             };
             if let Some(laid) = &mut laid {
                 let below = laid.ink_below.max(next.ink_below);
