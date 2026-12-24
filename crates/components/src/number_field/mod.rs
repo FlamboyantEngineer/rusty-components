@@ -339,14 +339,12 @@ impl<'a> NumberField<'a> {
         field
             .show(ui, salt, |ui, context| {
                 let (out, actual) = self.control(ui, context.id, context.control_id);
-                let report = FieldReport {
-                    validation: out.validation.clone(),
-                    note: None,
-                    control_id: Some(context.control_id),
-                    read_only: self.read_only,
+                let report = FieldReport::of(
+                    context.control_id,
+                    out.validation.clone(),
+                    self.read_only,
                     actual,
-                    focus_id: None,
-                };
+                );
                 (out, report)
             })
             .inner

@@ -432,14 +432,7 @@ impl<'a> SearchField<'a> {
                 self.read_only,
             );
         }
-        let report = FieldReport {
-            validation: validation.clone(),
-            note: None,
-            control_id: Some(control_id),
-            read_only: self.read_only,
-            actual: None,
-            focus_id: None,
-        };
+        let report = FieldReport::of(control_id, validation.clone(), self.read_only, None);
         (
             SearchFieldResponse {
                 response,

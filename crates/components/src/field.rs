@@ -214,6 +214,24 @@ pub struct FieldReport {
     pub focus_id: Option<Id>,
 }
 
+impl FieldReport {
+    /// The report of the control `control_id`, without a note and with nothing else to focus.
+    pub(crate) fn of(
+        control_id: Id,
+        validation: Validation,
+        read_only: bool,
+        actual: Option<Validation>,
+    ) -> Self {
+        Self {
+            validation,
+            control_id: Some(control_id),
+            read_only,
+            actual,
+            ..Self::default()
+        }
+    }
+}
+
 /// What a field hands the control it holds.
 #[derive(Clone, Debug)]
 pub struct FieldContext {

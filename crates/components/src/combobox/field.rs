@@ -186,14 +186,7 @@ impl<'a> ComboboxField<'a> {
                 crate::form::shows(ui, mode, memory.shown),
                 decide(&response.value),
             );
-            let report = FieldReport {
-                validation,
-                note: None,
-                control_id: Some(context.control_id),
-                read_only,
-                actual,
-                focus_id: None,
-            };
+            let report = FieldReport::of(context.control_id, validation, read_only, actual);
             (response, report)
         });
         memory::store(ui.ctx(), memory_id, memory);

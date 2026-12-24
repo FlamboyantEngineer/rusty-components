@@ -378,14 +378,12 @@ impl<'a> ExpressionField<'a> {
             response.mark_changed();
             ui.ctx().request_repaint();
         }
-        let report = FieldReport {
-            validation: validation.clone(),
-            note: None,
-            control_id: Some(context.control_id),
-            read_only: options.read_only,
+        let report = FieldReport::of(
+            context.control_id,
+            validation.clone(),
+            options.read_only,
             actual,
-            focus_id: None,
-        };
+        );
         (
             ExpressionFieldResponse {
                 response,

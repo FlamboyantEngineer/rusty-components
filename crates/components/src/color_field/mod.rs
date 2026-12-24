@@ -13,6 +13,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
+use crate::common::keys::removal_pressed;
 use crate::common::memory;
 use crate::common::text_edit::BareText;
 use crate::{
@@ -232,14 +233,7 @@ impl<'a> ColorField<'a> {
         let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport {
-                validation,
-                note: None,
-                control_id: Some(context.control_id),
-                read_only,
-                actual,
-                focus_id: None,
-            };
+            let report = FieldReport::of(context.control_id, validation, read_only, actual);
             (outcome, report)
         });
         let outcome = response.inner;
@@ -420,16 +414,17 @@ impl<'a> ColorField<'a> {
         if opener.clicked() && editable {
             outcome.open_changed = Some(memory.toggle(readable, self.allows_transparency));
         }
-        if !self.allows_typing && trigger.has_focus() && !memory.open {
-            let clear = ui.input_mut(|input| {
-                input.consume_key(Modifiers::NONE, Key::Delete)
-                    || input.consume_key(Modifiers::NONE, Key::Backspace)
-            });
-            if clear && !self.options.required && editable && self.value.is_some() {
-                *self.value = None;
-                outcome.changed = true;
-                outcome.committed = true;
-            }
+        if !self.allows_typing
+            && trigger.has_focus()
+            && !memory.open
+            && removal_pressed(ui)
+            && !self.options.required
+            && editable
+            && self.value.is_some()
+        {
+            *self.value = None;
+            outcome.changed = true;
+            outcome.committed = true;
         }
         if memory.open && ui.input(|input| input.key_pressed(Key::Escape)) {
             memory.open = false;

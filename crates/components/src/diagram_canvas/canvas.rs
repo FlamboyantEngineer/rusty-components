@@ -22,6 +22,7 @@ use super::{
     DiagramNode, DiagramNodeAddRequest, DiagramNodeState, DiagramPaletteItem, DiagramPort,
     DiagramViewport, MAX_ZOOM, MIN_ZOOM, Memory, Moving, effective_selection, node_id, select,
 };
+use crate::common::keys::removal_pressed;
 use crate::{
     SelectionMode,
     common::{
@@ -1139,10 +1140,7 @@ fn finish(
     if state.memory.viewport_active
         && ui.ctx().memory(egui::Memory::focused).is_none()
         && state.editing
-        && ui.input_mut(|input| {
-            input.consume_key(Modifiers::NONE, Key::Delete)
-                || input.consume_key(Modifiers::NONE, Key::Backspace)
-        })
+        && removal_pressed(ui)
     {
         remove(state, nodes, edges, &view.shown, None, &mut found.announce);
     }

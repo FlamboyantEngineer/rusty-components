@@ -165,12 +165,8 @@ impl<'a> MultiDateField<'a> {
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, stop, validation, actual) = self.control(ui, context.id);
             let report = FieldReport {
-                validation,
-                note: None,
-                control_id: Some(outcome.0.id),
-                read_only,
-                actual,
                 focus_id: Some(stop),
+                ..FieldReport::of(outcome.0.id, validation, read_only, actual)
             };
             (outcome, report)
         });

@@ -420,12 +420,13 @@ impl<'a> SignaturePad<'a> {
                     }
                     memory::store(ui.ctx(), id, memory);
                     let report = crate::FieldReport {
-                        validation: validation.clone(),
-                        note: None,
-                        control_id: Some(response.id),
-                        read_only: options.read_only,
-                        actual,
                         focus_id: outcome.stop,
+                        ..crate::FieldReport::of(
+                            response.id,
+                            validation.clone(),
+                            options.read_only,
+                            actual,
+                        )
                     };
                     (
                         SignaturePadResponse {

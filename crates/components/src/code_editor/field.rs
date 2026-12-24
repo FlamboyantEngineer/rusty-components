@@ -657,14 +657,12 @@ impl<'a> CodeField<'a> {
             response.mark_changed();
             ui.ctx().request_repaint();
         }
-        let report = FieldReport {
-            validation: validation.clone(),
-            note: None,
-            control_id: Some(context.control_id),
-            read_only: self.read_only,
+        let report = FieldReport::of(
+            context.control_id,
+            validation.clone(),
+            self.read_only,
             actual,
-            focus_id: None,
-        };
+        );
         (
             CodeFieldResponse {
                 response,

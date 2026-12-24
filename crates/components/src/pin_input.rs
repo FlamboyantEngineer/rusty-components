@@ -352,13 +352,9 @@ impl<'a> PinInput<'a> {
             ui.ctx().request_repaint();
         }
         let report = FieldReport {
-            validation: validation.clone(),
-            note: None,
-            control_id: Some(group_id),
-            read_only: self.options.read_only,
-            actual,
             // The group takes no focus; its active cell does.
             focus_id: Some(cell_id(group_id, active_cell(edit.value, shape.length))),
+            ..FieldReport::of(group_id, validation.clone(), self.options.read_only, actual)
         };
         (
             PinInputResponse {

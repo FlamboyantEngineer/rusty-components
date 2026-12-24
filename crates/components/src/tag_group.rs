@@ -11,6 +11,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
+use crate::common::keys::removal_pressed;
 use crate::common::memory;
 use crate::common::rove::Group;
 use crate::common::text_edit::{BareText, select_all};
@@ -606,12 +607,7 @@ impl TagsLayout<'_, '_> {
                 });
             });
         }
-        if self.removable
-            && ui.input_mut(|input| {
-                input.consume_key(Modifiers::NONE, Key::Delete)
-                    || input.consume_key(Modifiers::NONE, Key::Backspace)
-            })
-        {
+        if self.removable && removal_pressed(ui) {
             let indices = if self
                 .tags
                 .get(index)

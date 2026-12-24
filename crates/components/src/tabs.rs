@@ -4,13 +4,14 @@
 pub(crate) mod salts;
 
 use egui::{
-    Align, Align2, CornerRadius, CursorIcon, Key, Layout, Modifiers, Rect, Response, Role,
-    ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, Widget, WidgetText, accesskit::Action, pos2,
+    Align, Align2, CornerRadius, CursorIcon, Key, Layout, Rect, Response, Role, ScrollArea, Sense,
+    Stroke, Ui, UiBuilder, Vec2, Widget, WidgetText, accesskit::Action, pos2,
     scroll_area::ScrollBarVisibility, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use self::salts::Salt;
+use crate::common::keys::removal_pressed;
 use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::{Group, focus_clicked};
@@ -486,11 +487,7 @@ impl Strip<'_> {
         } else {
             None
         };
-        let deleted = closes
-            && ui.input_mut(|input| {
-                input.consume_key(Modifiers::NONE, Key::Delete)
-                    || input.consume_key(Modifiers::NONE, Key::Backspace)
-            });
+        let deleted = closes && removal_pressed(ui);
         let removal = if deleted {
             self.removal(TabRemovalKind::Close, index)
         } else {

@@ -1094,12 +1094,13 @@ impl<'a> TextField<'a> {
             ui.ctx().request_repaint();
         }
         let report = FieldReport {
-            validation: validation.clone(),
             note,
-            control_id: Some(control_id),
-            read_only: self.options.read_only,
-            actual,
-            focus_id: None,
+            ..FieldReport::of(
+                control_id,
+                validation.clone(),
+                self.options.read_only,
+                actual,
+            )
         };
         (
             TextFieldResponse {

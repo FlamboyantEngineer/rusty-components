@@ -942,14 +942,7 @@ impl<'a> TagsInput<'a> {
             response.mark_changed();
             ui.ctx().request_repaint();
         }
-        let report = FieldReport {
-            validation: validation.clone(),
-            note: None,
-            control_id: Some(input_id),
-            read_only: self.options.read_only,
-            actual,
-            focus_id: None,
-        };
+        let report = FieldReport::of(input_id, validation.clone(), self.options.read_only, actual);
         (
             TagsInputResponse {
                 response,

@@ -502,12 +502,13 @@ pub(crate) fn show_pick_field<T: Clone + PartialEq>(
                         ui.ctx().request_repaint();
                     }
                     let report = crate::FieldReport {
-                        validation: validation.clone(),
-                        note: None,
-                        control_id: Some(response.id),
-                        read_only: options.read_only,
-                        actual,
                         focus_id: control.stop,
+                        ..crate::FieldReport::of(
+                            response.id,
+                            validation.clone(),
+                            options.read_only,
+                            actual,
+                        )
                     };
                     own_name = name;
                     (

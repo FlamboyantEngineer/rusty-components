@@ -10,6 +10,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
+use crate::common::keys::removal_pressed;
 use crate::common::memory;
 use crate::{
     Button, FieldReport, Glyph, Placement, PlacementAlign, Validation,
@@ -249,14 +250,7 @@ impl<'a> CascaderField<'a> {
         let read_only = self.options.read_only;
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport {
-                validation,
-                note: None,
-                control_id: Some(context.control_id),
-                read_only,
-                actual,
-                focus_id: None,
-            };
+            let report = FieldReport::of(context.control_id, validation, read_only, actual);
             (outcome, report)
         });
         let outcome = response.inner;
@@ -442,15 +436,15 @@ impl<'a> CascaderField<'a> {
             }
         }
         // Delete or Backspace clears an optional value (RC-CASCADER-FIELD-1.3).
-        if trigger.has_focus() && !memory.open {
-            let clear = ui.input_mut(|input| {
-                input.consume_key(Modifiers::NONE, Key::Delete)
-                    || input.consume_key(Modifiers::NONE, Key::Backspace)
-            });
-            if clear && !self.options.required && editable && self.value.is_some() {
-                *self.value = None;
-                outcome.changed = true;
-            }
+        if trigger.has_focus()
+            && !memory.open
+            && removal_pressed(ui)
+            && !self.options.required
+            && editable
+            && self.value.is_some()
+        {
+            *self.value = None;
+            outcome.changed = true;
         }
         if memory.open && ui.input(|input| input.key_pressed(Key::Escape)) {
             memory.open = false;
