@@ -6,8 +6,7 @@ Not ported: the exit animation (the palette fades in at `--ref-duration-fast` an
 the scrim blur (egui cannot blur), commands as children, `path`/`defaultPath` and controlled typed
 text (each opening starts on the first page with an empty field; `query` reports the text),
 claiming a chord among several mounted palettes (the first palette drawn takes the press),
-matching a chord by the key's US-layout place, virtualization (every command is laid out, rows out
-of view are not painted), caller attributes and hook classes.
+matching a chord by the key's US-layout place, forcing virtualization on or off, caller attributes and hook classes.
 
 ## RC-COMMAND-PALETTE-1 Dialog
 
@@ -53,6 +52,13 @@ of view are not painted), caller attributes and hook classes.
   keeps focus, and above it Back (a ghost icon button) and the page title (the command's label)
   show. Back, or Escape or Backspace on the empty field of an inner page, returns to the page
   before and restores the text typed there.
+
+- **2.9** On a page of more than 100 commands, counted before the typed text narrows them, only the
+  rows in view, the highlighted one and the one with the focus are laid out and reach assistive
+  technology; the arrows, typing and the scrollbar reach every command as without it, and the
+  highlighted row stays in the tree as the field's active descendant. The commands are ranked again
+  only when the typed text, the page or a command changes; a caller's `filter` is asked each frame,
+  since what it answers may depend on more.
 
 ## RC-COMMAND-PALETTE-3 Accessibility
 

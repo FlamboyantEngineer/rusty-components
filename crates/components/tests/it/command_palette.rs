@@ -428,3 +428,105 @@ fn loading_shows_a_spinner_and_reports_the_query() {
     );
     assert!(harness.query_by_label("No results").is_none());
 }
+
+/// Commands of every kind of row: plain, described, in sections and between lines.
+fn many(count: usize) -> Vec<CommandEntry> {
+    (0..count)
+        .map(|index| {
+            let command = Command::new(format!("c{index}"), format!("Command {index}"));
+            match index % 10 {
+                3 => command.description("What it does").into(),
+                6 => CommandEntry::section(format!("Group {index}"), vec![command.into()]),
+                9 => CommandEntry::Separator,
+                _ => command.into(),
+            }
+        })
+        .collect()
+}
+
+// RC-COMMAND-PALETTE-2.9: a page of more than 100 commands makes only the rows in view, whether the
+// text is blank or narrows them; one of up to 100 makes every row.
+#[test]
+fn a_long_page_makes_only_the_rows_in_view() {
+    for (count, windowed) in [(100, false), (5_000, true)] {
+        let mut harness = harness();
+        harness.state_mut().entries = many(count);
+        open_from_notes(&mut harness);
+        let made = items(&harness).len();
+        assert_eq!(made < 30, windowed, "{made} of {count}");
+        assert_eq!(highlighted(&harness), ["Command 0"]);
+        harness.get_by_role(Role::SearchInput).type_text("command");
+        harness.run();
+        let made = items(&harness).len();
+        assert_eq!(made < 30, windowed, "{made} of {count} typed");
+    }
+}
+
+// RC-COMMAND-PALETTE-2.3, RC-COMMAND-PALETTE-2.9: on a long page the arrows and typing show the
+// highlighted command in the panel, however the rows between differ in height, and Enter runs it.
+#[test]
+fn a_long_page_shows_the_highlighted_command() {
+    let mut harness = harness();
+    harness.state_mut().entries = many(2_000);
+    open_from_notes(&mut harness);
+    let shown = |harness: &Harness<'_, Host>, label: &str| {
+        let row = harness.get_by_role_and_label(Role::MenuItem, label).rect();
+        let search = harness.get_by_role(Role::SearchInput).rect();
+        let bottom = 600.0 * 0.12 + 600.0_f32 * 0.76;
+        assert!(row.min.y >= search.max.y - 0.5, "{label}: {row:?}");
+        assert!(row.max.y <= bottom, "{label}: {row:?}");
+        assert_eq!(highlighted(harness), [label]);
+    };
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    shown(&harness, "Command 1998");
+    for _ in 0..12 {
+        harness.key_press(Key::ArrowUp);
+        harness.run();
+    }
+    shown(&harness, "Command 1985");
+    harness
+        .get_by_role(Role::SearchInput)
+        .type_text("command 77");
+    harness.run();
+    shown(&harness, "Command 77");
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    shown(&harness, "Command 177");
+    harness.key_press(Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().actions, ["c177"]);
+}
+
+// RC-COMMAND-PALETTE-2.9: a wheel turn over a long page brings its later rows, each where its
+// neighbours end.
+#[test]
+fn a_long_page_scrolls_without_gaps() {
+    let mut harness = harness();
+    harness.state_mut().entries = many(2_000);
+    open_from_notes(&mut harness);
+    harness.hover_at(egui::pos2(400.0, 300.0));
+    for _ in 0..20 {
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -400.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        harness.run();
+    }
+    let mut rows: Vec<(f32, f32)> = harness
+        .query_all_by_role(Role::MenuItem)
+        .chain(harness.query_all_by_role(Role::Heading))
+        .map(|node| (node.rect().min.y, node.rect().max.y))
+        .filter(|(top, bottom)| *bottom > 150.0 && *top < 500.0)
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(rows.len() > 8, "{} rows", rows.len());
+    for pair in rows.windows(2) {
+        let gap = pair[1].0 - pair[0].1;
+        // A line between groups is nine points tall.
+        assert!((0.5..=11.5).contains(&gap), "{rows:?}");
+    }
+}
