@@ -15,6 +15,8 @@
 
 - **1.1** A radio sets the bound value to its own on click and on Space; the current one draws a
   filled dot. Enter leaves the value, and submits the form around it (RC-FORM-1.9).
+- **1.2** The mark is the choice group's (RC-CHOICE-GROUP-1.5): the ring thickens to its dot over
+  `--ref-duration-fast` as the radio is picked, and thins back as another is.
 
 ## RC-SWITCH-1 Switch
 

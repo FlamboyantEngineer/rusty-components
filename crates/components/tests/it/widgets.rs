@@ -1284,6 +1284,40 @@ fn choice_groups_lay_out_and_size_their_choices() {
     }
 }
 
+// RC-CHOICE-1.2: a radio on its own draws the group's ring, thickening to its dot as it is picked.
+#[test]
+fn a_radio_alone_thickens_its_ring() {
+    let mut harness = Harness::new_ui_state(
+        |ui, fruit: &mut u32| {
+            ui.add(rusty_components::Radio::new(fruit, 1, "Apple"));
+        },
+        0,
+    );
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let side = rusty_components::Size::Md.mark_size(theme.tokens);
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = theme.tokens.duration_fast);
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Apple")
+        .click();
+    let mut inner = Vec::new();
+    for _ in 0..30 {
+        harness.step();
+        let dots = filled_circles(&harness, theme.on_fill());
+        inner.extend(dots.into_iter().map(|(_, radius)| radius));
+    }
+    assert_eq!(*harness.state(), 1);
+    let rest = side * 0.2;
+    assert!(
+        inner.iter().any(|radius| *radius > rest + 0.5)
+            && inner
+                .last()
+                .is_some_and(|radius| (radius - rest).abs() < 0.01),
+        "thins from the whole mark to the dot: {inner:?}"
+    );
+}
+
 // RC-CHOICE-GROUP-1.5: a picked ring thickens from 1 px to 30% of its size, over the fast duration.
 #[test]
 fn a_picked_ring_thickens() {
