@@ -2,6 +2,7 @@
 //! URL the value keeps (RC-SIGNATURE-PAD-4).
 
 use super::path::ImageSignature;
+use crate::common::part::slice_part;
 use crate::{format_bytes, strings};
 
 /// The image types a signature accepts.
@@ -41,8 +42,8 @@ fn sniff(bytes: &[u8]) -> Option<&'static str> {
     } else if bytes.starts_with(b"GIF8") {
         Some("image/gif")
     } else if bytes.len() >= 12
-        && bytes.get(..4).unwrap_or_default() == b"RIFF"
-        && bytes.get(8..12).unwrap_or_default() == b"WEBP"
+        && slice_part(bytes, ..4) == b"RIFF"
+        && slice_part(bytes, 8..12) == b"WEBP"
     {
         Some("image/webp")
     } else {

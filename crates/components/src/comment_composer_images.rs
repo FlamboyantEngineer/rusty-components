@@ -8,6 +8,8 @@ use std::ops::Range;
 use egui::{Rect, Sense, Ui, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
+use crate::common::part::{slice_part, str_part};
 use crate::{
     Button, CommentImageData, CommentImageSegment, CommentImageSize, DropdownMenu, Glyph,
     ImageResolver, InlineError, Input, ProgressBar, Variant, parse_comment_images,
@@ -147,7 +149,7 @@ fn alt_runs(raw: &str, start: usize, sized: bool) -> Vec<Range<usize>> {
         // The size word goes with its bar, and the spaces before the bar.
         runs.retain(|run| run.start < bar);
         if let Some(last) = runs.last_mut() {
-            let shown = raw.get(last.start..bar).unwrap_or_default();
+            let shown = str_part(raw, last.start..bar);
             last.end = last.start + shown.trim_end_matches(' ').len();
         }
         runs.retain(|run| !run.is_empty());
@@ -163,7 +165,7 @@ pub(crate) fn image_tokens(text: &str, pictures: &Pictures<'_>) -> Vec<Token> {
     draft_images(text)
         .into_iter()
         .map(|draft| {
-            let raw = text.get(draft.range.clone()).unwrap_or_default();
+            let raw = str_part(text, draft.range.clone());
             let picture = pictures.of(&draft.image);
             Token {
                 shown: alt_runs(raw, draft.range.start, draft.image.size.is_some()),
@@ -221,19 +223,19 @@ pub(crate) fn insert_image_line(
     }
     let caret = caret.min(text.len());
     let mut line = String::new();
-    if caret > 0 && !text.get(..caret).unwrap_or_default().ends_with('\n') {
+    if caret > 0 && !str_part(text, ..caret).ends_with('\n') {
         line.push('\n');
     }
     line.push_str(&tokens.join(" "));
     let mut after = caret + line.len();
-    if !text.get(caret..).unwrap_or_default().starts_with('\n') {
+    if !str_part(text, caret..).starts_with('\n') {
         line.push('\n');
         after += 1;
     }
     let mut out = String::with_capacity(text.len() + line.len());
-    out.push_str(text.get(..caret).unwrap_or_default());
+    out.push_str(str_part(text, ..caret));
     out.push_str(&line);
-    out.push_str(text.get(caret..).unwrap_or_default());
+    out.push_str(str_part(text, caret..));
     (out, after)
 }
 
@@ -251,13 +253,13 @@ pub(crate) fn rewrite_image(
         None => String::new(),
     };
     let mut end = range.end;
-    if image.is_none() && text.get(end..).unwrap_or_default().starts_with(' ') {
+    if image.is_none() && str_part(text, end..).starts_with(' ') {
         end += 1;
     }
     format!(
         "{}{token}{}",
-        text.get(..range.start).unwrap_or_default(),
-        text.get(end..).unwrap_or_default()
+        str_part(text, ..range.start),
+        str_part(text, end..)
     )
 }
 
@@ -313,9 +315,7 @@ pub(crate) fn image_list(
         ui.push_id(("image", index), |ui| {
             let row = Row {
                 draft,
-                occurrence: images
-                    .get(..index)
-                    .unwrap_or_default()
+                occurrence: slice_part(&images, ..index)
                     .iter()
                     .filter(|d| d.image.source == draft.image.source)
                     .count(),
@@ -326,7 +326,7 @@ pub(crate) fn image_list(
         });
     }
     if let Some(editing) = editing {
-        ui.data_mut(|d| d.insert_temp(editing_id, editing));
+        memory::store(ui.ctx(), editing_id, editing);
     }
     events
 }
@@ -575,12 +575,12 @@ mod tests {
         let shown: String = tokens[0]
             .shown
             .iter()
-            .map(|r| text.get(r.clone()).unwrap_or_default())
+            .map(|r| str_part(text, r.clone()))
             .collect();
         assert_eq!(shown, "Pump | curve");
         assert_eq!(tokens[0].picture.as_deref(), Some("bytes://asset:1"));
         assert_eq!(
-            text.get(tokens[0].range.clone()).unwrap_or_default(),
+            str_part(text, tokens[0].range.clone()),
             r"![Pump \| curve | small](asset:1)"
         );
     }

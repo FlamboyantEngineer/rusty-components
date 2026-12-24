@@ -3,6 +3,8 @@
 
 mod model;
 
+use crate::common::memory;
+use crate::common::part::slice_part;
 use crate::common::reveal::RevealingScroll as _;
 use crate::fit::{Step, Typeahead, TypeaheadFold, nearest_remaining_by, page_target, step_target};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -25,7 +27,7 @@ use crate::{
         paint_focus_inset, press,
         selection::{Range, Select, Selecting, between, clear},
     },
-    feedback::{EmptyState, EmptyVariant, InlineError},
+    feedback::{EmptyState, InlineError},
     menu::{
         context_menu_shortcut, keyed_context_menu, keyed_context_menu_id, pointer_context_menu,
     },
@@ -651,7 +653,7 @@ impl<'a> Tree<'a> {
         actions: &mut dyn FnMut(&mut Ui, &TreeNode),
     ) -> TreeResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: TreeMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: TreeMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let visits = preorder(nodes);
         // Forget requests for branches that left (RC-TREE-2.4).
         if !memory.requested.is_empty() {
@@ -851,7 +853,7 @@ impl<'a> Tree<'a> {
                 node.set_busy();
             }
         });
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         response
     }
 
@@ -922,16 +924,7 @@ impl<'a> Tree<'a> {
     fn empty_or_loading(&self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.add_space(6.0); // .ui-tree__empty padding-inline: 6px
-            if self.loading {
-                EmptyState::new("Loading")
-                    .variant(EmptyVariant::Loading)
-                    .size(Size::Sm)
-                    .show(ui, |_| {});
-            } else if let Some(empty) = &self.empty {
-                EmptyState::new(empty.as_str())
-                    .size(Size::Sm)
-                    .show(ui, |_| {});
-            }
+            EmptyState::show_small(ui, self.loading, self.empty.as_deref());
         });
     }
 
@@ -969,10 +962,7 @@ impl<'a> Tree<'a> {
                 pass.response.load.push((id.clone(), LoadReason::Retry));
             }
         } else {
-            EmptyState::new("Loading")
-                .variant(EmptyVariant::Loading)
-                .size(Size::Sm)
-                .show(&mut child, |_| {});
+            EmptyState::show_small(&mut child, true, None);
             if !self.pending.contains(id) && pass.memory.requested.insert(id.clone()) {
                 pass.response.load.push((id.clone(), LoadReason::Initial));
             }
@@ -1106,7 +1096,7 @@ impl<'a> Tree<'a> {
         }
         // Trailing actions, measured last frame.
         let trail_key = row_id.with("trail");
-        let trail_width: f32 = ui.data(|data| data.get_temp(trail_key)).unwrap_or(0.0);
+        let trail_width: f32 = memory::load(ui.ctx(), trail_key).unwrap_or(0.0);
         let right = rect.max.x - 6.0; // padding-inline-end: 6px
         let trail_rect = Rect::from_min_max(
             pos2(right - trail_width, rect.min.y),
@@ -1461,16 +1451,11 @@ impl<'a> Tree<'a> {
         } else if pressed(Key::ArrowRight) {
             if node.expandable() && !node.disabled {
                 if expanded {
-                    target = rows
-                        .get(place + 1..)
-                        .unwrap_or_default()
-                        .iter()
-                        .copied()
-                        .find(|next| {
-                            visits.get(*next).is_some_and(|next| {
-                                next.parent == Some(focused) && !next.node.disabled
-                            })
-                        });
+                    target = slice_part(rows, place + 1..).iter().copied().find(|next| {
+                        visits
+                            .get(*next)
+                            .is_some_and(|next| next.parent == Some(focused) && !next.node.disabled)
+                    });
                 } else {
                     pass.toggle_expanded(&node.id, true);
                 }

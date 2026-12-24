@@ -15,6 +15,7 @@ use rusty_theme::{Size, Theme, Weight};
 pub use decimal::{Decimal, DecimalError, Rounding};
 pub use rules::CommitBehavior;
 
+use crate::common::access::Describe as _;
 use crate::common::text_edit::{BareText, set_caret};
 use crate::{
     Glyph,
@@ -338,14 +339,12 @@ impl<'a> NumberField<'a> {
         field
             .show(ui, salt, |ui, context| {
                 let (out, actual) = self.control(ui, context.id, context.control_id);
-                let report = FieldReport {
-                    validation: out.validation.clone(),
-                    note: None,
-                    control_id: Some(context.control_id),
-                    read_only: self.read_only,
+                let report = FieldReport::of(
+                    context.control_id,
+                    out.validation.clone(),
+                    self.read_only,
                     actual,
-                    focus_id: None,
-                };
+                );
                 (out, report)
             })
             .inner
@@ -423,11 +422,7 @@ impl<'a> NumberField<'a> {
 
         // The adornments, in the number's type (`margin-inline: 8px`).
         let font = theme.control_font(self.size, Weight::Regular);
-        let text_color = if ui.is_enabled() {
-            theme.text()
-        } else {
-            theme.disabled(theme.text())
-        };
+        let text_color = theme.faded(theme.text(), ui.is_enabled());
         let mut adornment = |ui: &mut Ui, text: &Option<String>, start: bool| {
             let Some(text) = text else { return };
             let galley = crate::common::galley(ui, text.as_str(), font.clone());
@@ -561,7 +556,7 @@ impl<'a> NumberField<'a> {
                 // Out of the tab order, as a spinbutton's buttons are.
                 let sense = crate::common::mark_sense(active);
                 let button = ui.interact(rect, id.with(("step", up)), sense);
-                button.widget_info(|| WidgetInfo::labeled(egui::Role::Button, active, &name));
+                button.describe(&|| WidgetInfo::labeled(egui::Role::Button, active, &name));
                 paint_stepper(ui, &theme, &button, rect, up, active, self.size);
                 if button.clicked() {
                     if let Some(next) = step(up, &mut draft, self.value) {
@@ -723,11 +718,7 @@ fn paint_stepper(
     } else {
         theme.surface()
     };
-    let fill = if ui.is_enabled() {
-        fill
-    } else {
-        theme.disabled(fill)
-    };
+    let fill = theme.faded(fill, ui.is_enabled());
     let corner = rusty_theme::radius(theme.tokens.radius - 1.0);
     let rounding = if up {
         egui::CornerRadius {
@@ -760,11 +751,7 @@ fn paint_stepper(
         Size::Lg => theme.tokens.icon_size_lg,
     };
     let color = if active { theme.text() } else { theme.muted() };
-    let color = if ui.is_enabled() {
-        color
-    } else {
-        theme.disabled(color)
-    };
+    let color = theme.faded(color, ui.is_enabled());
     let glyph = if up { Glyph::Plus } else { Glyph::Minus };
     glyph.paint(
         painter,

@@ -313,9 +313,9 @@ fn salts<T: PartialEq + Clone + Send + Sync + 'static>(
         .map(|key| (key.clone(), label(key).text().to_owned()))
         .collect();
     let kept = root.with("tab-salts");
-    let mut salts: Vec<(T, Salt)> = ui.data(|data| data.get_temp(kept)).unwrap_or_default();
+    let mut salts: Vec<(T, Salt)> = memory::load(ui.ctx(), kept).unwrap_or_default();
     salts::by_key(&mut salts, &keys);
-    ui.data_mut(|data| data.insert_temp(kept, salts.clone()));
+    memory::store(ui.ctx(), kept, salts.clone());
     salts
 }
 

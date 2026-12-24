@@ -7,6 +7,8 @@ use std::ops::Range;
 use egui::{Id, Ui, text_edit::TextEditState};
 
 use super::indent::Edit;
+use crate::common::part::str_part;
+use crate::common::{letters::is_mark, text_edit::byte_range};
 
 /// The pairs an opener starts.
 fn partner(opener: char) -> Option<char> {
@@ -53,7 +55,7 @@ fn pair_follows(rest: &str) -> bool {
 /// Whether the text before `at` ends with a word character: a letter, a decimal digit, `_` or
 /// `$`, after any combining marks (`afterWordCharacter`).
 fn after_word(source: &str, at: usize) -> bool {
-    let mut before = source.get(..at).unwrap_or_default().chars().rev();
+    let mut before = str_part(source, ..at).chars().rev();
     let mut c = before.next();
     while let Some(mark) = c
         && is_mark(mark)
@@ -63,23 +65,14 @@ fn after_word(source: &str, at: usize) -> bool {
     c.is_some_and(|c| c.is_alphabetic() || c.is_numeric() || c == '_' || c == '$')
 }
 
-/// Whether `c` is a combining mark.
-fn is_mark(c: char) -> bool {
-    use unicode_general_category::GeneralCategory as G;
-    matches!(
-        unicode_general_category::get_general_category(c),
-        G::NonspacingMark | G::SpacingMark | G::EnclosingMark
-    )
-}
-
 /// An opener or quote typed (RC-CODE-EDITOR-6.4): over a selection it wraps it; at a caret before
 /// the end, space, a closer, `,`, `;` or `:` it goes in with its partner, the caret between them
 /// (a quote not right after a word character). `None` lets the character in alone.
 pub(crate) fn insert_pair(source: &str, selection: Range<usize>, typed: char) -> Option<Edit> {
     let closer = partner(typed)?;
-    let selected = source.get(selection.clone()).unwrap_or_default();
+    let selected = str_part(source, selection.clone());
     if selected.is_empty()
-        && (!pair_follows(source.get(selection.end..).unwrap_or_default())
+        && (!pair_follows(str_part(source, selection.end..))
             || (is_quote(typed) && after_word(source, selection.start)))
     {
         return None;
@@ -94,12 +87,12 @@ pub(crate) fn insert_pair(source: &str, selection: Range<usize>, typed: char) ->
 
 /// A closer typed right before the same closer the editor inserted steps over it.
 pub(crate) fn skip_closer(source: &str, caret: usize, typed: char) -> Option<Edit> {
-    (source.get(caret..).unwrap_or_default().starts_with(typed)
-        && (is_closer(typed) || is_quote(typed)))
-    .then(|| {
-        let after = caret + typed.len_utf8();
-        edit(after..after, "", after..after)
-    })
+    (str_part(source, caret..).starts_with(typed) && (is_closer(typed) || is_quote(typed))).then(
+        || {
+            let after = caret + typed.len_utf8();
+            edit(after..after, "", after..after)
+        },
+    )
 }
 
 /// Backspace between an empty pair deletes both characters.
@@ -108,20 +101,12 @@ pub(crate) fn delete_pair(source: &str, selection: Range<usize>) -> Option<Edit>
         return None;
     }
     let caret = selection.start;
-    let before = source
-        .get(..caret)
-        .unwrap_or_default()
-        .chars()
-        .next_back()?;
+    let before = str_part(source, ..caret).chars().next_back()?;
     let closer = partner(before)?;
-    source
-        .get(caret..)
-        .unwrap_or_default()
-        .starts_with(closer)
-        .then(|| {
-            let start = caret - before.len_utf8();
-            edit(start..caret + closer.len_utf8(), "", start..start)
-        })
+    str_part(source, caret..).starts_with(closer).then(|| {
+        let start = caret - before.len_utf8();
+        edit(start..caret + closer.len_utf8(), "", start..start)
+    })
 }
 
 /// Text with CRLF and CR as LF, as a native text area reads it (RC-CODE-EDITOR-1.1).
@@ -129,34 +114,10 @@ pub(crate) fn normalize_line_breaks(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-/// The byte offset of char `index` in `text`; past the end, its length.
-pub(crate) fn char_to_byte(text: &str, index: usize) -> usize {
-    text.char_indices()
-        .nth(index)
-        .map_or(text.len(), |(at, _)| at)
-}
-
 /// The selection of the text area `id`, in bytes of `text`; `None` before it has one.
 pub(crate) fn selection(ui: &Ui, id: Id, text: &str) -> Option<Range<usize>> {
     let range = TextEditState::load(ui.ctx(), id)?.cursor.char_range()?;
     Some(byte_range(text, &range))
-}
-
-/// The chars `range` selects, in bytes of `text`, counted from its start once.
-pub(crate) fn byte_range(text: &str, range: &egui::text::CCursorRange) -> Range<usize> {
-    let [start, end] = range.sorted_cursors();
-    let from = char_to_byte(text, start.index.0);
-    let rest = text.get(from..).unwrap_or_default();
-    from..from + char_to_byte(rest, end.index.0 - start.index.0)
-}
-
-/// The char index of byte `at` in `text`; of the character it lies in when it is inside one, so an
-/// offset into the text of a moment ago never ends the application (RC-CODE-EDITOR-1.11).
-pub(crate) fn byte_to_char(text: &str, at: usize) -> usize {
-    text.get(..text.floor_char_boundary(at))
-        .unwrap_or_default()
-        .chars()
-        .count()
 }
 
 #[cfg(test)]
@@ -178,27 +139,6 @@ mod tests {
         assert!(insert_pair("é\u{301}", 4..4, '"').is_none());
         let (text, selection) = apply("a b", &insert_pair("a b", 0..1, '"').unwrap());
         assert_eq!((text.as_str(), selection), ("\"a\" b", 1..2));
-    }
-
-    // RC-CODE-EDITOR-1.11: an offset inside a character counts as the character's start.
-    #[test]
-    fn an_offset_inside_a_character_is_its_start() {
-        assert_eq!(byte_to_char("aé日", 2), 1);
-        assert_eq!(byte_to_char("aé日", 5), 2);
-        assert_eq!(byte_to_char("aé日", 99), 3);
-    }
-
-    #[test]
-    fn a_selection_is_the_same_place_in_bytes() {
-        use egui::text::{CCursor, CCursorRange};
-        let range = |from, to| {
-            let range = CCursorRange::two(CCursor::new(from), CCursor::new(to));
-            byte_range("aé日b", &range)
-        };
-        assert_eq!(range(1, 3), 1..6);
-        assert_eq!(range(3, 1), 1..6);
-        assert_eq!(range(2, 2), 3..3);
-        assert_eq!(range(3, 99), 6..7);
     }
 
     #[test]

@@ -12,6 +12,7 @@ use super::{
     tree::{Content, Node, Scalar, Step},
     value::{is_equal, to_text},
 };
+use crate::common::sort::OrderOnce as _;
 use crate::strings;
 
 /// A JSON Schema `type`.
@@ -484,7 +485,7 @@ pub(crate) fn validate(node: &Node, schema: &JsonSchema) -> Vec<SchemaIssue> {
         }
         issues.append(&mut new_issues);
     }
-    issues.sort_by_key(|issue| issue.start);
+    issues.order_by_key(|issue| issue.start);
     issues.truncate(MAX_ISSUES);
     issues
 }
@@ -510,7 +511,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::json::tree::parse_tree;
+    use crate::{common::part::str_part, json::tree::parse_tree};
 
     fn problems(source: &str, schema: &JsonSchema) -> Vec<(String, String)> {
         parse_tree(source)
@@ -519,10 +520,7 @@ mod tests {
             .into_iter()
             .map(|issue| {
                 (
-                    source
-                        .get(issue.start..issue.end)
-                        .unwrap_or_default()
-                        .to_owned(),
+                    str_part(source, issue.start..issue.end).to_owned(),
                     issue.message,
                 )
             })

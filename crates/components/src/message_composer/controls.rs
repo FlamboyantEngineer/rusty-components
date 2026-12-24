@@ -4,6 +4,7 @@
 use egui::{Popup, PopupCloseBehavior, Rect, RectAlign, Response, Ui};
 use rusty_theme::Size;
 
+use crate::common::access::accesskit_node;
 use crate::{
     Button, EmojiPicker, Glyph, Menu, MenuItem, Placement, PlacementAlign, Variant,
     menu::{Trigger, show_menu_closing},
@@ -622,8 +623,8 @@ impl ComposerControls<'_> {
         }
         let response = ui.add(button);
         if let Some(chord) = state.chord.filter(|_| !state.stop) {
-            ui.ctx().accesskit_node_builder(response.id, |node| {
-                node.set_keyboard_shortcut(chord);
+            accesskit_node(ui.ctx(), response.id, &mut |node| {
+                node.set_keyboard_shortcut(chord.as_str());
             });
         }
         if response.clicked() {

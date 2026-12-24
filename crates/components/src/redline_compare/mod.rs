@@ -16,6 +16,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, Glyph, Variant,
@@ -208,7 +210,7 @@ impl<'a> RedlineCompare<'a> {
             .corner_radius(rusty_theme::radius(tokens.radius))
             .show(ui, |ui| {
                 // RC-REDLINE-COMPARE-4.1: the root is a group holding its parts.
-                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                     node.set_role(Role::Group);
                     node.set_label(label.clone());
                 });
@@ -266,7 +268,7 @@ impl<'a> RedlineCompare<'a> {
         let response = root.response;
         state.rect = Some(response.rect);
         let current = state.current.clone();
-        ui.data_mut(|data| data.insert_temp(id, state));
+        memory::store(ui.ctx(), id, state);
         RedlineCompareResponse {
             response,
             counts: comparison.counts,
@@ -279,7 +281,7 @@ impl<'a> RedlineCompare<'a> {
     /// the current change resets (RC-REDLINE-COMPARE-3.1).
     fn load(&self, ui: &Ui, id: Id) -> State {
         let key = egui::util::hash((self.old_blocks, self.new_blocks));
-        let state: Option<State> = ui.data(|data| data.get_temp(id));
+        let state: Option<State> = memory::load(ui.ctx(), id);
         match state {
             Some(state) if state.key == key && state.navigation > 0.0 => state,
             _ => State {
@@ -471,9 +473,9 @@ impl<'a> RedlineCompare<'a> {
                 .accessibility_label(label),
         );
         let value = row.block().text.clone();
-        child
-            .ctx()
-            .accesskit_node_builder(context.row_id, |node| node.set_value(value));
+        accesskit_node(child.ctx(), context.row_id, &mut |node| {
+            node.set_value(value.as_str());
+        });
         let split = self.layout == RedlineCompareLayout::Split;
         let content_width = width - MARKER - ROW_END;
         let mut bottom = top + ROW_PADDING + theme.tokens.font_size * 1.5;

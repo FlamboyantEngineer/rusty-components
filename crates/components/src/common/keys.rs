@@ -1,22 +1,28 @@
 //! Enter and Escape as a field reads them: never while an input method composes, so the Enter
 //! that confirms a composition is the input method's (RC-TEXT-FIELD-2.1).
 
-use egui::{Context, Event, Id, ImeEvent, Key, Ui};
+use egui::{Context, Event, Id, ImeEvent, Key, Modifiers, Ui};
+
+/// Whether Delete or Backspace was pressed this pass, which clears a closed trigger or removes the
+/// item that has focus; the key is taken.
+pub(crate) fn removal_pressed(ui: &Ui) -> bool {
+    ui.input_mut(|input| {
+        input.consume_key(Modifiers::NONE, Key::Delete)
+            || input.consume_key(Modifiers::NONE, Key::Backspace)
+    })
+}
 
 /// Takes Control+Enter or Command+Enter from the input.
 #[cfg(feature = "conversation")]
 pub(crate) fn consume_submit(input: &mut egui::InputState) -> bool {
-    input.consume_key(egui::Modifiers::COMMAND, Key::Enter)
-        || input.consume_key(egui::Modifiers::CTRL, Key::Enter)
+    input.consume_key(Modifiers::COMMAND, Key::Enter)
+        || input.consume_key(Modifiers::CTRL, Key::Enter)
 }
 
 /// The keys that submit, as the platform writes them: `Ctrl+Enter`, with `⌘` on a Mac.
 #[cfg(feature = "conversation")]
 pub(crate) fn submit_label(ctx: &egui::Context) -> String {
-    ctx.format_shortcut(&egui::KeyboardShortcut::new(
-        egui::Modifiers::COMMAND,
-        Key::Enter,
-    ))
+    ctx.format_shortcut(&egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter))
 }
 
 /// Which presses of Enter and Escape a field takes. Fields differ, so each says its own rule.

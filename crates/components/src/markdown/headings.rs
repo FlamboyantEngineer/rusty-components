@@ -2,11 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use unicode_general_category::{GeneralCategory, get_general_category};
 use unicode_normalization::UnicodeNormalization as _;
 
 use super::parse::{MarkdownBlock, MarkdownDocument, MarkdownInline};
 use crate::OutlineHeading;
+use crate::common::letters::is_mark;
 
 /// The text inline nodes read as: link and emphasis text, code, image alt text.
 pub fn markdown_plain_text(nodes: &[MarkdownInline]) -> String {
@@ -64,15 +64,6 @@ pub(crate) fn document_plain_text(document: &MarkdownDocument) -> String {
     add(&document.children, &mut parts);
     let text = parts.join(" ");
     text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn is_mark(character: char) -> bool {
-    matches!(
-        get_general_category(character),
-        GeneralCategory::NonspacingMark
-            | GeneralCategory::SpacingMark
-            | GeneralCategory::EnclosingMark
-    )
 }
 
 /// Lower case, accents folded, every run of characters other than letters and digits a hyphen;

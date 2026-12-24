@@ -404,13 +404,12 @@ impl<'a> RichTextEditor<'a> {
         let at_rest = memory.baseline.is_start(self.value);
         crate::common::memory::keep_settled(ui.ctx(), memory_id, memory, at_rest);
 
-        let report = FieldReport {
-            validation: validation.clone(),
-            control_id: Some(context.control_id),
-            read_only: self.read_only,
+        let report = FieldReport::of(
+            context.control_id,
+            validation.clone(),
+            self.read_only,
             actual,
-            ..FieldReport::default()
-        };
+        );
         (
             RichTextEditorResponse {
                 response: surface.response,

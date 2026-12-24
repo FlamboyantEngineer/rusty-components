@@ -8,6 +8,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 use unicode_segmentation::UnicodeSegmentation as _;
 
+use crate::common::part::slice_part;
 use crate::{
     Glyph,
     common::{galley, row_scope},
@@ -530,7 +531,7 @@ impl Widget for AvatarGroup {
                 avatar.ring = !self.strip;
                 ui.add(avatar);
             }
-            let hidden = names.get(visible..).unwrap_or_default();
+            let hidden = slice_part(&names, visible..);
             if !hidden.is_empty() {
                 let count = galley(
                     ui,

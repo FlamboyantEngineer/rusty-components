@@ -2,6 +2,7 @@
 //! after ui-components' `decimal.ts`: a decimal is `units / 10^scale`, so no value ever passes
 //! through a float.
 
+use crate::common::part::str_part;
 use std::{cmp::Ordering, fmt, str::FromStr};
 
 /// The most digits a decimal holds: what fits an `i128` with room to align two of them.
@@ -351,8 +352,8 @@ impl FromStr for Decimal {
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let text = text.trim();
         let (negative, unsigned) = match text.as_bytes().first() {
-            Some(b'-') => (true, text.get(1..).unwrap_or_default()),
-            Some(b'+') => (false, text.get(1..).unwrap_or_default()),
+            Some(b'-') => (true, str_part(text, 1..)),
+            Some(b'+') => (false, str_part(text, 1..)),
             _ => (false, text),
         };
         let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));

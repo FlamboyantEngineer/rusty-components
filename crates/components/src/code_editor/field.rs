@@ -8,6 +8,7 @@ use egui::{IdSalt, Response, Ui};
 use rusty_theme::Size;
 
 use super::{CodeDiagnostic, CodeEditor, CodeHover, CodeWrap, edit::normalize_line_breaks};
+use crate::common::part::str_part;
 use crate::{
     Button, Completion, CompletionAnswer, CompletionRequest, Density, Field, FieldContext,
     FieldReport, Issue, JsonSchema, LabelLayout, Severity, Validation, ValidationMode, Variant,
@@ -85,13 +86,9 @@ fn check_json(reading: &JsonReading, first_line: usize, schema: Option<&JsonSche
         .map(|issue| {
             start = (
                 issue.start,
-                start
-                    .1
-                    .after(source.get(start.0..issue.start).unwrap_or_default()),
+                start.1.after(str_part(source, start.0..issue.start)),
             );
-            let end = start
-                .1
-                .after(source.get(issue.start..issue.end).unwrap_or_default());
+            let end = start.1.after(str_part(source, issue.start..issue.end));
             CodeDiagnostic::error(start.1.line + first_line - 1, issue.message)
                 .column(start.1.column)
                 .end(end.line + first_line - 1, end.column)
@@ -657,14 +654,12 @@ impl<'a> CodeField<'a> {
             response.mark_changed();
             ui.ctx().request_repaint();
         }
-        let report = FieldReport {
-            validation: validation.clone(),
-            note: None,
-            control_id: Some(context.control_id),
-            read_only: self.read_only,
+        let report = FieldReport::of(
+            context.control_id,
+            validation.clone(),
+            self.read_only,
             actual,
-            focus_id: None,
-        };
+        );
         (
             CodeFieldResponse {
                 response,

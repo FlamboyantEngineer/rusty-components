@@ -3,6 +3,7 @@
 
 use std::fmt;
 
+use crate::common::access::accesskit_node;
 use crate::common::keys::{CommitKeys, CommitRule, commit_keys};
 use crate::common::text_edit::BareText;
 use egui::{IdSalt, Key, Margin, Modifiers, Response, Stroke, StrokeKind, Ui, vec2};
@@ -248,8 +249,8 @@ impl<'a> InlineTextField<'a> {
         ui.painter().set(background, egui::Shape::Vec(shapes));
         let label = self.label;
         let read_only = self.read_only;
-        ui.ctx().accesskit_node_builder(id, |node| {
-            node.set_label(label);
+        accesskit_node(ui.ctx(), id, &mut |node| {
+            node.set_label(label.as_str());
             if read_only {
                 node.set_read_only();
             }

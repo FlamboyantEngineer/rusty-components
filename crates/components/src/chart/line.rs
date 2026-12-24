@@ -15,6 +15,7 @@ use super::{
 };
 use crate::Date;
 use crate::Tone;
+use crate::common::sort::OrderOnce as _;
 use crate::layout::length_or;
 
 /// One series of a line chart: points of an x (a number or a day) and a y; a y that is not a
@@ -115,6 +116,7 @@ impl<'a> Read<'a> {
                 .enumerate()
                 .filter_map(|(index, point)| place(point).map(|x| (x, index)))
                 .collect();
+            // Every point of a long series each frame: a sort of its own is three times as fast.
             places.sort_by(|a, b| a.0.total_cmp(&b.0));
             let host: Vec<usize> = places.into_iter().map(|(_, index)| index).collect();
             let points = host.iter().filter_map(|index| series.points.get(*index));
@@ -296,7 +298,7 @@ impl LineChart {
                     .enumerate()
                     .filter_map(|(at, (x, y))| x.read(dates).map(|read| (read, at, *y)))
                     .collect();
-                points.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                points.order_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
                 points.into_iter().map(|(read, _, y)| (read, y)).collect()
             })
             .collect();
@@ -306,7 +308,7 @@ impl LineChart {
             .flat_map(|series| series.points.iter())
             .filter_map(|(x, _)| x.read(dates).map(|read| (read, *x)))
             .collect();
-        xs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        xs.order_by(|a, b| a.0.total_cmp(&b.0));
         xs.dedup_by(|a, b| super::same(a.0, b.0));
         // Walks every series alongside the rows: one pass, not a search per cell.
         let mut next = vec![0; sorted.len()];
@@ -511,7 +513,7 @@ impl LineChart {
         // keyboard's order (RC-CHART-2.4).
         let highlight = memory.highlight.as_deref();
         let last = |id: &str| Some(id) == highlight;
-        drawn.sort_by_key(|(id, ..)| last(id));
+        drawn.order_by_key(|(id, ..)| last(id));
         for (_, color, dashed, lines) in &drawn {
             let stroke = Stroke::new(2.0, *color);
             for line in lines.iter().filter(|line| line.len() > 1) {
@@ -524,7 +526,7 @@ impl LineChart {
         }
         let mut order: Vec<(usize, (&Mark<'_>, bool))> =
             marks.iter().zip(lone.iter().copied()).enumerate().collect();
-        order.sort_by_key(|(_, (mark, _))| last(mark.series.id));
+        order.order_by_key(|(_, (mark, _))| last(mark.series.id));
         for (index, (mark, alone)) in order {
             let Hit::Circle(centre, radius) = mark.hit else {
                 continue;

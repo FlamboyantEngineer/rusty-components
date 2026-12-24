@@ -5,6 +5,7 @@ use egui::{Rect, Response, Ui};
 use rusty_theme::Size;
 
 use crate::button::{Button, Variant};
+use crate::common::memory;
 
 /// What [`LoadMore::show`] reports.
 #[derive(Debug)]
@@ -147,7 +148,7 @@ impl LoadMore {
         );
         let mut load = response.clicked();
         let id = ui.make_persistent_id(self.id_salt);
-        let mut state: AutoState = ui.ctx().data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut state: AutoState = memory::load(ui.ctx(), id).unwrap_or_default();
         if load {
             state.stopped = false;
         }
@@ -184,7 +185,7 @@ impl LoadMore {
             }
             state.in_reach = in_reach;
         }
-        ui.ctx().data_mut(|data| data.insert_temp(id, state));
+        memory::store(ui.ctx(), id, state);
         LoadMoreResponse { response, load }
     }
 }

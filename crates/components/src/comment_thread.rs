@@ -10,6 +10,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::part::slice_part;
 use crate::{
     Avatar, Badge, Button, CommentComposer, CommentComposerImagesResponse, CommentFormat,
     CommentImageData, CommentMention, CommentText, ConfirmDialog, ConfirmOutcome, DropdownMenu,
@@ -734,7 +737,7 @@ impl<'a> CommentThread<'a> {
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
         let memory_id = id.with("memory");
-        let mut memory: Memory = ui.data(|d| d.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         let mut out = CommentThreadResponse {
             response: ui.response(),
             replied: None,
@@ -837,7 +840,7 @@ impl<'a> CommentThread<'a> {
         if memory.opening.is_some() {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|d| d.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         out
     }
 
@@ -1088,16 +1091,12 @@ impl<'a> CommentThread<'a> {
             Some(limit) if !memory.show_all && comments.len().saturating_sub(1) > limit => {
                 let start = 1;
                 let end = comments.len() - limit;
-                let busy = comments
-                    .get(start..end)
-                    .unwrap_or_default()
-                    .iter()
-                    .any(|c| {
-                        memory.editors.contains_key(&c.id)
-                            || memory.confirm.as_deref() == Some(c.id.as_str())
-                            || memory.deleting.as_deref() == Some(c.id.as_str())
-                            || self.highlighted == Some(c.id.as_str())
-                    });
+                let busy = slice_part(comments, start..end).iter().any(|c| {
+                    memory.editors.contains_key(&c.id)
+                        || memory.confirm.as_deref() == Some(c.id.as_str())
+                        || memory.deleting.as_deref() == Some(c.id.as_str())
+                        || self.highlighted == Some(c.id.as_str())
+                });
                 if busy {
                     memory.show_all = true;
                     None
@@ -1206,7 +1205,7 @@ impl<'a> CommentThread<'a> {
             let (rect, _) = ui.allocate_exact_size(vec2(0.0, 0.0), Sense::hover());
             let status_response = ui.interact(rect, id.with("activity-status"), Sense::hover());
             crate::common::access::info_labeled(&status_response, Role::Status, true, &status);
-            ui.ctx().accesskit_node_builder(status_response.id, |node| {
+            accesskit_node(ui.ctx(), status_response.id, &mut |node| {
                 node.set_live(accesskit::Live::Polite);
             });
         }

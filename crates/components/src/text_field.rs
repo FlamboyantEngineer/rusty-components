@@ -9,6 +9,9 @@ use egui::{
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::part::str_part;
 use crate::{
     Button, Glyph, Variant,
     common::focus_visible,
@@ -94,11 +97,11 @@ impl TextBox<'_> {
 pub(crate) fn describe_text(
     ctx: &egui::Context,
     id: Id,
-    label: Option<String>,
+    label: Option<&str>,
     invalid: bool,
     read_only: bool,
 ) {
-    ctx.accesskit_node_builder(id, |node| {
+    accesskit_node(ctx, id, &mut |node| {
         if let Some(label) = label {
             node.set_label(label);
         }
@@ -118,7 +121,7 @@ pub(crate) fn plain_text_box(
     value: &mut String,
     width: Option<f32>,
     options: TextBox<'_>,
-    label: Option<String>,
+    label: Option<&str>,
     invalid: bool,
 ) -> Response {
     let enabled = !options.frame.disabled;
@@ -306,11 +309,7 @@ fn text_box_upright(
             .layout(Layout::top_down(Align::Min)),
     );
     let placeholder = options.placeholder.map(|text| {
-        let color = if options.frame.disabled {
-            theme.disabled(theme.muted())
-        } else {
-            theme.muted()
-        };
+        let color = theme.faded(theme.muted(), !options.frame.disabled);
         crate::common::placeholder(ui, text, &font, color)
     });
     let look = (&font, text_color, (text_width, height), placeholder);
@@ -621,7 +620,7 @@ impl Widget for Input<'_> {
             self.value,
             self.width,
             options,
-            self.label,
+            self.label.as_deref(),
             self.invalid,
         )
     }
@@ -919,9 +918,8 @@ impl<'a> TextField<'a> {
                         )
                     })
                     .inner;
-                response.widget_info(|| {
-                    WidgetInfo::selected(Role::Button, enabled, revealed_now, &name)
-                });
+                response
+                    .describe(&|| WidgetInfo::selected(Role::Button, enabled, revealed_now, &name));
                 reveal_clicked = Some(response);
             }
             if show_restore {
@@ -1093,12 +1091,13 @@ impl<'a> TextField<'a> {
             ui.ctx().request_repaint();
         }
         let report = FieldReport {
-            validation: validation.clone(),
             note,
-            control_id: Some(control_id),
-            read_only: self.options.read_only,
-            actual,
-            focus_id: None,
+            ..FieldReport::of(
+                control_id,
+                validation.clone(),
+                self.options.read_only,
+                actual,
+            )
         };
         (
             TextFieldResponse {
@@ -1210,8 +1209,8 @@ fn is_authority(authority: &str) -> bool {
         }
         None => match host_and_port.find(':') {
             Some(at) => (
-                Some(host_and_port.get(..at).unwrap_or_default()),
-                host_and_port.get(at..).unwrap_or_default(),
+                Some(str_part(host_and_port, ..at)),
+                str_part(host_and_port, at..),
             ),
             None => (Some(host_and_port), ""),
         },
@@ -1273,7 +1272,7 @@ fn address_part(label: &str) -> Option<u64> {
     {
         (hex, 16)
     } else if label.len() > 1 && label.starts_with('0') {
-        (label.get(1..).unwrap_or_default(), 8)
+        (str_part(label, 1..), 8)
     } else {
         (label, 10)
     };

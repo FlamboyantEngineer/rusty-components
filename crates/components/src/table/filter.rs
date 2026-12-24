@@ -7,6 +7,7 @@ use egui::Ui;
 use rusty_theme::Size;
 
 use super::rows::{CellValue, SortKey, compare_keys, sort_key};
+use crate::common::sort::OrderOnce as _;
 use crate::{
     Button, Choice, DateRange, DateTimeField, Decimal, MatchOptions, MultiChoiceGroup,
     NumberBounds, NumberField, TextField, Variant, normalize_match_text, strings,
@@ -127,7 +128,7 @@ pub(super) fn set_options(
     let mut options: Vec<(SortKey, String)> = values
         .filter_map(|value| Some((sort_key(&value), filter_set_text(&value)?)))
         .collect();
-    options.sort_by(|(left, _), (right, _)| compare_keys(left, right));
+    options.order_by(|(left, _), (right, _)| compare_keys(left, right));
     let mut listed = HashSet::new();
     options
         .into_iter()

@@ -1,6 +1,7 @@
 //! List view: rows to select, act on, reorder, search by typing and scroll through at length
 //! (`specs/LIST-ROW.md`, RC-LIST-ROW-3).
 
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::fit::{Typeahead, TypeaheadFold, page_target};
 use std::{
@@ -543,7 +544,7 @@ impl ListView {
                 Line::Header(_) => None,
             })
             .collect();
-        let mut memory: ViewMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: ViewMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         if memory.focused.is_some() {
             memory.typeahead.hold_space(ui, crate::fit::TYPEAHEAD_PAUSE);
         }
@@ -605,9 +606,8 @@ impl ListView {
                 .position(|line| matches!(line, Line::Item(item) if &item.key == pending))
         {
             let offset_key = id.with("offset");
-            let (top, height): (f32, f32) = ui
-                .data(|data| data.get_temp(offset_key))
-                .unwrap_or((0.0, 0.0));
+            let (top, height): (f32, f32) =
+                memory::load(ui.ctx(), offset_key).unwrap_or((0.0, 0.0));
             let row_top = index as f32 * self.row_height;
             if row_top < top || row_top + self.row_height > top + height {
                 crate::scroll_region::land_jump(ui);
@@ -734,7 +734,7 @@ impl ListView {
             focused,
             ..
         } = pass;
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         ListViewResponse {
             response,
             selection_changed,
@@ -874,7 +874,7 @@ impl ListView {
             at
         });
         let trail_key = row_id.with("trail");
-        let trail_width: f32 = ui.data(|data| data.get_temp(trail_key)).unwrap_or(0.0);
+        let trail_width: f32 = memory::load(ui.ctx(), trail_key).unwrap_or(0.0);
         let text_right = left + width - 8.0 - gapped(trail_width);
         let color = text_color(theme, disabled);
         let content = pass.content(item);
@@ -1372,9 +1372,8 @@ impl<'s> Pass<'s> {
             let mut content = ui.min_rect();
             content.min.y -= above;
             // A list as high as its rows leaves the scrolling to the views around it.
-            let (_, height): (f32, f32) = ui
-                .data(|data| data.get_temp(self.id.with("offset")))
-                .unwrap_or_default();
+            let (_, height): (f32, f32) =
+                memory::load(ui.ctx(), self.id.with("offset")).unwrap_or_default();
             if content.height() <= height + 0.5 {
                 return;
             }

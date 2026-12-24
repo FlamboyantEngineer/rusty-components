@@ -2,6 +2,7 @@
 //! without a level takes one below it (RC-SECTION-HEADER-2.1).
 
 use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::memory;
 use egui::{Color32, FontId, Response, Role, Sense, Ui, Widget};
 
 fn level_id() -> egui::Id {
@@ -10,7 +11,7 @@ fn level_id() -> egui::Id {
 
 /// The level of the nearest enclosing section, if any.
 pub fn section_level(ui: &Ui) -> Option<u8> {
-    ui.ctx().data(|data| data.get_temp(level_id()))
+    memory::load(ui.ctx(), level_id())
 }
 
 /// One level below the enclosing section's heading, down to 6; 3 outside any section.
@@ -30,8 +31,7 @@ pub fn with_section_level<R>(ui: &mut Ui, level: u8, content: impl FnOnce(&mut U
 /// Publishes `level` to the content; returns the outer level to restore.
 fn enter_section(ui: &Ui, level: u8) -> Option<u8> {
     let outer = section_level(ui);
-    ui.ctx()
-        .data_mut(|data| data.insert_temp(level_id(), level.clamp(1, 6)));
+    memory::store(ui.ctx(), level_id(), level.clamp(1, 6));
     outer
 }
 

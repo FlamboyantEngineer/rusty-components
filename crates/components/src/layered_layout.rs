@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use crate::Orientation;
+use crate::common::sort::OrderOnce as _;
 
 /// A node to place: its id and size.
 #[derive(Clone, Debug, PartialEq)]
@@ -179,7 +180,7 @@ fn sort_by_barycentre(layer: &mut [usize], neighbours: &Graph, positions: &mut [
             (node, centre)
         })
         .collect();
-    layer.sort_by(|a, b| centres[a].total_cmp(&centres[b]));
+    layer.order_by(|a, b| centres[a].total_cmp(&centres[b]));
     for (index, &node) in layer.iter().enumerate() {
         positions[node] = index;
     }

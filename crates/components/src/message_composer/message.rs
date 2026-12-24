@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+use crate::common::part::str_part;
+use crate::common::sort::OrderOnce as _;
 use crate::completion::spaced;
 use crate::text_mask::MaskEdit;
 use crate::token_text::shift_range;
@@ -158,7 +160,7 @@ impl ComposerMessage {
         let text = &self.text;
         self.tokens
             .retain(|t| text.get(t.range.clone()).is_some_and(|run| run == t.text()));
-        self.tokens.sort_by_key(|t| t.range.start);
+        self.tokens.order_by_key(|t| t.range.start);
         let mut end = 0;
         self.tokens.retain(|t| {
             let keep = t.range.start >= end;
@@ -176,7 +178,7 @@ impl ComposerMessage {
         let pill = token.text();
         token.range = at..at + pill.len();
         let end = token.range.end;
-        let inserted = spaced(pill, self.text.get(to..).unwrap_or_default());
+        let inserted = spaced(pill, str_part(&self.text, to..));
         self.replace(at, to, &inserted);
         let index = self.tokens.partition_point(|t| t.range.start < at);
         self.tokens.insert(index, token);
@@ -221,7 +223,7 @@ impl ComposerMessage {
         let from = edit.before.len();
         let to = from + edit.removed.len();
         let end = from + edit.inserted.len();
-        self.replace(from, to, new_text.get(from..end).unwrap_or_default());
+        self.replace(from, to, str_part(new_text, from..end));
     }
 
     /// Gives back the pills an edit from `before` put back in one piece, such as an undo: those
@@ -243,7 +245,7 @@ impl ComposerMessage {
                 self.tokens.push(token.clone());
             }
         }
-        self.tokens.sort_by_key(|t| t.range.start);
+        self.tokens.order_by_key(|t| t.range.start);
     }
 }
 
@@ -269,18 +271,14 @@ pub(crate) fn trigger_query(
     openers: &[(char, bool)],
 ) -> Option<(usize, usize, String)> {
     let text = &message.text;
-    let line_start = text
-        .get(..caret)
-        .unwrap_or_default()
-        .rfind('\n')
-        .map_or(0, |i| i + 1);
-    let line = text.get(line_start..caret).unwrap_or_default();
+    let line_start = str_part(text, ..caret).rfind('\n').map_or(0, |i| i + 1);
+    let line = str_part(text, line_start..caret);
     let mut found = None;
     for (i, c) in line.char_indices() {
         let Some(opener) = openers.iter().position(|(o, _)| *o == c) else {
             continue;
         };
-        let starts = i == 0 || line.get(..i).unwrap_or_default().ends_with([' ', '\t']);
+        let starts = i == 0 || str_part(line, ..i).ends_with([' ', '\t']);
         let in_pill = message
             .tokens
             .iter()
@@ -290,7 +288,7 @@ pub(crate) fn trigger_query(
         }
     }
     let (at, opener, width) = found?;
-    let query = text.get(at + width..caret).unwrap_or_default();
+    let query = str_part(text, at + width..caret);
     let &(_, spaces) = openers.get(opener)?;
     // A query runs to the caret over words, but a pill or a double space ends it, and any space
     // when its opener takes none.
@@ -339,18 +337,12 @@ mod tests {
         let mut message = with_pill();
         assert_eq!(message.text, "Hi @Ana Lopez there");
         assert_eq!(
-            message
-                .text
-                .get(message.tokens[0].range.clone())
-                .unwrap_or_default(),
+            str_part(&message.text, message.tokens[0].range.clone()),
             "@Ana Lopez"
         );
         message.follow_edit("Oh, hi @Ana Lopez there");
         assert_eq!(
-            message
-                .text
-                .get(message.tokens[0].range.clone())
-                .unwrap_or_default(),
+            str_part(&message.text, message.tokens[0].range.clone()),
             "@Ana Lopez"
         );
         message.follow_edit("Oh, hi @Ana Lopez there!");
@@ -416,10 +408,7 @@ mod tests {
         assert_eq!(end, label.len());
         assert_eq!(message.tokens.len(), 2);
         assert_eq!(
-            message
-                .text
-                .get(message.tokens[1].range.clone())
-                .unwrap_or_default(),
+            str_part(&message.text, message.tokens[1].range.clone()),
             "@Ana Lopez"
         );
     }

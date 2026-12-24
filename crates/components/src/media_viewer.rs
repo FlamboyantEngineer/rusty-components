@@ -4,6 +4,7 @@
 //! through the caller's closure.
 
 use crate::common::access;
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use std::cell::{Cell, RefCell};
 
@@ -245,11 +246,10 @@ impl<'a> MediaViewer<'a> {
     pub fn show(self, ctx: &Context, open: &mut bool) -> MediaViewerResponse {
         let memory_id = self.id.with("memory");
         let mut memory: ViewerMemory =
-            ctx.data(|d| d.get_temp(memory_id))
-                .unwrap_or_else(|| ViewerMemory {
-                    zoom: self.default_zoom,
-                    ..ViewerMemory::default()
-                });
+            memory::load(ctx, memory_id).unwrap_or_else(|| ViewerMemory {
+                zoom: self.default_zoom,
+                ..ViewerMemory::default()
+            });
         let mut out = MediaViewerResponse::default();
         let items = self.items;
         let is_item = |key: &str| items.iter().any(|item| item.id == key);
@@ -271,7 +271,7 @@ impl<'a> MediaViewer<'a> {
             if memory.open_passes != 0 || memory.shown.is_some() {
                 memory.open_passes = 0;
                 memory.shown = None;
-                ctx.data_mut(|d| d.insert_temp(memory_id, memory));
+                memory::store(ctx, memory_id, memory);
             }
             let _ = Dialog::new(self.id).show(ctx, open, |_, _| ());
             return out;
@@ -299,7 +299,7 @@ impl<'a> MediaViewer<'a> {
         });
         // The image's status is known only once the stage drew it: use last frame's for the header.
         let ready_id = self.id.with("ready");
-        let ready = item.is_image() && ctx.data(|d| d.get_temp::<bool>(ready_id)).unwrap_or(false);
+        let ready = item.is_image() && memory::load::<bool>(ctx, ready_id).unwrap_or(false);
         let viewport = zoom_view::viewport_id(view_id);
         let count = items.len();
 
@@ -325,7 +325,7 @@ impl<'a> MediaViewer<'a> {
                 // The dialog lays its header actions out from the right: draw them in reading
                 // order inside last frame's width.
                 let width_id = self.id.with("header-width");
-                let width: f32 = ui.data(|d| d.get_temp(width_id)).unwrap_or(0.0);
+                let width: f32 = memory::load(ui.ctx(), width_id).unwrap_or(0.0);
                 let row = ui.allocate_ui_with_layout(
                     vec2(width, 28.0),
                     egui::Layout::left_to_right(egui::Align::Center),
@@ -348,7 +348,7 @@ impl<'a> MediaViewer<'a> {
                 );
                 let drawn = row.response.rect.width();
                 if (drawn - width).abs() > 0.5 {
-                    ui.data_mut(|d| d.insert_temp(width_id, drawn));
+                    memory::store(ui.ctx(), width_id, drawn);
                     ui.ctx().request_repaint();
                 }
             });
@@ -502,7 +502,7 @@ impl<'a> MediaViewer<'a> {
         } else if let (Some(held), Some(level)) = (self.zoom, asked.get()) {
             *held = level;
         }
-        ctx.data_mut(|d| d.insert_temp(ready_id, status.get() == MediaStatus::Loaded));
+        memory::store(ctx, ready_id, status.get() == MediaStatus::Loaded);
         if let Some(next) = target.get()
             && next != index
             && let Some(moved) = items.get(next)
@@ -526,7 +526,7 @@ impl<'a> MediaViewer<'a> {
                 out.zoom_requested = Some(self.default_zoom);
             }
         }
-        ctx.data_mut(|d| d.insert_temp(memory_id, memory));
+        memory::store(ctx, memory_id, memory);
         out
     }
 }

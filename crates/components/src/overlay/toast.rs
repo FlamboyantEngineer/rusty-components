@@ -1,6 +1,7 @@
 //! Toast queue, region and list (`specs/TOAST.md`).
 
 use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::memory;
 use crate::common::repaint_after_seconds;
 use crate::strings;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -448,13 +449,13 @@ impl<'q> ToastRegion<'q> {
         let theme = Theme::of_ctx(ctx);
         let now = ctx.input(|input| input.time);
         let expanded_id = self.id.with("expanded");
-        let expanded = ctx.data(|data| data.get_temp::<bool>(expanded_id).unwrap_or(false));
+        let expanded = memory::load::<bool>(ctx, expanded_id).unwrap_or(false);
         let exit = f64::from(theme.tokens.duration_fast);
         let keys = self.queue.tick(now, expanded, exit);
         let mut response = ToastRegionResponse::default();
         if keys.is_empty() {
             if expanded {
-                ctx.data_mut(|data| data.insert_temp(expanded_id, false));
+                memory::store(ctx, expanded_id, false);
             }
             return response;
         }
@@ -463,8 +464,7 @@ impl<'q> ToastRegion<'q> {
         let edge = 16.0;
         let width = 400.0_f32.min(screen.width() - 2.0 * edge);
         let heights_id = self.id.with("heights");
-        let heights: Vec<(ToastKey, f32)> =
-            ctx.data(|data| data.get_temp(heights_id).unwrap_or_default());
+        let heights: Vec<(ToastKey, f32)> = memory::load(ctx, heights_id).unwrap_or_default();
         let height_of = |key: ToastKey| {
             heights
                 .iter()
@@ -501,30 +501,11 @@ impl<'q> ToastRegion<'q> {
                     continue;
                 };
                 let height = height_of(*key);
-                if expanded {
-                    // Spread: newest at the bottom, 8 px apart.
-                    let rect =
-                        Rect::from_min_size(pos2(right - width, y - height), vec2(width, height));
+                if expanded || index == 0 {
+                    // Spread: newest at the bottom, 8 px apart. A pile shows only the newest whole.
+                    let corner = pos2(right - width, y - height);
+                    let rect = Rect::from_min_size(corner, vec2(width, height));
                     y -= height + 8.0;
-                    let drawn = draw_toast(
-                        ui,
-                        self.id,
-                        self.queue,
-                        *key,
-                        &content,
-                        closing,
-                        rect,
-                        true,
-                        &mut response,
-                    );
-                    focus_inside |= drawn.1;
-                    new_heights.push((*key, drawn.0.height()));
-                    bounds = bounds.union(drawn.0);
-                } else if index == 0 {
-                    let rect = Rect::from_min_size(
-                        pos2(right - width, bottom - height),
-                        vec2(width, height),
-                    );
                     let drawn = draw_toast(
                         ui,
                         self.id,
@@ -639,7 +620,7 @@ fn draw_toast(
     // Keyed under the region or list drawing it, so two queues' toasts never share an id.
     let id = base.with(key.0);
     let drag_id = id.with("swipe");
-    let travel = ui.data(|data| data.get_temp::<f32>(drag_id)).unwrap_or(0.0);
+    let travel = memory::load::<f32>(ui.ctx(), drag_id).unwrap_or(0.0);
     let rect = rect.translate(vec2(travel.max(0.0), 0.0));
     let card = ui.interact(rect, id, if swipe { Sense::DRAG } else { Sense::hover() });
     let card = drag::primary(card);
@@ -648,7 +629,7 @@ fn draw_toast(
             // `drag_delta` reads the context's input, so it is read before `data_mut` takes the
             // context's lock: reading it inside the closure would lock the context twice.
             let moved = travel + card.drag_delta().x;
-            ui.data_mut(|data| data.insert_temp(drag_id, moved));
+            memory::store(ui.ctx(), drag_id, moved);
         }
         if card.drag_stopped() {
             // Released 50 px or more toward the end: dismissed (RC-TOAST-4.2). Escape gives the
@@ -657,7 +638,7 @@ fn draw_toast(
                 queue.close(key);
                 response.dismissed.push(key);
             } else {
-                ui.data_mut(|data| data.insert_temp(drag_id, 0.0_f32));
+                memory::store(ui.ctx(), drag_id, 0.0_f32);
             }
         }
     }
@@ -713,7 +694,7 @@ fn draw_toast(
                     // `.ui-toast`: align-items center on a row at least as tall as its small buttons.
                     // The text's height is known only once drawn, so the row uses the previous pass's.
                     let height_id = id.with("text-height");
-                    let last: Option<f32> = ui.data(|data| data.get_temp(height_id));
+                    let last: Option<f32> = memory::load(ui.ctx(), height_id);
                     let row = Size::Sm.control_height(tokens).max(last.unwrap_or(0.0));
                     let middle = inner.top() + row / 2.0;
                     let buttons_rect = Rect::from_min_max(
@@ -765,7 +746,7 @@ fn draw_toast(
                     text_lines(&mut lines, content, &theme);
                     let text = lines.min_rect();
                     if last.is_none_or(|last| (last - text.height()).abs() > 0.5) {
-                        ui.data_mut(|data| data.insert_temp(height_id, text.height()));
+                        memory::store(ui.ctx(), height_id, text.height());
                         ui.ctx().request_repaint();
                     }
                     let glyph_rect = Rect::from_center_size(

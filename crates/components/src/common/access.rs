@@ -3,7 +3,8 @@
 //! egui's `Response::widget_info` and `Context::accesskit_node_builder` are generic over their
 //! closure and inline it several times, so each call compiles about 1.2 KB of egui. These take the
 //! closure as `&dyn`, so egui's body is compiled once; the closure still only runs when egui asks
-//! (an interaction, or a screen reader attached), so build names inside it.
+//! (an interaction, or a screen reader attached), so build names inside it. Library code calls
+//! these, not egui's own.
 
 use egui::{Context, Id, Response, WidgetInfo, accesskit};
 
@@ -13,6 +14,18 @@ use egui::{Context, Id, Response, WidgetInfo, accesskit};
 pub fn widget_info(response: &Response, make: &dyn Fn() -> WidgetInfo) {
     super::reveal_focus(response);
     response.widget_info(make);
+}
+
+/// egui's own description, compiled once: [`widget_info`] without the scrolling to what takes focus.
+pub(crate) trait Describe {
+    /// [`Response::widget_info`]: `make` runs only when egui needs the information.
+    fn describe(&self, make: &dyn Fn() -> WidgetInfo);
+}
+
+impl Describe for Response {
+    fn describe(&self, make: &dyn Fn() -> WidgetInfo) {
+        self.widget_info(make);
+    }
 }
 
 /// The widget's role, whether it is enabled and its accessible name:

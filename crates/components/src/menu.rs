@@ -1,10 +1,10 @@
 //! Menu items, dropdown menu, context menu, menubar and select (`specs/MENU.md`).
 
 use crate::common::access::{accesskit_node, info_labeled, widget_info};
+use crate::common::memory;
 use egui::{
-    Align2, Color32, FocusDirection, Id, InnerResponse, Key, LayerId, Modifiers, Popup,
-    PopupCloseBehavior, Rect, Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget,
-    WidgetInfo, WidgetText,
+    Align2, FocusDirection, Id, InnerResponse, Key, LayerId, Modifiers, Popup, PopupCloseBehavior,
+    Rect, Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget, WidgetInfo, WidgetText,
     containers::menu::{MenuConfig, MenuState, SubMenu},
     pos2,
     text::LayoutJob,
@@ -335,13 +335,7 @@ impl MenuItem {
         } else {
             theme.text()
         };
-        let fade = |color: Color32| {
-            if enabled {
-                color
-            } else {
-                theme.disabled(color)
-            }
-        };
+        let fade = |color| theme.faded(color, enabled);
         let mut x = rect.min.x + padding_x;
         let top = rect.center().y - text_height / 2.0;
         let label_center_y = top + label.size().y / 2.0;
@@ -499,8 +493,7 @@ impl Opening {
     /// The opening of the menu `popup`, while it is open.
     fn get(ctx: &egui::Context, popup: Id) -> Option<Self> {
         let pass = ctx.cumulative_pass_nr();
-        ctx.data(|data| data.get_temp::<Self>(Self::id(popup)))
-            .filter(|opening| opening.seen + 1 >= pass)
+        memory::load::<Self>(ctx, Self::id(popup)).filter(|opening| opening.seen + 1 >= pass)
     }
 
     fn change(ctx: &egui::Context, popup: Id, change: impl FnOnce(&mut Self)) {
@@ -508,7 +501,7 @@ impl Opening {
         let mut opening = Self::get(ctx, popup).unwrap_or_default();
         opening.seen = pass;
         change(&mut opening);
-        ctx.data_mut(|data| data.insert_temp(Self::id(popup), opening));
+        memory::store(ctx, Self::id(popup), opening);
     }
 
     /// Whether `widget` is a row of an open menu.
@@ -560,7 +553,7 @@ impl Level {
 
     /// The menu whose rows `ui` draws, if any.
     fn of(ui: &Ui) -> Option<Self> {
-        ui.data(|data| data.get_temp(Self::id(ui.layer_id())))
+        memory::load(ui.ctx(), Self::id(ui.layer_id()))
     }
 
     /// Draws the rows of a menu's popup, then answers the keys that move among them.
@@ -584,7 +577,7 @@ impl Level {
             opening.typeahead.hold_space(ui, TYPEAHEAD_PAUSE);
         }
         let id = Self::id(layer);
-        ui.data_mut(|data| data.insert_temp(id, self));
+        memory::store(ui.ctx(), id, self);
         content(&mut Menu::new(ui, size));
         let rows = ui.data_mut(|data| {
             data.remove::<Self>(id);
@@ -658,7 +651,7 @@ impl Level {
             });
             ctx.request_repaint();
         }
-        ctx.data_mut(|data| data.insert_temp(Opening::id(popup), opening));
+        memory::store(ctx, Opening::id(popup), opening);
     }
 
     /// The row a key of this pass moves to from `at`, or from nowhere.
@@ -701,7 +694,7 @@ impl Level {
             };
             if let Some(step) = step {
                 ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
-                ui.data_mut(|data| data.insert_temp(bar.with("step"), step));
+                memory::store(ui.ctx(), bar.with("step"), step);
                 return None;
             }
         }
@@ -1452,8 +1445,7 @@ pub(crate) fn name_menu(menu: &mut Menu<'_>, label: &str) {
     let ui = menu.ui();
     // The menu's own node is the popup's, around the frame and the scroll area its rows are in.
     if let Some(menu) = ui.stack().iter().find(|ui| ui.kind() == Some(UiKind::Menu)) {
-        ui.ctx()
-            .accesskit_node_builder(menu.unique_id, |node| node.set_label(label));
+        accesskit_node(ui.ctx(), menu.unique_id, &mut |node| node.set_label(label));
     }
 }
 
@@ -1583,7 +1575,7 @@ impl MenubarUi<'_> {
     fn step(&self) {
         let ui = &*self.ui;
         let step = ui.data_mut(|data| data.remove_temp::<BarStep>(self.bar_id.with("step")));
-        let open: Option<Id> = ui.data(|data| data.get_temp(self.bar_id));
+        let open: Option<Id> = memory::load(ui.ctx(), self.bar_id);
         let count = self.menus.len();
         let at = self.menus.iter().position(|menu| Some(*menu) == open);
         if let (Some(step), Some(at)) = (step, at) {
@@ -1594,7 +1586,7 @@ impl MenubarUi<'_> {
             let Some(&next) = self.menus.get(next) else {
                 return;
             };
-            ui.data_mut(|data| data.insert_temp(self.bar_id.with("next"), next));
+            memory::store(ui.ctx(), self.bar_id.with("next"), next);
             ui.ctx().request_repaint();
         }
     }
@@ -1621,14 +1613,14 @@ impl MenubarUi<'_> {
         };
         let mut popup = Popup::menu(&response);
         let next_id = self.bar_id.with("next");
-        if ui.data(|data| data.get_temp::<Id>(next_id)) == Some(popup_id) {
+        if memory::load::<Id>(ui.ctx(), next_id) == Some(popup_id) {
             ui.data_mut(|data| data.remove::<Id>(next_id));
             popup = popup.open_memory(Some(egui::SetOpenCommand::Bool(true)));
             Opening::change(ui.ctx(), popup_id, |opening| {
                 opening.start = Some(Start::First);
             });
         }
-        let open_in_bar: Option<Id> = ui.data(|data| data.get_temp(self.bar_id));
+        let open_in_bar: Option<Id> = memory::load(ui.ctx(), self.bar_id);
         if response.hovered()
             && !response.clicked()
             && let Some(other) = open_in_bar
@@ -1641,7 +1633,7 @@ impl MenubarUi<'_> {
         let inner = show_menu(ui, trigger, popup, Size::Md, 180.0, content);
         trigger.describe(popup_id);
         if inner.is_some() {
-            ui.data_mut(|data| data.insert_temp(self.bar_id, popup_id));
+            memory::store(ui.ctx(), self.bar_id, popup_id);
         }
         inner.map(|inner| inner.inner)
     }
@@ -1763,13 +1755,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
             } else {
                 theme.surface()
             };
-            let fade = |color: Color32| {
-                if enabled {
-                    color
-                } else {
-                    theme.disabled(color)
-                }
-            };
+            let fade = |color| theme.faded(color, enabled);
             let border = if self.invalid {
                 tokens.danger.color()
             } else if open {

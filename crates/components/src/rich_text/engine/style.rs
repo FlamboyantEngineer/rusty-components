@@ -31,13 +31,7 @@ pub(crate) struct EditorLook {
 impl EditorLook {
     /// The look of an editor in `theme`; `selection` is egui's text selection color.
     pub(crate) fn new(theme: &Tokens, selection: Color32, disabled: bool) -> Self {
-        let tone = |color: Color32| {
-            if disabled {
-                theme.disabled(color)
-            } else {
-                color
-            }
-        };
+        let tone = |color| theme.faded(color, !disabled);
         Self {
             font_size: theme.tokens.font_size,
             text: tone(theme.text()),

@@ -1,5 +1,7 @@
 //! Tooltip (`specs/TOOLTIP.md`).
 
+use crate::common::memory;
+
 use egui::{
     Context, Frame, Id, Key, Margin, Response, WidgetText, containers::Tooltip as EguiTooltip,
 };
@@ -35,14 +37,10 @@ pub fn tooltip_with(
     let engaged = response.hovered() || response.has_focus();
     let escape = keyboard_focus && response.ctx.input(|input| input.key_pressed(Key::Escape));
     let pressed = response.clicked() || response.is_pointer_button_down_on();
-    let mut hidden = response
-        .ctx
-        .data(|data| data.get_temp::<bool>(hidden_id).unwrap_or(false));
+    let mut hidden = memory::load::<bool>(&response.ctx, hidden_id).unwrap_or(false);
     if pressed || escape {
         if !hidden {
-            response
-                .ctx
-                .data_mut(|data| data.insert_temp(hidden_id, true));
+            memory::store(&response.ctx, hidden_id, true);
         }
         hidden = true;
     } else if !engaged && hidden {

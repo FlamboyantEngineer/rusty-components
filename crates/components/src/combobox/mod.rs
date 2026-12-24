@@ -13,6 +13,10 @@ use rusty_theme::{Size, Theme, Weight};
 
 pub use field::{ComboboxField, ComboboxFieldResponse};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::part::str_part;
 use crate::common::text_edit::{BareText, select_chars};
 use crate::{
     Glyph, PickerEntry, PickerOption, Spinner, TextMatchQuery,
@@ -631,7 +635,7 @@ impl Combobox<'_> {
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
         let input_id = self.control_id.unwrap_or_else(|| id.with("input"));
-        let memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let mut run = Run::new(memory, self.input.as_deref());
         let enabled = self.enabled && ui.is_enabled();
         let editable = enabled && !self.read_only;
@@ -722,8 +726,7 @@ impl Combobox<'_> {
             id.with("toggle"),
             crate::common::mark_sense(editable),
         );
-        toggle
-            .widget_info(|| WidgetInfo::labeled(Role::Button, editable, strings::SHOW_SUGGESTIONS));
+        toggle.describe(&|| WidgetInfo::labeled(Role::Button, editable, strings::SHOW_SUGGESTIONS));
         let show_clear = editable && !run.text.is_empty();
         let clear = show_clear.then(|| {
             let rect = Rect::from_center_size(
@@ -732,7 +735,7 @@ impl Combobox<'_> {
             );
             trailing = rect.left() - 4.0;
             let response = ui.interact(rect, id.with("clear"), Sense::CLICK);
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, strings::CLEAR));
+            response.describe(&|| WidgetInfo::labeled(Role::Button, true, strings::CLEAR));
             response
         });
         let spinner_rect = self.loading.then(|| {
@@ -958,7 +961,7 @@ impl Combobox<'_> {
             None => run.memory.text = Some(run.text.clone()),
         }
         let result_open = run.memory.open;
-        ui.data_mut(|data| data.insert_temp(id, run.memory));
+        memory::store(ui.ctx(), id, run.memory);
         ComboboxResponse {
             response,
             changed: run.changed,
@@ -1051,7 +1054,7 @@ impl Combobox<'_> {
         let invalid = self.invalid;
         let read_only = self.read_only;
         let disabled = !self.enabled || !ui.is_enabled();
-        ui.ctx().accesskit_node_builder(input_id, |node| {
+        accesskit_node(ui.ctx(), input_id, &mut |node| {
             node.set_role(Role::ComboBox);
             if !label.is_empty() {
                 node.set_label(label.clone());
@@ -1144,8 +1147,8 @@ fn rest_after<'l>(label: &'l str, prefix: &str) -> Option<&'l str> {
     label
         .char_indices()
         .map(|(start, letter)| start + letter.len_utf8())
-        .find(|end| fold_case(label.get(..*end).unwrap_or_default()) == wanted)
-        .map(|end| label.get(end..).unwrap_or_default())
+        .find(|end| fold_case(str_part(label, ..*end)) == wanted)
+        .map(|end| str_part(label, end..))
 }
 
 /// The rows of `entries`, then the add row when there is one.

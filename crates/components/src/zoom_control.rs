@@ -7,6 +7,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
+use crate::common::sort::OrderOnce as _;
 use crate::{
     Button, DropdownMenu, Glyph, MenuItem, Variant,
     common::{focus_visible, paint_focus_halo},
@@ -26,7 +28,7 @@ const PINCH: f32 = 200.0;
 /// Finite levels in ascending order without duplicates (RC-ZOOM-CONTROL-1.2).
 fn sorted_levels(levels: &[f64]) -> Vec<f64> {
     let mut sorted: Vec<f64> = levels.iter().copied().filter(|l| l.is_finite()).collect();
-    sorted.sort_by(f64::total_cmp);
+    sorted.order_by(f64::total_cmp);
     sorted.dedup();
     sorted
 }
@@ -395,7 +397,7 @@ impl<'a> ZoomControl<'a> {
             painter.rect_filled(
                 track_rect,
                 rusty_theme::radius(tokens.radius_full.min(127.0)),
-                fade(theme.border_strong(), enabled, &theme),
+                theme.faded(theme.border_strong(), enabled),
             );
             let center = pos2(x_of(index), rect.center().y);
             let ring = if enabled {
@@ -444,14 +446,6 @@ impl<'a> ZoomControl<'a> {
     }
 }
 
-fn fade(color: egui::Color32, enabled: bool, theme: &Theme) -> egui::Color32 {
-    if enabled {
-        color
-    } else {
-        theme.disabled(color)
-    }
-}
-
 /// The wheel or pinch travel not yet spent on a step, in points; positive zooms in.
 #[derive(Clone, Copy, Debug, Default)]
 struct Travel(f32);
@@ -495,7 +489,7 @@ pub(crate) fn wheel_step(
         return None;
     }
     let acc_id = id.with("wheel");
-    let mut travel: Travel = ui.data(|data| data.get_temp(acc_id)).unwrap_or_default();
+    let mut travel: Travel = memory::load(ui.ctx(), acc_id).unwrap_or_default();
     let mut steps: i32 = 0;
     let mut used = false;
     ui.input(|input| {
@@ -537,7 +531,7 @@ pub(crate) fn wheel_step(
             steps += travel.add(touch.zoom_delta.ln() * PINCH);
         }
     });
-    ui.data_mut(|data| data.insert_temp(acc_id, travel));
+    memory::store(ui.ctx(), acc_id, travel);
     if used {
         ui.ctx()
             .input_mut(|input| input.smooth_scroll_delta = Vec2::ZERO);

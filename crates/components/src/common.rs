@@ -17,12 +17,15 @@ pub(crate) mod file_drop;
 pub(crate) mod hidden;
 pub(crate) mod keys;
 pub(crate) mod layer;
+pub(crate) mod letters;
 pub(crate) mod memory;
+pub(crate) mod part;
 pub(crate) mod press;
 pub(crate) mod reorder;
 pub(crate) mod reveal;
 pub(crate) mod rove;
 pub(crate) mod selection;
+pub(crate) mod sort;
 pub(crate) mod text_edit;
 pub(crate) mod touch;
 pub(crate) mod typing;
@@ -320,7 +323,7 @@ pub(crate) fn whole_prefix(text: &str, limit: usize) -> &str {
         }
         end = start + cluster.len();
     }
-    text.get(..end).unwrap_or_default()
+    part::str_part(text, ..end)
 }
 
 /// Whether the focused widget lies inside `rect` (as drawn last pass).
@@ -558,7 +561,7 @@ fn row_with_trail_dyn(
     main: &mut dyn FnMut(&mut Ui),
     trail: &mut dyn FnMut(&mut Ui),
 ) -> Rect {
-    let known: Option<RowMemory> = ui.data(|data| data.get_temp(id));
+    let known: Option<RowMemory> = memory::load(ui.ctx(), id);
     let memory = known.unwrap_or_default();
     let width = ui.available_width();
     let lead_room = if lead > 0.0 { lead + gap } else { 0.0 };
@@ -611,7 +614,7 @@ fn row_with_trail_dyn(
         || (next.main - memory.main).abs() > 0.5
         || (next.trail - memory.trail).abs() > 0.5;
     if changed {
-        ui.data_mut(|data| data.insert_temp(id, next));
+        memory::store(ui.ctx(), id, next);
         lay_out_again(ui.ctx(), known.is_none(), "a row's trailing part measured");
     }
     rect
@@ -635,24 +638,23 @@ pub(crate) fn lay_out_again(ctx: &egui::Context, first: bool, reason: &'static s
 /// another layout when they differ.
 pub(crate) fn keep_size(ui: &Ui, id: egui::Id, laid: f32, now: f32, reason: &'static str) {
     if (now - laid).abs() > 0.5 {
-        let first = ui.data(|data| data.get_temp::<f32>(id)).is_none();
-        ui.data_mut(|data| data.insert_temp(id, now));
+        let first = memory::load::<f32>(ui.ctx(), id).is_none();
+        memory::store(ui.ctx(), id, now);
         lay_out_again(ui.ctx(), first, reason);
     }
 }
 
 /// The trailing width a [`row_with_trail`] of `id` measured last frame.
 pub(crate) fn remembered_trail(ui: &Ui, id: egui::Id) -> f32 {
-    ui.data(|data| data.get_temp::<RowMemory>(id))
-        .map_or(0.0, |memory| memory.trail)
+    memory::load::<RowMemory>(ui.ctx(), id).map_or(0.0, |memory| memory.trail)
 }
 
 /// Keeps the trailing width of a [`row_with_trail`] of `id` whose caller stacks the parts in a
 /// narrow room, so that it puts them side by side again once they fit.
 pub(crate) fn remember_trail(ui: &Ui, id: egui::Id, trail: f32) {
-    let memory: RowMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    let memory: RowMemory = memory::load(ui.ctx(), id).unwrap_or_default();
     if (memory.trail - trail).abs() > 0.5 {
-        ui.data_mut(|data| data.insert_temp(id, RowMemory { trail, ..memory }));
+        memory::store(ui.ctx(), id, RowMemory { trail, ..memory });
         ui.ctx().request_repaint();
     }
 }
@@ -663,30 +665,26 @@ pub(crate) fn remember_trail(ui: &Ui, id: egui::Id, trail: f32) {
 /// layout has left, placed by the size `add` took the pass before: next to the widget before it,
 /// aligned across as the layout asks (RC-LAYOUT-3.1). Every widget that reads its corner from the
 /// cursor starts with this.
+#[expect(clippy::expect_used, reason = "the widget is laid out exactly once")]
 pub(crate) fn upright<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let (mut add, mut inner) = (Some(add), None);
+    upright_dyn(ui, &mut |ui| inner = add.take().map(|add| add(ui)));
+    inner.expect("the widget is laid out once")
+}
+
+/// [`upright`]'s body, compiled once.
+fn upright_dyn(ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)) {
     if ui.cursor().min.is_finite() {
         return add(ui);
     }
-    let (key, last, builder) = upright_begin(ui);
-    let shown = ui.scope_builder(builder, add);
-    upright_end(ui, key, last, shown.response.rect.size());
-    shown.inner
-}
-
-/// The parts of [`upright`] that do not depend on its closure, compiled once.
-fn upright_begin(ui: &Ui) -> (egui::Id, Option<egui::Vec2>, egui::UiBuilder) {
     let key = ui
         .unique_id()
         .with(("rusty-components/upright", ui.next_auto_id()));
-    let last: Option<egui::Vec2> = memory::load(ui.ctx(), key);
+    let last: Option<Vec2> = memory::load(ui.ctx(), key);
     let builder = egui::UiBuilder::new()
         .max_rect(upright_rect(ui, last))
         .layout(egui::Layout::top_down(egui::Align::Min));
-    (key, last, builder)
-}
-
-/// Keeps the size [`upright`]'s content took, and lays the pass out again when it changed.
-fn upright_end(ui: &Ui, key: egui::Id, last: Option<egui::Vec2>, size: egui::Vec2) {
+    let size = ui.scope_builder(builder, add).response.rect.size();
     if last.is_none_or(|last| (last - size).abs().max_elem() > 0.5) {
         memory::store(ui.ctx(), key, size);
         let reason = "a widget in a layout from the end";

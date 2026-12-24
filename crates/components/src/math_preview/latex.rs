@@ -8,6 +8,7 @@ use pulldown_latex::{Parser, RenderConfig, Storage, config::DisplayMode, mathml:
 
 use super::{MathDisplay, MathTypeset, guard};
 use crate::common::append;
+use crate::common::part::str_part;
 
 /// Typesets LaTeX to MathML with `pulldown-latex`: the source's first error, by its reason, when
 /// it does not typeset.
@@ -81,7 +82,7 @@ fn with_attributes(mathml: &str) -> String {
         rest = after;
         if let Some(row) = rule_row(tag, after) {
             // It only draws the rule, which its table says.
-            rest = after.get(row..).unwrap_or_default();
+            rest = str_part(after, row..);
             continue;
         }
         let (before, style, after_style) = split_attribute(tag, "style");
@@ -227,7 +228,7 @@ impl<'m> TableRules<'m> {
                 "mtr" if depth == 0 => {
                     let above = rule_above(tag);
                     if let Some(row) = rule_row(&format!("<{tag}"), after) {
-                        rest = after.get(row..).unwrap_or_default();
+                        rest = str_part(after, row..);
                         if rest.starts_with("</mtable>") {
                             table.frame.push("below");
                         }
@@ -410,7 +411,7 @@ mod tests {
                 }
                 for source in &sources {
                     let typeset = render_latex_math(source, MathDisplay::Inline);
-                    let start = source.get(..20).unwrap_or_default();
+                    let start = str_part(source, ..20);
                     assert!(matches!(typeset, MathTypeset::Invalid(_)), "{start}");
                 }
             })

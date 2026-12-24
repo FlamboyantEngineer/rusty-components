@@ -20,7 +20,7 @@ use crate::{
         Gallery, ImageBlock, ImageResolver, gallery_images, image_blocks, image_row, inline_size,
         missing_text, paint_inline, paint_missing_frame, picture_button,
     },
-    common::memory::memo,
+    common::memory::{self, memo},
     parse_comment_images, parse_mentions, strings,
 };
 
@@ -638,9 +638,7 @@ fn mention_card(
     let chip = crate::common::press::button(ui, rect, chip_id);
     crate::common::access::info_labeled(&chip, Role::Button, true, &mention.name);
     let held_id = chip_id.with("held");
-    let mut held = ui
-        .data(|data| data.get_temp::<bool>(held_id))
-        .unwrap_or(false);
+    let mut held = memory::load::<bool>(ui.ctx(), held_id).unwrap_or(false);
     if chip.clicked() {
         held = !held;
     }
@@ -653,7 +651,7 @@ fn mention_card(
     if !shown.open {
         held = false;
     }
-    ui.data_mut(|data| data.insert_temp(held_id, held));
+    memory::store(ui.ctx(), held_id, held);
     if chip.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }

@@ -1,5 +1,6 @@
 //! Drawing a linked chart's plots, legends, cursors and menus (RC-CHART-15).
 
+use crate::common::sort::OrderOnce as _;
 use crate::common::{access, drag};
 use egui::{
     Align2, Color32, CornerRadius, CursorIcon, Id, Key, Pos2, Rect, Response, Role, Sense, Shape,
@@ -1088,7 +1089,7 @@ fn thin_edges(edges: &[Option<(Pos2, Pos2)>], columns: f32) -> Vec<Option<(Pos2,
         kept.extend(path::decimate(&run, column, |(_, edge)| {
             f64::from(edge.1.y)
         }));
-        kept.sort_unstable_by_key(|(at, _)| *at);
+        kept.order_by_key(|(at, _)| *at);
         kept.dedup_by_key(|(at, _)| *at);
         if !thinned.is_empty() {
             thinned.push(None);

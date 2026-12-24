@@ -14,6 +14,8 @@ use rusty_theme::{Size, Theme, Weight};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::memory;
+use crate::common::part::slice_part;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::Group;
 use crate::fit::Arrows;
@@ -459,7 +461,7 @@ impl<'a> SearchPane<'a> {
         });
         ui.spacing_mut().item_spacing.y = PANE_GAP;
         let memory_id = id.with("memory");
-        let mut memory: PaneMemory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: PaneMemory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         let can_replace = self.replace_mode != ReplaceMode::None && self.replacement.is_some();
 
         // Keys anywhere in the pane (RC-SEARCH-PANE-1.3): Ctrl+F focuses the query, Ctrl+H the
@@ -698,7 +700,7 @@ impl<'a> SearchPane<'a> {
         memory.focus_within = focused
             .and_then(|focused| ui.ctx().read_response(focused))
             .is_some_and(|response| pane_rect.intersects(response.rect));
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         let response = ui.interact(pane_rect, id.with("pane"), Sense::hover());
         SearchPaneResponse {
             response,
@@ -984,10 +986,10 @@ fn fit(ui: &Ui, text: &str, font: &FontId, width: f32, from_end: bool) -> String
     let letters: Vec<&str> = text.graphemes(true).collect();
     let cut_to = |count: usize| {
         if from_end {
-            let kept = letters.get(letters.len() - count..).unwrap_or_default();
+            let kept = slice_part(&letters, letters.len() - count..);
             format!("…{}", kept.concat())
         } else {
-            letters.get(..count).unwrap_or_default().concat() + "…"
+            slice_part(&letters, ..count).concat() + "…"
         }
     };
     let (mut low, mut high) = (0, letters.len());

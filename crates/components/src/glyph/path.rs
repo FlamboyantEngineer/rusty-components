@@ -1,6 +1,7 @@
 //! A small SVG path reader: the commands the glyph paths use (M L H V C S Q T A Z, absolute and
 //! relative), flattened into polylines.
 
+use crate::common::part::slice_part;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, PoisonError},
@@ -66,7 +67,7 @@ impl Reader<'_> {
             }
             self.at += 1;
         }
-        std::str::from_utf8(self.bytes.get(start..self.at).unwrap_or_default())
+        std::str::from_utf8(slice_part(self.bytes, start..self.at))
             .ok()
             .and_then(|text| text.parse().ok())
             .unwrap_or(0.0)

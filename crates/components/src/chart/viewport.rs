@@ -2,6 +2,7 @@
 //! visible x range over the data's extent, panned, zoomed and reset by pointer and keyboard.
 
 use crate::common::layer::{in_layer, pointer_over};
+use crate::common::memory;
 use crate::common::{access, drag, drag_dropped};
 use crate::zoom_control::zoom_key;
 use egui::{CornerRadius, CursorIcon, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo};
@@ -307,12 +308,10 @@ pub(crate) fn moved(before: Option<(f64, f64)>, after: Option<(f64, f64)>) -> bo
 impl ViewState {
     /// The state kept for chart `id`, following the host's range when it holds one.
     pub fn load(ui: &Ui, id: Id, options: &ViewOptions) -> Self {
-        let mut state: Self = ui
-            .data(|data| data.get_temp(id.with("view")))
-            .unwrap_or_else(|| Self {
-                range: options.default_visible_range,
-                ..Self::default()
-            });
+        let mut state: Self = memory::load(ui.ctx(), id.with("view")).unwrap_or_else(|| Self {
+            range: options.default_visible_range,
+            ..Self::default()
+        });
         if let Some(range) = options.visible_range {
             state.range = Some(range);
         }
@@ -320,7 +319,7 @@ impl ViewState {
     }
 
     pub fn store(self, ui: &Ui, id: Id) {
-        ui.data_mut(|data| data.insert_temp(id.with("view"), self));
+        memory::store(ui.ctx(), id.with("view"), self);
     }
 }
 

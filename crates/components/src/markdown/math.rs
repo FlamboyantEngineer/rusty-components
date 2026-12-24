@@ -14,6 +14,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use super::Run;
+use crate::common::access::Describe as _;
 use crate::{
     DEFAULT_MATH_MAX_LENGTH, MathDisplay, MathElement, MathPreview, MathRenderer, MathTypeset,
     MessageToken, TokenKind,
@@ -241,7 +242,7 @@ pub(super) fn paint_rooms(ui: &Ui, (galley, origin): (&Galley, Pos2), rooms: &[M
         .translate(origin);
         let response = ui.interact(rect, id.with(("math", index)), Sense::hover());
         let source = room.source.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::Math, true, &source));
+        response.describe(&|| WidgetInfo::labeled(Role::Math, true, &source));
     }
 }
 

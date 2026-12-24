@@ -13,6 +13,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::part::{slice_part, str_part};
 use crate::{
     Button, CodeToken, CopyButton, TextMatchQuery, Variant,
     code_syntax::{Reader, TokenColors, retokenize},
@@ -206,9 +208,7 @@ impl<'a> CodeBlock<'a> {
         let mut lines = Vec::new();
         let mut start = 0;
         loop {
-            let end = code
-                .get(start..)
-                .unwrap_or_default()
+            let end = str_part(code, start..)
                 .find('\n')
                 .map_or(code.len(), |at| start + at);
             let text_end = if end > start && code.as_bytes().get(end - 1) == Some(&b'\r') {
@@ -233,7 +233,7 @@ impl<'a> CodeBlock<'a> {
         if self.variant == CodeBlockVariant::Terminal {
             let mut continues = false;
             for line in &mut lines {
-                let text = code.get(line.range.clone()).unwrap_or_default();
+                let text = str_part(code, line.range.clone());
                 let prompted = text == self.prompt
                     || text
                         .strip_prefix(self.prompt.as_str())
@@ -262,7 +262,7 @@ impl<'a> CodeBlock<'a> {
         let mut parts = Vec::new();
         let mut count = 0;
         for line in lines.iter().filter(|line| line.command == Some(true)) {
-            let text = self.code.get(line.range.clone()).unwrap_or_default();
+            let text = str_part(self.code, line.range.clone());
             if line.prompted {
                 count += 1;
                 let command = text
@@ -428,7 +428,7 @@ impl<'a> CodeBlock<'a> {
         let response = inner.response;
         // RC-CODE-BLOCK-1.1: a group named by its title.
         let group = ui.interact(response.rect, id.with("group"), Sense::hover());
-        group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &title));
+        group.describe(&|| WidgetInfo::labeled(Role::Group, true, &title));
         CodeBlockResponse {
             response,
             applied,
@@ -512,7 +512,7 @@ impl<'a> CodeBlock<'a> {
         if overflowing {
             offset = scroll_sideways(ui, &scroller, scroll_id, max_offset);
         }
-        scroller.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.code));
+        scroller.describe(&|| WidgetInfo::labeled(Role::Label, true, self.code));
         let painter = ui.painter_at(area);
         let mut y = area.top() + pad_top;
         let code_painter = painter.with_clip_rect(view.intersect(area));
@@ -574,7 +574,7 @@ impl<'a> CodeBlock<'a> {
         query: Option<&TextMatchQuery>,
         wrap_width: f32,
     ) -> LayoutJob {
-        let text = self.code.get(line.range.clone()).unwrap_or_default();
+        let text = str_part(self.code, line.range.clone());
         let colors = TokenColors::in_block(theme);
         let plain = colors.format(None, font, line_height);
         let mut job = LayoutJob::default();
@@ -609,9 +609,7 @@ impl<'a> CodeBlock<'a> {
                 Some(tokens) => {
                     // Tokens are in order: from the first that reaches the line to the first past it.
                     let first = tokens.partition_point(|token| token.range.end <= line.range.start);
-                    let runs = tokens
-                        .get(first..)
-                        .unwrap_or_default()
+                    let runs = slice_part(tokens, first..)
                         .iter()
                         .take_while(|token| token.range.start < line.range.end)
                         .map(|token| {
@@ -651,13 +649,9 @@ impl<'a> CodeBlock<'a> {
                 if start >= end {
                     continue;
                 }
+                job.append(str_part(self.code, at..start), 0.0, format.clone());
                 job.append(
-                    self.code.get(at..start).unwrap_or_default(),
-                    0.0,
-                    format.clone(),
-                );
-                job.append(
-                    self.code.get(start..end).unwrap_or_default(),
+                    str_part(self.code, start..end),
                     0.0,
                     TextFormat {
                         background: mark_color(theme, *term),
@@ -666,11 +660,7 @@ impl<'a> CodeBlock<'a> {
                 );
                 at = end;
             }
-            job.append(
-                self.code.get(at..range.end).unwrap_or_default(),
-                0.0,
-                format,
-            );
+            job.append(str_part(self.code, at..range.end), 0.0, format);
         }
         if job.sections.is_empty() {
             job.append("", 0.0, plain);
@@ -707,7 +697,7 @@ fn line_sizes(
         Some(kept) if kept.code == code => return kept,
         Some(kept) if code.starts_with(&kept.code) => {
             let whole = kept.sizes.len().saturating_sub(1);
-            kept.sizes.get(..whole).unwrap_or_default().to_vec()
+            slice_part(&kept.sizes, ..whole).to_vec()
         }
         _ => Vec::new(),
     };

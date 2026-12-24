@@ -4,6 +4,7 @@
 use egui::{Response, Role, Sense, Ui, Widget, WidgetInfo};
 use rusty_theme::{Theme, Weight};
 
+use crate::common::part::str_part;
 use crate::{Date, TooltipExt as _, common::galley};
 
 /// A parsed ISO 8601 value: a calendar date, or a date and time on the local clock or at an
@@ -74,10 +75,7 @@ fn parse(text: &str) -> Option<Value> {
     } else if let Some(at) = rest.rfind(['+', '-']) {
         let (clock, zone) = rest.split_at(at);
         let sign = if zone.starts_with('-') { -1 } else { 1 };
-        (
-            clock,
-            Some(sign * parse_offset(zone.get(1..).unwrap_or_default())?),
-        )
+        (clock, Some(sign * parse_offset(str_part(zone, 1..))?))
     } else if zoned {
         return None;
     } else {

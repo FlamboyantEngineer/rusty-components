@@ -1,6 +1,8 @@
 //! How numbers are written, in English as ui-components' `en` strings and `Intl.NumberFormat`
 //! write them: charts, tables and counts share these.
 
+use crate::common::part::str_part;
+
 /// Writes `value` with thousands separators and at most three decimals, trailing zeros dropped,
 /// as `Intl.NumberFormat` does by default (`1,234.5`); a value too small for three decimals keeps
 /// three significant digits (`0.0000125`).
@@ -120,18 +122,16 @@ fn round_digits(text: &str, shift: usize, decimals: usize) -> String {
     }
     out.extend(digits.iter().map(|digit| char::from(*digit)));
     let point = out.len() - decimals;
-    let leading = out
-        .get(..point)
-        .unwrap_or_default()
+    let leading = str_part(&out, ..point)
         .find(|c| c != '0')
         .unwrap_or(point.saturating_sub(1));
     if decimals == 0 {
-        out.get(leading..).unwrap_or_default().to_owned()
+        str_part(&out, leading..).to_owned()
     } else {
         format!(
             "{}.{}",
-            out.get(leading..point).unwrap_or_default(),
-            out.get(point..).unwrap_or_default()
+            str_part(&out, leading..point),
+            str_part(&out, point..)
         )
     }
 }

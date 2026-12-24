@@ -1,6 +1,7 @@
 //! Dialog, sheet and confirmation dialog (`specs/DIALOG.md`).
 
 use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::memory;
 use crate::common::{live_region, muted_text};
 use crate::heading::{Heading, with_section_level};
 use crate::strings;
@@ -438,11 +439,10 @@ impl<'a> Dialog<'a> {
         // Where focus starts is settled as it opens: a button disabled later moves it nowhere.
         if fresh {
             let initial = self.start();
-            ctx.data_mut(|data| data.insert_temp(opened_id, (pass, initial)));
+            memory::store(ctx, opened_id, (pass, initial));
         }
-        let (opened, initial) = ctx
-            .data(|data| data.get_temp::<(u64, InitialFocus)>(opened_id))
-            .unwrap_or_default();
+        let (opened, initial) =
+            memory::load::<(u64, InitialFocus)>(ctx, opened_id).unwrap_or_default();
         let focus_button = initial == InitialFocus::None && pass == opened + 1;
         let on_top = stack_touch(ctx, id);
         let theme = Theme::of_ctx(ctx);
@@ -624,9 +624,8 @@ impl<'a> Dialog<'a> {
                 node.set_description(description.as_str());
             });
         }
-        let footer_height = ui
-            .data(|data| data.get_temp::<f32>(self.id.with("footer-height")))
-            .unwrap_or(0.0);
+        let footer_height =
+            memory::load::<f32>(ui.ctx(), self.id.with("footer-height")).unwrap_or(0.0);
         let has_footer = self.has_footer();
         if let Some(fill) = self.fill {
             let bottom = (panel.top() + fill).min(panel.bottom());
@@ -648,7 +647,7 @@ impl<'a> Dialog<'a> {
                     self.footer(ui, &theme, focus_button, parts);
                 });
                 let height = ui.min_rect().bottom() - start;
-                ui.data_mut(|data| data.insert_temp(self.id.with("footer-height"), height));
+                memory::store(ui.ctx(), self.id.with("footer-height"), height);
             }
             return;
         }
@@ -684,7 +683,7 @@ impl<'a> Dialog<'a> {
                 self.footer(ui, &theme, focus_button, parts);
             });
             let height = ui.min_rect().bottom() - start;
-            ui.data_mut(|data| data.insert_temp(self.id.with("footer-height"), height));
+            memory::store(ui.ctx(), self.id.with("footer-height"), height);
         }
     }
 
@@ -850,7 +849,7 @@ impl<'a> Dialog<'a> {
                     // wide as the room they left last pass.
                     let row = vec2(ui.available_width(), tokens.control_height_md);
                     let width_id = self.id.with("actions-width");
-                    let last: f32 = ui.data(|data| data.get_temp(width_id)).unwrap_or(0.0);
+                    let last: f32 = memory::load(ui.ctx(), width_id).unwrap_or(0.0);
                     let actions = egui::Layout::left_to_right(egui::Align::Center);
                     ui.allocate_ui_with_layout(row, actions, |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
@@ -890,7 +889,7 @@ impl<'a> Dialog<'a> {
                         }
                         let width = ui.min_rect().right() - start;
                         if (width - last).abs() > 0.5 {
-                            ui.data_mut(|data| data.insert_temp(width_id, width));
+                            memory::store(ui.ctx(), width_id, width);
                             ui.ctx().request_repaint();
                         }
                     });
@@ -1002,7 +1001,7 @@ fn drawn_part(ctx: &Context, id: Id, panel: Rect) -> Rect {
 }
 
 fn remembered_height(ctx: &Context, id: Id) -> Option<f32> {
-    ctx.data(|data| data.get_temp::<f32>(id.with("height")))
+    memory::load::<f32>(ctx, id.with("height"))
 }
 
 fn remember_height(ctx: &Context, id: Id, height: f32) {
@@ -1010,7 +1009,7 @@ fn remember_height(ctx: &Context, id: Id, height: f32) {
     if old.is_none_or(|old| (old - height).abs() > 0.5) {
         crate::common::lay_out_again(ctx, old.is_none(), "a dialog's height");
     }
-    ctx.data_mut(|data| data.insert_temp(id.with("height"), height));
+    memory::store(ctx, id.with("height"), height);
 }
 
 /// The answer to a confirmation.

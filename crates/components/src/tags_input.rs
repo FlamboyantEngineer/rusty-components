@@ -12,6 +12,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::part::str_part;
 use crate::common::text_edit::{BareText, selected_bytes, set_caret};
 use crate::{
     FieldContext, FieldReport, Issue, SelectionMode, Tone, Validation,
@@ -105,7 +108,7 @@ impl TagRules<'_> {
         let mut start = 0;
         let mut at = 0;
         while at < text.len() {
-            let rest = text.get(at..).unwrap_or_default();
+            let rest = str_part(text, at..);
             let found = if rest.starts_with("\r\n") {
                 Some(2)
             } else if rest.starts_with(['\r', '\n']) {
@@ -118,14 +121,14 @@ impl TagRules<'_> {
                     .map(String::len)
             };
             if let Some(length) = found {
-                parts.push(text.get(start..at).unwrap_or_default());
+                parts.push(str_part(text, start..at));
                 at += length;
                 start = at;
             } else {
                 at += rest.chars().next().map_or(1, char::len_utf8);
             }
         }
-        parts.push(text.get(start..).unwrap_or_default());
+        parts.push(str_part(text, start..));
         parts
     }
 
@@ -452,10 +455,10 @@ impl<'a> TagsInput<'a> {
                     let Range { start, end } = selected_bytes(ui, input_id, text);
                     keys.entered = Some(format!(
                         "{}{pasted}{}",
-                        text.get(..start).unwrap_or_default(),
-                        text.get(end..).unwrap_or_default()
+                        str_part(text, ..start),
+                        str_part(text, end..)
                     ));
-                    keys.tail = Some(text.get(end..).unwrap_or_default().to_owned());
+                    keys.tail = Some(str_part(text, end..).to_owned());
                     drop_paste = true;
                 }
                 _ => {}
@@ -667,9 +670,8 @@ impl<'a> TagsInput<'a> {
             font: theme.font(tag_font, Weight::Regular),
         };
         let frame_slot = ui.painter().add(Shape::Noop);
-        let remembered: f32 = ui
-            .data(|data| data.get_temp(memory_id.with("height")))
-            .unwrap_or(control_height);
+        let remembered: f32 =
+            memory::load(ui.ctx(), memory_id.with("height")).unwrap_or(control_height);
         let frame_hit = ui.interact(
             Rect::from_min_size(top_left, vec2(width, remembered)),
             context.id.with("frame"),
@@ -733,7 +735,7 @@ impl<'a> TagsInput<'a> {
         if let Some(index) = focus_tag {
             if let Some(last) = tags.len().checked_sub(1) {
                 // Reached by a key: the tag shows its focus ring.
-                ui.data_mut(|data| data.insert_temp(tags_id.with("keyed"), true));
+                memory::store(ui.ctx(), tags_id.with("keyed"), true);
                 ui.memory_mut(|m| m.request_focus(layout.tag_id(index.min(last))));
             } else {
                 focus_input = true;
@@ -779,7 +781,7 @@ impl<'a> TagsInput<'a> {
             top_left,
             pos2(top_left.x + width, bottom.max(top_left.y + control_height)),
         );
-        ui.data_mut(|data| data.insert_temp(memory_id.with("height"), frame_rect.height()));
+        memory::store(ui.ctx(), memory_id.with("height"), frame_rect.height());
         crate::common::reveal_focus_at(&input, frame_rect);
 
         // Typing a delimiter adds what comes before it as tags.
@@ -883,7 +885,7 @@ impl<'a> TagsInput<'a> {
             focus_within,
         ) || reveal;
         if reveal {
-            ui.data_mut(|data| data.insert_temp(context.id.with("shown"), (true, focus_within)));
+            memory::store(ui.ctx(), context.id.with("shown"), (true, focus_within));
         }
         let (validation, actual) = crate::form::split(
             shown,
@@ -921,9 +923,9 @@ impl<'a> TagsInput<'a> {
             Sense::hover(),
         );
         let label = strings::selected_values(&self.options.label);
-        ui.ctx().accesskit_node_builder(tags_id, |node| {
+        accesskit_node(ui.ctx(), tags_id, &mut |node| {
             node.set_role(accesskit::Role::Grid);
-            node.set_label(label);
+            node.set_label(label.as_str());
         });
 
         memory.input_focused = input_focused;
@@ -934,21 +936,14 @@ impl<'a> TagsInput<'a> {
             controlled.clone_from(&text);
         }
         memory.text = text;
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
 
         let mut response = input;
         if changed {
             response.mark_changed();
             ui.ctx().request_repaint();
         }
-        let report = FieldReport {
-            validation: validation.clone(),
-            note: None,
-            control_id: Some(input_id),
-            read_only: self.options.read_only,
-            actual,
-            focus_id: None,
-        };
+        let report = FieldReport::of(input_id, validation.clone(), self.options.read_only, actual);
         (
             TagsInputResponse {
                 response,

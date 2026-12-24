@@ -7,6 +7,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
 use crate::{
     Button, Glyph, SkeletonText, Variant,
     choice::{CheckMark, paint_checkbox_mark},
@@ -410,7 +411,7 @@ impl<'a> Card<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: CardMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: CardMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let presentation =
             if self.steps == PresentationSteps::default() || !memory.rect.is_positive() {
                 Presentation::Full
@@ -672,7 +673,7 @@ impl<'a> Card<'a> {
             ui.ctx().request_repaint();
         }
         memory.rect = rect;
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         let expanded_now = !self.collapsible
             || self
                 .expanded
@@ -774,7 +775,7 @@ impl<'a> Card<'a> {
             )
         });
         if check.clicked() {
-            ui.data_mut(|data| data.insert_temp(selection.id.with("clicked"), true));
+            memory::store(ui.ctx(), selection.id.with("clicked"), true);
         }
         paint_checkbox_mark(
             ui,

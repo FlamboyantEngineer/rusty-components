@@ -6,6 +6,7 @@
 use egui::{Rect, Response, Ui, Vec2, style::ScrollAnimation};
 
 use crate::common::layer::{in_layer, interact_pos};
+use crate::common::memory;
 
 /// The travel after which a drag has a direction, in points of the screen.
 const DECIDES: f32 = 6.0;
@@ -22,7 +23,7 @@ pub(crate) fn drag(ui: &Ui, response: &Response, room: [bool; 2]) -> Option<Vec2
     if response.drag_started() {
         ui.data_mut(|data| data.remove::<usize>(key));
     }
-    let decided = ui.data(|data| data.get_temp::<usize>(key));
+    let decided = memory::load::<usize>(ui.ctx(), key);
     let (delta, axis) = if let Some(axis) = decided {
         (response.drag_delta(), axis)
     } else {
@@ -33,7 +34,7 @@ pub(crate) fn drag(ui: &Ui, response: &Response, room: [bool; 2]) -> Option<Vec2
             return Some(Vec2::ZERO);
         }
         let axis = main_axis(travel);
-        ui.data_mut(|data| data.insert_temp(key, axis));
+        memory::store(ui.ctx(), key, axis);
         // What the finger went before it had a direction counts too.
         (travel, axis)
     };

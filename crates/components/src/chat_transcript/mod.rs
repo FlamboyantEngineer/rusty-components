@@ -20,7 +20,10 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
+use crate::common::access::accesskit_node;
 use crate::common::flag;
+use crate::common::memory;
+use crate::common::part::slice_part;
 use crate::scroll_feed::{GAP, PADDING, Rows, Span, jump_button, page_step, settle, spacer};
 use crate::{Announcer, Button, Glyph, Politeness, Spinner, Variant, motion, strings};
 
@@ -559,9 +562,10 @@ impl<'a> ChatTranscript<'a> {
                 }
                 ui.scope_builder(builder, |ui| {
                     if self.loading_older {
-                        ui.ctx().accesskit_node_builder(
+                        accesskit_node(
+                            ui.ctx(),
                             ui.unique_id(),
-                            egui::accesskit::Node::set_busy,
+                            &mut egui::accesskit::Node::set_busy,
                         );
                     }
                     ui.spacing_mut().item_spacing.y = GAP;
@@ -755,7 +759,7 @@ impl<'a> ChatTranscript<'a> {
         }
         announcer.show(ui);
 
-        ctx.data_mut(|d| d.insert_temp(memory_id, memory));
+        memory::store(&ctx, memory_id, memory);
         out
     }
 
@@ -1066,10 +1070,7 @@ impl<'a> ChatTranscript<'a> {
     /// (`isAfterStoppedReply`).
     fn steers(&self, memory: &Memory, index: usize) -> bool {
         memory.was_replying
-            && self
-                .entries
-                .get(..index)
-                .unwrap_or_default()
+            && slice_part(self.entries, ..index)
                 .iter()
                 .rev()
                 .filter_map(TranscriptEntry::message_ref)
@@ -1372,9 +1373,8 @@ impl<'a> ChatTranscript<'a> {
             words.as_str(),
             theme.font(tokens.font_size_sm, rusty_theme::Weight::Regular),
         );
-        let last: f32 = ui
-            .data(|d| d.get_temp(self.id.with("unread-width")))
-            .unwrap_or(text.size().x + 100.0);
+        let last: f32 =
+            memory::load(ui.ctx(), self.id.with("unread-width")).unwrap_or(text.size().x + 100.0);
         let height = tokens.control_height_xs + 8.0;
         let rect = Rect::from_center_size(
             pos2(log.center().x, log.min.y + 8.0 + height / 2.0),
@@ -1423,7 +1423,7 @@ impl<'a> ChatTranscript<'a> {
             ]),
         );
         if (used - last).abs() > 0.5 {
-            ui.data_mut(|d| d.insert_temp(self.id.with("unread-width"), used));
+            memory::store(ui.ctx(), self.id.with("unread-width"), used);
             ui.ctx().request_repaint();
         }
         if jump.clicked() {

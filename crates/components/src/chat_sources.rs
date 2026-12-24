@@ -7,6 +7,9 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::part::str_part;
 use crate::{
     Glyph, HoverCard, Link,
     common::{focus_visible, paint_focus_halo},
@@ -203,9 +206,7 @@ impl<'a> ChatSources<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("chat-sources", &self.id_salt));
-        let mut own: bool = ui
-            .data(|data| data.get_temp(id))
-            .unwrap_or(self.default_expanded);
+        let mut own: bool = memory::load(ui.ctx(), id).unwrap_or(self.default_expanded);
         let held = self.choice.is_some();
         let open: &mut bool = match self.choice {
             Some(choice) => choice,
@@ -271,8 +272,9 @@ impl<'a> ChatSources<'a> {
         }
         let expanded = *open;
         crate::common::access::info_labeled(&trigger, Role::Button, true, &label);
-        ui.ctx()
-            .accesskit_node_builder(trigger.id, |node| node.set_expanded(expanded));
+        accesskit_node(ui.ctx(), trigger.id, &mut |node| {
+            node.set_expanded(expanded);
+        });
         // `.ui-chat-sources__panel { transition: height var(--ref-duration) ease }`: the panel
         // opens and closes smoothly (RC-CHAT-SOURCES-1.4).
         crate::motion::reveal(ui, id.with("panel"), expanded, tokens.duration, |ui| {
@@ -310,7 +312,7 @@ impl<'a> ChatSources<'a> {
             crate::common::access::info_labeled(&list, Role::List, true, &label);
         });
         if !held {
-            ui.data_mut(|data| data.insert_temp(id, own));
+            memory::store(ui.ctx(), id, own);
         }
         ChatSourcesResponse {
             trigger,
@@ -387,7 +389,7 @@ pub(crate) fn citation_card(
     };
     crate::common::access::info_labeled(response, role, true, &name);
     let pinned_id = response.id.with("pinned");
-    let mut pinned: bool = ui.data(|data| data.get_temp(pinned_id)).unwrap_or(false);
+    let mut pinned: bool = memory::load(ui.ctx(), pinned_id).unwrap_or(false);
     if response.clicked() {
         match &url {
             Some(url) => crate::common::press::open_link(ui.ctx(), url, leaves_page(url)),
@@ -407,7 +409,7 @@ pub(crate) fn citation_card(
     if !card.open || pressed_elsewhere {
         pinned = false;
     }
-    ui.data_mut(|data| data.insert_temp(pinned_id, pinned));
+    memory::store(ui.ctx(), pinned_id, pinned);
     response
         .clone()
         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -426,20 +428,13 @@ pub(crate) fn split_citation_markers(text: &str, count: usize) -> Vec<CitationPi
     let mut pieces = Vec::new();
     let mut from = 0;
     let mut at = 0;
-    while let Some(open) = text
-        .get(at..)
-        .unwrap_or_default()
-        .find('[')
-        .map(|offset| at + offset)
-    {
-        match read_marker(text.get(open + 1..).unwrap_or_default()) {
+    while let Some(open) = str_part(text, at..).find('[').map(|offset| at + offset) {
+        match read_marker(str_part(text, open + 1..)) {
             Some((numbers, length)) => {
                 let end = open + 1 + length;
                 if numbers.iter().all(|number| (1..=count).contains(number)) {
                     if open > from {
-                        pieces.push(CitationPiece::Text(
-                            text.get(from..open).unwrap_or_default(),
-                        ));
+                        pieces.push(CitationPiece::Text(str_part(text, from..open)));
                     }
                     pieces.push(CitationPiece::Marker(numbers));
                     from = end;
@@ -450,7 +445,7 @@ pub(crate) fn split_citation_markers(text: &str, count: usize) -> Vec<CitationPi
         }
     }
     if from < text.len() {
-        pieces.push(CitationPiece::Text(text.get(from..).unwrap_or_default()));
+        pieces.push(CitationPiece::Text(str_part(text, from..)));
     }
     pieces
 }
@@ -469,7 +464,7 @@ fn read_marker(rest: &str) -> Option<(Vec<usize>, usize)> {
         if digits == 0 || digits > 4 {
             return None;
         }
-        numbers.push(rest.get(start..at).unwrap_or_default().parse().ok()?);
+        numbers.push(str_part(rest, start..at).parse().ok()?);
         while matches!(bytes.get(at), Some(b' ' | b'\t')) {
             at += 1;
         }

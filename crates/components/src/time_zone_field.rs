@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use egui::{Id, Ui};
 
+use crate::common::sort::OrderOnce as _;
 use crate::{
     PickerEntry, PickerOption, SelectField, SelectFieldResponse,
     field_value::{FieldOptions, field_option_setters},
@@ -118,7 +119,7 @@ pub fn time_zone_names() -> Vec<String> {
         })
         .collect();
     names.push("UTC".to_owned());
-    names.sort();
+    names.order_by(Ord::cmp);
     // An older name stays where the system's database lacks the newer one.
     let older: Vec<&str> = OLDER_NAMES
         .iter()
@@ -159,7 +160,7 @@ fn zone_options(zones: &[String], instant: Option<f64>) -> Vec<PickerOption> {
         .filter(|zone| jiff::tz::TimeZone::get(zone).is_ok())
         .map(|zone| (instant.and_then(|at| time_zone_offset(zone, at)), zone))
         .collect();
-    described.sort();
+    described.order_by(Ord::cmp);
     described.dedup_by(|a, b| a.1 == b.1);
     described
         .into_iter()

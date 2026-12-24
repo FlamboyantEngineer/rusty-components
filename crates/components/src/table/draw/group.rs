@@ -1,9 +1,11 @@
 //! Group header rows (RC-TABLE-13.2 to 13.4).
 
-use egui::{Rect, Sense, Stroke, Ui, WidgetInfo, accesskit, pos2, vec2};
+use egui::{Rect, Sense, Ui, WidgetInfo, accesskit, pos2, vec2};
 use rusty_theme::Weight;
 
 use super::{Lane, PADDING, Part, Run, Spot};
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::{
     strings,
     table::{
@@ -75,8 +77,8 @@ impl<T> Run<'_, '_, T> {
         );
         let count_words = strings::item_count(u32::try_from(count).unwrap_or(u32::MAX));
         let name = format!("{heading} {count_words}");
-        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
-        ui.ctx().accesskit_node_builder(row_id, |node| {
+        response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
+        accesskit_node(ui.ctx(), row_id, &mut |node| {
             node.set_role(accesskit::Role::Row);
             node.set_row_index(spot.row);
             node.set_level(level);
@@ -84,13 +86,7 @@ impl<T> Run<'_, '_, T> {
         });
 
         // `.ui-table__group-row { background: var(--ref-surface) }`.
-        let painter = ui.painter();
-        painter.rect_filled(rect, self.round(rect), theme.surface());
-        painter.hline(
-            rect.x_range(),
-            rect.bottom() - 0.5,
-            Stroke::new(1.0, theme.border()),
-        );
+        self.paint_surface(ui, rect, rect.bottom() - 0.5);
         let label_lane = self
             .lanes
             .iter()
@@ -107,14 +103,8 @@ impl<T> Run<'_, '_, T> {
                 vec2(self.lane_width(lane), rect.height() - 1.0),
             );
             if self.lane_pin(lane).is_some() {
-                let painter = ui.painter();
                 let full = Rect::from_min_max(cell.min, pos2(cell.max.x, rect.max.y));
-                painter.rect_filled(full, self.round(full), theme.surface());
-                painter.hline(
-                    full.x_range(),
-                    full.bottom() - 0.5,
-                    Stroke::new(1.0, theme.border()),
-                );
+                self.paint_surface(ui, full, full.bottom() - 0.5);
             }
             let Some(column) = self.data_column(lane) else {
                 continue;
@@ -150,31 +140,14 @@ impl<T> Run<'_, '_, T> {
                     aggregate_values(&values, built_in)
                 }
             };
-            let node = ui.interact(cell, row_id.with(lane), Sense::hover());
-            node.widget_info(|| WidgetInfo::labeled(accesskit::Role::Cell, true, &text));
-            ui.ctx().accesskit_node_builder(node.id, |node| {
-                node.set_role(accesskit::Role::Cell);
-                node.set_row_index(spot.row);
-                node.set_column_index(lane);
-            });
-            let inner = cell.shrink2(vec2(PADDING, 0.0));
-            let galley = ui
-                .painter()
-                .layout_no_wrap(text, font.clone(), theme.text());
-            let x = column.align.left(inner, galley.size().x);
-            let y = cell.center().y - galley.size().y / 2.0;
-            ui.painter()
-                .with_clip_rect(inner.intersect(ui.clip_rect()))
-                .galley(pos2(x, y), galley, theme.text());
+            let at = (spot.row, lane);
+            self.summary_cell(ui, (row_id.with(lane), cell), at, column.align, text, &font);
         }
         if let Some(head) = self.groups.get_mut(head_at) {
             head.rows = rows;
         }
         if is_current {
-            self.focus_spot(ui, &response, rect, spot);
-            if response.has_focus() {
-                self.keys(ui, spot);
-            }
+            self.hold_spot(ui, &response, rect, spot);
         }
         if response.clicked() && !is_current {
             self.next = Some(spot);

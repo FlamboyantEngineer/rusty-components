@@ -10,6 +10,7 @@ use egui::{
 
 use super::{Focus, backdrop::layers_below};
 use crate::common::access::accesskit_node;
+use crate::common::memory;
 
 /// How many passes a closed overlay's opener is asked for again: egui may run a pass twice with the
 /// Escape that dropped focus, and a dialog beneath takes focus only once the closed one is no
@@ -132,8 +133,7 @@ pub(super) fn modal(ctx: &Context, layer: LayerId) {
 
 /// Whether `layer` blocks what is beneath it in this pass.
 pub(super) fn is_modal(ctx: &Context, layer: LayerId) -> bool {
-    ctx.data(|data| data.get_temp::<Kept>(kept_id(ctx)))
-        .is_some_and(|kept| kept.modal.contains(&layer))
+    memory::load::<Kept>(ctx, kept_id(ctx)).is_some_and(|kept| kept.modal.contains(&layer))
 }
 
 /// The focusable widget the pointer clicked in this pass or the one before: what opened an overlay,
@@ -142,13 +142,11 @@ pub(crate) fn clicked(ctx: &Context) -> Option<Id> {
     let pass = ctx.cumulative_pass_nr();
     ctx.viewport(|viewport| viewport.interact_widgets.clicked)
         .or_else(|| {
-            let (clicked, at) = ctx
-                .data(|data| data.get_temp::<Kept>(kept_id(ctx)))?
-                .clicked?;
+            let (clicked, at) = memory::load::<Kept>(ctx, kept_id(ctx))?.clicked?;
             (at + 1 >= pass).then_some(clicked)
         })
         .filter(|id| {
-            let ignored = ctx.data(|data| data.get_temp::<Kept>(kept_id(ctx)));
+            let ignored = memory::load::<Kept>(ctx, kept_id(ctx));
             ignored.is_none_or(|kept| kept.ignored != Some(*id))
         })
         .filter(|id| {
@@ -176,7 +174,7 @@ impl egui::Plugin for Keeper {
         if let Some(clicked) = ctx.viewport(|viewport| viewport.interact_widgets.clicked) {
             kept(&ctx, |kept| kept.clicked = Some((clicked, pass)));
         }
-        let Some(state) = ctx.data(|data| data.get_temp::<Kept>(kept_id(&ctx))) else {
+        let Some(state) = memory::load::<Kept>(&ctx, kept_id(&ctx)) else {
             return;
         };
         close_undrawn(&ctx, &state.open, pass);

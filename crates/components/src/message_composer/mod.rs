@@ -31,7 +31,9 @@ pub use keys::ComposerShortcuts;
 pub use message::{ComposerMessage, MessageToken, TokenKind, TokenTrigger};
 
 use crate::common::dashed_rect;
-use crate::common::text_edit::selected_bytes;
+use crate::common::memory;
+use crate::common::part::str_part;
+use crate::common::text_edit::{byte_range, char_to_byte, selected_bytes};
 use crate::completion::{Answer, composing_key, set_caret, set_selection};
 use crate::composer_drafts;
 use crate::{
@@ -40,8 +42,7 @@ use crate::{
     picker::{PickerAvatar, PickerOption},
     strings,
     token_text::{
-        Token, TokenLook, byte_index, follow_tokens, pill_shapes, repair_announced, snap_caret,
-        token_job,
+        Token, TokenLook, follow_tokens, pill_shapes, repair_announced, snap_caret, token_job,
     },
 };
 use controls::{ActionState, ControlEvents};
@@ -676,7 +677,7 @@ impl<'a> MessageComposer<'a> {
         crate::install_color_emoji(ui.ctx());
         let ids = self.ids(ui);
         self.keep_focus(ui, &ids);
-        let mut memory: Memory = ui.data(|d| d.get_temp(ids.memory)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), ids.memory).unwrap_or_default();
         let enabled = self.enabled && ui.is_enabled();
         let now = ui.input(|i| i.time);
         let touch = self.touch.unwrap_or_else(|| {
@@ -863,7 +864,7 @@ impl<'a> MessageComposer<'a> {
         if changed || memory.edit_text != edit_before {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|d| d.insert_temp(ids.memory, memory.clone()));
+        memory::store(ui.ctx(), ids.memory, memory.clone());
         let shown = if editing {
             memory.edit_text.clone()
         } else {
@@ -911,9 +912,7 @@ impl<'a> MessageComposer<'a> {
             ids.hold_focus(ui);
             ui.ctx().request_repaint();
         }
-        if ui
-            .data(|d| d.get_temp::<u64>(ids.refocus))
-            .is_some_and(|until| ids.pass <= until)
+        if memory::load::<u64>(ui.ctx(), ids.refocus).is_some_and(|until| ids.pass <= until)
             && ui.memory(egui::Memory::focused) != Some(ids.control)
         {
             ui.memory_mut(|m| m.request_focus(ids.control));
@@ -1311,7 +1310,7 @@ impl<'a> MessageComposer<'a> {
         crate::completion::describe(
             ui.ctx(),
             ids.control,
-            label,
+            &label,
             !completing.openers.is_empty(),
             list_shown,
             active_row,
@@ -1646,7 +1645,7 @@ struct Ids {
 impl Ids {
     /// Keeps focus in the input for two more passes.
     fn hold_focus(&self, ui: &Ui) {
-        ui.data_mut(|d| d.insert_temp(self.refocus, self.pass + 2));
+        memory::store(ui.ctx(), self.refocus, self.pass + 2);
     }
 }
 
@@ -1803,17 +1802,14 @@ fn follow_selection(
     let selection = snap_caret(ui.ctx(), control_id, &message.text, pills, memory.selection);
     memory.selection = selection;
     let selection_changed = selection
-        .map(|range| {
-            let [a, b] = range.sorted_cursors();
-            byte_index(&message.text, a.index.0)..byte_index(&message.text, b.index.0)
-        })
+        .map(|range| byte_range(&message.text, &range))
         .filter(|range| memory.reported.as_ref() != Some(range));
     if let Some(range) = &selection_changed {
         memory.reported = Some(range.clone());
     }
     let caret = selection
         .filter(|range| range.primary.index == range.secondary.index)
-        .map(|range| byte_index(&message.text, range.primary.index.0));
+        .map(|range| char_to_byte(&message.text, range.primary.index.0));
     (selection_changed, caret)
 }
 
@@ -1998,12 +1994,7 @@ fn insert_text(
         end: to,
     } = selected_bytes(ui, control_id, &message.text);
     let count = message.text.chars().count();
-    let selected = message
-        .text
-        .get(from..to)
-        .unwrap_or_default()
-        .chars()
-        .count();
+    let selected = str_part(&message.text, from..to).chars().count();
     let room = limit.map_or(usize::MAX, |limit| limit.saturating_sub(count - selected));
     let fitting = crate::common::whole_prefix(insert, room);
     if fitting.is_empty() && !insert.is_empty() {
@@ -2023,12 +2014,7 @@ fn insert_pill(
     rich: bool,
 ) {
     let mut at = selected_bytes(ui, control_id, &message.text).end;
-    if message
-        .text
-        .get(..at)
-        .unwrap_or_default()
-        .ends_with(|c: char| !c.is_whitespace())
-    {
+    if str_part(&message.text, ..at).ends_with(|c: char| !c.is_whitespace()) {
         message.replace(at, at, " ");
         at += 1;
     }

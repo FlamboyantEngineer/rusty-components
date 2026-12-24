@@ -9,6 +9,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
 use crate::{
     Avatar, Bubble, BubbleVariant, Button, Glyph, MessageAlign, PresenceStatus, RelativeTime,
     Variant,
@@ -714,12 +715,15 @@ impl<'a> ChatMessage<'a> {
         let busy = self.status == ChatStatus::Streaming && !self.awaiting_response;
         let scope = ui.scope_builder(builder, |ui| {
             if busy {
-                ui.ctx()
-                    .accesskit_node_builder(ui.unique_id(), egui::accesskit::Node::set_busy);
+                accesskit_node(
+                    ui.ctx(),
+                    ui.unique_id(),
+                    &mut egui::accesskit::Node::set_busy,
+                );
             }
             if let Some(row) = row {
                 let (position, size) = row.position;
-                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                     node.set_position_in_set(position);
                     if let Some(size) = size {
                         node.set_size_of_set(size);
@@ -1130,7 +1134,7 @@ impl<'a> ChatMessage<'a> {
             |ui| {
                 if !in_transcript {
                     let id = ui.unique_id();
-                    ui.ctx().accesskit_node_builder(id, |node| {
+                    accesskit_node(ui.ctx(), id, &mut |node| {
                         node.set_role(Role::Alert);
                         node.set_label(error.to_owned());
                     });

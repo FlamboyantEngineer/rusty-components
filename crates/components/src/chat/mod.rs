@@ -25,6 +25,8 @@ pub use model::{
 };
 use model::{complete_files, editable_text, has_written_text, read_message_text, to_excerpt};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{
     AppliedCode, AttachmentData, AttachmentList, ChatFeedback, ChatMessageData, ChatPartsExpansion,
     ChatQuestionAnswer, ChatQuote, ChatReactionChange, ChatRequestTarget, ChatSequenceItem,
@@ -1728,7 +1730,7 @@ impl<'a> Chat<'a> {
         if state.editing_queued != queued_edit_before {
             out.queued_edit_changed = Some(state.editing_queued.clone());
         }
-        ui.data_mut(|d| d.insert_temp(state_id, state));
+        memory::store(ui.ctx(), state_id, state);
         out
     }
 
@@ -2365,8 +2367,7 @@ fn progress_line(
             egui::accesskit::Role::Status,
             egui::accesskit::Live::Polite,
         );
-        ui.ctx()
-            .accesskit_node_builder(label.id, |node| node.set_label(text));
+        accesskit_node(ui.ctx(), label.id, &mut |node| node.set_label(text));
     });
 }
 

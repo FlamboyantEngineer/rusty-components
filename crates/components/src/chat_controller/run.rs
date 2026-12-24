@@ -11,6 +11,7 @@ use super::reply::{
 };
 use super::transport::RunShared;
 use super::{ChatController, ChatReaderResponse, ChatSendContext};
+use crate::common::part::slice_part;
 use crate::{
     ApprovalDecision, ChatMessageData, ChatPart, ChatQueuedMessage, ChatReactionChange,
     ChatReplyOutcome, ChatRequestTarget, ChatStatus, ChatStreamContext, ChatStreamEvent,
@@ -242,9 +243,7 @@ impl ChatController {
             .position(|message| message.id == run.reply_id)
             .unwrap_or(self.messages.len().saturating_sub(1));
         let target = message_id.map(str::to_owned).or_else(|| {
-            self.messages
-                .get(..end)
-                .unwrap_or_default()
+            slice_part(&self.messages, ..end)
                 .iter()
                 .rev()
                 .find(|message| message.author_id.as_deref() == Some(self.current_user.as_str()))

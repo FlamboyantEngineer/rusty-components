@@ -9,6 +9,7 @@ use std::sync::Arc;
 use egui::{Align2, Rect, Response, Sense, Ui, Widget, WidgetInfo, accesskit::Role, vec2};
 use rusty_theme::Theme;
 
+use crate::common::part::str_part;
 use crate::common::{access::widget_info, memory::memo};
 use crate::layout::size_or;
 use crate::strings;
@@ -112,7 +113,7 @@ fn encode_digits(
     if value.len() != length && value.len() != length - 1 {
         return Err(BarcodeInvalid::Length);
     }
-    let data = value.get(..length - 1).unwrap_or_default();
+    let data = str_part(value, ..length - 1);
     let text = format!("{data}{}", ean_check_digit(data));
     if value.len() == length && value != text {
         return Err(BarcodeInvalid::Checksum);

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::common::part::str_part;
 use crate::{
     compare_blocks::{BlockChange, BlockMove, ComparedBlockRow, DocumentBlock, DocumentMark},
     diff::{DiffKind, WordDiffHunk},
@@ -98,10 +99,7 @@ pub(crate) fn cut_at_marks(text: &str, block: &DocumentBlock, start: usize) -> V
         .map(|&[first, second]| {
             let (from, to) = (first, second);
             MarkedRun {
-                text: text
-                    .get(from - start..to - start)
-                    .unwrap_or_default()
-                    .to_owned(),
+                text: str_part(text, from - start..to - start).to_owned(),
                 marks: pick_run_marks(
                     marks
                         .iter()

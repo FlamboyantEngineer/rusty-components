@@ -10,6 +10,8 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::memory;
+use crate::common::part::{slice_part, str_part};
 use crate::common::text_edit::BareText;
 use crate::{
     Glyph, PropertyRow,
@@ -257,8 +259,7 @@ impl<'a> FourSidePropertyStrip<'a> {
             row = customize(row);
         }
         let linked_id = id.with("linked");
-        let mut own_linked: [bool; 2] =
-            ui.data(|data| data.get_temp(linked_id)).unwrap_or_default();
+        let mut own_linked: [bool; 2] = memory::load(ui.ctx(), linked_id).unwrap_or_default();
         let held_linked = self.linked.is_some();
         let linked = match self.linked {
             Some(linked) => linked,
@@ -277,7 +278,7 @@ impl<'a> FourSidePropertyStrip<'a> {
         let values = self.values;
         let shown = row.show(ui, |ui| strip.show(ui, values, linked));
         if !held_linked {
-            ui.data_mut(|data| data.insert_temp(linked_id, own_linked));
+            memory::store(ui.ctx(), linked_id, own_linked);
         }
         let (changed, linked_changed) = shown.inner;
         FourSideResponse {
@@ -344,7 +345,7 @@ impl Strip<'_> {
                         side_gap
                     };
             }
-            let letter = side.name().get(..1).unwrap_or_default();
+            let letter = str_part(side.name(), ..1);
             let size = letter_size(ui, letter);
             let letter_rect =
                 Rect::from_min_size(pos2(x, origin.y + (height - size.y) / 2.0), size);
@@ -401,7 +402,7 @@ impl Strip<'_> {
             ui.add_space(2.0);
             let top = ui.cursor().min.y;
             for group in &self.groups {
-                let cells = boxes.get(group.cells.clone()).unwrap_or_default();
+                let cells = slice_part(&boxes, group.cells.clone());
                 let (Some(first), Some(last)) = (cells.first(), cells.last()) else {
                     continue;
                 };
@@ -529,11 +530,7 @@ impl Strip<'_> {
                 StrokeKind::Inside,
             ));
         }
-        let fill = if ui.is_enabled() {
-            tokens.field_fill.color()
-        } else {
-            theme.disabled(tokens.field_fill.color())
-        };
+        let fill = theme.faded(tokens.field_fill.color(), ui.is_enabled());
         shapes.push(Shape::rect_filled(rect, corner, fill));
         let stroke = Stroke::new(1.0, border);
         if linked {

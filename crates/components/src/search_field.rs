@@ -9,6 +9,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::text_edit::BareText;
 use crate::{
     Button, Glyph, Spinner, Variant,
@@ -250,9 +253,8 @@ impl<'a> SearchField<'a> {
         let editable = enabled && !self.read_only;
         let composing_id = id.with("composing");
         // Focus as it was last frame: egui drops it on Escape before the field runs.
-        let (mut composing, had_focus): (bool, bool) = ui
-            .data(|data| data.get_temp(composing_id))
-            .unwrap_or((false, false));
+        let (mut composing, had_focus): (bool, bool) =
+            memory::load(ui.ctx(), composing_id).unwrap_or((false, false));
         let CommitKeys { enter, escape } = commit_keys(
             ui,
             had_focus,
@@ -287,11 +289,7 @@ impl<'a> SearchField<'a> {
             pos2(rect.min.x + 8.0 + glyph_side / 2.0, rect.center().y),
             vec2(glyph_side, glyph_side),
         );
-        let glyph_color = if enabled {
-            theme.muted()
-        } else {
-            theme.disabled(theme.muted())
-        };
+        let glyph_color = theme.faded(theme.muted(), enabled);
         Glyph::MagnifyingGlass.paint(ui.painter(), glyph_rect, glyph_color);
 
         let show_clear = editable && !self.value.is_empty();
@@ -356,7 +354,7 @@ impl<'a> SearchField<'a> {
                 .color(theme.muted())
                 .paint(ui, spinner_rect);
             let spinner = ui.interact(spinner_rect, id.with("spinner"), Sense::hover());
-            spinner.widget_info(|| {
+            spinner.describe(&|| {
                 egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, strings::LOADING)
             });
             x += spinner_side + gap;
@@ -414,30 +412,23 @@ impl<'a> SearchField<'a> {
             Shape::Vec(frame_shapes(rect, corner, &theme, state)),
         );
         let focused_now = focus_within || cleared;
-        ui.data_mut(|data| data.insert_temp(composing_id, (composing, focused_now)));
+        memory::store(ui.ctx(), composing_id, (composing, focused_now));
         if changed {
             response.mark_changed();
         }
-        ui.ctx().accesskit_node_builder(control_id, |node| {
+        accesskit_node(ui.ctx(), control_id, &mut |node| {
             node.set_role(accesskit::Role::SearchInput);
         });
         if self.layout == SearchLabelLayout::ControlOnly {
             crate::text_field::describe_text(
                 ui.ctx(),
                 control_id,
-                Some(self.label.clone()),
+                Some(&self.label),
                 validation.is_invalid(),
                 self.read_only,
             );
         }
-        let report = FieldReport {
-            validation: validation.clone(),
-            note: None,
-            control_id: Some(control_id),
-            read_only: self.read_only,
-            actual: None,
-            focus_id: None,
-        };
+        let report = FieldReport::of(control_id, validation.clone(), self.read_only, None);
         (
             SearchFieldResponse {
                 response,

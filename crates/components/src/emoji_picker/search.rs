@@ -2,6 +2,7 @@
 //! `emoji-search.ts`; RC-EMOJI-PICKER-4.2).
 
 use super::catalog::{EmojiEntry, plain_glyph};
+use crate::common::sort::OrderOnce as _;
 use crate::text_match::{MatchOptions, normalize_match_text};
 
 /// How many matches the picker's search shows at most (RC-EMOJI-PICKER-2.1).
@@ -107,7 +108,7 @@ pub fn search_emoji_index(index: &[IndexedEmoji], query: &str, limit: usize) -> 
             (score > 0).then_some((score, item))
         })
         .collect();
-    matches.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.label.cmp(&y.label)));
+    matches.order_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.label.cmp(&y.label)));
     matches
         .into_iter()
         .take(limit)

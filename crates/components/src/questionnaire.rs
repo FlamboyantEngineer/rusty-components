@@ -10,6 +10,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
 use crate::common::keys::{CommitRule, commit_keys};
+use crate::common::memory;
 use crate::{Button, Checkbox, Input, Radio, Variant, common::row_with_trail, strings};
 
 /// One option of a [`QuestionAnswer::Choices`] question.
@@ -280,7 +281,7 @@ impl<'a> Questionnaire<'a> {
             return QuestionStatus::Answered;
         }
         let id = ui.make_persistent_id(id_salt);
-        let memory: QuestionnaireMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let memory: QuestionnaireMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         if memory.skipped.contains(&question.name) {
             QuestionStatus::Skipped
         } else {
@@ -292,7 +293,7 @@ impl<'a> Questionnaire<'a> {
     pub fn show(self, ui: &mut Ui) -> QuestionnaireResponse {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: QuestionnaireMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: QuestionnaireMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let questions = self.questions;
         let has = |name: &str| questions.iter().any(|question| question.name == name);
         // RC-QUESTIONNAIRE-1.2: the held question, else the kept one, else the first.
@@ -491,7 +492,7 @@ impl<'a> Questionnaire<'a> {
         if memory.focus.is_some() {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         QuestionnaireResponse {
             response,
             submitted,

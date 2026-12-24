@@ -7,6 +7,11 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::part::str_part;
+use crate::common::sort::OrderOnce as _;
+use crate::common::text_edit::char_to_byte;
 use crate::{
     Announcer, Button, CommentImageData, CommentTextSegment, Glyph, ImageResolver, InlineError,
     MentionCandidate, Variant,
@@ -20,7 +25,7 @@ use crate::{
     picker::{PickerAvatar, PickerOption},
     strings,
     text_field::{TextBox, TokenBox, text_box},
-    token_text::{Token, TokenLook, byte_index, repair_announced, snap_caret, unquoted_runs},
+    token_text::{Token, TokenLook, repair_announced, snap_caret, unquoted_runs},
 };
 
 /// Where a submitted comment or message stands, as the host reports it the frames after
@@ -313,7 +318,7 @@ impl<'a> CommentComposer<'a> {
         let submit_id = id.with("submit");
         let list_id = id.with("list");
         let memory_id = id.with("memory");
-        let mut memory: Memory = ui.data(|d| d.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         let enabled = self.enabled && ui.is_enabled();
         let theme = Theme::of(ui);
 
@@ -519,7 +524,7 @@ impl<'a> CommentComposer<'a> {
                 // The suggestion list (RC-COMMENT-COMPOSER-2.1).
                 let caret = selection
                     .filter(|range| range.primary.index == range.secondary.index)
-                    .map(|range| byte_index(&draft, range.primary.index.0));
+                    .map(|range| char_to_byte(&draft, range.primary.index.0));
                 crate::completion::hold_dismissal(
                     &mut memory.dismissed,
                     dismiss_list,
@@ -588,7 +593,7 @@ impl<'a> CommentComposer<'a> {
                     && let Ok(token) = crate::serialize_mention(&candidate)
                 {
                     let after = at + token.len() + 1;
-                    let inserted = spaced(token, draft.get(caret..).unwrap_or_default());
+                    let inserted = spaced(token, str_part(&draft, caret..));
                     draft.replace_range(at..caret, &inserted);
                     set_caret(ui, control_id, &draft, after);
                     memory.active = None;
@@ -602,7 +607,7 @@ impl<'a> CommentComposer<'a> {
                 crate::completion::describe(
                     ui.ctx(),
                     control_id,
-                    field_label.clone(),
+                    &field_label,
                     mentions_on,
                     list_shown,
                     active_row,
@@ -709,7 +714,7 @@ impl<'a> CommentComposer<'a> {
                     button_ids.push(submit.id);
                     submit_pressed =
                         submit.clicked() && can_submit_now(enabled, pending, has_text && !blocked);
-                    ui.ctx().accesskit_node_builder(submit.id, |node| {
+                    accesskit_node(ui.ctx(), submit.id, &mut |node| {
                         node.set_keyboard_shortcut(submit_keys.clone());
                     });
                     memory.actions_width = Some(child.min_rect().width());
@@ -786,7 +791,7 @@ impl<'a> CommentComposer<'a> {
         if changed {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|d| d.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         CommentComposerResponse {
             response: outer.inner,
             submitted,
@@ -856,7 +861,7 @@ impl<'a> CommentComposer<'a> {
         }
         let state = TextEditState::load(ui.ctx(), id.with("text")).unwrap_or_default();
         let caret = state.cursor.char_range().map_or(draft.len(), |range| {
-            byte_index(draft, range.primary.index.0)
+            char_to_byte(draft, range.primary.index.0)
         });
         let (text, after) = insert_image_line(draft, caret, &adding);
         *draft = text;
@@ -875,7 +880,7 @@ fn draft_tokens(text: &str, mentions: bool, pictures: Option<&Pictures<'_>>) -> 
                 image.range.start < mention.range.end && mention.range.start < image.range.end
             })
         }));
-        tokens.sort_by_key(|token| token.range.start);
+        tokens.order_by_key(|token| token.range.start);
     }
     tokens
 }
@@ -939,22 +944,18 @@ fn mention_tokens(text: &str) -> Vec<Token> {
 /// The `@` query at `caret`: the byte offset of its `@` and the text typed after it, when the
 /// `@` starts a line or follows a space and no quoting covers it (RC-COMMENT-COMPOSER-2.1).
 fn mention_query(text: &str, caret: usize) -> Option<(usize, String)> {
-    let line_start = text
-        .get(..caret)
-        .unwrap_or_default()
-        .rfind('\n')
-        .map_or(0, |i| i + 1);
-    let line = text.get(line_start..caret).unwrap_or_default();
+    let line_start = str_part(text, ..caret).rfind('\n').map_or(0, |i| i + 1);
+    let line = str_part(text, line_start..caret);
     // The last `@` that starts a word; a query may hold spaces (`@Ana Lo`).
     let mut found = None;
     for (i, _) in line.match_indices('@') {
-        let starts = i == 0 || line.get(..i).unwrap_or_default().ends_with([' ', '\t']);
+        let starts = i == 0 || str_part(line, ..i).ends_with([' ', '\t']);
         if starts {
             found = Some(i);
         }
     }
     let at = line_start + found?;
-    let query = text.get(at + 1..caret).unwrap_or_default();
+    let query = str_part(text, at + 1..caret);
     if query.contains(['[', ']', '(', ')', '@']) || query.starts_with(' ') {
         return None;
     }
@@ -999,7 +1000,7 @@ mod tests {
         let shown: String = tokens[0]
             .shown
             .iter()
-            .map(|r| text.get(r.clone()).unwrap_or_default())
+            .map(|r| str_part(text, r.clone()))
             .collect();
         assert_eq!(shown, "A]b");
         assert_eq!(tokens[0].label, "A]b");

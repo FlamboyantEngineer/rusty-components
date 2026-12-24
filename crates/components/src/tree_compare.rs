@@ -16,10 +16,11 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
 use crate::{
     Button, CompareTreeNode, ComparedTreeRow, Glyph, Switch, Tree, TreeChange, TreeChangeCounts,
     TreeComparison, TreeNode, TreeRowLabel, TreeState, Variant,
-    common::memory::memo,
+    common::memory::{self, memo},
     compare_trees_with,
     comparison::{Step, change_navigation, paint_filler},
     strings,
@@ -594,7 +595,7 @@ impl<'a> TreeCompare<'a> {
         }
         let response = root.response;
         let current = memory.current.clone();
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         TreeCompareResponse {
             response,
             counts,
@@ -616,7 +617,7 @@ impl<'a> TreeCompare<'a> {
                 }),
             })
         });
-        let memory: Option<Memory> = ui.data(|data| data.get_temp(id));
+        let memory: Option<Memory> = memory::load(ui.ctx(), id);
         let memory = match memory {
             Some(memory) if memory.key == key => memory,
             last => Memory {
@@ -733,7 +734,7 @@ fn count_chip(ui: &mut Ui, theme: &Theme, text: &str, tone: Color32) {
     ui.painter()
         .galley(pos2(rect.left() + 8.0, top), galley, theme.text());
     let text = text.to_owned();
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+    response.describe(&|| WidgetInfo::labeled(Role::Label, true, &text));
 }
 
 /// `.ui-tree-compare__row`: the left cell, the change marker and the right cell, each side

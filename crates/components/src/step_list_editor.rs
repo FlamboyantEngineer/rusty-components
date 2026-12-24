@@ -11,6 +11,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::button::{Button, Variant};
 use crate::common::access::widget_info;
+use crate::common::memory;
 use crate::common::reorder::{RowDrag, alt_step, drop_line, row_under_pointer};
 use crate::common::{Tone, galley};
 use crate::drag_handle::DragHandle;
@@ -287,7 +288,7 @@ impl<'a> StepListEditor<'a> {
     /// Shows the editor of `steps`.
     pub fn show(self, ui: &mut Ui, steps: &mut Vec<EditorStep>) -> StepListResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: EditorMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: EditorMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         memory.focusing = memory.focus.take();
         let announcer = self
             .announcer
@@ -373,7 +374,7 @@ impl<'a> StepListEditor<'a> {
         if memory.focus.is_some() {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         StepListResponse {
             response: inner.response,
             changed,

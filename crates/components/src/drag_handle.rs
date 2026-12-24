@@ -76,11 +76,7 @@ impl Widget for DragHandle {
             if enabled && (response.hovered() || response.dragged()) {
                 painter.rect_filled(rect, corner, theme.hover());
             }
-            let color = if enabled {
-                theme.muted()
-            } else {
-                theme.disabled(theme.muted())
-            };
+            let color = theme.faded(theme.muted(), enabled);
             let icon = Vec2::splat(tokens.icon_size_md);
             Glyph::GripVertical.paint(
                 painter,

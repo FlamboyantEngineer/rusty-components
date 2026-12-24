@@ -3,6 +3,7 @@
 
 use std::{path::PathBuf, sync::Arc};
 
+use crate::common::part::slice_part;
 use crate::{Glyph, content::format_meta_line, strings};
 
 /// A file offered to an upload: chosen in the owner's file chooser, or dropped on the drop zone.
@@ -357,7 +358,7 @@ impl FileRules<'_> {
         let considered = if self.multiple {
             mimes
         } else {
-            mimes.get(..1).unwrap_or_default()
+            slice_part(mimes, ..1)
         };
         if places.is_some_and(|places| considered.len() > places) {
             return false;

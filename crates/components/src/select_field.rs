@@ -9,6 +9,9 @@ use std::{borrow::Cow, collections::HashMap};
 
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::text_edit::BareText;
 use crate::{
     FieldReport, Glyph, Issue, PickerEntry, PickerOption, TreeNode, Validation,
@@ -291,14 +294,7 @@ impl SelectField<'_> {
         let response = field.show(ui, salt, |ui, context| {
             let read_only = self.options.read_only;
             let (outcome, validation, actual) = self.control(ui, context.id, context.control_id);
-            let report = FieldReport {
-                validation,
-                note: None,
-                control_id: Some(context.control_id),
-                read_only,
-                actual,
-                focus_id: None,
-            };
+            let report = FieldReport::of(context.control_id, validation, read_only, actual);
             (outcome, report)
         });
         let outcome = response.inner;
@@ -463,7 +459,7 @@ impl SelectField<'_> {
             crate::common::click_sense(enabled),
         ));
         let label = self.options.label.clone();
-        trigger.widget_info(|| {
+        trigger.describe(&|| {
             let mut info =
                 WidgetInfo::labeled(Role::ComboBox, editable || self.options.read_only, &label);
             info.current_text_value = Some(shown.text.clone());
@@ -482,7 +478,7 @@ impl SelectField<'_> {
             );
             let response = crate::common::press::button(ui, rect, id.with("clear"));
             let name = strings::clear_value(&self.options.label);
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+            response.describe(&|| WidgetInfo::labeled(Role::Button, true, &name));
             response
         });
         if clear.as_ref().is_some_and(Response::clicked) {
@@ -598,17 +594,16 @@ impl SelectField<'_> {
         // Focus stays on the trigger or the search box, which names the highlighted option
         // (RC-SELECT-FIELD-3.1).
         let open = run.memory.open;
-        ui.ctx()
-            .accesskit_node_builder(trigger_id, |node| node.set_expanded(open));
+        accesskit_node(ui.ctx(), trigger_id, &mut |node| node.set_expanded(open));
         let highlight = run.memory.highlight.as_ref().filter(|_| open);
         if let Some(active) = list::active_row(id.with("list"), &rows, highlight) {
             let input = if filterable { search_id } else { trigger_id };
-            ui.ctx().accesskit_node_builder(input, |node| {
+            accesskit_node(ui.ctx(), input, &mut |node| {
                 node.set_active_descendant(active.accesskit_id());
             });
         }
         crate::overlay::note_open(ui.ctx(), memory_id, open);
-        ui.data_mut(|data| data.insert_temp(memory_id, run.memory));
+        memory::store(ui.ctx(), memory_id, run.memory);
         (
             Outcome {
                 response: trigger,
@@ -1076,11 +1071,7 @@ impl TriggerText {
     fn paint(&self, ui: &Ui, line: Rect, font: egui::FontId, (disabled, texts): (bool, bool)) {
         let theme = Theme::of(ui);
         let painter = ui.painter();
-        let muted = if disabled {
-            theme.disabled(theme.muted())
-        } else {
-            theme.muted()
-        };
+        let muted = theme.faded(theme.muted(), !disabled);
         let center = line.center().y;
         let chevron =
             Rect::from_center_size(pos2(line.right() - 8.0 - 8.0, center), Vec2::splat(16.0));
@@ -1315,7 +1306,7 @@ fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
     };
     let response = look.show(&mut child, text).response.response;
     let label = label.to_owned();
-    ui.ctx().accesskit_node_builder(id, |node| {
+    accesskit_node(ui.ctx(), id, &mut |node| {
         node.set_label(label.clone());
     });
     response.changed()

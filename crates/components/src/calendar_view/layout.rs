@@ -5,6 +5,7 @@
 
 use crate::Date;
 use crate::common::flag;
+use crate::common::sort::OrderOnce as _;
 pub(crate) use crate::date::{SpanPart as Part, format_time};
 use crate::date::{drag_span, twelve};
 
@@ -214,7 +215,7 @@ pub(crate) fn layout_week(
             (!spans_only || item.span) && item.start_day <= last && item.end_day >= first
         })
         .collect();
-    shown.sort_by(|a, b| compare_events(a, b, events));
+    shown.order_by(|a, b| compare_events(a, b, events));
     let mut lanes: Vec<Vec<bool>> = Vec::new();
     let segments = shown
         .into_iter()
@@ -328,7 +329,7 @@ pub(crate) fn layout_day(day: Date, placed: &[Placed], min_minutes: f32) -> Vec<
         .iter()
         .filter_map(|item| clip(day, item, min_minutes))
         .collect();
-    blocks.sort_by(|a, b| {
+    blocks.order_by(|a, b| {
         a.top
             .total_cmp(&b.top)
             .then(b.height.total_cmp(&a.height))
@@ -382,7 +383,7 @@ pub(crate) fn day_events(day: Date, events: &[CalendarEvent], placed: &[Placed])
         .filter(|item| item.start_day <= day && day <= item.end_day)
         .copied()
         .collect();
-    listed.sort_by(|a, b| {
+    listed.order_by(|a, b| {
         b.all_day
             .cmp(&a.all_day)
             .then(a.start.cmp(&b.start))

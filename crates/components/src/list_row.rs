@@ -11,6 +11,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
 use crate::{
     Glyph, Tone,
     common::{focus_visible, paint_focus_inset},
@@ -567,7 +568,7 @@ impl ListUi<'_> {
         }
         // Trailing controls take last frame's width; the primary control takes the rest.
         let trail_key = row_id.with("trail");
-        let trail_width: f32 = self.ui.data(|data| data.get_temp(trail_key)).unwrap_or(0.0);
+        let trail_width: f32 = memory::load(self.ui.ctx(), trail_key).unwrap_or(0.0);
         let left = self.ui.cursor().min.x + inset;
         let right = left + width - 2.0 * inset;
         // .ui-list-row { gap: 4px 8px } .ui-list-row__trailing { padding-inline-end: 8px }
@@ -830,7 +831,7 @@ impl List {
     /// (`focusFirst`, RC-LIST-ROW-1.4); it lands when the list draws next.
     pub fn focus_first(ui: &Ui, id_salt: impl std::hash::Hash + std::fmt::Debug) {
         let id = ui.make_persistent_id(IdSalt::new(id_salt));
-        ui.data_mut(|data| data.insert_temp(id.with("focus first"), true));
+        memory::store(ui.ctx(), id.with("focus first"), true);
         ui.ctx().request_repaint();
     }
 
@@ -871,7 +872,7 @@ impl List {
         content: &mut dyn FnMut(&mut ListUi<'_>),
     ) -> ListResponse<()> {
         let id = ui.make_persistent_id(self.id_salt);
-        let memory: ListMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let memory: ListMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let focus_first: bool = ui
             .data_mut(|data| data.remove_temp::<bool>(id.with("focus first")))
             .unwrap_or(false);
@@ -988,7 +989,7 @@ impl List {
                 if !window_focused {
                     next.focused = None;
                 }
-                ui.data_mut(|data| data.insert_temp(id, next));
+                memory::store(ui.ctx(), id, next);
                 ((), pressed, aux_pressed, past_start)
             },
         );

@@ -139,11 +139,7 @@ pub(crate) fn paint_handle(
     } else {
         theme.tokens.border_strong.color()
     };
-    let grip_color = if enabled {
-        grip_color
-    } else {
-        theme.disabled(grip_color)
-    };
+    let grip_color = theme.faded(grip_color, enabled);
     painter.rect_filled(
         Rect::from_center_size(rect.center(), grip_size),
         radius(theme.tokens.radius_xs),
@@ -323,11 +319,11 @@ pub(crate) fn resize(
     let (min, max) = (reach.min as f32, reach.max as f32);
     let start_id = response.id.with("start");
     if response.drag_started() {
-        ui.data_mut(|data| data.insert_temp(start_id, now));
+        memory::store(ui.ctx(), start_id, now);
     }
     let mut next = None;
     if response.dragged() {
-        let start: f32 = ui.data(|data| data.get_temp(start_id)).unwrap_or(now);
+        let start: f32 = memory::load(ui.ctx(), start_id).unwrap_or(now);
         next = crate::common::drag::travel(response)
             .map(|travel| start + moves.sign * travel[axis] * moves.units_per_pixel);
     }

@@ -6,6 +6,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
+use crate::common::memory;
 use crate::{
     Button, Glyph,
     common::{focus_visible, paint_focus_halo, paint_focus_inset},
@@ -242,11 +243,10 @@ impl<'a> Carousel<'a> {
         let tokens = theme.tokens;
         let now = ui.input(|input| input.time);
         let mut state: CarouselState =
-            ui.data(|data| data.get_temp(id))
-                .unwrap_or_else(|| CarouselState {
-                    shown_at: now,
-                    ..CarouselState::default()
-                });
+            memory::load(ui.ctx(), id).unwrap_or_else(|| CarouselState {
+                shown_at: now,
+                ..CarouselState::default()
+            });
         let count = self.count;
         let per_page = self.per_page.min(count.max(1));
         let per_move = self.per_move.unwrap_or(per_page);
@@ -279,9 +279,8 @@ impl<'a> Carousel<'a> {
                     .is_some_and(|response| carousel_rect_last.contains(response.rect.center()))
         });
         // Read before the slides draw: a page turned by a key moves focus with it (RC-CAROUSEL-2.2).
-        let viewport_last: Rect = ui
-            .data(|data| data.get_temp(id.with("viewport")))
-            .unwrap_or(Rect::NOTHING);
+        let viewport_last: Rect =
+            memory::load(ui.ctx(), id.with("viewport")).unwrap_or(Rect::NOTHING);
         let focus_began_in_slides = ui.memory(egui::Memory::focused).is_some_and(|focused| {
             ui.ctx()
                 .read_response(focused)
@@ -515,7 +514,7 @@ impl<'a> Carousel<'a> {
             crate::common::repaint_after_seconds(ui.ctx(), state.shown_at + self.interval - now);
         }
         state.rect = Some(response.rect);
-        ui.data_mut(|data| data.insert_temp(id, state));
+        memory::store(ui.ctx(), id, state);
         CarouselResponse {
             response,
             changed: changed.then_some(index),

@@ -2,6 +2,8 @@
 //! the markup a renderer answers, the MathML Core elements and presentation attributes that
 //! survive it, and the standalone markup that copies as an equation.
 
+use crate::common::part::str_part;
+
 /// The MathML Core presentation elements kept; any other element is dropped with its content.
 const ELEMENTS: &[&str] = &[
     "math",
@@ -248,40 +250,28 @@ fn parse(markup: &str) -> Option<Raw> {
             push_text(&mut stack, rest);
             break;
         };
-        push_text(&mut stack, rest.get(..open).unwrap_or_default());
-        rest = rest.get(open..).unwrap_or_default();
+        push_text(&mut stack, str_part(rest, ..open));
+        rest = str_part(rest, open..);
         if let Some(after) = rest.strip_prefix("<!--") {
             rest = after
                 .find("-->")
-                .map_or("", |end| after.get(end + 3..).unwrap_or_default());
+                .map_or("", |end| str_part(after, end + 3..));
         } else if rest.starts_with("<!") || rest.starts_with("<?") {
-            rest = rest
-                .find('>')
-                .map_or("", |end| rest.get(end + 1..).unwrap_or_default());
+            rest = rest.find('>').map_or("", |end| str_part(rest, end + 1..));
         } else if let Some(after) = rest.strip_prefix("</") {
             let end = after.find('>').unwrap_or(after.len());
-            let name = after
-                .get(..end)
-                .unwrap_or_default()
-                .trim()
-                .to_ascii_lowercase();
+            let name = str_part(after, ..end).trim().to_ascii_lowercase();
             rest = after.get(end + 1..).unwrap_or("");
             close(&mut stack, &name);
-        } else if rest
-            .get(1..)
-            .unwrap_or_default()
-            .starts_with(|c: char| c.is_ascii_alphabetic())
-        {
-            let (tag, after) = read_tag(rest.get(1..).unwrap_or_default());
+        } else if str_part(rest, 1..).starts_with(|c: char| c.is_ascii_alphabetic()) {
+            let (tag, after) = read_tag(str_part(rest, 1..));
             rest = after;
             if RAW_TEXT.contains(&tag.name.as_str()) {
                 let closing = format!("</{}", tag.name);
                 let lower = rest.to_ascii_lowercase();
                 rest = lower.find(&closing).map_or("", |at| {
-                    let after = rest.get(at..).unwrap_or_default();
-                    after
-                        .find('>')
-                        .map_or("", |end| after.get(end + 1..).unwrap_or_default())
+                    let after = str_part(rest, at..);
+                    after.find('>').map_or("", |end| str_part(after, end + 1..))
                 });
                 continue;
             }
@@ -300,7 +290,7 @@ fn parse(markup: &str) -> Option<Raw> {
             }
         } else {
             push_text(&mut stack, "<");
-            rest = rest.get(1..).unwrap_or_default();
+            rest = str_part(rest, 1..);
         }
     }
     while stack.len() > 1 {
@@ -322,14 +312,11 @@ fn read_tag(text: &str) -> (Tag, &str) {
         .find(|c: char| c.is_whitespace() || c == '/' || c == '>')
         .unwrap_or(text.len());
     let mut tag = Tag {
-        name: text
-            .get(..name_end)
-            .unwrap_or_default()
-            .to_ascii_lowercase(),
+        name: str_part(text, ..name_end).to_ascii_lowercase(),
         attributes: Vec::new(),
         closed: false,
     };
-    let mut rest = text.get(name_end..).unwrap_or_default();
+    let mut rest = str_part(text, name_end..);
     loop {
         rest = rest.trim_start();
         if let Some(after) = rest.strip_prefix('>') {
@@ -350,26 +337,20 @@ fn read_tag(text: &str) -> (Tag, &str) {
             .find(|c: char| c.is_whitespace() || matches!(c, '=' | '>' | '/'))
             .unwrap_or(rest.len())
             .max(1);
-        let key = rest.get(..key_end).unwrap_or_default().to_ascii_lowercase();
-        rest = rest.get(key_end..).unwrap_or_default().trim_start();
+        let key = str_part(rest, ..key_end).to_ascii_lowercase();
+        rest = str_part(rest, key_end..).trim_start();
         let mut value = String::new();
         if let Some(after) = rest.strip_prefix('=') {
             let after = after.trim_start();
             let (raw, remaining) = if let Some(quote @ ('"' | '\'')) = after.chars().next() {
-                let body = after.get(1..).unwrap_or_default();
+                let body = str_part(after, 1..);
                 let end = body.find(quote).unwrap_or(body.len());
-                (
-                    body.get(..end).unwrap_or_default(),
-                    body.get(end + 1..).unwrap_or(""),
-                )
+                (str_part(body, ..end), body.get(end + 1..).unwrap_or(""))
             } else {
                 let end = after
                     .find(|c: char| c.is_whitespace() || c == '>')
                     .unwrap_or(after.len());
-                (
-                    after.get(..end).unwrap_or_default(),
-                    after.get(end..).unwrap_or_default(),
-                )
+                (str_part(after, ..end), str_part(after, end..))
             };
             value = decode(raw);
             rest = remaining;
@@ -426,16 +407,16 @@ fn decode(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('&') {
-        out.push_str(rest.get(..at).unwrap_or_default());
-        rest = rest.get(at..).unwrap_or_default();
+        out.push_str(str_part(rest, ..at));
+        rest = str_part(rest, at..);
         let end = rest.find(';').filter(|&end| end <= 32);
-        let decoded = end.and_then(|end| reference(rest.get(1..end).unwrap_or_default()));
+        let decoded = end.and_then(|end| reference(str_part(rest, 1..end)));
         if let (Some(end), Some(c)) = (end, decoded) {
             out.push(c);
-            rest = rest.get(end + 1..).unwrap_or_default();
+            rest = str_part(rest, end + 1..);
         } else {
             out.push('&');
-            rest = rest.get(1..).unwrap_or_default();
+            rest = str_part(rest, 1..);
         }
     }
     out.push_str(rest);

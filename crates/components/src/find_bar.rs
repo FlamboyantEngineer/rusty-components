@@ -12,6 +12,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::memory;
 use crate::common::text_edit::{BareText, select_all};
 use crate::{
     Button, DropdownMenu, Glyph, SearchField, Variant,
@@ -563,7 +564,7 @@ impl<'a> FindBar<'a> {
             });
         }
         let memory_id = id.with("memory");
-        let mut memory: BarMemory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: BarMemory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         let mut close = false;
         // Escape closes the bar before the find box would empty; an open menu's Escape is the
         // menu's own (RC-FIND-BAR-4.1).
@@ -857,7 +858,7 @@ impl<'a> FindBar<'a> {
             || focused.is_some_and(|focused| {
                 other_ids.contains(&focused) || buttons.iter().any(|(id, _)| *id == focused)
             });
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
 
         let bottom = placed
             .iter()

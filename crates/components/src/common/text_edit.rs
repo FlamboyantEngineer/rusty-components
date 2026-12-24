@@ -1,6 +1,7 @@
 //! A text edit without a frame of its own, for a control that draws the frame around it, and the
 //! caret and selection of a text edit, which egui keeps under its id.
 
+use crate::common::part::str_part;
 use std::ops::Range;
 
 use egui::{
@@ -149,17 +150,58 @@ pub(crate) fn set_caret(ui: &Ui, id: Id, at: usize) {
     select_chars(ui, id, at..at);
 }
 
+/// The byte offset of char `index` in `text`; past the end, its length.
+pub(crate) fn char_to_byte(text: &str, index: usize) -> usize {
+    text.char_indices()
+        .nth(index)
+        .map_or(text.len(), |(at, _)| at)
+}
+
+/// The chars `range` selects, in bytes of `text`, counted from its start once.
+pub(crate) fn byte_range(text: &str, range: &egui::text::CCursorRange) -> Range<usize> {
+    let [start, end] = range.sorted_cursors();
+    let from = char_to_byte(text, start.index.0);
+    let rest = str_part(text, from..);
+    from..from + char_to_byte(rest, end.index.0 - start.index.0)
+}
+
+/// The char index of byte `at` in `text`; of the character it lies in when it is inside one, so an
+/// offset into the text of a moment ago never ends the application (RC-CODE-EDITOR-1.11).
+pub(crate) fn byte_to_char(text: &str, at: usize) -> usize {
+    str_part(text, ..text.floor_char_boundary(at))
+        .chars()
+        .count()
+}
+
 /// The selection of the text edit `id` in bytes of `text`; the end of the text without one.
 pub(crate) fn selected_bytes(ui: &Ui, id: Id, text: &str) -> Range<usize> {
-    let byte = |chars: usize| {
-        text.char_indices()
-            .nth(chars)
-            .map_or(text.len(), |(at, _)| at)
-    };
     TextEditState::load(ui.ctx(), id)
         .and_then(|state| state.cursor.char_range())
-        .map_or(text.len()..text.len(), |range| {
-            let [from, to] = range.sorted_cursors();
-            byte(from.index.0)..byte(to.index.0)
-        })
+        .map_or(text.len()..text.len(), |range| byte_range(text, &range))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RC-CODE-EDITOR-1.11: an offset inside a character counts as the character's start.
+    #[test]
+    fn an_offset_inside_a_character_is_its_start() {
+        assert_eq!(byte_to_char("aé日", 2), 1);
+        assert_eq!(byte_to_char("aé日", 5), 2);
+        assert_eq!(byte_to_char("aé日", 99), 3);
+    }
+
+    #[test]
+    fn a_selection_is_the_same_place_in_bytes() {
+        use egui::text::{CCursor, CCursorRange};
+        let range = |from, to| {
+            let range = CCursorRange::two(CCursor::new(from), CCursor::new(to));
+            byte_range("aé日b", &range)
+        };
+        assert_eq!(range(1, 3), 1..6);
+        assert_eq!(range(3, 1), 1..6);
+        assert_eq!(range(2, 2), 3..3);
+        assert_eq!(range(3, 99), 6..7);
+    }
 }

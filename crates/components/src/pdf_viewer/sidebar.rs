@@ -12,6 +12,7 @@ use rusty_theme::{Size, Theme, Weight};
 use super::engine::RenderKey;
 use super::navigation::{PdfLinkTarget, PdfOutlineItem};
 use super::{Inner, PageTexture, PdfViewer, Report, Target, bitmap_size, strings};
+use crate::common::access::Describe as _;
 use crate::common::{access::info_chosen, focus_visible, paint_focus_inset};
 use crate::split::{Orientation, ResizeHandle};
 use crate::theme::radius;
@@ -234,7 +235,7 @@ impl PdfViewer<'_> {
         let label_height = ui.fonts_mut(|fonts| fonts.row_height(&label_font));
         let area = ui.available_rect_before_wrap();
         let list = ui.interact(area, id.with("thumbnails"), Sense::hover());
-        list.widget_info(|| WidgetInfo::labeled(egui::Role::ListBox, true, strings::PAGES));
+        list.describe(&|| WidgetInfo::labeled(egui::Role::ListBox, true, strings::PAGES));
         let count = inner.sizes.len();
         let current = inner.current_page;
         let mut scroll = ScrollArea::vertical()

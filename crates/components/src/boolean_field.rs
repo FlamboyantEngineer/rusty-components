@@ -2,11 +2,11 @@
 //! segments, a dropdown or a toggle button (`specs/BOOLEAN-FIELD.md`, after ui-components'
 //! `BooleanField`).
 
-use egui::{
-    Align2, Color32, CursorIcon, Rect, Role, Sense, Stroke, Ui, WidgetInfo, accesskit, pos2, vec2,
-};
+use egui::{Align2, CursorIcon, Rect, Role, Sense, Stroke, Ui, WidgetInfo, accesskit, pos2, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::{
     SegmentedChoice, Select,
     choice::{CheckMark, SwitchLook, paint_checkbox_mark, paint_switch, switch_size},
@@ -244,11 +244,11 @@ impl Look {
         let pick = pressed.then(|| self.next(value));
         let label = self.label.clone();
         let enabled = state.enabled;
-        response.widget_info(|| {
+        response.describe(&|| {
             WidgetInfo::selected(Role::CheckBox, enabled, value == Some(true), &label)
         });
         if value.is_none() {
-            ui.ctx().accesskit_node_builder(id, |node| {
+            accesskit_node(ui.ctx(), id, &mut |node| {
                 node.set_toggled(accesskit::Toggled::Mixed);
             });
         }
@@ -310,9 +310,8 @@ impl Look {
         let pick = pressed.then(|| self.next(value));
         let label = self.label.clone();
         let enabled = state.enabled;
-        response.widget_info(|| {
-            WidgetInfo::selected(Role::Switch, enabled, value == Some(true), &label)
-        });
+        response
+            .describe(&|| WidgetInfo::selected(Role::Switch, enabled, value == Some(true), &label));
         let look = SwitchLook {
             size,
             on: value,
@@ -325,16 +324,13 @@ impl Look {
             let pos = Align2::LEFT_CENTER
                 .anchor_size(pos2(track.max.x + 8.0, row.center().y), caption.size())
                 .min;
-            let color = if enabled {
-                theme.text()
-            } else {
-                theme.disabled(theme.text())
-            };
+            let color = theme.faded(theme.text(), enabled);
             ui.painter().galley(pos, caption, color);
             // While unset, the caption describes the switch, which reports only on and off.
             let unset = self.unset_label.clone();
-            ui.ctx()
-                .accesskit_node_builder(id, |node| node.set_description(unset));
+            accesskit_node(ui.ctx(), id, &mut |node| {
+                node.set_description(unset.as_str());
+            });
         }
         let focus_within = response.has_focus();
         Control {
@@ -450,7 +446,7 @@ impl Look {
         // Named by its caption, then the field's label.
         let accessible = format!("{name} {}", self.label);
         let named = accessible.clone();
-        response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, &named));
+        response.describe(&|| WidgetInfo::selected(Role::Button, enabled, on, &named));
         let read_only = self.read_only;
         let corner = rusty_theme::radius(tokens.radius);
         let (fill, text, border) = match (on, read_only) {
@@ -472,13 +468,7 @@ impl Look {
         } else {
             border
         };
-        let fade = |color: Color32| {
-            if enabled {
-                color
-            } else {
-                theme.disabled(color)
-            }
-        };
+        let fade = |color| theme.faded(color, enabled);
         let painter = ui.painter();
         painter.rect_filled(rect, corner, fade(fill));
         let stroke = Stroke::new(1.0, fade(border));

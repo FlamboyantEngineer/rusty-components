@@ -1,6 +1,7 @@
 //! Popover (`specs/POPOVER.md`).
 
 use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::press::{pressed_at, pressed_on};
 use crate::heading::with_section_level;
 use egui::{Color32, Context, Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
@@ -163,12 +164,12 @@ impl Popover {
         let state = trigger.id.with(self.id).with("open");
         let ctx = trigger.ctx.clone();
         let pass = ctx.cumulative_pass_nr();
-        let kept = ctx.data(|data| data.get_temp::<(bool, u64)>(state));
+        let kept = memory::load::<(bool, u64)>(&ctx, state);
         // A trigger that went away with its page took its popover along (RC-POPOVER-1.8).
         let mut open = kept.is_some_and(|(open, seen)| open && seen + 1 >= pass);
         let anchor = crate::common::layer::on_screen(&ctx, trigger.layer_id, trigger.rect);
         let response = self.show_open(&ctx, &mut open, Some(trigger), anchor, content);
-        ctx.data_mut(|data| data.insert_temp(state, (open, pass)));
+        memory::store(&ctx, state, (open, pass));
         response
     }
 
@@ -283,7 +284,7 @@ impl Popover {
         let flush = self.flush;
         let initial_focus = self.initial_focus;
         let body_width_id = id.with("body-width");
-        let body_width = ctx.data(|data| data.get_temp::<f32>(body_width_id));
+        let body_width = memory::load::<f32>(ctx, body_width_id);
         let mut body = |ui: &mut Ui, close: &mut Close, close_clicked: &mut bool| {
             focus.anchor(ui, Role::Dialog, &name, initial_focus);
             if title.is_some() || close_button {
@@ -336,7 +337,7 @@ impl Popover {
                     }
                 })
                 .show(ui, |ui| content(ui, close));
-            ui.data_mut(|data| data.insert_temp(body_width_id, inner.response.rect.width()));
+            memory::store(ui.ctx(), body_width_id, inner.response.rect.width());
         };
         let (side, layer, outside) = if self.non_modal {
             let ((), _, side, layer) = float.show(ctx, id, Order::Foreground, |ui| {

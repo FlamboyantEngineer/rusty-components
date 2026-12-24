@@ -10,6 +10,7 @@ use super::{
     CellValue,
     rows::{SortKey, compare_keys, format_number, sort_key},
 };
+use crate::common::sort::OrderOnce as _;
 use crate::strings;
 
 /// One grouping of [`super::Table::group_by`] (`groupBy` entries).
@@ -213,7 +214,7 @@ pub(super) fn group_rows<'a, T>(
                 }),
             }
         }
-        buckets.sort_by(|left, right| {
+        buckets.order_by(|left, right| {
             let empty = (left.kind == Kind::Empty).cmp(&(right.kind == Kind::Empty));
             if empty != Ordering::Equal {
                 return empty;
@@ -291,16 +292,7 @@ fn slot<'v>(top: &'v mut Vec<Grouped>, path: &[usize]) -> &'v mut Vec<Grouped> {
 /// A built-in aggregate of a group's values: `Count` counts the values that are not empty;
 /// `Sum`, `Min` and `Max` take the finite numbers, and give nothing without any (RC-TABLE-13.3).
 pub(super) fn aggregate_values<T>(values: &[CellValue], aggregate: &Aggregate<'_, T>) -> String {
-    let numbers = || {
-        values.iter().filter_map(|value| match value {
-            CellValue::Number(number) if number.is_finite() => Some(*number),
-            CellValue::Empty
-            | CellValue::Text(_)
-            | CellValue::Number(_)
-            | CellValue::Bool(_)
-            | CellValue::Date(_) => None,
-        })
-    };
+    let numbers = || values.iter().filter_map(CellValue::finite);
     let result = match aggregate {
         Aggregate::Count => Some(values.iter().filter(|value| !value.is_empty()).count() as f64),
         Aggregate::Sum => numbers().reduce(|sum, number| sum + number),

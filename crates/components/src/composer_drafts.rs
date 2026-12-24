@@ -4,7 +4,7 @@
 
 use egui::{Context, Id};
 
-use crate::common::memory::Kept;
+use crate::common::memory::{self, Kept};
 
 /// How many drafts of one kind are saved: past them the one changed longest ago goes.
 #[cfg(feature = "persistence")]
@@ -55,7 +55,7 @@ pub(crate) fn load_draft<T: Kept>(ctx: &Context, id: Id, saved: bool) -> Option<
         });
     }
     let _ = saved;
-    ctx.data(|data| data.get_temp(id))
+    memory::load(ctx, id)
 }
 
 /// Stores the draft under `id`, among the saved ones when it is one the application saves;

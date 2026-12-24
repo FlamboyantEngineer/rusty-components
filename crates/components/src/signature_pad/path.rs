@@ -1,6 +1,7 @@
 //! The geometry of drawn signatures: smoothed stroke paths and standalone SVG output
 //! (after ui-components' `signature-path.ts`).
 
+use crate::common::part::slice_part;
 use egui::Pos2;
 
 /// A signature drawn with a pointer: one SVG path per stroke, in a `width` by `height` space.
@@ -61,11 +62,7 @@ const EXPORT_STROKE_WIDTH: u32 = 3;
 /// The drawing without its last stroke, or `None` when that stroke was its only one.
 pub fn without_last_stroke(drawing: &DrawnSignature) -> Option<DrawnSignature> {
     (drawing.paths.len() > 1).then(|| DrawnSignature {
-        paths: drawing
-            .paths
-            .get(..drawing.paths.len() - 1)
-            .unwrap_or_default()
-            .to_vec(),
+        paths: slice_part(&drawing.paths, ..drawing.paths.len() - 1).to_vec(),
         ..drawing.clone()
     })
 }

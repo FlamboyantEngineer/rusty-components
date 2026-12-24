@@ -2,108 +2,59 @@
 //! `Color.getColorName` in English (hex, `rgb()`, `hsl()` and `hsb()` strings; names from the
 //! OKLCH lightness, chroma and hue).
 
-use egui::Color32;
+use crate::color::Rgba;
 
-/// A color a swatch can draw: red, green and blue from 0 to 255, alpha from 0 to 1.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct SwatchColor {
-    pub red: f64,
-    pub green: f64,
-    pub blue: f64,
-    pub alpha: f64,
+/// Reads a hex (`#369`, `#336699`, with or without alpha), comma-separated `rgb()`/`rgba()`,
+/// `hsl()`/`hsla()` or `hsb()`/`hsba()` string; anything else is no color.
+pub(crate) fn parse_swatch(text: &str) -> Option<Rgba> {
+    let from = |name, convert: fn(f64, f64, f64, f64) -> Rgba| {
+        parse_cylinder(text, name).map(|[h, s, last, a]| convert(h, s, last, a).rounded())
+    };
+    text.strip_prefix('#')
+        .and_then(Rgba::from_hex)
+        .or_else(|| parse_rgb(text))
+        .or_else(|| from("hsb", Rgba::from_hsb))
+        .or_else(|| from("hsl", Rgba::from_hsl))
 }
 
-impl SwatchColor {
-    /// Reads a hex (`#369`, `#336699`, with or without alpha), comma-separated `rgb()`/`rgba()`,
-    /// `hsl()`/`hsla()` or `hsb()`/`hsba()` string; anything else is no color.
-    pub fn parse(text: &str) -> Option<Self> {
-        text.strip_prefix('#')
-            .and_then(Self::from_hex)
-            .or_else(|| parse_rgb(text))
-            .or_else(|| parse_cylinder(text, "hsb").map(|[h, s, b, a]| hsb_to_rgb(h, s, b, a)))
-            .or_else(|| parse_cylinder(text, "hsl").map(|[h, s, l, a]| hsl_to_rgb(h, s, l, a)))
+/// The color's English name, such as `dark grayish cyan blue` (`getColorName('en-US')`).
+pub(crate) fn english_name(color: Rgba) -> String {
+    let [lightness, chroma, hue] = to_oklch(color.red, color.green, color.blue);
+    if lightness > 0.999 {
+        return "white".to_owned();
     }
-
-    /// Three, four, six or eight hex digits.
-    pub fn from_hex(digits: &str) -> Option<Self> {
-        if !matches!(digits.len(), 3 | 4 | 6 | 8) || !digits.bytes().all(|c| c.is_ascii_hexdigit())
-        {
-            return None;
-        }
-        let doubled: String = if digits.len() < 6 {
-            digits.chars().flat_map(|c| [c, c]).collect()
-        } else {
-            digits.to_owned()
-        };
-        let channel = |at: usize| {
-            u8::from_str_radix(doubled.get(at..at + 2).unwrap_or_default(), 16)
-                .ok()
-                .map(f64::from)
-        };
-        Some(Self {
-            red: channel(0)?,
-            green: channel(2)?,
-            blue: channel(4)?,
-            alpha: if doubled.len() == 8 {
-                channel(6)? / 255.0
-            } else {
-                1.0
-            },
-        })
+    if lightness < 0.001 {
+        return "black".to_owned();
     }
-
-    /// The color to paint.
-    pub fn color32(self) -> Color32 {
-        let [red, green, blue, alpha] = self.key();
-        Color32::from_rgba_unmultiplied(red, green, blue, alpha)
+    let (hue_name, lightness) = hue_name(lightness, chroma, hue);
+    let chroma_word = if (GRAY_THRESHOLD..=0.1).contains(&chroma) {
+        if lightness >= 0.7 { "pale" } else { "grayish" }
+    } else if chroma >= 0.15 {
+        "vibrant"
+    } else {
+        ""
+    };
+    let lightness_word = if lightness < 0.3 {
+        "very dark"
+    } else if lightness < MAX_DARK_LIGHTNESS {
+        "dark"
+    } else if lightness < 0.7 {
+        ""
+    } else if lightness < 0.85 {
+        "light"
+    } else {
+        "very light"
+    };
+    let mut name = [lightness_word, chroma_word, &hue_name]
+        .into_iter()
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if color.alpha < 1.0 {
+        let percent = ((1.0 - color.alpha) * 100.0).round();
+        name = format!("{name}, {percent}% transparent");
     }
-
-    /// The canonical form, which compares colors whatever their spelling (`toString('hexa')`).
-    /// It does not go through [`Color32`], whose channels are multiplied by the alpha.
-    pub fn key(self) -> [u8; 4] {
-        [self.red, self.green, self.blue, self.alpha * 255.0]
-            .map(|value| value.round().clamp(0.0, 255.0) as u8)
-    }
-
-    /// The color's English name, such as `dark grayish cyan blue` (`getColorName('en-US')`).
-    pub fn name(self) -> String {
-        let [lightness, chroma, hue] = to_oklch(self.red, self.green, self.blue);
-        if lightness > 0.999 {
-            return "white".to_owned();
-        }
-        if lightness < 0.001 {
-            return "black".to_owned();
-        }
-        let (hue_name, lightness) = hue_name(lightness, chroma, hue);
-        let chroma_word = if (GRAY_THRESHOLD..=0.1).contains(&chroma) {
-            if lightness >= 0.7 { "pale" } else { "grayish" }
-        } else if chroma >= 0.15 {
-            "vibrant"
-        } else {
-            ""
-        };
-        let lightness_word = if lightness < 0.3 {
-            "very dark"
-        } else if lightness < MAX_DARK_LIGHTNESS {
-            "dark"
-        } else if lightness < 0.7 {
-            ""
-        } else if lightness < 0.85 {
-            "light"
-        } else {
-            "very light"
-        };
-        let mut name = [lightness_word, chroma_word, &hue_name]
-            .into_iter()
-            .filter(|word| !word.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
-        if self.alpha < 1.0 {
-            let percent = ((1.0 - self.alpha) * 100.0).round();
-            name = format!("{name}, {percent}% transparent");
-        }
-        name
-    }
+    name
 }
 
 // Lightness threshold between orange and brown.
@@ -169,7 +120,7 @@ fn number(part: &str) -> Option<f64> {
     part.parse::<f64>().ok().filter(|value| value.is_finite())
 }
 
-fn parse_rgb(text: &str) -> Option<SwatchColor> {
+fn parse_rgb(text: &str) -> Option<Rgba> {
     let inner = text
         .strip_prefix("rgba(")
         .or_else(|| text.strip_prefix("rgb("))?
@@ -179,7 +130,7 @@ fn parse_rgb(text: &str) -> Option<SwatchColor> {
         return None;
     }
     let channel = |at: usize| parts.get(at).copied().unwrap_or_default().clamp(0.0, 255.0);
-    Some(SwatchColor {
+    Some(Rgba {
         red: channel(0),
         green: channel(1),
         blue: channel(2),
@@ -218,35 +169,6 @@ fn parse_cylinder(text: &str, name: &str) -> Option<[f64; 4]> {
         second.clamp(0.0, 100.0),
         alpha.clamp(0.0, 1.0),
     ])
-}
-
-fn hsb_to_rgb(hue: f64, saturation: f64, brightness: f64, alpha: f64) -> SwatchColor {
-    let (s, v) = (saturation / 100.0, brightness / 100.0);
-    let f = |n: f64| {
-        let k = (n + hue / 60.0) % 6.0;
-        (v - s * v * k.min(4.0 - k).clamp(0.0, 1.0)) * 255.0
-    };
-    SwatchColor {
-        red: f(5.0).round(),
-        green: f(3.0).round(),
-        blue: f(1.0).round(),
-        alpha,
-    }
-}
-
-fn hsl_to_rgb(hue: f64, saturation: f64, lightness: f64, alpha: f64) -> SwatchColor {
-    let (s, l) = (saturation / 100.0, lightness / 100.0);
-    let a = s * l.min(1.0 - l);
-    let f = |n: f64| {
-        let k = (n + hue / 30.0) % 12.0;
-        (l - a * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)) * 255.0
-    };
-    SwatchColor {
-        red: f(0.0).round(),
-        green: f(8.0).round(),
-        blue: f(4.0).round(),
-        alpha,
-    }
 }
 
 fn multiply(m: [f64; 9], [x, y, z]: [f64; 3]) -> [f64; 3] {
@@ -330,26 +252,26 @@ mod tests {
     use super::*;
 
     fn name(text: &str) -> Option<String> {
-        SwatchColor::parse(text).map(SwatchColor::name)
+        parse_swatch(text).map(english_name)
     }
 
     #[test]
     fn reads_the_notations_react_aria_reads() {
         assert_eq!(
-            SwatchColor::parse("#369").map(SwatchColor::key),
+            parse_swatch("#369").map(Rgba::key),
             Some([51, 102, 153, 255])
         );
         assert_eq!(
-            SwatchColor::parse("rgb(51, 102, 153)").map(SwatchColor::key),
+            parse_swatch("rgb(51, 102, 153)").map(Rgba::key),
             Some([51, 102, 153, 255])
         );
         assert_eq!(
-            SwatchColor::parse("hsl(210, 50%, 40%)").map(SwatchColor::key),
+            parse_swatch("hsl(210, 50%, 40%)").map(Rgba::key),
             Some([51, 102, 153, 255])
         );
-        assert_eq!(SwatchColor::parse("red"), None);
-        assert_eq!(SwatchColor::parse("rgb(1 2 3)"), None);
-        assert_eq!(SwatchColor::parse(""), None);
+        assert_eq!(parse_swatch("red"), None);
+        assert_eq!(parse_swatch("rgb(1 2 3)"), None);
+        assert_eq!(parse_swatch(""), None);
     }
 
     #[test]

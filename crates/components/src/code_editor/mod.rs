@@ -28,10 +28,16 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::part::str_part;
 use crate::{
     CodeSyntax, CodeToken, Completion, Severity,
     code_syntax::{Reader, TokenColors, retokenize, tokenize_with},
-    common::memory,
+    common::{
+        memory,
+        text_edit::{byte_range, byte_to_char},
+    },
     field::{FrameState, ValidationStatus, control_frame_shapes},
     text_mask::changed_range,
 };
@@ -39,7 +45,6 @@ use crate::{
 pub(crate) use complete::Completions;
 pub use complete::{CodeCompletionSource, CompletionAnswer, CompletionRequest};
 pub use diagnostics::CodeDiagnostic;
-pub(crate) use edit::{byte_to_char, char_to_byte};
 pub use field::{CodeField, CodeFieldResponse};
 
 /// How long lines show (`wrap`).
@@ -495,7 +500,7 @@ impl<'a> CodeEditor<'a> {
         let text_focused = response.has_focus();
         let selection = output
             .cursor_range
-            .map(|range| edit::byte_range(self.value, &range));
+            .map(|range| byte_range(self.value, &range));
 
         // What the view shows: only the marks and matches there are worked out and drawn.
         let window = paint::visible_window(&galley, galley_pos, scroll_clip, self.value);
@@ -634,7 +639,7 @@ impl<'a> CodeEditor<'a> {
         describe_text(
             ui,
             text_id,
-            self.label.clone(),
+            self.label.as_deref(),
             (invalid, self.read_only, self.multiline),
         );
 
@@ -823,11 +828,7 @@ impl<'a> CodeEditor<'a> {
             reveal,
         } = plan;
         let font = theme.mono(metrics.font_size);
-        let color = if ui.is_enabled() {
-            theme.text()
-        } else {
-            theme.disabled(theme.text())
-        };
+        let color = theme.faded(theme.text(), ui.is_enabled());
         let colors = TokenColors::in_editor(theme, color);
         let wrap = self.multiline && self.wrap == CodeWrap::Soft;
         let line = metrics.line;
@@ -1237,17 +1238,9 @@ fn match_shapes(
     let (mut at, mut counted) = (0, 0);
     for (index, range) in shown {
         let is_current = current == Some(*index);
-        counted += source
-            .get(at..range.start)
-            .unwrap_or_default()
-            .chars()
-            .count();
+        counted += str_part(source, at..range.start).chars().count();
         at = range.start;
-        let length = source
-            .get(range.clone())
-            .unwrap_or_default()
-            .chars()
-            .count();
+        let length = str_part(source, range.clone()).chars().count();
         let fill = if is_current {
             theme.tokens.highlight_current.color()
         } else {
@@ -1289,10 +1282,10 @@ fn show_toolbar(ui: &mut Ui, theme: &Theme, rect: Rect, toolbar: Toolbar<'_>) ->
 fn describe_text(
     ui: &Ui,
     text_id: Id,
-    label: Option<String>,
+    label: Option<&str>,
     (invalid, read_only, multiline): (bool, bool, bool),
 ) {
-    ui.ctx().accesskit_node_builder(text_id, |node| {
+    accesskit_node(ui.ctx(), text_id, &mut |node| {
         if let Some(label) = label {
             node.set_label(label);
         }
@@ -1315,7 +1308,7 @@ fn announcement(ui: &Ui, id: Id, at: egui::Pos2, text: &str) {
         id.with("announcement"),
         Sense::hover(),
     );
-    status.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Status, true, text));
+    status.describe(&|| egui::WidgetInfo::labeled(egui::Role::Status, true, text));
     crate::common::live_region(
         ui,
         status.id,

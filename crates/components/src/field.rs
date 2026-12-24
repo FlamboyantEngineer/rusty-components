@@ -9,6 +9,9 @@ use egui::{
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::sort::OrderOnce as _;
 use crate::{common::column, strings};
 
 /// How serious an issue is.
@@ -121,7 +124,7 @@ impl Validation {
                 Issue::error(strings::VALUE_REQUIRED).with_validity(Validity::ValueMissing),
             );
         }
-        issues.sort_by_key(|issue| issue.severity == Severity::Warning);
+        issues.order_by_key(|issue| issue.severity == Severity::Warning);
         let first = |severity| issues.iter().find(|issue| issue.severity == severity);
         let (status, message) = if let Some(error) = first(Severity::Error) {
             (ValidationStatus::Invalid, Some(error.message.clone()))
@@ -209,6 +212,24 @@ pub struct FieldReport {
     pub actual: Option<Validation>,
     /// What a form focuses when the field blocks its submit; `control_id` when `None`.
     pub focus_id: Option<Id>,
+}
+
+impl FieldReport {
+    /// The report of the control `control_id`, without a note and with nothing else to focus.
+    pub(crate) fn of(
+        control_id: Id,
+        validation: Validation,
+        read_only: bool,
+        actual: Option<Validation>,
+    ) -> Self {
+        Self {
+            validation,
+            control_id: Some(control_id),
+            read_only,
+            actual,
+            ..Self::default()
+        }
+    }
 }
 
 /// What a field hands the control it holds.
@@ -570,7 +591,7 @@ impl Field {
             }
             if pressed {
                 // The control may be drawn already: it hears of the press at the next pass.
-                ui.data_mut(|data| data.insert_temp(id.with("label-pressed"), true));
+                memory::store(ui.ctx(), id.with("label-pressed"), true);
                 ui.ctx().request_repaint();
             }
         });
@@ -612,13 +633,7 @@ impl Field {
             (None, None) => None,
         };
         let enabled = ui.is_enabled();
-        let fade = |color: Color32| {
-            if enabled {
-                color
-            } else {
-                theme.disabled(color)
-            }
-        };
+        let fade = |color| theme.faded(color, enabled);
         // Help without a button shows inline on its own line before the description, as
         // ui-components draws it, and describes the control too.
         let inline_help = self.help.as_ref().filter(|_| !self.help_button);
@@ -709,8 +724,9 @@ impl Field {
                     .tooltip(help),
                 );
                 let help = help.to_owned();
-                ui.ctx()
-                    .accesskit_node_builder(response.id, |node| node.set_description(help));
+                accesskit_node(ui.ctx(), response.id, &mut |node| {
+                    node.set_description(help.as_str());
+                });
             });
             out
         })
@@ -730,15 +746,19 @@ impl Field {
         let invalid = validation.is_invalid();
         let read_only = report.read_only;
         let enabled = ui.is_enabled();
-        ui.ctx().accesskit_node_builder(control_id, |node| {
+        accesskit_node(ui.ctx(), control_id, &mut |node| {
             // A group of controls has no other place that says so.
             if !enabled {
                 node.set_disabled();
             }
-            node.set_label(label);
+            node.set_label(label.as_str());
             // What the control says of itself (a switch's unset caption) comes first.
             let own = node.description().map(str::to_owned);
-            let all: Vec<&str> = own.as_deref().into_iter().chain(described).collect();
+            let all: Vec<&str> = own
+                .as_deref()
+                .into_iter()
+                .chain(described.iter().copied())
+                .collect();
             if all.is_empty() {
                 node.clear_description();
             } else {
@@ -825,13 +845,7 @@ pub(crate) fn frame_parts(
         _ if state.focused => theme.focus(),
         ValidationStatus::Valid | ValidationStatus::Pending => tokens.field_border.color(),
     };
-    let fade = |color: Color32| {
-        if state.disabled {
-            theme.disabled(color)
-        } else {
-            color
-        }
-    };
+    let fade = |color| theme.faded(color, !state.disabled);
     let mut rings = Vec::new();
     let ring = |shapes: &mut Vec<Shape>, out: f32, width: f32, color: Color32| {
         shapes.push(Shape::rect_stroke(

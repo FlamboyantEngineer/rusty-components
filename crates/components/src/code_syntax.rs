@@ -2,6 +2,7 @@
 //! each offset, the first match a typed token, everything else plain (`specs/CODE-BLOCK.md`,
 //! RC-CODE-BLOCK-1.4).
 
+use crate::common::part::{slice_part, str_part};
 use std::{ops::Range, sync::OnceLock};
 
 use egui::{Color32, FontId, Stroke, text::TextFormat};
@@ -139,9 +140,7 @@ impl Pattern {
     /// Where the pattern may read up to from `offset`.
     fn reach(&self, source: &str, offset: usize) -> usize {
         let line_end = |from: usize| {
-            source
-                .get(from..)
-                .unwrap_or_default()
+            str_part(source, from..)
                 .find('\n')
                 .map_or(source.len(), |at| from + at)
         };
@@ -150,11 +149,7 @@ impl Pattern {
                 let mut end = line_end(offset);
                 while end < source.len()
                     && end - offset < MAX_READ
-                    && source
-                        .as_bytes()
-                        .get(..end)
-                        .unwrap_or_default()
-                        .ends_with(b"\\")
+                    && slice_part(source.as_bytes(), ..end).ends_with(b"\\")
                 {
                     end = line_end(end + 1);
                 }
@@ -168,7 +163,7 @@ impl Pattern {
 
     /// The end of the match that starts at `offset`.
     fn match_end(&self, source: &str, offset: usize) -> Option<usize> {
-        let rest = source.get(offset..).unwrap_or_default();
+        let rest = str_part(source, offset..);
         let find = |regex: &Regex| {
             let input = Input::new(source)
                 .range(offset..self.reach(source, offset))
@@ -202,11 +197,11 @@ impl Pattern {
                     return None;
                 }
                 let mut end = find(regex)?;
-                let rest = source.get(end..).unwrap_or_default();
+                let rest = str_part(source, end..);
                 if rest.starts_with(char::is_whitespace) {
                     end += rest.find(['<', '>']).unwrap_or(rest.len());
                 }
-                let rest = source.get(end..).unwrap_or_default();
+                let rest = str_part(source, end..);
                 if let Some(close) = ["/>", ">"].iter().find(|close| rest.starts_with(**close)) {
                     return Some(end + close.len());
                 }
@@ -218,9 +213,7 @@ impl Pattern {
                 if !head.eq_ignore_ascii_case(mark) {
                     return None;
                 }
-                let within = source
-                    .get(offset..self.reach(source, offset))
-                    .unwrap_or_default();
+                let within = str_part(source, offset..self.reach(source, offset));
                 within.find('>').map(|at| offset + at + 1)
             }
         }
@@ -275,7 +268,7 @@ impl CodeSyntax {
     }
 
     fn match_at(&self, source: &str, offset: usize) -> Option<(usize, &str)> {
-        let previous = source.get(..offset).unwrap_or_default().chars().next_back();
+        let previous = str_part(source, ..offset).chars().next_back();
         for rule in &self.rules {
             let before = match rule.before {
                 Before::Any => true,
@@ -291,7 +284,7 @@ impl CodeSyntax {
             if end == offset {
                 continue;
             }
-            let rest = source.get(end..).unwrap_or_default();
+            let rest = str_part(source, end..);
             let after = match rule.after {
                 After::Any => true,
                 After::SpacesThen(mark) => rest.trim_start_matches([' ', '\t']).starts_with(mark),
@@ -323,24 +316,18 @@ impl CodeSyntax {
         if let Some((end, kind)) = self.match_at(source, offset) {
             return (end, Some(kind));
         }
-        let first = source
-            .get(offset..)
-            .unwrap_or_default()
+        let first = str_part(source, offset..)
             .chars()
             .next()
             .map_or(1, char::len_utf8);
         let end = if self.word_starts
-            && source
-                .get(offset..)
-                .unwrap_or_default()
+            && str_part(source, offset..)
                 .chars()
                 .next()
                 .is_some_and(is_word)
         {
             offset
-                + source
-                    .get(offset..)
-                    .unwrap_or_default()
+                + str_part(source, offset..)
                     .char_indices()
                     .find(|(_, c)| !is_word(*c))
                     .map_or(source.len() - offset, |(at, _)| at)
@@ -361,7 +348,7 @@ impl LineEnd {
         if let Some(end) = self.0.filter(|end| *end >= offset) {
             return end;
         }
-        let rest = source.get(offset..).unwrap_or_default();
+        let rest = str_part(source, offset..);
         let end = rest.find('\n').map_or(source.len(), |at| offset + at);
         self.0 = Some(end);
         end
@@ -458,14 +445,10 @@ pub(crate) fn retokenize(
 ) -> Vec<CodeToken> {
     // An old offset past the edit moves by the change in length.
     let shift = |at: usize| at - old_end + changed.end;
-    let line_above = source
-        .get(..changed.start)
-        .unwrap_or_default()
+    let line_above = str_part(source, ..changed.start)
         .rfind('\n')
         .map_or(0, |at| {
-            source
-                .get(..at)
-                .unwrap_or_default()
+            str_part(source, ..at)
                 .rfind('\n')
                 .map_or(0, |above| above + 1)
         });
@@ -475,7 +458,7 @@ pub(crate) fn retokenize(
     let restart = old
         .get(first)
         .map_or(line_above, |token| token.range.start.min(line_above));
-    let mut tokens: Vec<CodeToken> = old.get(..first).unwrap_or_default().to_vec();
+    let mut tokens: Vec<CodeToken> = slice_part(old, ..first).to_vec();
     if let Some(last) = tokens.last_mut() {
         last.range.end = last.range.end.min(restart);
     }
@@ -490,7 +473,7 @@ pub(crate) fn retokenize(
             if let Some(token) = old.get(index)
                 && token.range.start == old_at
             {
-                for token in old.get(index..).unwrap_or_default() {
+                for token in slice_part(old, index..) {
                     push(
                         &mut tokens,
                         shift(token.range.start)..shift(token.range.end),
@@ -865,8 +848,8 @@ mod tests {
                     for insert in inserts {
                         let new = format!(
                             "{}{insert}{}",
-                            source.get(..start).unwrap_or_default(),
-                            source.get(end..).unwrap_or_default()
+                            str_part(source, ..start),
+                            str_part(source, end..)
                         );
                         let incremental =
                             retokenize(reader, &old, end, &new, start..start + insert.len());
@@ -885,12 +868,10 @@ mod tests {
         tokens
             .iter()
             .filter_map(|token| {
-                token.kind.as_ref().map(|kind| {
-                    (
-                        code.get(token.range.clone()).unwrap_or_default().to_owned(),
-                        kind.clone(),
-                    )
-                })
+                token
+                    .kind
+                    .as_ref()
+                    .map(|kind| (str_part(code, token.range.clone()).to_owned(), kind.clone()))
             })
             .collect()
     }
@@ -898,7 +879,7 @@ mod tests {
     fn covers(code: &str, tokens: &[CodeToken]) -> bool {
         tokens
             .iter()
-            .map(|token| code.get(token.range.clone()).unwrap_or_default())
+            .map(|token| str_part(code, token.range.clone()))
             .collect::<String>()
             == code
     }

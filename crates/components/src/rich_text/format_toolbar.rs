@@ -9,6 +9,9 @@ use super::command::{FormatItem, block_items, history_items, mark_items, wrap_it
 use super::engine::Selection;
 use super::{RichTextCommand, RichTextController};
 use crate::button::{Button, ToggleButton, Variant};
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::part::str_part;
 use crate::common::rove;
 use crate::field::LabelLayout;
 use crate::floating_toolbar::FloatingToolbar;
@@ -40,9 +43,9 @@ const LINK_FIELD_WIDTH: f32 = 240.0;
 /// Names a group of controls for assistive technology: a toolbar labelled `label`.
 fn name_toolbar(ui: &Ui, label: &str) {
     let label = label.to_owned();
-    ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+    accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
         node.set_role(accesskit::Role::Toolbar);
-        node.set_label(label);
+        node.set_label(label.as_str());
     });
 }
 
@@ -235,7 +238,7 @@ fn is_host_and_port(address: &str) -> bool {
     };
     let digits = rest
         .find(['/', '?', '#'])
-        .map_or(rest, |end| rest.get(..end).unwrap_or_default());
+        .map_or(rest, |end| str_part(rest, ..end));
     !host.is_empty()
         && host
             .chars()
@@ -270,7 +273,7 @@ fn link_button(ui: &mut Ui, controller: &mut RichTextController<'_>, salt: Id) {
     let address_id = trigger.id.with(salt).with("address");
     if trigger.clicked() {
         let address = link.clone().unwrap_or_default();
-        ui.data_mut(|data| data.insert_temp(address_id, address));
+        memory::store(ui.ctx(), address_id, address);
     }
     let _ = Popover::new(salt.with("popover"))
         .label(LINK)
@@ -281,9 +284,7 @@ fn link_button(ui: &mut Ui, controller: &mut RichTextController<'_>, salt: Id) {
                 close.close();
                 return;
             }
-            let mut address: String = ui
-                .data(|data| data.get_temp(address_id))
-                .unwrap_or_default();
+            let mut address: String = memory::load(ui.ctx(), address_id).unwrap_or_default();
             let safe = |href: &str| {
                 !href.is_empty()
                     && crate::safe_url::is_safe_url(href, &crate::safe_url::DEFAULT_URL_SCHEMES)
@@ -326,7 +327,7 @@ fn link_button(ui: &mut Ui, controller: &mut RichTextController<'_>, salt: Id) {
                     }
                 }
             });
-            ui.data_mut(|data| data.insert_temp(address_id, address));
+            memory::store(ui.ctx(), address_id, address);
             if finished {
                 close.close();
             }
@@ -379,7 +380,7 @@ impl SelectionToolbar {
             .label
             .unwrap_or_else(|| SELECTION_FORMATTING.to_owned());
         let id = controller.content().with("selection-toolbar");
-        let mut memory: SelectionMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: SelectionMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let target = controller.selection_rect();
         let selection = controller.selection();
         memory.dismissed = memory.dismissed.filter(|_| memory.dismissed == selection);
@@ -405,7 +406,7 @@ impl SelectionToolbar {
         }
         memory.focus_inside = shown.has_focus;
         controller.note_focus(shown.has_focus);
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
     }
 }
 

@@ -15,6 +15,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{
     Button, Glyph, Submission, Variant,
     common::{live_region, rove, row_scope},
@@ -302,8 +304,7 @@ impl<'a> ChatMessageActions<'a> {
     /// Whether one of its overlays is open (`data-open`), to keep the bar shown
     /// ([`crate::ChatMessage::actions_held`]).
     pub fn is_open(&self, ctx: &Context) -> bool {
-        ctx.data(|d| d.get_temp::<State>(self.id))
-            .is_some_and(|state| state.open.is_some())
+        memory::load::<State>(ctx, self.id).is_some_and(|state| state.open.is_some())
     }
 
     /// Draws the action bar and the overlays it opens (`ChatMessageActions`).
@@ -362,7 +363,7 @@ impl<'a> ChatMessageActions<'a> {
                 );
                 let text = if copied { strings::COPIED } else { "" };
                 let copy_count = state.copies;
-                ctx.accesskit_node_builder(status.id, |node| {
+                accesskit_node(&ctx, status.id, &mut |node| {
                     // A repeated copy reads again: the text changes by a zero-width space.
                     let mark = if copy_count.is_multiple_of(2) {
                         ""
@@ -462,7 +463,7 @@ impl<'a> ChatMessageActions<'a> {
     /// The shared state, with an overlay whose command went closed for good
     /// (RC-CHAT-MESSAGE-ACTIONS-3.4).
     fn state(&self, ctx: &Context) -> State {
-        let mut state: State = ctx.data(|d| d.get_temp(self.id)).unwrap_or_default();
+        let mut state: State = memory::load(ctx, self.id).unwrap_or_default();
         if let Some(open) = &state.open {
             let offered = match open.overlay {
                 Overlay::Feedback => self.ratings && self.feedback_reasons.is_some(),
@@ -550,7 +551,7 @@ impl<'a> ChatMessageActions<'a> {
 
 /// Marks a button that opens a dialog (`aria-haspopup="dialog"`, `aria-expanded`).
 fn popup_node(ctx: &Context, response: &Response, expanded: bool) {
-    ctx.accesskit_node_builder(response.id, |node| {
+    accesskit_node(ctx, response.id, &mut |node| {
         node.set_has_popup(HasPopup::Dialog);
         node.set_expanded(expanded);
     });

@@ -3,6 +3,8 @@
 //! RC-STATE-MACHINE-VIEW-4 to 6).
 
 use crate::common::access;
+use crate::common::memory;
+use crate::common::sort::OrderOnce as _;
 use std::collections::HashMap;
 
 use egui::accesskit::{AriaCurrent, Toggled};
@@ -270,7 +272,7 @@ impl<'a> StateMachineSequence<'a> {
     )]
     pub fn show(self, ui: &mut Ui) -> StateMachineSequenceResponse {
         let id = ui.make_persistent_id(("state-machine-sequence", &self.label));
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let theme = Theme::of(ui);
         let mut result = StateMachineSequenceResponse {
             response: ui.interact(Rect::NOTHING, id.with("none"), Sense::hover()),
@@ -359,18 +361,8 @@ impl<'a> StateMachineSequence<'a> {
             && !enabled(&lost)
         {
             let at = memory.order.iter().position(|key| *key == lost);
-            let candidates: Vec<String> = match at {
-                Some(at) => memory
-                    .order
-                    .get(at + 1..)
-                    .unwrap_or_default()
-                    .iter()
-                    .chain(memory.order.get(..at).unwrap_or_default().iter().rev())
-                    .cloned()
-                    .collect(),
-                None => Vec::new(),
-            };
-            let next = candidates.into_iter().find(|key| enabled(key)).or_else(|| {
+            let near = at.and_then(|at| crate::fit::nearest(&memory.order, at, |key| enabled(key)));
+            let next = near.cloned().or_else(|| {
                 self.states
                     .iter()
                     .find(|state| !state.disabled)
@@ -499,7 +491,7 @@ impl<'a> StateMachineSequence<'a> {
             Some(held) => *held = selected_transition,
             None => memory.selected_transition = Held::Set(selected_transition),
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         result.response = group_response;
         result
     }
@@ -1025,7 +1017,7 @@ fn paint_routes(
     };
     // Outgoing lines over ordinary ones, the selected line over those (RC-STATE-MACHINE-VIEW-4.4).
     let mut routes: Vec<&Route> = pass.layout.routes.iter().collect();
-    routes.sort_by_key(priority);
+    routes.order_by_key(priority);
     let painter = ui.painter();
     for route in routes {
         let stroke = if priority(&route) > 0 {

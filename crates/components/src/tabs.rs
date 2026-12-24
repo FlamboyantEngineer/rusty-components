@@ -4,13 +4,15 @@
 pub(crate) mod salts;
 
 use egui::{
-    Align, Align2, CornerRadius, CursorIcon, Key, Layout, Modifiers, Rect, Response, Role,
-    ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, Widget, WidgetText, accesskit::Action, pos2,
+    Align, Align2, CornerRadius, CursorIcon, Key, Layout, Rect, Response, Role, ScrollArea, Sense,
+    Stroke, Ui, UiBuilder, Vec2, Widget, WidgetText, accesskit::Action, pos2,
     scroll_area::ScrollBarVisibility, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use self::salts::Salt;
+use crate::common::keys::removal_pressed;
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::{Group, focus_clicked};
 use crate::fit::Arrows;
@@ -354,13 +356,7 @@ fn select_survivor<T: PartialEq + Clone>(
     let Some(at) = items.iter().position(|(value, _)| value == &*current) else {
         return;
     };
-    let stays = |(value, _): &&(T, WidgetText)| !removal.keys.contains(value);
-    let next = items
-        .get(at..)
-        .unwrap_or_default()
-        .iter()
-        .find(stays)
-        .or_else(|| items.get(..at).unwrap_or_default().iter().rev().find(stays));
+    let next = crate::fit::nearest(items, at, |(value, _)| !removal.keys.contains(value));
     if let Some((value, _)) = next {
         *current = value.clone();
         group.mark_changed();
@@ -404,10 +400,9 @@ impl Strip<'_> {
         let salts = self.salts.clone().unwrap_or_else(|| {
             let kept = group.with("salts");
             let labels: Vec<&str> = self.labels.iter().map(|label| label.text()).collect();
-            let mut last: Vec<(String, Salt)> =
-                ui.data(|data| data.get_temp(kept)).unwrap_or_default();
+            let mut last: Vec<(String, Salt)> = memory::load(ui.ctx(), kept).unwrap_or_default();
             let salts = salts::by_label(&mut last, &labels);
-            ui.data_mut(|data| data.insert_temp(kept, last));
+            memory::store(ui.ctx(), kept, last);
             salts
         });
         salts.iter().map(|salt| group.with(("tab", salt))).collect()
@@ -486,11 +481,7 @@ impl Strip<'_> {
         } else {
             None
         };
-        let deleted = closes
-            && ui.input_mut(|input| {
-                input.consume_key(Modifiers::NONE, Key::Delete)
-                    || input.consume_key(Modifiers::NONE, Key::Backspace)
-            });
+        let deleted = closes && removal_pressed(ui);
         let removal = if deleted {
             self.removal(TabRemovalKind::Close, index)
         } else {
@@ -641,10 +632,10 @@ impl Strip<'_> {
                 let revealed = group.id.with("revealed");
                 if let Some(selected) = selected_index
                     && let (Some(&id), Some(&rect)) = (ids.get(selected), rects.get(selected))
-                    && ui.data(|data| data.get_temp::<egui::Id>(revealed)) != Some(id)
+                    && memory::load::<egui::Id>(ui.ctx(), revealed) != Some(id)
                 {
                     ui.scroll_to_rect(rect, Some(Align::Center));
-                    ui.data_mut(|data| data.insert_temp(revealed, id));
+                    memory::store(ui.ctx(), revealed, id);
                 }
                 let mut pick = None;
                 let mut moved = None;
@@ -1010,11 +1001,7 @@ fn tab_sense(ui: &Ui, enabled: bool, reorder: bool, tab_stop: bool) -> Sense {
 /// A tab's ink: the text while it is selected or hovered, else muted; faded while disabled.
 fn tab_color(theme: &Theme, strong: bool, enabled: bool) -> egui::Color32 {
     let color = if strong { theme.text() } else { theme.muted() };
-    if enabled {
-        color
-    } else {
-        theme.disabled(color)
-    }
+    theme.faded(color, enabled)
 }
 
 /// Paints a tab's close mark (`.ui-tabs__remove { color: muted; border-radius: sm } :hover {

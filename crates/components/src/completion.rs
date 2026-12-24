@@ -6,10 +6,11 @@ use egui::accesskit::HasPopup;
 use egui::{Context, Event, EventFilter, Id, ImeEvent, Key, Modifiers, Rect, Ui};
 use rusty_theme::Size;
 
+use crate::common::access::accesskit_node;
+use crate::common::text_edit::byte_to_char;
 pub(crate) use crate::completion_list::ListKeys;
 use crate::picker::{PickerOption, Row, RowKey, list};
 use crate::strings;
-use crate::token_text::char_index;
 
 impl ListKeys {
     /// Takes a key the open list answers, `bare` without modifiers. Returns whether it did.
@@ -182,13 +183,13 @@ pub(crate) fn suggestions(
 pub(crate) fn describe(
     ctx: &Context,
     control_id: Id,
-    label: String,
+    label: &str,
     completes: bool,
     open: bool,
     active_row: Option<Id>,
     enabled: bool,
 ) {
-    ctx.accesskit_node_builder(control_id, |node| {
+    accesskit_node(ctx, control_id, &mut |node| {
         node.set_label(label);
         if completes {
             node.set_has_popup(HasPopup::Listbox);
@@ -235,6 +236,6 @@ pub(crate) fn set_caret(ui: &Ui, control_id: Id, text: &str, at: usize) {
 
 /// Selects bytes `from..to` of `text`, the text of the text box `control_id`.
 pub(crate) fn set_selection(ui: &Ui, control_id: Id, text: &str, from: usize, to: usize) {
-    let chars = char_index(text, from)..char_index(text, to);
+    let chars = byte_to_char(text, from)..byte_to_char(text, to);
     crate::common::text_edit::select_chars(ui, control_id, chars);
 }

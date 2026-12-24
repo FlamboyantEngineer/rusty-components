@@ -11,6 +11,9 @@ use super::{
     clock_date,
     value::{date_bound, display_date},
 };
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::common::sort::OrderOnce as _;
 use crate::{
     Date, FieldReport, Issue, Tag, TagGroup, Validation, Validity,
     field::{FrameState, control_frame_shapes},
@@ -162,12 +165,8 @@ impl<'a> MultiDateField<'a> {
         let response = field.show(ui, salt, |ui, context| {
             let (outcome, stop, validation, actual) = self.control(ui, context.id);
             let report = FieldReport {
-                validation,
-                note: None,
-                control_id: Some(outcome.0.id),
-                read_only,
-                actual,
                 focus_id: Some(stop),
+                ..FieldReport::of(outcome.0.id, validation, read_only, actual)
             };
             (outcome, report)
         });
@@ -260,7 +259,7 @@ impl<'a> MultiDateField<'a> {
         let frame = egui::Rect::from_min_max(top_left, inner.rect.max + vec2(9.0, 9.0));
         ui.allocate_rect(frame, Sense::hover());
         let response = ui.interact(frame, id.with("calendar"), Sense::hover());
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Grid);
             if disabled {
                 node.set_disabled();
@@ -281,7 +280,7 @@ impl<'a> MultiDateField<'a> {
                 next.remove(at);
             } else {
                 next.push(day);
-                next.sort();
+                next.order_by(Ord::cmp);
             }
             changed = true;
         }
@@ -339,7 +338,7 @@ impl<'a> MultiDateField<'a> {
                 },
             ),
         );
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         let stop = super::calendar::day_id(id, inner.focus);
         ((response, changed), stop, validation, actual)
     }

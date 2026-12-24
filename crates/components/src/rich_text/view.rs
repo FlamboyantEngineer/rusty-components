@@ -15,6 +15,8 @@ use super::engine::{
 };
 use super::{BlockDirection, RichTextCommand, RichTextDocument};
 use crate::choice::{CheckMark, paint_checkbox_mark, paint_focus_outline};
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::common::{drag, focus_visible, hidden, memory};
 
 /// `taskDone`: names a task item's checkbox.
@@ -508,13 +510,13 @@ fn task_boxes(
         let response = ui.interact(mark.expand(2.0), id, sense);
         let enabled = !options.disabled;
         let checked = slot.checked;
-        response.widget_info(|| {
+        response.describe(&|| {
             egui::WidgetInfo::selected(accesskit::Role::CheckBox, enabled, checked, TASK_DONE)
         });
         let description = engine.block_text(slot.block);
         let read_only = options.read_only;
-        ui.ctx().accesskit_node_builder(id, |node| {
-            node.set_description(description);
+        accesskit_node(ui.ctx(), id, &mut |node| {
+            node.set_description(description.as_str());
             if read_only {
                 node.set_read_only();
             }
@@ -690,14 +692,14 @@ fn describe(ui: &Ui, engine: &Engine, options: &SurfaceOptions<'_>, response: &R
     let label = options.label.to_owned();
     let placeholder = options.placeholder.map(str::to_owned);
     let enabled = !options.disabled;
-    response.widget_info(|| {
+    response.describe(&|| {
         egui::WidgetInfo::labeled(accesskit::Role::MultilineTextInput, enabled, &label)
     });
-    ui.ctx().accesskit_node_builder(options.id, |node| {
+    accesskit_node(ui.ctx(), options.id, &mut |node| {
         node.set_role(accesskit::Role::MultilineTextInput);
-        node.set_label(label);
+        node.set_label(label.as_str());
         node.set_value(&*engine.plain_text());
-        if let Some(placeholder) = placeholder {
+        if let Some(placeholder) = placeholder.as_deref() {
             node.set_placeholder(placeholder);
         }
         if options.read_only {

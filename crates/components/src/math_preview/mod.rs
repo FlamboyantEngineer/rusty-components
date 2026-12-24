@@ -19,6 +19,7 @@ pub use field::{MathField, MathFieldResponse};
 pub use latex::render_latex_math;
 pub use markup::{MathElement, MathNode, math_markup, sanitize_math_markup};
 
+use crate::common::access::Describe as _;
 use crate::{
     common::{
         focus_visible,
@@ -355,7 +356,7 @@ impl<'a> MathPreview<'a> {
         } else {
             0.0
         };
-        response.widget_info(|| WidgetInfo::labeled(Role::Math, true, self.source));
+        response.describe(&|| WidgetInfo::labeled(Role::Math, true, self.source));
         let left = if display && !overflowing {
             area.left() + (room - laid.width) / 2.0
         } else {

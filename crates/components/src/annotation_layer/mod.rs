@@ -12,6 +12,7 @@ use egui::{Align, Galley, IdSalt, Layout, Pos2, Rect, Response, Sense, Ui, UiBui
 use rusty_theme::Theme;
 
 use crate::common::layer::{in_layer, on_top};
+use crate::common::memory;
 
 pub use margin::{
     AnnotationCardState, AnnotationMargin, AnnotationMarkerState, AnnotationPresentation,
@@ -267,13 +268,10 @@ impl<'a> AnnotationLayer<'a> {
     ) -> AnnotationLayerResponse<R> {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: Memory =
-            ui.ctx()
-                .data(|data| data.get_temp(id))
-                .unwrap_or_else(|| Memory {
-                    current: self.default_current.clone(),
-                    ..Memory::default()
-                });
+        let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_else(|| Memory {
+            current: self.default_current.clone(),
+            ..Memory::default()
+        });
         let owned = self.current.is_none();
         let mut current = match &self.current {
             Some(current) => (**current).clone(),
@@ -376,7 +374,7 @@ impl<'a> AnnotationLayer<'a> {
         if let Some(held) = self.current {
             held.clone_from(&current);
         }
-        ui.ctx().data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         AnnotationLayerResponse {
             response,
             inner,

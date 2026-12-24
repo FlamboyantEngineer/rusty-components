@@ -7,6 +7,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::common::rove::Group;
 use crate::fit::Arrows;
 use crate::{
@@ -81,13 +83,7 @@ fn paint_item(
     enabled: bool,
 ) {
     let (icon, empty_icon) = glyphs;
-    let fade = |color| {
-        if enabled {
-            color
-        } else {
-            theme.disabled(color)
-        }
-    };
+    let fade = |color| theme.faded(color, enabled);
     let split = rect.min.x + rect.width() * share;
     if share < 1.0 {
         let clip = Rect::from_min_max(pos2(split, rect.min.y), rect.max);
@@ -314,7 +310,7 @@ impl RatingLook {
             let name = strings::rating_value(*rating, max);
             let enabled = state.enabled;
             response
-                .widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, selected, &name));
+                .describe(&|| WidgetInfo::selected(Role::RadioButton, enabled, selected, &name));
             // A mouse or pen previews; a read-only or disabled field previews nothing.
             if response.hovered() && !state.locked {
                 preview = Some(*rating);
@@ -368,8 +364,9 @@ impl RatingLook {
             );
         }
         let response = ui.interact(group_rect, id, Sense::hover());
-        ui.ctx()
-            .accesskit_node_builder(id, |node| node.set_role(accesskit::Role::RadioGroup));
+        accesskit_node(ui.ctx(), id, &mut |node| {
+            node.set_role(accesskit::Role::RadioGroup);
+        });
         Control {
             response,
             pick,
@@ -487,7 +484,7 @@ impl Widget for Rating {
             );
         }
         let name = self.name();
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
+        response.describe(&|| WidgetInfo::labeled(Role::Image, true, &name));
         response
     }
 }

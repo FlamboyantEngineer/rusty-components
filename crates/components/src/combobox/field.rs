@@ -5,6 +5,7 @@ use egui::Ui;
 use rusty_theme::Size;
 
 use super::{Combobox, ComboboxResponse};
+use crate::common::memory;
 use crate::{Field, FieldReport, Issue, LabelLayout, Validation, ValidationMode};
 
 /// What a combobox field reports.
@@ -185,17 +186,10 @@ impl<'a> ComboboxField<'a> {
                 crate::form::shows(ui, mode, memory.shown),
                 decide(&response.value),
             );
-            let report = FieldReport {
-                validation,
-                note: None,
-                control_id: Some(context.control_id),
-                read_only,
-                actual,
-                focus_id: None,
-            };
+            let report = FieldReport::of(context.control_id, validation, read_only, actual);
             (response, report)
         });
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         let combobox = response.inner;
         let validation = response.validation;
         ComboboxFieldResponse {

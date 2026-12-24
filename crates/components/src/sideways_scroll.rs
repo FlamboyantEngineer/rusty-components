@@ -1,6 +1,8 @@
 //! Sideways scrolling of content wider than its box, shared by the code block, the math preview,
 //! the text diff and the merge view.
 
+use crate::common::memory;
+
 use egui::{FocusDirection, Id, Key, Modifiers, Response, Ui};
 
 /// Leaves the focus where it is for the arrow that just scrolled: egui read it before the pass and
@@ -13,7 +15,7 @@ pub(crate) fn keep_focus(ui: &Ui) {
 /// Home and End while `scroller` has focus, a drag, and the wheel over it. Answers the offset,
 /// kept in temp memory under `scroll_id`.
 pub(crate) fn scroll_sideways(ui: &Ui, scroller: &Response, scroll_id: Id, max_offset: f32) -> f32 {
-    let mut offset: f32 = ui.data(|data| data.get_temp(scroll_id)).unwrap_or(0.0);
+    let mut offset: f32 = memory::load(ui.ctx(), scroll_id).unwrap_or(0.0);
     if scroller.has_focus() {
         let step = ui.input_mut(|input| {
             let mut step = 0.0;
@@ -61,6 +63,6 @@ pub(crate) fn scroll_sideways(ui: &Ui, scroller: &Response, scroll_id: Id, max_o
         }
     }
     offset = offset.clamp(0.0, max_offset);
-    ui.data_mut(|data| data.insert_temp(scroll_id, offset));
+    memory::store(ui.ctx(), scroll_id, offset);
     offset
 }

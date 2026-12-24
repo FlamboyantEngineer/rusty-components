@@ -12,6 +12,10 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::part::slice_part;
+use crate::common::sort::OrderOnce as _;
 use crate::{
     Placement, PlacementAlign,
     common::press::pressed_within,
@@ -105,11 +109,9 @@ fn is_word_start(label: &[char], index: usize) -> bool {
 fn gaps_from(lower: &[char], query: &[char], first: usize) -> Option<usize> {
     let mut gaps = 0;
     let mut at = first + 1;
-    for character in query.get(1..).unwrap_or_default() {
+    for character in slice_part(query, 1..) {
         let found = at
-            + lower
-                .get(at..)
-                .unwrap_or_default()
+            + slice_part(lower, at..)
                 .iter()
                 .position(|c| c == character)?;
         if found > at {
@@ -163,7 +165,7 @@ pub fn match_completions<'c>(completions: &'c [Completion], query: &str) -> Vec<
             score_completion(&completion.label, query).map(|score| (score, completion))
         })
         .collect();
-    scored.sort_by_key(|(score, _)| *score);
+    scored.order_by_key(|(score, _)| *score);
     scored
         .into_iter()
         .map(|(_, completion)| completion)
@@ -348,7 +350,7 @@ impl<'a> CompletionList<'a> {
         let list_id = self.id;
         let row = completion_option_id(list_id, *active);
         let shown = self.active(Some(*active)).show(ui.ctx());
-        ui.ctx().accesskit_node_builder(text_id, |node| {
+        accesskit_node(ui.ctx(), text_id, &mut |node| {
             node.set_active_descendant(row.accesskit_id());
             node.push_controlled(list_id.accesskit_id());
         });
@@ -450,7 +452,7 @@ impl<'a> CompletionList<'a> {
             })
             .response;
         let status = ui.interact(response.rect, self.id, Sense::hover());
-        status.widget_info(|| WidgetInfo::labeled(Role::Status, true, text));
+        status.describe(&|| WidgetInfo::labeled(Role::Status, true, text));
     }
 
     /// The listbox (`max-height: 240px; padding: 3px`). Answers the option the pointer moved
@@ -486,10 +488,10 @@ impl<'a> CompletionList<'a> {
                                 Some(description) => format!("{} {description}", item.label),
                                 None => item.label.clone(),
                             };
-                            response.widget_info(|| {
+                            response.describe(&|| {
                                 WidgetInfo::labeled(Role::ListBoxOption, true, &name)
                             });
-                            ui.ctx().accesskit_node_builder(response.id, |node| {
+                            accesskit_node(ui.ctx(), response.id, &mut |node| {
                                 node.set_selected(active);
                             });
                             if response.hovered() && moved && !active {
@@ -505,9 +507,9 @@ impl<'a> CompletionList<'a> {
                     });
             });
         let label = self.label.unwrap_or(strings::SUGGESTIONS).to_owned();
-        ui.ctx().accesskit_node_builder(self.id, |node| {
+        accesskit_node(ui.ctx(), self.id, &mut |node| {
             node.set_role(Role::ListBox);
-            node.set_label(label);
+            node.set_label(label.as_str());
         });
         ui.interact(scroll.inner_rect, self.id, Sense::hover());
         (hovered, action)
@@ -704,7 +706,7 @@ fn group_heading(ui: &mut Ui, theme: &Theme, text: &str, after_group: bool) {
         galley,
         theme.muted(),
     );
-    response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text));
+    response.describe(&|| WidgetInfo::labeled(Role::Heading, true, text));
 }
 
 /// The documentation or footer line: `padding: 4px 9px`, a rule above, small muted type.

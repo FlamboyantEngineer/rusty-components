@@ -2,6 +2,7 @@
 //! (ui-components `json-tree.ts`). Both read with explicit stacks, and a tree drops without
 //! recursion, so deep nesting costs no call stack.
 
+use crate::common::part::str_part;
 use std::collections::{HashMap, hash_map::Entry};
 
 use super::{Kind, Placed, decimal::Decimal, decimal::read_decimal, placed_tokens};
@@ -196,7 +197,7 @@ pub(super) fn build(source: &str, tokens: &[Placed]) -> Option<Node> {
     let mut stack: Vec<Open> = Vec::new();
     let mut root = None;
     for token in tokens {
-        let text = source.get(token.start..token.end).unwrap_or_default();
+        let text = str_part(source, token.start..token.end);
         match text {
             ":" | "," => continue,
             "}" | "]" => {
@@ -291,7 +292,7 @@ fn step(frame: &mut Frame, text: &str, kind: Kind) {
 
 /// Moves the reader past one token; answers whether a whole root value has been read.
 fn advance(stack: &mut Vec<Frame>, source: &str, token: Placed) -> bool {
-    let text = source.get(token.start..token.end).unwrap_or_default();
+    let text = str_part(source, token.start..token.end);
     if text == "{" || text == "[" {
         let object = text == "{";
         stack.push(Frame {
@@ -318,7 +319,7 @@ fn collect_keys(source: &str, tokens: impl Iterator<Item = Placed>, start: usize
     let mut keys = Vec::new();
     let mut depth = 0_i32;
     for token in tokens.filter(|token| token.start > start) {
-        let text = source.get(token.start..token.end).unwrap_or_default();
+        let text = str_part(source, token.start..token.end);
         if text == "{" || text == "[" {
             depth += 1;
         } else if text == "}" || text == "]" {

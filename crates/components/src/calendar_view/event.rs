@@ -12,6 +12,7 @@ use super::{
     CalendarChangeKind, CalendarDragMode, CalendarEvent, CalendarEventChange, CalendarMenuAction,
     Drag, Run,
 };
+use crate::common::access::Describe as _;
 use crate::{
     Date,
     common::{dashed_rect, focus_visible, paint_focus_halo},
@@ -133,7 +134,7 @@ pub(super) fn show(ui: &Ui, run: &mut Run<'_>, drawn: &Drawn) -> Response {
     let response = crate::common::drag::primary(crate::common::press::once(
         ui.interact(drawn.rect, id, sense),
     ));
-    response.widget_info(|| {
+    response.describe(&|| {
         let when = layout::format_when(&drawn.placed);
         WidgetInfo::labeled(
             Role::Button,
@@ -474,7 +475,7 @@ fn edge_handles(
             Part::Start => strings::change_event_start(&event.title),
             Part::Body | Part::End => strings::change_event_end(&event.title),
         };
-        edge_response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+        edge_response.describe(&|| WidgetInfo::labeled(Role::Button, true, &label));
         if refocus == Some(&(event.id.clone(), part)) && !run.refocused {
             edge_response.request_focus();
             run.refocused = true;

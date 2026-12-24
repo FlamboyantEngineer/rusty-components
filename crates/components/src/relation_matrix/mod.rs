@@ -14,6 +14,8 @@ use rusty_theme::{Theme, Weight};
 
 pub use model::{MatrixRelation, set_relation, toggle_relation};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Glyph, MenuItem, Tone,
@@ -470,7 +472,7 @@ impl<'a> RelationMatrix<'a> {
                 });
         });
         let response = inner.response;
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(accesskit::Role::Grid);
             node.set_label(self.label.clone());
             node.set_row_count(rows + 1);
@@ -690,8 +692,8 @@ impl Run<'_, '_> {
             Part::Body(..) => accesskit::Role::Cell,
         };
         // The name and value are built only when egui asks for them (a screen reader or an event).
-        response.widget_info(|| WidgetInfo::labeled(role, true, self.cell_text(part).0));
-        ui.ctx().accesskit_node_builder(id, |node| {
+        response.describe(&|| WidgetInfo::labeled(role, true, self.cell_text(part).0));
+        accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_row_index(spot.row);
             node.set_column_index(spot.column);
             if let Some(value) = self.cell_text(part).1 {

@@ -153,7 +153,7 @@ fn track(t: f32, times: &[f32], values: &[f32], splines: &[[f32; 4]]) -> f32 {
         1.0
     };
     if let Some([x1, y1, x2, y2]) = splines.get(index) {
-        progress = crate::progress::cubic_bezier(*x1, *y1, *x2, *y2, progress);
+        progress = crate::motion::cubic_bezier(*x1, *y1, *x2, *y2, progress);
     }
     from + (to - from) * progress
 }
@@ -281,23 +281,27 @@ fn is_inside(point: Pos2, outline: &[Pos2]) -> bool {
 }
 
 /// Splits a polyline into finely spaced runs that keep out of `page` and its cut.
+fn behind_page(points: &[Pos2], page: &[Pos2]) -> Vec<Vec<Pos2>> {
+    // The outline closed back to its start, the spine, for the distance to its edges.
+    let edges: Vec<Pos2> = page.iter().chain(page.first()).copied().collect();
+    visible_runs(points, &|point| {
+        is_inside(point, page) || distance_to(point, &edges) < PAGE_CUT / 2.0
+    })
+}
+
+/// Splits a polyline into finely spaced runs of the points that are not `hidden`.
 #[expect(
     clippy::expect_used,
     reason = "runs starts with one run and never loses it"
 )]
-fn behind_page(points: &[Pos2], page: &[Pos2]) -> Vec<Vec<Pos2>> {
-    // The outline closed back to its start, the spine, for the distance to its edges.
-    let edges: Vec<Pos2> = page.iter().chain(page.first()).copied().collect();
+fn visible_runs(points: &[Pos2], hidden: &dyn Fn(Pos2) -> bool) -> Vec<Vec<Pos2>> {
     let mut runs = vec![Vec::new()];
     let mut keep = |point: Pos2| {
-        let hidden = is_inside(point, page) || distance_to(point, &edges) < PAGE_CUT / 2.0;
         let run = runs.last_mut().expect("runs starts with one run");
-        if hidden {
-            if !run.is_empty() {
-                runs.push(Vec::new());
-            }
-        } else {
+        if !hidden(point) {
             run.push(point);
+        } else if !run.is_empty() {
+            runs.push(Vec::new());
         }
     };
     for &[first, second] in points.array_windows() {
@@ -632,35 +636,12 @@ fn distance_to(point: Pos2, line: &[Pos2]) -> f32 {
 }
 
 /// Splits a polyline into finely spaced runs that keep out of every leap's knockout stroke.
-#[expect(
-    clippy::expect_used,
-    reason = "runs starts with one run and never loses it"
-)]
 fn knock_out(points: &[Pos2], leaps: &[Leap]) -> Vec<Vec<Pos2>> {
-    let mut runs = vec![Vec::new()];
-    let mut keep = |point: Pos2| {
-        let hidden = leaps
+    visible_runs(points, &|point| {
+        leaps
             .iter()
-            .any(|leap| distance_to(point, &leap.points) < leap.knockout / 2.0);
-        let run = runs.last_mut().expect("runs starts with one run");
-        if hidden {
-            if !run.is_empty() {
-                runs.push(Vec::new());
-            }
-        } else {
-            run.push(point);
-        }
-    };
-    for &[first, second] in points.array_windows() {
-        let steps = (first.distance(second) / 0.2).ceil().max(1.0);
-        for step in 0..steps as usize {
-            keep(first.lerp(second, step as f32 / steps));
-        }
-    }
-    if let Some(last) = points.last() {
-        keep(*last);
-    }
-    runs.into_iter().filter(|run| run.len() > 1).collect()
+            .any(|leap| distance_to(point, &leap.points) < leap.knockout / 2.0)
+    })
 }
 
 fn globe(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
@@ -674,7 +655,7 @@ fn globe(painter: &Painter, view: ViewBox, color: Color32, t: f32) {
     for index in 0..3 {
         // Each meridian sweeps from the left edge to the right, a third of a turn apart.
         let phase = (t + index as f32 * 0.9).rem_euclid(2.7) / 2.7;
-        let x = 24.0 * crate::progress::cubic_bezier(EASE[0], EASE[1], EASE[2], EASE[3], phase);
+        let x = 24.0 * crate::motion::cubic_bezier(EASE[0], EASE[1], EASE[2], EASE[3], phase);
         let meridian = [
             pos2(12.0, 3.0),
             pos2(x, 3.0),

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
 
+use crate::common::sort::OrderOnce as _;
 use crate::{CellValue, compare_cell_values};
 
 /// The value a group's records share in a row or column field (`PivotKey`).
@@ -335,7 +336,7 @@ impl Pivoting<'_> {
                 members.push(record);
             }
         }
-        groups.sort_by(|a, b| compare_pivot_keys(&a.0, &b.0));
+        groups.order_by(|a, b| compare_pivot_keys(&a.0, &b.0));
         groups
     }
 
@@ -447,16 +448,7 @@ impl Pivoting<'_> {
 
 /// A summary of the finite numbers among values.
 fn aggregate_values(values: &[&CellValue], aggregate: &PivotAggregate) -> Option<f64> {
-    let numbers = || {
-        values.iter().filter_map(|value| match value {
-            CellValue::Number(number) if number.is_finite() => Some(*number),
-            CellValue::Empty
-            | CellValue::Text(_)
-            | CellValue::Number(_)
-            | CellValue::Bool(_)
-            | CellValue::Date(_) => None,
-        })
-    };
+    let numbers = || values.iter().filter_map(|value| value.finite());
     match aggregate {
         PivotAggregate::Custom(function) => {
             let values: Vec<CellValue> = values.iter().map(|&value| value.clone()).collect();

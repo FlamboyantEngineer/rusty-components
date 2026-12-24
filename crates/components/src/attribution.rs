@@ -5,6 +5,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::part::str_part;
 use crate::relative_time::Clock;
 use crate::{
     HoverCard, Person, Popover, RelativeTime,
@@ -41,10 +42,10 @@ pub fn parse_attribution_template(template: &str) -> Vec<AttributionSegment<'_>>
             break;
         };
         if at > 0 {
-            segments.push(AttributionSegment::Text(rest.get(..at).unwrap_or_default()));
+            segments.push(AttributionSegment::Text(str_part(rest, ..at)));
         }
         segments.push(segment);
-        rest = rest.get(at + token.len()..).unwrap_or_default();
+        rest = str_part(rest, at + token.len()..);
     }
     if !rest.is_empty() {
         segments.push(AttributionSegment::Text(rest));

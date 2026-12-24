@@ -9,6 +9,7 @@ use egui::{
     text::{LayoutJob, TextFormat, TextWrapping},
 };
 
+use crate::common::memory;
 use crate::overflow_list::CollapseFrom;
 use crate::text_match::{MatchOptions, fold_base, normalize_match_text};
 
@@ -50,17 +51,15 @@ pub fn resolve_overflow_count(
 /// The positions of items in the order they are kept: the highest priority first, then from the
 /// kept end (UIC-OVERFLOW-LIST-1.5).
 fn keep_order(priorities: &[i32], count: usize, collapse_from: CollapseFrom) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..count).collect();
     let priority = |index: usize| priorities.get(index).copied().unwrap_or(0);
-    order.sort_by(|&left, &right| {
+    crate::common::sort::positions(count, &mut |left, right| {
         priority(right)
             .cmp(&priority(left))
             .then(match collapse_from {
                 CollapseFrom::End => left.cmp(&right),
                 CollapseFrom::Start => right.cmp(&left),
             })
-    });
-    order
+    })
 }
 
 /// The items kept in a row, by position in `sizes` and in their order: as many as fit in keep
@@ -96,12 +95,11 @@ pub(crate) struct Widths {
 
 impl Widths {
     pub(crate) fn load(ctx: &Context, id: Id) -> Self {
-        ctx.data(|data| data.get_temp::<Self>(id))
-            .unwrap_or_default()
+        memory::load::<Self>(ctx, id).unwrap_or_default()
     }
 
     pub(crate) fn store(self, ctx: &Context, id: Id) {
-        ctx.data_mut(|data| data.insert_temp(id, self));
+        memory::store(ctx, id, self);
     }
 
     pub(crate) fn get(&self, key: Id) -> Option<f32> {
@@ -244,6 +242,16 @@ pub(crate) fn as_typed(events: &[Event]) -> Vec<Event> {
         }
     }
     typed
+}
+
+/// The item of `order` nearest to place `at` that `stays`: from `at` on first, then before it.
+pub(crate) fn nearest<T>(order: &[T], at: usize, stays: impl Fn(&T) -> bool) -> Option<&T> {
+    let (before, after) = order.split_at_checked(at).unwrap_or((order, &[]));
+    let stays = |item: &&T| stays(item);
+    after
+        .iter()
+        .find(stays)
+        .or_else(|| before.iter().rev().find(stays))
 }
 
 /// Where focus goes when the item `lost` left the group: the nearest usable item of `keys` to its

@@ -21,6 +21,7 @@ pub use route::{
     port_point, route_diagram_edge,
 };
 
+use crate::common::memory;
 use crate::{
     Glyph, SelectionMode, ZoomControl,
     overlay::announcer::{Announcer, Politeness},
@@ -360,7 +361,7 @@ impl<'a> DiagramCanvas<'a> {
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(mut self, ui: &mut Ui) -> DiagramCanvasResponse {
         let id = ui.make_persistent_id(("diagram-canvas", &self.label));
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let theme = Theme::of(ui);
         let own_announcer = self.announcer.is_none();
         let announcer = self
@@ -506,7 +507,7 @@ impl<'a> DiagramCanvas<'a> {
         } else {
             memory.selection = Some(selection);
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         DiagramCanvasResponse {
             response,
             nodes_changed,
@@ -551,7 +552,7 @@ fn toolbar(
         // The switch ends the row by last pass's width, and wraps below the zoom control where
         // the row is too narrow for both (`margin-inline-start: auto` on a wrapping row).
         let width_id = state.id.with("view-switch-width");
-        let width: f32 = ui.data(|data| data.get_temp(width_id)).unwrap_or(0.0);
+        let width: f32 = memory::load(ui.ctx(), width_id).unwrap_or(0.0);
         // A wrapping row's available width is the whole row's: measure from the cursor.
         let spare = ui.max_rect().right() - ui.cursor().min.x - width - ui.spacing().item_spacing.x;
         if width > 0.0 && spare > 0.0 {

@@ -2,16 +2,16 @@
 //! progress or error, the owner's actions and a remove button (RC-FILE-UPLOAD-3).
 
 use egui::{
-    Align, Id, Key, Layout, Margin, Rect, Response, Sense, Stroke, TextFormat, Ui, UiBuilder, Vec2,
-    WidgetInfo,
-    accesskit::Role,
-    pos2,
-    text::{LayoutJob, TextWrapping},
-    vec2,
+    Align, Id, Key, Layout, Margin, Rect, Response, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo,
+    accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme};
 
 use super::{FileStatus, FileUploadItem, FileUploadMove, Memory, file_glyph, tinted};
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
+use crate::fit::one_line;
 use crate::{
     Button, DragHandle, DropPosition, Glyph, InlineError, ProgressBar,
     common::{
@@ -186,7 +186,7 @@ pub(super) fn show(
         .response
         .interact(Sense::hover())
         .on_hover_cursor(egui::CursorIcon::Default);
-    response.widget_info(|| WidgetInfo::labeled(Role::List, options.enabled, &label));
+    response.describe(&|| WidgetInfo::labeled(Role::List, options.enabled, &label));
     ListOutcome {
         response,
         removed,
@@ -260,7 +260,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
             }
             preview(ui, file, options.preview);
             let trail_id = ui.scope_id().with("trail");
-            let trail: f32 = ui.data(|data| data.get_temp(trail_id)).unwrap_or(0.0);
+            let trail: f32 = memory::load(ui.ctx(), trail_id).unwrap_or(0.0);
             let name_width = (ui.available_width() - trail - COLUMN_GAP).max(0.0);
             name(ui, file, status, name_width, line);
             let before = ui.cursor().min.x;
@@ -297,8 +297,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
             let progress = file.progress.unwrap_or_default() / 100.0;
             let bar = ui.add(ProgressBar::new(progress).size(Size::Sm));
             let name = file.name.clone();
-            ui.ctx()
-                .accesskit_node_builder(bar.id, |node| node.set_label(name));
+            accesskit_node(ui.ctx(), bar.id, &mut |node| node.set_label(name.as_str()));
         }
         if let Some(error) = &file.error {
             InlineError::new(error.clone()).show(ui);
@@ -310,7 +309,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
     }
     let item = ui.interact(rect, ui.scope_id().with("row"), Sense::hover());
     let label = file.name.clone();
-    item.widget_info(|| WidgetInfo::labeled(Role::ListItem, options.enabled, &label));
+    item.describe(&|| WidgetInfo::labeled(Role::ListItem, options.enabled, &label));
     // Alt+ArrowUp and Alt+ArrowDown anywhere in the row but a text control move it one place.
     let focused =
         focus_within(ui.ctx(), Some(rect)) || keyed_widgets.iter().any(Response::has_focus);
@@ -373,14 +372,11 @@ const CHECK_GAP: f32 = 4.0;
 fn name(ui: &mut Ui, file: &FileUploadItem, status: FileStatus, width: f32, height: f32) {
     let theme = Theme::of(ui);
     let font = theme.control_font(Size::Md, rusty_theme::Weight::Regular);
-    let mut job = LayoutJob::default();
-    job.append(&file.name, 0.0, TextFormat::simple(font, theme.text()));
     // The library's glyph: a font may lack a check mark.
     let check = theme.tokens.icon_size_sm;
     let complete = status == FileStatus::Complete;
     let room = if complete { check + CHECK_GAP } else { 0.0 };
-    job.wrap = TextWrapping::truncate_at_width((width - room).max(0.0));
-    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let (galley, _) = one_line(ui, &file.name, font, theme.text(), width - room);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let at = egui::Align2::LEFT_CENTER
         .anchor_size(rect.left_center(), galley.size())

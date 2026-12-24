@@ -7,6 +7,7 @@ use super::{
     FilterCondition, FilterField, FilterFieldType, FilterValue, NumberBounds, ValueKind, value_kind,
 };
 use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{
     BooleanField, BooleanVariant, ChipPlacement, DateTimeField, Density, LabelLayout, MatchOptions,
     NumberField, PeoplePicker, PickerOption, PickerPerson, SelectField, TextField,
@@ -244,7 +245,7 @@ fn person(option: &super::FilterOption) -> PickerPerson {
 /// (normalized as text match does); the chosen people are known, so their chips read names.
 fn person_value(ui: &mut Ui, field: &FilterField, values: &mut Vec<String>, layout: EditorLayout) {
     let query_id = ui.make_persistent_id("people-query");
-    let query: String = ui.data(|data| data.get_temp(query_id)).unwrap_or_default();
+    let query: String = memory::load(ui.ctx(), query_id).unwrap_or_default();
     let options = MatchOptions::default();
     let needle = normalize_match_text(query.trim(), options);
     let results: Vec<PickerPerson> = field
@@ -270,7 +271,7 @@ fn person_value(ui: &mut Ui, field: &FilterField, values: &mut Vec<String>, layo
         .known_people(known)
         .show(ui);
     if response.query != query {
-        ui.data_mut(|data| data.insert_temp(query_id, response.query));
+        memory::store(ui.ctx(), query_id, response.query);
         ui.ctx().request_repaint();
     }
 }

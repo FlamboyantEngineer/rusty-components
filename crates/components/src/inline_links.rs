@@ -6,6 +6,7 @@ use std::ops::Range;
 use egui::{CornerRadius, CursorIcon, Galley, Id, Pos2, Response, Ui, WidgetInfo, accesskit::Role};
 use rusty_theme::Theme;
 
+use crate::common::access::Describe as _;
 use crate::common::memory::{load, store};
 use crate::common::{focus_visible, paint_focus_inset, press};
 use crate::link_address::show_link_address;
@@ -86,7 +87,7 @@ pub(crate) fn interact_links_with(
             whole = Some(if let Some(whole) = whole {
                 whole.union(response)
             } else {
-                response.widget_info(|| WidgetInfo::labeled(Role::Link, true, &link.text));
+                response.describe(&|| WidgetInfo::labeled(Role::Link, true, &link.text));
                 response
             });
         }

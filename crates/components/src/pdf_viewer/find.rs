@@ -10,6 +10,7 @@ use rusty_theme::{Size, Theme};
 use super::search::{PdfMatch, PdfSearchOptions, find_matches, match_from};
 use super::text::PageText;
 use super::{Inner, PdfViewer, Phase, Report, strings as text};
+use crate::common::sort::OrderOnce as _;
 use crate::{FindBar, FindOption};
 
 /// Pages whose text is read at once while the find needs it, so pages still draw meanwhile.
@@ -131,7 +132,7 @@ impl FindState {
             .filter(|(page, _)| !self.searched_pages.contains(page))
             .map(|(page, text)| (*page, text))
             .collect();
-        pages.sort_unstable_by_key(|(page, _)| *page);
+        pages.order_by_key(|(page, _)| *page);
         for &(page, text) in &pages {
             self.searched_pages.insert(page);
             self.results = None;

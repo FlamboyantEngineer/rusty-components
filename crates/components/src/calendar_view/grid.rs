@@ -10,6 +10,8 @@ use rusty_theme::{Size, Theme, Weight};
 use super::event::{self, DAY_MINUTES, Drawn, EventShape, TimeText};
 use super::layout::{self, Segment};
 use super::{CalendarViewKind, Run};
+use crate::common::access::Describe as _;
+use crate::common::part::{slice_part, str_part};
 use crate::{
     Button, Date, Popover, Variant,
     common::{galley, paint_focus_inset},
@@ -41,7 +43,7 @@ fn cell(ui: &Ui, run: &mut Run<'_>, date: Date, rect: Rect) -> Response {
         name.push_str(", ");
         name.push_str(strings::TODAY);
     }
-    response.widget_info(|| WidgetInfo::labeled(Role::GridCell, true, &name));
+    response.describe(&|| WidgetInfo::labeled(Role::GridCell, true, &name));
     if focused && run.focus_cell == Some(date) {
         response.request_focus();
     }
@@ -108,16 +110,14 @@ fn bar_rect(origin: egui::Pos2, column_width: f32, segment: &Segment) -> Rect {
 
 /// Whether a bar covers the focused day: it is then in the Tab sequence.
 fn covers(days: &[Date], segment: &Segment, focus: Date) -> bool {
-    days.get(segment.column..segment.column + segment.span)
-        .unwrap_or_default()
-        .contains(&focus)
+    slice_part(days, segment.column..segment.column + segment.span).contains(&focus)
 }
 
 /// The grid's frame, named by the period on show (RC-CALENDAR-VIEW-4.1).
 fn grid_frame(ui: &mut Ui, run: &Run<'_>, size: egui::Vec2, title: &str) -> Rect {
     let (frame, response) = ui.allocate_exact_size(size, Sense::hover());
     let name = title.to_owned();
-    response.widget_info(|| WidgetInfo::labeled(Role::Grid, true, &name));
+    response.describe(&|| WidgetInfo::labeled(Role::Grid, true, &name));
     let radius = rusty_theme::radius(run.theme.tokens.radius);
     ui.painter().rect_filled(frame, radius, run.theme.canvas());
     frame
@@ -127,7 +127,7 @@ fn grid_frame(ui: &mut Ui, run: &Run<'_>, size: egui::Vec2, title: &str) -> Rect
 fn column_header(ui: &Ui, run: &Run<'_>, rect: Rect, name: &str, key: i64) {
     let response = ui.interact(rect, run.id.with(("weekday", key)), Sense::hover());
     let name = name.to_owned();
-    response.widget_info(|| WidgetInfo::labeled(Role::ColumnHeader, true, &name));
+    response.describe(&|| WidgetInfo::labeled(Role::ColumnHeader, true, &name));
 }
 
 /// The month view (RC-CALENDAR-VIEW-1.1, 2.3, 2.4).
@@ -184,7 +184,7 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
         let rect = Rect::from_min_size(pos2(left, frame.min.y), vec2(column_width, header_height));
         let long = day.long_weekday_name();
         column_header(ui, run, rect, long, i64::from(day.weekday()));
-        let text = galley(ui, long.get(..3).unwrap_or_default(), head_font.clone());
+        let text = galley(ui, str_part(long, ..3), head_font.clone());
         ui.painter_at(rect).galley(
             pos2(left + 6.0, rect.center().y - text.size().y / 2.0),
             text,

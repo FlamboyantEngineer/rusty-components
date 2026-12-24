@@ -8,6 +8,8 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use super::{ApprovalDecision, Kept, ToolApproval, ToolCallData};
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{Button, Input, Size, Variant, strings};
 
 /// Which actions the host handles.
@@ -195,7 +197,7 @@ pub(super) fn show(
                     });
                     let button = button.inner;
                     shortcut(ui, &button, "Escape");
-                    ui.data_mut(|data| data.insert_temp(deny_id, button.id));
+                    memory::store(ui.ctx(), deny_id, button.id);
                     if button.clicked() && enabled {
                         kept.reason = Some(String::new());
                         kept.focus_reason = true;
@@ -249,7 +251,7 @@ pub(super) fn show(
     crate::common::access::info_labeled(&group, Role::Group, true, &group_label);
     // Focus moves to Deny after the form closes, once Deny exists again.
     if kept.focus_deny && kept.reason.is_none() {
-        if let Some(button) = ui.data(|data| data.get_temp::<Id>(deny_id)) {
+        if let Some(button) = memory::load::<Id>(ui.ctx(), deny_id) {
             ui.memory_mut(|memory| memory.request_focus(button));
         }
         kept.focus_deny = false;
@@ -264,8 +266,9 @@ pub(super) fn show(
 
 /// Publishes a button's key shortcut (`aria-keyshortcuts`).
 fn shortcut(ui: &Ui, button: &egui::Response, keys: &str) {
-    ui.ctx()
-        .accesskit_node_builder(button.id, |node| node.set_keyboard_shortcut(keys));
+    accesskit_node(ui.ctx(), button.id, &mut |node| {
+        node.set_keyboard_shortcut(keys);
+    });
 }
 
 fn decision_text(decision: ApprovalDecision, reason: Option<&str>) -> String {

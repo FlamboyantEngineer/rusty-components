@@ -4,6 +4,8 @@
 //! of the window. A widget that takes away its own button, such as a restore button or a removed
 //! row's, watches it with [`watch`] and hands its focus on with [`recover`].
 
+use crate::common::memory;
+
 use egui::{Id, Rect, Response, Ui};
 
 /// The control that had focus when its group last drew.
@@ -20,16 +22,14 @@ pub(crate) fn watch(control: &Response, key: Id) {
             id: control.id,
             rect: control.rect,
         };
-        control
-            .ctx
-            .data_mut(|data| data.insert_temp(key.with("held-focus"), held));
+        memory::store(&control.ctx, key.with("held-focus"), held);
     }
 }
 
 /// As [`watch`], for whatever control inside `area` holds the focus. Call it after they drew.
 pub(crate) fn watch_area(ui: &Ui, area: Rect, key: Id) {
     if let Some(held) = held_in(ui, area) {
-        ui.data_mut(|data| data.insert_temp(key.with("held-focus"), held));
+        memory::store(ui.ctx(), key.with("held-focus"), held);
     }
 }
 
@@ -59,7 +59,7 @@ fn held_in(ui: &Ui, area: Rect) -> Option<Held> {
 /// the control nearest to where it was inside `area`. Call it after everything in `area` drew.
 pub(crate) fn recover(ui: &Ui, key: Id, area: Rect, heir: Option<Id>) {
     let key = key.with("held-focus");
-    let Some(held) = ui.data(|data| data.get_temp::<Held>(key)) else {
+    let Some(held) = memory::load::<Held>(ui.ctx(), key) else {
         return;
     };
     let focused = ui.memory(egui::Memory::focused);

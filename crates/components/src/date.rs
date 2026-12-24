@@ -1,6 +1,8 @@
 //! The calendar day the crate's dates are made of: charts, calendars, timelines, tables and date
 //! fields share it, with its English month and weekday names.
 
+use crate::common::part::str_part;
+
 /// The English month names, January first; the short name is the first three letters (`Jan`).
 pub(crate) const MONTH_NAMES: [&str; 12] = [
     "January",
@@ -40,7 +42,7 @@ pub(crate) fn month_name(month: u32) -> &'static str {
 
 /// `Jan` for month 1.
 fn short_month(month: u32) -> &'static str {
-    month_name(month).get(..3).unwrap_or_default()
+    str_part(month_name(month), ..3)
 }
 
 /// A calendar day, never an instant, so no time zone moves it (`YYYY-MM-DD`).
@@ -175,7 +177,7 @@ impl Date {
 
     /// `Mon`.
     pub fn weekday_name(self) -> &'static str {
-        self.long_weekday_name().get(..3).unwrap_or_default()
+        str_part(self.long_weekday_name(), ..3)
     }
 
     /// `Monday`.

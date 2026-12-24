@@ -11,6 +11,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use super::{Actions, DynOnce, Part, Tally, panel_info, raise_grid, report, scope, space_before};
 use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{
     Button, Glyph, TextMatch, Variant,
     common::{galley, row_with_trail},
@@ -297,7 +298,7 @@ impl<'a> PropertyRow<'a> {
     ) -> (Rect, bool, f32) {
         let theme = Theme::of(ui);
         let memory_id = id.with("layout");
-        let known: Option<RowMemory> = ui.data(|data| data.get_temp(memory_id));
+        let known: Option<RowMemory> = memory::load(ui.ctx(), memory_id);
         let memory = known.unwrap_or_default();
         let width = ui.available_width();
         let above = self.wide || stacked;
@@ -463,7 +464,7 @@ impl<'a> PropertyRow<'a> {
             || (next.trail - memory.trail).abs() > 0.5
             || (next.trail_width - memory.trail_width).abs() > 0.5;
         if changed {
-            ui.data_mut(|data| data.insert_temp(memory_id, next));
+            memory::store(ui.ctx(), memory_id, next);
             crate::common::lay_out_again(ui.ctx(), known.is_none(), "a property row measured");
         }
         (rect, reset, trail_used)
