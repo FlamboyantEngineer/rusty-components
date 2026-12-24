@@ -12,6 +12,8 @@ use rusty_components::{
     MathDisplay, MathField, MathPreview, MathStatus, MathTypeset, math_markup, sanitize_math_markup,
 };
 
+use super::support::Drive as _;
+
 #[derive(Default)]
 struct Shown {
     status: MathStatus,
@@ -145,8 +147,7 @@ fn wide_math_takes_focus() {
             let _ = MathPreview::new("a + b + c + d + e + f + g + h + i + j + k").show(ui);
         });
     harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     assert!(harness.get_by_role(Role::Math).is_focused());
 }
 
@@ -192,11 +193,7 @@ fn editor<'h>(harness: &'h Harness<'_, FieldHost>) -> egui_kittest::Node<'h> {
 fn field_previews_its_source() {
     let mut harness = field(MathDisplay::Display);
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Preview")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Group, "Preview"));
     assert_eq!(harness.state().status, MathStatus::Ready);
     editor(&harness).focus();
     harness.run();
@@ -221,14 +218,12 @@ fn field_submits_and_cancels() {
     harness.run();
     editor(&harness).type_text("+1");
     harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
-    harness.run();
+    harness.press_with(Modifiers::COMMAND, Key::Enter).run();
     assert_eq!(harness.state().submitted, ["x^2+1"]);
     assert_eq!(harness.state().source, "x^2+1");
     editor(&harness).type_text("y");
     harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().cancelled, 1);
     assert_eq!(harness.state().source, "x^2+1");
     assert!(editor(&harness).is_focused());
@@ -241,8 +236,7 @@ fn inline_field_submits_on_enter() {
     harness.run();
     editor(&harness).focus();
     harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().submitted, ["x^2"]);
     assert_eq!(harness.state().source, "x^2");
 }

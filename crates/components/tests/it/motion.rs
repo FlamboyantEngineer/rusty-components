@@ -8,6 +8,8 @@ use rusty_components::{
 };
 use rusty_theme::Theme;
 
+use super::support::Drive as _;
+
 /// Every filled rectangle drawn this frame, in `color`.
 fn filled_rects(shapes: &[ClippedShape], color: Color32) -> Vec<Rect> {
     #[expect(
@@ -66,7 +68,7 @@ fn tab_bar(harness: &Harness<'_, usize>) -> Rect {
 }
 
 fn tab_rect(harness: &Harness<'_, usize>, label: &str) -> Rect {
-    harness.get_by_role_and_label(Role::Tab, label).rect()
+    harness.rect_of(Role::Tab, label)
 }
 
 // RC-TABS-1.6, RC-MOTION-1.1: the bar slides from the tab selected before to the new one over
@@ -78,8 +80,7 @@ fn tab_bar_slides_to_the_selected_tab() {
     let to = tab_rect(&harness, "Settings");
     assert_eq!(tab_bar(&harness).x_range(), from.x_range());
 
-    harness.get_by_role_and_label(Role::Tab, "Settings").click();
-    harness.step();
+    harness.click(Role::Tab, "Settings").step();
     harness.step();
     harness.step();
     let mid = tab_bar(&harness);
@@ -102,8 +103,7 @@ fn tab_bar_slides_to_the_selected_tab() {
 #[test]
 fn tab_bar_jumps_under_reduced_motion() {
     let mut harness = tabs_harness(true);
-    harness.get_by_role_and_label(Role::Tab, "Activity").click();
-    harness.step();
+    harness.click(Role::Tab, "Activity").step();
     harness.step();
     let to = tab_rect(&harness, "Activity");
     assert_eq!(tab_bar(&harness).x_range(), to.x_range());
@@ -129,18 +129,11 @@ fn segmented_thumb_slides_between_segments() {
         assert_eq!(thumbs.len(), 1, "one thumb: {thumbs:?}");
         thumbs[0]
     };
-    let day = harness
-        .get_by_role_and_label(Role::RadioButton, "Day")
-        .rect();
-    let month = harness
-        .get_by_role_and_label(Role::RadioButton, "Month")
-        .rect();
+    let day = harness.rect_of(Role::RadioButton, "Day");
+    let month = harness.rect_of(Role::RadioButton, "Month");
     assert_eq!(thumb(&harness).x_range(), day.x_range());
 
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Month")
-        .click();
-    harness.step();
+    harness.click(Role::RadioButton, "Month").step();
     harness.step();
     harness.step();
     let mid = thumb(&harness);
@@ -216,9 +209,7 @@ fn indeterminate_fill_rests_under_reduced_motion() {
     harness.step();
     let accent = Theme::of_ctx(&harness.ctx).accent();
     let fills = filled_rects(&harness.output().shapes, accent);
-    let track = harness
-        .get_by_role_and_label(Role::ProgressIndicator, "Loading")
-        .rect();
+    let track = harness.rect_of(Role::ProgressIndicator, "Loading");
     assert_eq!(fills.len(), 1, "{fills:?}");
     assert!((fills[0].min.x - track.min.x).abs() < 0.01);
     assert!((fills[0].width() - 80.0).abs() < 0.01);
@@ -419,9 +410,7 @@ fn spinner_arc_turns_unless_still() {
     let mut harness = spinner(true);
     harness.run();
     let lines = widgets_painted_lines(&harness);
-    let rect = harness
-        .get_by_role_and_label(Role::ProgressIndicator, "Loading")
-        .rect();
+    let rect = harness.rect_of(Role::ProgressIndicator, "Loading");
     let points = lines.first().cloned().unwrap_or_default();
     let first = points.first().copied().unwrap_or_default();
     let last = points.last().copied().unwrap_or_default();

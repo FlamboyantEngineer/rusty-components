@@ -11,6 +11,8 @@ use rusty_components::{
     ResizeHandle, SplitState, SplitView,
 };
 
+use super::support::Drive as _;
+
 /// Asserts two lengths match to a hundredth of a pixel.
 fn expect_near(actual: f32, expected: f32) {
     assert!(
@@ -58,21 +60,14 @@ fn resize_handle_steps_with_keys() {
         },
         200.0,
     );
-    harness
-        .get_by_role_and_label(Role::Splitter, "Resize the box")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Splitter, "Resize the box").run();
+    harness.press(Key::ArrowRight).run();
     expect_near(*harness.state(), 210.0);
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowLeft);
-    harness.run();
+    harness.press_with(Modifiers::SHIFT, Key::ArrowLeft).run();
     expect_near(*harness.state(), 208.0);
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     expect_near(*harness.state(), 300.0);
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     expect_near(*harness.state(), 100.0);
 }
 
@@ -90,7 +85,7 @@ fn resize_handle_follows_a_drag() {
         },
         200.0,
     );
-    let center = harness.get_by_label("Resize the box").rect().center();
+    let center = harness.rect_of_label("Resize the box").center();
     harness.hover_at(center);
     harness.drag_at(center);
     harness.run();
@@ -126,17 +121,12 @@ fn split_view_resizes_percent_panes_with_keys() {
     harness.run();
     assert_eq!(harness.state().size_of("nav"), Some(30.0));
     assert_eq!(harness.state().size_of("main"), Some(70.0));
-    harness
-        .get_by_role_and_label(Role::Splitter, "Resize nav and main")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Splitter, "Resize nav and main").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(harness.state().size_of("nav"), Some(35.0));
     assert_eq!(harness.state().size_of("main"), Some(65.0));
     // The other pane's default bounds (10 to 90) hold the separator in.
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     assert_eq!(harness.state().size_of("nav"), Some(90.0));
     assert_eq!(harness.state().size_of("main"), Some(10.0));
 }
@@ -149,17 +139,12 @@ fn split_view_collapses_and_reopens_with_enter() {
         .with_size(vec2(800.0, 300.0))
         .build_ui_state(three_panes, SplitState::default());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Splitter, "Resize nav and main")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.focus(Role::Splitter, "Resize nav and main").run();
+    harness.press(Key::Enter).run();
     assert!(harness.state().is_collapsed("nav"));
     assert_eq!(harness.state().size_of("nav"), Some(0.0));
     assert_eq!(harness.state().size_of("main"), Some(100.0));
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert!(!harness.state().is_collapsed("nav"));
     assert_eq!(harness.state().size_of("nav"), Some(30.0));
 }
@@ -172,16 +157,11 @@ fn split_view_resizes_a_pixel_pane() {
         .with_size(vec2(800.0, 300.0))
         .build_ui_state(three_panes, SplitState::default());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Splitter, "Resize main and side")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.focus(Role::Splitter, "Resize main and side").run();
+    harness.press(Key::ArrowLeft).run();
     let grown = harness.state().size_of("side").unwrap_or_default();
     assert!(grown > 200.0, "the side pane grew: {grown}");
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert_eq!(harness.state().size_of("side"), Some(100.0));
 }
 
@@ -224,14 +204,11 @@ fn dock_panel_tabs_select_panes() {
         );
     harness.run();
     assert_eq!(harness.state().shown.as_deref(), Some("properties"));
-    harness.get_by_role_and_label(Role::Tab, "Comments").click();
-    harness.run();
+    harness.click(Role::Tab, "Comments").run();
     assert_eq!(harness.state().shown.as_deref(), Some("comments"));
     // Arrow keys move between the enabled tabs and select the one they reach.
-    harness.get_by_role_and_label(Role::Tab, "Comments").focus();
-    harness.run();
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.focus(Role::Tab, "Comments").run();
+    harness.press(Key::ArrowLeft).run();
     assert_eq!(harness.state().shown.as_deref(), Some("properties"));
 }
 
@@ -246,19 +223,13 @@ fn dock_panel_collapses_and_launchers_expand_it() {
             Dock::default(),
         );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Collapse Details")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Collapse Details").run();
     assert_eq!(
         harness.state().state.as_ref().map(|s| s.expanded),
         Some(false)
     );
     assert!(harness.state().shown.is_none());
-    harness
-        .get_by_role_and_label(Role::Button, "Comments")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Comments").run();
     let state = harness
         .state()
         .state
@@ -266,7 +237,7 @@ fn dock_panel_collapses_and_launchers_expand_it() {
         .unwrap_or_else(|| unreachable!());
     assert!(state.expanded);
     assert_eq!(state.selected.as_deref(), Some("comments"));
-    assert!(harness.query_by_label("Collapse Details").is_some());
+    assert!(harness.shows_label("Collapse Details"));
 }
 
 // RC-DOCK-PANEL-3.1, 3.2: the separator steps 10 px toward the main content and stays in bounds.
@@ -279,16 +250,11 @@ fn dock_panel_separator_resizes_with_keys() {
             Dock::default(),
         );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Splitter, "Resize Details")
-        .focus();
-    harness.run();
+    harness.focus(Role::Splitter, "Resize Details").run();
     // At the end edge, Left moves toward the main content and grows the panel.
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.press(Key::ArrowLeft).run();
     assert_eq!(harness.state().state.as_ref().map(|s| s.size), Some(330.0));
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert_eq!(harness.state().state.as_ref().map(|s| s.size), Some(200.0));
 }
 
@@ -308,7 +274,7 @@ fn dock_panel_drag_on_the_rail_expands_it() {
             Dock::default(),
         );
     harness.run();
-    let handle = harness.get_by_label("Resize Details").rect().center();
+    let handle = harness.rect_of_label("Resize Details").center();
     harness.hover_at(handle);
     harness.drag_at(handle);
     harness.run();
@@ -344,14 +310,10 @@ fn dock_panel_opens_a_drawer_in_a_narrow_frame() {
     harness.run();
     assert!(harness.state().overlay);
     assert!(harness.state().shown.is_none());
-    harness
-        .get_by_role_and_label(Role::Button, "Comments")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Comments").run();
     assert_eq!(harness.state().shown.as_deref(), Some("comments"));
-    assert!(harness.query_by_label("Close").is_some());
-    harness.key_press(Key::Escape);
-    harness.run();
+    assert!(harness.shows_label("Close"));
+    harness.press(Key::Escape).run();
     assert!(harness.state().shown.is_none());
 }
 
@@ -372,23 +334,11 @@ fn dock_drawer_is_a_named_dialog_closed_by_its_button() {
             Dock::default(),
         );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Comments")
-        .click();
-    harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Comments")
-            .is_some()
-    );
-    harness.get_by_role_and_label(Role::Button, "Close").click();
-    harness.run_steps(30);
+    harness.click(Role::Button, "Comments").run();
+    assert!(harness.shows(Role::Dialog, "Comments"));
+    harness.click(Role::Button, "Close").run_steps(30);
     assert!(harness.state().shown.is_none());
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Comments")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Dialog, "Comments"));
 }
 
 // RC-DOCK-PANEL-3.6: below `collapse_below` the panel stays collapsed and refuses its toggle, but
@@ -413,10 +363,7 @@ fn dock_panel_is_collapsed_by_a_small_frame() {
         harness.state().state.as_ref().map(|s| s.expanded),
         Some(true)
     );
-    harness
-        .get_by_role_and_label(Role::Button, "Expand Details")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Expand Details").run();
     assert!(harness.state().shown.is_none());
 }
 
@@ -468,16 +415,12 @@ fn dock_panel_strip_reveals_the_selected_tab() {
             Dock::default(),
         );
     harness.run();
-    let last = harness.get_by_role_and_label(Role::Tab, "Notes").rect();
+    let last = harness.rect_of(Role::Tab, "Notes");
     assert!(last.right() > 900.0, "the strip overflows: {last:?}");
-    harness
-        .get_by_role_and_label(Role::Tab, "Properties")
-        .focus();
-    harness.run();
-    harness.key_press(Key::End);
-    harness.run_steps(30);
+    harness.focus(Role::Tab, "Properties").run();
+    harness.press(Key::End).run_steps(30);
     assert_eq!(harness.state().shown.as_deref(), Some("notes"));
-    let last = harness.get_by_role_and_label(Role::Tab, "Notes").rect();
+    let last = harness.rect_of(Role::Tab, "Notes");
     assert!(last.right() <= 900.0, "the selected tab shows: {last:?}");
 }
 
@@ -559,11 +502,8 @@ fn toolbar_row_scrolls_and_pages() {
         .with_size(vec2(360.0, 120.0))
         .build_ui(|ui| scrolling_row(ui, true));
     harness.run();
-    assert!(harness.query_by_label("Scroll backward").is_none());
-    harness
-        .get_by_role_and_label(Role::Button, "Scroll forward")
-        .click();
-    harness.run();
+    assert!(!harness.shows_label("Scroll backward"));
+    harness.click(Role::Button, "Scroll forward").run();
     harness.get_by_role_and_label(Role::Button, "Scroll backward");
     harness.get_by_role_and_label(Role::Button, "Done");
 
@@ -571,7 +511,7 @@ fn toolbar_row_scrolls_and_pages() {
         .with_size(vec2(360.0, 120.0))
         .build_ui(|ui| scrolling_row(ui, false));
     plain.run();
-    assert!(plain.query_by_label("Scroll forward").is_none());
+    assert!(!plain.shows_label("Scroll forward"));
 }
 
 // RC-LAYOUT-2.5: a menu row keeps the tools that fit, highest priority first, and lists the
@@ -606,13 +546,10 @@ fn toolbar_row_moves_tools_into_a_more_menu() {
     harness.run();
     // The priority tool stays although it comes last.
     harness.get_by_role_and_label(Role::Button, "Tool 8");
-    assert!(harness.query_by_label("Tool 7").is_none());
+    assert!(!harness.shows_label("Tool 7"));
     harness.get_by_label_contains("more items").click();
     harness.run();
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Tool 7")
-        .click();
-    harness.run();
+    harness.click(Role::MenuItem, "Tool 7").run();
     assert_eq!(harness.state().as_deref(), Some("tool-7"));
 }
 
@@ -692,26 +629,16 @@ fn dock_panel_keys_and_reported_changes() {
             DockChanges::default(),
         );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Tab, "Properties")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Tab, "Properties").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(harness.state().shown.as_deref(), Some("comments"));
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert_eq!(harness.state().shown.as_deref(), Some("properties"));
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     assert_eq!(harness.state().shown.as_deref(), Some("comments"));
     assert_eq!(harness.state().selection, 3);
-    harness
-        .get_by_role_and_label(Role::Splitter, "Resize Details")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.focus(Role::Splitter, "Resize Details").run();
+    harness.press(Key::ArrowLeft).run();
     harness.run();
     assert_eq!((harness.state().size, harness.state().size_end), (1, 1));
     assert_eq!(harness.state().expanded, 0);
@@ -755,7 +682,7 @@ fn a_stack_spaces_and_stretches_its_children() {
             });
     });
     harness.run();
-    let rect = |label: &str| harness.get_by_role_and_label(Role::Button, label).rect();
+    let rect = |label: &str| harness.rect_of(Role::Button, label);
     expect_near(rect("Second").top() - rect("First").bottom(), 16.0);
     expect_near(rect("Fourth").top() - rect("Third").bottom(), 4.0);
     expect_near(rect("First").width(), 300.0);
@@ -1324,8 +1251,7 @@ fn a_reversed_handle_sizes_the_pane_after_it_in_percent() {
     let center = handle.rect().center();
     handle.focus();
     harness.run();
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.press(Key::ArrowLeft).run();
     expect_near(*harness.state(), 45.0);
     harness.hover_at(center);
     harness.drag_at(center);
@@ -1356,7 +1282,7 @@ fn a_collapsed_panel_that_does_not_resize_ignores_a_drag() {
             Dock::default(),
         );
     harness.run();
-    let handle = harness.get_by_label("Resize Details").rect().center();
+    let handle = harness.rect_of_label("Resize Details").center();
     harness.hover_at(handle);
     harness.drag_at(handle);
     harness.run();

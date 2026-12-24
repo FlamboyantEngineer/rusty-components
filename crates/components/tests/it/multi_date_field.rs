@@ -8,6 +8,8 @@ use egui_kittest::{
 };
 use rusty_components::{Date, MultiDateField, ValidationStatus, Validity};
 
+use super::support::Drive as _;
+
 #[derive(Default)]
 struct State {
     value: Vec<String>,
@@ -70,12 +72,12 @@ fn tags(harness: &Harness<'_, State>) -> Vec<String> {
 #[test]
 fn shows_the_set_in_the_calendar_and_as_tags() {
     let harness = field(&["2026-04-20", "2026-04-08", "2026-04-08"], |field| field);
-    assert!(harness.query_by_label("April 2026").is_some());
+    assert!(harness.shows_label("April 2026"));
     assert!(day(&harness, "Wednesday, April 8, 2026"));
     assert!(day(&harness, "Monday, April 20, 2026"));
     assert!(!day(&harness, "Tuesday, April 14, 2026"));
     assert_eq!(tags(&harness), ["Apr 8, 2026", "Apr 20, 2026"]);
-    assert!(harness.query_by_label("Days off selected values").is_some());
+    assert!(harness.shows_label("Days off selected values"));
     // The caller's value stays as passed until the reader changes it.
     assert_eq!(harness.state().value.len(), 3);
 }
@@ -84,7 +86,7 @@ fn shows_the_set_in_the_calendar_and_as_tags() {
 #[test]
 fn an_empty_field_opens_on_today() {
     let harness = field(&[], |field| field);
-    assert!(harness.query_by_label("March 2026").is_some());
+    assert!(harness.shows_label("March 2026"));
     assert_eq!(tags(&harness), Vec::<String>::new());
 }
 
@@ -93,16 +95,10 @@ fn an_empty_field_opens_on_today() {
 #[test]
 fn pressing_days_toggles_them() {
     let mut harness = field(&["2026-03-20", "2026-03-20"], |field| field);
-    harness
-        .get_by_role_and_label(Role::Button, "Tuesday, March 10, 2026")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Tuesday, March 10, 2026").run();
     assert_eq!(harness.state().value, ["2026-03-10", "2026-03-20"]);
     assert_eq!(harness.state().changes, 1);
-    harness
-        .get_by_role_and_label(Role::Button, "Friday, March 20, 2026")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Friday, March 20, 2026").run();
     assert_eq!(harness.state().value, ["2026-03-10"]);
     assert_eq!(harness.state().changes, 2);
 }
@@ -111,16 +107,11 @@ fn pressing_days_toggles_them() {
 #[test]
 fn keys_move_and_pick() {
     let mut harness = field(&["2026-03-31"], |field| field);
-    harness
-        .get_by_role_and_label(Role::Button, "Tuesday, March 31, 2026")
-        .focus();
+    harness.focus(Role::Button, "Tuesday, March 31, 2026").run();
+    harness.press(Key::ArrowRight).run();
     harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
-    harness.run();
-    assert!(harness.query_by_label("April 2026").is_some());
-    harness.key_press(Key::Enter);
-    harness.run();
+    assert!(harness.shows_label("April 2026"));
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value, ["2026-03-31", "2026-04-01"]);
 }
 
@@ -128,10 +119,7 @@ fn keys_move_and_pick() {
 #[test]
 fn removing_a_tag_removes_the_date() {
     let mut harness = field(&["2026-03-09", "2026-03-20"], |field| field);
-    harness
-        .get_by_role_and_label(Role::Button, "Remove Mar 9, 2026")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Remove Mar 9, 2026").run();
     assert_eq!(harness.state().value, ["2026-03-20"]);
     harness.run();
     assert_eq!(tags(&harness), ["Mar 20, 2026"]);
@@ -151,36 +139,15 @@ fn rules_refuse_days() {
     });
     assert_eq!(harness.state().status, ValidationStatus::Valid);
     let saturday = "Saturday, March 14, 2026";
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, saturday)
-            .accesskit_node()
-            .is_disabled()
-    );
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Sunday, March 1, 2026")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, saturday));
+    assert!(harness.is_disabled(Role::Button, "Sunday, March 1, 2026"));
     harness
-        .get_by_role_and_label(Role::Button, "Thursday, March 12, 2026")
-        .click();
-    harness.run();
+        .click(Role::Button, "Thursday, March 12, 2026")
+        .run();
     assert_eq!(harness.state().value.len(), 3);
     // Full: every other day is unavailable, a chosen one can still be removed.
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Friday, March 13, 2026")
-            .accesskit_node()
-            .is_disabled()
-    );
-    assert!(
-        !harness
-            .get_by_role_and_label(Role::Button, "Thursday, March 12, 2026")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Friday, March 13, 2026"));
+    assert!(!harness.is_disabled(Role::Button, "Thursday, March 12, 2026"));
 
     harness.state_mut().value = vec!["2026-02-27".to_owned()];
     harness.run();
@@ -213,10 +180,7 @@ fn unreadable_dates() {
     let mut harness = field(&["2026-03-12", "next week"], |field| field);
     assert_eq!(harness.state().validity, [Validity::BadInput]);
     assert_eq!(tags(&harness), ["Mar 12, 2026"]);
-    harness
-        .get_by_role_and_label(Role::Button, "Friday, March 13, 2026")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Friday, March 13, 2026").run();
     assert_eq!(harness.state().value, ["2026-03-12", "2026-03-13"]);
     assert_eq!(harness.state().status, ValidationStatus::Valid);
 }
@@ -233,24 +197,12 @@ fn required_and_empty() {
 #[test]
 fn locked_fields_change_nothing() {
     let mut harness = field(&["2026-03-09"], |field| field.read_only(true));
-    harness
-        .get_by_role_and_label(Role::Button, "Tuesday, March 10, 2026")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Tuesday, March 10, 2026").run();
     assert_eq!(harness.state().value, ["2026-03-09"]);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Remove Mar 9, 2026")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Remove Mar 9, 2026"));
 
     let harness = field(&["2026-03-09"], |field| field.enabled(false));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Tuesday, March 10, 2026")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Tuesday, March 10, 2026"));
 }
 
 // RC-MULTI-DATE-FIELD-1.1: `hide_tags` leaves the tags out.
@@ -258,7 +210,7 @@ fn locked_fields_change_nothing() {
 fn hide_tags() {
     let harness = field(&["2026-03-09"], |field| field.hide_tags(true));
     assert_eq!(tags(&harness), Vec::<String>::new());
-    assert!(harness.query_by_label("Days off selected values").is_none());
+    assert!(!harness.shows_label("Days off selected values"));
 }
 
 // RC-MULTI-DATE-FIELD-1.3, RC-MULTI-DATE-FIELD-1.4: an empty field's tab stop is today, moved into
@@ -276,22 +228,18 @@ fn an_empty_field_is_reached_by_keyboard() {
                 .unavailable(|date: Date| date.weekday() == 4)
         });
         for _ in 0..3 {
-            harness.key_press(Key::Tab);
-            harness.run();
+            harness.press(Key::Tab).run();
         }
         let focused = harness
             .query_all(By::new())
             .find(egui_kittest::Node::is_focused)
             .and_then(|node| node.accesskit_node().label());
         assert_eq!(focused.as_deref(), Some(start), "from {min}");
-        harness.key_press(Key::Enter);
-        harness.run();
+        harness.press(Key::Enter).run();
         assert_eq!(harness.state().value, Vec::<String>::new());
-        harness.key_press(Key::ArrowRight);
+        harness.press(Key::ArrowRight).run();
         harness.run();
-        harness.run();
-        harness.key_press(Key::Enter);
-        harness.run();
+        harness.press(Key::Enter).run();
         assert_eq!(harness.state().value.len(), 1, "from {min}");
     }
 }
@@ -300,18 +248,8 @@ fn an_empty_field_is_reached_by_keyboard() {
 #[test]
 fn the_calendar_stops_at_the_last_year() {
     let harness = field(&["9999-12-31"], |field| field);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Saturday, January 1, 10000")
-            .accesskit_node()
-            .is_disabled()
-    );
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Next")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Saturday, January 1, 10000"));
+    assert!(harness.is_disabled(Role::Button, "Next"));
 }
 
 // RC-FIELD-1.1, RC-FIELD-3.4: the calendar grid carries what every field puts on its control:

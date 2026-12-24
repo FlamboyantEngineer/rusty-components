@@ -12,6 +12,8 @@ use rusty_components::{
     SelectField,
 };
 
+use super::support::Drive as _;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Opener {
     SelectField,
@@ -216,9 +218,7 @@ fn open(harness: &mut Harness<'_, State>, opener: Opener) {
 }
 
 fn focused(harness: &Harness<'_, State>, label: &str) -> bool {
-    harness
-        .get_by_role_and_label(Role::Button, label)
-        .is_focused()
+    harness.has_focus(Role::Button, label)
 }
 
 /// RC-OVERLAY-1.7: a list, calendar or menu stays open while Tab moves inside it and closes once
@@ -233,8 +233,7 @@ fn tab_leaves_nothing_open() {
         while !focused(&harness, "After") && !focused(&harness, "Before") {
             tabs += 1;
             assert!(tabs < 120, "{opener:?}: Tab never leaves");
-            harness.key_press(Key::Tab);
-            harness.run();
+            harness.press(Key::Tab).run();
         }
         harness.run();
         assert!(!harness.state().open, "{opener:?} stays open after Tab");
@@ -254,10 +253,7 @@ fn a_press_opens_while_the_keyboard_is_elsewhere() {
         }
         let mut harness = harness(opener);
         harness.run();
-        harness
-            .get_by_role_and_label(Role::Button, "Before")
-            .focus();
-        harness.run();
+        harness.focus(Role::Button, "Before").run();
         open(&mut harness, opener);
         harness.run_steps(4);
         assert!(harness.state().open, "{opener:?}");

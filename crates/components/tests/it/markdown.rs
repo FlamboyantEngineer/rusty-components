@@ -11,6 +11,8 @@ use rusty_components::{
     list_markdown_headings, markdown_plain_text, parse_markdown,
 };
 
+use super::support::{Drive as _, primary};
+
 fn text(value: &str) -> MarkdownInline {
     MarkdownInline::Text(value.to_owned())
 }
@@ -218,15 +220,10 @@ fn rc_markdown_2_draws_native_semantics() {
     let task = harness.get_by_label("Water the beds");
     assert!(task.accesskit_node().is_read_only());
     assert_eq!(harness.query_all_by_role(Role::ListItem).count(), 2);
-    harness.get_by_role_and_label(Role::Link, "setup").click();
-    harness.run();
+    harness.click(Role::Link, "setup").run();
     assert_eq!(harness.state().as_deref(), Some("#setup"));
     // With the link policy the image is a link named by its text.
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Link, "Seed tray")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Link, "Seed tray"));
 }
 
 // RC-MARKDOWN-1.1: an unchanged text is parsed once and its tree reused while the widget is
@@ -289,8 +286,7 @@ fn rc_markdown_2_2_prefixes_heading_ids() {
     harness.run();
     assert_eq!(harness.state().0, ["doc-guide", "doc-setup", "doc-steps"]);
     for (link, opened) in [("plain", 0), ("prefixed", 0), ("missing", 0)] {
-        harness.get_by_role_and_label(Role::Link, link).click();
-        harness.run();
+        harness.click(Role::Link, link).run();
         assert_eq!(harness.state().1, opened, "{link}");
     }
 }
@@ -344,18 +340,18 @@ fn rc_markdown_2_17_draws_long_documents_by_view() {
         harness.run();
         let drawn = harness.query_all_by_role(role).count();
         assert!((3..100).contains(&drawn), "{drawn} parts");
-        let end = harness.get_by_label("after").rect().top();
-        let first = harness.get_by_role_and_label(role, "part 0").rect();
-        let step = harness.get_by_role_and_label(role, "part 1").rect().top() - first.top();
+        let end = harness.rect_of_label("after").top();
+        let first = harness.rect_of(role, "part 0");
+        let step = harness.rect_of(role, "part 1").top() - first.top();
         *harness.state_mut() = step * 500.0;
         harness.run();
-        let shown = harness.get_by_role_and_label(role, "part 500").rect();
+        let shown = harness.rect_of(role, "part 500");
         assert!(
             (shown.top() - first.top()).abs() < 2.0,
             "{shown:?} {first:?}"
         );
-        assert!(harness.query_by_role_and_label(role, "part 0").is_none());
-        let moved = harness.get_by_label("after").rect().top() + step * 500.0;
+        assert!(!harness.shows(role, "part 0"));
+        let moved = harness.rect_of_label("after").top() + step * 500.0;
         assert!((moved - end).abs() < 2.0, "the length stays: {moved} {end}");
     }
 }
@@ -382,8 +378,7 @@ fn rc_markdown_2_17_tab_reaches_links_out_of_view() {
         harness.run();
         assert!(harness.query_all_by_role(Role::Link).count() < 1_000);
         for n in 0..3 {
-            harness.key_press(egui::Key::Tab);
-            harness.run();
+            harness.press(egui::Key::Tab).run();
             let name = format!("link {n}");
             let link = harness.get_by_role_and_label(Role::Link, &name);
             assert!(link.is_focused(), "link {n}");
@@ -412,8 +407,7 @@ fn follow(source: &'static str) -> (Option<String>, Option<egui::OpenUrl>) {
             (None, None),
         );
     harness.run();
-    harness.get_by_role_and_label(Role::Link, "Report").click();
-    harness.run();
+    harness.click(Role::Link, "Report").run();
     harness.state().clone()
 }
 
@@ -481,8 +475,7 @@ fn rc_markdown_2_18_links_say_where_they_go() {
     assert_eq!(harness.query_all_by_label_contains("example").count(), 3);
     harness.hover_at(egui::pos2(400.0, 280.0));
     harness.run_steps(5);
-    harness.key_press(egui::Key::Tab);
-    harness.run_steps(5);
+    harness.press(egui::Key::Tab).run_steps(5);
     harness.get_by_label(hint);
 }
 
@@ -500,35 +493,23 @@ fn a_wrapped_link_is_one_link() {
         );
     harness.run();
     let name = "long name of a page about seed trays";
-    let first = harness.get_by_role_and_label(Role::Link, name).rect();
-    let after = harness.get_by_role_and_label(Role::Link, "after").rect();
+    let first = harness.rect_of(Role::Link, name);
+    let after = harness.rect_of(Role::Link, "after");
     assert!(after.top() > first.top() + 1.0, "the link wraps");
-    harness.get_by_role_and_label(Role::Link, name).click();
-    harness.run();
+    harness.click(Role::Link, name).run();
     // The start of the line below holds the rest of the link.
     let below = egui::pos2(12.0, first.center().y + first.height());
     harness.event(egui::Event::PointerMoved(below));
     harness.run();
     for pressed in [true, false] {
-        harness.event(egui::Event::PointerButton {
-            pos: below,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(primary(below, pressed));
         harness.run();
     }
     assert_eq!(harness.state().len(), 2, "{:?}", harness.state());
-    harness.key_press(Key::Tab);
-    harness.run();
-    assert!(harness.get_by_role_and_label(Role::Link, name).is_focused());
-    harness.key_press(Key::Tab);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Link, "after")
-            .is_focused()
-    );
+    harness.press(Key::Tab).run();
+    assert!(harness.has_focus(Role::Link, name));
+    harness.press(Key::Tab).run();
+    assert!(harness.has_focus(Role::Link, "after"));
 }
 
 /// Each painted text of the last pass, with where it is, its first section's font and whether
@@ -650,7 +631,7 @@ fn rc_markdown_2_8_render_block_draws_the_blocks_it_takes() {
         );
     harness.run();
     assert_eq!(harness.state(), &["heading", "paragraph", "code"]);
-    assert!(harness.query_by_label("Drawn by the host").is_some());
+    assert!(harness.shows_label("Drawn by the host"));
     assert!(
         harness.query_by_role(Role::Code).is_none(),
         "the document drew the block the host took"
@@ -663,16 +644,8 @@ fn rc_markdown_2_8_render_block_draws_the_blocks_it_takes() {
 fn rc_markdown_2_14_images_show_or_become_links() {
     let mut shown = harness(MarkupImagePolicy::Show);
     shown.run();
-    assert!(
-        shown
-            .query_by_role_and_label(Role::Image, "Seed tray")
-            .is_some()
-    );
-    assert!(
-        shown
-            .query_by_role_and_label(Role::Link, "Seed tray")
-            .is_none()
-    );
+    assert!(shown.shows(Role::Image, "Seed tray"));
+    assert!(!shown.shows(Role::Link, "Seed tray"));
     let mut linked = Harness::builder()
         .with_size(egui::vec2(600.0, 500.0))
         .build_ui(|ui| {
@@ -684,16 +657,8 @@ fn rc_markdown_2_14_images_show_or_become_links() {
             .show(ui);
         });
     linked.run();
-    assert!(
-        linked
-            .query_by_role_and_label(Role::Link, "Seed tray")
-            .is_some()
-    );
-    assert!(
-        linked
-            .query_by_role_and_label(Role::Link, "https://example.com/bare.png")
-            .is_some()
-    );
+    assert!(linked.shows(Role::Link, "Seed tray"));
+    assert!(linked.shows(Role::Link, "https://example.com/bare.png"));
     assert!(linked.query_by_role(Role::Image).is_none());
     let italic = painted_text(&linked)
         .into_iter()
@@ -707,10 +672,7 @@ fn a_held_enter_follows_a_link_in_text_once() {
     let mut harness = Harness::new_ui(|ui| {
         Markdown::new("text", "See [the guide](https://example.com/a).").show(ui);
     });
-    harness
-        .get_by_role_and_label(Role::Link, "the guide")
-        .focus();
-    harness.run();
+    harness.focus(Role::Link, "the guide").run();
     let mut opened = 0;
     for step in 0..8 {
         harness.input_mut().events.push(egui::Event::Key {
@@ -778,7 +740,7 @@ fn parts(count: usize, words: &str) -> String {
 
 /// Where the text after the document starts.
 fn length(harness: &Harness<'_, Counted>) -> f32 {
-    harness.get_by_label("after").rect().top()
+    harness.rect_of_label("after").top()
 }
 
 // RC-MARKDOWN-2.17: text added at the end of a long document draws the blocks near the view and
