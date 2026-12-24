@@ -125,7 +125,6 @@ struct Memory {
     focused: bool,
     /// The options of the current value, remembered from picks (RC-COMBOBOX-3.7).
     known: Vec<PickerOption>,
-    popup: Option<Rect>,
     frame_height: Option<f32>,
 }
 
@@ -886,7 +885,6 @@ impl Combobox<'_> {
         let query_marks =
             (self.highlight_matches && !query.is_empty()).then(|| TextMatchQuery::new(&query));
         let mut picked_from_list = None;
-        run.memory.popup = None;
         if popup_open {
             let listed = list::List {
                 id: id.with("list"),
@@ -904,7 +902,6 @@ impl Combobox<'_> {
             };
             let scroll = std::mem::take(&mut run.memory.scroll_to_highlight);
             let listed = listed.show(ui.ctx(), &mut run.memory.highlight, scroll);
-            run.memory.popup = Some(listed.rect);
             keep_focus |= listed.pressed_inside;
             picked_from_list = listed.activated;
         }
