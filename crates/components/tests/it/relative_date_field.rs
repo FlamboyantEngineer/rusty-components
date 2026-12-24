@@ -7,42 +7,24 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    Date, DateRange, DateUnit, PresetValue, Relation, RelativeDateField, RelativePreset,
-    ValidationStatus, Validity,
+    DateRange, DateUnit, PresetValue, Relation, RelativeDateField, RelativePreset, Validity,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, Seen, now};
 
 #[derive(Default)]
 struct State {
     value: Option<String>,
     range: Option<DateRange>,
-    changes: usize,
-    open: bool,
     relation: Option<Relation>,
-    status: ValidationStatus,
-    message: Option<String>,
-    validity: Vec<Validity>,
+    seen: Seen,
 }
 
 fn record(state: &mut State, response: &rusty_components::RelativeDateFieldResponse) {
-    state.changes += usize::from(response.changed);
-    state.open = response.open;
+    state.seen.changes += usize::from(response.changed);
+    state.seen.open = response.open;
     state.relation = response.relation;
-    state.status = response.validation.status;
-    state.message.clone_from(&response.validation.message);
-    state.validity = response
-        .validation
-        .issues
-        .iter()
-        .filter_map(|issue| issue.validity)
-        .collect();
-}
-
-/// 5 March 2026, 9:30 on the wall clock.
-fn now() -> f64 {
-    let day = Date::new(2026, 3, 5).map_or(0, Date::days);
-    (day * 86_400 + 9 * 3_600 + 30 * 60) as f64
+    state.seen.validation(&response.validation);
 }
 
 fn date(
@@ -107,7 +89,7 @@ fn reads_the_value_relative_to_now() {
 fn presets_commit_their_date() {
     let mut harness = date(None, |field| field);
     open(&mut harness);
-    assert!(harness.state().open);
+    assert!(harness.state().seen.open);
     assert_eq!(
         options(&harness),
         ["Today", "Tomorrow", "Yesterday", "Next week", "Last week"]
@@ -115,12 +97,12 @@ fn presets_commit_their_date() {
     );
     harness.click(Role::ListBoxOption, "Next week").run();
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-12"));
-    assert_eq!(harness.state().changes, 1);
-    assert!(!harness.state().open);
+    assert_eq!(harness.state().seen.changes, 1);
+    assert!(!harness.state().seen.open);
     // Picking the value the field holds reports no change.
     open(&mut harness);
     harness.click(Role::ListBoxOption, "Next week").run();
-    assert_eq!(harness.state().changes, 1);
+    assert_eq!(harness.state().seen.changes, 1);
 }
 
 // RC-RELATIVE-DATE-FIELD-1.3: Arrow Down opens the list, moves through it, and Enter picks.
@@ -129,14 +111,14 @@ fn keys_open_and_pick() {
     let mut harness = date(None, |field| field);
     harness.focus(Role::ComboBox, "Due").run();
     harness.press(Key::ArrowDown).run();
-    assert!(harness.state().open);
+    assert!(harness.state().seen.open);
     harness.press(Key::ArrowDown).run();
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-06"));
-    assert!(!harness.state().open);
+    assert!(!harness.state().seen.open);
     harness.press(Key::ArrowDown).run();
     harness.press(Key::Escape).run();
-    assert!(!harness.state().open);
+    assert!(!harness.state().seen.open);
 }
 
 // RC-RELATIVE-DATE-FIELD-1.3: a date and time preset commits the minute.
@@ -218,9 +200,9 @@ fn bounds_disable_presets() {
     let mut harness = date(Some("2026-03-01"), |field| {
         field.min_value("2026-03-02").max_value("2026-03-08")
     });
-    assert_eq!(harness.state().validity, [Validity::RangeUnderflow]);
+    assert_eq!(harness.state().seen.validity, [Validity::RangeUnderflow]);
     assert_eq!(
-        harness.state().message.as_deref(),
+        harness.state().seen.message.as_deref(),
         Some("Choose a value on or after Mar 2, 2026.")
     );
     open(&mut harness);
@@ -246,7 +228,7 @@ fn the_calendar_picks() {
     assert!(harness.shows_label("March 2026"));
     harness.click(Role::Button, "Friday, March 20, 2026").run();
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-20"));
-    assert!(!harness.state().open);
+    assert!(!harness.state().seen.open);
 
     let mut harness = Harness::new_ui_state(
         |ui, state: &mut State| {
@@ -262,7 +244,7 @@ fn the_calendar_picks() {
     harness
         .click(Role::Button, "Thursday, March 12, 2026")
         .run();
-    assert!(harness.state().open);
+    assert!(harness.state().seen.open);
     harness.click(Role::Button, "Monday, March 9, 2026").run();
     assert_eq!(
         harness.state().range,
@@ -274,7 +256,7 @@ fn the_calendar_picks() {
 #[test]
 fn unreadable_values() {
     let harness = date(Some("2026-02-30"), |field| field);
-    assert_eq!(harness.state().validity, [Validity::BadInput]);
+    assert_eq!(harness.state().seen.validity, [Validity::BadInput]);
     assert_eq!(trigger_text(&harness), "Select an option");
 }
 
@@ -283,11 +265,11 @@ fn unreadable_values() {
 fn locked_fields_stay_closed() {
     let mut harness = date(Some("2026-03-06"), |field| field.read_only(true));
     open(&mut harness);
-    assert!(!harness.state().open);
+    assert!(!harness.state().seen.open);
     assert!(harness.shows_label("Mar 6, 2026"));
     let mut harness = date(Some("2026-03-06"), |field| field.enabled(false));
     open(&mut harness);
-    assert!(!harness.state().open);
+    assert!(!harness.state().seen.open);
     assert!(harness.is_disabled(Role::ComboBox, "Due"));
 }
 

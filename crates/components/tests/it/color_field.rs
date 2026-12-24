@@ -8,18 +8,13 @@ use egui_kittest::{
 };
 use rusty_components::{ColorField, ColorFormat, ValidationStatus, Validity};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, Seen};
 
 #[derive(Default)]
 struct State {
     value: Option<String>,
-    changes: usize,
-    commits: usize,
-    open: bool,
     format: Option<ColorFormat>,
-    status: ValidationStatus,
-    message: Option<String>,
-    validity: Vec<Validity>,
+    seen: Seen,
 }
 
 fn field(
@@ -29,20 +24,13 @@ fn field(
     Harness::new_ui_state(
         move |ui, state: &mut State| {
             let response = build(ColorField::new("Accent", &mut state.value)).show(ui);
-            state.changes += usize::from(response.changed);
-            state.commits += usize::from(response.committed);
-            state.open = response.open;
+            state.seen.changes += usize::from(response.changed);
+            state.seen.commits += usize::from(response.committed);
+            state.seen.open = response.open;
             if response.format_changed.is_some() {
                 state.format = response.format_changed;
             }
-            state.status = response.validation.status;
-            state.message.clone_from(&response.validation.message);
-            state.validity = response
-                .validation
-                .issues
-                .iter()
-                .filter_map(|issue| issue.validity)
-                .collect();
+            state.seen.validation(&response.validation);
         },
         State {
             value: value.map(str::to_owned),
@@ -92,7 +80,7 @@ fn trigger_shows_the_color_text() {
 fn opens_the_picker_and_closes_on_escape() {
     let mut harness = field(Some("#3366ff"), |field| field);
     open(&mut harness);
-    assert!(harness.state().open);
+    assert!(harness.state().seen.open);
     harness.get_by_role_and_label(Role::Dialog, "Accent");
     let area = harness.get_by_role_and_label(Role::Slider, "Saturation and brightness");
     assert!(area.is_focused());
@@ -102,7 +90,7 @@ fn opens_the_picker_and_closes_on_escape() {
     harness.get_by_role_and_label(Role::Button, "Clear");
     harness.press(Key::Escape).run();
     harness.run();
-    assert!(!harness.state().open);
+    assert!(!harness.state().seen.open);
     assert!(harness.has_focus(Role::Button, "Accent"));
 }
 
@@ -115,7 +103,7 @@ fn keys_move_the_thumbs_and_closing_commits() {
     harness.press(Key::ArrowDown).run();
     // Brightness 99%: 252.45 rounds to 252.
     assert_eq!(harness.state().value.as_deref(), Some("#fc0000"));
-    assert_eq!(harness.state().commits, 0);
+    assert_eq!(harness.state().seen.commits, 0);
     harness.press(Key::Tab).run();
     let hue = harness.get_by_role_and_label(Role::Slider, "Hue");
     assert!(hue.is_focused());
@@ -126,8 +114,8 @@ fn keys_move_the_thumbs_and_closing_commits() {
         Some("350°")
     );
     harness.press(Key::Escape).run();
-    assert_eq!(harness.state().commits, 1);
-    assert!(harness.state().changes >= 2);
+    assert_eq!(harness.state().seen.commits, 1);
+    assert!(harness.state().seen.changes >= 2);
 }
 
 /// RC-COLOR-FIELD-2.2: Clear empties the value and closes; Delete on the trigger clears too, but
@@ -139,8 +127,8 @@ fn clears_an_optional_color() {
     harness.click(Role::Button, "Clear").run();
     harness.run();
     assert_eq!(harness.state().value, None);
-    assert!(!harness.state().open);
-    assert_eq!(harness.state().commits, 1);
+    assert!(!harness.state().seen.open);
+    assert_eq!(harness.state().seen.commits, 1);
 
     let mut harness = field(Some("#3366ff"), |field| field);
     harness.focus(Role::Button, "Accent").run();
@@ -159,12 +147,12 @@ fn clears_an_optional_color() {
 #[test]
 fn an_unreadable_value_is_invalid() {
     let harness = field(Some("not a color"), |field| field);
-    assert_eq!(harness.state().status, ValidationStatus::Invalid);
+    assert_eq!(harness.state().seen.status, ValidationStatus::Invalid);
     assert_eq!(
-        harness.state().message.as_deref(),
+        harness.state().seen.message.as_deref(),
         Some("Enter a color, such as #3366ff.")
     );
-    assert_eq!(harness.state().validity, vec![Validity::BadInput]);
+    assert_eq!(harness.state().seen.validity, vec![Validity::BadInput]);
 }
 
 /// RC-COLOR-FIELD-2.4: the hex input reads any color text and keeps the alpha; text that is no
@@ -184,14 +172,14 @@ fn the_hex_input_reads_color_text() {
     assert_eq!(harness.state().value.as_deref(), Some("#01020380"));
     assert_eq!(input_text(&harness, "Hex color"), "nope");
     assert_eq!(
-        harness.state().message.as_deref(),
+        harness.state().seen.message.as_deref(),
         Some("Enter a color, such as #3366ff.")
     );
     type_into(&mut harness, "Hex color", "rebeccapurple");
     harness.press(Key::Enter).run();
     harness.run();
     assert_eq!(harness.state().value.as_deref(), Some("#66339980"));
-    assert_eq!(harness.state().message, None);
+    assert_eq!(harness.state().seen.message, None);
 }
 
 /// RC-COLOR-FIELD-2.4, RC-COLOR-FIELD-2.5, RC-COLOR-FIELD-3.2: the format choice switches the
@@ -247,7 +235,7 @@ fn swatches_pick_a_color() {
     harness.get_by_label("Color swatches");
     harness.click_label("vibrant red").run();
     assert_eq!(harness.state().value.as_deref(), Some("#ff0000"));
-    assert!(harness.state().open);
+    assert!(harness.state().seen.open);
 }
 
 /// RC-COLOR-FIELD-4.1, RC-COLOR-FIELD-4.2: typed text applies as it is typed; unreadable text is
@@ -261,17 +249,17 @@ fn typing_a_color() {
     assert_eq!(harness.state().value.as_deref(), Some("#00ff00"));
     harness.press(Key::Enter).run();
     assert_eq!(input_text(&harness, "Accent"), "#00FF00");
-    assert_eq!(harness.state().commits, 1);
+    assert_eq!(harness.state().seen.commits, 1);
     type_into(&mut harness, "Accent", "blue-ish");
     assert_eq!(harness.state().value.as_deref(), Some("#00ff00"));
     assert_eq!(
-        harness.state().message.as_deref(),
+        harness.state().seen.message.as_deref(),
         Some("Enter a color, such as #3366ff.")
     );
     harness.press(Key::Escape).run();
     harness.run();
     assert_eq!(input_text(&harness, "Accent"), "#00FF00");
-    assert_eq!(harness.state().message, None);
+    assert_eq!(harness.state().seen.message, None);
 }
 
 /// RC-COLOR-FIELD-4.2: Escape puts back the color typing started from without a commit, and the
@@ -283,13 +271,13 @@ fn escape_puts_back_the_typed_color() {
     assert_eq!(harness.state().value.as_deref(), Some("#ff0000"));
     harness.press(Key::Escape).run();
     assert_eq!(harness.state().value.as_deref(), Some("#112233"));
-    assert_eq!(harness.state().commits, 0);
+    assert_eq!(harness.state().seen.commits, 0);
     assert_eq!(input_text(&harness, "Accent"), "#112233");
     let input = |harness: &Harness<'_, State>| harness.has_focus(Role::TextInput, "Accent");
     assert!(input(&harness));
     harness.press(Key::Escape).run();
     assert!(!input(&harness));
-    assert_eq!(harness.state().commits, 0);
+    assert_eq!(harness.state().seen.commits, 0);
 }
 
 /// RC-COLOR-FIELD-2.4: the hue reads in degrees and is taken with or without its sign.
@@ -349,11 +337,11 @@ fn an_empty_field_holds_nothing_and_clear_returns_to_it() {
     assert_eq!(harness.state().value, None);
     assert_eq!(trigger_text(&harness), "No color");
     open(&mut harness);
-    assert!(harness.state().open);
+    assert!(harness.state().seen.open);
     harness.press(Key::Escape).run();
     harness.run();
     assert_eq!(harness.state().value, None, "looking does not pick a color");
-    assert_eq!(harness.state().changes, 0);
+    assert_eq!(harness.state().seen.changes, 0);
     assert_eq!(trigger_text(&harness), "No color");
 
     let mut harness = field(Some("#3366ff"), |field| field);

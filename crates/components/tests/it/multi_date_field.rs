@@ -8,21 +8,12 @@ use egui_kittest::{
 };
 use rusty_components::{Date, MultiDateField, ValidationStatus, Validity};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, Seen, now};
 
 #[derive(Default)]
 struct State {
     value: Vec<String>,
-    changes: usize,
-    status: ValidationStatus,
-    message: Option<String>,
-    validity: Vec<Validity>,
-}
-
-/// 5 March 2026, 9:30 on the wall clock.
-fn now() -> f64 {
-    let day = Date::new(2026, 3, 5).map_or(0, Date::days);
-    (day * 86_400 + 9 * 3_600 + 30 * 60) as f64
+    seen: Seen,
 }
 
 fn field(
@@ -33,15 +24,8 @@ fn field(
         move |ui, state: &mut State| {
             let response =
                 build(MultiDateField::new("Days off", &mut state.value).now(now())).show(ui);
-            state.changes += usize::from(response.changed);
-            state.status = response.validation.status;
-            state.message.clone_from(&response.validation.message);
-            state.validity = response
-                .validation
-                .issues
-                .iter()
-                .filter_map(|issue| issue.validity)
-                .collect();
+            state.seen.changes += usize::from(response.changed);
+            state.seen.validation(&response.validation);
         },
         State {
             value: value.iter().map(|text| (*text).to_owned()).collect(),
@@ -52,11 +36,7 @@ fn field(
 
 /// Whether the day named `name` is announced as chosen.
 fn day(harness: &Harness<'_, State>, name: &str) -> bool {
-    harness
-        .get_by_role_and_label(Role::Button, name)
-        .accesskit_node()
-        .toggled()
-        == Some(egui::accesskit::Toggled::True)
+    harness.toggled(Role::Button, name) == Some(egui::accesskit::Toggled::True)
 }
 
 fn tags(harness: &Harness<'_, State>) -> Vec<String> {
@@ -97,10 +77,10 @@ fn pressing_days_toggles_them() {
     let mut harness = field(&["2026-03-20", "2026-03-20"], |field| field);
     harness.click(Role::Button, "Tuesday, March 10, 2026").run();
     assert_eq!(harness.state().value, ["2026-03-10", "2026-03-20"]);
-    assert_eq!(harness.state().changes, 1);
+    assert_eq!(harness.state().seen.changes, 1);
     harness.click(Role::Button, "Friday, March 20, 2026").run();
     assert_eq!(harness.state().value, ["2026-03-10"]);
-    assert_eq!(harness.state().changes, 2);
+    assert_eq!(harness.state().seen.changes, 2);
 }
 
 // RC-MULTI-DATE-FIELD-1.3: the arrow keys move the focused day across months; Enter toggles it.
@@ -137,7 +117,7 @@ fn rules_refuse_days() {
             .max_values(3)
             .unavailable(weekend)
     });
-    assert_eq!(harness.state().status, ValidationStatus::Valid);
+    assert_eq!(harness.state().seen.status, ValidationStatus::Valid);
     let saturday = "Saturday, March 14, 2026";
     assert!(harness.is_disabled(Role::Button, saturday));
     assert!(harness.is_disabled(Role::Button, "Sunday, March 1, 2026"));
@@ -151,15 +131,15 @@ fn rules_refuse_days() {
 
     harness.state_mut().value = vec!["2026-02-27".to_owned()];
     harness.run();
-    assert_eq!(harness.state().status, ValidationStatus::Invalid);
-    assert_eq!(harness.state().validity, [Validity::RangeUnderflow]);
+    assert_eq!(harness.state().seen.status, ValidationStatus::Invalid);
+    assert_eq!(harness.state().seen.validity, [Validity::RangeUnderflow]);
     harness.state_mut().value = vec!["2026-05-04".to_owned()];
     harness.run();
-    assert_eq!(harness.state().validity, [Validity::RangeOverflow]);
+    assert_eq!(harness.state().seen.validity, [Validity::RangeOverflow]);
     harness.state_mut().value = vec!["2026-03-07".to_owned()];
     harness.run();
     assert_eq!(
-        harness.state().message.as_deref(),
+        harness.state().seen.message.as_deref(),
         Some("Choose an available date.")
     );
     harness.state_mut().value = ["2026-03-02", "2026-03-03", "2026-03-04", "2026-03-05"]
@@ -167,10 +147,10 @@ fn rules_refuse_days() {
         .to_vec();
     harness.run();
     assert_eq!(
-        harness.state().message.as_deref(),
+        harness.state().seen.message.as_deref(),
         Some("Choose up to 3 dates.")
     );
-    assert_eq!(harness.state().validity, [Validity::CustomError]);
+    assert_eq!(harness.state().seen.validity, [Validity::CustomError]);
 }
 
 // RC-MULTI-DATE-FIELD-1.2: a text that is no date is left out and makes the field invalid; the
@@ -178,18 +158,18 @@ fn rules_refuse_days() {
 #[test]
 fn unreadable_dates() {
     let mut harness = field(&["2026-03-12", "next week"], |field| field);
-    assert_eq!(harness.state().validity, [Validity::BadInput]);
+    assert_eq!(harness.state().seen.validity, [Validity::BadInput]);
     assert_eq!(tags(&harness), ["Mar 12, 2026"]);
     harness.click(Role::Button, "Friday, March 13, 2026").run();
     assert_eq!(harness.state().value, ["2026-03-12", "2026-03-13"]);
-    assert_eq!(harness.state().status, ValidationStatus::Valid);
+    assert_eq!(harness.state().seen.status, ValidationStatus::Valid);
 }
 
 // RC-MULTI-DATE-FIELD-1.5: a required field is empty with no date.
 #[test]
 fn required_and_empty() {
     let harness = field(&[], |field| field.required(true));
-    assert_eq!(harness.state().validity, [Validity::ValueMissing]);
+    assert_eq!(harness.state().seen.validity, [Validity::ValueMissing]);
 }
 
 // RC-MULTI-DATE-FIELD-1.3: a read-only field shows the set and changes nothing; a disabled one

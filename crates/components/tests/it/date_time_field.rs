@@ -4,40 +4,26 @@
 use egui::{Event, Key, Role};
 use egui_kittest::{
     Harness,
-    kittest::{By, NodeT as _, Queryable as _},
+    kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
     Date, DatePreset, DateRange, DateTimeField, Granularity, HourCycle, ValidationStatus, Validity,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, Seen, focused_label, now};
 
 #[derive(Default)]
 struct State {
     value: Option<String>,
     range: Option<DateRange>,
-    changes: usize,
-    commits: usize,
-    open: bool,
-    status: ValidationStatus,
-    message: Option<String>,
-    validity: Vec<Validity>,
+    seen: Seen,
 }
 
 fn record(state: &mut State, response: &rusty_components::DateTimeFieldResponse) {
-    state.changes += usize::from(response.changed);
-    state.commits += usize::from(response.committed);
-    state.open = response.open;
-    state.status = response.validation.status;
-    state.message.clone_from(&response.validation.message);
-    let issues = response.validation.issues.iter();
-    state.validity = issues.filter_map(|issue| issue.validity).collect();
-}
-
-/// 5 March 2026, 9:30 on the wall clock.
-fn now() -> f64 {
-    let day = Date::new(2026, 3, 5).map_or(0, Date::days);
-    (day * 86_400 + 9 * 3_600 + 30 * 60) as f64
+    state.seen.changes += usize::from(response.changed);
+    state.seen.commits += usize::from(response.committed);
+    state.seen.open = response.open;
+    state.seen.validation(&response.validation);
 }
 
 fn single(
@@ -105,9 +91,9 @@ fn typing_sets_the_value_and_commits_on_leaving() {
     let mut harness = single(date, |field| field);
     type_in(&mut harness, "Month, Due", "2151999");
     assert_eq!(harness.state().value.as_deref(), Some("1999-02-15"));
-    assert_eq!(harness.state().commits, 0);
+    assert_eq!(harness.state().seen.commits, 0);
     leave(&mut harness);
-    assert_eq!(harness.state().commits, 1);
+    assert_eq!(harness.state().seen.commits, 1);
 }
 
 // RC-DATE-TIME-FIELD-5.3: a date typed in part keeps the value and reports the draft.
@@ -116,9 +102,9 @@ fn a_partial_date_is_incomplete() {
     let mut harness = single(date, |field| field);
     type_in(&mut harness, "Month, Due", "4");
     assert_eq!(harness.state().value, None);
-    assert_eq!(harness.state().status, ValidationStatus::Invalid);
+    assert_eq!(harness.state().seen.status, ValidationStatus::Invalid);
     assert_eq!(
-        harness.state().message.as_deref(),
+        harness.state().seen.message.as_deref(),
         Some("Finish entering the date.")
     );
 }
@@ -133,7 +119,7 @@ fn arrow_keys_step_and_enter_commits() {
     harness.press(Key::ArrowUp).run();
     assert_eq!(harness.state().value.as_deref(), Some("23:00"));
     harness.press(Key::Enter).run();
-    assert_eq!(harness.state().commits, 1);
+    assert_eq!(harness.state().seen.commits, 1);
 }
 
 // RC-DATE-TIME-FIELD-4.1: the hour cycle and the granularity shape the time segments.
@@ -164,7 +150,7 @@ fn step_buttons_step_the_time() {
     harness.run();
     harness.click(Role::Button, "Later").run();
     assert_eq!(harness.state().value.as_deref(), Some("10:30"));
-    assert_eq!(harness.state().commits, 0);
+    assert_eq!(harness.state().seen.commits, 0);
 }
 
 // RC-DATE-TIME-FIELD-2.1: the calendar button opens a month grid; picking a day sets the value,
@@ -173,12 +159,12 @@ fn step_buttons_step_the_time() {
 fn the_calendar_picks_a_day() {
     let mut harness = single(date, |field| field);
     harness.click(Role::Button, "Calendar").run();
-    assert!(harness.state().open);
+    assert!(harness.state().seen.open);
     assert!(harness.shows_label("March 2026"));
     harness.click(Role::Button, "Tuesday, March 17, 2026").run();
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-17"));
-    assert_eq!(harness.state().commits, 1);
-    assert!(!harness.state().open);
+    assert_eq!(harness.state().seen.commits, 1);
+    assert!(!harness.state().seen.open);
 }
 
 // RC-DATE-TIME-FIELD-2.1: the arrow keys move the focused day; Enter picks it; Escape closes.
@@ -196,7 +182,7 @@ fn calendar_keys_move_and_pick() {
     assert_eq!(harness.state().value.as_deref(), Some("2026-04-01"));
     harness.click(Role::Button, "Calendar").run();
     harness.press(Key::Escape).run();
-    assert!(!harness.state().open);
+    assert!(!harness.state().seen.open);
 }
 
 // RC-DATE-TIME-FIELD-2.2: Today picks the clock's day; Clear empties the value.
@@ -223,11 +209,11 @@ fn bounds_refuse_values() {
     type_in(&mut harness, "Month, Due", "3052026");
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-05"));
     assert_eq!(
-        harness.state().message.as_deref(),
+        harness.state().seen.message.as_deref(),
         Some("Choose a value on or after 3/10/2026.")
     );
     leave(&mut harness);
-    assert_eq!(harness.state().commits, 0);
+    assert_eq!(harness.state().seen.commits, 0);
     harness.click(Role::Button, "Calendar").run();
     let early = harness.get_by_role_and_label(Role::Button, "Monday, March 9, 2026");
     assert!(early.accesskit_node().is_disabled());
@@ -250,14 +236,14 @@ fn unavailable_days_and_presets() {
     assert!(saturday.accesskit_node().is_disabled());
     harness.click(Role::Button, "Monday").run();
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-09"));
-    assert_eq!(harness.state().commits, 1);
+    assert_eq!(harness.state().seen.commits, 1);
     let mut harness = single(date, |field| {
         field.unavailable(|date: Date| date.weekday() == 0 || date.weekday() == 6)
     });
     harness.state_mut().value = Some("2026-03-08".to_owned());
     harness.run();
     assert_eq!(
-        harness.state().message.as_deref(),
+        harness.state().seen.message.as_deref(),
         Some("Choose an available date.")
     );
 }
@@ -270,7 +256,7 @@ fn unreadable_values() {
     harness.run();
     assert_eq!(segment_text(&harness, "Month, Due"), "");
     assert_eq!(
-        harness.state().message.as_deref(),
+        harness.state().seen.message.as_deref(),
         Some("Enter a valid date.")
     );
     assert_eq!(harness.state().value.as_deref(), Some("2026-02-30"));
@@ -297,7 +283,7 @@ fn a_range_picks_two_days() {
         harness.state().range,
         Some(DateRange::new("2026-03-09", "2026-03-13"))
     );
-    assert_eq!(harness.state().commits, 1);
+    assert_eq!(harness.state().seen.commits, 1);
 }
 
 // RC-DATE-TIME-FIELD-1.5: read-only and disabled fields never open the calendar.
@@ -308,7 +294,7 @@ fn locked_fields_stay_closed() {
     for build in builds {
         let mut harness = single(date, build);
         harness.click(Role::Button, "Calendar").run();
-        assert!(!harness.state().open);
+        assert!(!harness.state().seen.open);
     }
 }
 
@@ -381,14 +367,6 @@ fn press(harness: &mut Harness<'_, State>, key: Key) {
     harness.run();
 }
 
-/// The name of the focused widget.
-fn focused(harness: &Harness<'_, State>) -> Option<String> {
-    harness
-        .query_all(By::new())
-        .find(egui_kittest::Node::is_focused)
-        .and_then(|node| node.accesskit_node().label())
-}
-
 fn weekend(date: Date) -> bool {
     date.weekday() == 0 || date.weekday() == 6
 }
@@ -403,12 +381,12 @@ fn arrow_keys_walk_over_unavailable_days() {
     open_calendar(&mut harness);
     press(&mut harness, Key::ArrowRight);
     assert_eq!(
-        focused(&harness).as_deref(),
+        focused_label(&harness).as_deref(),
         Some("Saturday, March 7, 2026")
     );
     press(&mut harness, Key::Enter);
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-06"));
-    assert!(harness.state().open);
+    assert!(harness.state().seen.open);
     press(&mut harness, Key::ArrowRight);
     press(&mut harness, Key::ArrowRight);
     press(&mut harness, Key::Enter);
@@ -425,19 +403,19 @@ fn calendar_keys_stay_within_the_bounds() {
     open_calendar(&mut harness);
     // Today, 5 March, is past the maximum.
     assert_eq!(
-        focused(&harness).as_deref(),
+        focused_label(&harness).as_deref(),
         Some("Friday, February 20, 2026")
     );
     press(&mut harness, Key::ArrowDown);
     assert_eq!(
-        focused(&harness).as_deref(),
+        focused_label(&harness).as_deref(),
         Some("Friday, February 20, 2026")
     );
     assert!(harness.is_disabled(Role::Button, "Next"));
     press(&mut harness, Key::PageUp);
     press(&mut harness, Key::PageUp);
     assert_eq!(
-        focused(&harness).as_deref(),
+        focused_label(&harness).as_deref(),
         Some("Saturday, January 10, 2026")
     );
     press(&mut harness, Key::Enter);
@@ -578,7 +556,7 @@ fn the_calendar_stops_at_the_years_a_value_can_hold() {
         press(&mut harness, key);
         press(&mut harness, Key::Enter);
         assert_eq!(harness.state().value.as_deref(), Some(value));
-        assert!(!harness.state().open);
+        assert!(!harness.state().seen.open);
     }
 }
 
@@ -605,7 +583,7 @@ fn quick_actions_are_judged_at_the_granularity() {
     open_calendar(&mut harness);
     harness.click(Role::Button, "Now").run();
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-05T09:00"));
-    assert_eq!(harness.state().commits, 1);
+    assert_eq!(harness.state().seen.commits, 1);
 }
 
 // RC-DATE-TIME-FIELD-5.1: a digit typed before leaving a segment does not join the ones typed on
@@ -636,14 +614,14 @@ fn digits_of_other_scripts_type() {
 fn backspace_on_an_empty_segment_moves_back() {
     let mut harness = single(date, |field| field);
     type_in(&mut harness, "Month, Due", "3");
-    assert_eq!(focused(&harness).as_deref(), Some("Day, Due"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Day, Due"));
     press(&mut harness, Key::Backspace);
-    assert_eq!(focused(&harness).as_deref(), Some("Month, Due"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Month, Due"));
     assert_eq!(segment_text(&harness, "Month, Due"), "3");
     press(&mut harness, Key::Backspace);
     assert_eq!(segment_text(&harness, "Month, Due"), "");
     press(&mut harness, Key::Backspace);
-    assert_eq!(focused(&harness).as_deref(), Some("Month, Due"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Month, Due"));
 }
 
 // RC-DATE-TIME-FIELD-1.4: the message names the first value the field accepts at its granularity.
@@ -661,7 +639,7 @@ fn a_minimum_is_named_at_the_granularity() {
         });
         harness.state_mut().value = Some(value.to_owned());
         harness.run();
-        let message = harness.state().message.clone().unwrap_or_default();
+        let message = harness.state().seen.message.clone().unwrap_or_default();
         assert_eq!(message, format!("Choose a value on or after {named}."));
     }
     let mut harness = single(date_time, |field| {
@@ -672,7 +650,7 @@ fn a_minimum_is_named_at_the_granularity() {
     harness.state_mut().value = Some("2026-03-05T23:00".to_owned());
     harness.run();
     assert_eq!(
-        harness.state().message.as_deref(),
+        harness.state().seen.message.as_deref(),
         Some("Choose a value on or after 3/6/2026, 12 AM.")
     );
 }
@@ -691,7 +669,7 @@ fn a_long_range_checks_its_ends_and_its_days() {
             field.unavailable(|date: Date| date.to_string() == "2026-12-25")
         });
         assert_eq!(
-            harness.state().message.as_deref(),
+            harness.state().seen.message.as_deref(),
             Some("Choose an available date."),
             "{start} to {end}"
         );
@@ -831,7 +809,7 @@ fn a_read_only_field_is_not_disabled() {
     let mut stops = Vec::new();
     for _ in 0..4 {
         press(&mut harness, Key::Tab);
-        stops.extend(focused(&harness));
+        stops.extend(focused_label(&harness));
     }
     assert_eq!(stops, ["Month, Due", "Day, Due", "Year, Due", "Elsewhere"]);
     assert_eq!(harness.state().value.as_deref(), Some("2026-03-05"));
@@ -855,13 +833,17 @@ fn own_issues_name_their_kind() {
     ] {
         harness.state_mut().value = Some(value.to_owned());
         harness.run();
-        assert_eq!(harness.state().validity, Vec::from_iter(kind), "{value}");
+        assert_eq!(
+            harness.state().seen.validity,
+            Vec::from_iter(kind),
+            "{value}"
+        );
     }
     let mut harness = single(date, |field| field);
     type_in(&mut harness, "Month, Due", "3");
-    assert_eq!(harness.state().validity, [Validity::BadInput]);
+    assert_eq!(harness.state().seen.validity, [Validity::BadInput]);
     let harness = trip(Some(DateRange::new("2026-03-13", "2026-03-09")), |field| {
         field
     });
-    assert_eq!(harness.state().validity, [Validity::RangeUnderflow]);
+    assert_eq!(harness.state().seen.validity, [Validity::RangeUnderflow]);
 }
