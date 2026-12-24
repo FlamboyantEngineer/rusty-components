@@ -9,11 +9,10 @@ use std::sync::Arc;
 use egui::{Align2, Rect, Response, Sense, Ui, Widget, WidgetInfo, accesskit::Role, vec2};
 use rusty_theme::Theme;
 
-use crate::common::access::widget_info;
+use crate::common::{access::widget_info, memory::memo};
 use crate::layout::size_or;
-use crate::qr_code::dark_runs;
 use crate::strings;
-use crate::symbol::{SymbolFrame, paint_symbol_frame};
+use crate::symbol::{SymbolFrame, dark_runs, paint_runs, paint_symbol_frame};
 
 pub use code128::code128_values;
 pub use ean::ean_check_digit;
@@ -228,25 +227,11 @@ impl Barcode {
         self
     }
 
-    /// The encoded value, encoded again only when the value or the format changes. One symbol
-    /// is kept per barcode, so a barcode that follows typed text does not keep every value.
+    /// The encoded value, encoded again only when the value or the format changes.
     fn encoded(&self, ui: &Ui) -> Encoded {
-        type Kept = (String, BarcodeFormat, Encoded);
-        let key = ui.next_auto_id().with("rusty-barcode");
-        ui.ctx().memory_mut(|memory| {
-            if let Some((value, format, encoded)) =
-                memory.data.get_temp_mut_or_default::<Option<Kept>>(key)
-                && *value == self.value
-                && *format == self.format
-            {
-                return Arc::clone(encoded);
-            }
-            let encoded = Arc::new(encode_barcode(&self.value, self.format));
-            memory.data.insert_temp::<Option<Kept>>(
-                key,
-                Some((self.value.clone(), self.format, Arc::clone(&encoded))),
-            );
-            encoded
+        let id = ui.next_auto_id().with("rusty-barcode");
+        memo(ui.ctx(), id, &(&self.value, self.format), || {
+            Arc::new(encode_barcode(&self.value, self.format))
         })
     }
 
@@ -299,16 +284,11 @@ impl Widget for Barcode {
             if let Some(symbol) = symbol {
                 // `align-items: center`: the symbol and the value are centred across the frame.
                 let left = rect.center().x - bars_width / 2.0 + zone[0] as f32 * self.module_width;
-                for (start, end) in dark_runs(&symbol.modules) {
-                    let bar = Rect::from_min_max(
-                        egui::pos2(left + start as f32 * self.module_width, rect.top()),
-                        egui::pos2(
-                            left + end as f32 * self.module_width,
-                            rect.top() + bars_height,
-                        ),
-                    );
-                    painter.rect_filled(bar, 0.0, frame.ink);
-                }
+                let x = |module: usize| left + module as f32 * self.module_width;
+                let bars = dark_runs(&symbol.modules).into_iter().map(|(start, end)| {
+                    Rect::from_x_y_ranges(x(start)..=x(end), rect.top()..=rect.top() + bars_height)
+                });
+                paint_runs(painter, bars, frame.ink);
             }
             if let Some(galley) = value_galley {
                 let top = rect.top() + bars_height + VALUE_PADDING_TOP;

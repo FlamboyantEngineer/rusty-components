@@ -432,3 +432,35 @@ fn quiet_zones_have_a_limit() {
         }
     }
 }
+
+// RC-QR-CODE-2.1, RC-BARCODE-2.1: a symbol paints as one shape however many modules it has, on
+// whole pixels at a fractional module size.
+#[test]
+fn a_symbol_paints_in_a_few_shapes() {
+    let text = "grow ".repeat(200);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 900.0))
+        .build_ui(move |ui| {
+            ui.add(QrCode::new(&text).module_size(3.3));
+            ui.add(Barcode::new("CRATE-0042"));
+        });
+    harness.run();
+    let painted = &harness.output().shapes;
+    assert!(painted.len() < 12, "{} shapes", painted.len());
+    let corners: Vec<egui::Pos2> = painted
+        .iter()
+        .filter_map(|shape| {
+            let egui::Shape::Mesh(mesh) = &shape.shape else {
+                return None;
+            };
+            Some(mesh.vertices.iter().map(|vertex| vertex.pos))
+        })
+        .flatten()
+        .collect();
+    assert!(corners.len() > 4_000, "{} corners", corners.len());
+    assert!(
+        corners
+            .iter()
+            .all(|at| at.x.fract() == 0.0 && at.y.fract() == 0.0)
+    );
+}
