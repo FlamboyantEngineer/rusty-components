@@ -9,20 +9,26 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 # actions/checkout initialises a SHA-1 repository and cannot fetch from this SHA-256 one, so
-# every job checks out by hand.
+# every job checks out by hand: the commit by its id, so that a re-run gets the same one, with a
+# token that no later step can read.
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out
+      - &checkout
+        name: Check out
         env: { TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}", SHA: "${{ github.sha }}" }
         run: |
           git init --object-format=sha256 .
-          git remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}.git"
-          git fetch --depth=1 origin "${{ github.ref }}"
-          git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$SHA"
+          git remote add origin "https://github.com/${REPO}.git"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c http.extraheader="Authorization: Basic $auth" fetch --depth=1 origin "$SHA"
+          git checkout --detach "$SHA"
       # A fixed version in every job, bumped on purpose: a new Rust brings new lints.
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -56,14 +62,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out
-        env: { TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}", SHA: "${{ github.sha }}" }
-        run: |
-          git init --object-format=sha256 .
-          git remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}.git"
-          git fetch --depth=1 origin "${{ github.ref }}"
-          git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$SHA"
+      - *checkout
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -75,14 +74,7 @@ jobs:
   web:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out
-        env: { TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}", SHA: "${{ github.sha }}" }
-        run: |
-          git init --object-format=sha256 .
-          git remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}.git"
-          git fetch --depth=1 origin "${{ github.ref }}"
-          git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$SHA"
+      - *checkout
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
