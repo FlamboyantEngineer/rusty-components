@@ -1,8 +1,8 @@
 // Searches the emoji picker lab's first picker and moves into its results, then opens the
 // picker of the "From a button" sample and searches it, before the screenshot. Positions are
 // those the web lab draws in a 1100 px wide viewport.
-const search = [200, 329];
-const button = [89, 830];
+const search = [200, 309];
+const button = [89, 810];
 
 export default async function interact(page, lab) {
   if (lab !== 'emoji-picker') return;
