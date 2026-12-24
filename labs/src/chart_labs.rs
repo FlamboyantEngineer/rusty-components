@@ -85,18 +85,78 @@ impl ChartState {
     }
 }
 
-fn date(text: &str) -> Date {
+/// The day `text` names (`2026-03-02`).
+pub fn date(text: &str) -> Date {
     Date::parse(text).unwrap_or_else(|| Date::from_days(0))
 }
 
-const QUARTERS: [&str; 4] = ["Q1", "Q2", "Q3", "Q4"];
+/// The categories of [`crates`].
+pub const QUARTERS: [&str; 4] = ["Q1", "Q2", "Q3", "Q4"];
 
-fn crates() -> [BarSeries; 3] {
+/// Crates sold by quarter.
+pub fn crates() -> [BarSeries; 3] {
     [
         BarSeries::new("apples", "Apples", [42.0, 55.0, 61.0, 48.0]),
         BarSeries::new("pears", "Pears", [24.0, 31.0, 28.0, 35.0]),
         BarSeries::new("plums", "Plums", [12.0, 18.0, 26.0, 15.0]),
     ]
+}
+
+/// The categories of [`checks`].
+pub const WEEKS: [&str; 5] = ["Week 1", "Week 2", "Week 3", "Week 4", "Week 5"];
+
+/// Passed, failed and skipped checks by week.
+pub fn checks() -> [BarSeries; 3] {
+    [
+        BarSeries::new("passed", "Passed", [180.0, 192.0, 201.0, 188.0, 214.0]).tone(Tone::Success),
+        BarSeries::new("failed", "Failed", [14.0, 9.0, 11.0, 22.0, 6.0]).tone(Tone::Danger),
+        BarSeries::new("skipped", "Skipped", [6.0, 4.0, 3.0, 5.0, 2.0]).tone(Tone::Neutral),
+    ]
+}
+
+/// What remains of a sprint by day, one day missing, and the ideal line.
+pub fn burndown() -> [LineSeries; 2] {
+    let remaining = [
+        ("2026-03-02", 40.0),
+        ("2026-03-03", 38.0),
+        ("2026-03-04", 35.0),
+        ("2026-03-05", 35.0),
+        ("2026-03-06", 30.0),
+        ("2026-03-09", f64::NAN),
+        ("2026-03-10", 24.0),
+        ("2026-03-11", 19.0),
+        ("2026-03-12", 14.0),
+        ("2026-03-13", 9.0),
+    ];
+    let ideal = [("2026-03-02", 40.0), ("2026-03-13", 0.0)];
+    [
+        LineSeries::new(
+            "remaining",
+            "Remaining",
+            remaining.map(|(day, left)| (date(day), left)),
+        ),
+        LineSeries::new("ideal", "Ideal", ideal.map(|(day, left)| (date(day), left)))
+            .tone(Tone::Neutral),
+    ]
+}
+
+/// Minutes by build number.
+pub fn build_minutes() -> LineSeries {
+    let minutes = [6.2, 6.8, 6.1, 7.4, 9.2, 8.1, 7.3, 6.9];
+    LineSeries::new(
+        "minutes",
+        "Build minutes",
+        (1201..).map(f64::from).zip(minutes),
+    )
+}
+
+/// Test results by outcome.
+pub fn test_results(id: &str) -> DonutChart {
+    DonutChart::new(id, "Test results")
+        .segment(DonutSegment::new("passed", "Passed", 214.0).tone(Tone::Success))
+        .segment(DonutSegment::new("failed", "Failed", 6.0).tone(Tone::Danger))
+        .segment(DonutSegment::new("blocked", "Blocked", 9.0).tone(Tone::Warning))
+        .segment(DonutSegment::new("skipped", "Skipped", 2.0).tone(Tone::Neutral))
 }
 
 /// The bar, line, donut and scatter charts.
@@ -139,22 +199,13 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
         "Tones and a summary",
         "Series take a tone's color; neutral is the strong border. The summary can show under the title.",
         |ui| {
-            let weeks = ["Week 1", "Week 2", "Week 3", "Week 4", "Week 5"];
+            let [passed, failed, skipped] = checks();
             let response = BarChart::new("checks", "Checks per week")
-                .categories(weeks)
+                .categories(WEEKS)
                 .layout(BarLayout::Stacked)
-                .series(
-                    BarSeries::new("passed", "Passed", [180.0, 192.0, 201.0, 188.0, 214.0])
-                        .tone(Tone::Success),
-                )
-                .series(
-                    BarSeries::new("failed", "Failed", [14.0, 9.0, 11.0, 22.0, 6.0])
-                        .tone(Tone::Danger),
-                )
-                .series(
-                    BarSeries::new("skipped", "Skipped", [6.0, 4.0, 3.0, 5.0, 2.0])
-                        .tone(Tone::Neutral),
-                )
+                .series(passed)
+                .series(failed)
+                .series(skipped)
                 .height(200.0)
                 .show_summary(true)
                 .show(ui);
@@ -170,44 +221,10 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
                 ui.add(Switch::new(&mut state.area, "Area"));
             });
             ui.add_space(8.0);
-            let days = [
-                "2026-03-02",
-                "2026-03-03",
-                "2026-03-04",
-                "2026-03-05",
-                "2026-03-06",
-                "2026-03-09",
-                "2026-03-10",
-                "2026-03-11",
-                "2026-03-12",
-                "2026-03-13",
-            ];
-            let remaining = [
-                40.0,
-                38.0,
-                35.0,
-                35.0,
-                30.0,
-                f64::NAN,
-                24.0,
-                19.0,
-                14.0,
-                9.0,
-            ];
+            let [remaining, ideal] = burndown();
             let response = LineChart::new("burndown", "Sprint burndown")
-                .series(LineSeries::new(
-                    "remaining",
-                    "Remaining",
-                    days.iter().map(|day| date(day)).zip(remaining),
-                ))
-                .series(
-                    LineSeries::new(
-                        "ideal",
-                        "Ideal",
-                        [(date(days[0]), 40.0), (date(days[9]), 0.0)],
-                    )
-                    .tone(Tone::Neutral),
-                )
+                .series(remaining)
+                .series(ideal)
                 .variant(if state.area {
                     LineVariant::Area
                 } else {
@@ -222,13 +239,8 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
                 .show(ui);
             state.report("Sprint burndown", &response);
             ui.add_space(12.0);
-            let minutes = [6.2, 6.8, 6.1, 7.4, 9.2, 8.1, 7.3, 6.9];
             let response = LineChart::new("builds", "Build minutes")
-                .series(LineSeries::new(
-                    "minutes",
-                    "Build minutes",
-                    (1201..).map(f64::from).zip(minutes),
-                ))
+                .series(build_minutes())
                 .reference(Reference::line("budget", "Budget", 8.0).tone(Tone::Danger))
                 .height(180.0)
                 .show(ui);
@@ -256,12 +268,7 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
         "Slices clockwise from the top around the total. The legend always shows.",
         |ui| {
             row(ui, |ui| {
-                let response = DonutChart::new("results", "Test results")
-                    .segment(DonutSegment::new("passed", "Passed", 214.0).tone(Tone::Success))
-                    .segment(DonutSegment::new("failed", "Failed", 6.0).tone(Tone::Danger))
-                    .segment(DonutSegment::new("blocked", "Blocked", 9.0).tone(Tone::Warning))
-                    .segment(DonutSegment::new("skipped", "Skipped", 2.0).tone(Tone::Neutral))
-                    .show(ui);
+                let response = test_results("results").show(ui);
                 state.report("Test results", &response);
             });
             ui.add_space(12.0);
@@ -342,7 +349,7 @@ pub fn chart(ui: &mut Ui, state: &mut ChartState) {
 
 /// Daily counts over a quarter from `first`: quiet weekends, a missing reading every 17th day,
 /// no entry every 23rd day, and one outlier above the scale's bound.
-fn quarter(first: &str, length: i64, seed: i64) -> Vec<(Date, f64)> {
+pub fn quarter(first: &str, length: i64, seed: i64) -> Vec<(Date, f64)> {
     let start = date(first);
     (0..length)
         .filter(|offset| offset % 23 != 22)
