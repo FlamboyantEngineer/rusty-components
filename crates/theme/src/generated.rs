@@ -29,10 +29,6 @@ pub struct Tokens {
     pub font_size_xl: f32,
     /// `--ref-font-size-2xl`
     pub font_size_2xl: f32,
-    /// `--ref-font-weight-medium`
-    pub font_weight_medium: f32,
-    /// `--ref-font-weight-strong`
-    pub font_weight_strong: f32,
     /// `--ref-text`
     pub text: Rgba8,
     /// `--ref-muted`
@@ -57,8 +53,6 @@ pub struct Tokens {
     pub shadow: &'static [Shadow],
     /// `--ref-scrim`
     pub scrim: Rgba8,
-    /// `--ref-scrim-weak`
-    pub scrim_weak: Rgba8,
     /// `--ref-scrim-blur`
     pub scrim_blur: f32,
     /// `--ref-accent`
@@ -215,8 +209,6 @@ pub const REFERENCE_LIGHT: Tokens = Tokens {
     font_size_lg: 16.0,
     font_size_xl: 20.0,
     font_size_2xl: 28.0,
-    font_weight_medium: 500.0,
-    font_weight_strong: 600.0,
     text: Rgba8([31, 35, 40, 255]),
     muted: Rgba8([89, 99, 110, 255]),
     canvas: Rgba8([255, 255, 255, 255]),
@@ -229,7 +221,6 @@ pub const REFERENCE_LIGHT: Tokens = Tokens {
     selected: Rgba8([9, 105, 218, 31]),
     shadow: &[Shadow { color: Rgba8([66, 74, 83, 51]), x: 0.0, y: 8.0, blur: 24.0, spread: 0.0 }],
     scrim: Rgba8([31, 35, 40, 115]),
-    scrim_weak: Rgba8([31, 35, 40, 51]),
     scrim_blur: 4.0,
     accent: Rgba8([9, 105, 218, 255]),
     accent_ink: Rgba8([9, 105, 218, 255]),
@@ -315,8 +306,6 @@ pub const REFERENCE_DARK: Tokens = Tokens {
     font_size_lg: 16.0,
     font_size_xl: 20.0,
     font_size_2xl: 28.0,
-    font_weight_medium: 500.0,
-    font_weight_strong: 600.0,
     text: Rgba8([240, 246, 252, 255]),
     muted: Rgba8([145, 152, 161, 255]),
     canvas: Rgba8([13, 17, 23, 255]),
@@ -329,7 +318,6 @@ pub const REFERENCE_DARK: Tokens = Tokens {
     selected: Rgba8([56, 139, 253, 51]),
     shadow: &[Shadow { color: Rgba8([1, 4, 9, 153]), x: 0.0, y: 8.0, blur: 24.0, spread: 0.0 }],
     scrim: Rgba8([1, 4, 9, 179]),
-    scrim_weak: Rgba8([1, 4, 9, 77]),
     scrim_blur: 4.0,
     accent: Rgba8([31, 111, 235, 255]),
     accent_ink: Rgba8([68, 147, 248, 255]),
@@ -415,8 +403,6 @@ pub const SHADCN_LIGHT: Tokens = Tokens {
     font_size_lg: 16.0,
     font_size_xl: 20.0,
     font_size_2xl: 28.0,
-    font_weight_medium: 500.0,
-    font_weight_strong: 600.0,
     text: Rgba8([10, 10, 10, 255]),
     muted: Rgba8([80, 80, 80, 255]),
     canvas: Rgba8([255, 255, 255, 255]),
@@ -429,7 +415,6 @@ pub const SHADCN_LIGHT: Tokens = Tokens {
     selected: Rgba8([10, 10, 10, 26]),
     shadow: &[Shadow { color: Rgba8([0, 0, 0, 26]), x: 0.0, y: 4.0, blur: 6.0, spread: -1.0 }, Shadow { color: Rgba8([0, 0, 0, 26]), x: 0.0, y: 2.0, blur: 4.0, spread: -2.0 }],
     scrim: Rgba8([0, 0, 0, 26]),
-    scrim_weak: Rgba8([0, 0, 0, 13]),
     scrim_blur: 4.0,
     accent: Rgba8([23, 23, 23, 255]),
     accent_ink: Rgba8([23, 23, 23, 255]),
@@ -515,8 +500,6 @@ pub const SHADCN_DARK: Tokens = Tokens {
     font_size_lg: 16.0,
     font_size_xl: 20.0,
     font_size_2xl: 28.0,
-    font_weight_medium: 500.0,
-    font_weight_strong: 600.0,
     text: Rgba8([250, 250, 250, 255]),
     muted: Rgba8([187, 187, 187, 255]),
     canvas: Rgba8([10, 10, 10, 255]),
@@ -529,7 +512,6 @@ pub const SHADCN_DARK: Tokens = Tokens {
     selected: Rgba8([250, 250, 250, 26]),
     shadow: &[Shadow { color: Rgba8([0, 0, 0, 26]), x: 0.0, y: 4.0, blur: 6.0, spread: -1.0 }, Shadow { color: Rgba8([0, 0, 0, 26]), x: 0.0, y: 2.0, blur: 4.0, spread: -2.0 }],
     scrim: Rgba8([0, 0, 0, 26]),
-    scrim_weak: Rgba8([0, 0, 0, 13]),
     scrim_blur: 4.0,
     accent: Rgba8([229, 229, 229, 255]),
     accent_ink: Rgba8([229, 229, 229, 255]),

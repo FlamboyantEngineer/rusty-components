@@ -1157,3 +1157,69 @@ fn a_saved_dock_panel_starts_without_its_drawer() {
         assert_eq!(read, shut, "{text}");
     }
 }
+
+// RC-SPLIT-1.2, RC-SPLIT-1.3: a handle before the pane it sizes grows it toward the start, and a drag
+// changes the value by its travel in the host's own unit.
+#[test]
+fn a_reversed_handle_sizes_the_pane_after_it_in_percent() {
+    let mut harness = Harness::new_ui_state(
+        |ui, share: &mut f32| {
+            ui.add_space(100.0);
+            let _ = ui.add(
+                ResizeHandle::new(share, Orientation::Horizontal)
+                    .range(10.0..=90.0)
+                    .units_per_pixel(0.25)
+                    .reversed(true)
+                    .length(40.0)
+                    .label("Resize the share"),
+            );
+        },
+        40.0,
+    );
+    let handle = harness.get_by_label("Resize the share");
+    let center = handle.rect().center();
+    handle.focus();
+    harness.run();
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    expect_near(*harness.state(), 45.0);
+    harness.hover_at(center);
+    harness.drag_at(center);
+    harness.run();
+    harness.hover_at(center + vec2(20.0, 0.0));
+    harness.run();
+    harness.drop_at(center + vec2(20.0, 0.0));
+    harness.run();
+    expect_near(*harness.state(), 40.0);
+}
+
+// RC-DOCK-PANEL-3.3: with `resizable_while_collapsed(false)` a drag on the collapsed separator leaves
+// the panel as it is.
+#[test]
+fn a_collapsed_panel_that_does_not_resize_ignores_a_drag() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 400.0))
+        .build_ui_state(
+            |ui, state: &mut Dock| {
+                show_dock(
+                    dock("test-still", DockPosition::Start)
+                        .default_expanded(false)
+                        .resizable_while_collapsed(false),
+                    ui,
+                    state,
+                );
+            },
+            Dock::default(),
+        );
+    harness.run();
+    let handle = harness.get_by_label("Resize Details").rect().center();
+    harness.hover_at(handle);
+    harness.drag_at(handle);
+    harness.run();
+    harness.hover_at(handle + vec2(40.0, 0.0));
+    harness.run();
+    harness.drop_at(handle + vec2(40.0, 0.0));
+    harness.run();
+    let expanded = harness.state().state.as_ref().map(|state| state.expanded);
+    assert_eq!(expanded, Some(false));
+}

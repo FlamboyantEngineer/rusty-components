@@ -1017,11 +1017,6 @@ impl DockPaneUi<'_> {
         &self.id
     }
 
-    /// Whether the pane shows in the drawer of a narrow frame.
-    pub fn in_drawer(&self) -> bool {
-        self.drawer
-    }
-
     /// A row of the pane's actions at its top, over a line. Call it before [`Self::content`].
     pub fn actions(&mut self, actions: impl FnOnce(&mut Ui)) {
         let theme = Theme::of(self.ui);
