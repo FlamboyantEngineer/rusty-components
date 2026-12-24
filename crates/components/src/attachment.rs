@@ -14,7 +14,7 @@ use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, Glyph, InlineError, ProgressBar, Variant,
     common::{
-        focus_visible,
+        focus_visible, focus_within,
         memory::{keep_drawn, recall_drawn},
         paint_focus_inset,
     },
@@ -638,9 +638,33 @@ pub struct AttachmentListResponse {
 struct ListMemory {
     ids: Vec<String>,
     focused_remove: Option<String>,
+    /// The attachment that holds the focus.
+    focused: Option<String>,
     focus_next: Option<String>,
     /// The gallery's open viewer: the image it shows, and that image's place in the gallery.
     gallery: Option<(String, usize)>,
+}
+
+/// A list of more attachments than this draws only those in view (RC-ATTACHMENT-2.5).
+const WINDOWED: usize = 100;
+
+/// What an attachment of a list drew last: its size, whether it showed an image's thumbnail, and
+/// what both depend on.
+#[derive(Clone, Copy)]
+struct Drawn {
+    shape: u64,
+    size: Vec2,
+    thumbnail: bool,
+}
+
+/// What an attachment's size and thumbnail depend on.
+fn shape_of(data: &AttachmentData) -> u64 {
+    egui::util::hash((
+        (&data.name, &data.media_type, &data.url, &data.thumbnail_url),
+        data.dimensions
+            .map(|size| (size.x.to_bits(), size.y.to_bits())),
+        (data.upload_status(), &data.error),
+    ))
 }
 
 /// The attachments of one message or of a composer, in order (RC-ATTACHMENT-2): a wrapping
@@ -767,13 +791,15 @@ impl<'a> AttachmentList<'a> {
         let mut focused_remove = None;
         let mut gallery: Vec<crate::MediaItem> = Vec::new();
         let schemes = self.schemes;
+        let focused = memory.focused.take();
+        let focused = focused.and_then(|focused| ids.iter().position(|id| *id == focused));
         let inner = ui.allocate_ui_with_layout(
             vec2(ui.available_width(), 0.0),
             egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true),
             |ui| {
                 // `.ui-attachment-list { gap: 8px }`.
                 ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                for data in self.attachments {
+                for (index, data) in self.attachments.iter().enumerate() {
                     let mut attachment = Attachment::new(data)
                         .previews(true)
                         .retries(self.retries)
@@ -783,16 +809,42 @@ impl<'a> AttachmentList<'a> {
                     attachment.in_row = in_row;
                     attachment.focus_remove = focus_next.as_ref() == Some(&data.id);
                     // A frame's width is known only once drawn, so wrap by last frame's width.
-                    let width_id = id.with(("width", &data.id));
-                    let width: f32 = recall_drawn(ui.ctx(), width_id).unwrap_or(220.0);
+                    let drawn_id = id.with(("drawn", &data.id));
+                    let last: Option<Drawn> = recall_drawn(ui.ctx(), drawn_id);
+                    let width = last.map_or(220.0, |last| last.size.x);
                     // A wrapping row's available width ignores the cursor, so measure the rest.
                     let left = ui.max_rect().right() - ui.cursor().min.x;
                     if ui.cursor().min.x > ui.max_rect().left() + 0.5 && width > left {
                         ui.end_row();
                     }
+                    let shape = shape_of(data);
+                    // Those around the one with the focus stay, so that Tab goes on to them.
+                    let held = attachment.focus_remove
+                        || focused.is_some_and(|focused| focused.abs_diff(index) <= 1);
+                    if self.attachments.len() > WINDOWED
+                        && !held
+                        && let Some(last) = last.filter(|last| last.shape == shape)
+                    {
+                        let rect = Rect::from_min_size(ui.cursor().min, last.size);
+                        if !ui.clip_rect().expand(last.size.y).intersects(rect) {
+                            ui.allocate_space(last.size);
+                            // The viewer pages through every image, in view or not.
+                            if last.thumbnail {
+                                gallery.push(gallery_item(data, schemes, self.host_downloads));
+                            }
+                            continue;
+                        }
+                    }
                     let shown = attachment.show(ui);
-                    let drawn = shown.response.rect.width();
-                    keep_drawn(ui.ctx(), width_id, drawn);
+                    let drawn = Drawn {
+                        shape,
+                        size: shown.response.rect.size(),
+                        thumbnail: shown.thumbnail,
+                    };
+                    keep_drawn(ui.ctx(), drawn_id, drawn);
+                    if focus_within(ui.ctx(), Some(shown.response.rect)) {
+                        memory.focused = Some(data.id.clone());
+                    }
                     if shown.remove.as_ref().is_some_and(Response::has_focus) {
                         focused_remove = Some(data.id.clone());
                     }

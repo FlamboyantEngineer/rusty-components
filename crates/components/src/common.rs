@@ -291,7 +291,6 @@ pub(crate) fn whole_prefix(text: &str, limit: usize) -> &str {
 }
 
 /// Whether the focused widget lies inside `rect` (as drawn last pass).
-#[cfg(feature = "conversation")]
 pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
     rect.is_some_and(|rect| {
         ctx.memory(egui::Memory::focused)

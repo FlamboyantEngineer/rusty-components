@@ -6,7 +6,10 @@ use egui::{
     ColorImage, Context, Role,
     load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
 };
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 
 use rusty_components::{AttachmentData, AttachmentList, AttachmentListResponse, AttachmentStatus};
 
@@ -272,4 +275,50 @@ fn rc_attachment_2_files_shown_before_leave_no_state() {
     let first = (0..3).map(&mut kept).last();
     let later = (3..9).map(&mut kept).last();
     assert_eq!(first, later);
+}
+
+// RC-ATTACHMENT-2.2, RC-ATTACHMENT-2.5: a list of more than 100 attachments draws those in view, and
+// the viewer still pages through every image.
+#[test]
+fn a_long_list_draws_the_attachments_in_view() {
+    let files = |count: usize| {
+        (0..count)
+            .map(|index| {
+                if index % 10 == 0 {
+                    AttachmentData {
+                        url: Some("test://ok".to_owned()),
+                        ..AttachmentData::new(
+                            format!("a{index}"),
+                            format!("{index}.png"),
+                            "image/png",
+                        )
+                    }
+                } else {
+                    pdf(&format!("a{index}"), &format!("{index}.pdf"))
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let removes = |harness: &Harness<'_, Host>| {
+        harness
+            .query_all_by_role(Role::Button)
+            .filter_map(|node| node.accesskit_node().label())
+            .filter(|label| label.starts_with("Remove"))
+            .count()
+    };
+    let mut short = harness(files(100));
+    short.run_steps(4);
+    assert_eq!(removes(&short), 100);
+    let mut long = harness(files(300));
+    long.run_steps(4);
+    let drawn = removes(&long);
+    assert!((10..60).contains(&drawn), "{drawn} of 300 drawn");
+    // The whole list keeps its height: a third of it is the shorter one's.
+    let height = |harness: &Harness<'_, Host>| harness.get_by_role(Role::List).rect().height();
+    let ratio = height(&long) / height(&short);
+    assert!((2.8..3.2).contains(&ratio), "{ratio}");
+    long.get_by_role_and_label(Role::Button, "View 0.png")
+        .click();
+    long.run_steps(4);
+    assert!(long.query_by_label_contains("of 30").is_some());
 }

@@ -907,3 +907,98 @@ fn strokes_before_size(harness: &Harness<'_>) -> usize {
         .map(|clipped| count(&clipped.shape, area))
         .sum()
 }
+
+/// A scrolling page with `count` removable files, the owner's preview counting the rows drawn.
+fn long_list(count: usize) -> Harness<'static, (Vec<FileUploadItem>, usize)> {
+    let files = (0..count)
+        .map(|index| {
+            let file = FileUploadItem::new(format!("f{index}"), format!("file {index}.pdf"));
+            match index % 7 {
+                3 => file.error("The server refused it"),
+                5 => file.progress(40.0),
+                _ => file.size(10),
+            }
+        })
+        .collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 400.0))
+        .build_ui_state(
+            |ui, (files, drawn): &mut (Vec<FileUploadItem>, usize)| {
+                let count = std::cell::Cell::new(0);
+                let removed = egui::ScrollArea::vertical()
+                    .show(ui, |ui| {
+                        FileUpload::new("Upload files")
+                            .files(files)
+                            .removable(true)
+                            .reorderable(true)
+                            .file_preview(|_, _| {
+                                count.set(count.get() + 1);
+                                false
+                            })
+                            .show(ui)
+                            .removed
+                    })
+                    .inner;
+                *drawn = count.get();
+                if let Some(removed) = removed {
+                    files.retain(|file| file.id != removed);
+                }
+            },
+            (files, 0),
+        );
+    harness.run_steps(4);
+    harness
+}
+
+/// The name of the focused button.
+fn focused_button<S>(harness: &Harness<'_, S>) -> Option<String> {
+    harness
+        .query_all_by_role(Role::Button)
+        .find(egui_kittest::Node::is_focused)
+        .and_then(|node| node.accesskit_node().label())
+}
+
+// RC-FILE-UPLOAD-3.11: a list of more than 100 files draws the rows in view alone, as tall as with
+// every row drawn.
+#[test]
+fn a_long_list_draws_the_rows_in_view() {
+    for (count, windowed) in [(100, false), (400, true)] {
+        let mut harness = long_list(count);
+        let drawn = harness.state().1;
+        assert_eq!(drawn < 20, windowed, "{drawn} of {count} rows");
+        let list = harness.get_by_role(Role::List).rect();
+        // Every row in view before the list was long enough to leave some out.
+        harness.set_size(egui::vec2(500.0, 40_000.0));
+        harness.run_steps(4);
+        assert_eq!(harness.state().1, count);
+        let whole = harness.get_by_role(Role::List).rect();
+        assert!(
+            (list.height() - whole.height()).abs() < 1.0,
+            "{list:?} {whole:?}"
+        );
+    }
+}
+
+// RC-FILE-UPLOAD-3.4, RC-FILE-UPLOAD-3.11: Tab walks through a long list row by row, and removing a
+// file moves the focus to the next one's button.
+#[test]
+fn tab_walks_through_a_long_list() {
+    let mut harness = long_list(150);
+    harness.get_by_label("Remove file 0.pdf").focus();
+    harness.run_steps(2);
+    for index in 1..40 {
+        for name in ["Move", "Remove"] {
+            harness.key_press(Key::Tab);
+            harness.run_steps(2);
+            let expected = format!("{name} file {index}.pdf");
+            assert_eq!(focused_button(&harness), Some(expected));
+        }
+    }
+    harness.key_press(Key::Enter);
+    harness.run_steps(4);
+    assert_eq!(harness.state().0.len(), 149);
+    assert_eq!(
+        focused_button(&harness).as_deref(),
+        Some("Remove file 40.pdf")
+    );
+}

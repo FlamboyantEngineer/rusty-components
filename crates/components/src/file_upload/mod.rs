@@ -862,6 +862,8 @@ pub(crate) struct Memory {
     pub removing: Option<(String, usize)>,
     /// The remove button to focus once the removed row is gone.
     pub focus_remove: Option<String>,
+    /// The file whose row holds the focus.
+    pub focused: Option<String>,
 }
 
 #[derive(Default)]
