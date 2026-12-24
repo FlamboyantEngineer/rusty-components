@@ -439,6 +439,7 @@ impl LineChart {
         let mut drawn: Vec<(&str, Color32, bool, Vec<Vec<Pos2>>)> = Vec::new();
         for (row, series) in read.iter().enumerate() {
             let color = series_color(&theme, series.slot, series.series.tone);
+            let owner = marks::Series::new(id, &series.series.id);
             let place =
                 |point: (f64, f64, XValue)| pos2(xscale.map(point.0), values.map_clamped(point.1));
             let runs = runs(&series.points, self.connects_missing);
@@ -459,9 +460,9 @@ impl LineChart {
                     lone.push(single);
                     // The points are in x order: those before it at its x come right before it.
                     let first = series.points.partition_point(|p| series.x(p) < point.0);
-                    let at = (point.0.to_bits(), index - first);
                     marks.push(Mark {
-                        key: (series.series.id.clone(), at),
+                        series: owner,
+                        place: (point.0.to_bits(), index - first),
                         index: series.host_index(index),
                         row,
                         along: point.0,
@@ -477,7 +478,7 @@ impl LineChart {
                 lines,
             ));
         }
-        let describe = |_: usize, mark: &Mark| {
+        let describe = |_: usize, mark: &Mark<'_>| {
             let series = read.get(mark.row)?;
             let (x, y) = series.series.points.get(mark.index)?;
             let (place, text) = (x.text(spans.0), format::number_in(*y, spans.1));
@@ -521,9 +522,9 @@ impl LineChart {
                 }
             }
         }
-        let mut order: Vec<(usize, (&Mark, bool))> =
+        let mut order: Vec<(usize, (&Mark<'_>, bool))> =
             marks.iter().zip(lone.iter().copied()).enumerate().collect();
-        order.sort_by_key(|(_, (mark, _))| last(&mark.key.0));
+        order.sort_by_key(|(_, (mark, _))| last(mark.series.id));
         for (index, (mark, alone)) in order {
             let Hit::Circle(centre, radius) = mark.hit else {
                 continue;

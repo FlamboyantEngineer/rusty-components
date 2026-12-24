@@ -1,7 +1,6 @@
 //! Drawn values (RC-CHART-4): named images behind one tab stop, moved between by the arrow
 //! keys, each opening a tooltip while hovered or focused.
 
-use std::collections::HashMap;
 use std::hash::Hash;
 
 use crate::common::access;
@@ -100,24 +99,46 @@ pub(crate) struct Tip {
 
 /// Tells the values at one place apart: the first keeps the place's identity, the next count on.
 #[derive(Default)]
-pub(crate) struct Places(HashMap<u64, usize>);
+pub(crate) struct Places(egui::IdMap<usize>);
 
 impl Places {
     /// The identity of the next value at `place`.
     pub fn next(&mut self, place: impl Hash + std::fmt::Debug) -> Place {
-        let place = egui::IdSalt::new(place).value();
+        let place = Id::NULL.with(place);
         let seen = self.0.entry(place).or_default();
         *seen += 1;
-        (place, *seen - 1)
+        (place.value(), *seen - 1)
     }
 }
 
-/// A drawn value: its identity, its index in its series as the host gave it, its series row for the
-/// keyboard, where it sits along the shared axis, its shape and its color. Its name and tooltip text
-/// come from the chart's `describe`, asked only for a screen reader and for the one active value
-/// (UIC-CHART-1.5).
-pub(crate) struct Mark {
-    pub key: Key2,
+/// The series a value belongs to, named by the id the host gave it. That is hashed once for all the
+/// series' values, whose egui ids follow from the hash and their place.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Series<'a> {
+    pub id: &'a str,
+    values: Id,
+}
+
+impl<'a> Series<'a> {
+    pub fn new(chart: Id, id: &'a str) -> Self {
+        Self {
+            id,
+            values: chart.with(("series", id)),
+        }
+    }
+
+    fn value_id(&self, place: Place) -> Id {
+        self.values.with(place)
+    }
+}
+
+/// A drawn value: its series and place, which are its identity, its index in its series as the host
+/// gave it, its series row for the keyboard, where it sits along the shared axis, its shape and its
+/// color. Its name and tooltip text come from the chart's `describe`, asked only for a screen reader
+/// and for the one active value (UIC-CHART-1.5).
+pub(crate) struct Mark<'a> {
+    pub series: Series<'a>,
+    pub place: Place,
     pub index: usize,
     pub row: usize,
     pub along: f64,
@@ -125,9 +146,24 @@ pub(crate) struct Mark {
     pub color: Color32,
 }
 
+impl Mark<'_> {
+    fn id(&self) -> Id {
+        self.series.value_id(self.place)
+    }
+
+    fn is(&self, key: &Key2) -> bool {
+        self.place == key.1 && self.series.id == key.0
+    }
+
+    /// What the chart keeps of the value between frames.
+    fn key(&self) -> Key2 {
+        (self.series.id.to_owned(), self.place)
+    }
+}
+
 /// A value's name (`<series>, <place>: <value>`, RC-CHART-4.2) and tooltip, by its index among
 /// the marks.
-pub(crate) type Describe<'a> = &'a dyn Fn(usize, &Mark) -> Option<(String, Tip)>;
+pub(crate) type Describe<'a> = &'a dyn Fn(usize, &Mark<'_>) -> Option<(String, Tip)>;
 
 /// How the arrow keys move between values.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -158,12 +194,8 @@ impl State {
     }
 }
 
-fn value_id(chart: Id, key: &Key2) -> Id {
-    chart.with(("value", key))
-}
-
 /// Indices of `marks` grouped by row, each row ordered along the axis, given order breaking ties.
-fn rows(marks: &[Mark]) -> Vec<Vec<usize>> {
+fn rows(marks: &[Mark<'_>]) -> Vec<Vec<usize>> {
     let mut rows: Vec<(usize, Vec<usize>)> = Vec::new();
     for (index, mark) in marks.iter().enumerate() {
         match rows.iter_mut().find(|(row, _)| *row == mark.row) {
@@ -180,7 +212,7 @@ fn rows(marks: &[Mark]) -> Vec<Vec<usize>> {
         .collect()
 }
 
-fn step(marks: &[Mark], current: usize, nav: Nav, ui: &Ui) -> Option<usize> {
+fn step(marks: &[Mark<'_>], current: usize, nav: Nav, ui: &Ui) -> Option<usize> {
     let pressed = |key| ui.input(|input| input.key_pressed(key) && !input.modifiers.any());
     if nav == Nav::Calendar {
         let count = marks.len();
@@ -265,7 +297,7 @@ pub(crate) fn interact(
     ui: &Ui,
     chart: Id,
     memory: &mut Memory,
-    marks: &[Mark],
+    marks: &[Mark<'_>],
     nav: Nav,
     area: Rect,
     describe: Describe<'_>,
@@ -277,9 +309,9 @@ pub(crate) fn interact(
     let mut current = memory
         .current
         .as_ref()
-        .and_then(|key| marks.iter().position(|mark| &mark.key == key))
+        .and_then(|key| marks.iter().position(|mark| mark.is(key)))
         .unwrap_or(0);
-    let id_at = |at: usize| marks.get(at).map(|mark| value_id(chart, &mark.key));
+    let id_at = |at: usize| marks.get(at).map(Mark::id);
     if let Some(current_id) = id_at(current)
         && ui.memory(|m| m.has_focus(current_id))
     {
@@ -316,7 +348,14 @@ pub(crate) fn interact(
         current = hovered;
         ui.memory_mut(|m| m.request_focus(hovered_id));
     }
-    memory.current = marks.get(current).map(|mark| mark.key.clone());
+    let is = |mark: Option<&Mark<'_>>, key: Option<&Key2>| match (mark, key) {
+        (Some(mark), Some(key)) => mark.is(key),
+        (None, None) => true,
+        (Some(_), None) | (None, Some(_)) => false,
+    };
+    if !is(marks.get(current), memory.current.as_ref()) {
+        memory.current = marks.get(current).map(Mark::key);
+    }
     let mut focused = None;
     for (index, mark) in marks.iter().enumerate() {
         let sense = if index == current {
@@ -324,7 +363,7 @@ pub(crate) fn interact(
         } else {
             Sense::hover()
         };
-        let response = ui.interact(mark.hit.bounds(), value_id(chart, &mark.key), sense);
+        let response = ui.interact(mark.hit.bounds(), mark.id(), sense);
         access::widget_info(&response, &|| {
             let name = describe(index, mark).map(|(name, _)| name);
             WidgetInfo::labeled(Role::Image, true, name.unwrap_or_default())
@@ -334,10 +373,8 @@ pub(crate) fn interact(
         }
     }
     let active = hovered.or(focused.map(|(index, _)| index));
-    let active_key = active
-        .and_then(|index| marks.get(index))
-        .map(|mark| &mark.key);
-    if active_key != memory.dismissed.as_ref() {
+    let active_mark = active.and_then(|index| marks.get(index));
+    if !is(active_mark, memory.dismissed.as_ref()) {
         memory.dismissed = None;
     }
     // The tooltip takes the Escape that closes it, so a dialog around the chart stays open; egui may
@@ -347,7 +384,7 @@ pub(crate) fn interact(
         && (memory.dismissed.is_none() || memory.dismissed_at == Some(frame))
         && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
     {
-        memory.dismissed = active_key.cloned();
+        memory.dismissed = active_mark.map(Mark::key);
         memory.dismissed_at = Some(frame);
     }
     if let Some(index) = active
@@ -364,17 +401,17 @@ pub(crate) fn interact(
 }
 
 /// The active value as the chart reports it.
-pub(crate) fn active_ref(marks: &[Mark], state: State) -> Option<ValueRef> {
+pub(crate) fn active_ref(marks: &[Mark<'_>], state: State) -> Option<ValueRef> {
     let mark = marks.get(state.active?)?;
     Some(ValueRef {
-        series: mark.key.0.clone(),
+        series: mark.series.id.to_owned(),
         index: mark.index,
     })
 }
 
 /// The tooltip: the place, a swatch in the series' color, the series and the value in strong
 /// (RC-CHART-4.4). Drawn as the default (label) tooltip: canvas text on the text color.
-fn tooltip(ui: &Ui, chart: Id, mark: &Mark, tip: &Tip) {
+fn tooltip(ui: &Ui, chart: Id, mark: &Mark<'_>, tip: &Tip) {
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let frame = Frame::new()
@@ -508,9 +545,12 @@ mod tests {
             ctx.enable_accesskit();
         }
         let calls = Cell::new(0);
-        let marks: Vec<Mark> = (0..count)
+        let chart = Id::NULL.with("chart");
+        let series = Series::new(chart, "s");
+        let marks: Vec<Mark<'_>> = (0..count)
             .map(|index| Mark {
-                key: ("s".to_owned(), (index as u64, 0)),
+                series,
+                place: (index as u64, 0),
                 index,
                 row: 0,
                 along: index as f64,
@@ -518,7 +558,7 @@ mod tests {
                 color: Color32::RED,
             })
             .collect();
-        let describe = |index: usize, _: &Mark| {
+        let describe = |index: usize, _: &Mark<'_>| {
             calls.set(calls.get() + 1);
             Some((
                 format!("s, {index}"),
@@ -538,7 +578,7 @@ mod tests {
             let area = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0));
             interact(
                 ui,
-                Id::NULL.with("chart"),
+                chart,
                 &mut memory,
                 &marks,
                 Nav::Series { swap: false },
@@ -556,5 +596,51 @@ mod tests {
     fn names_are_built_only_when_read() {
         assert_eq!(described(1_000, false), 0);
         assert_eq!(described(50, true), 50);
+    }
+
+    // RC-CHART-4.3: a value's id comes from its series' id and its place alone, so it stays the
+    // same whatever is drawn before it, and the kept value is written only when it moves.
+    #[test]
+    fn a_value_keeps_its_id_and_the_chart_its_kept_value() {
+        let chart = Id::NULL.with("chart");
+        let mark = |series, place| Mark {
+            series: Series::new(chart, series),
+            place: (place, 0),
+            index: 0,
+            row: 0,
+            along: 0.0,
+            hit: Hit::Circle(Pos2::new(10.0, 10.0), 3.0),
+            color: Color32::RED,
+        };
+        let ids =
+            [("a", 1), ("a", 2), ("b", 1), ("b", 2)].map(|(series, at)| mark(series, at).id());
+        let unique: std::collections::HashSet<Id> = ids.iter().copied().collect();
+        assert_eq!(unique.len(), 4);
+        assert_eq!(mark("b", 2).id(), ids[3]);
+        let ctx = egui::Context::default();
+        let mut memory = Memory::default();
+        let mut run = |marks: &[Mark<'_>]| {
+            let mut output = ctx.run_ui(RawInput::default(), |ui| {
+                let nav = Nav::Series { swap: false };
+                interact(
+                    ui,
+                    chart,
+                    &mut memory,
+                    marks,
+                    nav,
+                    Rect::NOTHING,
+                    &|_, _| None,
+                );
+            });
+            output.textures_delta.clear();
+            memory.current.as_ref().map(|(id, at)| (id.as_ptr(), at.0))
+        };
+        let first = run(&[mark("a", 1), mark("a", 2)]);
+        assert_eq!(first.map(|(_, at)| at), Some(1));
+        assert_eq!(
+            run(&[mark("b", 1), mark("a", 1)]),
+            first,
+            "not written again"
+        );
     }
 }

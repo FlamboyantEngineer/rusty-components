@@ -318,12 +318,16 @@ impl BarChart {
         frame::paint_references(ui, plot, axis, &self.references, &|value| {
             value.read(false).map(|value| values.map(value))
         });
+        let owners: Vec<_> = shown
+            .iter()
+            .map(|(_, series)| marks::Series::new(id, &series.id))
+            .collect();
         let mut marks = Vec::new();
         let mut seen = marks::Places::default();
         let places: Vec<_> = self.categories.iter().map(|name| seen.next(name)).collect();
         for (index, place) in places.into_iter().enumerate() {
             let (mut above, mut below) = (0.0, 0.0);
-            for (row, (slot, series)) in shown.iter().enumerate() {
+            for (row, ((slot, series), owner)) in shown.iter().zip(&owners).enumerate() {
                 let Some(value) = series.values.get(index).copied().filter(|v| v.is_finite())
                 else {
                     continue;
@@ -350,7 +354,8 @@ impl BarChart {
                     Rect::from_x_y_ranges(a.min(b)..=a.max(b), start..=start + breadth)
                 };
                 marks.push(Mark {
-                    key: (series.id.clone(), place),
+                    series: *owner,
+                    place,
                     index,
                     row,
                     along: index as f64,
@@ -360,7 +365,7 @@ impl BarChart {
             }
         }
         let span = self.span();
-        let describe = |_: usize, mark: &Mark| {
+        let describe = |_: usize, mark: &Mark<'_>| {
             let (series, index) = (shown.get(mark.row)?.1, mark.index);
             let category = self.categories.get(index)?;
             let text = series

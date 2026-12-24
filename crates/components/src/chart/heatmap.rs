@@ -373,6 +373,8 @@ impl CalendarHeatmap {
             painter.galley(pos2(rect.min.x + 4.0, y), text, theme.muted());
         }
         let mut months: Vec<(usize, Date)> = Vec::new();
+        // One series, which has no id.
+        let owner = marks::Series::new(id, "");
         let mut marks = Vec::new();
         let mut states = Vec::new();
         let heat = tokens.category_0.color();
@@ -397,7 +399,8 @@ impl CalendarHeatmap {
                 DayState::Missing | DayState::Absent => theme.canvas(),
             };
             marks.push(Mark {
-                key: (String::new(), (date.days().cast_unsigned(), 0)),
+                series: owner,
+                place: (date.days().cast_unsigned(), 0),
                 index: offset as usize,
                 row: 0,
                 along: offset as f64,
@@ -418,7 +421,7 @@ impl CalendarHeatmap {
             }
         }
         let span = self.span();
-        let describe = |at: usize, mark: &Mark| {
+        let describe = |at: usize, mark: &Mark<'_>| {
             let date = first.add_days(i64::try_from(mark.index).unwrap_or_default());
             let text = Self::day_text(*states.get(at)?, span);
             let name = format!("{}: {text}", date.medium());
