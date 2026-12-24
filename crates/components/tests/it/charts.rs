@@ -1173,3 +1173,393 @@ fn only_the_keyboard_scrolls_to_a_value() {
     assert_eq!(focused(&harness).as_deref(), Some("Alpha, Q2: 48"));
     assert!(*harness.state() > 1.0, "the arrow brings it into view");
 }
+
+/// The open lines, filled meshes and dots one frame painted, in paint order. Open lines thinner
+/// than a pixel are the toolbar's glyph strokes, not marks.
+#[derive(Debug, Default)]
+struct Marks {
+    lines: Vec<(Vec<egui::Pos2>, f32, egui::Color32)>,
+    fills: Vec<egui::Color32>,
+    dots: Vec<(egui::Pos2, f32, egui::Color32)>,
+}
+
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only lines, meshes and circles are marks here, and egui adds more"
+)]
+fn marks(shapes: &[egui::epaint::ClippedShape]) -> Marks {
+    fn walk(shape: &egui::Shape, marks: &mut Marks) {
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    walk(shape, marks);
+                }
+            }
+            egui::Shape::Path(path) if !path.closed && path.stroke.width > 1.0 => {
+                if let egui::epaint::ColorMode::Solid(color) = path.stroke.color {
+                    marks
+                        .lines
+                        .push((path.points.clone(), path.stroke.width, color));
+                }
+            }
+            egui::Shape::Mesh(mesh) => {
+                if let Some(vertex) = mesh.vertices.first() {
+                    marks.fills.push(vertex.color);
+                }
+            }
+            egui::Shape::Circle(circle) if circle.fill != egui::Color32::TRANSPARENT => {
+                marks.dots.push((circle.center, circle.radius, circle.fill));
+            }
+            _ => {}
+        }
+    }
+    let mut found = Marks::default();
+    for clipped in shapes {
+        walk(&clipped.shape, &mut found);
+    }
+    found
+}
+
+// RC-CHART-12.1: a sparkline draws its values in an 80 by 24 box as a 1.5 px accent line through
+// each run of finite values, the area variant filling under it at 15 %; a lone finite value is a
+// dot and a value that is not finite leaves a gap.
+#[test]
+fn rc_chart_12_1_a_sparkline_draws_runs_dots_and_gaps() {
+    let mut harness = Harness::new_ui_state(
+        |ui, area: &mut bool| {
+            let variant = if *area {
+                rusty_components::SparklineVariant::Area
+            } else {
+                rusty_components::SparklineVariant::Line
+            };
+            let _ = ui.add(
+                Sparkline::new([4.0, 18.0, 12.0, f64::NAN, 15.0, f64::NAN, 9.0, 11.0])
+                    .label("Sign-ins")
+                    .variant(variant),
+            );
+        },
+        false,
+    );
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let image = harness
+        .get_by_role_and_label(Role::Image, "Sign-ins")
+        .rect();
+    assert_eq!(image.size(), vec2(80.0, 24.0));
+    let drawn = marks(&harness.output().shapes);
+    let runs: Vec<usize> = drawn.lines.iter().map(|line| line.0.len()).collect();
+    assert_eq!(runs, [3, 2], "a line per run, a gap at each missing value");
+    assert!(
+        drawn
+            .lines
+            .iter()
+            .all(|line| (line.1 - 1.5).abs() < 0.01 && line.2 == theme.accent())
+    );
+    assert_eq!(drawn.dots.len(), 1, "the lone 15 is a dot");
+    assert_eq!(drawn.dots.first().map(|dot| dot.2), Some(theme.accent()));
+    assert_eq!(
+        drawn.fills,
+        Vec::<egui::Color32>::new(),
+        "a line fills nothing"
+    );
+    *harness.state_mut() = true;
+    harness.run();
+    let area = marks(&harness.output().shapes);
+    assert_eq!(
+        area.fills,
+        [theme.accent().gamma_multiply(0.15); 2],
+        "each run fills at 15 %"
+    );
+}
+
+/// The straight segments one frame painted: their ends and stroke.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only segments are dashes here, and egui adds more"
+)]
+fn segments(shapes: &[egui::epaint::ClippedShape]) -> Vec<([egui::Pos2; 2], egui::Stroke)> {
+    fn walk(shape: &egui::Shape, found: &mut Vec<([egui::Pos2; 2], egui::Stroke)>) {
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    walk(shape, found);
+                }
+            }
+            egui::Shape::LineSegment { points, stroke } => found.push((*points, *stroke)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in shapes {
+        walk(&clipped.shape, &mut found);
+    }
+    found
+}
+
+/// The filled rectangles one frame painted.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only rectangles are bands here, and egui adds more"
+)]
+fn filled_rects(shapes: &[egui::epaint::ClippedShape]) -> Vec<(egui::Rect, egui::Color32)> {
+    shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => Some((rect.rect, rect.fill)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn referenced(tone: Option<rusty_components::Tone>) -> Harness<'static> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui(move |ui| {
+            let mut target = Reference::line("goal", "Target", 40.0);
+            if let Some(tone) = tone {
+                target = target.tone(tone);
+            }
+            let _ = BarChart::new("fruit", "Crates sold")
+                .categories(["Q1", "Q2"])
+                .series(BarSeries::new("apples", "Apples", [42.0, 55.0]))
+                .reference(target)
+                .reference(Reference::band("normal", "Normal", 10.0, 20.0))
+                .reference(Reference::line("far", "Far", 9000.0))
+                .show(ui);
+        });
+    harness.run();
+    harness
+}
+
+// RC-CHART-9.1: a reference line is a 1.5 px line dashed 6 4 across the plot in the text color or
+// its tone's, a band a 12 % fill, each labelled extra small and medium; a line beyond the axis
+// draws nothing.
+#[test]
+fn rc_chart_9_1_references_draw_dashed_lines_and_bands() {
+    let harness = referenced(None);
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let shapes = &harness.output().shapes;
+    let dashes: Vec<([egui::Pos2; 2], egui::Stroke)> = segments(shapes)
+        .into_iter()
+        .filter(|(_, stroke)| stroke.color == theme.text() && (stroke.width - 1.5).abs() < 0.01)
+        .collect();
+    assert!(
+        dashes.len() > 10,
+        "dashed across the plot: {}",
+        dashes.len()
+    );
+    let first = dashes.first().map(|(ends, _)| *ends).unwrap_or_default();
+    assert!(
+        (first[0].distance(first[1]) - 6.0).abs() < 0.01,
+        "6 px dashes: {first:?}"
+    );
+    assert!(
+        dashes
+            .iter()
+            .all(|(ends, _)| (ends[0].y - first[0].y).abs() < 0.01),
+        "one line"
+    );
+    let band = theme.text().gamma_multiply(0.12);
+    assert_eq!(
+        filled_rects(shapes)
+            .iter()
+            .filter(|rect| rect.1 == band)
+            .count(),
+        1,
+        "the band"
+    );
+    for label in ["Target", "Normal"] {
+        let painted = crate::drawing::painted_text(&harness, label);
+        assert_eq!(painted.color, theme.text(), "{label}");
+        assert_eq!(
+            painted.format.font_id,
+            theme.font(theme.tokens.font_size_xs, rusty_theme::Weight::Medium)
+        );
+    }
+    assert!(
+        crate::drawing::painted_texts(&harness)
+            .iter()
+            .all(|text| text.text != "Far"),
+        "a line beyond the axis draws nothing"
+    );
+    let toned = referenced(Some(rusty_components::Tone::Danger));
+    let danger = rusty_components::Tone::Danger.color(&theme);
+    assert!(
+        segments(&toned.output().shapes)
+            .iter()
+            .any(|(_, stroke)| stroke.color == danger && (stroke.width - 1.5).abs() < 0.01),
+        "in its tone's color"
+    );
+}
+
+// RC-CHART-9.2: references take no focus or pointer, and the summary lists them.
+#[test]
+fn rc_chart_9_2_references_are_read_in_the_summary_only() {
+    let mut harness = referenced(None);
+    let figure = harness.get_by_role_and_label(Role::Figure, "Crates sold");
+    let description = figure.accesskit_node().description().unwrap_or_default();
+    assert!(
+        description.contains("Marked: Target: 40") && description.contains("Normal: 10 to 20"),
+        "{description}"
+    );
+    assert!(
+        harness.query_by_label_contains("Target").is_none(),
+        "no node of its own"
+    );
+    let label = crate::drawing::painted_text(&harness, "Target").rect;
+    harness.hover_at(label.center());
+    harness.run();
+    assert!(
+        harness.query_by_label_contains("Target").is_none(),
+        "hovering it opens nothing"
+    );
+}
+
+fn levels_chart(
+    series: Vec<LineSeries>,
+    configure: fn(LineChart) -> LineChart,
+) -> Harness<'static> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui(move |ui| {
+            let mut chart = LineChart::new("levels", "Levels");
+            for one in series.clone() {
+                chart = chart.series(one);
+            }
+            let _ = configure(chart).show(ui);
+        });
+    harness.run();
+    harness
+}
+
+fn level(id: &str, values: &[f64]) -> LineSeries {
+    LineSeries::new(id, id, (1..).map(f64::from).zip(values.iter().copied()))
+}
+
+// RC-CHART-4.1: series take the category colors by their place among all series, which hiding
+// another keeps; a toned series takes its tone's color, the neutral tone the strong border.
+#[test]
+fn rc_chart_4_1_series_colors_follow_their_place_and_tone() {
+    use rusty_components::Tone;
+    let mut harness = levels_chart(
+        vec![
+            level("First", &[1.0, 2.0]),
+            level("Second", &[2.0, 3.0]),
+            level("Third", &[3.0, 4.0]).tone(Tone::Success),
+            level("Fourth", &[4.0, 5.0]).tone(Tone::Neutral),
+        ],
+        |chart| chart,
+    );
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let colors = |harness: &Harness<'_>| -> Vec<egui::Color32> {
+        marks(&harness.output().shapes)
+            .lines
+            .iter()
+            .map(|line| line.2)
+            .collect()
+    };
+    let category = |slot| rusty_components::series_color(&theme, slot, None);
+    assert_eq!(
+        colors(&harness),
+        [category(0), category(1), Tone::Success.color(&theme)],
+        "the neutral series is dashed, not a line"
+    );
+    assert!(
+        segments(&harness.output().shapes)
+            .iter()
+            .any(|(_, stroke)| stroke.color == theme.border_strong()),
+        "the neutral tone takes the strong border"
+    );
+    harness.get_by_role_and_label(Role::Button, "First").click();
+    harness.run();
+    assert_eq!(
+        colors(&harness),
+        [category(1), Tone::Success.color(&theme)],
+        "the second keeps its color once the first hides"
+    );
+}
+
+// RC-CHART-6.2: each series draws a 2 px line in x order and a 3 px point on each value, filled
+// with the canvas and stroked 2 px in the series color; the neutral tone is dashed 4 4, and the
+// area variant fills under each line at 15 %.
+#[test]
+fn rc_chart_6_2_lines_points_dashes_and_areas() {
+    let harness = levels_chart(
+        vec![
+            LineSeries::new("a", "Level", [(3.0, 5.0), (1.0, 3.0), (2.0, 4.0)]),
+            level("Quiet", &[1.0, 1.0]).tone(rusty_components::Tone::Neutral),
+        ],
+        |chart| chart,
+    );
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let color = rusty_components::series_color(&theme, 0, None);
+    let drawn = marks(&harness.output().shapes);
+    let [(points, width, stroke)] = drawn.lines.as_slice() else {
+        panic!("one line: {drawn:?}");
+    };
+    assert!((width - 2.0).abs() < 0.01 && *stroke == color);
+    assert!(
+        points.windows(2).all(|pair| pair[0].x < pair[1].x),
+        "in x order: {points:?}"
+    );
+    let rings: Vec<egui::epaint::CircleShape> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Circle(circle) = &clipped.shape
+                && circle.stroke.color == color
+            {
+                Some(*circle)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(rings.len(), 3, "a point per value");
+    assert!(rings.iter().all(|ring| ring.fill == theme.canvas()
+        && (ring.stroke.width - 2.0).abs() < 0.01
+        && (ring.radius + ring.stroke.width / 2.0 - 3.0).abs() < 0.01));
+    let dashes: Vec<([egui::Pos2; 2], egui::Stroke)> = segments(&harness.output().shapes)
+        .into_iter()
+        .filter(|(_, stroke)| {
+            stroke.color == theme.border_strong() && (stroke.width - 2.0).abs() < 0.01
+        })
+        .collect();
+    // The legend's dashed swatch is drawn too, at its own dash; the plot's dashes are 4 px.
+    let fours = dashes
+        .iter()
+        .filter(|(ends, _)| (ends[0].distance(ends[1]) - 4.0).abs() < 0.01)
+        .count();
+    assert!(fours > 2, "dashed 4 4 across the plot: {dashes:?}");
+    let area = levels_chart(vec![level("Level", &[3.0, 4.0, 5.0])], |chart| {
+        chart.variant(rusty_components::LineVariant::Area)
+    });
+    assert_eq!(
+        marks(&area.output().shapes).fills,
+        [color.gamma_multiply(0.15)]
+    );
+}
+
+// RC-CHART-6.3: a y that is not finite breaks the line, unless `connects_missing` draws across it.
+#[test]
+fn rc_chart_6_3_a_missing_value_breaks_the_line() {
+    let values = [3.0, 4.0, f64::NAN, 6.0, 7.0];
+    let runs = |harness: &Harness<'_>| -> Vec<usize> {
+        marks(&harness.output().shapes)
+            .lines
+            .iter()
+            .map(|line| line.0.len())
+            .collect()
+    };
+    let broken = levels_chart(vec![level("Level", &values)], |chart| chart);
+    assert_eq!(runs(&broken), [2, 2]);
+    assert!(
+        broken.query_by_label_contains("Level, 3:").is_none(),
+        "no name"
+    );
+    let joined = levels_chart(vec![level("Level", &values)], |chart| {
+        chart.connects_missing(true)
+    });
+    assert_eq!(runs(&joined), [4]);
+}

@@ -395,3 +395,64 @@ fn the_highlighted_preset_is_the_active_one() {
     harness.run();
     assert!(active(&harness, "Tomorrow"));
 }
+
+/// The text painted after the trigger, in the muted small type.
+fn absolute_after(harness: &Harness<'_, State>) -> Vec<String> {
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let trigger = harness.get_by_role_and_label(Role::ComboBox, "Due").rect();
+    crate::drawing::painted_texts(harness)
+        .into_iter()
+        .filter(|text| {
+            text.rect.left() >= trigger.right()
+                && text.color == theme.muted()
+                && (text.format.font_id.size - theme.tokens.font_size_sm).abs() < 0.01
+        })
+        .map(|text| text.text)
+        .collect()
+}
+
+// RC-RELATIVE-DATE-FIELD-1.1: the trigger is a combo box named by the label, its value the words
+// it shows, ending in a chevron; then the absolute date in the muted small type, for a date, a
+// date and time, or a range's two dates.
+#[test]
+fn rc_relative_date_field_1_1_the_trigger_and_the_date() {
+    let harness = date(Some("2026-03-06"), |field| field);
+    assert_eq!(trigger_text(&harness), "Tomorrow");
+    assert_eq!(absolute_after(&harness), ["Mar 6, 2026"]);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let trigger = harness.get_by_role_and_label(Role::ComboBox, "Due").rect();
+    let words = crate::drawing::painted_text(&harness, "Tomorrow").rect;
+    let chevron = crate::drawing::points_in(&harness.output().shapes, theme.muted())
+        .into_iter()
+        .any(|point| trigger.contains(point) && point.x > trigger.right() - 30.0);
+    assert!(chevron, "a chevron at the trigger's end");
+    assert!(trigger.contains_rect(words), "the words inside the trigger");
+
+    let timed = Harness::new_ui_state(
+        |ui, state: &mut State| {
+            let response = RelativeDateField::date_time("Due", &mut state.value)
+                .now(now())
+                .show(ui);
+            record(state, &response);
+        },
+        State {
+            value: Some("2026-03-05T07:10".to_owned()),
+            ..State::default()
+        },
+    );
+    assert_eq!(absolute_after(&timed), ["Mar 5, 2026, 7:10 AM"]);
+
+    let range = Harness::new_ui_state(
+        |ui, state: &mut State| {
+            let response = RelativeDateField::date_range("Due", &mut state.range)
+                .now(now())
+                .show(ui);
+            record(state, &response);
+        },
+        State {
+            range: Some(DateRange::new("2026-02-27", "2026-03-05")),
+            ..State::default()
+        },
+    );
+    assert_eq!(absolute_after(&range), ["Feb 27, 2026 – Mar 5, 2026"]);
+}

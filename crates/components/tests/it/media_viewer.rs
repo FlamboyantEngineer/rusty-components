@@ -387,3 +387,200 @@ fn the_stage_draws_no_border() {
     });
     assert!(!outlined, "a border around the stage at {stage:?}");
 }
+
+/// Serves `slow://` addresses as still loading and `ready://wide` like `test://wide`.
+struct SlowImages;
+
+impl ImageLoader for SlowImages {
+    fn id(&self) -> &'static str {
+        "media-test-slow-images"
+    }
+
+    fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
+        match uri {
+            "ready://wide" => Ok(ImagePoll::Ready {
+                image: Arc::new(ColorImage::filled([400, 200], egui::Color32::GREEN)),
+            }),
+            other if other.starts_with("slow://") => Ok(ImagePoll::Pending { size: None }),
+            _ => Err(LoadError::NotSupported),
+        }
+    }
+
+    fn forget(&self, _uri: &str) {}
+
+    fn forget_all(&self) {}
+
+    fn byte_size(&self) -> usize {
+        0
+    }
+}
+
+struct Held {
+    items: Vec<MediaItem>,
+    selected: String,
+    zoom: f64,
+    asked: Vec<f64>,
+}
+
+fn held(zoom: f64) -> Harness<'static, Held> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(900.0, 700.0))
+        .build_ui_state(
+            |ui, host: &mut Held| {
+                ui.ctx().add_image_loader(Arc::new(TestImages));
+                ui.ctx().add_image_loader(Arc::new(SlowImages));
+                let mut open = true;
+                let response = MediaViewer::new("viewer", &host.items)
+                    .selected(&mut host.selected)
+                    .zoom(&mut host.zoom)
+                    .show(ui.ctx(), &mut open);
+                host.asked.extend(response.zoom_requested);
+            },
+            Held {
+                items: items(),
+                selected: String::new(),
+                zoom,
+                asked: Vec::new(),
+            },
+        );
+    harness.run();
+    harness
+}
+
+// RC-MEDIA-VIEWER-2.6: the caller holds the zoom; one that is not finite and above 0 shows as
+// 100%; every request is reported, and moving to another item asks for the default.
+#[test]
+fn rc_media_viewer_2_6_the_caller_holds_the_zoom() {
+    for broken in [f64::NAN, 0.0, -5.0, f64::INFINITY] {
+        let harness = held(broken);
+        crate::drawing::painted_text(&harness, "100%");
+    }
+    let mut harness = held(250.0);
+    crate::drawing::painted_text(&harness, "250%");
+    harness.key_press(Key::Equals);
+    harness.run();
+    let asked = harness.state().asked.clone();
+    assert_eq!(asked.len(), 1, "one request: {asked:?}");
+    assert!(
+        asked.first().is_some_and(|level| *level > 250.0),
+        "{asked:?}"
+    );
+    harness.state_mut().zoom = 250.0;
+    harness.run();
+    crate::drawing::painted_text(&harness, "250%");
+    harness.state_mut().asked.clear();
+    harness.get_by_role_and_label(Role::Button, "Next").click();
+    harness.run();
+    assert_eq!(
+        harness.state().asked,
+        [100.0],
+        "the next item asks for the default"
+    );
+}
+
+// RC-MEDIA-VIEWER-2.7: a new address for the same item keeps the zoom, the turn and the decoded
+// size while it loads, and the view once it has.
+#[test]
+fn rc_media_viewer_2_7_a_refresh_keeps_the_view() {
+    let mut harness = harness(items());
+    harness.key_press(Key::Equals);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Rotate clockwise")
+        .click();
+    harness.run();
+    let zoom: Vec<String> = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .map(|text| text.text)
+        .filter(|text| text.ends_with('%'))
+        .collect();
+    let before = harness
+        .get_by_role_and_label(Role::Image, "wide.png")
+        .rect();
+    assert!(before.height() > before.width(), "turned: {before:?}");
+    harness.ctx.add_image_loader(Arc::new(SlowImages));
+    if let Some(item) = harness.state_mut().items.first_mut() {
+        item.src = "slow://wide".to_owned();
+    }
+    harness.run();
+    assert_eq!(harness.state().status, MediaStatus::Loading);
+    let loading: Vec<String> = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .map(|text| text.text)
+        .filter(|text| text.ends_with('%'))
+        .collect();
+    assert_eq!(loading, zoom, "the zoom stays while it loads");
+    if let Some(item) = harness.state_mut().items.first_mut() {
+        item.src = "ready://wide".to_owned();
+    }
+    harness.run();
+    harness.run();
+    let after = harness
+        .get_by_role_and_label(Role::Image, "wide.png")
+        .rect();
+    assert!(
+        (after.center() - before.center()).length() < 1.0
+            && (after.size() - before.size()).length() < 1.0,
+        "the same view: {before:?} then {after:?}"
+    );
+}
+
+// RC-MEDIA-VIEWER-3.2: without a renderer, or when it draws nothing, the stage shows the type's
+// glyph and says no preview is available; a renderer that draws replaces them.
+#[test]
+fn rc_media_viewer_3_2_no_preview() {
+    for draws in [false, true] {
+        let mut harness = Harness::builder()
+            .with_size(vec2(900.0, 700.0))
+            .build_ui_state(
+                move |ui, host: &mut Host| {
+                    let mut render = |ui: &mut egui::Ui, item: &MediaItem| {
+                        if draws {
+                            ui.label(format!("Pages of {}", item.name));
+                        }
+                        draws
+                    };
+                    let _ = MediaViewer::new("viewer", &host.items)
+                        .selected(&mut host.selected)
+                        .render_item(&mut render)
+                        .show(ui.ctx(), &mut host.open);
+                },
+                Host {
+                    items: items(),
+                    open: true,
+                    selected: "notes".to_owned(),
+                    events: Vec::new(),
+                    status: MediaStatus::Loading,
+                },
+            );
+        harness.run();
+        harness.run();
+        let message = harness.query_by_label("No preview is available for this file.");
+        let rendered = harness.query_by_label("Pages of notes.pdf");
+        assert_eq!(
+            message.is_some(),
+            !draws,
+            "the message (renderer draws {draws})"
+        );
+        assert_eq!(rendered.is_some(), draws);
+        if !draws {
+            let text =
+                crate::drawing::painted_text(&harness, "No preview is available for this file.");
+            // The 24 px glyph sits centred 8 px above the message.
+            let glyph = egui::Rect::from_center_size(
+                egui::pos2(text.rect.center().x, text.rect.top() - 8.0 - 12.0),
+                vec2(26.0, 26.0),
+            );
+            let drawn = harness
+                .output()
+                .shapes
+                .iter()
+                .filter(|clipped| {
+                    let bounds = clipped.shape.visual_bounding_rect();
+                    bounds.is_positive() && glyph.contains_rect(bounds)
+                })
+                .count();
+            assert!(drawn > 0, "the type glyph above the message");
+        }
+    }
+}

@@ -1169,3 +1169,74 @@ fn plain_references_and_citations_are_reported() {
         assert_eq!(std::mem::take(harness.state_mut()), [href], "{name}");
     }
 }
+
+// RC-CHAT-SOURCES-2.1: a marker is `[n]` at 0.75 em, medium weight, accent ink, 1 px after the
+// text before it, underlined on hover; a link named "Source n: <title>" opening a safe URL, else a
+// button of that name.
+#[test]
+fn rc_chat_sources_2_1_the_marker() {
+    let sources = [
+        source("Grain storage", Some("https://example.com/grain")),
+        source("Unsafe", Some("javascript:alert(1)")),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 80.0))
+        .build_ui(move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.label("Rye keeps");
+                ui.add(rusty_components::ChatCitation::new(1, &sources[0]));
+                ui.label(" and ");
+                ui.add(rusty_components::ChatCitation::new(2, &sources[1]));
+            });
+        });
+    harness.run_steps(2);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let marker = crate::drawing::painted_text(&harness, "[1]");
+    assert_eq!(marker.color, theme.accent_ink());
+    assert_eq!(
+        marker.format.font_id,
+        theme.font(
+            theme.tokens.font_size_md * 0.75,
+            rusty_theme::Weight::Medium
+        )
+    );
+    let before = crate::drawing::painted_text(&harness, "Rye keeps").rect;
+    assert!(
+        (marker.rect.left() - before.right() - 1.0).abs() < 0.01,
+        "{before:?} {:?}",
+        marker.rect
+    );
+    let underline = |harness: &Harness<'_>| {
+        harness.output().shapes.iter().any(|clipped| {
+            matches!(
+                &clipped.shape,
+                egui::Shape::LineSegment { stroke, .. } if stroke.color == theme.accent_ink()
+            )
+        })
+    };
+    assert!(!underline(&harness), "no underline at rest");
+    let link = harness.get_by_role_and_label(Role::Link, "Source 1: Grain storage");
+    link.hover();
+    harness.run_steps(2);
+    assert!(underline(&harness), "underlined on hover");
+    harness
+        .get_by_role_and_label(Role::Link, "Source 1: Grain storage")
+        .click();
+    harness.step();
+    let opened: Vec<String> = harness
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
+            egui::OutputCommand::CopyText(_)
+            | egui::OutputCommand::TextSelectionSettled(_)
+            | egui::OutputCommand::CopyImage(_) => None,
+        })
+        .collect();
+    assert_eq!(opened, ["https://example.com/grain"]);
+    harness.get_by_role_and_label(Role::Button, "Source 2: Unsafe");
+}

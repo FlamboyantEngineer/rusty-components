@@ -273,3 +273,229 @@ fn rc_attachment_2_files_shown_before_leave_no_state() {
     let later = (3..9).map(&mut kept).last();
     assert_eq!(first, later);
 }
+
+type Parts = fn() -> rusty_components::AttachmentParts;
+
+/// A composed attachment in a wide row, recording the actions pressed.
+fn composed(parts: Parts) -> Harness<'static, Vec<usize>> {
+    Harness::builder()
+        .with_size(egui::vec2(600.0, 400.0))
+        .build_ui_state(
+            move |ui, pressed: &mut Vec<usize>| {
+                pressed.extend(parts().show(ui).action);
+            },
+            Vec::new(),
+        )
+}
+
+/// The rectangles filled in `fill`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's shapes: only filled rectangles are read"
+)]
+fn filled(harness: &Harness<'_, Vec<usize>>, fill: egui::Color32) -> Vec<egui::Rect> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == fill => Some(rect.rect),
+            _ => None,
+        })
+        .collect()
+}
+
+// RC-ATTACHMENT-3.1: media beside a medium title and a small muted description, ghost actions at
+// the end reported by index; sizes set the media box; vertical puts square media above in a
+// 140 px attachment; an error draws the border, media and description in the danger tone.
+#[test]
+fn rc_attachment_3_1_composed_attachments() {
+    use rusty_components::{AttachmentParts, AttachmentPartsSize, Glyph};
+    let mut harness = composed(|| {
+        AttachmentParts::new("plan.pdf")
+            .description("1.5 KB")
+            .glyph(Glyph::Document)
+            .action(Glyph::ArrowDownTray, "Download")
+            .action(Glyph::XMark, "Remove")
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let media = filled(&harness, theme.hover());
+    assert_eq!(media.len(), 1, "one media box: {media:?}");
+    let media = media.first().copied().unwrap_or(egui::Rect::NOTHING);
+    assert_eq!(
+        media.size(),
+        egui::vec2(32.0, 32.0),
+        "the default box is 32 px"
+    );
+    let title = crate::drawing::painted_text(&harness, "plan.pdf");
+    let description = crate::drawing::painted_text(&harness, "1.5 KB");
+    assert!(title.rect.left() > media.right(), "beside the media");
+    assert!(
+        description.rect.top() >= title.rect.bottom() - 1.0,
+        "under the title"
+    );
+    assert_eq!(
+        title.format.font_id,
+        theme.font(theme.tokens.font_size_md, rusty_theme::Weight::Medium)
+    );
+    assert_eq!(description.color, theme.muted());
+    assert!((description.format.font_id.size - theme.tokens.font_size_sm).abs() < 0.01);
+    let remove = harness.get_by_role_and_label(Role::Button, "Remove");
+    assert!(
+        remove.rect().left() > title.rect.right(),
+        "actions at the end"
+    );
+    remove.click();
+    harness.run();
+    assert_eq!(harness.state(), &vec![1], "reported by index");
+
+    for (size, side) in [
+        (AttachmentPartsSize::Sm, 24.0),
+        (AttachmentPartsSize::Xs, 18.0),
+    ] {
+        let build: Parts = match size {
+            AttachmentPartsSize::Sm => || {
+                AttachmentParts::new("a.txt")
+                    .glyph(Glyph::Document)
+                    .size(AttachmentPartsSize::Sm)
+            },
+            AttachmentPartsSize::Xs | AttachmentPartsSize::Md => || {
+                AttachmentParts::new("a.txt")
+                    .glyph(Glyph::Document)
+                    .size(AttachmentPartsSize::Xs)
+            },
+        };
+        let mut small = composed(build);
+        small.run();
+        let boxes = filled(&small, theme.hover());
+        assert_eq!(
+            boxes.iter().map(egui::Rect::size).collect::<Vec<_>>(),
+            [egui::vec2(side, side)]
+        );
+    }
+
+    let mut vertical = composed(|| {
+        AttachmentParts::new("photo.png")
+            .glyph(Glyph::Photo)
+            .vertical(true)
+    });
+    vertical.run();
+    let media = filled(&vertical, theme.hover())
+        .first()
+        .copied()
+        .unwrap_or(egui::Rect::NOTHING);
+    let title = crate::drawing::painted_text(&vertical, "photo.png");
+    assert!(
+        (media.width() - media.height()).abs() < 0.5,
+        "square media: {media:?}"
+    );
+    assert!(
+        title.rect.top() >= media.bottom(),
+        "the title under the media"
+    );
+    let outer = crate::drawing::rings_in(&vertical.output().shapes, theme.border());
+    assert!(
+        outer
+            .iter()
+            .any(|(rect, _)| (rect.width() - 140.0).abs() < 1.5),
+        "140 px wide: {outer:?}"
+    );
+
+    let mut failed = composed(|| {
+        AttachmentParts::new("big.zip")
+            .description("Too large")
+            .glyph(Glyph::Document)
+            .status(AttachmentStatus::Error)
+    });
+    failed.run();
+    let danger = theme.tokens.danger.color();
+    assert!(
+        !crate::drawing::rings_in(&failed.output().shapes, danger).is_empty(),
+        "danger border"
+    );
+    assert_eq!(
+        crate::drawing::painted_text(&failed, "Too large").color,
+        danger
+    );
+    let tint =
+        rusty_theme::Theme::mix(egui::Color32::TRANSPARENT, danger, theme.tokens.tint_subtle);
+    assert_eq!(
+        filled(&failed, tint).len(),
+        1,
+        "the media on the danger tint"
+    );
+    assert!(
+        !crate::drawing::outline(&failed.output().shapes, danger).is_empty(),
+        "the glyph in the danger tone"
+    );
+}
+
+fn group(width: f32) -> Harness<'static, Vec<usize>> {
+    Harness::builder()
+        .with_size(egui::vec2(width, 200.0))
+        .build_ui_state(
+            |ui, _: &mut Vec<usize>| {
+                rusty_components::attachment_group(ui, "files", |ui| {
+                    for name in ["one.txt", "two.txt", "three.txt"] {
+                        let _ = rusty_components::AttachmentParts::new(name).show(ui);
+                    }
+                });
+            },
+            Vec::new(),
+        )
+}
+
+// RC-ATTACHMENT-3.2: a group lays attachments in a row 8 px apart that scrolls sideways when they
+// do not fit.
+#[test]
+fn rc_attachment_3_2_a_group_is_a_scrolling_row() {
+    let mut wide = group(800.0);
+    wide.run();
+    let theme = rusty_theme::Theme::of_ctx(&wide.ctx);
+    let mut frames: Vec<egui::Rect> =
+        crate::drawing::rings_in(&wide.output().shapes, theme.border())
+            .into_iter()
+            .map(|(rect, _)| rect)
+            .collect();
+    frames.sort_by(|a, b| a.left().total_cmp(&b.left()));
+    assert_eq!(frames.len(), 3, "{frames:?}");
+    for pair in frames.windows(2) {
+        if let [left, right] = pair {
+            assert!(
+                (right.left() - left.right() - 8.0).abs() < 1.5,
+                "8 px apart: {pair:?}"
+            );
+            assert!(
+                (right.top() - left.top()).abs() < 0.5,
+                "one row: {frames:?}"
+            );
+        }
+    }
+    // In a narrow window the last attachment runs past the edge, clipped by the row that
+    // scrolls.
+    let mut narrow = group(150.0);
+    narrow.run();
+    let last = narrow
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape {
+                rect.stroke.color == theme.border() && rect.stroke.width > 0.0
+            } else {
+                false
+            }
+        })
+        .max_by(|a, b| {
+            a.shape
+                .visual_bounding_rect()
+                .right()
+                .total_cmp(&b.shape.visual_bounding_rect().right())
+        })
+        .map(|clipped| (clipped.shape.visual_bounding_rect(), clipped.clip_rect));
+    assert!(
+        last.is_some_and(|(rect, clip)| rect.right() > 150.0 && clip.right() <= 150.5),
+        "the row overflows into a clip: {last:?}"
+    );
+}

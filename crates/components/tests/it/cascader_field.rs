@@ -318,3 +318,98 @@ fn retry_is_reached_with_tab() {
     harness.run();
     assert!(focused(&harness, "Outer isles"));
 }
+
+/// RC-CASCADER-FIELD-1.2: ids are compared within their level; a disabled option is marked and
+/// never chosen; an option shows its icon, label and description, and a branch its forward glyph
+/// and "Opens more options" outside its name.
+#[test]
+fn rc_cascader_field_1_2_options_within_their_level() {
+    let shared = || {
+        vec![
+            rusty_components::CascaderOption::new("a", "Upper")
+                .icon(rusty_components::Glyph::Folder)
+                .description("The first level")
+                .children([
+                    rusty_components::CascaderOption::new("a", "Lower"),
+                    rusty_components::CascaderOption::new("b", "Closed").disabled(true),
+                ]),
+        ]
+    };
+    let mut harness = Harness::new_ui_state(
+        move |ui, state: &mut State| {
+            let options = shared();
+            let response = CascaderField::new("Place", &mut state.value)
+                .options(&options)
+                .show(ui);
+            state.changes += usize::from(response.changed);
+        },
+        State {
+            value: Some(vec!["a".to_owned(), "a".to_owned()]),
+            options: Vec::new(),
+            changes: 0,
+            open: false,
+            loads: Vec::new(),
+        },
+    );
+    harness.run();
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Button, "Place")
+            .accesskit_node()
+            .value()
+            .as_deref(),
+        Some("Upper / Lower"),
+        "the same id at two levels"
+    );
+    open(&mut harness);
+    assert!(
+        focused(&harness, "Lower"),
+        "opens at the leaf of the second level"
+    );
+    let upper = harness.get_by_role_and_label(Role::ListBoxOption, "Upper");
+    assert_eq!(
+        upper.accesskit_node().description().as_deref(),
+        Some("The first level. Opens more options"),
+        "its description, then the branch's"
+    );
+    assert_eq!(
+        upper.accesskit_node().label().as_deref(),
+        Some("Upper"),
+        "outside its name"
+    );
+    let painted: Vec<String> = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .map(|text| text.text)
+        .collect();
+    assert!(
+        painted.iter().any(|text| text == "The first level"),
+        "{painted:?}"
+    );
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let rect = upper.rect();
+    let ink: Vec<egui::Pos2> = [theme.muted(), theme.text()]
+        .into_iter()
+        .flat_map(|color| crate::drawing::points_in(&harness.output().shapes, color))
+        .filter(|point| rect.contains(*point))
+        .collect();
+    assert!(
+        ink.iter().any(|point| point.x < rect.left() + 30.0),
+        "the icon at the start"
+    );
+    assert!(
+        ink.iter().any(|point| point.x > rect.right() - 30.0),
+        "the forward glyph at the end"
+    );
+    let closed = harness.get_by_role_and_label(Role::ListBoxOption, "Closed");
+    assert!(closed.accesskit_node().is_disabled(), "marked disabled");
+    closed.click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().changes, 0, "never chosen");
+    harness
+        .get_by_role_and_label(Role::ListBoxOption, "Lower")
+        .focus();
+    harness.run();
+    press(&mut harness, Key::ArrowDown);
+    assert!(!focused(&harness, "Closed"), "the arrows skip it");
+}

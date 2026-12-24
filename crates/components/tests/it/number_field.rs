@@ -822,3 +822,50 @@ fn the_number_field_is_a_whole_field() {
         "{description:?}"
     );
 }
+
+/// Presses the up arrow `times` in the field named `label` and returns the value.
+fn arrowed_up(harness: &mut Harness<'_, One>, label: &str, times: usize) -> Option<Decimal> {
+    harness
+        .get_by_role_and_label(Role::TextInput, label)
+        .focus();
+    harness.run();
+    for _ in 0..times {
+        harness.key_press(Key::ArrowUp);
+        harness.run();
+    }
+    harness.state().value
+}
+
+// RC-NUMBER-FIELD-3.1: the rules take a `Decimal` or an integer; with a step the values lie on a
+// grid counted from `min`, or 0; without one the arrows add 1.
+#[test]
+fn rc_number_field_3_1_the_grid_of_the_step() {
+    let mut from_min = harness(Some(d("3")), |value| {
+        NumberField::new("Level", value)
+            .min(d("3"))
+            .max(100)
+            .step(5)
+    });
+    assert_eq!(
+        arrowed_up(&mut from_min, "Level", 2),
+        Some(d("13")),
+        "3, 8, 13"
+    );
+    let mut from_zero = harness(Some(d("5")), |value| {
+        NumberField::new("Level", value).step(d("2.5"))
+    });
+    assert_eq!(
+        arrowed_up(&mut from_zero, "Level", 1),
+        Some(d("7.5")),
+        "on 2.5's grid from 0"
+    );
+    let mut no_grid = harness(Some(d("2.25")), |value| NumberField::new("Level", value));
+    assert_eq!(
+        arrowed_up(&mut no_grid, "Level", 2),
+        Some(d("4.25")),
+        "adds 1 each time"
+    );
+    no_grid.key_press(Key::ArrowDown);
+    no_grid.run();
+    assert_eq!(no_grid.state().value, Some(d("3.25")));
+}

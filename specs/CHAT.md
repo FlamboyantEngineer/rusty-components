@@ -137,7 +137,9 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   reader's own messages that are not deleted, oldest first, as `chat_prompts` lists them (the
   controller's `composer.history`, UIC-CHAT-12.6): a message's text parts joined by a blank line,
   its pills moved to their place in the joined text, so a recalled message sends the same pills.
-- **4.3** `composer_start_controls` and `composer_end_controls` fill the row of controls.
+- **4.3** `composer_start_controls` and `composer_end_controls` fill the row of controls. Without
+  `composer_start_controls` the row starts with the attach button (with `accepts_files`) and,
+  between people, the emoji button.
 - **4.4** A send waits for the host: while `submission` is `Pending` the reply or edit stays; on
   `Idle` it ends; on `Failed` it stays for another try. It ends only while it is still the reply
   or edit that was sent and the composer still shows what was sent: words the reader added

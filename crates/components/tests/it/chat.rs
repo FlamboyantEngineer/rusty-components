@@ -2227,3 +2227,243 @@ fn rc_chat_transcript_2_messages_shown_before_leave_no_state() {
     let later = (3..9).map(&mut kept).last();
     assert_eq!(first, later);
 }
+
+/// A chat of `messages` among [`people`], read by "me", set up by `setup`; it notes Stop and
+/// attach.
+fn plain(
+    messages: Vec<ChatMessageData>,
+    setup: impl for<'a> Fn(Chat<'a>) -> Chat<'a> + 'static,
+) -> Harness<'static, Vec<&'static str>> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 640.0))
+        .build_ui_state(
+            move |ui, events: &mut Vec<&'static str>| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let participants = people();
+                let chat = Chat::new("chat", &messages, &participants, "me").now(NOW);
+                let out = setup(chat).show(ui);
+                if out.stopped {
+                    events.push("stopped");
+                }
+                if out.attach {
+                    events.push("attach");
+                }
+            },
+            Vec::new(),
+        );
+    harness.run_steps(4);
+    harness
+}
+
+fn labels_containing(harness: &Harness<'_, Vec<&'static str>>, part: &str) -> Vec<String> {
+    harness
+        .query_all_by_label_contains(part)
+        .filter_map(|node| node.accesskit_node().label())
+        .collect()
+}
+
+// RC-CHAT-3.1: the typing line names the participants typing, the reader left out; the reader
+// alone typing shows no line.
+#[test]
+fn rc_chat_3_1_the_typing_line_leaves_the_reader_out() {
+    let typing: &'static [String] =
+        Vec::leak(vec!["me".to_owned(), "ana".to_owned(), "ben".to_owned()]);
+    let harness = plain(conversation(), move |chat| chat.typing(typing));
+    assert_eq!(
+        labels_containing(&harness, "typing"),
+        ["Ana Lopez and Ben Okafor are typing\u{2026}"]
+    );
+    let alone: &'static [String] = Vec::leak(vec!["me".to_owned()]);
+    let harness = plain(conversation(), move |chat| chat.typing(alone));
+    assert_eq!(labels_containing(&harness, "typing"), Vec::<String>::new());
+}
+
+// RC-CHAT-3.3: under each message, the participants whose read position names it, the reader
+// left out.
+#[test]
+fn rc_chat_3_3_read_receipts_sit_under_the_message_read() {
+    let others: &'static [(String, String)] = Vec::leak(vec![("ben".to_owned(), "m1".to_owned())]);
+    let with_reader: &'static [(String, String)] = Vec::leak(vec![
+        ("ben".to_owned(), "m1".to_owned()),
+        ("me".to_owned(), "m1".to_owned()),
+    ]);
+    let none = plain(conversation(), |chat| chat.virtualized(false));
+    let read = plain(conversation(), move |chat| {
+        chat.read_positions(others).virtualized(false)
+    });
+    let also_me = plain(conversation(), move |chat| {
+        chat.read_positions(with_reader).virtualized(false)
+    });
+    assert_eq!(none.query_all_by_label("Ben Okafor").count(), 0);
+    let ben = read.get_by_label("Ben Okafor").rect();
+    let first = read.get_by_label("Who brings the map?").rect();
+    let second = read.get_by_label("I will bring it.").rect();
+    assert!(
+        ben.top() > first.bottom() && ben.bottom() < second.top(),
+        "under m1: {ben:?}"
+    );
+    assert_eq!(
+        also_me.query_all_by_label("Sam Rivera").count(),
+        read.query_all_by_label("Sam Rivera").count(),
+        "the reader is left out"
+    );
+}
+
+// RC-CHAT-2.6: `message_menu_icons` replaces a command's icon with a glyph or removes it.
+#[test]
+fn rc_chat_2_6_message_menu_icons() {
+    use rusty_components::{ChatMessageMenuAction, Glyph};
+    let icons: &'static [(ChatMessageMenuAction, Option<Glyph>)] = Vec::leak(vec![
+        (ChatMessageMenuAction::Copy, None),
+        (ChatMessageMenuAction::Reply, Some(Glyph::Star)),
+    ]);
+    let mut harness = plain(conversation(), move |chat| {
+        chat.composer(true).replies(true).message_menu_icons(icons)
+    });
+    harness.get_by_label("Who brings the map?").click();
+    harness.run_steps(4);
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F10);
+    harness.run_steps(4);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let icon_in = |label: &str| {
+        let row = harness.get_by_role_and_label(Role::MenuItem, label).rect();
+        let inside: Vec<egui::epaint::ClippedShape> = harness
+            .output()
+            .shapes
+            .iter()
+            .filter(|clipped| row.contains_rect(clipped.shape.visual_bounding_rect()))
+            .cloned()
+            .collect();
+        crate::drawing::outline(&inside, theme.text())
+    };
+    assert_eq!(
+        icon_in("Copy"),
+        Vec::<egui::Pos2>::new(),
+        "Copy's icon is removed"
+    );
+    crate::drawing::assert_draws_glyph(&icon_in("Reply"), Glyph::Star, 16.0, theme.text(), "Reply");
+}
+
+// RC-CHAT-4.1: the composer mentions the participants other than the reader and the commands,
+// takes `accepts_files` (attach) and is one box with extra-large corners.
+#[test]
+fn rc_chat_4_1_the_composer() {
+    let commands: &'static [rusty_components::ComposerSuggestion] =
+        Vec::leak(vec![rusty_components::ComposerSuggestion::new(
+            "summary", "summary",
+        )]);
+    let mut harness = plain(conversation(), move |chat| {
+        chat.composer(true)
+            .commands(commands)
+            .accepts_files(true)
+            .conversation("c1")
+    });
+    let input = (Role::MultilineTextInput, "Message");
+    harness.get_by_role_and_label(input.0, input.1).click();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(input.0, input.1)
+        .type_text("/sum");
+    harness.run_steps(3);
+    harness.get_by_label_contains("/summary");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(input.0, input.1)
+        .type_text(" @");
+    harness.run_steps(3);
+    let options: Vec<String> = harness
+        .query_all_by_role(Role::ListBoxOption)
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    assert!(
+        options.iter().any(|option| option.contains("Ana Lopez"))
+            && options.iter().all(|option| !option.contains("Sam Rivera")),
+        "{options:?}"
+    );
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let field = harness.get_by_role_and_label(input.0, input.1).rect();
+    let radius = theme.tokens.radius_xl;
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        boxes(&clipped.shape, &mut found);
+    }
+    assert!(
+        found.iter().any(|frame| frame.rect.contains_rect(field)
+            && (f32::from(frame.corner_radius.nw) - radius).abs() < 0.5
+            && frame.rect.width() > field.width()),
+        "one box with extra-large corners"
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Attach files")
+        .click();
+    harness.run_steps(2);
+    assert_eq!(harness.state(), &["attach"]);
+}
+
+// RC-CHAT-4.1: a pending reply offers Stop, which reports `stopped`; a disabled chat's composer
+// takes no words.
+#[test]
+fn rc_chat_4_1_stop_and_disabled() {
+    let mut pending = plain(conversation(), |chat| {
+        chat.composer(true)
+            .preset(ChatPreset::Assistant)
+            .pending(true)
+    });
+    pending.get_by_role_and_label(Role::Button, "Stop").click();
+    pending.run_steps(2);
+    assert_eq!(pending.state(), &["stopped"]);
+    let disabled = plain(conversation(), |chat| chat.composer(true).enabled(false));
+    assert!(
+        disabled
+            .get_by_role_and_label(Role::MultilineTextInput, "Message")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+// RC-CHAT-5.1: with a title the chat starts with a header holding the title, the participants
+// other than the reader and who is typing.
+#[test]
+fn rc_chat_5_1_the_header() {
+    let typing: &'static [String] = Vec::leak(vec!["ben".to_owned()]);
+    let harness = plain(conversation(), move |chat| {
+        chat.title("Saturday walk").typing(typing)
+    });
+    let heading = harness
+        .get_by_role_and_label(Role::Heading, "Saturday walk")
+        .rect();
+    let first = harness.get_by_label("Who brings the map?").rect();
+    assert!(heading.bottom() < first.top(), "the header comes first");
+    for name in ["Ana Lopez", "Ben Okafor", "Trip planner"] {
+        assert!(
+            harness.query_all_by_label(name).count() > 0,
+            "{name} is in the header"
+        );
+    }
+    let untitled = plain(conversation(), |chat| chat);
+    assert_eq!(
+        harness.query_all_by_label("Sam Rivera").count(),
+        untitled.query_all_by_label("Sam Rivera").count(),
+        "the header leaves the reader out"
+    );
+    let status = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .find(|text| {
+            text.text.contains("Ben Okafor is typing") && text.rect.center().y < first.top()
+        });
+    assert!(status.is_some(), "the header says who is typing");
+}
+
+/// The rectangles in `shape`, nested ones included.
+fn boxes(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
+    if let egui::Shape::Vec(shapes) = shape {
+        for shape in shapes {
+            boxes(shape, found);
+        }
+    } else if let egui::Shape::Rect(frame) = shape {
+        found.push(frame.clone());
+    }
+}

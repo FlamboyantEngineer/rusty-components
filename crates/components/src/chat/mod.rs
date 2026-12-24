@@ -2125,6 +2125,16 @@ impl<'a> Chat<'a> {
         ));
         if let Some(start) = self.start_controls.as_mut() {
             composer = composer.start_controls(|ui, controls| start(ui, controls));
+        } else {
+            // ui-components' own start controls (`renderStartControls`): the attach button,
+            // which shows only with `accepts_files`, and between people the emoji button
+            // (RC-CHAT-4.3).
+            composer = composer.start_controls(move |ui, controls| {
+                controls.attach(ui);
+                if !assistant {
+                    controls.emoji(ui);
+                }
+            });
         }
         if let Some(end) = self.end_controls.as_mut() {
             composer = composer.end_controls(|ui, controls| end(ui, controls));

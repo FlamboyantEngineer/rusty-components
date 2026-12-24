@@ -340,6 +340,84 @@ mod tests {
         }
     }
 
+    /// Runs one pass at `time` seconds and returns what `draw` returned.
+    fn pass_at<R>(ctx: &Context, time: f64, draw: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+        let input = egui::RawInput {
+            time: Some(time),
+            ..egui::RawInput::default()
+        };
+        let mut draw = Some(draw);
+        let mut out = None;
+        let mut output = ctx.run_ui(input, |ui| {
+            if let Some(draw) = draw.take() {
+                out = Some(draw(ui));
+            }
+        });
+        output.textures_delta.clear();
+        out
+    }
+
+    // RC-MOTION-1.4: durations are seconds, as egui takes them: a half-second tween is part way
+    // at a quarter second and done at half a second of egui's clock.
+    #[test]
+    fn durations_are_seconds() {
+        let ctx = Context::default();
+        let id = Id::unique("seconds");
+        let at = |time: f64, target: f32| {
+            pass_at(&ctx, time, |ui| {
+                tween(ui.ctx(), id, target, 0.5, Ease::Smooth)
+            })
+        };
+        assert_eq!(at(0.0, 0.0), Some(0.0));
+        let started = at(10.0, 1.0).unwrap_or_default();
+        assert!(started.abs() < 1e-4, "starts where it was: {started}");
+        let partway = at(10.25, 1.0).unwrap_or_default();
+        assert!(partway > 0.2 && partway < 0.95, "part way: {partway}");
+        assert_eq!(at(10.5, 1.0), Some(1.0), "done after half a second");
+    }
+
+    // RC-MOTION-1.6: a reveal eases a panel's height open and closed, its content clipped to it.
+    #[cfg(feature = "conversation")]
+    #[test]
+    fn a_reveal_eases_the_height_with_its_content_clipped() {
+        let ctx = Context::default();
+        let id = Id::unique("reveal");
+        let at = |time: f64, open: bool| {
+            pass_at(&ctx, time, |ui| {
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                let top = ui.cursor().min.y;
+                let clip = reveal(ui, id, open, 0.4, |ui| {
+                    ui.allocate_space(egui::vec2(50.0, 100.0));
+                    ui.clip_rect().height()
+                });
+                (ui.cursor().min.y - top, clip)
+            })
+            .unwrap_or_default()
+        };
+        assert_eq!(at(0.0, false), (0.0, None), "closed shows nothing");
+        let (height, _) = at(1.0, true);
+        assert!(
+            height < 0.5,
+            "the first pass measures and shows nothing: {height}"
+        );
+        let (height, clip) = at(1.25, true);
+        assert!(height > 5.0 && height < 95.0, "part open: {height}");
+        assert!(
+            clip.is_some_and(|clip| (clip - height).abs() < 1.0),
+            "clipped to it: {clip:?}"
+        );
+        let (height, _) = at(2.0, true);
+        assert!((height - 100.0).abs() < 0.5, "fully open: {height}");
+        let (height, _) = at(3.0, false);
+        assert!(
+            (height - 100.0).abs() < 0.5,
+            "closing starts fully open: {height}"
+        );
+        let (height, _) = at(3.15, false);
+        assert!(height > 5.0 && height < 95.0, "part closed: {height}");
+        assert_eq!(at(4.0, false), (0.0, None), "closed again");
+    }
+
     #[test]
     fn mix_meets_both_ends() {
         assert_eq!(mix(Color32::BLACK, Color32::WHITE, 0.0), Color32::BLACK);

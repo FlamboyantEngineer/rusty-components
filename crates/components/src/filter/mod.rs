@@ -409,6 +409,75 @@ mod tests {
         FilterField::new("count", "Count", FilterFieldType::Number)
     }
 
+    fn read(field: &FilterField) -> Vec<&'static str> {
+        field
+            .offered_operators()
+            .iter()
+            .map(|operator| operator.words())
+            .collect()
+    }
+
+    // RC-FILTER-BAR-1.1: each kind offers its operators in ui-components' order, or the field's
+    // own, and they read as words.
+    #[test]
+    fn each_kind_offers_its_operators() {
+        let of = |kind| FilterField::new("f", "F", kind);
+        assert_eq!(
+            read(&of(FilterFieldType::Text)),
+            [
+                "contains",
+                "does not contain",
+                "is",
+                "is not",
+                "starts with",
+                "is empty",
+                "is not empty"
+            ]
+        );
+        assert_eq!(
+            read(&number()),
+            [
+                "is",
+                "is not",
+                "is less than",
+                "is at most",
+                "is greater than",
+                "is at least",
+                "is between",
+                "is empty",
+                "is not empty"
+            ]
+        );
+        assert_eq!(
+            read(&of(FilterFieldType::Date)),
+            [
+                "is",
+                "is before",
+                "is after",
+                "is between",
+                "is empty",
+                "is not empty"
+            ]
+        );
+        assert_eq!(
+            read(&of(FilterFieldType::Choice)),
+            ["is any of", "is none of", "is empty", "is not empty"]
+        );
+        assert_eq!(
+            read(&of(FilterFieldType::Person)),
+            read(&of(FilterFieldType::Choice))
+        );
+        assert_eq!(read(&of(FilterFieldType::Boolean)), ["is"]);
+        assert_eq!(
+            number()
+                .operators([FilterOperator::Between])
+                .offered_operators(),
+            [FilterOperator::Between]
+        );
+    }
+
+    // RC-FILTER-BAR-1.2: a new condition takes the first operator and its empty value; a boolean
+    // starts true.
     #[test]
     fn a_new_condition_takes_the_first_operator_and_its_empty_value() {
         let condition = FilterCondition::new(&number());
@@ -421,6 +490,7 @@ mod tests {
         );
     }
 
+    // RC-FILTER-BAR-1.2: another operator keeps a value of its shape, else empties it.
     #[test]
     fn changing_the_operator_keeps_a_value_of_the_same_shape() {
         let field = number();
@@ -437,6 +507,8 @@ mod tests {
         );
     }
 
+    // RC-FILTER-BAR-1.2: completeness needs every part of the value: a range in order, a real
+    // day; a value of another shape is incomplete and shows as that shape's empty value.
     #[test]
     fn completeness_follows_the_value_shape() {
         let field = number();

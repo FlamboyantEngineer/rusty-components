@@ -585,3 +585,39 @@ fn an_emptied_draft_leaves_nothing_behind() {
         assert_eq!(stored(&harness), kept, "{default:?}");
     }
 }
+
+// RC-COMMENT-COMPOSER-2.4: suggestions are told apart by kind and id, a group's count follows its
+// description after a middle dot, another kind writes `@kind[Name](id)`, and a candidate that
+// cannot be written is left out.
+#[test]
+fn rc_comment_composer_2_4_kinds_of_mentions() {
+    let mut harness = answering(MentionSearch::Ready(vec![
+        MentionCandidate::new("1", "Ana Lopez"),
+        MentionCandidate::new("1", "Ana crew")
+            .kind("group")
+            .description("Walkers")
+            .count(4),
+        MentionCandidate::new("2", "Zed").kind("Bad"),
+    ]));
+    harness.run_steps(2);
+    harness.get_by_role(Role::MultilineTextInput).focus();
+    harness.run_steps(2);
+    harness.get_by_role(Role::MultilineTextInput).type_text("@");
+    harness.run_steps(3);
+    let options: Vec<String> = harness
+        .query_all_by_role(Role::ListBoxOption)
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    assert_eq!(
+        options.len(),
+        2,
+        "the same id of two kinds, and no Zed: {options:?}"
+    );
+    assert!(options.iter().all(|option| !option.contains("Zed")));
+    harness.get_by_label_contains("Walkers \u{b7} 4 members");
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(harness.state().0, "@group[Ana crew](1) ");
+}
