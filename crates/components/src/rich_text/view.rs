@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use egui::{
-    CursorIcon, Event, EventFilter, Id, ImeEvent, Pos2, Rect, Response, Sense, Ui, accesskit, pos2,
-    vec2,
+    Context, CursorIcon, Event, EventFilter, Id, ImeEvent, Pos2, Rect, Response, Sense, Ui,
+    accesskit, pos2, vec2,
 };
 use rusty_theme::Theme;
 
@@ -15,7 +15,7 @@ use super::engine::{
 };
 use super::{BlockDirection, RichTextCommand, RichTextDocument};
 use crate::choice::{CheckMark, paint_checkbox_mark, paint_focus_outline};
-use crate::common::{drag, focus_visible};
+use crate::common::{drag, focus_visible, hidden, memory};
 
 /// `taskDone`: names a task item's checkbox.
 const TASK_DONE: &str = "Task done";
@@ -111,12 +111,35 @@ impl Surface {
 
 pub(super) type SharedSurface = Arc<Mutex<Surface>>;
 
-/// The surface kept under `id`.
+/// The surface kept under `id`, and released once the editor is no longer shown
+/// (RC-RICH-TEXT-EDITOR-3.8).
 pub(super) fn surface_of(ui: &Ui, id: Id) -> SharedSurface {
+    hidden::release_when_hidden(ui.ctx(), id, release);
     ui.data_mut(|data| {
         data.get_temp_mut_or_insert_with(id, || Arc::new(Mutex::new(Surface::default())))
             .clone()
     })
+}
+
+/// Closes the document of the surface under `id`: its value is the caller's, and opens again. A
+/// surface with something left to run keeps it until then; one that has scrolled stays where it was.
+fn release(ctx: &Context, id: Id) -> bool {
+    let Some(shared) = memory::load::<SharedSurface>(ctx, id) else {
+        return true;
+    };
+    let mut surface = shared.lock().unwrap_or_else(PoisonError::into_inner);
+    if !surface.pending.is_empty() {
+        return false;
+    }
+    let scroll = surface.scroll;
+    *surface = Surface {
+        scroll,
+        ..Surface::default()
+    };
+    if scroll <= 0.0 {
+        ctx.data_mut(|data| data.remove::<SharedSurface>(id));
+    }
+    true
 }
 
 /// How the surface is drawn and what it accepts.

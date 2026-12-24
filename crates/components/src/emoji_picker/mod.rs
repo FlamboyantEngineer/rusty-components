@@ -258,6 +258,11 @@ struct PickerMemory {
     focused_once: bool,
     /// The pass it last drew in.
     pass: u64,
+}
+
+/// What a picker works out from its emoji, kept while it is drawn.
+#[derive(Clone, Default)]
+struct Derived {
     /// The offered emoji and the tabs while what they come from stays the same.
     lists: Option<Arc<Lists>>,
     found: Option<Arc<Found>>,
@@ -582,9 +587,9 @@ impl<'a> EmojiPicker<'a> {
     /// The offered emoji and the tabs, built again only when what they come from changed. A
     /// caller's `keep` test may answer differently from one frame to the next, so a filter
     /// with one is built every frame.
-    fn lists(&self, memory: &mut PickerMemory, recent: &[String], support: &Support) -> Arc<Lists> {
+    fn lists(&self, derived: &mut Derived, recent: &[String], support: &Support) -> Arc<Lists> {
         if self.filter.keep.is_none()
-            && let Some(lists) = &memory.lists
+            && let Some(lists) = &derived.lists
             && lists.key.matches(self, recent, support)
         {
             return lists.clone();
@@ -605,7 +610,7 @@ impl<'a> EmojiPicker<'a> {
             tabs,
             index: std::sync::OnceLock::new(),
         });
-        memory.lists = Some(lists.clone());
+        derived.lists = Some(lists.clone());
         lists
     }
 
@@ -630,7 +635,9 @@ impl<'a> EmojiPicker<'a> {
         }
         let support = support(ui, &cell_font, drawn_art);
         let recent = self.recent.as_deref().unwrap_or(&memory.recent).clone();
-        let lists = self.lists(memory, &recent, &support);
+        let derived_id = id.with("lists");
+        let mut derived: Derived = memory::recall_drawn(ui.ctx(), derived_id).unwrap_or_default();
+        let lists = self.lists(&mut derived, &recent, &support);
         let tabs = &lists.tabs;
         let mut out = Outcome::default();
 
@@ -661,7 +668,10 @@ impl<'a> EmojiPicker<'a> {
             ),
         );
         let (list_id, entries) = if searching {
-            ("search".to_owned(), self.found(memory, &lists))
+            (
+                "search".to_owned(),
+                self.found(&mut derived, &memory.query, &lists),
+            )
         } else {
             let selected = memory
                 .tab
@@ -674,6 +684,7 @@ impl<'a> EmojiPicker<'a> {
                 selected.map(|tab| tab.entries.clone()).unwrap_or_default(),
             )
         };
+        memory::keep_drawn(ui.ctx(), derived_id, derived);
         if memory.list != list_id {
             memory.list = list_id;
             memory.active = 0;
@@ -710,10 +721,15 @@ impl<'a> EmojiPicker<'a> {
 
     /// The search results for the query, ranked again only when the query or the lists change;
     /// the index under them is built once per lists.
-    fn found(&self, memory: &mut PickerMemory, lists: &Arc<Lists>) -> Arc<Vec<EmojiEntry>> {
-        if let Some(found) = &memory.found
+    fn found(
+        &self,
+        derived: &mut Derived,
+        query: &str,
+        lists: &Arc<Lists>,
+    ) -> Arc<Vec<EmojiEntry>> {
+        if let Some(found) = &derived.found
             && Arc::ptr_eq(&found.lists, lists)
-            && found.query == memory.query
+            && found.query == query
         {
             return found.entries.clone();
         }
@@ -730,10 +746,10 @@ impl<'a> EmojiPicker<'a> {
                 .collect();
             Arc::new(index_emoji(&entries))
         });
-        let entries = Arc::new(search_emoji_index(index, &memory.query, EMOJI_SEARCH_LIMIT));
-        memory.found = Some(Arc::new(Found {
+        let entries = Arc::new(search_emoji_index(index, query, EMOJI_SEARCH_LIMIT));
+        derived.found = Some(Arc::new(Found {
             lists: lists.clone(),
-            query: memory.query.clone(),
+            query: query.to_owned(),
             entries: entries.clone(),
         }));
         entries
@@ -1407,14 +1423,13 @@ fn message(ui: &mut Ui, id: Id, theme: &Theme, text: &str) {
 }
 
 fn load_memory(ui: &Ui, id: Id) -> PickerMemory {
-    let mut state: PickerMemory = memory::load(ui.ctx(), id).unwrap_or_default();
+    let mut state: PickerMemory = memory::recall_settled(ui.ctx(), id).unwrap_or_default();
     let pass = ui.ctx().cumulative_pass_nr();
     if state.pass + 1 < pass {
         // It was away: a new picker, but for what the reader chose (RC-EMOJI-PICKER-3.2).
         state = PickerMemory {
             recent: state.recent,
             tone: state.tone,
-            lists: state.lists,
             ..PickerMemory::default()
         };
     }
@@ -1431,5 +1446,7 @@ fn store_memory(ui: &Ui, id: Id, state: PickerMemory, persist: bool) {
     if persist {
         memory::store_kept(ui.ctx(), id.with("recent"), state.recent.clone(), true);
     }
-    memory::store(ui.ctx(), id, state);
+    // Anything else starts anew once the picker was away.
+    let settled = state.recent.is_empty() && state.tone == SkinTone::default();
+    memory::keep_settled(ui.ctx(), id, state, settled);
 }

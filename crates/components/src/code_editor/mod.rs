@@ -31,6 +31,7 @@ use rusty_theme::{Size, Theme};
 use crate::{
     CodeSyntax, CodeToken, Completion, Severity,
     code_syntax::{Reader, TokenColors, retokenize, tokenize_with},
+    common::memory,
     field::{FrameState, ValidationStatus, control_frame_shapes},
     text_mask::changed_range,
 };
@@ -391,6 +392,11 @@ impl<'a> CodeEditor<'a> {
         let hash = egui::util::hash(self.value.as_str());
         memory.follow_source(ui, text_id, hash);
 
+        // RC-CODE-EDITOR-1.13: the undo steps are copies of the whole source.
+        crate::common::hidden::release_when_hidden(ui.ctx(), text_id, |ctx, text_id| {
+            crate::common::typing::forget_undo(ctx, text_id);
+            true
+        });
         crate::common::typing::settle_typing(ui.ctx(), text_id);
         let focused = ui.memory(|m| m.has_focus(text_id));
         let mut marks = self.marks(ui, id, hash);
@@ -743,7 +749,7 @@ impl<'a> CodeEditor<'a> {
     /// The ranges the diagnostics mark, kept until they or the source (of this `hash`) change.
     fn marks(&self, ui: &Ui, id: Id, hash: u64) -> Arc<Vec<diagnostics::Mark>> {
         let inputs = (hash, self.diagnostics, self.first_line_number);
-        crate::common::memory::memo(ui.ctx(), id.with("marks"), &inputs, || {
+        memory::memo(ui.ctx(), id.with("marks"), &inputs, || {
             Arc::new(diagnostics::marks(
                 self.value,
                 self.diagnostics,
@@ -767,7 +773,7 @@ impl<'a> CodeEditor<'a> {
         self.tokenize.is_some().hash(&mut hasher);
         let reads = hasher.finish();
         let slot = id.with("tokens");
-        let kept = ui.data(|d| d.get_temp::<KeptTokens>(slot));
+        let kept: Option<KeptTokens> = memory::recall_drawn(ui.ctx(), slot);
         let source = self.value.as_str();
         if let Some(kept) = &kept
             && kept.reads == reads
@@ -789,16 +795,12 @@ impl<'a> CodeEditor<'a> {
             Vec::new()
         };
         let tokens = Arc::new(tokens);
-        ui.data_mut(|d| {
-            d.insert_temp(
-                slot,
-                KeptTokens {
-                    reads,
-                    text: Arc::new(source.to_owned()),
-                    tokens: tokens.clone(),
-                },
-            );
-        });
+        let kept = KeptTokens {
+            reads,
+            text: Arc::new(source.to_owned()),
+            tokens: tokens.clone(),
+        };
+        memory::keep_drawn(ui.ctx(), slot, kept);
         tokens
     }
 
@@ -1104,12 +1106,17 @@ impl Memory {
     }
 
     fn load(ui: &Ui, id: Id) -> Self {
-        ui.data(|d| d.get_temp::<Self>(id.with("memory")))
-            .unwrap_or_default()
+        memory::recall_settled(ui.ctx(), id.with("memory")).unwrap_or_default()
     }
 
     fn store(self, ui: &Ui, id: Id) {
-        ui.data_mut(|d| d.insert_temp(id.with("memory"), self));
+        // Only the reader's size and find row outlive an editor out of view (RC-CODE-EDITOR-1.13).
+        let settled = self.height.is_none()
+            && self.width.is_none()
+            && !self.search.open
+            && self.search.query.is_empty()
+            && self.search.replacement.is_empty();
+        memory::keep_settled(ui.ctx(), id.with("memory"), self, settled);
     }
 }
 

@@ -58,6 +58,13 @@ paragraphs that changed).
   or replacement ends the application, whatever characters the source holds.
 - **1.12** The text is laid out again when the display's scale changes and when egui clears its
   font atlas, so it stays sharp and whole.
+- **1.13** An editor that its window has not shown for 60 passes (about a second of drawing), or
+  whose window closed, gives back its undo steps, each a copy of the source; within another second
+  its tokens, its checked JSON and its caches follow. It comes back with the caller's source, the
+  caret, a height or width the reader dragged and an open find row, but nothing to undo. An editor
+  in view keeps its steps, and so does one hidden for a shorter while. Editors under ever new ids
+  so leave nothing behind but what egui keeps for a text edit and a scroll area. A code field does
+  the same and keeps its committed value while its text differs from it.
 
 ## RC-CODE-EDITOR-2 Line numbers
 

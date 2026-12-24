@@ -84,7 +84,9 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   a record changed any other way, such as by a keyboard shortcut, then leaves no draft behind
   either.
 - **6.5** Undo stays within the text the field shows: a text the application replaces takes the
-  steps of the text before it away. With `id_salt` by record, each record keeps steps of its own.
+  steps of the text before it away. With `id_salt` by record, each record keeps steps of its own;
+  a code editor, a code field and a rich text editor keep them while shown and for about a second
+  after (RC-CODE-EDITOR-1.13, RC-RICH-TEXT-EDITOR-3.8).
 - **6.6** A text, number, masked or inline text field, a text area and an inline edit keep state
   for a field out of view only while it holds something of the reader's: a draft not read into
   the value, a message that showed, a revealed password, an open editor. Anything else goes some
