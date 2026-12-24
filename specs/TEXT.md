@@ -64,3 +64,9 @@ ui-components follows a link to its own page through the provider's `navigate`
   optional muted label centered in a horizontal rule.
 - **1.2** A rule is decoration, with no node of its own for assistive technology, whose only
   separator is the movable bar between panes; its label is text.
+
+## RC-FORMAT-1 Numbers
+
+- **1.1** `format::integer(u64)` writes a whole count as the widgets write counts and
+  `Intl.NumberFormat('en')` writes integers: a comma before every third digit from the right
+  (`1,234,567`). ui-components leaves this to the browser's `Intl.NumberFormat`.

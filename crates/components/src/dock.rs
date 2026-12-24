@@ -452,10 +452,20 @@ impl<'a> DockPanel<'a> {
         // The panel takes the whole frame; the main content goes in the rest, through
         // `DockResponse::main`.
         ui.allocate_rect(frame, Sense::hover());
+        // A separator that resizes keeps its outer half out of the main content, which would
+        // take its drags otherwise (RC-DOCK-PANEL-3.8).
+        let resizable = handle && (docked_expanded || self.resizable_while_collapsed);
+        let reach = if resizable { HANDLE / 2.0 } else { 0.0 };
         let main_rect = match self.position {
-            DockPosition::Start => Rect::from_min_max(pos2(rect.max.x, frame.min.y), frame.max),
-            DockPosition::End => Rect::from_min_max(frame.min, pos2(rect.min.x, frame.max.y)),
-            DockPosition::Bottom => Rect::from_min_max(frame.min, pos2(frame.max.x, rect.min.y)),
+            DockPosition::Start => {
+                Rect::from_min_max(pos2(rect.max.x + reach, frame.min.y), frame.max)
+            }
+            DockPosition::End => {
+                Rect::from_min_max(frame.min, pos2(rect.min.x - reach, frame.max.y))
+            }
+            DockPosition::Bottom => {
+                Rect::from_min_max(frame.min, pos2(frame.max.x, rect.min.y - reach))
+            }
         };
         if overlay {
             self.drawer_ui(ui.ctx(), &mut state, &mut content);
@@ -1071,6 +1081,19 @@ impl DockPaneUi<'_> {
             Stroke::new(1.0, theme.border()),
         );
         self.remaining.max.y = rect.min.y;
+    }
+
+    /// The pane's content in the whole space left, without padding or a scroll area: the content
+    /// fills the pane to its edges and scrolls itself if it must (RC-DOCK-PANEL-1.5).
+    pub fn content_flush(self, content: impl FnOnce(&mut Ui)) {
+        let mut child = self.ui.new_child(
+            UiBuilder::new()
+                .id_salt("content")
+                .max_rect(self.remaining)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        child.set_clip_rect(self.remaining.intersect(self.ui.clip_rect()));
+        content(&mut child);
     }
 
     /// The pane's content in the space left, scrolling when it overflows.

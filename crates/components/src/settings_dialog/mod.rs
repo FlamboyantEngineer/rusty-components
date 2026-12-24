@@ -6,7 +6,9 @@ mod dialog;
 mod model;
 mod view;
 
-pub use dialog::{SettingsApplyMode, SettingsDialog, SettingsDialogResponse, SettingsDialogState};
+pub use dialog::{
+    SettingsApplyMode, SettingsDialog, SettingsDialogResponse, SettingsDialogState, SettingsError,
+};
 pub use model::{
     SettingsItem, SettingsResultGroup, SettingsSearch, SettingsSection, search_settings,
 };

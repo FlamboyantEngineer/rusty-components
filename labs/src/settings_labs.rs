@@ -4,8 +4,8 @@
 use egui::{Frame, Response, Stroke, Ui, vec2};
 use rusty_components::{
     Button, Glyph, SegmentedChoice, Select, SettingsApplyMode, SettingsDialog, SettingsDialogState,
-    SettingsItem, SettingsPage, SettingsPane, SettingsSection, SettingsView, SettingsViewState,
-    Size, Switch, Theme,
+    SettingsError, SettingsItem, SettingsPage, SettingsPane, SettingsSection, SettingsView,
+    SettingsViewState, Size, Switch, Theme,
 };
 
 use crate::section::{caption, cycled, section};
@@ -260,13 +260,24 @@ pub fn settings_dialog(ui: &mut Ui, state: &mut SettingsState) {
     section(
         ui,
         "Save mode",
-        "Controls edit a draft. Save hands it to the host; closing with changes asks first.",
+        "Controls edit a draft. Save hands it to the host, which refuses mentions without the \
+         email digest; closing with changes asks first.",
         |ui| {
             if ui.add(Button::new("Open settings (save mode)")).clicked() {
                 state.save.open = true;
             }
             let response = SettingsDialog::new("settings-save", &state.sections)
                 .apply_mode(SettingsApplyMode::Save)
+                .validate(|draft: &mut SampleValues| {
+                    if draft.mentions && !draft.email_digest {
+                        Err(SettingsError::new(
+                            "notifications",
+                            "Mentions are sent in the email digest. Turn the digest on first.",
+                        ))
+                    } else {
+                        Ok(())
+                    }
+                })
                 .show_with_pages(
                     ui.ctx(),
                     &mut state.save,

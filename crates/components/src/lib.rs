@@ -194,7 +194,7 @@ mod floating_toolbar;
 mod focus;
 mod form;
 mod form_layout;
-mod format;
+pub mod format;
 mod four_side_property_strip;
 pub mod glyph;
 mod grid_size_picker;
@@ -247,6 +247,8 @@ mod people;
 mod people_picker;
 mod period_field;
 mod picker;
+#[cfg(feature = "picture-loader")]
+mod picture_loader;
 mod pin_input;
 #[cfg(feature = "data-views")]
 mod pivot_table;
@@ -747,6 +749,10 @@ pub use picker::tree::ValueDisplay;
 pub use picker::{
     PickValue, PickerEntry, PickerOption, PickerSection, filter_picker_entries, picker_options,
 };
+#[cfg(feature = "picture-loader")]
+pub use picture_loader::{
+    PICTURE_MAX_BYTES, PICTURE_MAX_SIDE, PictureError, decode_picture, install_picture_loader,
+};
 pub use pin_input::{PinInput, PinInputResponse, PinInputType};
 #[cfg(feature = "data-views")]
 pub use pivot_table::{
@@ -818,8 +824,8 @@ pub use segmented_bar::{
 pub use select_field::{ChipPlacement, SelectField, SelectFieldResponse, SelectValue};
 pub use settings_dialog::{
     SETTINGS_WIDE, SettingsApplyMode, SettingsDialog, SettingsDialogResponse, SettingsDialogState,
-    SettingsItem, SettingsPage, SettingsPane, SettingsResultGroup, SettingsSearch, SettingsSection,
-    SettingsView, SettingsViewResponse, SettingsViewState, search_settings,
+    SettingsError, SettingsItem, SettingsPage, SettingsPane, SettingsResultGroup, SettingsSearch,
+    SettingsSection, SettingsView, SettingsViewResponse, SettingsViewState, search_settings,
 };
 #[cfg(feature = "canvas")]
 pub use signature_pad::{

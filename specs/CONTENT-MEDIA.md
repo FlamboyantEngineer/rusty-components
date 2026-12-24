@@ -25,7 +25,8 @@
 - **2.5** With `show_retry`, an error offers "Reload image", 6 px below, which forgets the
   pictures and requests the source again.
 
-Pictures load through the egui image loaders the host installed (`egui_extras` or its own).
+Pictures load through the egui image loaders the host installed: its own, `egui_extras`, or the
+library's picture loader (RC-PICTURE-LOADER-1).
 
 ## RC-TEXT-MATCH-1 Matching
 
@@ -52,3 +53,20 @@ Pictures load through the egui image loaders the host installed (`egui_extras` o
   one after; `TextMatch::query` gives one label its own. Hosts filter with
   `TextMatchQuery::matches`, the same rule.
 - **2.4** The marks only split the text: the label reads the whole text.
+
+## RC-PICTURE-LOADER-1 Picture loader
+
+ui-components has no counterpart: a browser decodes pictures itself. With the `picture-loader`
+feature (off by default):
+
+- **1.1** `decode_picture(&[u8]) -> Result<ColorImage, PictureError>` decodes PNG, JPEG, GIF (its
+  first frame), BMP and WebP, turned as the picture's orientation says; other bytes give
+  `PictureError::Unsupported` and damaged ones `PictureError::Damaged`.
+- **1.2** A picture whose header states more decoded bytes than `PICTURE_MAX_BYTES` (512 MiB,
+  counting the RGBA copy a texture takes) is refused with `PictureError::TooLarge` before its
+  pixels are read. One with a side longer than `PICTURE_MAX_SIDE` (16,384, what a texture holds)
+  is scaled down to fit, keeping its proportions.
+- **1.3** `install_picture_loader(&Context)` installs an egui image loader, once however often it
+  is called. It decodes the bytes any bytes loader serves, on a thread of its own on the desktop
+  and in place in a web page, and wakes the context when done. It hands the pixels to the texture
+  made of them and keeps no copy; bytes in another format are left to the other loaders.
