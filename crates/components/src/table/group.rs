@@ -8,7 +8,7 @@ use std::{
 
 use super::{
     CellValue,
-    rows::{SortKey, compare_keys, format_number, sort_key, unsigned_zero},
+    rows::{SortKey, compare_keys, format_number, sort_key},
 };
 use crate::strings;
 
@@ -130,25 +130,14 @@ fn kind_of(value: &CellValue) -> Kind {
     }
 }
 
-/// A value as group key text: dates as their ISO day, empty values as nothing.
-fn key_text(value: &CellValue) -> String {
-    match value {
-        _ if value.is_empty() => String::new(),
-        CellValue::Text(text) => text.clone(),
-        CellValue::Number(number) => unsigned_zero(*number).to_string(),
-        CellValue::Bool(yes) => yes.to_string(),
-        CellValue::Date(date) => date.to_string(),
-        CellValue::Empty => String::new(),
-    }
-}
-
 /// A value as a heading shows it: `Empty`, a day as `Mar 4, 2026`, numbers as the cells show them.
 fn heading_text(value: &CellValue) -> String {
     match value {
         _ if value.is_empty() => strings::EMPTY_VALUE.to_owned(),
         CellValue::Date(date) => date.medium(),
-        CellValue::Number(number) => format_number(*number),
-        other @ (CellValue::Empty | CellValue::Text(_) | CellValue::Bool(_)) => key_text(other),
+        CellValue::Empty | CellValue::Text(_) | CellValue::Number(_) | CellValue::Bool(_) => {
+            value.plain()
+        }
     }
 }
 
@@ -206,7 +195,12 @@ pub(super) fn group_rows<'a, T>(
         for &(at, row) in &rows {
             let value = (grouping.value)(row);
             let kind = kind_of(&value);
-            let text = key_text(&value);
+            // Days as their ISO day, every empty value as nothing.
+            let text = if value.is_empty() {
+                String::new()
+            } else {
+                value.plain()
+            };
             let place = *known.entry((kind, text.clone())).or_insert(buckets.len());
             match buckets.get_mut(place) {
                 Some(bucket) => bucket.rows.push((at, row)),

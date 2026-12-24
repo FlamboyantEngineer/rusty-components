@@ -12,7 +12,7 @@ use rusty_components::{
     Aggregate, CellChange, CellValue, ColumnAlign, ColumnFilter, ColumnFilterValue, ColumnGroup,
     ColumnPin, ColumnWidth, CsvOptions, Decimal, DragTrigger, DropPosition, EditHistory, GroupBy,
     NumberBounds, SelectionMode, SortDescriptor, Table, TableColumn, TableMove, TableRevealMiss,
-    TableSlot, TableState, apply_table_move, format_table_csv,
+    TableSlot, TableState, apply_table_move, column_filter_matches, format_table_csv,
 };
 
 #[derive(Clone)]
@@ -2826,4 +2826,39 @@ fn undo_never_reports_a_value_the_owner_refused() {
     assert_eq!(reported_names(&harness), ["Bad", "Plantain", "Banana"]);
     harness.get_by_role_and_label(Role::RowHeader, "Banana");
     assert!(!harness.state().history.can_undo());
+}
+
+#[test]
+fn an_infinite_number_reads_the_same_everywhere() {
+    // RC-TABLE-1.1, RC-TABLE-2.9, RC-TABLE-11.2, RC-TABLE-13.1
+    let rows = [f64::INFINITY, f64::NEG_INFINITY];
+    let columns = [
+        TableColumn::new("price", "Price", |row: &f64| (*row).into()).editable(true),
+        TableColumn::new("cost", "Cost", |row: &f64| (*row).into()),
+    ];
+    let mut harness = Harness::new_ui_state(
+        |ui, state: &mut TableState| {
+            let _ = Table::new("Prices", &rows, &columns, ToString::to_string)
+                .group_by(vec![GroupBy::column("cost")])
+                .show(ui, state);
+        },
+        TableState::default(),
+    );
+    harness.run();
+    harness.get_by_label("Cost: Infinity 1 item");
+    harness.get_by_label("Cost: -Infinity 1 item");
+    harness.get_by_role_and_label(Role::RowHeader, "-Infinity");
+    harness
+        .get_by_role_and_label(Role::RowHeader, "Infinity")
+        .click();
+    harness.run();
+    for key in [Key::ArrowRight, Key::F2] {
+        harness.key_press(key);
+        harness.run();
+    }
+    let editor = harness.get_by_role_and_label(Role::TextInput, "Price");
+    assert_eq!(editor.value().as_deref(), Some("Infinity"));
+    let infinite = CellValue::Number(f64::INFINITY);
+    let filter = ColumnFilterValue::Set(vec!["Infinity".to_owned()]);
+    assert!(column_filter_matches(&infinite, &filter));
 }

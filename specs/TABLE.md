@@ -25,7 +25,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 
 - **1.1** The table is a grid named by its label: a header row of column headers, then a row per
   presented row, keyed by `key`, with a cell per column. A cell shows its value's text (text, and
-  numbers as JavaScript writes them; booleans, dates and empty values show nothing) or, for a
+  numbers as JavaScript writes them, `Infinity` and `-Infinity` included; booleans, dates and
+  empty values, `NaN` among them, show nothing) or, for a
   `custom` column, what `show_with`'s closure draws. A column's `display` text replaces its
   value's text wherever the cell shows, is named or searched (a formatted number, say) while the
   value still sorts, and `strong` draws chosen rows' cells in the strong weight (totals). Rows are
@@ -84,7 +85,7 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **2.9** `column_filter_matches` matches a cell: `Text` keeps cells whose text contains it,
   ignoring case and accents; `Number` keeps number cells within its bounds, either open; `Date`
   keeps date cells, or text starting with a `YYYY-MM-DD` day, on or between its days, in years 1
-  to 9999; `Set` keeps cells whose value (`filter_set_text`: text, the number as shown, the
+  to 9999; `Set` keeps cells whose value (`filter_set_text`: text, the number as shown, `Infinity` included, the
   `YYYY-MM-DD` day, `true` or `false`) is one of its values. Empty text, an empty set and a range
   with no bound filter nothing.
 

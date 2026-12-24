@@ -1,7 +1,7 @@
 //! Comma-separated values by RFC 4180 (RC-TABLE-16): Windows line breaks between rows, and a cell
 //! holding the delimiter, a quote or a line break wrapped in quotes with its quotes doubled.
 
-use super::{CellValue, TableColumn, edit::is_plain_decimal, rows::unsigned_zero};
+use super::{TableColumn, edit::is_plain_decimal};
 
 /// The byte order mark that tells spreadsheet applications a file is UTF-8
 /// (`CSV_BYTE_ORDER_MARK`). [`format_csv`] never writes it; a file may start with it.
@@ -98,26 +98,6 @@ pub fn format_csv<R: AsRef<[String]>>(
     Ok(lines.join("\r\n"))
 }
 
-/// A value as plain text whatever the locale: numbers as JavaScript's `String` writes the usual
-/// ones, yes or no as `true` or `false`, dates in ISO 8601, nothing as empty text.
-fn plain_text(value: &CellValue) -> String {
-    match value {
-        CellValue::Empty => String::new(),
-        CellValue::Text(text) => text.clone(),
-        CellValue::Number(number) if number.is_nan() => "NaN".to_owned(),
-        CellValue::Number(number) if number.is_infinite() => {
-            if number.is_sign_positive() {
-                "Infinity".to_owned()
-            } else {
-                "-Infinity".to_owned()
-            }
-        }
-        CellValue::Number(number) => unsigned_zero(*number).to_string(),
-        CellValue::Bool(yes) => yes.to_string(),
-        CellValue::Date(date) => date.to_string(),
-    }
-}
-
 /// `rows`, in order, as CSV under a header row of the columns' headers (`formatTableCsv`,
 /// RC-TABLE-16.2). Each cell is the column's [`TableColumn::export_text`], else its value as
 /// plain text; drawn content is never read, and the rows and columns are only read.
@@ -137,7 +117,7 @@ pub fn format_table_csv<T>(
             .iter()
             .map(|column| match &column.export_text {
                 Some(export) => export(row),
-                None => plain_text(&(column.value)(row)),
+                None => (column.value)(row).plain(),
             })
             .collect::<Vec<_>>()
     }));
@@ -205,20 +185,5 @@ mod tests {
             format_csv(&rows(&[&["a"]]), options('\n')),
             Err(InvalidDelimiter('\n'))
         );
-    }
-
-    #[test]
-    fn values_are_plain_text() {
-        // RC-TABLE-16.2
-        assert_eq!(plain_text(&CellValue::Number(180.0)), "180");
-        assert_eq!(plain_text(&CellValue::Number(-0.0)), "0");
-        assert_eq!(plain_text(&CellValue::Number(-0.25)), "-0.25");
-        assert_eq!(plain_text(&CellValue::Number(f64::INFINITY)), "Infinity");
-        assert_eq!(plain_text(&CellValue::Bool(false)), "false");
-        assert_eq!(
-            plain_text(&CellValue::Date(crate::Date::new(2024, 9, 13).unwrap())),
-            "2024-09-13"
-        );
-        assert_eq!(plain_text(&CellValue::Empty), "");
     }
 }

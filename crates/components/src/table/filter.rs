@@ -55,12 +55,7 @@ impl ColumnFilterValue {
 /// The text a `set` filter compares and lists for a cell: text, a number as the table shows it,
 /// a date as its `YYYY-MM-DD` day, a boolean as `true` or `false`; nothing for an empty cell.
 pub fn filter_set_text(value: &CellValue) -> Option<String> {
-    match value {
-        CellValue::Empty => None,
-        CellValue::Bool(on) => Some(on.to_string()),
-        CellValue::Date(date) => Some(date.to_string()),
-        other @ (CellValue::Text(_) | CellValue::Number(_)) => other.text(),
-    }
+    (!value.is_empty()).then(|| value.plain())
 }
 
 /// The `YYYY-MM-DD` day of a date cell, or of text starting with one, in years 1 to 9999.
