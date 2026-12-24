@@ -7,12 +7,8 @@ mod entries;
 use std::borrow::Cow;
 
 use egui::{
-    Color32, Context, Frame, Id, Key, KeyboardShortcut, Margin, Modifiers, Order, Rect, Response,
-    Sense, Stroke, TextEdit, Ui, UiBuilder,
-    accesskit::Role,
-    pos2,
-    text::{LayoutJob, TextFormat},
-    vec2,
+    Color32, Context, FontId, Frame, Id, Key, KeyboardShortcut, Margin, Modifiers, Order, Rect,
+    Response, Sense, Stroke, TextEdit, Ui, UiBuilder, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -24,7 +20,7 @@ use crate::{
     Button, CloseReason, Glyph, Menu, MenuItem, Spinner, TextMatchQuery, Variant,
     overlay::{Focus, blocking_layer, fade, stack_touch, take_escape},
     strings,
-    text_match::mark_color,
+    text_match::match_job,
 };
 
 /// What a palette keeps between frames while open.
@@ -567,10 +563,16 @@ fn entry_rows(
             }
             CommandEntry::Command(command) => {
                 let lit = highlight == Some(command.id.as_str());
-                let mut item = MenuItem::new(marked(theme, &command.label, query))
-                    .tone(command.tone)
-                    .enabled(command.enabled)
-                    .highlighted(lit);
+                let mut item = MenuItem::new(match_job(
+                    theme,
+                    &command.label,
+                    Some(query),
+                    FontId::default(),
+                    Color32::PLACEHOLDER,
+                ))
+                .tone(command.tone)
+                .enabled(command.enabled)
+                .highlighted(lit);
                 if let Some(glyph) = command.glyph {
                     item = item.glyph(glyph);
                 }
@@ -605,35 +607,6 @@ fn entry_rows(
         }
     }
     pressed
-}
-
-/// `label` with each hit of the typed text marked (RC-COMMAND-PALETTE-2.4); the color is left
-/// to the row.
-fn marked(theme: &Theme, label: &str, query: &TextMatchQuery) -> LayoutJob {
-    let plain = TextFormat {
-        color: Color32::PLACEHOLDER,
-        ..TextFormat::default()
-    };
-    let mut job = LayoutJob::default();
-    let mut at = 0;
-    for hit in query.ranges(label) {
-        job.append(
-            label.get(at..hit.range.start).unwrap_or_default(),
-            0.0,
-            plain.clone(),
-        );
-        job.append(
-            label.get(hit.range.clone()).unwrap_or_default(),
-            0.0,
-            TextFormat {
-                background: mark_color(theme, hit.term),
-                ..plain.clone()
-            },
-        );
-        at = hit.range.end;
-    }
-    job.append(label.get(at..).unwrap_or_default(), 0.0, plain);
-    job
 }
 
 /// `.ui-command-palette__empty`: muted, centred, `padding: 16px 8px`.
