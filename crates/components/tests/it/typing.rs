@@ -186,6 +186,12 @@ fn word_keys_at_the_end_of_right_to_left_text_are_safe() {
         },
     ];
     for show in shows {
+        let mut harness = Harness::new_ui_state(show, String::new());
+        // The scripts need no font here: their layout miscounts without one too.
+        harness
+            .ctx
+            .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+        rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
         for (modifiers, key) in [
             (Modifiers::COMMAND, Key::Delete),
             (Modifiers::COMMAND, Key::Backspace),
@@ -194,12 +200,6 @@ fn word_keys_at_the_end_of_right_to_left_text_are_safe() {
             (Modifiers::ALT, Key::Backspace),
         ] {
             for one_frame in [false, true] {
-                let mut harness = Harness::new_ui_state(show, String::new());
-                // The scripts need no font here: their layout miscounts without one too.
-                harness
-                    .ctx
-                    .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
-                rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
                 assert_end_then_keeps_the_start(&mut harness, modifiers, key, one_frame);
             }
         }
