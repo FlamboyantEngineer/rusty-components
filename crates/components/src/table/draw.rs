@@ -36,9 +36,11 @@ use crate::{
         auto_scroll::{auto_scroll, auto_scroll_around},
         drag_abandoned, drag_dropped, drop_spot, focus_visible, lay_out_again,
         memory::{keep_drawn, recall_drawn},
-        paint_focus_inset, press, touch,
+        paint_focus_inset, press,
+        selection::{Range, Select, Selecting, between, clear, toggles},
+        touch,
     },
-    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold, hold_arrows, one_line},
+    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold, hold_row_keys, one_line},
     strings,
 };
 
@@ -151,9 +153,7 @@ struct Memory {
     /// The error notice's Retry link while it holds focus.
     retry_focus: Option<Id>,
     trailing_height: f32,
-    /// The row Shift extends the selection from, and the row it last extended to.
-    anchor: Option<String>,
-    extended_to: Option<String>,
+    range: Range,
     /// The row the last pointer press toggled, and the selection before it.
     toggled: Option<(String, BTreeSet<String>)>,
     /// The letters typed to find a row.
@@ -2665,16 +2665,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 None,
             );
         }
-        hold_arrows(ui, response);
-        if self.escape_clears(spot) && response.has_focus() {
-            // Escape clears the selection first; egui would drop focus on it.
-            let filter = egui::EventFilter {
-                horizontal_arrows: true,
-                vertical_arrows: true,
-                escape: true,
-                ..egui::EventFilter::default()
-            };
-            ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, filter));
+        if response.has_focus() {
+            hold_row_keys(ui, response.id, self.escape_clears(spot));
         }
         if response.has_focus() && focus_visible(response) {
             paint_focus_inset(ui.painter(), rect, CornerRadius::ZERO, &self.theme);
@@ -3468,47 +3460,52 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
     fn toggle_all(&mut self) {
         let (all, _) = self.select_all_state();
         let keys: Vec<String> = self.selectable_keys().cloned().collect();
-        self.out.selection_pressed = true;
-        let before = self.state.selected.clone();
-        self.memory.anchor = None;
-        self.memory.extended_to = None;
-        if all {
-            if !self.table.disallow_empty {
-                for key in &keys {
-                    self.state.selected.remove(key);
-                }
+        let keeps = self.table.disallow_empty;
+        self.select(|selection| {
+            if !all {
+                return selection.select_all(keys);
             }
-        } else {
-            self.state.selected.extend(keys);
-        }
-        self.out.selection_changed |= before != self.state.selected;
+            *selection.range = Range::default();
+            let before = selection.selected.len();
+            if !keeps {
+                selection.selected.retain(|key| !keys.contains(key));
+            }
+            selection.selected.len() != before
+        });
+    }
+
+    /// Reports a selection press and what `change` did to the selection.
+    fn select(&mut self, change: impl FnOnce(&mut Selecting<'_>) -> bool) {
+        let table = &*self.table;
+        let (page, presented) = (&self.page, &self.presented);
+        // Each page groups its own rows, so only ungrouped pages follow on.
+        let follows_on = self.groups.is_empty();
+        let changed = change(&mut Selecting {
+            mode: table.selection_mode,
+            behavior: table.selection_behavior,
+            disallow_empty: table.disallow_empty,
+            range: &mut self.memory.range,
+            selected: &mut self.state.selected,
+            // As the page draws the rows, or as the table presents them while one is on another
+            // page; none when a page's groups or a closed row hide either (RC-TABLE-3.1).
+            between: &|from, to| {
+                let drawn = page.iter().filter(|node| node.kind == NodeKind::Data);
+                let drawn: Vec<&str> = drawn.map(|node| node.key.as_str()).collect();
+                between(&drawn, from, to).or_else(|| {
+                    let presented: Vec<&str> = presented.iter().map(String::as_str).collect();
+                    follows_on.then(|| between(&presented, from, to))?
+                })
+            },
+            enabled: &|key| !table.disabled.contains(key),
+        });
+        self.out.selection_pressed = true;
+        self.out.selection_changed |= changed;
     }
 
     fn toggle(&mut self, key: &str) {
-        if self.table.selection_mode == SelectionMode::None || self.is_disabled(key) {
-            return;
+        if self.table.selection_mode != SelectionMode::None && !self.is_disabled(key) {
+            self.select(|selection| selection.toggle(key));
         }
-        self.out.selection_pressed = true;
-        let before = self.state.selected.clone();
-        if self.state.selected.contains(key) {
-            if !(self.table.disallow_empty && self.state.selected.len() == 1) {
-                self.state.selected.remove(key);
-            }
-        } else {
-            if self.table.selection_mode == SelectionMode::Single {
-                self.state.selected.clear();
-            }
-            self.state.selected.insert(key.to_owned());
-            self.anchor_at(key);
-        }
-        self.out.selection_changed |= before != self.state.selected;
-    }
-
-    /// Toggles the row a pointer pressed, which a second press may take back.
-    fn press_toggle(&mut self, key: &str) {
-        let before = self.state.selected.clone();
-        self.toggle(key);
-        self.memory.toggled = Some((key.to_owned(), before));
     }
 
     /// Takes back the toggle of a double click's first press, once the second opens an editor
@@ -3523,53 +3520,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
-    fn replace(&mut self, key: &str) {
-        self.out.selection_pressed = true;
-        let next: BTreeSet<String> = std::iter::once(key.to_owned()).collect();
-        self.out.selection_changed |= self.state.selected != next;
-        self.state.selected = next;
-        self.anchor_at(key);
-    }
-
-    /// Starts a range at `key`.
-    fn anchor_at(&mut self, key: &str) {
-        self.memory.anchor = Some(key.to_owned());
-        self.memory.extended_to = Some(key.to_owned());
-    }
-
-    /// Selects the rows from the anchor to `key` in place of the range selected from it last; the
-    /// other selected rows stay (RC-TABLE-3.1).
-    fn select_range(&mut self, key: &str) {
-        // With no row pressed yet, the range starts at the first row reached.
-        let anchor = self.memory.anchor.get_or_insert_with(|| key.to_owned());
-        let anchor = anchor.clone();
-        let mut keys = self.keys_between(&anchor, key);
-        let mut next = self.state.selected.clone();
-        if keys.is_empty() {
-            // The anchor is no longer shown: a range starts here.
-            keys = vec![key.to_owned()];
-            self.memory.anchor = Some(key.to_owned());
-        } else if let Some(last) = &self.memory.extended_to {
-            for known in self.keys_between(&anchor, last) {
-                next.remove(&known);
-            }
-        }
-        self.memory.extended_to = Some(key.to_owned());
-        next.extend(keys.into_iter().filter(|known| !self.is_disabled(known)));
-        self.out.selection_pressed = true;
-        self.out.selection_changed |= self.state.selected != next;
-        self.state.selected = next;
-    }
-
-    /// Escape: no row stays selected.
-    fn clear_selection(&mut self) {
-        self.state.selected.clear();
-        self.memory.anchor = None;
-        self.memory.extended_to = None;
-        self.out.selection_pressed = true;
-        self.out.selection_changed = true;
-    }
-
     /// The selection after a key moved focus to body row `row` (from 1): Shift extends it there,
     /// and where a press replaces the selection, it follows focus. A disabled row takes focus
     /// with no selection (RC-TABLE-3.1).
@@ -3581,18 +3531,18 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             return;
         }
         let key = node.key.clone();
-        let mode = self.table.selection_mode;
-        if select == Select::Extend && mode == SelectionMode::Multiple {
-            self.select_range(&key);
-        } else if select != Select::Keep
-            && mode != SelectionMode::None
-            && self.table.selection_behavior == SelectionBehavior::Replace
+        let follows = self.table.selection_behavior == SelectionBehavior::Replace;
+        let extends =
+            select == Select::Extend && self.table.selection_mode == SelectionMode::Multiple;
+        if self.table.selection_mode == SelectionMode::None
+            || !(extends || follows && select != Select::Keep)
         {
-            if !self.is_disabled(&key) {
-                self.replace(&key);
-            } else if !self.table.disallow_empty && !self.state.selected.is_empty() {
-                self.clear_selection();
-            }
+            return;
+        }
+        if extends || !self.is_disabled(&key) {
+            self.select(|selection| selection.moved(select, &key));
+        } else if !self.table.disallow_empty && !self.state.selected.is_empty() {
+            self.select(clear);
         }
     }
 
@@ -3674,31 +3624,6 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         }
     }
 
-    /// The rows from `from` to `to`, either way round, as the page draws them, or as the table
-    /// presents them while one is on another page; none when a page's groups or a closed row
-    /// hide either (RC-TABLE-3.1).
-    fn keys_between(&self, from: &str, to: &str) -> Vec<String> {
-        let between = |keys: &[&str]| -> Option<Vec<String>> {
-            let from = keys.iter().position(|key| *key == from)?;
-            let to = keys.iter().position(|key| *key == to)?;
-            let range = keys.get(from.min(to)..=from.max(to)).unwrap_or_default();
-            Some(range.iter().map(|key| (*key).to_owned()).collect())
-        };
-        let drawn: Vec<&str> = self
-            .page
-            .iter()
-            .filter(|node| node.kind == NodeKind::Data)
-            .map(|node| node.key.as_str())
-            .collect();
-        between(&drawn)
-            .or_else(|| {
-                // Each page groups its own rows, so only ungrouped pages follow on.
-                let presented: Vec<&str> = self.presented.iter().map(String::as_str).collect();
-                self.groups.is_empty().then(|| between(&presented))?
-            })
-            .unwrap_or_default()
-    }
-
     /// A press on a row by pointer (`double` for a double click) or Enter: an action or a
     /// selection, as React Aria reads it for the selection behaviour (RC-TABLE-3.1,
     /// RC-TABLE-3.2).
@@ -3706,29 +3631,19 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if self.is_disabled(key) {
             return;
         }
-        let selectable = self.table.selection_mode != SelectionMode::None;
-        match self.table.selection_behavior {
-            SelectionBehavior::Replace if selectable && !double => {
-                let modifiers = ui.input(|input| input.modifiers);
-                if modifiers.command {
-                    self.press_toggle(key);
-                } else if modifiers.shift && self.table.selection_mode == SelectionMode::Multiple {
-                    self.select_range(key);
-                } else {
-                    self.replace(key);
-                }
-            }
-            SelectionBehavior::Toggle if selectable && !self.table.actions => {
-                if self.table.selection_mode == SelectionMode::Multiple
-                    && ui.input(|input| input.modifiers.shift)
-                {
-                    self.select_range(key);
-                } else {
-                    self.press_toggle(key);
-                }
-            }
-            _ if self.table.actions => self.out.row_action = Some(key.to_owned()),
-            SelectionBehavior::Toggle | SelectionBehavior::Replace => {}
+        let (mode, behavior) = (self.table.selection_mode, self.table.selection_behavior);
+        let selects = match behavior {
+            SelectionBehavior::Replace => !double,
+            SelectionBehavior::Toggle => !self.table.actions,
+        };
+        if selects && mode != SelectionMode::None {
+            let modifiers = ui.input(|input| input.modifiers);
+            // A second press may take back a toggle.
+            let before = toggles(mode, behavior, modifiers).then(|| self.state.selected.clone());
+            self.select(|selection| selection.press(modifiers, key));
+            self.memory.toggled = before.map(|before| (key.to_owned(), before));
+        } else if self.table.actions {
+            self.out.row_action = Some(key.to_owned());
         }
     }
 
@@ -3737,7 +3652,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         if self.escape_clears(at)
             && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
         {
-            self.clear_selection();
+            self.select(clear);
             return;
         }
         let has_history = self.table.history.is_some();
@@ -3966,7 +3881,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             }
         } else if self.table.selection_behavior == SelectionBehavior::Replace {
             if self.table.selection_mode != SelectionMode::None && !self.is_disabled(key) {
-                self.replace(key);
+                self.select(|selection| selection.replace(key));
             }
         } else {
             self.toggle(key);
@@ -4137,17 +4052,6 @@ enum Press {
     Edit,
     /// Control or Command with Z, Shift+Z or Y: the edit history steps (RC-TABLE-17.2).
     History(Step),
-}
-
-/// What a move of focus does to the selection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Select {
-    /// The row focus reaches replaces it, where a press would.
-    Follow,
-    /// It extends to the row focus reaches.
-    Extend,
-    /// Nothing.
-    Keep,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

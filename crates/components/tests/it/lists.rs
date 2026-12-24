@@ -1294,3 +1294,63 @@ fn a_row_held_at_the_edge_scrolls_the_page_around_the_list() {
     harness.event(button(edge, false));
     harness.run();
 }
+
+// RC-LIST-ROW-3.3: with either behavior a Shift range replaces the last one and keeps the other
+// selected rows, a deselected row leaves its start, typing a capital never extends, and Escape
+// clears the selection and leaves the row its focus.
+#[test]
+fn ranges_keep_the_other_rows_and_escape_clears() {
+    for behavior in [SelectionBehavior::Toggle, SelectionBehavior::Replace] {
+        let configure: fn(ListView) -> ListView = match behavior {
+            SelectionBehavior::Toggle => |list| list.selection_mode(SelectionMode::Multiple),
+            SelectionBehavior::Replace => |list| {
+                list.selection_mode(SelectionMode::Multiple)
+                    .selection_behavior(SelectionBehavior::Replace)
+            },
+        };
+        let mut harness = numbered(6, configure);
+        let press = |harness: &mut Harness<'_, BTreeSet<String>>, row: &str, modifiers| {
+            harness
+                .get_by_role_and_label(Role::Row, row)
+                .click_modifiers(modifiers);
+            harness.run();
+        };
+        press(&mut harness, "Row 1", Modifiers::NONE);
+        press(&mut harness, "Row 3", Modifiers::COMMAND);
+        press(&mut harness, "Row 5", Modifiers::SHIFT);
+        assert_eq!(chosen(&harness), ["1", "3", "4", "5"], "{behavior:?}");
+        press(&mut harness, "Row 4", Modifiers::SHIFT);
+        assert_eq!(chosen(&harness), ["1", "3", "4"], "{behavior:?}");
+        press(&mut harness, "Row 1", Modifiers::COMMAND);
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+        harness.run();
+        assert_eq!(chosen(&harness), ["2", "3"], "{behavior:?}");
+        harness.key_press(Key::Escape);
+        harness.run();
+        assert!(harness.state().is_empty(), "{behavior:?}");
+        assert!(
+            harness
+                .get_by_role_and_label(Role::Row, "Row 2")
+                .is_focused(),
+            "{behavior:?}"
+        );
+        harness.key_down_modifiers(Modifiers::SHIFT, Key::R);
+        harness.event(egui::Event::Text("R".to_owned()));
+        harness.run();
+        assert!(harness.state().len() < 2, "{behavior:?}: typing extends");
+    }
+}
+
+// RC-LIST-ROW-3.3: the last row of a list that keeps one stays selected through Escape too.
+#[test]
+fn escape_keeps_the_last_row_of_a_list_that_needs_one() {
+    let mut harness = numbered(3, |list| {
+        list.selection_mode(SelectionMode::Multiple)
+            .disallow_empty_selection(true)
+    });
+    harness.get_by_role_and_label(Role::Row, "Row 1").click();
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(chosen(&harness), ["1"]);
+}

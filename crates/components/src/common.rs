@@ -4,7 +4,7 @@
 //! memory and a keyed memo ([`memory`]), the target of a file drop ([`file_drop`]), a field's
 //! Enter and Escape ([`keys`]), its keys and caret around egui's text edit ([`typing`]), presses
 //! ([`press`]), drags ([`drag`]), painting above a layer ([`layer`]), scrolling to what takes focus
-//! ([`reveal`]) and bars that are one Tab stop ([`rove`]).
+//! ([`reveal`]), bars that are one Tab stop ([`rove`]) and what presses select ([`selection`]).
 
 pub(crate) mod access;
 pub(crate) mod auto_scroll;
@@ -18,6 +18,7 @@ pub(crate) mod memory;
 pub(crate) mod press;
 pub(crate) mod reveal;
 pub(crate) mod rove;
+pub(crate) mod selection;
 pub(crate) mod touch;
 pub(crate) mod typing;
 

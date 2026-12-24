@@ -50,8 +50,11 @@ the owner keeps expansion and selection in a `TreeState`, so it can persist or c
   toggle presses toggle, replace presses replace (Ctrl adds or removes); Space toggles, and Enter
   selects as a press does without `actions` or a link. In a replacing tree the arrows, Page Up,
   Page Down, Home, End and typeahead select the row they reach, except with Ctrl, which moves focus
-  alone, and in multiple selection Shift with a press or those keys
-  selects from the row selected last to it. Selected rows report
+  alone. In multiple selection, with either behavior, Shift with a press or the keys that move
+  between rows (not typeahead) selects the shown rows from the row selected last to it, in place of
+  the last such range and beside the other selected rows; deselecting a row leaves the range's
+  start. Escape clears the selection, before it closes a dialog around the tree.
+  `selection_changed` reports only a selection that differs. Selected rows report
   `selected`. Disabled rows cannot be selected, activated or expanded by the reader (a disabled
   branch in `expanded`, or opened by a filter, shows its children), and are drawn disabled, or
   greyed out in a `picker` tree.
