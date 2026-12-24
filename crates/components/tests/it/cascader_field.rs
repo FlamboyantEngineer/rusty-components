@@ -8,6 +8,8 @@ use egui_kittest::{
 };
 use rusty_components::{CascaderField, CascaderOption};
 
+use super::support::Drive as _;
+
 struct State {
     value: Option<Vec<String>>,
     options: Vec<CascaderOption>,
@@ -65,20 +67,16 @@ fn path<'h>(harness: &'h Harness<'_, State>) -> Option<Vec<&'h str>> {
 }
 
 fn open(harness: &mut Harness<'_, State>) {
-    harness.get_by_role_and_label(Role::Button, "Place").click();
-    harness.run();
+    harness.click(Role::Button, "Place").run();
     harness.run();
 }
 
 fn focused(harness: &Harness<'_, State>, name: &str) -> bool {
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, name)
-        .is_focused()
+    harness.has_focus(Role::ListBoxOption, name)
 }
 
 fn press(harness: &mut Harness<'_, State>, key: Key) {
-    harness.key_press(key);
-    harness.run();
+    harness.press(key).run();
     harness.run();
 }
 
@@ -86,13 +84,8 @@ fn press(harness: &mut Harness<'_, State>, key: Key) {
 /// placeholder.
 #[test]
 fn trigger_shows_the_path() {
-    let value = |harness: &Harness<'_, State>| {
-        harness
-            .get_by_role_and_label(Role::Button, "Place")
-            .accesskit_node()
-            .value()
-            .unwrap_or_default()
-    };
+    let value =
+        |harness: &Harness<'_, State>| harness.value_of(Role::Button, "Place").unwrap_or_default();
     let harness = field(Some(&["south", "coast", "harbour"]), |field| field);
     assert_eq!(value(&harness), "South / Coast / Pine Harbour");
     let harness = field(Some(&["north", "gone"]), |field| field);
@@ -143,19 +136,12 @@ fn keys_move_through_the_levels() {
     assert!(focused(&harness, "Tarn End"));
     press(&mut harness, Key::ArrowLeft);
     assert!(focused(&harness, "Lakes"));
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Lakes")
-        .type_text("m");
-    harness.run();
+    harness.type_in(Role::ListBoxOption, "Lakes", "m").run();
     harness.run();
     assert!(focused(&harness, "Moor"));
     press(&mut harness, Key::Escape);
     assert!(!harness.state().open);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Place")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Button, "Place"));
 }
 
 /// RC-CASCADER-FIELD-2.2: a press on a branch opens its level; a press on a leaf chooses the
@@ -164,40 +150,25 @@ fn keys_move_through_the_levels() {
 fn choosing_a_leaf() {
     let mut harness = field(None, |field| field);
     open(&mut harness);
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "South")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Coast")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Pine Harbour")
-        .click();
-    harness.run();
+    harness.click(Role::ListBoxOption, "South").run();
+    harness.click(Role::ListBoxOption, "Coast").run();
+    harness.click(Role::ListBoxOption, "Pine Harbour").run();
     harness.run();
     assert_eq!(path(&harness), Some(vec!["south", "coast", "harbour"]));
     assert_eq!(harness.state().changes, 1);
     assert!(!harness.state().open);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Place")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Button, "Place"));
 }
 
 /// RC-CASCADER-FIELD-1.3: Delete clears an optional value; a required field keeps it.
 #[test]
 fn clears_an_optional_value() {
     let mut harness = field(Some(&["north", "moor"]), |field| field);
-    harness.get_by_role_and_label(Role::Button, "Place").focus();
-    harness.run();
+    harness.focus(Role::Button, "Place").run();
     press(&mut harness, Key::Delete);
     assert_eq!(path(&harness), None);
     let mut harness = field(Some(&["north", "moor"]), |field| field.required(true));
-    harness.get_by_role_and_label(Role::Button, "Place").focus();
-    harness.run();
+    harness.focus(Role::Button, "Place").run();
     press(&mut harness, Key::Backspace);
     assert_eq!(path(&harness), Some(vec!["north", "moor"]));
 }
@@ -225,8 +196,7 @@ fn loads_children() {
     harness.state_mut().options[3].load_failed = true;
     harness.run();
     harness.get_by_role_and_label(Role::Status, "Could not load these options");
-    harness.get_by_role_and_label(Role::Button, "Retry").click();
-    harness.run();
+    harness.click(Role::Button, "Retry").run();
     assert_eq!(harness.state().loads.len(), 2);
     let islands = &mut harness.state_mut().options[3];
     islands.load_failed = false;
@@ -278,10 +248,7 @@ fn a_waiting_branch_lets_go() {
         assert!(focused(&harness, "Islands"), "{value:?} {failed}");
         press(&mut harness, Key::ArrowUp);
         assert!(focused(&harness, "South"), "{value:?} {failed}");
-        harness
-            .get_by_role_and_label(Role::ListBoxOption, "North")
-            .click();
-        harness.run();
+        harness.click(Role::ListBoxOption, "North").run();
         harness.run();
         harness.get_by_role_and_label(Role::ListBox, "North");
         // The children arriving later do not pull the reader back.
@@ -305,11 +272,7 @@ fn retry_is_reached_with_tab() {
     press(&mut harness, Key::End);
     press(&mut harness, Key::ArrowRight);
     press(&mut harness, Key::Tab);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Retry")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Button, "Retry"));
     press(&mut harness, Key::Enter);
     let islands = &mut harness.state_mut().options[3];
     islands.load_failed = false;
@@ -353,11 +316,7 @@ fn rc_cascader_field_1_2_options_within_their_level() {
     );
     harness.run();
     assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Button, "Place")
-            .accesskit_node()
-            .value()
-            .as_deref(),
+        harness.value_of(Role::Button, "Place").as_deref(),
         Some("Upper / Lower"),
         "the same id at two levels"
     );
@@ -406,10 +365,7 @@ fn rc_cascader_field_1_2_options_within_their_level() {
     harness.run();
     harness.run();
     assert_eq!(harness.state().changes, 0, "never chosen");
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Lower")
-        .focus();
-    harness.run();
+    harness.focus(Role::ListBoxOption, "Lower").run();
     press(&mut harness, Key::ArrowDown);
     assert!(!focused(&harness, "Closed"), "the arrows skip it");
 }

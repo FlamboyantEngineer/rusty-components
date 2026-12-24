@@ -8,6 +8,8 @@ use egui_kittest::{
 };
 use rusty_components::{Tree, TreeNode, TreeState};
 
+use super::support::TestImages;
+
 const BAD: [f32; 4] = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -20.0];
 
 /// Every named node `show` draws, and where.
@@ -140,46 +142,14 @@ mod data_views {
     }
 }
 
-/// A picture of 400 by 200 points at every `test://` address.
-struct Picture;
-
-impl egui::load::ImageLoader for Picture {
-    fn id(&self) -> &'static str {
-        "bad-size-pictures"
-    }
-
-    fn load(
-        &self,
-        _: &egui::Context,
-        uri: &str,
-        _: egui::load::SizeHint,
-    ) -> egui::load::ImageLoadResult {
-        if !uri.starts_with("test://") {
-            return Err(egui::load::LoadError::NotSupported);
-        }
-        let image = egui::ColorImage::filled([400, 200], egui::Color32::BLUE);
-        Ok(egui::load::ImagePoll::Ready {
-            image: std::sync::Arc::new(image),
-        })
-    }
-
-    fn forget(&self, _: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
-    }
-}
-
 #[test]
 fn a_media_viewer_zooms_by_a_percentage() {
     // RC-MEDIA-VIEWER-2.1
     use rusty_components::{MediaItem, MediaViewer};
-    let items = [MediaItem::new("wide", "wide.png", "test://wide")];
+    let items = [MediaItem::new("wide", "wide.png", "test://400x200")];
     for own in [true, false] {
         assert_default("zoom", &BAD, |ui, value| {
-            ui.ctx().add_image_loader(std::sync::Arc::new(Picture));
+            ui.ctx().add_image_loader(std::sync::Arc::new(TestImages));
             let mut zoom = f64::from(value.unwrap_or(100.0));
             let viewer = MediaViewer::new("viewer", &items);
             let viewer = if own {
@@ -194,7 +164,7 @@ fn a_media_viewer_zooms_by_a_percentage() {
 
 #[cfg(feature = "canvas")]
 mod canvas {
-    use super::{BAD, Picture, assert_default};
+    use super::{BAD, TestImages, assert_default};
     use egui::{Rect, pos2, vec2};
     use rusty_components::{
         Annotation, AnnotationLayer, DiagramCanvas, DiagramEdge, DiagramEdgeEnd,
@@ -207,10 +177,10 @@ mod canvas {
         // RC-IMAGE-HOTSPOTS-1.1
         let hotspots = [Hotspot::new("a", "Corner", [10.0, 10.0, 20.0, 20.0])];
         let show = |ui: &mut egui::Ui, height: Option<f32>, zoom: Option<f32>| {
-            ui.ctx().add_image_loader(std::sync::Arc::new(Picture));
+            ui.ctx().add_image_loader(std::sync::Arc::new(TestImages));
             let mut zoom = f64::from(zoom.unwrap_or(100.0));
             let mut image =
-                ImageHotspots::new("test://ok", "A card", vec2(400.0, 200.0), &hotspots)
+                ImageHotspots::new("test://400x200", "A card", vec2(400.0, 200.0), &hotspots)
                     .zoom(&mut zoom);
             if let Some(height) = height {
                 image = image.height(height);

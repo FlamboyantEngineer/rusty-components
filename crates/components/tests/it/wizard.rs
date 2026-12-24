@@ -13,6 +13,8 @@ use rusty_components::{
     Answers, Question, QuestionChoice, Questionnaire, TextField, Wizard, WizardCheck, WizardStep,
 };
 
+use super::support::Drive as _;
+
 /// A three-step wizard: a required name, an optional step and a review step.
 struct WizardHost {
     steps: Vec<WizardStep>,
@@ -82,21 +84,15 @@ fn wizard(host: WizardHost) -> Harness<'static, WizardHost> {
 }
 
 fn press(harness: &mut Harness<'_, impl Sized>, label: &str) {
-    harness.get_by_role_and_label(Role::Button, label).click();
-    harness.run();
+    harness.click(Role::Button, label).run();
 }
 
 fn has_button(harness: &Harness<'_, impl Sized>, label: &str) -> bool {
-    harness
-        .query_by_role_and_label(Role::Button, label)
-        .is_some()
+    harness.shows(Role::Button, label)
 }
 
 fn heading_focused(harness: &Harness<'_, impl Sized>, label: &str) -> bool {
-    harness
-        .get_by_role_and_label(Role::Heading, label)
-        .accesskit_node()
-        .is_focused()
+    harness.has_focus(Role::Heading, label)
 }
 
 // RC-WIZARD-1.1, RC-WIZARD-1.3: the first step shows its panel with Cancel and Next only.
@@ -104,11 +100,7 @@ fn heading_focused(harness: &Harness<'_, impl Sized>, label: &str) -> bool {
 fn the_first_step_offers_cancel_and_next() {
     let mut harness = wizard(WizardHost::default());
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Heading, "Account")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Heading, "Account"));
     assert!(has_button(&harness, "Next"));
     assert!(has_button(&harness, "Cancel"));
     assert!(!has_button(&harness, "Back"));
@@ -127,17 +119,9 @@ fn next_checks_the_fields_and_moves_focus_to_the_heading() {
     press(&mut harness, "Next");
     assert_eq!(harness.state().current, "");
     assert_eq!(harness.state().checks, 0);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Name")
-            .accesskit_node()
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::TextInput, "Name"));
 
-    harness
-        .get_by_role_and_label(Role::TextInput, "Name")
-        .type_text("Ada");
-    harness.run();
+    harness.type_in(Role::TextInput, "Name", "Ada").run();
     press(&mut harness, "Next");
     harness.run();
     assert_eq!(harness.state().current, "extras");
@@ -182,24 +166,13 @@ fn a_pending_check_is_left_by_showing_another_step() {
     });
     harness.run();
     // A pending check repaints every frame, so step a few frames instead of settling.
-    harness.get_by_role_and_label(Role::Button, "Next").click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Next").run_steps(3);
     assert_eq!(harness.state().current, "");
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Cancel")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Cancel"));
     harness.state_mut().current = "review".to_owned();
     harness.run_steps(2);
     assert_eq!(harness.state().aborted, 1);
-    assert!(
-        !harness
-            .get_by_role_and_label(Role::Button, "Cancel")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(!harness.is_disabled(Role::Button, "Cancel"));
 }
 
 // RC-WIZARD-2.4, RC-WIZARD-2.5: Skip marks the step skipped, Back returns without a check, and a
@@ -234,12 +207,7 @@ fn finish_finishes_the_workflow() {
     harness.run();
     press(&mut harness, "Finish");
     assert_eq!(harness.state().finished, 1);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Finish")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Finish"));
     assert!(
         harness
             .query_by_label_contains("Review Completed")
@@ -319,9 +287,7 @@ fn next_stops_at_an_unanswered_required_question() {
     harness.run();
     assert_eq!(
         harness
-            .get_by_role_and_label(Role::ProgressIndicator, "Questions")
-            .accesskit_node()
-            .value()
+            .value_of(Role::ProgressIndicator, "Questions")
             .as_deref(),
         Some("Question 1 of 3")
     );
@@ -334,17 +300,9 @@ fn next_stops_at_an_unanswered_required_question() {
             .query_by_label_contains("Answer this question to continue.")
             .is_some()
     );
-    assert!(
-        harness
-            .get_by_role_and_label(Role::RadioButton, "Small")
-            .accesskit_node()
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::RadioButton, "Small"));
 
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Large")
-        .click();
-    harness.run();
+    harness.click(Role::RadioButton, "Large").run();
     assert!(
         harness
             .query_by_label_contains("Answer this question to continue.")
@@ -353,12 +311,7 @@ fn next_stops_at_an_unanswered_required_question() {
     press(&mut harness, "Next");
     harness.run();
     assert_eq!(harness.state().current, "tools");
-    assert!(
-        harness
-            .get_by_role_and_label(Role::CheckBox, "Notes")
-            .accesskit_node()
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::CheckBox, "Notes"));
 }
 
 // RC-QUESTIONNAIRE-2.1: Skip passes over an optional question and Previous steps back.
@@ -386,24 +339,14 @@ fn submit_steps_to_the_first_blocking_question_then_reports_the_answers() {
         ..SurveyHost::default()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Main goal")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Main goal")
-        .type_text("Plan");
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.focus(Role::TextInput, "Main goal").run();
+    harness.type_in(Role::TextInput, "Main goal", "Plan").run();
+    harness.press(Key::Enter).run();
     harness.run();
     assert!(harness.state().submitted.is_none());
     assert_eq!(harness.state().current, "size");
 
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Small")
-        .click();
-    harness.run();
+    harness.click(Role::RadioButton, "Small").run();
     harness.state_mut().current = "goal".to_owned();
     harness.run();
     press(&mut harness, "Submit");
@@ -422,24 +365,10 @@ fn every_question_shows_without_stepping() {
         ..SurveyHost::default()
     });
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ProgressIndicator, "Questions")
-            .is_none()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::RadioGroup, "Team size")
-            .is_some()
-    );
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Notes")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Boards")
-        .click();
-    harness.run();
+    assert!(!harness.shows(Role::ProgressIndicator, "Questions"));
+    assert!(harness.shows(Role::RadioGroup, "Team size"));
+    harness.click(Role::CheckBox, "Notes").run();
+    harness.click(Role::CheckBox, "Boards").run();
     assert_eq!(harness.state().answers["tools"], ["notes", "boards"]);
     assert!(has_button(&harness, "Submit"));
     assert!(!has_button(&harness, "Next"));
@@ -458,10 +387,7 @@ fn a_read_only_questionnaire_never_submits() {
         ..SurveyHost::default()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Large")
-        .click();
-    harness.run();
+    harness.click(Role::RadioButton, "Large").run();
     assert_eq!(harness.state().answers["size"], ["small"]);
     let submit = harness.get_by_role_and_label(Role::Button, "Submit");
     assert!(submit.accesskit_node().is_disabled());
@@ -519,20 +445,13 @@ fn a_step_the_host_holds_back_takes_no_focus_later() {
             .click();
         assert!(harness.try_run().is_ok(), "it keeps repainting");
     }
-    harness
-        .get_by_role_and_label(Role::TextInput, "Note")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Note").run();
     harness.state_mut().question = "b".to_owned();
     harness.state_mut().step = "two".to_owned();
     harness.run();
     harness.get_by_role_and_label(Role::TextInput, "Second");
     harness.get_by_role_and_label(Role::Heading, "Two");
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Note")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::TextInput, "Note"));
 }
 
 // RC-WIZARD-2.1: when the shown step goes, the first takes its place and stays shown when the
@@ -573,26 +492,18 @@ fn enter_in_a_composition_stays_in_the_answer() {
         ],
         ..SurveyHost::default()
     });
-    harness
-        .get_by_role_and_label(Role::TextInput, "Goal")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Goal").run();
     harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
         text: "ka".to_owned(),
         active_range_chars: None,
     }));
     harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().current, "");
     harness.event(egui::Event::Ime(egui::ImeEvent::Commit("ka".to_owned())));
     harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Goal")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.focus(Role::TextInput, "Goal").run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().current, "why");
 }
 

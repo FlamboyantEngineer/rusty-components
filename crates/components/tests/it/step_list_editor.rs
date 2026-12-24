@@ -1,14 +1,13 @@
 //! Behaviour of the step list editor, driven through its accessibility tree.
 
 use egui::{Key, Modifiers, Role};
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Announcer, EditorStep, Politeness, StepColumn, StepListEditor, StepMove, is_step_list_dirty,
     move_step, resolve_step_drop, resolve_step_move,
 };
+
+use super::support::{Drive as _, primary};
 
 const ANNOUNCER: &str = "step test announcer";
 
@@ -77,9 +76,8 @@ fn second_expected<'h>(harness: &'h Harness<'_, Lab>) -> egui_kittest::Node<'h> 
 
 fn open_menu(harness: &mut Harness<'_, Lab>, number: usize) {
     harness
-        .get_by_role_and_label(Role::Button, &format!("Actions for step {number}"))
-        .click();
-    harness.run();
+        .click(Role::Button, &format!("Actions for step {number}"))
+        .run();
 }
 
 // RC-STEP-LIST-EDITOR-1.1, RC-STEP-LIST-EDITOR-4.1: a named group of numbered steps, each a group
@@ -109,10 +107,7 @@ fn empty_then_add() {
     let mut harness = harness(Lab::default());
     harness.run();
     harness.get_by_label("No steps yet.");
-    harness
-        .get_by_role_and_label(Role::Button, "Add step")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Add step").run();
     assert_eq!(harness.state().steps.len(), 1);
     harness.get_by_role_and_label(Role::Group, "Step 1");
 }
@@ -142,28 +137,19 @@ fn menu_inserts_duplicates_and_deletes() {
     });
     harness.run();
     open_menu(&mut harness, 2);
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Insert step above")
-        .click();
-    harness.run();
+    harness.click(Role::MenuItem, "Insert step above").run();
     let after_insert = ids(&harness);
     assert_eq!(after_insert.len(), 4);
     assert_eq!(after_insert[2], "b");
     assert!(!["a", "b", "c"].contains(&after_insert[1].as_str()));
     open_menu(&mut harness, 3);
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Duplicate")
-        .click();
-    harness.run();
+    harness.click(Role::MenuItem, "Duplicate").run();
     let after_duplicate = ids(&harness);
     assert_eq!(after_duplicate.len(), 5);
     assert_eq!(harness.state().steps[3].text("action"), "Do b");
     assert_ne!(after_duplicate[3], "b");
     open_menu(&mut harness, 1);
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Delete")
-        .click();
-    harness.run();
+    harness.click(Role::MenuItem, "Delete").run();
     assert_eq!(ids(&harness)[0], after_duplicate[1]);
 }
 
@@ -176,16 +162,8 @@ fn menu_moves_steps() {
     });
     harness.run();
     open_menu(&mut harness, 1);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MenuItem, "Move up")
-            .accesskit_node()
-            .is_disabled()
-    );
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Move down")
-        .click();
-    harness.run();
+    assert!(harness.is_disabled(Role::MenuItem, "Move up"));
+    harness.click(Role::MenuItem, "Move down").run();
     assert_eq!(ids(&harness), ["b", "a", "c"]);
 }
 
@@ -197,20 +175,15 @@ fn alt_arrows_move_and_announce() {
         ..Lab::default()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Move step 3")
-        .focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
-    harness.run();
+    harness.focus(Role::Button, "Move step 3").run();
+    harness.press_with(Modifiers::ALT, Key::ArrowUp).run();
     assert_eq!(ids(&harness), ["a", "c", "b"]);
     let ctx = harness.ctx.clone();
     assert_eq!(
         Announcer::new(ANNOUNCER).messages(&ctx, Politeness::Polite),
         ["Step moved to position 2 of 3"]
     );
-    harness.key_press(Key::ArrowUp);
-    harness.run();
+    harness.press(Key::ArrowUp).run();
     assert_eq!(ids(&harness), ["a", "c", "b"]);
 }
 
@@ -225,10 +198,7 @@ fn dirty_against_committed() {
     harness.run();
     assert!(!harness.state().dirty);
     open_menu(&mut harness, 1);
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Move down")
-        .click();
-    harness.run();
+    harness.click(Role::MenuItem, "Move down").run();
     assert!(harness.state().dirty);
 }
 
@@ -241,9 +211,9 @@ fn read_only_has_no_controls() {
         ..Lab::default()
     });
     harness.run();
-    assert!(harness.query_by_label("Move step 1").is_none());
-    assert!(harness.query_by_label("Actions for step 1").is_none());
-    assert!(harness.query_by_label("Add step").is_none());
+    assert!(!harness.shows_label("Move step 1"));
+    assert!(!harness.shows_label("Actions for step 1"));
+    assert!(!harness.shows_label("Add step"));
 }
 
 // RC-STEP-LIST-EDITOR-2.2, RC-STEP-LIST-EDITOR-2.4: the pure moves.
@@ -287,10 +257,7 @@ fn a_new_step_never_takes_a_deleted_steps_id() {
     });
     harness.run();
     let add = |harness: &mut Harness<'_, Lab>| {
-        harness
-            .get_by_role_and_label(Role::Button, "Add step")
-            .click();
-        harness.run();
+        harness.click(Role::Button, "Add step").run();
     };
     add(&mut harness);
     assert_eq!(ids(&harness), ["step-1", "step-3"]);
@@ -310,15 +277,12 @@ fn a_step_removed_during_its_drag_ends_it() {
         ..Lab::default()
     });
     harness.run();
-    let handle = harness
-        .get_by_role_and_label(Role::Button, "Move step 2")
-        .rect()
-        .center();
-    let button = |pressed| egui::Event::PointerButton {
-        pos: handle + egui::vec2(0.0, if pressed { 0.0 } else { 20.0 }),
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
+    let handle = harness.rect_of(Role::Button, "Move step 2").center();
+    let button = |pressed| {
+        primary(
+            handle + egui::vec2(0.0, if pressed { 0.0 } else { 20.0 }),
+            pressed,
+        )
     };
     harness.event(egui::Event::PointerMoved(handle));
     harness.event(button(true));
@@ -351,14 +315,8 @@ fn column_ids_are_any_unique_strings() {
         );
     harness.run();
     for (label, text) in [("Action", "Press"), ("Expected result", "Done")] {
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, label)
-            .focus();
-        harness.run();
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, label)
-            .type_text(text);
-        harness.run();
+        harness.focus(Role::MultilineTextInput, label).run();
+        harness.type_in(Role::MultilineTextInput, label, text).run();
     }
     let step = harness.state().first().cloned().expect("one step");
     assert_eq!(
@@ -376,9 +334,7 @@ fn column_ids_are_any_unique_strings() {
     );
     assert_eq!(
         harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Short")
-            .accesskit_node()
-            .value()
+            .value_of(Role::MultilineTextInput, "Short")
             .as_deref(),
         Some("kept")
     );
@@ -400,10 +356,7 @@ fn a_refused_step_leaves_the_editor_at_rest() {
                 (3, steps()),
             );
         harness.run();
-        harness
-            .get_by_role_and_label(Role::Button, "Add step")
-            .click();
-        harness.run_steps(30);
+        harness.click(Role::Button, "Add step").run_steps(30);
         assert!(!harness.ctx.has_requested_repaint(), "{count} columns");
         assert_eq!(harness.state().1.len(), 3);
         harness.state_mut().0 = 4;

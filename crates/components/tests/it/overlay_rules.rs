@@ -16,49 +16,15 @@ use rusty_components::{
     UnsavedChangesGuard, UnsavedEditor, context_menu,
 };
 
-/// Passes an overlay takes to open, close or settle at most.
-const PASSES: usize = 20;
-
-fn sized<S>(
-    size: egui::Vec2,
-    state: S,
-    app: impl FnMut(&mut egui::Ui, &mut S) + 'static,
-) -> Harness<'static, S> {
-    let mut harness = Harness::builder()
-        .with_size(size)
-        .build_ui_state(app, state);
-    harness.run_steps(PASSES);
-    harness
-}
+use super::menus::{PASSES, click, focus, press, sized};
+use super::support::{Drive as _, focused_label, wheel_event};
 
 fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
     sized(vec2(900.0, 700.0), state, app)
 }
 
-fn press<S>(harness: &mut Harness<'_, S>, key: Key) {
-    harness.key_press(key);
-    harness.run_steps(PASSES);
-}
-
-fn click<S>(harness: &mut Harness<'_, S>, label: &str) {
-    harness.get_by_label(label).click();
-    harness.run_steps(PASSES);
-}
-
-fn focus<S>(harness: &mut Harness<'_, S>, label: &str) {
-    harness.get_by_label(label).focus();
-    harness.run_steps(PASSES);
-}
-
 fn shown<S>(harness: &Harness<'_, S>, label: &str) -> bool {
     harness.query_all_by_label(label).next().is_some()
-}
-
-/// The label of the node with keyboard focus.
-fn focused<S>(harness: &Harness<'_, S>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
 }
 
 fn click_at<S>(harness: &mut Harness<'_, S>, at: Pos2) {
@@ -183,21 +149,14 @@ impl Picker {
     fn open<S>(self, harness: &mut Harness<'_, S>) {
         match self {
             Self::Select | Self::Relative => {
-                harness
-                    .get_by_role_and_label(Role::ComboBox, "Pick")
-                    .click();
+                harness.click(Role::ComboBox, "Pick");
             }
             #[cfg(feature = "data-views")]
             Self::Zone => {
-                harness
-                    .get_by_role_and_label(Role::ComboBox, "Pick")
-                    .click();
+                harness.click(Role::ComboBox, "Pick");
             }
             Self::Combobox | Self::People => {
-                harness
-                    .get_by_role_and_label(Role::ComboBox, "Pick")
-                    .focus();
-                harness.run_steps(PASSES);
+                harness.focus(Role::ComboBox, "Pick").run_steps(PASSES);
                 harness.key_press(Key::ArrowDown);
             }
             Self::Date => harness
@@ -206,7 +165,7 @@ impl Picker {
             Self::PlainSelect => harness.get_by_role(Role::ComboBox).click(),
             Self::Context => harness.get_by_label("Pick").click_secondary(),
             Self::Period | Self::Color | Self::Cascader | Self::Navigation | Self::Menu => {
-                harness.get_by_role_and_label(Role::Button, "Pick").click();
+                harness.click(Role::Button, "Pick");
             }
         }
         harness.run_steps(PASSES);
@@ -447,13 +406,10 @@ fn the_last_option_of_a_cut_list_is_seen() {
     });
     Picker::Select.open(&mut harness);
     for _ in 0..45 {
-        harness.key_press(Key::ArrowDown);
-        harness.step();
+        harness.press(Key::ArrowDown).step();
     }
     harness.run_steps(PASSES);
-    let last = harness
-        .get_by_role_and_label(Role::ListBoxOption, "Fruit 39")
-        .rect();
+    let last = harness.rect_of(Role::ListBoxOption, "Fruit 39");
     assert!(last.bottom() <= 700.0 - 8.0, "{last:?}");
 }
 
@@ -477,7 +433,7 @@ fn a_tall_popover_scrolls() {
         click(&mut harness, "Pick");
         harness.get_by_label("Last").scroll_to_me();
         harness.run_steps(PASSES);
-        let last = harness.get_by_label("Last").rect();
+        let last = harness.rect_of_label("Last");
         assert!(last.top() >= 0.0 && last.bottom() <= 300.0, "{last:?}");
     }
 }
@@ -503,10 +459,7 @@ fn header(ui: &mut egui::Ui, text: &mut String) {
 #[test]
 fn a_non_modal_popover_opens_while_a_later_field_has_focus() {
     let mut harness = harness(String::new(), header);
-    harness
-        .get_by_role_and_label(Role::TextInput, "Notes")
-        .click();
-    harness.run_steps(PASSES);
+    harness.click(Role::TextInput, "Notes").run_steps(PASSES);
     click(&mut harness, "Pick");
     assert!(shown(&harness, "Inside"));
     click(&mut harness, "Pick");
@@ -523,18 +476,15 @@ fn a_press_outside_closes_a_non_modal_popover() {
         assert!(shown(&harness, "Inside"), "a press inside keeps it");
         let at = match target {
             "page" => Pos2::new(700.0, 600.0),
-            label => harness.get_by_label(label).rect().center(),
+            label => harness.rect_of_label(label).center(),
         };
         click_at(&mut harness, at);
         assert!(!shown(&harness, "Inside"), "{target}");
     }
     let mut harness = harness(String::new(), header);
     click(&mut harness, "Pick");
-    harness
-        .get_by_role_and_label(Role::TextInput, "Notes")
-        .click();
-    harness.run_steps(PASSES);
-    assert_eq!(focused(&harness).as_deref(), Some("Notes"));
+    harness.click(Role::TextInput, "Notes").run_steps(PASSES);
+    assert_eq!(focused_label(&harness).as_deref(), Some("Notes"));
 }
 
 // --- Loading -------------------------------------------------------------------------------------
@@ -663,7 +613,7 @@ fn header_actions_are_placed_on_the_first_frame() {
     });
     *harness.state_mut() = true;
     harness.step();
-    let action = harness.get_by_label("Edit all of it").rect();
+    let action = harness.rect_of_label("Edit all of it");
     assert!(action.right() <= 400.0, "{action:?}");
 }
 
@@ -725,12 +675,12 @@ fn an_overlay_opened_by_mouse_returns_focus_to_its_trigger() {
             }
             assert!(!shown(&harness, "Inside"), "{kind}");
             assert_eq!(
-                focused(&harness).as_deref(),
+                focused_label(&harness).as_deref(),
                 Some("Pick"),
                 "{kind}, closed by the host: {by_host}"
             );
             press(&mut harness, Key::Tab);
-            assert_eq!(focused(&harness).as_deref(), Some("After"), "{kind}");
+            assert_eq!(focused_label(&harness).as_deref(), Some("After"), "{kind}");
         }
     }
 }
@@ -745,7 +695,7 @@ fn escape_closes_a_navigation_panel_opened_by_mouse() {
     assert!(shown(&harness, "Planting"));
     press(&mut harness, Key::Escape);
     assert!(!shown(&harness, "Planting"));
-    assert_eq!(focused(&harness).as_deref(), Some("Pick"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Pick"));
 }
 
 // RC-OVERLAY-3.3: a dialog opened from a dialog returns focus into it, whichever is drawn first.
@@ -782,7 +732,11 @@ fn focus_returns_into_the_dialog_beneath() {
         assert!(shown(&harness, "Upper"));
         press(&mut harness, Key::Escape);
         assert!(!shown(&harness, "Upper"));
-        assert_eq!(focused(&harness).as_deref(), Some("More"), "{second_first}");
+        assert_eq!(
+            focused_label(&harness).as_deref(),
+            Some("More"),
+            "{second_first}"
+        );
     }
 }
 
@@ -805,21 +759,15 @@ fn the_wheel_over_a_non_modal_dialog_scrolls_it() {
                 }
             });
     });
-    let page = harness.get_by_label("Page top").rect().top();
-    let line = harness.get_by_label("Line 0").rect();
+    let page = harness.rect_of_label("Page top").top();
+    let line = harness.rect_of_label("Line 0");
     harness.hover_at(line.center());
     harness.run_steps(2);
-    harness.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        source: egui::MouseWheelSource::Wheel,
-        delta: vec2(0.0, -100.0),
-        phase: egui::TouchPhase::Move,
-        modifiers: egui::Modifiers::NONE,
-    });
+    harness.event(wheel_event(vec2(0.0, -100.0)));
     harness.run_steps(PASSES);
-    let moved = harness.get_by_label("Page top").rect().top() - page;
+    let moved = harness.rect_of_label("Page top").top() - page;
     assert!(moved.abs() < 0.1, "the page scrolled by {moved}");
-    assert!(harness.get_by_label("Line 0").rect().top() < line.top() - 50.0);
+    assert!(harness.rect_of_label("Line 0").top() < line.top() - 50.0);
 }
 
 // RC-DIALOG-3.1, 21.8: a confirmation without Cancel starts on its confirm action, so Enter
@@ -840,7 +788,7 @@ fn an_acknowledgement_starts_on_its_action() {
     });
     focus(&mut harness, "Ask");
     press(&mut harness, Key::Enter);
-    assert_eq!(focused(&harness).as_deref(), Some("Confirm"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Confirm"));
     press(&mut harness, Key::Enter);
     assert_eq!(harness.state().1, Some(ConfirmOutcome::Confirm));
 }
@@ -871,7 +819,7 @@ fn a_dialog_without_the_wanted_button_starts_on_its_first_stop() {
         focus(&mut harness, "Ask");
         press(&mut harness, Key::Enter);
         assert_eq!(
-            focused(&harness).as_deref(),
+            focused_label(&harness).as_deref(),
             Some("Inside"),
             "{wanted:?} {enabled:?} {refuses}"
         );
@@ -952,8 +900,7 @@ fn a_window_let_go_is_not_asked_again() {
             harness.state_mut().finish = true;
             harness.step();
         } else {
-            harness.get_by_label("Discard").click();
-            harness.step();
+            harness.click_label("Discard").step();
             harness.step();
         }
         close_window(&mut harness);
@@ -974,12 +921,10 @@ fn a_window_let_go_is_not_asked_again() {
 fn leaving_again_while_a_save_runs_keeps_it() {
     let mut harness = harness(Closing::default(), closing);
     close_window(&mut harness);
-    harness.get_by_label("Save").click();
-    harness.run_steps(PASSES);
+    harness.click_label("Save").run_steps(PASSES);
     close_window(&mut harness);
-    harness.get_by_label("Save").click();
-    harness.get_by_label("Discard").click();
-    harness.run_steps(PASSES);
+    harness.click_label("Save");
+    harness.click_label("Discard").run_steps(PASSES);
     let saved = LeaveDecision::Save(vec!["a".to_owned()]);
     assert_eq!(harness.state().decisions, std::slice::from_ref(&saved));
     harness.state_mut().finish = true;
@@ -996,12 +941,11 @@ fn staying_while_a_save_runs_ends_the_question() {
     for by_key in [false, true] {
         let mut harness = harness(Closing::default(), closing);
         close_window(&mut harness);
-        harness.get_by_label("Save").click();
-        harness.run_steps(PASSES);
+        harness.click_label("Save").run_steps(PASSES);
         if by_key {
             harness.key_press(Key::Escape);
         } else {
-            harness.get_by_label("Stay").click();
+            harness.click_label("Stay");
         }
         harness.run_steps(PASSES);
         assert!(!shown(&harness, "Unsaved changes"));
@@ -1068,14 +1012,14 @@ fn an_overlay_left_undrawn_opens_afresh() {
                 .map(|node| node.accesskit_node().id());
             assert!(inside.is_some(), "{kind}, turn {turn}: focus moves in");
             assert_ne!(
-                focused(&harness).as_deref(),
+                focused_label(&harness).as_deref(),
                 Some("Pick"),
                 "{kind}, turn {turn}"
             );
             *harness.state_mut() = false;
             harness.run_steps(PASSES);
             assert_eq!(
-                focused(&harness).as_deref(),
+                focused_label(&harness).as_deref(),
                 Some("Pick"),
                 "{kind}, turn {turn}"
             );
@@ -1150,8 +1094,7 @@ fn a_field_left_open_reports_that_it_closed() {
         }
     });
     for (index, role, label) in [(0, Role::ComboBox, "Fruit"), (1, Role::Button, "Calendar")] {
-        harness.get_by_role_and_label(role, label).click();
-        harness.run_steps(PASSES);
+        harness.click(role, label).run_steps(PASSES);
         for page in [false, true] {
             harness.state_mut().0 = page;
             harness.run_steps(PASSES);
@@ -1216,7 +1159,7 @@ fn escape_on_a_tooltip_reaches_the_dialog_around_it() {
             ui.add(Button::new("Send").tooltip("Sends it today"));
         });
     });
-    while focused(&harness).as_deref() != Some("Send") {
+    while focused_label(&harness).as_deref() != Some("Send") {
         press(&mut harness, Key::Tab);
     }
     assert!(shown(&harness, "Sends it today"));
@@ -1297,13 +1240,10 @@ fn a_loading_region_gives_focus_back() {
                         ui.add(Input::new(text).label("Notes").id_salt("n"));
                     });
             });
-            harness
-                .get_by_role_and_label(Role::TextInput, "Notes")
-                .click();
-            harness.run_steps(PASSES);
+            harness.click(Role::TextInput, "Notes").run_steps(PASSES);
             harness.state_mut().0 = true;
             harness.run_steps(PASSES);
-            assert_eq!(focused(&harness), None);
+            assert_eq!(focused_label(&harness), None);
             if moved && !fullscreen {
                 focus(&mut harness, "Elsewhere");
             }
@@ -1314,7 +1254,7 @@ fn a_loading_region_gives_focus_back() {
             } else {
                 "Notes"
             };
-            assert_eq!(focused(&harness).as_deref(), Some(expected));
+            assert_eq!(focused_label(&harness).as_deref(), Some(expected));
         }
     }
 }
@@ -1336,12 +1276,12 @@ fn a_panel_above_its_anchor_does_not_jump_as_it_grows() {
                 });
         });
         click(&mut harness, "Pick");
-        let rest = harness.get_by_label("Last").rect().bottom();
+        let rest = harness.rect_of_label("Last").bottom();
         for height in [120.0, 60.0] {
             *harness.state_mut() = height;
             for frame in 0..4 {
                 harness.step();
-                let now = harness.get_by_label("Last").rect().bottom();
+                let now = harness.rect_of_label("Last").bottom();
                 assert!(
                     (now - rest).abs() <= 1.0,
                     "frame {frame} at {height}: {now}, not {rest}"
@@ -1506,7 +1446,7 @@ fn an_opener_that_is_spent_hands_focus_to_its_neighbour() {
                     }
                     assert!(harness.state().1 > 0 && !shown(&harness, "Spend"), "{case}");
                     let expected = if last { "Before" } else { "After" };
-                    assert_eq!(focused(&harness).as_deref(), Some(expected), "{case}");
+                    assert_eq!(focused_label(&harness).as_deref(), Some(expected), "{case}");
                 }
             }
         }
@@ -1536,7 +1476,7 @@ fn a_spent_opener_in_a_dialog_keeps_focus_in_it() {
     });
     click(&mut harness, "More");
     click(&mut harness, "Upper");
-    assert_eq!(focused(&harness).as_deref(), Some("Lower"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Lower"));
 }
 
 /// An open overlay of `kind` with a text field, which refuses Escape.
@@ -1610,7 +1550,7 @@ fn a_refused_escape_leaves_the_focus_in_the_overlay() {
         for typed in ["x", "xy"] {
             press(&mut harness, Key::Escape);
             assert!(harness.state().0, "{kind} stays open");
-            assert_eq!(focused(&harness).as_deref(), Some("Name"), "{kind}");
+            assert_eq!(focused_label(&harness).as_deref(), Some("Name"), "{kind}");
             let last = typed.chars().last().map(String::from).unwrap_or_default();
             harness.event(egui::Event::Text(last));
             harness.run_steps(PASSES);
@@ -1621,7 +1561,7 @@ fn a_refused_escape_leaves_the_focus_in_the_overlay() {
         assert!(shown(&harness, "Row"), "{kind}");
         press(&mut harness, Key::Escape);
         assert!(!shown(&harness, "Row"), "{kind}");
-        assert_eq!(focused(&harness).as_deref(), Some("Menu"), "{kind}");
+        assert_eq!(focused_label(&harness).as_deref(), Some("Menu"), "{kind}");
     }
 }
 
@@ -1650,11 +1590,11 @@ fn a_refused_escape_belongs_to_the_newest_dialog() {
         click(&mut harness, "More");
         focus(&mut harness, "Leave");
         press(&mut harness, Key::Escape);
-        assert_eq!(focused(&harness).as_deref(), Some("Leave"));
+        assert_eq!(focused_label(&harness).as_deref(), Some("Leave"));
         click(&mut harness, "Leave");
-        assert_eq!(focused(&harness).as_deref(), Some("More"));
+        assert_eq!(focused_label(&harness).as_deref(), Some("More"));
         press(&mut harness, Key::Escape);
-        assert_eq!(focused(&harness).as_deref(), Some("More"));
+        assert_eq!(focused_label(&harness).as_deref(), Some("More"));
     }
 }
 
@@ -1712,7 +1652,7 @@ fn a_panel_opens_at_its_trigger_in_a_zoomed_layer() {
             picker.show(ui, value);
         });
         let trigger = if matches!(picker, Picker::Navigation | Picker::Menu) {
-            harness.get_by_label("Pick").rect()
+            harness.rect_of_label("Pick")
         } else {
             harness
                 .query_by_role(Role::ComboBox)
@@ -1788,7 +1728,7 @@ fn a_floating_panel_opens_at_its_anchor_in_a_zoomed_layer() {
                 }
             }
         });
-        let trigger = zoomed() * harness.get_by_label("Pick").rect();
+        let trigger = zoomed() * harness.rect_of_label("Pick");
         if kind.starts_with(['p', 'b']) {
             click_at(&mut harness, trigger.center());
         } else {
@@ -1800,7 +1740,7 @@ fn a_floating_panel_opens_at_its_anchor_in_a_zoomed_layer() {
         } else {
             Role::Button
         };
-        let inside = harness.get_by_role_and_label(role, "Inside").rect();
+        let inside = harness.rect_of(role, "Inside");
         assert!(
             (inside.center().x - trigger.center().x).abs() < 160.0
                 && (0.0..80.0).contains(&(inside.top() - trigger.bottom())),
@@ -1877,11 +1817,8 @@ fn a_dialog_grows_with_its_content_wherever_it_stands() {
             });
         });
         let extent = |harness: &Harness<'_, usize>| {
-            let top = harness
-                .get_by_role_and_label(Role::Heading, "Title")
-                .rect()
-                .top();
-            let save = harness.get_by_role_and_label(Role::Button, "Save").rect();
+            let top = harness.rect_of(Role::Heading, "Title").top();
+            let save = harness.rect_of(Role::Button, "Save");
             (top, save)
         };
         for rows in [3, 14, 60, 14, 3] {
@@ -1893,7 +1830,7 @@ fn a_dialog_grows_with_its_content_wherever_it_stands() {
                 "{stand:?} with {rows} rows leaves the window: {top}, {save}"
             );
             if rows == 14 {
-                let last = harness.get_by_label("Row 13").rect();
+                let last = harness.rect_of_label("Row 13");
                 assert!(
                     last.bottom() <= save.top(),
                     "{stand:?}: the last of 14 rows is cut, {last} under {save}"
@@ -1919,7 +1856,7 @@ fn a_press_just_below_a_short_dialog_closes_it() {
                 ui.label("Row");
             });
     });
-    let save = harness.get_by_role_and_label(Role::Button, "Save").rect();
+    let save = harness.rect_of(Role::Button, "Save");
     click_at(&mut harness, pos2(400.0, save.bottom() + 8.0));
     assert!(*harness.state(), "the footer's padding is the panel's");
     click_at(&mut harness, pos2(400.0, save.bottom() + 40.0));
@@ -1990,8 +1927,9 @@ fn the_primary_action_waits_for_the_other_one() {
                     .show(ui.ctx(), &mut true),
             );
         });
-        harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::Enter);
-        harness.run_steps(PASSES);
+        harness
+            .press_with(egui::Modifiers::COMMAND, Key::Enter)
+            .run_steps(PASSES);
         assert_eq!(harness.state().is_empty(), pending);
 
         let mut content = self::harness(Vec::new(), move |ui, actions| {
@@ -2061,7 +1999,11 @@ fn a_confirmation_that_opens_pending_has_focus() {
                 .show(ui.ctx(), open);
         });
         harness.run_steps(PASSES);
-        assert_eq!(focused(&harness).as_deref(), Some("Cancel"), "{pending}");
+        assert_eq!(
+            focused_label(&harness).as_deref(),
+            Some("Cancel"),
+            "{pending}"
+        );
     }
 }
 
@@ -2076,7 +2018,7 @@ fn a_hover_card_does_not_come_back_with_its_trigger() {
             });
         }
     });
-    let at = harness.get_by_label("Pick").rect().center();
+    let at = harness.rect_of_label("Pick").center();
     harness.hover_at(at);
     harness.run_steps(PASSES);
     assert!(shown(&harness, "About"));

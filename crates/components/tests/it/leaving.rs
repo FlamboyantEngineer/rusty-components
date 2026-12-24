@@ -12,6 +12,8 @@ use rusty_components::{
     SelectField,
 };
 
+use super::support::Drive as _;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Opener {
     SelectField,
@@ -215,12 +217,6 @@ fn open(harness: &mut Harness<'_, State>, opener: Opener) {
     assert!(harness.state().open, "{opener:?} opens");
 }
 
-fn focused(harness: &Harness<'_, State>, label: &str) -> bool {
-    harness
-        .get_by_role_and_label(Role::Button, label)
-        .is_focused()
-}
-
 /// RC-OVERLAY-1.7: a list, calendar or menu stays open while Tab moves inside it and closes once
 /// the keyboard is on another widget of the page, which keeps it.
 #[test]
@@ -230,16 +226,17 @@ fn tab_leaves_nothing_open() {
         harness.run();
         open(&mut harness, opener);
         let mut tabs = 0;
-        while !focused(&harness, "After") && !focused(&harness, "Before") {
+        while !harness.has_focus(Role::Button, "After")
+            && !harness.has_focus(Role::Button, "Before")
+        {
             tabs += 1;
             assert!(tabs < 120, "{opener:?}: Tab never leaves");
-            harness.key_press(Key::Tab);
-            harness.run();
+            harness.press(Key::Tab).run();
         }
         harness.run();
         assert!(!harness.state().open, "{opener:?} stays open after Tab");
         assert!(
-            focused(&harness, "After") || focused(&harness, "Before"),
+            harness.has_focus(Role::Button, "After") || harness.has_focus(Role::Button, "Before"),
             "{opener:?} pulls the keyboard back"
         );
     }
@@ -254,10 +251,7 @@ fn a_press_opens_while_the_keyboard_is_elsewhere() {
         }
         let mut harness = harness(opener);
         harness.run();
-        harness
-            .get_by_role_and_label(Role::Button, "Before")
-            .focus();
-        harness.run();
+        harness.focus(Role::Button, "Before").run();
         open(&mut harness, opener);
         harness.run_steps(4);
         assert!(harness.state().open, "{opener:?}");

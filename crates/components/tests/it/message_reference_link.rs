@@ -2,17 +2,17 @@
 //! secondary click open the menu of its links, alone, in Markdown and in Chat, driven by role and
 //! label as a user would.
 
-use egui::{OutputCommand, PointerButton, Pos2, accesskit::Role};
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui::{PointerButton, Pos2, accesskit::Role};
+use egui_kittest::{Harness, kittest::Queryable as _};
 
 use rusty_components::{
     ChatPart, ChatParts, ChatTextFormat, ChatTextPart, Glyph, Markdown, MessageReference,
     MessageReferenceData, MessageReferenceLink, MessageReferencePresentation,
     MessageReferenceVariant, MessageToken, TokenKind,
 };
+
+use super::message_reference::opened_urls;
+use super::support::{Drive as _, button_event, names_of, primary};
 
 const EDITOR: Glyph = Glyph::outline("editor", "M4 4h16v16H4z");
 
@@ -39,21 +39,6 @@ struct State {
     opened: Vec<String>,
     clicked: Vec<String>,
     urls: Vec<(String, bool)>,
-}
-
-fn opened_urls(ui: &egui::Ui) -> Vec<(String, bool)> {
-    ui.ctx().output(|output| {
-        output
-            .commands
-            .iter()
-            .filter_map(|command| match command {
-                OutputCommand::OpenUrl(open) => Some((open.url.clone(), open.new_tab)),
-                OutputCommand::CopyText(_)
-                | OutputCommand::TextSelectionSettled(_)
-                | OutputCommand::CopyImage(_) => None,
-            })
-            .collect()
-    })
 }
 
 fn tokens(text: &str) -> Vec<MessageToken> {
@@ -110,22 +95,14 @@ fn harness(width: f32, name: &str, format: Option<ChatTextFormat>) -> Harness<'s
 fn press(harness: &mut Harness<'_, State>, button: PointerButton, at: Pos2) {
     harness.hover_at(at);
     for pressed in [true, false] {
-        harness.event(egui::Event::PointerButton {
-            pos: at,
-            button,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(button_event(at, button, pressed));
         harness.run_steps(1);
     }
     harness.run_steps(2);
 }
 
 fn menu_items(harness: &Harness<'_, State>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::MenuItem)
-        .filter_map(|item| item.accesskit_node().label())
-        .collect()
+    names_of(harness, Role::MenuItem)
 }
 
 // RC-MESSAGE-REFERENCE-1.8: a link reference reads as a link named by its text, with no icon,
@@ -151,11 +128,7 @@ fn draws_link_text_without_buttons() {
             0,
             "{format:?}"
         );
-        assert!(
-            harness
-                .query_by_role_and_label(Role::Link, "Open in diagram editor")
-                .is_none()
-        );
+        assert!(!harness.shows(Role::Link, "Open in diagram editor"));
     }
 }
 
@@ -178,9 +151,8 @@ fn opens_the_links_menu_on_either_click() {
             "{button:?}"
         );
         harness
-            .get_by_role_and_label(Role::MenuItem, "Open in text editor")
-            .click();
-        harness.run_steps(3);
+            .click(Role::MenuItem, "Open in text editor")
+            .run_steps(3);
         assert_eq!(harness.state().clicked, ["#note-4/text".to_owned()]);
         assert_eq!(harness.state().urls, Vec::<(String, bool)>::new());
     }
@@ -197,12 +169,10 @@ fn opens_the_links_menu_with_enter() {
         .expect("the reference alone")
         .focus();
     harness.run_steps(1);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    harness.press(egui::Key::Enter).run_steps(3);
     harness
-        .get_by_role_and_label(Role::MenuItem, "Open in diagram editor")
-        .click();
-    harness.run_steps(3);
+        .click(Role::MenuItem, "Open in diagram editor")
+        .run_steps(3);
     assert_eq!(harness.state().opened, ["#note-4/diagram".to_owned()]);
 }
 
@@ -221,23 +191,13 @@ fn opens_nothing_after_a_drag() {
         link.right_center(),
     );
     harness.hover_at(from);
-    harness.event(egui::Event::PointerButton {
-        pos: from,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: egui::Modifiers::NONE,
-    });
+    harness.event(primary(from, true));
     harness.run_steps(1);
     for step in 1..=5 {
         harness.hover_at(from.lerp(to, step as f32 / 5.0));
         harness.run_steps(1);
     }
-    harness.event(egui::Event::PointerButton {
-        pos: to,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::NONE,
-    });
+    harness.event(primary(to, false));
     harness.run_steps(3);
     assert_eq!(menu_items(&harness), Vec::<String>::new());
 }

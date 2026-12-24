@@ -14,6 +14,9 @@ use rusty_components::{
     carousel_step, format_outline_number, overview_segments, rail_count_text, scroll_spy,
 };
 
+use super::drawing::fills_in;
+use super::support::{Drive as _, drawn_at_every_width, primary, wheel_event};
+
 // RC-SCROLL-REGION-4.5: the last heading whose top reached the offset is current, the first
 // before any has, and the last at the end.
 #[test]
@@ -82,8 +85,7 @@ fn overlay_thumb_scrolls_by_keys() {
     let thumb = harness.get_by_role_and_label(Role::ScrollBar, "Scroll vertically");
     thumb.focus();
     harness.run();
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     assert!(harness.state().offset > 100.0);
     assert!(harness.state().bottom);
 }
@@ -181,8 +183,7 @@ fn outline_follows_entries() {
     let mut harness = outline_harness();
     harness.run();
     harness.get_by_role_and_label(Role::Navigation, "On this page");
-    harness.get_by_role_and_label(Role::Link, "Model").click();
-    harness.run();
+    harness.click(Role::Link, "Model").run();
     assert_eq!(harness.state().followed, ["model"]);
     assert_eq!(harness.state().current.as_deref(), Some("model"));
     assert_eq!(harness.state().reasons, [CurrentReason::Follow]);
@@ -203,8 +204,7 @@ fn outline_tracks_scroll_and_holds_after_follow() {
         [CurrentReason::Scroll],
         "the baseline is not reported"
     );
-    harness.get_by_role_and_label(Role::Link, "Testing").click();
-    harness.run();
+    harness.click(Role::Link, "Testing").run();
     harness.state_mut().tracked = Some("model");
     harness.run();
     assert_eq!(
@@ -223,19 +223,8 @@ fn outline_sections_collapse() {
     assert_eq!(toggle.accesskit_node().data().is_expanded(), Some(true));
     toggle.click();
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Link, "Model")
-            .is_none()
-    );
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Link, "Design")
-            .accesskit_node()
-            .data()
-            .is_expanded(),
-        Some(false)
-    );
+    assert!(!harness.shows(Role::Link, "Model"));
+    assert_eq!(harness.is_expanded(Role::Link, "Design"), Some(false));
 }
 
 // RC-OUTLINE-5.1: one tab stop; Down, End, Left and a typed letter move between entries.
@@ -243,58 +232,21 @@ fn outline_sections_collapse() {
 fn outline_keys_move_between_entries() {
     let mut harness = outline_harness();
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Link, "Introduction")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Link, "Design")
-            .is_focused()
-    );
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Link, "Model")
-            .is_none()
-    );
-    harness.key_press(Key::ArrowRight);
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Link, "Model")
-            .is_focused()
-    );
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Link, "Design")
-            .is_focused()
-    );
-    harness.key_press(Key::End);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Link, "Testing")
-            .is_focused()
-    );
-    harness
-        .get_by_role_and_label(Role::Link, "Testing")
-        .type_text("i");
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Link, "Introduction")
-            .is_focused()
-    );
+    harness.focus(Role::Link, "Introduction").run();
+    harness.press(Key::ArrowDown).run();
+    assert!(harness.has_focus(Role::Link, "Design"));
+    harness.press(Key::ArrowLeft).run();
+    assert!(!harness.shows(Role::Link, "Model"));
+    harness.press(Key::ArrowRight).run();
+    harness.press(Key::ArrowRight).run();
+    assert!(harness.has_focus(Role::Link, "Model"));
+    harness.press(Key::ArrowLeft).run();
+    harness.press(Key::ArrowLeft).run();
+    assert!(harness.has_focus(Role::Link, "Design"));
+    harness.press(Key::End).run();
+    assert!(harness.has_focus(Role::Link, "Testing"));
+    harness.type_in(Role::Link, "Testing", "i").run();
+    assert!(harness.has_focus(Role::Link, "Introduction"));
 }
 
 // RC-NAVIGATION-RAIL-2.3: counts cap at 99+ and nothing shows for zero and below.
@@ -343,19 +295,11 @@ fn rail_links_and_groups() {
     let mut harness = rail_harness(false);
     harness.run();
     harness.get_by_role_and_label(Role::Navigation, "Main");
-    harness.get_by_role_and_label(Role::Link, "Sent").click();
-    harness.run();
+    harness.click(Role::Link, "Sent").run();
     assert_eq!(harness.state().pressed, ["Sent"]);
     harness.get_by_role_and_label(Role::Link, "Inbox 12");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Link, "Archive")
-            .is_none()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Folders")
-        .click();
-    harness.run();
+    assert!(!harness.shows(Role::Link, "Archive"));
+    harness.click(Role::Button, "Folders").run();
     harness.get_by_role_and_label(Role::Link, "Archive");
 }
 
@@ -365,16 +309,10 @@ fn rail_links_and_groups() {
 fn rail_collapses_and_expands_for_groups() {
     let mut harness = rail_harness(false);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Collapse navigation")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Collapse navigation").run();
     assert!(harness.state().collapsed);
     harness.get_by_role_and_label(Role::Button, "Expand navigation");
-    harness
-        .get_by_role_and_label(Role::Button, "Folders")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Folders").run();
     assert!(!harness.state().collapsed);
     harness.get_by_role_and_label(Role::Link, "Archive");
 }
@@ -384,24 +322,11 @@ fn rail_collapses_and_expands_for_groups() {
 fn rail_arrow_keys() {
     let mut harness = rail_harness(false);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Link, "Inbox 12")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Link, "Sent")
-            .is_focused()
-    );
-    harness.key_press(Key::End);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Folders")
-            .is_focused()
-    );
+    harness.focus(Role::Link, "Inbox 12").run();
+    harness.press(Key::ArrowDown).run();
+    assert!(harness.has_focus(Role::Link, "Sent"));
+    harness.press(Key::End).run();
+    assert!(harness.has_focus(Role::Button, "Folders"));
 }
 
 // RC-CAROUSEL-1.2, RC-CAROUSEL-1.5: steps stop at the ends or wrap, and the last page starts at
@@ -433,34 +358,14 @@ fn carousel_moves_between_slides() {
     harness.run();
     harness.get_by_role_and_label(Role::Region, "Pictures");
     harness.get_by_role_and_label(Role::Group, "1 of 4");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "2 of 4")
-            .is_none()
-    );
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Previous slide")
-            .accesskit_node()
-            .is_disabled()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Next slide")
-        .click();
-    harness.run();
+    assert!(!harness.shows(Role::Group, "2 of 4"));
+    assert!(harness.is_disabled(Role::Button, "Previous slide"));
+    harness.click(Role::Button, "Next slide").run();
     assert_eq!(*harness.state(), 1);
     harness.get_by_role_and_label(Role::Group, "2 of 4");
-    harness
-        .get_by_role_and_label(Role::Button, "Slide 4")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Slide 4").run();
     assert_eq!(*harness.state(), 3);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Next slide")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Next slide"));
 }
 
 // RC-CAROUSEL-1.4, RC-CAROUSEL-1.5: two slides a page show together; one slide draws no
@@ -517,9 +422,8 @@ fn carousel_rotates_until_stopped() {
     });
     assert!(moved, "rotation moved on");
     harness
-        .get_by_role_and_label(Role::Button, "Stop automatic slide show")
-        .click();
-    harness.run_steps(2);
+        .click(Role::Button, "Stop automatic slide show")
+        .run_steps(2);
     harness.get_by_role_and_label(Role::Button, "Start automatic slide show");
 }
 
@@ -527,24 +431,13 @@ fn carousel_rotates_until_stopped() {
 #[test]
 fn carousel_draws_at_any_width() {
     for per_page in [1, 3] {
-        let mut harness = Harness::new_ui_state(
-            move |ui, width: &mut u8| {
-                let size = egui::vec2(f32::from(*width), 300.0);
-                let area = egui::Rect::from_min_size(egui::pos2(8.0, 8.0), size);
-                ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-                    let _ = Carousel::new("narrow", "Narrow", 3)
-                        .slides_per_page(per_page)
-                        .show(ui, |ui, _| {
-                            ui.label("Slide");
-                        });
+        let harness = drawn_at_every_width(move |ui| {
+            let _ = Carousel::new("narrow", "Narrow", 3)
+                .slides_per_page(per_page)
+                .show(ui, |ui, _| {
+                    ui.label("Slide");
                 });
-            },
-            60_u8,
-        );
-        for width in (0..60).rev() {
-            *harness.state_mut() = width;
-            harness.run_steps(2);
-        }
+        });
         harness.get_by_role_and_label(Role::Region, "Narrow");
     }
 }
@@ -657,10 +550,7 @@ fn the_axis_decides_what_scrolls_and_the_thumbs_say_so() {
     );
     let mut down = region(ScrollAxis::Y, ScrollbarVisibility::Auto);
     down.run_steps(2);
-    assert!(
-        down.query_by_role_and_label(Role::ScrollBar, "Scroll horizontally")
-            .is_none()
-    );
+    assert!(!down.shows(Role::ScrollBar, "Scroll horizontally"));
     let mut fixed = region(ScrollAxis::None, ScrollbarVisibility::Auto);
     fixed.run_steps(2);
     assert_eq!(fixed.query_all_by_role(Role::ScrollBar).count(), 0);
@@ -675,30 +565,21 @@ fn a_thumb_steps_by_keys_and_the_edges_follow() {
     harness.run_steps(2);
     assert_eq!(harness.state().edges.top, 0);
     assert_eq!(harness.state().edges.bottom, 64);
-    harness
-        .get_by_role_and_label(Role::ScrollBar, "Scroll vertically")
-        .focus();
-    harness.run();
+    harness.focus(Role::ScrollBar, "Scroll vertically").run();
     let at = |harness: &Harness<'_, Region>| harness.state().offset.y;
-    harness.key_press(Key::ArrowDown);
-    harness.run_steps(2);
+    harness.press(Key::ArrowDown).run_steps(2);
     assert!((at(&harness) - 40.0).abs() < 0.5, "{}", at(&harness));
     assert_eq!(harness.state().edges.top, 40);
-    harness.key_press(Key::PageDown);
-    harness.run_steps(2);
+    harness.press(Key::PageDown).run_steps(2);
     assert!((at(&harness) - 140.0).abs() < 0.5, "{}", at(&harness));
     assert_eq!(harness.state().edges.top, 64);
-    harness.key_press(Key::ArrowUp);
-    harness.run_steps(2);
+    harness.press(Key::ArrowUp).run_steps(2);
     assert!((at(&harness) - 100.0).abs() < 0.5, "{}", at(&harness));
-    harness.key_press(Key::End);
-    harness.run_steps(2);
+    harness.press(Key::End).run_steps(2);
     assert_eq!(harness.state().edges.bottom, 0);
-    harness.key_press(Key::Home);
-    harness.run_steps(2);
+    harness.press(Key::Home).run_steps(2);
     assert!(at(&harness).abs() < 0.5);
-    harness.key_press(Key::Home);
-    harness.run_steps(2);
+    harness.press(Key::Home).run_steps(2);
     assert_eq!(
         (harness.state().top_reached, harness.state().bottom_reached),
         (1, 1),
@@ -713,13 +594,7 @@ fn scroll_visibility_shows_the_thumbs_while_scrolling() {
     harness.run_steps(2);
     assert_eq!(harness.query_all_by_role(Role::ScrollBar).count(), 0);
     harness.event(egui::Event::PointerMoved(egui::pos2(50.0, 50.0)));
-    harness.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -40.0),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: egui::Modifiers::NONE,
-    });
+    harness.event(wheel_event(egui::vec2(0.0, -40.0)));
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::ScrollBar, "Scroll vertically");
     harness.run_steps(10);
@@ -734,9 +609,7 @@ fn scroll_visibility_shows_the_thumbs_while_scrolling() {
 fn a_press_on_the_track_pages_toward_it() {
     let mut harness = region(ScrollAxis::Y, ScrollbarVisibility::Auto);
     harness.run_steps(2);
-    let thumb = harness
-        .get_by_role_and_label(Role::ScrollBar, "Scroll vertically")
-        .rect();
+    let thumb = harness.rect_of(Role::ScrollBar, "Scroll vertically");
     let viewport = harness.state().viewport.unwrap_or(egui::Rect::NOTHING);
     let below = egui::pos2(thumb.center().x, viewport.bottom() - 4.0);
     assert!(below.y > thumb.bottom(), "{thumb:?}");
@@ -744,12 +617,7 @@ fn a_press_on_the_track_pages_toward_it() {
     // The pointer rests first, so the release flings nothing.
     harness.run_steps(10);
     for pressed in [true, false] {
-        harness.event(egui::Event::PointerButton {
-            pos: below,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(primary(below, pressed));
         harness.run();
     }
     harness.run_steps(2);
@@ -822,13 +690,13 @@ fn outline_loading_and_empty() {
             .next()
             .is_some()
     );
-    assert!(harness.query_by_label("No headings yet").is_none());
+    assert!(!harness.shows_label("No headings yet"));
     *harness.state_mut() = (false, true);
     harness.run_steps(2);
     harness.get_by_label("No headings yet");
     *harness.state_mut() = (false, false);
     harness.run_steps(2);
-    assert!(harness.query_by_label("No headings yet").is_none());
+    assert!(!harness.shows_label("No headings yet"));
 }
 
 fn marked_busy(node: &egui_kittest::kittest::AccessKitNode<'_>) -> bool {
@@ -852,7 +720,7 @@ fn outline_collapses_below_a_level_and_reports_toggles() {
     harness.run();
     let toggle = harness.get_by_role_and_label(Role::Button, "Sections in Model");
     assert_eq!(toggle.accesskit_node().data().is_expanded(), Some(false));
-    assert!(harness.query_by_label("Views").is_none());
+    assert!(!harness.shows_label("Views"));
     toggle.click();
     harness.run();
     harness.get_by_role_and_label(Role::Link, "Views");
@@ -890,17 +758,14 @@ fn rail_resize_handle_bounds_the_width() {
         "{}",
         harness.state().1
     );
-    harness.get_by_label("Resize navigation").focus();
-    harness.run();
-    harness.key_press(Key::End);
-    harness.run();
+    harness.focus_label("Resize navigation").run();
+    harness.press(Key::End).run();
     assert!(
         (harness.state().1 - 400.0).abs() < 0.01,
         "{}",
         harness.state().1
     );
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert!(
         (harness.state().1 - 180.0).abs() < 0.01,
         "{}",
@@ -931,8 +796,8 @@ fn rail_section_titles() {
     let mut harness = rail_harness(false);
     harness.run();
     assert!(painted_words(&harness).iter().any(|word| word == "MAIL"));
-    let inbox = harness.get_by_role_and_label(Role::Link, "Inbox 12").rect();
-    let sent = harness.get_by_role_and_label(Role::Link, "Sent").rect();
+    let inbox = harness.rect_of(Role::Link, "Inbox 12");
+    let sent = harness.rect_of(Role::Link, "Sent");
     assert!(
         (sent.top() - inbox.bottom() - 2.0).abs() < 0.5,
         "{inbox:?} {sent:?}"
@@ -974,19 +839,11 @@ fn rail_reports_current_and_expanded() {
         Some(egui::accesskit::AriaCurrent::Page)
     );
     assert_eq!(current("Sent"), None);
-    let expanded = |harness: &Harness<'_, RailSeen>, label: &str| {
-        harness
-            .get_by_role_and_label(Role::Button, label)
-            .accesskit_node()
-            .data()
-            .is_expanded()
-    };
+    let expanded =
+        |harness: &Harness<'_, RailSeen>, label: &str| harness.is_expanded(Role::Button, label);
     assert_eq!(expanded(&harness, "Folders"), Some(false));
     assert_eq!(expanded(&harness, "Collapse navigation"), Some(true));
-    harness
-        .get_by_role_and_label(Role::Button, "Folders")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Folders").run();
     assert_eq!(expanded(&harness, "Folders"), Some(true));
 }
 
@@ -1031,23 +888,6 @@ fn rows_region(mode: ScrollbarMode, overview: bool, fades: bool) -> Harness<'sta
     harness
 }
 
-fn fills_of(harness: &Harness<'_, Drawn>, color: Color32) -> Vec<egui::Rect> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.fill == color
-            {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
 // RC-SCROLL-REGION-1.2: `Native` leaves the bars to egui; `Overlay` draws its own thin bars, named
 // scroll bars, over the content, which keeps the viewport's whole width.
 #[test]
@@ -1087,7 +927,7 @@ fn overview_strip_sits_beside_the_bar() {
     ] {
         let harness = rows_region(mode, true, false);
         let viewport = harness.state().viewport.unwrap_or(egui::Rect::NOTHING);
-        let strip = fills_of(&harness, color);
+        let strip = fills_in(&harness, color);
         assert!(
             strip
                 .first()
@@ -1134,13 +974,7 @@ fn edge_fades_shade_the_edges_with_more_content() {
     assert_eq!(fades(&harness), [(false, 8.0)]);
     let region = harness.state().viewport.unwrap_or(egui::Rect::NOTHING);
     harness.hover_at(region.center());
-    harness.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -60.0),
-        modifiers: egui::Modifiers::NONE,
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-    });
+    harness.event(wheel_event(egui::vec2(0.0, -60.0)));
     harness.run();
     let both = fades(&harness);
     assert!(
@@ -1182,10 +1016,7 @@ fn visited_slides_mount_once_shown() {
     );
     let mut visited = mounted(rusty_components::MountSlides::Visited);
     assert_eq!(visited.state().1, std::collections::BTreeSet::from([0]));
-    visited
-        .get_by_role_and_label(Role::Button, "Next slide")
-        .click();
-    visited.run();
+    visited.click(Role::Button, "Next slide").run();
     assert_eq!(visited.state().1, std::collections::BTreeSet::from([0, 1]));
 }
 
@@ -1194,21 +1025,14 @@ fn visited_slides_mount_once_shown() {
 #[test]
 fn arrows_inside_turn_the_page_and_carry_focus() {
     let mut harness = mounted(rusty_components::MountSlides::All);
-    harness
-        .get_by_role_and_label(Role::Button, "Open 1")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Button, "Open 1").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(harness.state().0, 1);
     assert!(
-        harness
-            .get_by_role_and_label(Role::Group, "2 of 4")
-            .is_focused(),
+        harness.has_focus(Role::Group, "2 of 4"),
         "focus stays with the shown slide"
     );
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.press(Key::ArrowLeft).run();
     assert_eq!(harness.state().0, 0);
     // Outside the carousel the arrows turn nothing.
     let mut outside = Harness::new_ui_state(
@@ -1223,12 +1047,8 @@ fn arrows_inside_turn_the_page_and_carry_focus() {
         0_usize,
     );
     outside.run();
-    outside
-        .get_by_role_and_label(Role::Button, "Elsewhere")
-        .focus();
-    outside.run();
-    outside.key_press(Key::ArrowRight);
-    outside.run();
+    outside.focus(Role::Button, "Elsewhere").run();
+    outside.press(Key::ArrowRight).run();
     assert_eq!(*outside.state(), 0);
 }
 

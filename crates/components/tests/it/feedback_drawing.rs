@@ -7,6 +7,8 @@ use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{Banner, Button, EmptyState, Glyph, InlineError, Size, Tone};
 use rusty_theme::Theme;
 
+use super::support::Drive as _;
+
 /// The rectangles painted with `fill`, and their stroke colors.
 fn filled_frames(shapes: &[ClippedShape], fill: Color32) -> Vec<Color32> {
     shapes
@@ -241,9 +243,7 @@ fn empty_harness(size: Size, glyph: bool) -> Harness<'static, Rect> {
 }
 
 fn title_rect<S>(harness: &Harness<'_, S>) -> Rect {
-    harness
-        .get_by_role_and_label(egui::Role::Heading, EMPTY_TITLE)
-        .rect()
+    harness.rect_of(egui::Role::Heading, EMPTY_TITLE)
 }
 
 // RC-EMPTY-STATE-1.3: `Md` is centred with 24 px of padding over a 32 px illustration; `Sm` starts
@@ -304,12 +304,8 @@ fn empty_state_actions_follow_the_description() {
         let harness = empty_harness(size, false);
         let at = *harness.state();
         let description = painted_text(&harness, EMPTY_DESCRIPTION).rect;
-        let upload = harness
-            .get_by_role_and_label(egui::Role::Button, "Upload")
-            .rect();
-        let browse = harness
-            .get_by_role_and_label(egui::Role::Button, "Browse")
-            .rect();
+        let upload = harness.rect_of(egui::Role::Button, "Upload");
+        let browse = harness.rect_of(egui::Role::Button, "Browse");
         assert!(
             (upload.top() - (description.bottom() + below)).abs() < 0.5,
             "{size:?}: {upload:?} under {description:?}"

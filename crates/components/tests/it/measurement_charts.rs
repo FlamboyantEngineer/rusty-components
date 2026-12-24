@@ -10,12 +10,8 @@ use rusty_components::{
     ChartCursor, ChartEvent, EventChart, LinkedChannel, LinkedLineChart, Reference,
 };
 
-/// The label of the node with keyboard focus.
-fn focused(harness: &Harness<'_, impl Sized>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
-}
+use super::charts::expect_borders_inside_clip;
+use super::support::{Drive as _, focused_label};
 
 #[derive(Default)]
 struct View {
@@ -67,19 +63,18 @@ fn events_are_named_with_their_values() {
 fn arrows_move_between_events() {
     let mut harness = event_harness();
     harness
-        .get_by_role_and_label(Role::Image, "Warm-up, 0.0 s (0) – 2.0 s (2)")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
-    assert_eq!(focused(&harness).as_deref(), Some("Start, 2.0 s (2)"));
-    harness.key_press(Key::ArrowRight);
-    harness.run();
-    assert_eq!(focused(&harness).as_deref(), Some("Peak, 5.2 s (5.25)"));
-    harness.key_press(Key::Home);
-    harness.run();
+        .focus(Role::Image, "Warm-up, 0.0 s (0) – 2.0 s (2)")
+        .run();
+    harness.press(Key::ArrowRight).run();
+    assert_eq!(focused_label(&harness).as_deref(), Some("Start, 2.0 s (2)"));
+    harness.press(Key::ArrowRight).run();
     assert_eq!(
-        focused(&harness).as_deref(),
+        focused_label(&harness).as_deref(),
+        Some("Peak, 5.2 s (5.25)")
+    );
+    harness.press(Key::Home).run();
+    assert_eq!(
+        focused_label(&harness).as_deref(),
         Some("Warm-up, 0.0 s (0) – 2.0 s (2)")
     );
 }
@@ -90,23 +85,16 @@ fn arrows_move_between_events() {
 fn plot_keys_zoom_pan_and_reset() {
     let mut harness = event_harness();
     assert_eq!(harness.state().visible, (0.0, 10.0));
-    harness
-        .get_by_role_and_label(Role::Pane, "Time plot")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Plus);
-    harness.run();
+    harness.focus(Role::Pane, "Time plot").run();
+    harness.press(Key::Plus).run();
     assert!(harness.state().changed);
     assert_eq!(harness.state().visible, (1.0, 9.0));
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.press(Key::ArrowLeft).run();
     assert_eq!(harness.state().visible, (0.0, 8.0));
     // Panning stops at the extent's edge.
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.press(Key::ArrowLeft).run();
     assert_eq!(harness.state().visible, (0.0, 8.0));
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert_eq!(harness.state().visible, (0.0, 10.0));
 }
 
@@ -216,17 +204,12 @@ fn cursors_are_sliders_with_readings() {
 #[test]
 fn keys_move_a_cursor() {
     let mut harness = linked_harness();
-    harness
-        .get_by_role_and_label(Role::Slider, "Cursor B")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Slider, "Cursor B").run();
+    harness.press(Key::ArrowRight).run();
     // A hundredth of the view is 0.1; the sample at 4 is more than 8 px away, so B moves freely.
     let moved = cursor(&harness, "B").expect("B");
     assert!((moved - 3.6).abs() < 1e-9, "B at {moved}");
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     assert_eq!(cursor(&harness, "B"), Some(10.0));
     assert_eq!(harness.state().selected.as_deref(), Some("cursor:B"));
 }
@@ -235,19 +218,11 @@ fn keys_move_a_cursor() {
 #[test]
 fn delete_removes_all_but_permanent_cursors() {
     let mut harness = linked_harness();
-    harness
-        .get_by_role_and_label(Role::Slider, "Cursor A")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Delete);
-    harness.run();
+    harness.focus(Role::Slider, "Cursor A").run();
+    harness.press(Key::Delete).run();
     assert_eq!(cursor(&harness, "A"), None);
-    harness
-        .get_by_role_and_label(Role::Slider, "Cursor Origin")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Delete);
-    harness.run();
+    harness.focus(Role::Slider, "Cursor Origin").run();
+    harness.press(Key::Delete).run();
     assert_eq!(cursor(&harness, "O"), Some(0.0));
 }
 
@@ -268,8 +243,7 @@ fn readings_table_lists_cursors_and_results() {
         );
     }
     let _ = harness.get_by_role_and_label(Role::Button, "Trigger");
-    harness.get_by_role_and_label(Role::Button, "B − A").click();
-    harness.run();
+    harness.click(Role::Button, "B − A").run();
     assert_eq!(harness.state().selected.as_deref(), Some("delta"));
 }
 
@@ -283,38 +257,16 @@ fn plot_menu_inserts_and_places_cursors() {
         .click_secondary();
     harness.run();
     harness
-        .get_by_label("Place cursors at minimum and maximum")
-        .click();
-    harness.run();
+        .click_label("Place cursors at minimum and maximum")
+        .run();
     assert_eq!(cursor(&harness, "A"), Some(0.0));
     assert_eq!(cursor(&harness, "B"), Some(4.0));
     harness
         .get_by_role_and_label(Role::Pane, "Voltage plot")
         .click_secondary();
     harness.run();
-    harness.get_by_label("Insert cursor").click();
-    harness.run();
+    harness.click_label("Insert cursor").run();
     assert!(cursor(&harness, "C").is_some());
-}
-
-/// Asserts every centred cell border is drawn whole inside its clip (RC-CHART-1.3, RC-CHART-15.3).
-fn expect_borders_inside_clip<State>(harness: &Harness<'_, State>) {
-    let mut strokes = 0;
-    for clipped in &harness.output().shapes {
-        if let egui::Shape::Rect(rect) = &clipped.shape
-            && rect.stroke.width > 0.0
-            && rect.stroke_kind == egui::StrokeKind::Middle
-        {
-            strokes += 1;
-            let outer = rect.rect.expand(rect.stroke.width / 2.0);
-            assert!(
-                clipped.clip_rect.contains_rect(outer),
-                "border {outer:?} reaches past the clip {:?}",
-                clipped.clip_rect
-            );
-        }
-    }
-    assert!(strokes > 0, "the table draws its cell borders");
 }
 
 // RC-CHART-4.7: the active event's index is its place in the host's list, also when the list is
@@ -339,14 +291,10 @@ fn an_events_active_index_is_the_hosts() {
             None,
         );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Image, "Early, 1")
-        .focus();
-    harness.run();
+    harness.focus(Role::Image, "Early, 1").run();
     assert_eq!(*harness.state(), Some(("early".to_owned(), 2)));
-    harness.key_press(Key::ArrowRight);
-    harness.run();
-    assert_eq!(focused(&harness).as_deref(), Some("Late, 5"));
+    harness.press(Key::ArrowRight).run();
+    assert_eq!(focused_label(&harness).as_deref(), Some("Late, 5"));
     assert_eq!(*harness.state(), Some(("late".to_owned(), 0)));
 }
 
@@ -354,18 +302,14 @@ fn an_events_active_index_is_the_hosts() {
 #[test]
 fn plot_zoom_keys_take_no_ctrl_or_alt() {
     let mut harness = event_harness();
-    harness
-        .get_by_role_and_label(Role::Pane, "Time plot")
-        .focus();
-    harness.run();
+    harness.focus(Role::Pane, "Time plot").run();
     for modifiers in [
         egui::Modifiers::ALT,
         egui::Modifiers::COMMAND,
         egui::Modifiers::CTRL,
     ] {
         for key in [Key::Plus, Key::Equals, Key::Minus] {
-            harness.key_press_modifiers(modifiers, key);
-            harness.run();
+            harness.press_with(modifiers, key).run();
             assert_eq!(
                 harness.state().visible,
                 (0.0, 10.0),
@@ -373,10 +317,8 @@ fn plot_zoom_keys_take_no_ctrl_or_alt() {
             );
         }
     }
-    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::Plus);
-    harness.run();
+    harness.press_with(egui::Modifiers::SHIFT, Key::Plus).run();
     assert_eq!(harness.state().visible, (1.0, 9.0));
-    harness.key_press(Key::Minus);
-    harness.run();
+    harness.press(Key::Minus).run();
     assert_eq!(harness.state().visible, (0.0, 10.0));
 }

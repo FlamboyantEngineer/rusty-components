@@ -4,12 +4,14 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, pos2, vec2};
+use egui::{Event, Key, Pos2, Rect, Role, pos2, vec2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Annotation, AnnotationLayer, AnnotationMargin, AnnotationPresentation, CardCrowding, CardInput,
     CardPlacement, stack_annotation_cards,
 };
+
+use super::support::{Drive as _, press_at};
 
 const TEXT: &str = "Alpha beta gamma delta epsilon zeta eta theta.";
 
@@ -105,21 +107,11 @@ fn layer(review: Review) -> Harness<'static, Review> {
         )
 }
 
-fn press(harness: &mut Harness<'_, Review>, at: Pos2, pressed: bool) {
-    harness.event(Event::PointerButton {
-        pos: at,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
-    harness.run();
-}
-
 fn click_at(harness: &mut Harness<'_, Review>, at: Pos2) {
     harness.event(Event::PointerMoved(at));
     harness.run();
-    press(harness, at, true);
-    press(harness, at, false);
+    press_at(harness, at, true);
+    press_at(harness, at, false);
 }
 
 fn input(id: &str, top: f32, height: f32) -> CardInput {
@@ -255,7 +247,7 @@ fn rc_annotation_layer_2_1_lists_a_card_per_annotation_in_anchor_order() {
     );
     let order: Vec<f32> = ["Reply b", "Reply c", "Reply a", "Reply lost"]
         .iter()
-        .map(|label| harness.get_by_label(label).rect().top())
+        .map(|label| harness.rect_of_label(label).top())
         .collect();
     assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
 }
@@ -276,8 +268,7 @@ fn rc_annotation_layer_1_3_pressing_a_mark_makes_its_annotation_current() {
 fn rc_annotation_layer_2_4_cards_are_one_tab_stop_moved_by_arrows_that_make_current() {
     let mut harness = layer(review());
     harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     let focused = |harness: &Harness<'_, Review>| {
         harness
             .get_all_by_role(Role::ListItem)
@@ -285,20 +276,16 @@ fn rc_annotation_layer_2_4_cards_are_one_tab_stop_moved_by_arrows_that_make_curr
     };
     assert_eq!(focused(&harness), Some(0));
     assert_eq!(harness.state().current.as_deref(), Some("b"));
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(focused(&harness), Some(1));
     assert_eq!(harness.state().current.as_deref(), Some("c"));
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     assert_eq!(focused(&harness), Some(3));
     assert_eq!(harness.state().current.as_deref(), Some("lost"));
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert_eq!(focused(&harness), Some(0));
     // Tab leaves the card for its own controls, not for the next card.
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     assert!(harness.get_by_label("Reply b").is_focused());
 }
 
@@ -306,13 +293,13 @@ fn rc_annotation_layer_2_4_cards_are_one_tab_stop_moved_by_arrows_that_make_curr
 fn rc_annotation_layer_2_11_a_press_on_a_card_control_makes_it_current_on_release() {
     let mut harness = layer(review());
     harness.run();
-    let reply = harness.get_by_label("Reply c").rect().center();
+    let reply = harness.rect_of_label("Reply c").center();
     harness.event(Event::PointerMoved(reply));
     harness.run();
-    press(&mut harness, reply, true);
+    press_at(&mut harness, reply, true);
     harness.run();
     assert_eq!(harness.state().current, None, "not while the press is held");
-    press(&mut harness, reply, false);
+    press_at(&mut harness, reply, false);
     harness.run();
     assert_eq!(harness.state().current.as_deref(), Some("c"));
 }
@@ -323,11 +310,9 @@ fn rc_annotation_layer_2_9_focus_leaving_the_margin_clears_the_current_annotatio
     state.clears = true;
     let mut harness = layer(state);
     harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     assert_eq!(harness.state().current.as_deref(), Some("b"));
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     harness.run();
     assert_eq!(harness.state().current, None);
 }
@@ -338,16 +323,13 @@ fn rc_annotation_layer_2_5_markers_toggle_cards_and_escape_closes_back_to_the_ma
     state.presentation = AnnotationPresentation::Icons;
     let mut harness = layer(state);
     harness.run();
-    assert!(harness.query_by_label("Reply b").is_none());
-    harness.get_by_label("Annotation 1 of 4").click();
-    harness.run();
+    assert!(!harness.shows_label("Reply b"));
+    harness.click_label("Annotation 1 of 4").run();
     harness.run();
     assert!(harness.state().open.contains("b"));
-    assert!(harness.query_by_label("Reply b").is_some());
-    harness.get_by_label("Reply b").focus();
-    harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
+    assert!(harness.shows_label("Reply b"));
+    harness.focus_label("Reply b").run();
+    harness.press(Key::Escape).run();
     assert!(!harness.state().open.contains("b"));
     assert!(harness.get_by_label("Annotation 1 of 4").is_focused());
     assert_eq!(harness.state().current.as_deref(), Some("b"));
@@ -394,7 +376,7 @@ fn rc_annotation_layer_1_5_an_anchor_clipped_out_of_view_draws_no_mark_but_keeps
         );
     harness.run();
     assert_eq!(harness.state().marks, 0);
-    assert!(harness.query_by_label("Note h").is_some());
+    assert!(harness.shows_label("Note h"));
 }
 
 /// Six annotations 60 apart in a layer that scrolls in an area 200 tall, with a button under it.
@@ -451,7 +433,7 @@ fn rc_annotation_layer_1_5_a_press_under_the_scroll_area_reaches_no_mark_scrolle
 fn rc_annotation_layer_2_11_a_press_under_the_scroll_area_reaches_no_card_scrolled_out_of_it() {
     let mut harness = scrolled(AnnotationPresentation::Cards);
     harness.run();
-    let shown = harness.get_by_label("Note a2").rect().center();
+    let shown = harness.rect_of_label("Note a2").center();
     // Every place on the button, some of them over cards of the taller content.
     for y in (212..400).step_by(6) {
         click_at(&mut harness, pos2(shown.x, y as f32));
@@ -466,21 +448,21 @@ fn rc_annotation_layer_2_4_arrow_keys_scroll_to_the_entry_they_focus() {
     for presentation in [AnnotationPresentation::Cards, AnnotationPresentation::Icons] {
         let mut harness = scrolled(presentation);
         harness.run();
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         let entry = |index: usize| match presentation {
             AnnotationPresentation::Cards => format!("Note a{index}"),
             AnnotationPresentation::Icons => format!("Annotation {} of 6", index + 1),
         };
         for index in [1, 2, 3, 4, 5, 0] {
-            harness.key_press(if index == 0 {
-                Key::Home
-            } else {
-                Key::ArrowDown
-            });
-            harness.run();
+            harness
+                .press(if index == 0 {
+                    Key::Home
+                } else {
+                    Key::ArrowDown
+                })
+                .run();
             assert_eq!(harness.state().current, Some(format!("a{index}")));
-            let rect = harness.get_by_label(&entry(index)).rect();
+            let rect = harness.rect_of_label(&entry(index));
             assert!(
                 rect.top() >= 7.0 && rect.bottom() <= 209.0,
                 "{presentation:?} {index} at {rect:?}"
@@ -500,14 +482,13 @@ fn on_screen(rect: Rect) {
 fn rc_annotation_layer_2_1_a_focused_card_says_which_it_is_and_where() {
     let mut harness = layer(review());
     harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     let card = harness.get_by_role_and_label(Role::ListItem, "Annotation 1 of 4");
     assert!(card.is_focused());
     on_screen(card.rect());
     for index in 2..=4 {
         let name = format!("Annotation {index} of 4");
-        on_screen(harness.get_by_role_and_label(Role::ListItem, &name).rect());
+        on_screen(harness.rect_of(Role::ListItem, &name));
     }
 }
 
@@ -631,7 +612,7 @@ fn rc_annotation_layer_1_4_marks_follow_content_that_moves_with_no_call() {
             .and_then(|(_, top)| *top)
     };
     let (gamma, theta) = (top(&harness, "b"), top(&harness, "c"));
-    let card = harness.get_by_label("Reply b").rect().top();
+    let card = harness.rect_of_label("Reply b").top();
     harness.state_mut().before = 60.0;
     harness.run();
     assert_eq!(
@@ -647,7 +628,7 @@ fn rc_annotation_layer_1_4_marks_follow_content_that_moves_with_no_call() {
         Some(true)
     );
     assert!(
-        harness.get_by_label("Reply b").rect().top() > card + 50.0,
+        harness.rect_of_label("Reply b").top() > card + 50.0,
         "the card follows its moved anchor"
     );
 }
@@ -669,7 +650,7 @@ fn rc_annotation_layer_2_3_the_layer_is_as_tall_as_its_content_or_margin() {
         layer.bottom() >= list.bottom() - 0.5,
         "the margin {list:?} overflows the layer {layer:?}"
     );
-    let final_card = short.get_by_label("Reply lost").rect();
+    let final_card = short.rect_of_label("Reply lost");
     assert!(
         list.contains_rect(final_card),
         "the margin holds every card"
@@ -698,15 +679,14 @@ fn rc_annotation_layer_2_6_the_icon_margin_is_28_wide_until_a_card_opens() {
         .map(|marker| marker.rect().width())
         .collect();
     assert!(markers.iter().all(|width| *width <= 28.5), "{markers:?}");
-    harness.get_by_label("Annotation 1 of 3").click();
-    harness.run();
+    harness.click_label("Annotation 1 of 3").run();
     harness.run();
     let open = harness.state().content_width;
     assert!(
         (closed - open - (260.0 - 28.0)).abs() < 0.5,
         "the margin grows from 28 to 260: the content went from {closed} to {open}"
     );
-    let card = harness.get_by_label("Reply b").rect();
+    let card = harness.rect_of_label("Reply b");
     assert!(card.width() <= 260.0);
 }
 
@@ -719,8 +699,8 @@ fn rc_annotation_layer_2_7_an_inline_offset_moves_a_card_across_not_down() {
             ..Plain::default()
         });
         harness.run();
-        let b = harness.get_by_label("Reply b").rect();
-        let c = harness.get_by_label("Reply c").rect();
+        let b = harness.rect_of_label("Reply b");
+        let c = harness.rect_of_label("Reply c");
         (b, c)
     };
     let (b, c) = place(None);
@@ -744,10 +724,8 @@ fn rc_annotation_layer_3_1_marks_add_no_nodes_and_cards_hold_their_controls() {
     let list = harness.get_by_role_and_label(Role::List, "Annotations");
     assert_eq!(list.query_all_by_role(Role::ListItem).count(), 4);
     for (index, id) in ["b", "c", "a", "lost"].iter().enumerate() {
-        let card = harness
-            .get_by_role_and_label(Role::ListItem, &format!("Annotation {} of 4", index + 1))
-            .rect();
-        let reply = harness.get_by_label(&format!("Reply {id}")).rect();
+        let card = harness.rect_of(Role::ListItem, &format!("Annotation {} of 4", index + 1));
+        let reply = harness.rect_of_label(&format!("Reply {id}"));
         assert!(
             card.contains_rect(reply),
             "Reply {id} sits outside its card"
@@ -807,20 +785,13 @@ fn stacked(dt: f32) -> Harness<'static, Review> {
 fn rc_annotation_layer_2_10_a_cards_menu_opens_without_making_it_current() {
     let mut harness = stacked(0.25);
     harness.run();
-    let before = harness.get_by_label("Note y").rect();
-    let menu = harness.get_by_label("Menu y").rect().center();
+    let before = harness.rect_of_label("Note y");
+    let menu = harness.rect_of_label("Menu y").center();
     click_at(&mut harness, menu);
     harness.run();
-    assert!(
-        harness.query_by_label("Resolve").is_some(),
-        "the menu opened"
-    );
+    assert!(harness.shows_label("Resolve"), "the menu opened");
     assert_eq!(harness.state().current, None, "the card is not current");
-    assert_eq!(
-        harness.get_by_label("Note y").rect(),
-        before,
-        "the card stays"
-    );
+    assert_eq!(harness.rect_of_label("Note y"), before, "the card stays");
 }
 
 // RC-ANNOTATION-LAYER-2.12: a card whose place changes glides there over the fast duration.
@@ -830,13 +801,13 @@ fn rc_annotation_layer_2_12_a_pushed_card_glides_to_its_place() {
     let mut harness = stacked(dt);
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let start = harness.get_by_label("Note x").rect().top();
+    let start = harness.rect_of_label("Note x").top();
     harness.state_mut().current = Some("y".to_owned());
     let mut tops = Vec::new();
     let frames = (theme.tokens.duration_fast / dt).ceil() as usize + 3;
     for _ in 0..frames {
         harness.step();
-        tops.push(harness.get_by_label("Note x").rect().top());
+        tops.push(harness.rect_of_label("Note x").top());
     }
     let end = tops.last().copied().unwrap_or(start);
     assert!(

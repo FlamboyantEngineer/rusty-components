@@ -5,14 +5,13 @@ use std::sync::Arc;
 
 use egui::accesskit::Toggled;
 use egui::{Key, Role, vec2};
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     BusValue, ChannelState, ChannelStream, ChartCursor, LinkedChannel, LinkedLayout,
     LinkedLineChart, Tone,
 };
+
+use super::support::{Drive as _, button_event, drag};
 
 struct Live {
     stream: Arc<ChannelStream>,
@@ -49,11 +48,7 @@ fn live_harness(layout: LinkedLayout) -> Harness<'static, Live> {
 }
 
 fn following(harness: &Harness<'_, Live>) -> bool {
-    harness
-        .get_by_role_and_label(Role::Button, "Live")
-        .accesskit_node()
-        .toggled()
-        == Some(Toggled::True)
+    harness.toggled(Role::Button, "Live") == Some(Toggled::True)
 }
 
 /// Streams one more second of samples.
@@ -80,12 +75,8 @@ fn live_view_follows_pauses_and_resumes() {
     assert!(close(harness.state().visible, (10.0, 20.0)));
     stream_on(&mut harness);
     assert!(close(harness.state().visible, (11.0, 21.0)));
-    harness
-        .get_by_role_and_label(Role::Pane, "Voltage plot")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.focus(Role::Pane, "Voltage plot").run();
+    harness.press(Key::ArrowLeft).run();
     assert!(!following(&harness), "panning away pauses");
     let paused = harness.state().visible;
     stream_on(&mut harness);
@@ -93,10 +84,8 @@ fn live_view_follows_pauses_and_resumes() {
         close(harness.state().visible, paused),
         "a paused view stays"
     );
-    harness.key_press(Key::ArrowRight);
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
+    harness.press(Key::ArrowRight).run();
     assert!(
         following(&harness),
         "reaching the newest sample follows again"
@@ -104,12 +93,10 @@ fn live_view_follows_pauses_and_resumes() {
     stream_on(&mut harness);
     assert!(close(harness.state().visible, (13.0, 23.0)));
     // Zooming in pauses; Live follows again at the zoomed span.
-    harness.key_press(Key::Plus);
-    harness.run();
+    harness.press(Key::Plus).run();
     assert!(!following(&harness));
     let span = harness.state().visible.1 - harness.state().visible.0;
-    harness.get_by_role_and_label(Role::Button, "Live").click();
-    harness.run();
+    harness.click(Role::Button, "Live").run();
     stream_on(&mut harness);
     assert!(following(&harness));
     let visible = harness.state().visible;
@@ -120,40 +107,16 @@ fn live_view_follows_pauses_and_resumes() {
     );
 }
 
-fn drag(harness: &mut Harness<'_, Live>, from: egui::Pos2, to: egui::Pos2) {
-    let press = |harness: &mut Harness<'_, Live>, pos, pressed| {
-        harness.event(egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
-    };
-    harness.event(egui::Event::PointerMoved(from));
-    harness.run();
-    press(harness, from, true);
-    harness.run();
-    for step in 1..=6 {
-        let t = step as f32 / 6.0;
-        harness.event(egui::Event::PointerMoved(from + (to - from) * t));
-        harness.run();
-    }
-    press(harness, to, false);
-    harness.run();
-}
-
 // RC-CHART-18.2: dragging the view back to the newest sample follows the stream again.
 #[test]
 fn dragging_to_the_newest_sample_follows_again() {
     let mut harness = live_harness(LinkedLayout::Rows);
-    let plot = harness
-        .get_by_role_and_label(Role::Pane, "Voltage plot")
-        .rect();
+    let plot = harness.rect_of(Role::Pane, "Voltage plot");
     let middle = plot.center();
-    drag(&mut harness, middle, middle + vec2(150.0, 0.0));
+    drag(&mut harness, middle, middle + vec2(150.0, 0.0), 6);
     assert!(!following(&harness), "dragging back pauses");
     stream_on(&mut harness);
-    drag(&mut harness, middle, middle - vec2(400.0, 0.0));
+    drag(&mut harness, middle, middle - vec2(400.0, 0.0), 6);
     assert!(following(&harness), "dragging to the newest sample follows");
     stream_on(&mut harness);
     assert!(
@@ -168,22 +131,15 @@ fn dragging_to_the_newest_sample_follows_again() {
 #[test]
 fn set_range_focuses_the_minimum_and_applies_on_control_enter() {
     let mut harness = live_harness(LinkedLayout::Stacked);
-    let plot = harness
-        .get_by_role_and_label(Role::Pane, "Voltage plot")
-        .rect();
+    let plot = harness.rect_of(Role::Pane, "Voltage plot");
     let axis = egui::pos2(plot.left() - 12.0, plot.center().y);
     harness.event(egui::Event::PointerMoved(axis));
     harness.run();
     for pressed in [true, false] {
-        harness.event(egui::Event::PointerButton {
-            pos: axis,
-            button: egui::PointerButton::Secondary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(button_event(axis, egui::PointerButton::Secondary, pressed));
         harness.run();
     }
-    harness.get_by_label("Set range…").click();
+    harness.click_label("Set range…");
     for _ in 0..6 {
         harness.run();
     }
@@ -191,39 +147,27 @@ fn set_range_focuses_the_minimum_and_applies_on_control_enter() {
     assert!(minimum.is_focused(), "the minimum takes focus");
     minimum.type_text("-2");
     harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Minimum")
-            .value()
-            .as_deref(),
+        harness.value_of(Role::TextInput, "Minimum").as_deref(),
         Some("-2"),
         "typing replaced the selected bound"
     );
     assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Set range")
-            .is_some(),
+        harness.shows(Role::Dialog, "Set range"),
         "Enter keeps the dialog"
     );
     let maximum = harness.get_by_role_and_label(Role::TextInput, "Maximum");
     maximum.focus();
     harness.run();
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Maximum")
-        .type_text("9");
-    harness.run();
+    harness.press_with(egui::Modifiers::COMMAND, Key::A).run();
+    harness.type_in(Role::TextInput, "Maximum", "9").run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::Enter);
     for _ in 0..3 {
         harness.run();
     }
     assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Set range")
-            .is_none(),
+        !harness.shows(Role::Dialog, "Set range"),
         "applied and closed"
     );
     assert_eq!(
@@ -301,28 +245,18 @@ fn capture_harness(readings: bool) -> Harness<'static, Capture> {
 
 /// Opens a row's axis menu with a right-click left of its plot.
 fn open_axis_menu<S>(harness: &mut Harness<'_, S>, row: &str) {
-    let plot = harness
-        .get_by_role_and_label(Role::Pane, &format!("{row} plot"))
-        .rect();
+    let plot = harness.rect_of(Role::Pane, &format!("{row} plot"));
     let at = egui::pos2(plot.left() - 12.0, plot.center().y);
     harness.event(egui::Event::PointerMoved(at));
     harness.run();
     for pressed in [true, false] {
-        harness.event(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Secondary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(button_event(at, egui::PointerButton::Secondary, pressed));
         harness.run();
     }
 }
 
 fn slider_value<S>(harness: &Harness<'_, S>, name: &str) -> String {
-    harness
-        .get_by_role_and_label(Role::Slider, name)
-        .value()
-        .unwrap_or_default()
+    harness.value_of(Role::Slider, name).unwrap_or_default()
 }
 
 // RC-CHART-17.3, RC-CHART-17.4, RC-CHART-17.7: cursors read a state's name and a bus value in
@@ -343,14 +277,12 @@ fn cursors_read_state_names_and_bus_values() {
 fn the_axis_menu_changes_a_bus_radix() {
     let mut harness = capture_harness(true);
     open_axis_menu(&mut harness, "Data");
-    harness.get_by_label("Decimal").click();
-    harness.run();
+    harness.click_label("Decimal").run();
     harness.run();
     let a = slider_value(&harness, "Cursor A");
     assert!(a.contains("Data 165"), "{a}");
     open_axis_menu(&mut harness, "Data");
-    harness.get_by_label("Binary").click();
-    harness.run();
+    harness.click_label("Binary").run();
     harness.run();
     let a = slider_value(&harness, "Cursor A");
     assert!(a.contains("Data 0b1010_0101"), "{a}");
@@ -360,17 +292,9 @@ fn the_axis_menu_changes_a_bus_radix() {
 #[test]
 fn the_host_can_leave_the_readings_out() {
     let shown = capture_harness(true);
-    assert!(
-        shown
-            .query_by_role_and_label(Role::Table, "Cursor readings")
-            .is_some()
-    );
+    assert!(shown.shows(Role::Table, "Cursor readings"));
     let hidden = capture_harness(false);
-    assert!(
-        hidden
-            .query_by_role_and_label(Role::Table, "Cursor readings")
-            .is_none()
-    );
+    assert!(!hidden.shows(Role::Table, "Cursor readings"));
     assert!(slider_value(&hidden, "Cursor A").contains("Enable OFF"));
 }
 
@@ -379,14 +303,11 @@ fn the_host_can_leave_the_readings_out() {
 fn removing_a_row_keeps_the_others_state() {
     let mut harness = capture_harness(false);
     open_axis_menu(&mut harness, "Current");
-    harness.get_by_label("Set range…").click();
+    harness.click_label("Set range…");
     for _ in 0..6 {
         harness.run();
     }
-    harness
-        .get_by_role_and_label(Role::TextInput, "Minimum")
-        .type_text("-1");
-    harness.run();
+    harness.type_in(Role::TextInput, "Minimum", "-1").run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::Enter);
     for _ in 0..3 {
         harness.run();
@@ -399,7 +320,7 @@ fn removing_a_row_keeps_the_others_state() {
     harness.run();
     harness.run();
     assert_eq!(harness.state().y_ranges, kept);
-    assert!(harness.query_by_label("Voltage plot").is_none());
+    assert!(!harness.shows_label("Voltage plot"));
     let _ = harness.get_by_role_and_label(Role::Pane, "Current plot");
 }
 
@@ -422,7 +343,7 @@ fn range_dialog(range: (f64, f64)) -> Harness<'static, Option<(f64, f64)>> {
         );
     harness.run();
     open_axis_menu(&mut harness, "Voltage");
-    harness.get_by_label("Set range…").click();
+    harness.click_label("Set range…");
     for _ in 0..6 {
         harness.run();
     }
@@ -442,15 +363,12 @@ fn set_range_tells_narrow_bounds_apart() {
     ] {
         let mut harness = range_dialog(range);
         let field = |harness: &Harness<'_, _>, name: &str| {
-            harness
-                .get_by_role_and_label(Role::TextInput, name)
-                .value()
-                .unwrap_or_default()
+            harness.value_of(Role::TextInput, name).unwrap_or_default()
         };
         assert_eq!(field(&harness, "Minimum"), minimum);
         assert_eq!(field(&harness, "Maximum"), maximum);
         assert!(harness.query_by_label_contains("must be below").is_none());
-        harness.get_by_role_and_label(Role::Button, "Apply").click();
+        harness.click(Role::Button, "Apply");
         for _ in 0..3 {
             harness.run();
         }

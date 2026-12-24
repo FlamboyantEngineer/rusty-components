@@ -19,6 +19,8 @@ use rusty_components::{RichTextDocument, RichTextEditor};
 #[cfg(feature = "canvas")]
 use rusty_components::{SignaturePad, SignatureValue};
 
+use super::support::Drive as _;
+
 /// A text control over `value`, disabled when the last argument says so; tells whether it
 /// reported a change or a commit.
 type Draw = fn(&mut Ui, &mut String, bool) -> bool;
@@ -200,8 +202,7 @@ fn a_read_only_text_control_reports_no_change() {
             harness.event(event);
             harness.run();
         }
-        harness.key_press(Key::Backspace);
-        harness.run();
+        harness.press(Key::Backspace).run();
         assert_eq!(*harness.state(), ("5".to_owned(), false), "{name}");
     }
 }
@@ -220,12 +221,8 @@ fn a_read_only_search_field_submits_nothing() {
             },
             false,
         );
-        harness
-            .get_by_role_and_label(Role::SearchInput, "Find")
-            .focus();
-        harness.run();
-        harness.key_press(Key::Enter);
-        harness.run();
+        harness.focus(Role::SearchInput, "Find").run();
+        harness.press(Key::Enter).run();
         assert_eq!(*harness.state(), submitted, "read-only: {read_only}");
     }
 }
@@ -354,10 +351,8 @@ fn record_of(show: Show) -> Harness<'static, Record> {
 /// Focuses the field and edits it: a date's month, or the text.
 fn edit(harness: &mut Harness<'_, Record>, name: &str) {
     if name == "DateTimeField" {
-        harness.get_by_label("Month, F").focus();
-        harness.run();
-        harness.key_press(Key::ArrowUp);
-        harness.run();
+        harness.focus_label("Month, F").run();
+        harness.press(Key::ArrowUp).run();
         return;
     }
     harness
@@ -367,11 +362,9 @@ fn edit(harness: &mut Harness<'_, Record>, name: &str) {
         })
         .focus();
     harness.run();
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     if name == "ColorField" {
-        harness.key_press(Key::Backspace);
-        harness.run();
+        harness.press(Key::Backspace).run();
     }
     harness.event(Event::Text("7".to_owned()));
     harness.run();
@@ -385,16 +378,14 @@ fn a_field_commits_nothing_in_the_frame_it_is_locked() {
         let mut harness = record_of(show);
         edit(&mut harness, name);
         assert!(harness.state().changed, "{name} took no edit");
-        harness.get_by_label("Other").focus();
-        harness.run();
+        harness.focus_label("Other").run();
         assert_eq!(harness.state().commits, 1, "{name} left open");
         for lock in [Lock::Disabled, Lock::ReadOnly] {
             let mut harness = record_of(show);
             edit(&mut harness, name);
             harness.state_mut().lock = lock;
             harness.run();
-            harness.get_by_label("Other").focus();
-            harness.run();
+            harness.focus_label("Other").run();
             assert_eq!(harness.state().commits, 0, "{name}, {lock:?}");
         }
     }

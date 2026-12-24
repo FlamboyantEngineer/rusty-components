@@ -12,6 +12,8 @@ use rusty_components::{
     LinkedLayout, LinkedLineChart, ScatterChart, ScatterSeries, Sparkline,
 };
 
+use super::support::Drive as _;
+
 /// Draws `ui` for two frames.
 fn drawn(size: Vec2, ui: impl FnMut(&mut egui::Ui) + 'static) -> Harness<'static> {
     let mut harness = Harness::builder().with_size(size).build_ui(ui);
@@ -19,25 +21,10 @@ fn drawn(size: Vec2, ui: impl FnMut(&mut egui::Ui) + 'static) -> Harness<'static
     harness
 }
 
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
-fn collect(shape: &egui::Shape, texts: &mut Vec<String>) {
-    match shape {
-        egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
-        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, texts)),
-        _ => {}
-    }
-}
-
 /// Every text painted in the last frame.
 fn painted(harness: &Harness<'_, impl Sized>) -> Vec<String> {
-    let mut texts = Vec::new();
-    for clipped in &harness.output().shapes {
-        collect(&clipped.shape, &mut texts);
-    }
-    texts
+    let texts = super::chart_view::painted(harness).into_iter();
+    texts.map(|(text, _)| text).collect()
 }
 
 // RC-CHART-3.4: values that differ by rounding only, or whose spread is near the resolution of
@@ -106,10 +93,7 @@ fn nanosecond_stamps_zoom_to_a_readable_axis() {
             (0.0, 0.0),
         );
     harness.run_steps(2);
-    let at = harness
-        .get_by_role_and_label(Role::Pane, "Alpha plot")
-        .rect()
-        .center();
+    let at = harness.rect_of(Role::Pane, "Alpha plot").center();
     harness.event(Event::PointerMoved(at));
     for _ in 0..40 {
         harness.event(Event::Zoom(2.0));
@@ -147,9 +131,7 @@ fn zooming_a_y_axis_stops_at_a_millionth_of_its_range() {
             Vec::new(),
         );
     harness.run_steps(2);
-    let plot = harness
-        .get_by_role_and_label(Role::Pane, "Alpha plot")
-        .rect();
+    let plot = harness.rect_of(Role::Pane, "Alpha plot");
     harness.event(Event::PointerMoved(pos2(
         plot.min.x - 10.0,
         plot.center().y + 7.0,
@@ -180,11 +162,16 @@ fn bounds_that_are_not_finite_are_left_out() {
         &[f64::MAX, f64::MAX],
     ];
     for values in sets {
+        let mut harness = Harness::builder()
+            .with_size(vec2(600.0, 2400.0))
+            .build_ui_state(
+                move |ui, bounds| every_chart(ui, values, *bounds),
+                (None, None),
+            );
         for low in ends {
             for high in ends {
-                let harness = drawn(vec2(600.0, 2400.0), move |ui| {
-                    every_chart(ui, values, (low, high));
-                });
+                *harness.state_mut() = (low, high);
+                harness.run_steps(2);
                 let texts = painted(&harness);
                 assert!(
                     !texts.iter().any(|t| t.contains("NaN") || t.contains('∞')),
@@ -298,7 +285,7 @@ fn heights_that_are_not_finite_keep_the_default() {
                 grid.cell(|ui| sized_charts(ui, length));
             });
         });
-        let height = |label: &str| harness.get_by_label(label).rect().height();
+        let height = |label: &str| harness.rect_of_label(label).height();
         for label in ["Line", "Scatter", "Bars"] {
             assert!(
                 (240.0..300.0).contains(&height(label)),
@@ -416,14 +403,12 @@ fn a_span_the_host_asks_for_draws_whole() {
         );
         let drawn = harness.query_all_by_role(Role::Image).count();
         assert!((500..1200).contains(&drawn), "{drawn} squares");
-        harness.key_press(egui::Key::Tab);
-        harness.run_steps(2);
+        harness.press(egui::Key::Tab).run_steps(2);
         for _ in 0..4 {
             if focused_day(&harness).is_some() {
                 break;
             }
-            harness.key_press(egui::Key::Tab);
-            harness.run_steps(2);
+            harness.press(egui::Key::Tab).run_steps(2);
         }
         assert_eq!(focused_day(&harness), Some(start));
         for (key, by) in [
@@ -435,8 +420,7 @@ fn a_span_the_host_asks_for_draws_whole() {
             (egui::Key::End, (days - 2) / 7 * 7 + 1),
             (egui::Key::ArrowLeft, (days - 2) / 7 * 7 - 6),
         ] {
-            harness.key_press(key);
-            harness.run_steps(3);
+            harness.press(key).run_steps(3);
             assert_eq!(focused_day(&harness), Some(start.add_days(by)), "{key:?}");
         }
     }

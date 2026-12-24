@@ -10,6 +10,8 @@ use rusty_components::{
     ChatConversation, ChatList, ChatListParticipant, Glyph, ListLoading, MenuItem, PresenceStatus,
 };
 
+use super::support::{Drive as _, names_of, wheel_event};
+
 /// 2025-12-15 12:00 UTC.
 const NOW: f64 = 1_765_800_000.0;
 
@@ -109,10 +111,7 @@ fn focused_row(harness: &Harness<'_, Host>) -> Option<String> {
 }
 
 fn row_labels(harness: &Harness<'_, Host>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::Row)
-        .map(|row| row.accesskit_node().label().unwrap_or_default())
-        .collect()
+    names_of(harness, Role::Row)
 }
 
 // RC-CHAT-LIST-1.1, 2.1, 3.1, 1.6: the rows of a grid named by the heading, each named by what it
@@ -147,10 +146,7 @@ fn rc_chat_list_rows_and_names() {
 fn rc_chat_list_selection_and_new_chat() {
     let mut harness = harness(host());
     harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Row, "Sam Rivera")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Row, "Sam Rivera").run_steps(2);
     assert_eq!(
         harness
             .get_by_role_and_label(Role::Row, "Sam Rivera")
@@ -158,10 +154,7 @@ fn rc_chat_list_selection_and_new_chat() {
             .is_selected(),
         Some(true)
     );
-    harness
-        .get_by_role_and_label(Role::Button, "New chat")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "New chat").run_steps(2);
     assert_eq!(harness.state().log, vec!["select sam", "new"]);
 
     // A controlled selection wins over the reader's.
@@ -186,27 +179,20 @@ fn rc_chat_list_keyboard() {
     let mut harness = harness(host());
     harness.run_steps(2);
     // Tab from New chat enters the list on its first row.
-    harness
-        .get_by_role_and_label(Role::Button, "New chat")
-        .focus();
-    harness.run_steps(2);
-    harness.key_press(Key::Tab);
-    harness.run_steps(2);
+    harness.focus(Role::Button, "New chat").run_steps(2);
+    harness.press(Key::Tab).run_steps(2);
     assert_eq!(
         focused_row(&harness).as_deref(),
         Some("Ana Lopez, Active, 2 unread messages, 30 minutes ago")
     );
-    harness.key_press(Key::ArrowDown);
-    harness.run_steps(2);
+    harness.press(Key::ArrowDown).run_steps(2);
     assert_eq!(
         focused_row(&harness).as_deref(),
         Some("Saturday walk, muted, Typing, Yesterday")
     );
-    harness.key_press(Key::End);
-    harness.run_steps(2);
+    harness.press(Key::End).run_steps(2);
     assert_eq!(focused_row(&harness).as_deref(), Some("Sam Rivera"));
-    harness.key_press(Key::Home);
-    harness.run_steps(2);
+    harness.press(Key::Home).run_steps(2);
     assert_eq!(
         focused_row(&harness).as_deref(),
         Some("Ana Lopez, Active, 2 unread messages, 30 minutes ago")
@@ -221,8 +207,7 @@ fn rc_chat_list_keyboard() {
         harness.state().log.is_empty(),
         "moving focus selects nothing"
     );
-    harness.key_press(Key::Enter);
-    harness.run_steps(2);
+    harness.press(Key::Enter).run_steps(2);
     assert_eq!(harness.state().log, vec!["select notes"]);
 }
 
@@ -235,21 +220,18 @@ fn rc_chat_list_search() {
     let mut harness = harness(searching);
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::SearchInput, "Search conversations")
-        .click();
-    harness.run_steps(2);
+        .click(Role::SearchInput, "Search conversations")
+        .run_steps(2);
     harness
-        .get_by_role_and_label(Role::SearchInput, "Search conversations")
-        .type_text("MAP");
-    harness.run_steps(2);
+        .type_in(Role::SearchInput, "Search conversations", "MAP")
+        .run_steps(2);
     assert_eq!(
         row_labels(&harness),
         vec!["Ana Lopez, Active, 2 unread messages, 30 minutes ago"]
     );
     harness
-        .get_by_role_and_label(Role::SearchInput, "Search conversations")
-        .type_text("zzz");
-    harness.run_steps(2);
+        .type_in(Role::SearchInput, "Search conversations", "zzz")
+        .run_steps(2);
     assert_eq!(row_labels(&harness), Vec::<String>::new());
     harness.get_by_label_contains("No matching conversations");
 
@@ -259,13 +241,11 @@ fn rc_chat_list_search() {
     let mut harness = self::harness(host_side);
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::SearchInput, "Search conversations")
-        .click();
-    harness.run_steps(2);
+        .click(Role::SearchInput, "Search conversations")
+        .run_steps(2);
     harness
-        .get_by_role_and_label(Role::SearchInput, "Search conversations")
-        .type_text("x");
-    harness.run_steps(2);
+        .type_in(Role::SearchInput, "Search conversations", "x")
+        .run_steps(2);
     assert_eq!(harness.state().log, vec!["search x"]);
     assert_eq!(row_labels(&harness).len(), 4);
 }
@@ -281,16 +261,13 @@ fn rc_chat_list_loading_empty_and_load_more() {
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::Status, "Loading conversations");
     assert_eq!(row_labels(&harness), Vec::<String>::new());
-    assert!(harness.query_by_label("Load more").is_none());
+    assert!(!harness.shows_label("Load more"));
 
     let mut more = host();
     more.load_more = true;
     let mut harness = self::harness(more);
     harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Button, "Load more")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Load more").run_steps(2);
     assert_eq!(harness.state().log, vec!["more"]);
     harness.state_mut().loading = Some(ListLoading::LoadingMore);
     harness.run_steps(2);
@@ -312,22 +289,15 @@ fn rc_chat_list_context_menu() {
     let mut harness = harness(host());
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::Row, "Trip notes, Has earlier versions")
-        .click();
-    harness.run_steps(2);
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run_steps(2);
-    harness.get_by_label("Rename").click();
-    harness.run_steps(2);
+        .click(Role::Row, "Trip notes, Has earlier versions")
+        .run_steps(2);
+    harness.press_with(Modifiers::SHIFT, Key::F10).run_steps(2);
+    harness.click_label("Rename").run_steps(2);
     assert_eq!(harness.state().log, vec!["select notes", "rename notes"]);
 
-    harness
-        .get_by_role_and_label(Role::Row, "Sam Rivera")
-        .click();
-    harness.run_steps(2);
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run_steps(2);
-    assert!(harness.query_by_label("Rename").is_none());
+    harness.click(Role::Row, "Sam Rivera").run_steps(2);
+    harness.press_with(Modifiers::SHIFT, Key::F10).run_steps(2);
+    assert!(!harness.shows_label("Rename"));
 }
 
 // RC-CHAT-LIST-11.2: when Load more leaves while focused, focus goes to the row listed last when
@@ -338,12 +308,8 @@ fn rc_chat_list_load_more_hands_focus_back() {
     more.load_more = true;
     let mut harness = harness(more);
     harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Button, "Load more")
-        .focus();
-    harness.run_steps(2);
-    harness.key_press(Key::Enter);
-    harness.run_steps(2);
+    harness.focus(Role::Button, "Load more").run_steps(2);
+    harness.press(Key::Enter).run_steps(2);
     assert_eq!(harness.state().log, vec!["more"]);
     let host = harness.state_mut();
     host.conversations
@@ -536,8 +502,7 @@ fn rc_chat_list_2_3_row_states() {
         Vec::new(),
         "no ring after a press"
     );
-    harness.key_press(Key::ArrowDown);
-    harness.run_steps(2);
+    harness.press(Key::ArrowDown).run_steps(2);
     let notes = row_rect(&harness, "Trip notes");
     assert_eq!(
         crate::drawing::rings_in(&harness.output().shapes, theme.focus()),
@@ -597,8 +562,7 @@ fn rc_chat_list_12_1_the_menu_is_named() {
     let row = harness.get_by_role_and_label(Role::Row, "Trip notes, Has earlier versions");
     row.click();
     harness.run_steps(2);
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run_steps(2);
+    harness.press_with(Modifiers::SHIFT, Key::F10).run_steps(2);
     harness.get_by_role_and_label(Role::Menu, "Actions for Trip notes");
 }
 
@@ -664,18 +628,15 @@ fn rc_chat_list_1_7_a_long_list_draws_the_rows_in_view() {
     harness.run_steps(2);
     let expect_in_view = |harness: &Harness<'_, Host>, title: &str| {
         assert_eq!(focused_row(harness).as_deref(), Some(title));
-        let row = harness.get_by_role_and_label(Role::Row, title).rect();
+        let row = harness.rect_of(Role::Row, title);
         assert!(row.top() >= 0.0 && row.bottom() <= 520.0, "{title}: {row}");
     };
-    harness.key_press(Key::End);
-    harness.run_steps(3);
+    harness.press(Key::End).run_steps(3);
     expect_in_view(&harness, "Note 399");
     assert!(row_labels(&harness).len() < 40);
-    harness.key_press(Key::Home);
-    harness.run_steps(3);
+    harness.press(Key::Home).run_steps(3);
     expect_in_view(&harness, "Note 000");
-    harness.key_press(Key::PageDown);
-    harness.run_steps(3);
+    harness.press(Key::PageDown).run_steps(3);
     let page = focused_row(&harness).expect("a focused row");
     assert!(
         page.as_str() > "Note 005" && page.as_str() < "Note 020",
@@ -687,8 +648,7 @@ fn rc_chat_list_1_7_a_long_list_draws_the_rows_in_view() {
         harness.run_steps(3);
     }
     expect_in_view(&harness, "Note 250");
-    harness.key_press(Key::Enter);
-    harness.run_steps(2);
+    harness.press(Key::Enter).run_steps(2);
     assert_eq!(harness.state().log, ["select n250"]);
 }
 
@@ -702,22 +662,13 @@ fn rc_chat_list_1_7_the_focused_row_stays_out_of_view() {
     first.expect("a row").focus();
     harness.run_steps(2);
     harness.hover_at(egui::pos2(150.0, 300.0));
-    harness.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -4000.0),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(wheel_event(egui::vec2(0.0, -4000.0)));
     harness.run_steps(30);
     assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Note 001")
-            .is_none(),
+        !harness.shows(Role::Row, "Note 001"),
         "the list scrolled away from its start"
     );
     assert_eq!(focused_row(&harness).as_deref(), Some("Note 000"));
-    harness.key_press(Key::ArrowDown);
-    harness.run_steps(3);
+    harness.press(Key::ArrowDown).run_steps(3);
     assert_eq!(focused_row(&harness).as_deref(), Some("Note 001"));
 }

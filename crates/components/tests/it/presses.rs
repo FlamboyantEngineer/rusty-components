@@ -17,6 +17,8 @@ use rusty_components::{
     ChatQuote, ChatSource, ChatSources, ChatToolCall, ToolCallData, ToolCallStatus,
 };
 
+use super::support::Drive as _;
+
 /// Presses `key` and holds it for five frames: one press, four repeats, no release.
 fn hold<S>(harness: &mut Harness<'_, S>, key: Key) {
     for step in 0..5 {
@@ -52,8 +54,7 @@ fn a_held_key_presses_a_button_once() {
             },
             0,
         );
-        harness.get_by_label("Save").focus();
-        harness.run();
+        harness.focus_label("Save").run();
         hold(&mut harness, key);
         assert_eq!(*harness.state(), 1, "{key:?} held");
         release(&mut harness, key);
@@ -83,8 +84,7 @@ fn a_held_space_turns_a_mark_once() {
         Marks::default(),
     );
     for label in ["Active", "Sounds", "Monday"] {
-        harness.get_by_label(label).focus();
-        harness.run();
+        harness.focus_label(label).run();
         // An even number of toggles would leave the mark off, an odd one on: check every frame.
         for step in 0..4 {
             harness.input_mut().events.push(Event::Key {
@@ -205,8 +205,7 @@ fn held<S, T>(
     read: impl Fn(&S) -> T,
 ) -> Vec<T> {
     harness.run_steps(2);
-    harness.get_by_role_and_label(role, label).focus();
-    harness.run_steps(2);
+    harness.focus(role, label).run_steps(2);
     (0..5)
         .map(|step| {
             harness.input_mut().events.push(Event::Key {
@@ -460,10 +459,7 @@ fn a_held_space_turns_a_boolean_switch_once() {
         },
         Some(false),
     );
-    harness
-        .get_by_role_and_label(Role::Switch, "Alerts")
-        .focus();
-    harness.run();
+    harness.focus(Role::Switch, "Alerts").run();
     hold(&mut harness, Key::Space);
     assert_eq!(changes.get(), 1);
     assert_eq!(*harness.state(), Some(true));
@@ -506,10 +502,7 @@ fn a_held_space_turns_the_disclosures_of_a_chat_once() {
         },
         0,
     );
-    harness
-        .get_by_label("Quote from Ana: See you at noon")
-        .focus();
-    harness.run();
+    harness.focus_label("Quote from Ana: See you at noon").run();
     hold(&mut harness, Key::Space);
     assert_eq!(*harness.state(), 1);
 }

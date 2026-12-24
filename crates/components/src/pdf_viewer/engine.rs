@@ -743,12 +743,12 @@ mod tests {
 
     /// Polls until the engine gives the answer `wanted` takes.
     fn answered<T>(engine: &mut Engine, ctx: &Context, wanted: impl Fn(Done) -> Option<T>) -> T {
-        let (start, wakes) = (Instant::now(), Wakes::of(ctx));
+        let wakes = Wakes::of(ctx);
         loop {
             if let Some(answer) = engine.poll(ctx).into_iter().find_map(&wanted) {
                 return answer;
             }
-            wakes.next(start, "the engine did not answer");
+            wakes.next("the engine did not answer");
         }
     }
 
@@ -872,7 +872,7 @@ mod tests {
         let mut engine = Engine::default();
         engine.open(&ctx, 1, form_bomb(8), None);
         assert_eq!(opened(&mut engine, &ctx), Ok(2));
-        let (start, wakes) = (Instant::now(), Wakes::of(&ctx));
+        let wakes = Wakes::of(&ctx);
         engine.render(key(0));
         let on_the_page = |engine: &Engine| {
             engine.thread.as_ref().is_some_and(|thread| {
@@ -882,7 +882,7 @@ mod tests {
         // The worker wakes the viewer when it takes the page, so the page's time limit is watched
         // even if the viewer looked before that.
         while !on_the_page(&engine) {
-            wakes.next(start, "the worker did not take the page");
+            wakes.next("the worker did not take the page");
         }
         engine.open(&ctx, 2, form_bomb(1), None);
         assert_eq!(opened(&mut engine, &ctx), Ok(2));

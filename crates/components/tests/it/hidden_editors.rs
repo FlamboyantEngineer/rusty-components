@@ -2,8 +2,10 @@
 //! records gives each editor an id of its own and leaves it behind.
 
 use egui::{Event, Key, Modifiers, Role, Ui};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::Harness;
 use rusty_components::{CodeEditor, CodeField, EmojiPicker, RichTextDocument, RichTextEditor};
+
+use super::support::Drive as _;
 
 #[derive(Clone, Copy, Debug)]
 enum Editor {
@@ -78,15 +80,11 @@ fn frames(harness: &mut Harness<'_, Page>, count: usize) {
 }
 
 fn focus(harness: &mut Harness<'_, Page>) {
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Source")
-        .focus();
-    harness.run();
+    harness.focus(Role::MultilineTextInput, "Source").run();
 }
 
 fn undo(harness: &mut Harness<'_, Page>) {
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
-    harness.run();
+    harness.press_with(Modifiers::COMMAND, Key::Z).run();
 }
 
 /// Types into a fresh editor and leaves it for `away` frames, or keeps it in view as long; the

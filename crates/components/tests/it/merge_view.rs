@@ -8,6 +8,8 @@ use egui_kittest::{
 
 use rusty_components::{MergeConflictResolution, MergeView, MergeViewResult};
 
+use super::support::{Drive as _, focused_label, names_of, wheel_event};
+
 const BASE: &str = "title: plan\nbeds: 2\nwater: weekly\nsoil: loam\nrows: 6\nharvest: june\nend\n";
 const OURS: &str = "title: plan\nbeds: 3\nwater: weekly\nsoil: loam\nrows: 6\nharvest: july\nend\n";
 const THEIRS: &str =
@@ -43,34 +45,17 @@ fn harness() -> Harness<'static, Host> {
         )
 }
 
-fn focused_label(harness: &Harness<'_, Host>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
-}
-
 // RC-MERGE-VIEW-1.1, 1.2, 3.1, 4.1: named panes, rows that read their change, and the count of
 // unresolved conflicts.
 #[test]
 fn panes_rows_and_count() {
     let mut harness = harness();
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Plan merge")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Group, "Plan merge"));
     for pane in ["Ours", "Base", "Theirs"] {
-        assert!(
-            harness.query_by_role_and_label(Role::Group, pane).is_some(),
-            "{pane}"
-        );
+        assert!(harness.shows(Role::Group, pane), "{pane}");
     }
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Status, "2 of 2 conflicts unresolved")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Status, "2 of 2 conflicts unresolved"));
     assert!(
         harness
             .query_all_by_role_and_label(Role::Row, "Conflict, line 2")
@@ -92,11 +77,7 @@ fn panes_rows_and_count() {
     );
     harness.state_mut().show_base = false;
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Base")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Group, "Base"));
 }
 
 // RC-MERGE-VIEW-2.2, 2.3, 2.5, 2.6: take actions resolve a conflict and report the result.
@@ -134,11 +115,7 @@ fn take_actions_resolve() {
             .text
             .ends_with("rows: 6\nharvest: july\nharvest: august\nend\n")
     );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Status, "All 2 conflicts resolved")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Status, "All 2 conflicts resolved"));
 }
 
 // RC-MERGE-VIEW-2.4: typing in a conflict's editor resolves it as edited.
@@ -146,8 +123,7 @@ fn take_actions_resolve() {
 fn editing_resolves() {
     let mut harness = harness();
     harness.run();
-    harness.get_by_label("Result of conflict 1").focus();
-    harness.run();
+    harness.focus_label("Result of conflict 1").run();
     harness.get_by_label("Result of conflict 1").type_text("!");
     harness.run();
     assert!(matches!(
@@ -168,14 +144,12 @@ fn moves_between_conflicts() {
             .accesskit_node()
             .is_disabled()
     );
-    harness.get_by_label("Next conflict").click();
-    harness.run();
+    harness.click_label("Next conflict").run();
     assert_eq!(
         focused_label(&harness).as_deref(),
         Some("Result of conflict 1")
     );
-    harness.get_by_label("Next conflict").click();
-    harness.run();
+    harness.click_label("Next conflict").run();
     assert_eq!(
         focused_label(&harness).as_deref(),
         Some("Result of conflict 2")
@@ -242,7 +216,7 @@ fn clean_blocks_show_their_merged_lines() {
             }
         })
         .collect();
-    let block = |label: &str| harness.get_by_role_and_label(Role::Label, label).rect();
+    let block = |label: &str| harness.rect_of(Role::Label, label);
     // Only theirs changed the soil: the block takes their line, tinted.
     let sand = block("soil: sand");
     assert!(
@@ -261,11 +235,7 @@ fn clean_blocks_show_their_merged_lines() {
         !tinted.iter().any(|rect| rect.intersects(title.shrink(1.0))),
         "{title:?}"
     );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Label, "soil: loam")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Label, "soil: loam"));
 }
 
 fn long_lines(changed: Option<(usize, &str)>) -> String {
@@ -303,19 +273,13 @@ fn panes_scroll_together_and_the_result_follows() {
         .map(|(_, clip)| *clip)
         .expect("the result draws the line");
     assert!(result_clip.height() <= 320.5, "{result_clip:?}");
-    let base_title = harness.get_by_role_and_label(Role::Group, "Base").rect();
+    let base_title = harness.rect_of(Role::Group, "Base");
     assert!(
         base_title.height() <= 240.5,
         "the panes stop at 240: {base_title:?}"
     );
     harness.hover_at(base_title.center());
-    harness.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -100.0),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: egui::Modifiers::NONE,
-    });
+    harness.event(wheel_event(egui::vec2(0.0, -100.0)));
     harness.run();
     let after = runs_of(&harness, &line);
     let sides: Vec<f32> = after
@@ -351,13 +315,7 @@ fn panes_scroll_together_and_the_result_follows() {
     // Scrolled back from the result, the panes follow it.
     let sides_before = sides[0];
     harness.hover_at(result.1.center());
-    harness.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, 60.0),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: egui::Modifiers::NONE,
-    });
+    harness.event(wheel_event(egui::vec2(0.0, 60.0)));
     harness.run();
     let back = runs_of(&harness, &line)
         .iter()
@@ -379,13 +337,7 @@ fn panes_scroll_together_and_the_result_follows() {
         xs
     };
     let left = xs(&harness);
-    harness.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(-80.0, 0.0),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: egui::Modifiers::NONE,
-    });
+    harness.event(wheel_event(egui::vec2(-80.0, 0.0)));
     harness.run();
     let right = xs(&harness);
     let shifted: Vec<bool> = left
@@ -406,8 +358,7 @@ fn panes_scroll_together_and_the_result_follows() {
 fn the_current_conflict_doubles_its_frame_in_its_tone() {
     let mut harness = harness();
     harness.run();
-    harness.get_by_label("Next conflict").click();
-    harness.run();
+    harness.click_label("Next conflict").run();
     let frames = |harness: &Harness<'_, Host>| {
         let of = |color: egui::Color32| {
             let shapes = harness.output().shapes.iter();
@@ -442,7 +393,7 @@ fn page_keys_page_a_pane() {
             let _ = MergeView::new("long", &lines, &ours, &lines).show(ui);
         });
     harness.run();
-    let pane = |harness: &Harness<'_>| harness.get_by_role_and_label(Role::Group, "Ours").rect();
+    let pane = |harness: &Harness<'_>| harness.rect_of(Role::Group, "Ours");
     let seen = |harness: &Harness<'_>, line: usize| {
         let name = format!("Line {line}");
         let view = pane(harness);
@@ -450,20 +401,13 @@ fn page_keys_page_a_pane() {
             .query_all_by_role_and_label(Role::Row, &name)
             .any(|row| view.intersects(row.rect()))
     };
-    harness.get_by_role_and_label(Role::Group, "Ours").focus();
-    harness.run();
+    harness.focus(Role::Group, "Ours").run();
     assert!(seen(&harness, 1), "the first line shows");
-    harness.key_press(egui::Key::PageDown);
-    harness.run_steps(60);
+    harness.press(egui::Key::PageDown).run_steps(60);
     assert!(!seen(&harness, 1), "a page down leaves the first line");
     assert!(seen(&harness, 14), "it goes one page, not further");
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Group, "Ours")
-            .is_focused()
-    );
-    harness.key_press(egui::Key::PageUp);
-    harness.run_steps(60);
+    assert!(harness.has_focus(Role::Group, "Ours"));
+    harness.press(egui::Key::PageUp).run_steps(60);
     assert!(seen(&harness, 1), "a page up comes back");
 }
 
@@ -492,10 +436,7 @@ fn many(count: usize) -> Harness<'static, Vec<MergeConflictResolution>> {
 
 /// The conflicts whose blocks are drawn, by number.
 fn drawn_conflicts(harness: &Harness<'_, Vec<MergeConflictResolution>>, of: usize) -> Vec<usize> {
-    let found: Vec<String> = harness
-        .query_all_by_role(Role::Group)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect();
+    let found: Vec<String> = names_of(harness, Role::Group);
     (1..=of)
         .filter(|at| found.contains(&format!("Conflict {at} of {of}")))
         .collect()
@@ -515,31 +456,23 @@ fn only_the_conflicts_in_view_are_drawn() {
     );
     let top = |harness: &Harness<'_, Vec<MergeConflictResolution>>, at: usize| {
         harness
-            .get_by_role_and_label(
+            .rect_of(
                 Role::MultilineTextInput,
                 &format!("Result of conflict {at}"),
             )
-            .rect()
             .top()
     };
     let far = top(&harness, 150) - top(&harness, 1);
     // Down the list by Tab: every conflict's editor in turn, drawn before it takes the focus.
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Result of conflict 1")
-        .focus();
-    harness.run_steps(4);
+        .focus(Role::MultilineTextInput, "Result of conflict 1")
+        .run_steps(4);
     for at in 2..=8 {
         for _ in 0..5 {
-            harness.key_press(egui::Key::Tab);
-            harness.run_steps(3);
+            harness.press(egui::Key::Tab).run_steps(3);
         }
         let name = format!("Result of conflict {at}");
-        assert!(
-            harness
-                .get_by_role_and_label(Role::MultilineTextInput, &name)
-                .is_focused(),
-            "{name}"
-        );
+        assert!(harness.has_focus(Role::MultilineTextInput, &name), "{name}");
     }
     let kept = top(&harness, 150) - top(&harness, 1);
     assert!((kept - far).abs() < 0.5, "{far} became {kept}");
@@ -552,10 +485,7 @@ fn next_conflict_reaches_one_out_of_view() {
     let mut harness = many(40);
     harness.run_steps(4);
     for _ in 0..12 {
-        harness
-            .get_by_role_and_label(Role::Button, "Next conflict")
-            .click();
-        harness.run_steps(4);
+        harness.click(Role::Button, "Next conflict").run_steps(4);
     }
     harness.run_steps(60);
     let editor = harness.get_by_role_and_label(Role::MultilineTextInput, "Result of conflict 12");
@@ -573,8 +503,7 @@ fn a_conflict_resolved_out_of_view_takes_its_new_height() {
     harness.run_steps(4);
     let top = |harness: &Harness<'_, Vec<MergeConflictResolution>>| {
         harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Result of conflict 40")
-            .rect()
+            .rect_of(Role::MultilineTextInput, "Result of conflict 40")
             .top()
     };
     let before = top(&harness);

@@ -2,12 +2,14 @@
 //! keys, pointer drags and menus as a user would. The harness state owns the layout, as an owner
 //! does.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role};
+use egui::{Event, Key, Modifiers, PointerButton, Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Announcer, DashboardGrid, DashboardItem, DashboardSpaceAction, DashboardTile,
     DashboardTileAction, DashboardTileMenuEntry, MenuEntry, Politeness,
 };
+
+use super::support::{Drive as _, button_event, drag, primary, right_click};
 
 const ANNOUNCER: &str = "dashboard test announcer";
 
@@ -120,39 +122,6 @@ fn messages(harness: &Harness<'_, Desk>) -> Vec<String> {
     Announcer::new(ANNOUNCER).messages(&harness.ctx, Politeness::Polite)
 }
 
-fn press(harness: &Harness<'_, Desk>, at: Pos2, button: PointerButton, pressed: bool) {
-    harness.event(Event::PointerButton {
-        pos: at,
-        button,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
-}
-
-fn drag(harness: &mut Harness<'_, Desk>, from: Pos2, to: Pos2) {
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    press(harness, from, PointerButton::Primary, true);
-    harness.run();
-    for step in 1..=4 {
-        let t = step as f32 / 4.0;
-        harness.event(Event::PointerMoved(from + (to - from) * t));
-        harness.run();
-    }
-    press(harness, to, PointerButton::Primary, false);
-    harness.run();
-}
-
-fn right_click(harness: &mut Harness<'_, Desk>, at: Pos2) {
-    harness.event(Event::PointerMoved(at));
-    harness.run();
-    press(harness, at, PointerButton::Secondary, true);
-    harness.run();
-    press(harness, at, PointerButton::Secondary, false);
-    harness.run();
-    harness.run();
-}
-
 #[test]
 fn the_grid_tiles_and_handles_are_named() {
     // RC-DASHBOARD-GRID-1.1, 2.1
@@ -164,7 +133,7 @@ fn the_grid_tiles_and_handles_are_named() {
     harness.get_by_role_and_label(Role::Group, "Overview");
     harness.get_by_role_and_label(Role::Group, "Tile A");
     harness.get_by_label("Body c");
-    assert!(harness.query_by_label("Move Tile A").is_none());
+    assert!(!harness.shows_label("Move Tile A"));
     harness.state_mut().editing = true;
     harness.run();
     harness.get_by_role_and_label(Role::Button, "Move Tile A");
@@ -176,22 +145,16 @@ fn plain_arrows_move_a_tile_and_push_others_down() {
     // RC-DASHBOARD-GRID-2.2, 2.4, 2.5, 2.6
     let mut harness = grid(desk());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Move Tile A")
-        .focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
-    harness.run();
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.focus(Role::Button, "Move Tile A").run();
+    harness.press_with(Modifiers::SHIFT, Key::ArrowRight).run();
+    harness.press(Key::ArrowLeft).run();
     assert_eq!(
         harness.state().changes,
         0,
         "Shift and an edge change nothing"
     );
     assert_eq!(messages(&harness), Vec::<String>::new());
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     harness.run();
     assert_eq!(
         places(&harness),
@@ -205,11 +168,7 @@ fn plain_arrows_move_a_tile_and_push_others_down() {
         messages(&harness),
         vec!["Tile A moved to column 2, row 1".to_owned()]
     );
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Move Tile A")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Button, "Move Tile A"));
 }
 
 #[test]
@@ -217,19 +176,13 @@ fn arrows_resize_a_tile_within_its_minimum_and_the_columns() {
     // RC-DASHBOARD-GRID-2.3, 2.5
     let mut harness = grid(desk());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Resize Tile C")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Button, "Resize Tile C").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(harness.state().changes, 0, "C already spans every column");
     for _ in 0..3 {
-        harness.key_press(Key::ArrowLeft);
-        harness.run();
+        harness.press(Key::ArrowLeft).run();
     }
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(places(&harness)[2], place("c", 0, 1, 2, 2));
     assert_eq!(
         messages(&harness),
@@ -246,15 +199,12 @@ fn dragging_a_handle_moves_by_whole_cells_on_release() {
     // RC-DASHBOARD-GRID-2.2, 2.4
     let mut harness = grid(desk());
     harness.run();
-    let handle = harness
-        .get_by_role_and_label(Role::Button, "Move Tile A")
-        .rect()
-        .center();
-    let tile_b = harness.get_by_role_and_label(Role::Group, "Tile B").rect();
-    let tile_a = harness.get_by_role_and_label(Role::Group, "Tile A").rect();
+    let handle = harness.rect_of(Role::Button, "Move Tile A").center();
+    let tile_b = harness.rect_of(Role::Group, "Tile B");
+    let tile_a = harness.rect_of(Role::Group, "Tile A");
     let column = tile_b.left() - tile_a.left();
     let to = handle + egui::vec2(column, 0.0);
-    drag(&mut harness, handle, to);
+    drag(&mut harness, handle, to, 4);
     harness.run();
     assert_eq!(
         places(&harness),
@@ -272,13 +222,10 @@ fn a_layout_change_under_a_drag_cancels_it() {
     // RC-DASHBOARD-GRID-2.7
     let mut harness = grid(desk());
     harness.run();
-    let handle = harness
-        .get_by_role_and_label(Role::Button, "Move Tile A")
-        .rect()
-        .center();
+    let handle = harness.rect_of(Role::Button, "Move Tile A").center();
     harness.event(Event::PointerMoved(handle));
     harness.run();
-    press(&harness, handle, PointerButton::Primary, true);
+    harness.event(button_event(handle, PointerButton::Primary, true));
     harness.run();
     harness.event(Event::PointerMoved(handle + egui::vec2(60.0, 0.0)));
     harness.run();
@@ -286,12 +233,11 @@ fn a_layout_change_under_a_drag_cancels_it() {
     harness.run();
     harness.event(Event::PointerMoved(handle + egui::vec2(120.0, 0.0)));
     harness.run();
-    press(
-        &harness,
+    harness.event(button_event(
         handle + egui::vec2(120.0, 0.0),
         PointerButton::Primary,
         false,
-    );
+    ));
     harness.run();
     assert_eq!(harness.state().changes, 0);
     assert_eq!(places(&harness)[0], place("a", 0, 3, 2, 1));
@@ -306,9 +252,9 @@ fn a_narrow_grid_reflows_onto_fewer_columns_read_only() {
     });
     harness.run();
     assert!(harness.state().reflowed);
-    assert!(harness.query_by_label("Move Tile A").is_none());
-    let a = harness.get_by_role_and_label(Role::Group, "Tile A").rect();
-    let b = harness.get_by_role_and_label(Role::Group, "Tile B").rect();
+    assert!(!harness.shows_label("Move Tile A"));
+    let a = harness.rect_of(Role::Group, "Tile A");
+    let b = harness.rect_of(Role::Group, "Tile B");
     assert!((a.width() - 94.0).abs() < 1.0, "A spans one of two columns");
     assert!((b.top() - a.top()).abs() < 0.5 && b.left() > a.right());
     assert_eq!(places(&harness)[1], place("b", 2, 0, 2, 1));
@@ -322,36 +268,24 @@ fn the_tile_menu_moves_removes_and_reports_entries() {
         ..desk()
     });
     harness.run();
-    let body = harness.get_by_role_and_label(Role::Group, "Tile B").rect();
+    let body = harness.rect_of(Role::Group, "Tile B");
     right_click(&mut harness, body.left_bottom() + egui::vec2(40.0, -8.0));
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Move Tile B")
-        .click();
+    harness.click(Role::MenuItem, "Move Tile B").run();
     harness.run();
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Move Tile B")
-            .is_focused()
-    );
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Remove Tile B")
-        .click();
-    harness.run();
+    assert!(harness.has_focus(Role::Button, "Move Tile B"));
+    harness.press_with(Modifiers::SHIFT, Key::F10).run();
+    harness.click(Role::MenuItem, "Remove Tile B").run();
     harness.run();
     assert_eq!(harness.state().removed, vec!["b".to_owned()]);
     assert_eq!(
         harness.state().items,
         Some(vec!["a".to_owned(), "c".to_owned()])
     );
-    assert!(harness.query_by_label("Tile B").is_none());
+    assert!(!harness.shows_label("Tile B"));
     assert_eq!(messages(&harness), vec!["Tile B removed".to_owned()]);
-    let body = harness.get_by_role_and_label(Role::Group, "Tile A").rect();
+    let body = harness.rect_of(Role::Group, "Tile A");
     right_click(&mut harness, body.left_bottom() + egui::vec2(40.0, -8.0));
-    harness.get_by_role_and_label(Role::MenuItem, "Pin").click();
-    harness.run();
+    harness.click(Role::MenuItem, "Pin").run();
     assert_eq!(
         harness.state().actions,
         vec![
@@ -363,7 +297,7 @@ fn the_tile_menu_moves_removes_and_reports_entries() {
     harness.state_mut().editing = false;
     harness.run();
     right_click(&mut harness, body.left_bottom() + egui::vec2(40.0, -8.0));
-    assert!(harness.query_by_label("Remove Tile A").is_none());
+    assert!(!harness.shows_label("Remove Tile A"));
     harness.get_by_label("Pin");
 }
 
@@ -372,17 +306,14 @@ fn the_empty_space_menu_reports_its_cell() {
     // RC-DASHBOARD-GRID-5.2
     let mut harness = grid(desk());
     harness.run();
-    let b = harness.get_by_role_and_label(Role::Group, "Tile B").rect();
-    let a = harness.get_by_role_and_label(Role::Group, "Tile A").rect();
-    let grid = harness
-        .get_by_role_and_label(Role::Group, "Overview")
-        .rect();
+    let b = harness.rect_of(Role::Group, "Tile B");
+    let a = harness.rect_of(Role::Group, "Tile A");
+    let grid = harness.rect_of(Role::Group, "Overview");
     // The gap between tiles A and B, on the first row.
     let gap = egui::pos2(f32::midpoint(a.right(), b.left()), a.center().y);
     assert!(grid.contains(gap));
     right_click(&mut harness, gap);
-    harness.get_by_label("Add a tile here").click();
-    harness.run();
+    harness.click_label("Add a tile here").run();
     assert_eq!(
         harness.state().space,
         vec![DashboardSpaceAction {
@@ -401,9 +332,9 @@ fn named_items_drop_unnamed_tiles_and_place_new_ones_below() {
         ..desk()
     });
     harness.run();
-    assert!(harness.query_by_label("Tile B").is_none());
-    let c = harness.get_by_role_and_label(Role::Group, "Tile C").rect();
-    let d = harness.get_by_role_and_label(Role::Group, "Tile D").rect();
+    assert!(!harness.shows_label("Tile B"));
+    let c = harness.rect_of(Role::Group, "Tile C");
+    let d = harness.rect_of(Role::Group, "Tile D");
     assert!(d.top() > c.bottom());
 }
 
@@ -414,7 +345,7 @@ fn only_the_primary_button_moves_a_tile() {
         "dashboard grid",
         || grid(desk()),
         |harness| {
-            let rect = |role, label| harness.get_by_role_and_label(role, label).rect();
+            let rect = |role, label| harness.rect_of(role, label);
             let column = rect(Role::Group, "Tile B").left() - rect(Role::Group, "Tile A").left();
             let from = rect(Role::Button, "Move Tile A").center();
             (from, from + egui::vec2(column, 0.0))
@@ -429,31 +360,23 @@ fn only_the_primary_button_moves_a_tile() {
 fn keys_work_after_a_tile_went_during_its_drag() {
     let mut harness = grid(desk());
     harness.run();
-    let at = harness
-        .get_by_role_and_label(Role::Button, "Move Tile A")
-        .rect()
-        .center();
+    let at = harness.rect_of(Role::Button, "Move Tile A").center();
     harness.event(Event::PointerMoved(at));
-    press(&harness, at, PointerButton::Primary, true);
+    harness.event(button_event(at, PointerButton::Primary, true));
     harness.run();
     harness.event(Event::PointerMoved(at + egui::vec2(30.0, 0.0)));
     harness.run();
     harness.state_mut().layout.remove(0);
     harness.run();
-    press(
-        &harness,
+    harness.event(button_event(
         at + egui::vec2(30.0, 0.0),
         PointerButton::Primary,
         false,
-    );
+    ));
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Move Tile B")
-        .focus();
-    harness.run();
+    harness.focus(Role::Button, "Move Tile B").run();
     let before = places(&harness);
-    harness.key_press(egui::Key::ArrowLeft);
-    harness.run();
+    harness.press(egui::Key::ArrowLeft).run();
     assert_ne!(places(&harness), before);
 }
 
@@ -482,19 +405,13 @@ fn a_step_never_grows_a_tile_it_shrinks() {
         ..desk()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Resize Tile C")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.focus(Role::Button, "Resize Tile C").run();
+    harness.press(Key::ArrowLeft).run();
     assert_eq!(harness.state().changes, 0);
     // Changing the height leaves the width as it is stored.
-    harness.key_press(Key::ArrowUp);
-    harness.run();
+    harness.press(Key::ArrowUp).run();
     assert_eq!(places(&harness)[0], place("c", 0, 0, 1, 1));
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(places(&harness)[0], place("c", 0, 0, 2, 1));
 }
 
@@ -506,14 +423,9 @@ fn an_empty_grid_in_edit_mode_keeps_room_for_its_menu() {
         ..desk()
     });
     harness.run();
-    let rect = harness
-        .get_by_role_and_label(Role::Group, "Overview")
-        .rect();
+    let rect = harness.rect_of(Role::Group, "Overview");
     right_click(&mut harness, rect.left_top() + egui::vec2(110.0, 60.0));
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Add a tile here")
-        .click();
-    harness.run();
+    harness.click(Role::MenuItem, "Add a tile here").run();
     assert_eq!(
         harness.state().space,
         [DashboardSpaceAction {
@@ -524,13 +436,7 @@ fn an_empty_grid_in_edit_mode_keeps_room_for_its_menu() {
     );
     harness.state_mut().editing = false;
     harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Group, "Overview")
-            .rect()
-            .height()
-            < 1.0
-    );
+    assert!(harness.rect_of(Role::Group, "Overview").height() < 1.0);
 }
 
 /// The tile's lift this frame: its shadow's alpha and its surface's alpha against the theme's.
@@ -578,24 +484,16 @@ fn a_moving_tile_lifts_and_settles() {
         .ctx
         .all_styles_mut(|style| style.animation_time = theme.tokens.duration_fast);
     harness.run();
-    let tile = harness.get_by_role_and_label(Role::Group, "Tile A").rect();
+    let tile = harness.rect_of(Role::Group, "Tile A");
     assert_eq!(
         lift(&harness, tile),
         (0.0, 1.0),
         "at rest: no shadow, opaque"
     );
-    let handle = harness
-        .get_by_role_and_label(Role::Button, "Move Tile A")
-        .rect()
-        .center();
+    let handle = harness.rect_of(Role::Button, "Move Tile A").center();
     harness.event(Event::PointerMoved(handle));
     harness.step();
-    harness.event(Event::PointerButton {
-        pos: handle,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(handle, true));
     harness.step();
     harness.event(Event::PointerMoved(handle + egui::vec2(12.0, 0.0)));
     let frames = (theme.tokens.duration / dt).ceil() as usize + 2;
@@ -611,12 +509,7 @@ fn a_moving_tile_lifts_and_settles() {
         rising.iter().any(|(_, s)| *s < 0.999 && *s > 0.921),
         "eases there: {rising:?}"
     );
-    harness.event(Event::PointerButton {
-        pos: handle + egui::vec2(12.0, 0.0),
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(handle + egui::vec2(12.0, 0.0), false));
     let mut settling = Vec::new();
     for _ in 0..frames {
         harness.step();

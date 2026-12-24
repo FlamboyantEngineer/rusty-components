@@ -8,6 +8,8 @@ use rusty_components::{
     LinkedLayout, LinkedLineChart, Radix,
 };
 
+use super::support::Drive as _;
+
 /// What a host gives the chart and reads back.
 struct Host {
     samples: Vec<(f64, f64)>,
@@ -66,9 +68,7 @@ fn bare(channel: LinkedChannel) -> LinkedLineChart {
 }
 
 fn plot(harness: &Harness<'_, impl Sized>) -> Rect {
-    harness
-        .get_by_role_and_label(Role::Pane, "Alpha plot")
-        .rect()
+    harness.rect_of(Role::Pane, "Alpha plot")
 }
 
 fn point_at(harness: &mut Harness<'_, impl Sized>, at: Pos2) {
@@ -120,7 +120,7 @@ fn collect(shape: &egui::Shape, texts: &mut Vec<(String, Rect)>) {
 }
 
 /// Every text painted in the last frame, with its place.
-fn painted(harness: &Harness<'_, impl Sized>) -> Vec<(String, Rect)> {
+pub(super) fn painted(harness: &Harness<'_, impl Sized>) -> Vec<(String, Rect)> {
     let mut texts = Vec::new();
     for clipped in &harness.output().shapes {
         collect(&clipped.shape, &mut texts);
@@ -219,12 +219,8 @@ fn close_y_ticks_read_apart() {
 fn a_paused_view_slides_with_the_oldest_sample_kept() {
     let kept = |newest: i32| (newest - 40..=newest).map(|i| (f64::from(i), f64::from(i % 5)));
     let mut harness = linked(Host::new(kept(100)), |channel, _| bare(channel).live(10.0));
-    harness
-        .get_by_role_and_label(Role::Pane, "Alpha plot")
-        .focus();
-    harness.run_steps(2);
-    harness.key_press(Key::ArrowLeft);
-    harness.run_steps(2);
+    harness.focus(Role::Pane, "Alpha plot").run_steps(2);
+    harness.press(Key::ArrowLeft).run_steps(2);
     assert!(close(harness.state().visible, (88.0, 98.0), 1e-6));
     for newest in 101..=145 {
         harness.state_mut().samples = kept(newest).collect();
@@ -351,12 +347,8 @@ fn default_cursors_follow_the_capture_until_moved() {
     harness.run_steps(3);
     assert_eq!(harness.state().cursors, [1000.0, 2000.0]);
     let _ = harness.get_by_role_and_label(Role::Slider, "Cursor B");
-    harness
-        .get_by_role_and_label(Role::Slider, "Cursor A")
-        .focus();
-    harness.run_steps(2);
-    harness.key_press(Key::ArrowRight);
-    harness.run_steps(2);
+    harness.focus(Role::Slider, "Cursor A").run_steps(2);
+    harness.press(Key::ArrowRight).run_steps(2);
     let moved = harness.state().cursors.clone();
     assert!(moved[0] > 1000.0);
     harness.state_mut().samples.push((3000.0, 1.0));
@@ -414,10 +406,7 @@ fn zooming_works_over_the_marks_of_a_plot() {
         bare(channel.point("p", "Peak", 20.0, 2.0))
             .default_cursors(vec![ChartCursor::new("A", 50.0)])
     });
-    let cursor = harness
-        .get_by_role_and_label(Role::Slider, "Cursor A")
-        .rect()
-        .center();
+    let cursor = harness.rect_of(Role::Slider, "Cursor A").center();
     let point = harness
         .get_by(|node| {
             node.role() == Role::Button && node.label().is_some_and(|name| name.contains("Peak,"))
@@ -456,10 +445,7 @@ fn zooming_works_over_an_event() {
             (0.0, 0.0),
         );
     harness.run_steps(2);
-    let at = harness
-        .get_by_role_and_label(Role::Image, "Run, 4 – 6")
-        .rect()
-        .center();
+    let at = harness.rect_of(Role::Image, "Run, 4 – 6").center();
     point_at(&mut harness, at);
     harness.event(Event::Zoom(2.0));
     harness.run_steps(2);
@@ -514,12 +500,8 @@ fn following_a_stream_is_not_the_readers_change() {
         harness.run_steps(2);
     }
     assert_eq!(harness.state().changes, 0);
-    harness
-        .get_by_role_and_label(Role::Pane, "Alpha plot")
-        .focus();
-    harness.run_steps(2);
-    harness.key_press(Key::ArrowLeft);
-    harness.run_steps(3);
+    harness.focus(Role::Pane, "Alpha plot").run_steps(2);
+    harness.press(Key::ArrowLeft).run_steps(3);
     assert_eq!(harness.state().changes, 1);
 }
 
@@ -545,7 +527,7 @@ fn cursors_placed_from_the_menu_snap_to_a_sample() {
         }
         for item in items {
             harness.run_steps(4);
-            harness.get_by_label(item).click();
+            harness.click_label(item);
         }
         harness.run_steps(4);
         assert_eq!(harness.state().cursors.len(), count);
@@ -743,20 +725,14 @@ fn rc_chart_15_5_the_overlay_draws_every_channel_in_one_plot() {
             "{unit} titles its axis at the plot's start: {at:?} {plot:?}"
         );
     }
-    let voltage = harness
-        .get_by_role_and_label(Role::Button, "Voltage (V)")
-        .rect();
-    let current = harness
-        .get_by_role_and_label(Role::Button, "Current (A)")
-        .rect();
+    let voltage = harness.rect_of(Role::Button, "Voltage (V)");
+    let current = harness.rect_of(Role::Button, "Current (A)");
     assert!(
         voltage.min.x > plot.max.x && current.min.x > plot.max.x,
         "beside the plot"
     );
     assert!(current.min.y > voltage.max.y, "one under the other");
-    let figure = harness
-        .get_by_role_and_label(Role::Figure, "Capture")
-        .rect();
+    let figure = harness.rect_of(Role::Figure, "Capture");
     assert!(figure.height() >= 320.0 - 0.5, "320 tall: {figure:?}");
     harness.hover_at(voltage.center());
     harness.run_steps(2);
@@ -791,12 +767,7 @@ fn rc_chart_17_1_states_hold_until_the_next_sample() {
             });
         let mut harness = harness;
         harness.run_steps(3);
-        let value = |name: &str| {
-            harness
-                .get_by_role_and_label(Role::Slider, name)
-                .value()
-                .unwrap_or_default()
-        };
+        let value = |name: &str| harness.value_of(Role::Slider, name).unwrap_or_default();
         (value("Cursor A"), value("Cursor B"))
     };
     let (a, b) = read(

@@ -1,7 +1,7 @@
 //! Block commands, the insert menus and the block handle of the rich text editor, driven through
 //! the accessibility tree by role and label, with typing, keys and the pointer as a user would.
 
-use egui::{Event, Key, Modifiers, PointerButton, Role};
+use egui::{Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -11,6 +11,9 @@ use rusty_components::{
     insert_items, match_insert_items,
 };
 use serde_json::{Value, json};
+
+use super::rich_text_editor::{focus, press, type_text};
+use super::support::{Drive as _, drag};
 
 struct Page {
     doc: RichTextDocument,
@@ -88,25 +91,6 @@ fn texts(harness: &Harness<'_, Page>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn focus(harness: &mut Harness<'_, Page>) {
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-        .focus();
-    harness.run();
-}
-
-fn type_text(harness: &mut Harness<'_, Page>, text: &str) {
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-        .type_text(text);
-    harness.run();
-}
-
-fn press(harness: &mut Harness<'_, Page>, modifiers: Modifiers, key: Key) {
-    harness.key_press_modifiers(modifiers, key);
-    harness.run();
-}
-
 /// Puts the caret at the end of the document.
 fn caret_to_end(harness: &mut Harness<'_, Page>) {
     press(harness, Modifiers::COMMAND, Key::End);
@@ -149,11 +133,7 @@ fn a_slash_opens_the_insert_menu() {
     type_text(&mut harness, "quo");
     assert_eq!(options(&harness), ["Quote"]);
     // Focus stays in the document, which names the active entry as its active descendant.
-    assert!(
-        harness
-            .get_by_role_and_label(Role::ListBoxOption, "Quote")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::ListBoxOption, "Quote"));
 }
 
 // RC-RICH-TEXT-EDITOR-8.1: a slash inside a word or in a code block opens nothing.
@@ -163,11 +143,7 @@ fn a_slash_inside_a_word_opens_nothing() {
     focus(&mut harness);
     caret_to_end(&mut harness);
     type_text(&mut harness, "/or");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ListBox, "Insert commands")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::ListBox, "Insert commands"));
 }
 
 // RC-RICH-TEXT-EDITOR-8.2: Enter replaces the slash and query with the entry, as one edit that
@@ -181,11 +157,7 @@ fn enter_inserts_the_active_entry_as_one_edit() {
     assert_eq!(options(&harness)[0], "Divider");
     press(&mut harness, Modifiers::NONE, Key::Enter);
     assert_eq!(texts(&harness), ["Intro", "---", ""]);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ListBox, "Insert commands")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::ListBox, "Insert commands"));
     press(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(texts(&harness), ["Intro", "/div"]);
 }
@@ -217,23 +189,11 @@ fn escape_closes_the_menu_for_that_slash() {
     focus(&mut harness);
     type_text(&mut harness, "/h");
     press(&mut harness, Modifiers::NONE, Key::Escape);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ListBox, "Insert commands")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::ListBox, "Insert commands"));
     type_text(&mut harness, "e");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ListBox, "Insert commands")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::ListBox, "Insert commands"));
     type_text(&mut harness, " /");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ListBox, "Insert commands")
-            .is_some()
-    );
+    assert!(harness.shows(Role::ListBox, "Insert commands"));
 }
 
 // RC-RICH-TEXT-EDITOR-8.3: the insert button's menu runs an entry at the selection and returns
@@ -242,19 +202,11 @@ fn escape_closes_the_menu_for_that_slash() {
 fn the_insert_button_inserts_at_the_selection() {
     let mut harness = harness(json!([paragraph("Title")]));
     focus(&mut harness);
-    harness
-        .get_by_role_and_label(Role::Button, "Insert")
-        .click();
-    harness.run();
-    harness.get_by_label("Heading 2").click();
-    harness.run();
+    harness.click(Role::Button, "Insert").run();
+    harness.click_label("Heading 2").run();
     assert_eq!(content(&harness)[0]["type"], "heading");
     assert_eq!(content(&harness)[0]["attrs"]["level"], 2);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::MultilineTextInput, "Notes"));
 }
 
 // RC-RICH-TEXT-EDITOR-5.5: Alt+Shift+Up and Down move the block, keeping the caret in it.
@@ -290,10 +242,7 @@ fn alt_shift_arrows_move_the_block() {
 }
 
 fn block_actions(harness: &mut Harness<'_, Page>) {
-    harness
-        .get_by_role_and_label(Role::Button, "Block actions")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Block actions").run();
 }
 
 // RC-RICH-TEXT-EDITOR-9.1, 9.3: with focus in the document, the handle stands at the selected
@@ -301,28 +250,21 @@ fn block_actions(harness: &mut Harness<'_, Page>) {
 #[test]
 fn the_block_menu_acts_on_its_block() {
     let mut harness = harness(json!([paragraph("One"), paragraph("Two")]));
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Block actions")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Block actions"));
     focus(&mut harness);
     block_actions(&mut harness);
-    harness.get_by_label("Duplicate").click();
-    harness.run();
+    harness.click_label("Duplicate").run();
     assert_eq!(texts(&harness), ["One", "One", "Two"]);
     // The selection moved into the copy.
     type_text(&mut harness, "+");
     assert_eq!(texts(&harness), ["One", "+One", "Two"]);
     block_actions(&mut harness);
-    harness.get_by_label("Move down").click();
-    harness.run();
+    harness.click_label("Move down").run();
     assert_eq!(texts(&harness), ["One", "Two", "+One"]);
     block_actions(&mut harness);
     let move_down = harness.get_by_label("Move down");
     assert!(move_down.accesskit_node().is_disabled());
-    harness.get_by_label("Delete").click();
-    harness.run();
+    harness.click_label("Delete").run();
     assert_eq!(texts(&harness), ["One", "Two"]);
 }
 
@@ -332,8 +274,7 @@ fn deleting_the_whole_document_leaves_a_paragraph() {
     let mut harness = harness(json!([paragraph("Only")]));
     focus(&mut harness);
     block_actions(&mut harness);
-    harness.get_by_label("Delete").click();
-    harness.run();
+    harness.click_label("Delete").run();
     assert_eq!(content(&harness), json!([{ "type": "paragraph" }]));
 }
 
@@ -345,35 +286,8 @@ fn turn_into_changes_the_block_type() {
     block_actions(&mut harness);
     harness.get_by_label("Turn into").hover();
     harness.run();
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Bulleted list")
-        .click();
-    harness.run();
+    harness.click(Role::MenuItem, "Bulleted list").run();
     assert_eq!(content(&harness)[0]["type"], "bulletList");
-}
-
-fn drag(harness: &mut Harness<'_, Page>, from: egui::Pos2, to: egui::Pos2) {
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(Event::PointerButton {
-        pos: from,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::NONE,
-    });
-    harness.run();
-    for step in 1..=6 {
-        let at = from + (to - from) * (step as f32 / 6.0);
-        harness.event(Event::PointerMoved(at));
-        harness.run();
-    }
-    harness.event(Event::PointerButton {
-        pos: to,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    });
-    harness.run();
 }
 
 // RC-RICH-TEXT-EDITOR-9.2: the grip drags its block into the gap nearest the pointer, as one
@@ -387,17 +301,11 @@ fn the_grip_drags_a_block() {
     ]));
     focus(&mut harness);
     press(&mut harness, Modifiers::COMMAND, Key::Home);
-    let menu = harness
-        .get_by_role_and_label(Role::Button, "Block actions")
-        .rect();
-    let three = harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-        .rect()
-        .bottom()
-        - 4.0;
+    let menu = harness.rect_of(Role::Button, "Block actions");
+    let three = harness.rect_of(Role::MultilineTextInput, "Notes").bottom() - 4.0;
     // The grip stands before the menu button.
     let grip = egui::pos2(menu.left() - 7.0, menu.center().y);
-    drag(&mut harness, grip, egui::pos2(grip.x + 40.0, three));
+    drag(&mut harness, grip, egui::pos2(grip.x + 40.0, three), 6);
     assert_eq!(texts(&harness), ["Two", "Three", "One"]);
     press(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(texts(&harness), ["One", "Two", "Three"]);
@@ -409,18 +317,13 @@ fn a_handle_without_its_grip_keeps_the_menu() {
     let mut harness = harness_with(json!([paragraph("One"), paragraph("Two")]), false);
     focus(&mut harness);
     press(&mut harness, Modifiers::COMMAND, Key::Home);
-    let menu = harness
-        .get_by_role_and_label(Role::Button, "Block actions")
-        .rect();
-    let below = harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-        .rect()
-        .bottom()
-        - 4.0;
+    let menu = harness.rect_of(Role::Button, "Block actions");
+    let below = harness.rect_of(Role::MultilineTextInput, "Notes").bottom() - 4.0;
     drag(
         &mut harness,
         egui::pos2(menu.left() - 2.0, menu.center().y),
         egui::pos2(menu.left() + 40.0, below),
+        6,
     );
     assert_eq!(texts(&harness), ["One", "Two"]);
 }
@@ -442,12 +345,8 @@ fn only_the_primary_button_drags_a_block_or_selects_text() {
         "block",
         make,
         |harness| {
-            let menu = harness
-                .get_by_role_and_label(Role::Button, "Block actions")
-                .rect();
-            let page = harness
-                .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-                .rect();
+            let menu = harness.rect_of(Role::Button, "Block actions");
+            let page = harness.rect_of(Role::MultilineTextInput, "Notes");
             let grip = egui::pos2(menu.left() - 7.0, menu.center().y);
             (grip, egui::pos2(grip.x + 40.0, page.bottom() - 4.0))
         },
@@ -457,12 +356,8 @@ fn only_the_primary_button_drags_a_block_or_selects_text() {
         "text",
         make,
         |harness| {
-            let page = harness
-                .get_by_role_and_label(Role::MultilineTextInput, "Notes")
-                .rect();
-            let menu = harness
-                .get_by_role_and_label(Role::Button, "Block actions")
-                .rect();
+            let page = harness.rect_of(Role::MultilineTextInput, "Notes");
+            let menu = harness.rect_of(Role::Button, "Block actions");
             (
                 egui::pos2(page.right() - 30.0, menu.center().y),
                 egui::pos2(page.right() - 30.0, page.bottom() - 8.0),

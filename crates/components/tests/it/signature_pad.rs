@@ -2,7 +2,7 @@
 //! pointer strokes, keys and clicks as a user would. The harness stands in for the owner that
 //! reads image files and the clipboard.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2, vec2};
+use egui::{Event, Key, Pos2, Role, pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -11,6 +11,8 @@ use rusty_components::{
     DrawnSignature, SIGNATURE_SPACE, SignatureMode, SignaturePad, SignatureValue,
     format_signature_svg, without_last_stroke,
 };
+
+use super::support::{Drive as _, primary};
 
 #[derive(Default)]
 struct PadState {
@@ -53,20 +55,9 @@ fn pad(state: PadState) -> Harness<'static, PadState> {
     )
 }
 
-fn press(harness: &Harness<'_, PadState>, at: Pos2, pressed: bool) {
-    harness.event(Event::PointerButton {
-        pos: at,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
-}
-
 /// Draws a stroke across the drawing area through `points`, given as fractions of its size.
 fn stroke(harness: &mut Harness<'_, PadState>, points: &[(f32, f32)]) {
-    let rect = harness
-        .get_by_role_and_label(Role::Image, "Signature")
-        .rect();
+    let rect = harness.rect_of(Role::Image, "Signature");
     let at = |(x, y): (f32, f32)| {
         pos2(
             rect.min.x + rect.width() * x,
@@ -75,13 +66,13 @@ fn stroke(harness: &mut Harness<'_, PadState>, points: &[(f32, f32)]) {
     };
     harness.event(Event::PointerMoved(at(points[0])));
     harness.run();
-    press(harness, at(points[0]), true);
+    harness.event(primary(at(points[0]), true));
     harness.run();
     for point in &points[1..] {
         harness.event(Event::PointerMoved(at(*point)));
         harness.run();
     }
-    press(harness, at(points[points.len() - 1]), false);
+    harness.event(primary(at(points[points.len() - 1]), false));
     harness.run();
 }
 
@@ -149,28 +140,16 @@ fn undo_stroke_drops_the_last_stroke_and_clear_empties_the_pad() {
     stroke(&mut harness, &[(0.5, 0.5), (0.9, 0.5)]);
     let first = drawing(&harness).paths[0].clone();
 
-    harness
-        .get_by_role_and_label(Role::Button, "Undo stroke")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Undo stroke").run();
     assert_eq!(drawing(&harness).paths, vec![first]);
 
-    harness
-        .get_by_role_and_label(Role::Button, "Undo stroke")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Undo stroke").run();
     assert_eq!(harness.state().value, None);
 
     stroke(&mut harness, &[(0.1, 0.5), (0.4, 0.5)]);
-    harness.get_by_role_and_label(Role::Button, "Clear").click();
-    harness.run();
+    harness.click(Role::Button, "Clear").run();
     assert_eq!(harness.state().value, None);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Clear")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Clear"));
 }
 
 #[test]
@@ -198,19 +177,10 @@ fn the_method_choice_switches_modes_and_drops_the_other_modes_value() {
     stroke(&mut harness, &[(0.1, 0.5), (0.6, 0.5)]);
     assert!(harness.state().value.is_some());
 
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Type")
-        .click();
-    harness.run();
+    harness.click(Role::RadioButton, "Type").run();
     assert_eq!(harness.state().value, None);
-    harness
-        .get_by_role_and_label(Role::TextInput, "Signature")
-        .focus();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Undo stroke")
-            .is_none()
-    );
+    harness.focus(Role::TextInput, "Signature");
+    assert!(!harness.shows(Role::Button, "Undo stroke"));
 }
 
 #[test]
@@ -221,22 +191,17 @@ fn a_typed_name_commits_on_enter() {
         ..PadState::default()
     });
     harness.run();
-    assert!(harness.query_by_label("Signature method").is_none());
+    assert!(!harness.shows_label("Signature method"));
+    harness.focus(Role::TextInput, "Signature").run();
     harness
-        .get_by_role_and_label(Role::TextInput, "Signature")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Signature")
-        .type_text("Ada Lane");
-    harness.run();
+        .type_in(Role::TextInput, "Signature", "Ada Lane")
+        .run();
     assert_eq!(
         harness.state().value,
         Some(SignatureValue::Typed("Ada Lane".to_owned()))
     );
     assert_eq!(harness.state().commits, 0);
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().commits, 1);
 }
 
@@ -248,10 +213,7 @@ fn an_offered_image_is_checked_and_refusals_are_announced() {
         ..PadState::default()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Upload image")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Upload image").run();
     assert_eq!(harness.state().uploads, 1);
 
     harness.state_mut().offer = Some((b"plain text".to_vec(), "text/plain".to_owned()));
@@ -280,10 +242,7 @@ fn an_offered_image_is_checked_and_refusals_are_announced() {
     let area = harness.get_by_role_and_label(Role::Image, "Signature");
     assert_eq!(area.value().as_deref(), Some("40 × 20"));
 
-    harness
-        .get_by_role_and_label(Role::Button, "Paste image")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Paste image").run();
     assert_eq!(harness.state().pastes, 1);
     harness.state_mut().no_paste = true;
     harness.run();
@@ -300,10 +259,7 @@ fn restoring_brings_back_the_committed_signature() {
         ..PadState::default()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Restore Signature")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Restore Signature").run();
     assert_eq!(harness.state().value, Some(saved));
 }
 
@@ -346,8 +302,7 @@ fn a_held_image_stays_shown_across_frames_and_follows_a_new_one() {
     };
     assert_eq!((image.width, image.height), (90, 30));
 
-    harness.get_by_role_and_label(Role::Button, "Clear").click();
-    harness.run();
+    harness.click(Role::Button, "Clear").run();
     assert_eq!(harness.state().value, None);
     let area = harness.get_by_role_and_label(Role::Image, "Signature");
     assert_eq!(
@@ -429,9 +384,7 @@ fn a_drawing_of_another_shape_is_stretched_over_the_area_and_strokes_follow_the_
             ..PadState::default()
         });
         harness.run();
-        let area = harness
-            .get_by_role_and_label(Role::Image, "Signature")
-            .rect();
+        let area = harness.rect_of(Role::Image, "Signature");
         let stored = painted_stroke(&harness);
         let end = stored[stored.len() - 1];
         assert!(end.distance(area.size().to_pos2()) < 0.1, "ends at {end}");
@@ -452,15 +405,6 @@ fn one_frame(harness: &mut Harness<'_, PadState>, events: Vec<Event>) {
     harness.step();
 }
 
-fn button(at: Pos2, pressed: bool) -> Event {
-    Event::PointerButton {
-        pos: at,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    }
-}
-
 #[test]
 fn every_position_between_two_frames_joins_the_stroke() {
     // RC-SIGNATURE-PAD-1.2
@@ -479,8 +423,11 @@ fn every_position_between_two_frames_joins_the_stroke() {
 
     // The press and two moves arrive in one frame, two more moves and the release in the next.
     one_frame(&mut harness, vec![moved(0)]);
-    one_frame(&mut harness, vec![button(at[0], true), moved(1), moved(2)]);
-    one_frame(&mut harness, vec![moved(3), moved(4), button(at[4], false)]);
+    one_frame(&mut harness, vec![primary(at[0], true), moved(1), moved(2)]);
+    one_frame(
+        &mut harness,
+        vec![moved(3), moved(4), primary(at[4], false)],
+    );
     harness.run();
     assert_eq!(drawing(&harness).paths, vec![whole.clone()]);
 
@@ -489,12 +436,12 @@ fn every_position_between_two_frames_joins_the_stroke() {
         &mut harness,
         vec![
             moved(0),
-            button(at[0], true),
+            primary(at[0], true),
             moved(1),
             moved(2),
             moved(3),
             moved(4),
-            button(at[4], false),
+            primary(at[4], false),
         ],
     );
     harness.run();
@@ -513,11 +460,11 @@ fn a_press_outside_the_area_that_ends_inside_it_draws_nothing() {
         &mut harness,
         vec![
             Event::PointerMoved(outside),
-            button(outside, true),
+            primary(outside, true),
             Event::PointerMoved(inside),
         ],
     );
-    one_frame(&mut harness, vec![button(inside, false)]);
+    one_frame(&mut harness, vec![primary(inside, false)]);
     harness.run();
     assert_eq!(harness.state().value, None);
 }
@@ -543,7 +490,7 @@ fn a_value_replaced_during_a_stroke_drops_the_stroke() {
         );
         harness.event(Event::PointerMoved(start));
         harness.run();
-        press(&harness, start, true);
+        harness.event(primary(start, true));
         harness.run();
         harness.event(Event::PointerMoved(middle));
         harness.run();
@@ -551,7 +498,7 @@ fn a_value_replaced_during_a_stroke_drops_the_stroke() {
         harness.run();
         harness.event(Event::PointerMoved(end));
         harness.run();
-        press(&harness, end, false);
+        harness.event(primary(end, false));
         harness.run();
         assert_eq!(harness.state().value, replacement);
         assert_eq!(harness.state().commits, 0);

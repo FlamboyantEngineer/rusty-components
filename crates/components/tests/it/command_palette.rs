@@ -8,6 +8,8 @@ use egui_kittest::{
 
 use rusty_components::{CloseReason, Command, CommandEntry, CommandPalette, Input};
 
+use super::support::{Drive as _, names_of, primary, wheel_event};
+
 struct Host {
     notes: String,
     entries: Vec<CommandEntry>,
@@ -65,19 +67,14 @@ fn harness() -> Harness<'static, Host> {
 
 fn open_from_notes(harness: &mut Harness<'_, Host>) {
     harness.run();
-    harness.get_by_label("Notes").focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
-    harness.run();
+    harness.focus_label("Notes").run();
+    harness.press_with(Modifiers::COMMAND, Key::K).run();
 }
 
 /// Focus is in the search field: the field, or the command it points at as its active
 /// descendant, which assistive technology reads as focused.
 fn search_focused(harness: &Harness<'_, Host>) -> bool {
-    harness
-        .get_by_role_and_label(Role::SearchInput, "Search commands")
-        .accesskit_node()
-        .is_focused()
+    harness.has_focus(Role::SearchInput, "Search commands")
         || harness
             .query_all_by_role(Role::MenuItem)
             .any(|node| node.accesskit_node().is_focused())
@@ -91,13 +88,6 @@ fn highlighted(harness: &Harness<'_, Host>) -> Vec<String> {
         .collect()
 }
 
-fn items(harness: &Harness<'_, Host>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::MenuItem)
-        .map(|node| node.accesskit_node().label().unwrap_or_default())
-        .collect()
-}
-
 // RC-COMMAND-PALETTE-1.1, 1.3, 1.4, 3.1: the chord opens a named dialog with focus in its search
 // field; Escape on the empty field closes it and focus goes back.
 #[test]
@@ -105,24 +95,17 @@ fn the_chord_opens_and_escape_closes() {
     let mut harness = harness();
     open_from_notes(&mut harness);
     assert!(harness.state().open);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Command palette")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Dialog, "Command palette"));
     assert!(search_focused(&harness));
-    assert_eq!(items(&harness).len(), 5);
+    assert_eq!(names_of(&harness, Role::MenuItem).len(), 5);
     assert_eq!(highlighted(&harness), ["New file"]);
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     harness.run();
     assert!(!harness.state().open);
     assert_eq!(harness.state().closed, [CloseReason::Escape]);
     assert!(harness.get_by_label("Notes").accesskit_node().is_focused());
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
-    harness.run();
+    harness.press_with(Modifiers::COMMAND, Key::K).run();
+    harness.press_with(Modifiers::COMMAND, Key::K).run();
     assert!(!harness.state().open);
     assert_eq!(harness.state().closed[1], CloseReason::Trigger);
 }
@@ -135,17 +118,16 @@ fn typing_narrows_and_enter_runs() {
     open_from_notes(&mut harness);
     harness.get_by_role(Role::SearchInput).type_text("file");
     harness.run();
-    assert_eq!(items(&harness), ["New file", "Open file"]);
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    assert_eq!(
+        names_of(&harness, Role::MenuItem),
+        ["New file", "Open file"]
+    );
+    harness.press(Key::ArrowDown).run();
     assert_eq!(highlighted(&harness), ["Open file"]);
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(highlighted(&harness), ["New file"]);
-    harness.key_press(Key::ArrowUp);
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::ArrowUp).run();
+    harness.press(Key::Enter).run();
     harness.run();
     assert_eq!(harness.state().actions, ["open"]);
     assert!(!harness.state().open);
@@ -160,19 +142,17 @@ fn escape_clears_then_closes() {
     open_from_notes(&mut harness);
     harness.get_by_role(Role::SearchInput).type_text("bigger");
     harness.run();
-    assert_eq!(items(&harness), ["Zoom in"]);
+    assert_eq!(names_of(&harness, Role::MenuItem), ["Zoom in"]);
     harness.get_by_role(Role::SearchInput).type_text("xyz");
     harness.run();
-    assert_eq!(items(&harness).len(), 0);
-    assert!(harness.query_by_label("No results").is_some());
-    harness.key_press(Key::Escape);
-    harness.run();
+    assert_eq!(names_of(&harness, Role::MenuItem).len(), 0);
+    assert!(harness.shows_label("No results"));
+    harness.press(Key::Escape).run();
     harness.run();
     assert!(harness.state().open);
-    assert_eq!(items(&harness).len(), 5);
+    assert_eq!(names_of(&harness, Role::MenuItem).len(), 5);
     assert!(search_focused(&harness));
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert!(!harness.state().open);
 }
 
@@ -184,30 +164,20 @@ fn branch_commands_open_pages() {
     open_from_notes(&mut harness);
     harness.get_by_role(Role::SearchInput).type_text("theme");
     harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     harness.run();
     assert!(harness.state().open);
     assert_eq!(harness.state().actions.len(), 0);
-    assert_eq!(items(&harness), ["Light", "Dark"]);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Back")
-            .is_some()
-    );
-    assert!(harness.query_by_label("Change theme").is_some());
+    assert_eq!(names_of(&harness, Role::MenuItem), ["Light", "Dark"]);
+    assert!(harness.shows(Role::Button, "Back"));
+    assert!(harness.shows_label("Change theme"));
     assert!(search_focused(&harness));
-    harness.key_press(Key::Backspace);
+    harness.press(Key::Backspace).run();
     harness.run();
+    assert_eq!(names_of(&harness, Role::MenuItem), ["Change theme"]);
+    harness.press(Key::Enter).run();
     harness.run();
-    assert_eq!(items(&harness), ["Change theme"]);
-    harness.key_press(Key::Enter);
-    harness.run();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Dark")
-        .click();
-    harness.run();
+    harness.click(Role::MenuItem, "Dark").run();
     assert_eq!(harness.state().actions, ["dark"]);
     assert!(!harness.state().open);
 }
@@ -220,12 +190,7 @@ fn a_press_outside_closes() {
     let outside = egui::pos2(40.0, 560.0);
     harness.event(egui::Event::PointerMoved(outside));
     for pressed in [true, false] {
-        harness.event(egui::Event::PointerButton {
-            pos: outside,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
+        harness.event(primary(outside, pressed));
         harness.run();
     }
     harness.run();
@@ -250,12 +215,9 @@ fn typing_shows_the_highlighted_match() {
             true,
         );
     harness.run_steps(20);
-    harness.key_press(Key::ArrowUp);
-    harness.run_steps(20);
+    harness.press(Key::ArrowUp).run_steps(20);
     let window = harness.ctx.content_rect();
-    let row = |harness: &Harness<'_, bool>, label: &str| {
-        harness.get_by_role_and_label(Role::MenuItem, label).rect()
-    };
+    let row = |harness: &Harness<'_, bool>, label: &str| harness.rect_of(Role::MenuItem, label);
     assert!(window.contains_rect(row(&harness, "Command 40")));
     harness.event(egui::Event::Text("command".to_owned()));
     harness.run_steps(40);
@@ -271,11 +233,7 @@ fn draws_in_a_window_of_any_width() {
     for width in [40.0, 33.0, 30.0, 20.0, 10.0, 1.0] {
         harness.set_size(egui::vec2(width, 300.0));
         harness.run_steps(2);
-        assert!(
-            harness
-                .query_by_role_and_label(Role::Dialog, "Command palette")
-                .is_some()
-        );
+        assert!(harness.shows(Role::Dialog, "Command palette"));
     }
 }
 
@@ -308,18 +266,9 @@ fn configured(
             Configured::default(),
         );
     harness.run();
-    harness.get_by_label("Notes").focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
-    harness.run();
+    harness.focus_label("Notes").run();
+    harness.press_with(Modifiers::COMMAND, Key::K).run();
     harness
-}
-
-fn labels_of(harness: &Harness<'_, Configured>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::MenuItem)
-        .map(|node| node.accesskit_node().label().unwrap_or_default())
-        .collect()
 }
 
 // RC-COMMAND-PALETTE-1.2: while open, Tab keeps focus in the palette and a button on the page
@@ -328,15 +277,13 @@ fn labels_of(harness: &Harness<'_, Configured>) -> Vec<String> {
 fn the_page_beneath_takes_no_press_or_focus() {
     let mut harness = configured(|palette| palette);
     for _ in 0..6 {
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         assert!(
             !harness.get_by_label("Notes").accesskit_node().is_focused(),
             "Tab stays in the palette"
         );
     }
-    harness.get_by_role_and_label(Role::Button, "Count").click();
-    harness.run();
+    harness.click(Role::Button, "Count").run();
     assert_eq!(
         harness.state().presses,
         0,
@@ -350,12 +297,8 @@ fn size_sets_the_panel_and_field() {
     // The field is centred in its row, which ends where the list starts.
     let field = |build: for<'a> fn(CommandPalette<'a>) -> CommandPalette<'a>| {
         let harness = configured(build);
-        let input = harness
-            .get_by_role_and_label(Role::SearchInput, "Search commands")
-            .rect();
-        let first = harness
-            .get_by_role_and_label(Role::MenuItem, "New file")
-            .rect();
+        let input = harness.rect_of(Role::SearchInput, "Search commands");
+        let first = harness.rect_of(Role::MenuItem, "New file");
         (input, first.top() - input.center().y)
     };
     let small = field(|palette| palette.size(rusty_components::Size::Sm));
@@ -394,11 +337,11 @@ fn custom_filters_and_no_filter() {
     let mut harness = configured(|palette| palette.filter(&starts_with));
     harness.get_by_role(Role::SearchInput).type_text("o");
     harness.run();
-    assert_eq!(labels_of(&harness), ["Open file"]);
+    assert_eq!(names_of(&harness, Role::MenuItem), ["Open file"]);
     let mut harness = configured(unfiltered);
     harness.get_by_role(Role::SearchInput).type_text("xyz");
     harness.run();
-    assert_eq!(labels_of(&harness).len(), 5);
+    assert_eq!(names_of(&harness, Role::MenuItem).len(), 5);
 }
 
 // RC-COMMAND-PALETTE-2.6: a loading palette ends the list with "Loading", alone when nothing
@@ -408,25 +351,20 @@ fn loading_shows_a_spinner_and_reports_the_query() {
     let mut harness = configured(|palette| palette.loading(true));
     harness.get_by_role(Role::SearchInput).type_text("file");
     harness.run();
-    assert_eq!(labels_of(&harness), ["New file", "Open file"]);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ProgressIndicator, "Loading")
-            .is_some()
+    assert_eq!(
+        names_of(&harness, Role::MenuItem),
+        ["New file", "Open file"]
     );
+    assert!(harness.shows(Role::ProgressIndicator, "Loading"));
     assert_eq!(
         harness.state().queries.last().map(String::as_str),
         Some("file")
     );
     harness.get_by_role(Role::SearchInput).type_text("xyz");
     harness.run();
-    assert_eq!(labels_of(&harness), Vec::<String>::new());
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ProgressIndicator, "Loading")
-            .is_some()
-    );
-    assert!(harness.query_by_label("No results").is_none());
+    assert_eq!(names_of(&harness, Role::MenuItem), Vec::<String>::new());
+    assert!(harness.shows(Role::ProgressIndicator, "Loading"));
+    assert!(!harness.shows_label("No results"));
 }
 
 /// The parts of `label`'s painted text drawn on a mark, with the mark's color.
@@ -471,7 +409,7 @@ fn labels_mark_the_typed_words() {
     harness.event(egui::Event::Text("fi op".to_owned()));
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    assert_eq!(items(&harness), ["Open file"]);
+    assert_eq!(names_of(&harness, Role::MenuItem), ["Open file"]);
     let marks = marked(&harness, "Open file");
     let first = marks.iter().find(|(text, _)| text == "fi").map(|m| m.1);
     let second = marks.iter().find(|(text, _)| text == "Op").map(|m| m.1);
@@ -510,12 +448,12 @@ fn a_long_page_makes_only_the_rows_in_view() {
         let mut harness = harness();
         harness.state_mut().entries = many(count);
         open_from_notes(&mut harness);
-        let made = items(&harness).len();
+        let made = names_of(&harness, Role::MenuItem).len();
         assert_eq!(made < 30, windowed, "{made} of {count}");
         assert_eq!(highlighted(&harness), ["Command 0"]);
         harness.get_by_role(Role::SearchInput).type_text("command");
         harness.run();
-        let made = items(&harness).len();
+        let made = names_of(&harness, Role::MenuItem).len();
         assert_eq!(made < 30, windowed, "{made} of {count} typed");
     }
 }
@@ -528,19 +466,17 @@ fn a_long_page_shows_the_highlighted_command() {
     harness.state_mut().entries = many(2_000);
     open_from_notes(&mut harness);
     let shown = |harness: &Harness<'_, Host>, label: &str| {
-        let row = harness.get_by_role_and_label(Role::MenuItem, label).rect();
+        let row = harness.rect_of(Role::MenuItem, label);
         let search = harness.get_by_role(Role::SearchInput).rect();
         let bottom = 600.0 * 0.12 + 600.0_f32 * 0.76;
         assert!(row.min.y >= search.max.y - 0.5, "{label}: {row:?}");
         assert!(row.max.y <= bottom, "{label}: {row:?}");
         assert_eq!(highlighted(harness), [label]);
     };
-    harness.key_press(Key::ArrowUp);
-    harness.run();
+    harness.press(Key::ArrowUp).run();
     shown(&harness, "Command 1998");
     for _ in 0..12 {
-        harness.key_press(Key::ArrowUp);
-        harness.run();
+        harness.press(Key::ArrowUp).run();
     }
     shown(&harness, "Command 1985");
     harness
@@ -548,11 +484,9 @@ fn a_long_page_shows_the_highlighted_command() {
         .type_text("command 77");
     harness.run();
     shown(&harness, "Command 77");
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     shown(&harness, "Command 177");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().actions, ["c177"]);
 }
 
@@ -565,13 +499,7 @@ fn a_long_page_scrolls_without_gaps() {
     open_from_notes(&mut harness);
     harness.hover_at(egui::pos2(400.0, 300.0));
     for _ in 0..20 {
-        harness.event(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, -400.0),
-            phase: egui::TouchPhase::Move,
-            modifiers: Modifiers::NONE,
-            source: egui::MouseWheelSource::Wheel,
-        });
+        harness.event(wheel_event(egui::vec2(0.0, -400.0)));
         harness.run();
     }
     let mut rows: Vec<(f32, f32)> = harness

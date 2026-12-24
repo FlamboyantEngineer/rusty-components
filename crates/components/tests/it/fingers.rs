@@ -2,14 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use egui::{
-    Event, Modifiers, PointerButton, Pos2, Role, TouchDeviceId, TouchId, TouchPhase, Vec2, pos2,
-    vec2,
-};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui::{Event, Pos2, Role, TouchDeviceId, TouchId, TouchPhase, Vec2, pos2, vec2};
+use egui_kittest::Harness;
 #[cfg(feature = "charts")]
 use rusty_components::{ChartCursor, LinkedChannel, LinkedLineChart};
 use rusty_components::{DragTrigger, ListView, ListViewItem, Tabs};
+
+use super::support::{Drive as _, primary};
 
 /// A finger's events, as eframe sends them: the touch and the pointer it stands for in one pass.
 fn finger<S>(harness: &mut Harness<'_, S>, phase: TouchPhase, pos: Pos2) {
@@ -30,12 +29,7 @@ fn finger<S>(harness: &mut Harness<'_, S>, phase: TouchPhase, pos: Pos2) {
         events.push(Event::PointerMoved(pos));
     }
     if let Some(pressed) = pressed {
-        events.push(Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
+        events.push(primary(pos, pressed));
     }
     if phase == TouchPhase::End {
         events.push(Event::PointerGone);
@@ -71,7 +65,7 @@ pub(super) fn swipe<S>(harness: &mut Harness<'_, S>, from: Pos2, by: Vec2, hold:
 
 /// The middle of the thing `role` names `label`.
 fn middle<S>(harness: &Harness<'_, S>, role: Role, label: &str) -> Pos2 {
-    harness.get_by_role_and_label(role, label).rect().center()
+    harness.rect_of(role, label).center()
 }
 
 // RC-DRAG-HANDLE-1.4
@@ -204,9 +198,7 @@ fn a_swipe_over_a_linked_charts_axis_or_cursor_scrolls_the_page() {
         harness
     };
     let axis = |harness: &Harness<'_, Page>| {
-        let plot = harness
-            .get_by_role_and_label(Role::Pane, "Alpha plot")
-            .rect();
+        let plot = harness.rect_of(Role::Pane, "Alpha plot");
         plot.left_center() - vec2(8.0, 0.0)
     };
     let cursor = |harness: &Harness<'_, Page>| middle(harness, Role::Slider, "Cursor A");

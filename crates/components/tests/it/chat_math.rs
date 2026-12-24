@@ -9,6 +9,9 @@ use rusty_components::{
     TokenKind,
 };
 
+use super::chat::text;
+use super::support::Drive as _;
+
 /// How the parts draw.
 #[derive(Clone, Copy, Default)]
 struct Options {
@@ -17,7 +20,7 @@ struct Options {
 }
 
 /// A renderer that refuses every source.
-fn refuse(_: &str, _: MathDisplay) -> MathTypeset {
+pub(super) fn refuse(_: &str, _: MathDisplay) -> MathTypeset {
     MathTypeset::Invalid("No math here.".to_owned())
 }
 
@@ -35,15 +38,8 @@ fn harness(parts: Vec<ChatPart>, options: Options) -> Harness<'static> {
     harness
 }
 
-fn text(text: &str) -> ChatPart {
-    ChatPart::Text(ChatTextPart {
-        text: text.to_owned(),
-        ..ChatTextPart::default()
-    })
-}
-
 /// Whether some node reads `text` in its label or value.
-fn reads(harness: &Harness<'_>, text: &str) -> bool {
+pub(super) fn reads(harness: &Harness<'_>, text: &str) -> bool {
     harness.query_by_label_contains(text).is_some()
 }
 
@@ -85,7 +81,7 @@ fn keeps_dollars_when_off_plain_or_code() {
     assert!(plain.query_by_role(Role::Math).is_none());
     let code = harness(vec![text("Run `$x$` then $y$")], Options::default());
     code.get_by_role_and_label(Role::Math, "y");
-    assert!(code.query_by_role_and_label(Role::Math, "x").is_none());
+    assert!(!code.shows(Role::Math, "x"));
     assert!(reads(&code, "$x$"));
 }
 
@@ -103,7 +99,7 @@ fn reads_math_between_tokens() {
         Options::default(),
     );
     harness.get_by_role_and_label(Role::Math, "b");
-    assert!(harness.query_by_role_and_label(Role::Math, "a").is_none());
+    assert!(!harness.shows(Role::Math, "a"));
 }
 
 // RC-CHAT-PARTS-2.5: math the renderer refuses shows its source as written.
@@ -131,7 +127,7 @@ fn math_in_a_link_belongs_to_the_link() {
     ] {
         let mut harness = harness(vec![text(source)], Options::default());
         let link = harness.get_by_role_and_label(Role::Link, name);
-        let math = harness.get_by_role_and_label(Role::Math, "x^2").rect();
+        let math = harness.rect_of(Role::Math, "x^2");
         assert!(link.rect().contains_rect(math.shrink(1.0)), "{source}");
         harness.hover_at(math.center());
         harness.run_steps(2);

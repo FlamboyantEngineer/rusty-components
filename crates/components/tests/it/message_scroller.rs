@@ -2,14 +2,13 @@
 //! would.
 
 use egui::{Key, Role, vec2};
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 
 use rusty_components::{
     MessageScroller, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening,
 };
+
+use super::support::Drive as _;
 
 /// Each row is this tall, so positions are exact.
 const ROW: f32 = 60.0;
@@ -83,9 +82,7 @@ fn harness(host: Host) -> Harness<'static, Host> {
 
 /// The top of a row relative to the viewport's top, or none when it is out of view.
 fn top_in_view(harness: &Harness<'_, Host>, id: &str) -> Option<f32> {
-    let viewport = harness
-        .get_by_role_and_label(Role::Region, "Conversation")
-        .rect();
+    let viewport = harness.rect_of(Role::Region, "Conversation");
     let row = harness.query_by_label(&format!("Row {id}"))?.rect();
     (row.max.y > viewport.min.y + 0.5 && row.min.y < viewport.max.y - 0.5)
         .then_some(row.min.y - viewport.min.y)
@@ -104,22 +101,13 @@ fn a_named_region_that_scrolls_by_keyboard() {
     harness.get_by_role(Role::Log);
     assert!(visible(&harness, "m19"));
     assert!(!visible(&harness, "m0"));
-    harness.key_press(Key::Tab);
-    harness.run_steps(2);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Region, "Conversation")
-            .accesskit_node()
-            .is_focused()
-    );
-    harness.key_press(Key::Home);
-    harness.run_steps(4);
+    harness.press(Key::Tab).run_steps(2);
+    assert!(harness.has_focus(Role::Region, "Conversation"));
+    harness.press(Key::Home).run_steps(4);
     assert!(visible(&harness, "m0"));
-    harness.key_press(Key::PageDown);
-    harness.run_steps(4);
+    harness.press(Key::PageDown).run_steps(4);
     assert!(!visible(&harness, "m0"));
-    harness.key_press(Key::End);
-    harness.run_steps(4);
+    harness.press(Key::End).run_steps(4);
     assert!(visible(&harness, "m19"));
 }
 
@@ -176,10 +164,8 @@ fn anchors_a_new_prompt_then_follows() {
     }
     harness.run_steps(6);
     assert!(!visible(&harness, "p"));
-    let reply = harness.get_by_label("Row r").rect();
-    let viewport = harness
-        .get_by_role_and_label(Role::Region, "Conversation")
-        .rect();
+    let reply = harness.rect_of_label("Row r");
+    let viewport = harness.rect_of(Role::Region, "Conversation");
     assert!(reply.max.y <= viewport.max.y + 0.5);
     assert!(reply.max.y >= viewport.max.y - 30.0);
 }
@@ -211,27 +197,12 @@ fn keeps_its_place_when_history_is_prepended() {
 fn jump_buttons() {
     let mut harness = harness(host(20, ScrollerMode::Follow, ScrollerOpening::End));
     harness.run_steps(6);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Jump to latest")
-            .is_none()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Scroll backward")
-        .click();
-    harness.run_steps(6);
+    assert!(!harness.shows(Role::Button, "Jump to latest"));
+    harness.click(Role::Button, "Scroll backward").run_steps(6);
     assert!(visible(&harness, "m0"));
     assert_eq!(harness.state().jumped, vec![ScrollerEdge::Start]);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Region, "Conversation")
-            .accesskit_node()
-            .is_focused()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Jump to latest")
-        .click();
-    harness.run_steps(6);
+    assert!(harness.has_focus(Role::Region, "Conversation"));
+    harness.click(Role::Button, "Jump to latest").run_steps(6);
     assert!(visible(&harness, "m19"));
 }
 

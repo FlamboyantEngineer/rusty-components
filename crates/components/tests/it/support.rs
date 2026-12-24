@@ -1,0 +1,348 @@
+//! What the behaviour tests share: acting on a widget by its role and name and reading it back, as
+//! a reader does, and the input events and helpers more than one file needs.
+
+use std::sync::Arc;
+
+use egui::{
+    ColorImage, Context, Event, Key, Modifiers, PointerButton, Pos2, Rect, Ui, Vec2,
+    accesskit::{Role, Toggled},
+    load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
+    pos2, vec2,
+};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
+use rusty_components::{Date, PickerOption, Validation, ValidationStatus, Validity};
+
+/// Acts on the one widget a role and a name (or a name alone) find and returns the harness, so
+/// that a test says how many frames follow; and reads what that widget shows.
+pub(super) trait Drive {
+    fn click(&mut self, role: Role, label: &str) -> &mut Self;
+    fn click_label(&mut self, label: &str) -> &mut Self;
+    fn focus(&mut self, role: Role, label: &str) -> &mut Self;
+    fn focus_label(&mut self, label: &str) -> &mut Self;
+    fn type_in(&mut self, role: Role, label: &str, text: &str) -> &mut Self;
+    fn press(&mut self, key: Key) -> &mut Self;
+    fn press_with(&mut self, modifiers: Modifiers, key: Key) -> &mut Self;
+    /// Whether it is there; two of one name fail the test.
+    fn shows(&self, role: Role, label: &str) -> bool;
+    fn shows_label(&self, label: &str) -> bool;
+    /// These fail the test when it is not there.
+    fn has_focus(&self, role: Role, label: &str) -> bool;
+    fn is_disabled(&self, role: Role, label: &str) -> bool;
+    fn is_expanded(&self, role: Role, label: &str) -> Option<bool>;
+    fn toggled(&self, role: Role, label: &str) -> Option<Toggled>;
+    fn value_of(&self, role: Role, label: &str) -> Option<String>;
+    fn rect_of(&self, role: Role, label: &str) -> Rect;
+    fn rect_of_label(&self, label: &str) -> Rect;
+}
+
+impl<S> Drive for Harness<'_, S> {
+    #[track_caller]
+    fn click(&mut self, role: Role, label: &str) -> &mut Self {
+        self.get_by_role_and_label(role, label).click();
+        self
+    }
+
+    #[track_caller]
+    fn click_label(&mut self, label: &str) -> &mut Self {
+        self.get_by_label(label).click();
+        self
+    }
+
+    #[track_caller]
+    fn focus(&mut self, role: Role, label: &str) -> &mut Self {
+        self.get_by_role_and_label(role, label).focus();
+        self
+    }
+
+    #[track_caller]
+    fn focus_label(&mut self, label: &str) -> &mut Self {
+        self.get_by_label(label).focus();
+        self
+    }
+
+    #[track_caller]
+    fn type_in(&mut self, role: Role, label: &str, text: &str) -> &mut Self {
+        self.get_by_role_and_label(role, label).type_text(text);
+        self
+    }
+
+    fn press(&mut self, key: Key) -> &mut Self {
+        self.key_press(key);
+        self
+    }
+
+    fn press_with(&mut self, modifiers: Modifiers, key: Key) -> &mut Self {
+        self.key_press_modifiers(modifiers, key);
+        self
+    }
+
+    #[track_caller]
+    fn shows(&self, role: Role, label: &str) -> bool {
+        self.query_by_role_and_label(role, label).is_some()
+    }
+
+    #[track_caller]
+    fn shows_label(&self, label: &str) -> bool {
+        self.query_by_label(label).is_some()
+    }
+
+    #[track_caller]
+    fn has_focus(&self, role: Role, label: &str) -> bool {
+        self.get_by_role_and_label(role, label).is_focused()
+    }
+
+    #[track_caller]
+    fn is_disabled(&self, role: Role, label: &str) -> bool {
+        let node = self.get_by_role_and_label(role, label);
+        node.accesskit_node().is_disabled()
+    }
+
+    #[track_caller]
+    fn is_expanded(&self, role: Role, label: &str) -> Option<bool> {
+        let node = self.get_by_role_and_label(role, label);
+        node.accesskit_node().data().is_expanded()
+    }
+
+    #[track_caller]
+    fn toggled(&self, role: Role, label: &str) -> Option<Toggled> {
+        let node = self.get_by_role_and_label(role, label);
+        node.accesskit_node().toggled()
+    }
+
+    #[track_caller]
+    fn value_of(&self, role: Role, label: &str) -> Option<String> {
+        self.get_by_role_and_label(role, label).value()
+    }
+
+    #[track_caller]
+    fn rect_of(&self, role: Role, label: &str) -> Rect {
+        self.get_by_role_and_label(role, label).rect()
+    }
+
+    #[track_caller]
+    fn rect_of_label(&self, label: &str) -> Rect {
+        self.get_by_label(label).rect()
+    }
+}
+
+/// `button` going down or up at `pos`, no modifier held.
+pub(super) fn button_event(pos: Pos2, button: PointerButton, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+/// The primary button going down or up at `pos`.
+pub(super) fn primary(pos: Pos2, pressed: bool) -> Event {
+    button_event(pos, PointerButton::Primary, pressed)
+}
+
+/// A wheel turned by `delta` points.
+pub(super) fn wheel_event(delta: Vec2) -> Event {
+    Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+/// `key` going down.
+pub(super) fn key_event(key: Key, modifiers: Modifiers) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+/// Sends `event` and shows the frames it asks for.
+fn send<S>(harness: &mut Harness<'_, S>, event: Event) {
+    harness.event(event);
+    harness.run();
+}
+
+/// The primary button goes down or up at `at`, and the frames after.
+pub(super) fn press_at<S>(harness: &mut Harness<'_, S>, at: Pos2, pressed: bool) {
+    send(harness, primary(at, pressed));
+}
+
+/// Drags with the primary button in `steps` equal moves, showing the frames after each event.
+pub(super) fn drag<S>(harness: &mut Harness<'_, S>, from: Pos2, to: Pos2, steps: u8) {
+    send(harness, Event::PointerMoved(from));
+    press_at(harness, from, true);
+    for step in 1..=steps {
+        let at = from + (to - from) * (f32::from(step) / f32::from(steps));
+        send(harness, Event::PointerMoved(at));
+    }
+    press_at(harness, to, false);
+}
+
+/// Clicks the secondary button at `at`.
+#[cfg(any(feature = "canvas", feature = "data-views"))]
+pub(super) fn right_click<S>(harness: &mut Harness<'_, S>, at: Pos2) {
+    send(harness, Event::PointerMoved(at));
+    for pressed in [true, false] {
+        send(harness, button_event(at, PointerButton::Secondary, pressed));
+    }
+    harness.run();
+}
+
+/// Types `text` as a keyboard does, a letter at a time.
+#[cfg(feature = "code")]
+pub(super) fn type_letters<S>(harness: &mut Harness<'_, S>, text: &str) {
+    for letter in text.chars() {
+        send(harness, Event::Text(letter.to_string()));
+    }
+}
+
+/// What an input method shows before it commits `text`.
+pub(super) fn preedit(text: &str) -> Event {
+    Event::Ime(egui::ImeEvent::Preedit {
+        text: text.to_owned(),
+        active_range_chars: None,
+    })
+}
+
+/// A file dropped on the window, known by its path alone.
+#[derive(Debug)]
+pub(super) struct DroppedPath(pub(super) std::path::PathBuf);
+
+impl egui::DroppedFile for DroppedPath {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Ok(Vec::new())
+    }
+}
+
+/// Drops the file at `path` on the window.
+pub(super) fn drop_file<S>(harness: &mut Harness<'_, S>, path: &str) {
+    let file = Arc::new(DroppedPath(path.into()));
+    harness.input_mut().dropped_files.push(file);
+    harness.run();
+}
+
+/// The name of the widget that holds the focus.
+pub(super) fn focused_label<S>(harness: &Harness<'_, S>) -> Option<String> {
+    harness
+        .query_by(|node| node.is_focused() && node.label().is_some())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+/// The names of the widgets of `role`, in order; one without a name reads as nothing.
+pub(super) fn names_of<S>(harness: &Harness<'_, S>, role: Role) -> Vec<String> {
+    harness
+        .query_all_by_role(role)
+        .map(|node| node.accesskit_node().label().unwrap_or_default())
+        .collect()
+}
+
+/// The texts the last frame copied.
+#[cfg(any(feature = "code", feature = "pdf"))]
+pub(super) fn copied_texts<S>(harness: &Harness<'_, S>) -> Vec<String> {
+    let commands = &harness.output().platform_output.commands;
+    commands
+        .iter()
+        .filter_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            egui::OutputCommand::TextSelectionSettled(_)
+            | egui::OutputCommand::CopyImage(_)
+            | egui::OutputCommand::OpenUrl(_) => None,
+        })
+        .collect()
+}
+
+/// Serves `test://<w>x<h>` as a picture of that size; anything else under `test://` fails.
+pub(super) struct TestImages;
+
+impl ImageLoader for TestImages {
+    fn id(&self) -> &'static str {
+        "test-images"
+    }
+
+    fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
+        let Some(size) = uri.strip_prefix("test://") else {
+            return Err(LoadError::NotSupported);
+        };
+        let mut sides = size.split('x').map(str::parse::<usize>);
+        match (sides.next(), sides.next()) {
+            (Some(Ok(w)), Some(Ok(h))) => Ok(ImagePoll::Ready {
+                image: Arc::new(ColorImage::filled([w, h], egui::Color32::BLUE)),
+            }),
+            _ => Err(LoadError::Loading("missing".to_owned())),
+        }
+    }
+
+    fn forget(&self, _uri: &str) {}
+
+    fn forget_all(&self) {}
+
+    fn byte_size(&self) -> usize {
+        0
+    }
+}
+
+/// 9:30 UTC on 5 March 2026, in seconds since 1970.
+pub(super) fn now() -> f64 {
+    let day = Date::new(2026, 3, 5).map_or(0, Date::days);
+    (day * 86_400 + 9 * 3_600 + 30 * 60) as f64
+}
+
+/// Seven fruits to pick from, the last of them disabled.
+pub(super) fn fruits() -> Vec<PickerOption> {
+    ["Apple", "Apricot", "Banana", "Cherry", "Mango", "Pear"]
+        .into_iter()
+        .map(|label| PickerOption::new(label.to_lowercase(), label))
+        .chain([PickerOption::new("quince", "Quince").disabled(true)])
+        .collect()
+}
+
+/// What a value field has reported: how often its value changed and was committed, and its list
+/// and validation as of the last frame.
+#[derive(Default)]
+pub(super) struct Seen {
+    pub(super) changes: usize,
+    pub(super) commits: usize,
+    pub(super) open: bool,
+    pub(super) status: ValidationStatus,
+    pub(super) message: Option<String>,
+    pub(super) validity: Vec<Validity>,
+}
+
+impl Seen {
+    pub(super) fn validation(&mut self, validation: &Validation) {
+        self.status = validation.status;
+        self.message.clone_from(&validation.message);
+        let issues = validation.issues.iter();
+        self.validity = issues.filter_map(|issue| issue.validity).collect();
+    }
+}
+
+/// Draws `show` in a side panel dragged closed: at every width from 60 points down to none.
+pub(super) fn drawn_at_every_width(show: impl Fn(&mut Ui) + 'static) -> Harness<'static, u8> {
+    let mut harness = Harness::new_ui_state(
+        move |ui, width: &mut u8| {
+            let size = vec2(f32::from(*width), 300.0);
+            let area = Rect::from_min_size(pos2(8.0, 8.0), size);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| show(ui));
+        },
+        60,
+    );
+    for width in (0..60).rev() {
+        *harness.state_mut() = width;
+        harness.run_steps(2);
+    }
+    harness
+}

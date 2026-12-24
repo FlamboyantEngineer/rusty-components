@@ -9,6 +9,8 @@ use rusty_components::{
     MessageToken, PasteAnswer, TokenKind, TriggerAnswer,
 };
 
+use super::support::Drive as _;
+
 const INPUT: &str = "lab-composer";
 
 #[derive(Default)]
@@ -98,18 +100,12 @@ fn rc_message_composer_4_11_input_id_and_selection() {
     let mut harness = harness();
     harness.run_steps(2);
     focus(&mut harness);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Message")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::MultilineTextInput, "Message"));
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("Porto");
-    harness.run_steps(2);
+        .type_in(Role::MultilineTextInput, "Message", "Porto")
+        .run_steps(2);
     assert_eq!(harness.state().selection, Some(5..5));
-    harness.key_press(Key::ArrowLeft);
-    harness.run_steps(2);
+    harness.press(Key::ArrowLeft).run_steps(2);
     assert_eq!(harness.state().selection, Some(4..4));
 }
 
@@ -144,19 +140,16 @@ fn rc_message_composer_4_13_host_triggers() {
     focus(&mut harness);
     harness.state_mut().loading = true;
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("Near %bo");
-    harness.run_steps(2);
+        .type_in(Role::MultilineTextInput, "Message", "Near %bo")
+        .run_steps(2);
     harness.get_by_label_contains("Loading");
-    harness.key_press(Key::Enter);
-    harness.run_steps(2);
+    harness.press(Key::Enter).run_steps(2);
     assert_eq!(harness.state().draft.text, "Near %bo");
     harness.state_mut().loading = false;
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::ListBox, "Neighbourhoods");
     harness.get_by_label("Bonfim");
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+    harness.press(Key::Enter).run_steps(3);
     let draft = &harness.state().draft;
     assert_eq!(draft.text, "Near %Bonfim ");
     assert_eq!(draft.tokens[0].kind, TokenKind::Trigger);

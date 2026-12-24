@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use egui::{
-    Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, Scene, Sense, Shape, Ui,
-    emath::TSTransform, pos2, vec2,
+    Event, Key, Modifiers, Pos2, Rect, Role, Scene, Sense, Shape, Ui, emath::TSTransform, pos2,
+    vec2,
 };
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
@@ -14,6 +14,8 @@ use rusty_components::{
     ListViewItem, Marker, MarkerVariant, NavigationRail, Orientation, Pane, RailItem, RowAction,
     Section, SectionHeader, SplitTabs, SplitTabsNode, SplitView, Tabs, ToolbarRow,
 };
+
+use super::support::{Drive as _, primary};
 
 /// Where the text `words` shows this frame, cut by its clip rectangle; `None` where it is not
 /// painted or wholly cut away.
@@ -37,21 +39,12 @@ fn shown_text(harness: &Harness<'_, impl Sized>, words: &str) -> Option<Rect> {
     })
 }
 
-fn button(pos: Pos2, pressed: bool) -> Event {
-    Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    }
-}
-
 fn click_at(harness: &mut Harness<'_, impl Sized>, at: Pos2) {
     harness.event(Event::PointerMoved(at));
     harness.run_steps(1);
-    harness.event(button(at, true));
+    harness.event(primary(at, true));
     harness.run_steps(1);
-    harness.event(button(at, false));
+    harness.event(primary(at, false));
     harness.run_steps(2);
 }
 
@@ -93,14 +86,14 @@ fn a_toolbar_rows_end_stays_inside_the_scroll_area() {
     let mut harness = scrolled(0.0, row);
     assert!(shown_text(&harness, "Lead").is_some());
     assert!(shown_text(&harness, "Save").is_some());
-    let inside = harness.get_by_label("Save").rect().center();
+    let inside = harness.rect_of_label("Save").center();
     click_at(&mut harness, inside);
     assert_eq!(*harness.state(), 1);
 
     let mut harness = scrolled(30.0, row);
     assert_eq!(shown_text(&harness, "Lead"), None);
     assert_eq!(shown_text(&harness, "Save"), None);
-    let above = pos2(harness.get_by_label("Save").rect().center().x, 104.0);
+    let above = pos2(harness.rect_of_label("Save").center().x, 104.0);
     click_at(&mut harness, above);
     assert_eq!(*harness.state(), 0, "clicked above the scroll area");
 }
@@ -197,12 +190,12 @@ fn sections_of_one_title_keep_apart() {
         .next();
     first.expect("the first section's trigger").click();
     harness.run();
-    assert!(harness.query_by_label("First body").is_none());
-    assert!(harness.query_by_label("Second body").is_some());
+    assert!(!harness.shows_label("First body"));
+    assert!(harness.shows_label("Second body"));
     *harness.state_mut() = "Details (2)";
     harness.run();
-    assert!(harness.query_by_label("First body").is_none());
-    assert!(harness.query_by_label("Second body").is_some());
+    assert!(!harness.shows_label("First body"));
+    assert!(harness.shows_label("Second body"));
 }
 
 // RC-SECTION-HEADER-1.6: actions that dropped below the title come back beside it once they fit.
@@ -221,15 +214,15 @@ fn a_section_headers_actions_come_back_beside_the_title() {
             1_usize,
         );
     harness.run();
-    let beside = harness.get_by_label("Action 1").rect();
-    let title = harness.get_by_label("Files").rect();
+    let beside = harness.rect_of_label("Action 1");
+    let title = harness.rect_of_label("Files");
     assert!(beside.left() > title.right() && beside.top() < title.bottom());
     *harness.state_mut() = 4;
     harness.run();
-    assert!(harness.get_by_label("Action 1").rect().top() >= title.bottom());
+    assert!(harness.rect_of_label("Action 1").top() >= title.bottom());
     *harness.state_mut() = 1;
     harness.run();
-    assert_eq!(harness.get_by_label("Action 1").rect(), beside);
+    assert_eq!(harness.rect_of_label("Action 1"), beside);
 }
 
 // RC-NAVIGATION-RAIL-2.2, 2.5: links of one label in two groups, or twice in one, are links of
@@ -256,8 +249,7 @@ fn rail_links_of_one_label_keep_apart() {
         );
     harness.run();
     for group in ["Water", "Soil"] {
-        harness.get_by_role_and_label(Role::Button, group).click();
-        harness.run();
+        harness.click(Role::Button, group).run();
     }
     let places: Vec<Pos2> = harness
         .get_all_by_role_and_label(Role::Link, "Overview")
@@ -401,13 +393,13 @@ fn canvas<S: Default + 'static>(
 fn drag_over(harness: &mut Harness<'_, impl Sized>, from: Pos2, to: Pos2) {
     harness.event(Event::PointerMoved(from));
     harness.run_steps(1);
-    harness.event(button(from, true));
+    harness.event(primary(from, true));
     harness.run_steps(1);
     for step in 1..=6 {
         harness.event(Event::PointerMoved(from.lerp(to, step as f32 / 6.0)));
         harness.run_steps(1);
     }
-    harness.event(button(to, false));
+    harness.event(primary(to, false));
     harness.run_steps(2);
 }
 
@@ -456,8 +448,8 @@ fn a_tab_on_a_zoomed_canvas_lands_under_the_pointer() {
         }
     });
     harness.run_steps(2);
-    let from = on_canvas(&harness, harness.get_by_label("One").rect().center());
-    let last = harness.get_by_label("Three").rect();
+    let from = on_canvas(&harness, harness.rect_of_label("One").center());
+    let last = harness.rect_of_label("Three");
     let to = on_canvas(&harness, last.center() + vec2(last.width() / 4.0, 0.0));
     drag_over(&mut harness, from, to);
     assert_eq!(harness.state(), &["One After Three"]);
@@ -484,9 +476,9 @@ fn a_row_on_a_zoomed_canvas_lands_under_the_pointer() {
         }
     });
     harness.run_steps(2);
-    let from = harness.get_by_role_and_label(Role::Row, "Plums").rect();
+    let from = harness.rect_of(Role::Row, "Plums");
     let from = on_canvas(&harness, from.center());
-    let first = harness.get_by_role_and_label(Role::Row, "Apples").rect();
+    let first = harness.rect_of(Role::Row, "Apples");
     let to = on_canvas(&harness, first.center() - vec2(0.0, first.height() / 4.0));
     drag_over(&mut harness, from, to);
     assert_eq!(harness.state(), &[r#"["Plums"] Before Apples"#]);
@@ -519,9 +511,9 @@ fn a_tab_on_a_zoomed_canvas_changes_views_under_the_pointer() {
         );
     });
     harness.run_steps(2);
-    let from = harness.get_by_role_and_label(Role::Tab, "Three").rect();
+    let from = harness.rect_of(Role::Tab, "Three");
     let from = on_canvas(&harness, from.center());
-    let two = harness.get_by_role_and_label(Role::Tab, "Two").rect();
+    let two = harness.rect_of(Role::Tab, "Two");
     let to = on_canvas(&harness, two.center() - vec2(two.width() / 4.0, 0.0));
     drag_over(&mut harness, from, to);
     let groups = harness.state().0.groups();

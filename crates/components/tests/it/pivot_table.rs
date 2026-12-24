@@ -13,6 +13,8 @@ use rusty_components::{
     PivotTable, PivotTableState, PivotValue, SortDirection,
 };
 
+use super::support::{Drive as _, wheel_event};
+
 struct Sale {
     region: &'static str,
     fruit: &'static str,
@@ -179,10 +181,7 @@ fn outer_groups_expand_into_their_inner_groups() {
     harness.run();
     harness.get_by_role_and_label(Role::TreeGrid, "Sales");
     assert_eq!(row_order(&harness, &["North", "Apple", "Pear"]), ["North"]);
-    harness
-        .get_by_role_and_label(Role::Button, "Expand North")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Expand North").run();
     assert_eq!(
         row_order(&harness, &["North", "Apple", "Pear", "South"]),
         ["North", "Apple", "Pear", "South"]
@@ -196,10 +195,7 @@ fn header_presses_sort_in_pivot_terms() {
     // RC-PIVOT-TABLE-2.6
     let mut harness = pivot_table(desk(layout(&["region"], &["year"], vec![boxes()])));
     harness.run();
-    harness
-        .get_by_role_and_label(Role::ColumnHeader, "Year 2026")
-        .click();
-    harness.run();
+    harness.click(Role::ColumnHeader, "Year 2026").run();
     assert_eq!(
         harness.state().state.sort,
         Some(PivotSort {
@@ -217,10 +213,7 @@ fn header_presses_sort_in_pivot_terms() {
         ["(empty)", "North", "South"]
     );
     for _ in 0..2 {
-        harness
-            .get_by_role_and_label(Role::ColumnHeader, "Region")
-            .click();
-        harness.run();
+        harness.click(Role::ColumnHeader, "Region").run();
     }
     assert_eq!(
         harness.state().state.sort,
@@ -332,27 +325,15 @@ fn the_field_chooser_moves_fields_and_picks_aggregations() {
     }
     // The value's card is named by its header; unused fields wait in Fields.
     harness.get_by_role_and_label(Role::Row, "Sum of Boxes");
-    harness.get_by_role_and_label(Role::Row, "Fruit").focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Row, "Fruit").run();
+    harness.press_with(Modifiers::ALT, Key::ArrowRight).run();
     harness.run();
     assert_eq!(harness.state().state.layout.rows, ["fruit", "region"]);
     assert_eq!(harness.state().layout_changes, 1);
     harness.get_by_role_and_label(Role::ColumnHeader, "Fruit / Region");
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Row, "Fruit")
-            .is_focused()
-    );
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Aggregation of Boxes")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Average")
-        .click();
-    harness.run();
+    assert!(harness.has_focus(Role::Row, "Fruit"));
+    harness.click(Role::ComboBox, "Aggregation of Boxes").run();
+    harness.click(Role::ListBoxOption, "Average").run();
     assert_eq!(
         harness.state().state.layout.values[0].aggregate,
         PivotAggregate::Average
@@ -389,11 +370,7 @@ fn a_revision_keeps_the_pivot_until_the_records_or_layout_change() {
             (state, 1),
         );
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "North")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Row, "North"));
     // An idle pass reads no record.
     reads.set(0);
     harness.run();
@@ -402,11 +379,7 @@ fn a_revision_keeps_the_pivot_until_the_records_or_layout_change() {
     harness.state_mut().0.layout = layout(&["region"], &["year"], vec![boxes()]);
     harness.run();
     assert!(reads.get() > 0);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ColumnHeader, "2026")
-            .is_some()
-    );
+    assert!(harness.shows(Role::ColumnHeader, "2026"));
     reads.set(0);
     harness.run();
     assert_eq!(reads.get(), 0);
@@ -433,10 +406,7 @@ fn two_values_over_one_field_sort_apart() {
     )));
     harness.run();
     let press = |harness: &mut Harness<'_, Desk>, header: &str| {
-        harness
-            .get_by_role_and_label(Role::ColumnHeader, header)
-            .click();
-        harness.run();
+        harness.click(Role::ColumnHeader, header).run();
     };
     let names = ["North", "South", "(empty)"];
     press(&mut harness, "Count of Boxes");
@@ -514,32 +484,17 @@ fn table_options_pass_through() {
         table.max_height(200.0).sticky_header(true)
     });
     assert!(rows(&held) < 15, "only the rows in view: {}", rows(&held));
-    let header = held
-        .get_by_role_and_label(Role::ColumnHeader, "Region")
-        .rect();
-    let row = held.get_by_role_and_label(Role::Row, "Region 00").rect();
+    let header = held.rect_of(Role::ColumnHeader, "Region");
+    let row = held.rect_of(Role::Row, "Region 00");
     held.hover_at(row.center());
-    held.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -120.0),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: Modifiers::NONE,
-    });
+    held.event(wheel_event(egui::vec2(0.0, -120.0)));
     held.run_steps(3);
-    let stuck = held
-        .get_by_role_and_label(Role::ColumnHeader, "Region")
-        .rect();
+    let stuck = held.rect_of(Role::ColumnHeader, "Region");
     assert!(
         (stuck.min - header.min).length() < 0.5,
         "the header sticks: {stuck:?} {header:?}"
     );
-    let height = |harness: &Harness<'_, Desk>| {
-        harness
-            .get_by_role_and_label(Role::Row, "Region 01")
-            .rect()
-            .height()
-    };
+    let height = |harness: &Harness<'_, Desk>| harness.rect_of(Role::Row, "Region 01").height();
     let small = passing(many_sales(), |table| table.size(rusty_components::Size::Sm));
     assert!(
         height(&small) < height(&all),
@@ -549,11 +504,7 @@ fn table_options_pass_through() {
     );
     let loading = passing(many_sales(), |table| table.loading(true));
     assert!(loading.query_all_by_label("Loading").count() > 0);
-    assert!(
-        loading
-            .query_by_role_and_label(Role::Row, "Region 00")
-            .is_none()
-    );
+    assert!(!loading.shows(Role::Row, "Region 00"));
     let empty = passing(Vec::new(), |table| table.empty_text("Nothing sold yet"));
     assert!(empty.query_all_by_label("Nothing sold yet").count() > 0);
 }
@@ -580,10 +531,7 @@ fn the_pivot_reads_as_a_tree_grid() {
     assert_eq!(north.accesskit_node().level(), Some(1));
     assert_eq!(north.accesskit_node().data().is_expanded(), Some(false));
     harness.get_by_role_and_label(Role::RowHeader, "North");
-    harness
-        .get_by_role_and_label(Role::Button, "Expand North")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Expand North").run();
     let north = harness.get_by_role_and_label(Role::Row, "North");
     assert_eq!(north.accesskit_node().data().is_expanded(), Some(true));
     let pear = harness.get_by_role_and_label(Role::Row, "Pear");

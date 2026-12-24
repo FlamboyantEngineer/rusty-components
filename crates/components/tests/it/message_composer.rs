@@ -13,6 +13,8 @@ use rusty_components::{
     MessageToken, Submission, TokenKind,
 };
 
+use super::support::Drive as _;
+
 #[derive(Default)]
 struct Host {
     draft: ComposerMessage,
@@ -158,13 +160,11 @@ fn harness(host: Host) -> Harness<'static, Host> {
 
 fn type_message(harness: &mut Harness<'_, Host>, text: &str) {
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text(text);
-    harness.run_steps(2);
+        .type_in(Role::MultilineTextInput, "Message", text)
+        .run_steps(2);
 }
 
 // RC-MESSAGE-COMPOSER-1.1, 1.2: a text box named "Message"; Enter sends and empties it,
@@ -174,19 +174,17 @@ fn enter_sends_and_shift_enter_breaks_the_line() {
     let mut harness = harness(host());
     harness.run_steps(2);
     type_message(&mut harness, "Hi");
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
-    harness.run_steps(2);
+    harness
+        .press_with(Modifiers::SHIFT, Key::Enter)
+        .run_steps(2);
     assert_eq!(harness.state().draft.text, "Hi\n");
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("there");
-    harness.run_steps(2);
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+        .type_in(Role::MultilineTextInput, "Message", "there")
+        .run_steps(2);
+    harness.press(Key::Enter).run_steps(3);
     assert_eq!(harness.state().sent, vec!["Hi\nthere".to_owned()]);
     assert_eq!(harness.state().draft.text, "");
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+    harness.press(Key::Enter).run_steps(3);
     assert_eq!(harness.state().sent.len(), 1);
 }
 
@@ -197,8 +195,7 @@ fn a_refused_message_stays() {
     harness.run_steps(2);
     type_message(&mut harness, "Retry me");
     harness.state_mut().submission = Submission::Pending;
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+    harness.press(Key::Enter).run_steps(3);
     assert_eq!(harness.state().sent.len(), 1);
     assert_eq!(harness.state().draft.text, "Retry me");
     harness.state_mut().submission = Submission::Failed;
@@ -206,8 +203,7 @@ fn a_refused_message_stays() {
     harness.state_mut().submission = Submission::Idle;
     harness.run_steps(2);
     assert_eq!(harness.state().draft.text, "Retry me");
-    harness.get_by_role_and_label(Role::Button, "Send").click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Send").run_steps(3);
     assert_eq!(harness.state().sent.len(), 2);
     assert_eq!(harness.state().draft.text, "");
 }
@@ -222,19 +218,17 @@ fn stop_queue_and_send_now() {
     state.queues = true;
     let mut harness = harness(state);
     harness.run_steps(2);
-    harness.get_by_role_and_label(Role::Button, "Stop").click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Stop").run_steps(2);
     assert_eq!(harness.state().stops, 1);
     type_message(&mut harness, "Later");
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+    harness.press(Key::Enter).run_steps(3);
     assert_eq!(harness.state().sent, vec!["Later".to_owned()]);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("Now");
-    harness.run_steps(2);
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
-    harness.run_steps(3);
+        .type_in(Role::MultilineTextInput, "Message", "Now")
+        .run_steps(2);
+    harness
+        .press_with(Modifiers::COMMAND, Key::Enter)
+        .run_steps(3);
     assert_eq!(harness.state().sent_now, vec!["Now".to_owned()]);
 }
 
@@ -246,8 +240,7 @@ fn pending_sends_nothing() {
     let mut harness = harness(state);
     harness.run_steps(2);
     type_message(&mut harness, "Wait");
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+    harness.press(Key::Enter).run_steps(3);
     assert_eq!(harness.state().sent.len(), 0);
     assert_eq!(harness.state().draft.text, "Wait");
 }
@@ -312,8 +305,7 @@ fn rc_message_composer_3_11_awaiting_submission_refuses_attachments() {
     harness.run_steps(2);
     type_message(&mut harness, "Sending");
     harness.state_mut().submission = Submission::Pending;
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+    harness.press(Key::Enter).run_steps(3);
     harness.event(bitmap());
     harness.run_steps(2);
     assert!(harness.state().pasted.is_empty());
@@ -376,26 +368,21 @@ fn edits_a_message() {
     harness.get_by_role_and_label(Role::Button, "Save");
     harness.get_by_role_and_label(Role::Button, "Cancel");
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("!");
-    harness.run_steps(2);
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+        .type_in(Role::MultilineTextInput, "Message", "!")
+        .run_steps(2);
+    harness.press(Key::Enter).run_steps(3);
     assert_eq!(harness.state().saved, vec!["old words!".to_owned()]);
     assert_eq!(harness.state().draft.text, "draft");
     harness.state_mut().submission = Submission::Idle;
     harness.state_mut().editing = Some("again".into());
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
-    harness.key_press(Key::Escape);
-    harness.run_steps(3);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    harness.press(Key::Escape).run_steps(3);
     assert_eq!(harness.state().cancels, 1);
 }
 
@@ -408,19 +395,14 @@ fn recalls_and_edits_the_last_message() {
     let mut harness = harness(state);
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
-    harness.key_press(Key::ArrowUp);
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    harness.press(Key::ArrowUp).run_steps(2);
     assert_eq!(harness.state().draft.text, "second");
-    harness.key_press(Key::ArrowUp);
-    harness.run_steps(2);
+    harness.press(Key::ArrowUp).run_steps(2);
     assert_eq!(harness.state().draft.text, "first");
-    harness.key_press(Key::ArrowDown);
-    harness.run_steps(2);
-    harness.key_press(Key::ArrowDown);
-    harness.run_steps(2);
+    harness.press(Key::ArrowDown).run_steps(2);
+    harness.press(Key::ArrowDown).run_steps(2);
     assert_eq!(harness.state().draft.text, "");
 
     let mut state = host();
@@ -428,11 +410,9 @@ fn recalls_and_edits_the_last_message() {
     let mut harness = self::harness(state);
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
-    harness.key_press(Key::ArrowUp);
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    harness.press(Key::ArrowUp).run_steps(2);
     assert_eq!(harness.state().edit_lasts, 1);
 }
 
@@ -444,13 +424,7 @@ fn disabled() {
     state.draft = "text".into();
     let harness = harness(state);
     for name in ["Send", "Add and more", "Attach files", "Insert emoji"] {
-        assert!(
-            harness
-                .get_by_role_and_label(Role::Button, name)
-                .accesskit_node()
-                .is_disabled(),
-            "{name}"
-        );
+        assert!(harness.is_disabled(Role::Button, name), "{name}");
     }
 }
 
@@ -461,17 +435,11 @@ fn disabled() {
 fn controls_act_on_the_composer() {
     let mut harness = harness(host());
     harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Button, "Add and more")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Add and more").run_steps(2);
     harness.get_by_label_contains("Greeting").click();
     harness.run_steps(3);
     assert_eq!(harness.state().draft.text, "Hello");
-    harness
-        .get_by_role_and_label(Role::Button, "Add and more")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Add and more").run_steps(2);
     harness.get_by_label_contains("Plan first").click();
     harness.run_steps(2);
     assert_eq!(
@@ -481,24 +449,16 @@ fn controls_act_on_the_composer() {
             ComposerMenuEvent::Toggled("plan".to_owned(), true)
         ]
     );
-    harness.key_press(Key::Escape);
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Button, "Attach files")
-        .click();
-    harness.run_steps(2);
+    harness.press(Key::Escape).run_steps(2);
+    harness.click(Role::Button, "Attach files").run_steps(2);
     assert_eq!(harness.state().attaches, 1);
     harness
-        .get_by_role_and_label(Role::Button, "Approval: Ask first")
-        .click();
-    harness.run_steps(2);
+        .click(Role::Button, "Approval: Ask first")
+        .run_steps(2);
     harness.get_by_label_contains("Auto edit").click();
     harness.run_steps(2);
     assert_eq!(harness.state().mode, "b");
-    harness
-        .get_by_role_and_label(Role::Button, "Search")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Search").run_steps(2);
     assert!(harness.state().toggle);
 }
 
@@ -510,10 +470,7 @@ fn a_menu_pill_keeps_focus() {
     state.rich = true;
     let mut harness = harness(state);
     harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Button, "Add and more")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Add and more").run_steps(2);
     harness.get_by_label_contains("Reference NOTE-9").click();
     harness.run_steps(4);
     harness.event(egui::Event::Text("first".to_owned()));
@@ -528,21 +485,11 @@ fn a_menu_pill_keeps_focus() {
 fn emoji_button_opens_the_picker() {
     let mut harness = harness(host());
     harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Button, "Insert emoji")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Insert emoji").run_steps(2);
     harness.get_by_role_and_label(Role::Dialog, "Emoji picker");
-    harness
-        .get_by_role_and_label(Role::Row, "grinning face")
-        .click();
-    harness.run_steps(4);
+    harness.click(Role::Row, "grinning face").run_steps(4);
     assert_eq!(harness.state().draft.text, "\u{1F600}");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Emoji picker")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Dialog, "Emoji picker"));
     assert!(
         harness
             .query_by(|node| node.is_focused() && node.role() == Role::MultilineTextInput)
@@ -575,25 +522,19 @@ fn mention_and_command_pills() {
     type_message(&mut harness, "Ask @be");
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::ListBox, "Suggestions");
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+    harness.press(Key::Enter).run_steps(3);
     assert_eq!(harness.state().draft.text, "Ask @Ben Okafor ");
     assert_eq!(harness.state().draft.tokens.len(), 1);
-    harness.key_press(Key::Backspace);
-    harness.run_steps(2);
-    harness.key_press(Key::Backspace);
-    harness.run_steps(3);
+    harness.press(Key::Backspace).run_steps(2);
+    harness.press(Key::Backspace).run_steps(3);
     assert_eq!(harness.state().draft.text, "Ask ");
     assert_eq!(harness.state().draft.tokens.len(), 0);
     harness.get_by_label_contains("Ben Okafor removed");
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("/su");
-    harness.run_steps(2);
-    harness.key_press(Key::Tab);
-    harness.run_steps(3);
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+        .type_in(Role::MultilineTextInput, "Message", "/su")
+        .run_steps(2);
+    harness.press(Key::Tab).run_steps(3);
+    harness.press(Key::Enter).run_steps(3);
     assert_eq!(harness.state().sent, vec!["Ask /summarize ".to_owned()]);
     assert_eq!(harness.state().tokens[0].kind, TokenKind::Command);
     assert_eq!(harness.state().tokens[0].id, "c1");
@@ -632,10 +573,8 @@ fn markdown_keys_wrap_the_selection() {
     let mut harness = harness(state);
     harness.run_steps(2);
     type_message(&mut harness, "bold");
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    harness.run_steps(2);
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::B);
-    harness.run_steps(3);
+    harness.press_with(Modifiers::COMMAND, Key::A).run_steps(2);
+    harness.press_with(Modifiers::COMMAND, Key::B).run_steps(3);
     assert_eq!(harness.state().draft.text, "**bold**");
 }
 
@@ -649,16 +588,11 @@ fn a_running_command_inserts_nothing() {
     type_message(&mut harness, "Hi /sett");
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::ListBox, "Suggestions");
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+    harness.press(Key::Enter).run_steps(3);
     assert_eq!(harness.state().ran, ["c2"]);
     assert_eq!(harness.state().draft.text, "Hi ");
     assert_eq!(harness.state().draft.tokens, Vec::new());
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Message")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::MultilineTextInput, "Message"));
 }
 
 // RC-LAYOUT-4.1
@@ -680,12 +614,8 @@ fn mentioned(text: &str, name: &str, range: std::ops::Range<usize>) -> Harness<'
         ..host()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Home);
-    harness.run();
+    harness.focus(Role::MultilineTextInput, "Message").run();
+    harness.press_with(Modifiers::COMMAND, Key::Home).run();
     harness
 }
 
@@ -705,8 +635,7 @@ fn typing_before_an_accented_pill_moves_it() {
 #[test]
 fn a_paste_over_a_draft_with_a_pill_replaces_it() {
     let mut harness = mentioned("Hi @Ana", "Ana", 3..7);
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    harness.run();
+    harness.press_with(Modifiers::COMMAND, Key::A).run();
     harness.event(egui::Event::Paste("Καλημέρα".to_owned()));
     harness.run();
     let draft = &harness.state().draft;
@@ -727,17 +656,12 @@ fn a_composition_ends_when_focus_leaves() {
         }));
         harness.run_steps(2);
         // The closing event comes while the text box is not focused.
-        harness
-            .get_by_role_and_label(Role::Button, "Search")
-            .focus();
-        harness.run_steps(2);
+        harness.focus(Role::Button, "Search").run_steps(2);
     }
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .focus();
-    harness.run_steps(2);
-    harness.key_press(Key::Enter);
-    harness.run_steps(2);
+        .focus(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    harness.press(Key::Enter).run_steps(2);
     assert_eq!(harness.state().sent.len(), 1);
 }
 
@@ -752,31 +676,26 @@ fn undo_restores_a_deleted_pill() {
         harness.run_steps(2);
         type_message(&mut harness, "hi @an");
         harness.run_steps(2);
-        harness.key_press(Key::Enter);
-        harness.run_steps(8);
+        harness.press(Key::Enter).run_steps(8);
         assert_eq!(harness.state().draft.text, "hi @Ana Lopez ");
         if select_all {
-            harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-            harness.run_steps(2);
+            harness.press_with(Modifiers::COMMAND, Key::A).run_steps(2);
             harness.key_press(Key::Backspace);
         } else {
-            harness.key_press(Key::Backspace);
-            harness.run_steps(8);
+            harness.press(Key::Backspace).run_steps(8);
             harness.key_press(Key::Backspace);
         }
         harness.run_steps(8);
         assert!(!harness.state().draft.text.contains("Ana"));
         assert_eq!(harness.state().draft.tokens.len(), 0);
-        harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
-        harness.run_steps(3);
+        harness.press_with(Modifiers::COMMAND, Key::Z).run_steps(3);
         assert!(
             harness.state().draft.text.starts_with("hi @Ana Lopez"),
             "{:?}",
             harness.state().draft
         );
         assert_eq!(harness.state().draft.tokens.len(), 1);
-        harness.key_press(Key::Enter);
-        harness.run_steps(3);
+        harness.press(Key::Enter).run_steps(3);
         assert_eq!(harness.state().tokens.len(), 1);
         assert_eq!(harness.state().tokens[0].id, "u1");
     }
@@ -824,9 +743,8 @@ fn the_select_names_its_option_and_refuses_a_disabled_one() {
     let mut harness = controlled(approval_options(), "gone", true);
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::Button, "Approval: Auto edit")
-        .click();
-    harness.run_steps(2);
+        .click(Role::Button, "Approval: Auto edit")
+        .run_steps(2);
     let refused = harness.get_by_label_contains("Ask first");
     assert_eq!(
         refused.accesskit_node().description().as_deref(),
@@ -854,17 +772,9 @@ fn the_select_names_its_option_and_refuses_a_disabled_one() {
 fn the_toggle_flips_and_follows_the_composer() {
     let mut harness = controlled(approval_options(), "auto", true);
     harness.run_steps(2);
-    let toggled = |harness: &Harness<'_, (String, bool)>| {
-        harness
-            .get_by_role_and_label(Role::Button, "Search")
-            .accesskit_node()
-            .toggled()
-    };
+    let toggled = |harness: &Harness<'_, (String, bool)>| harness.toggled(Role::Button, "Search");
     assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::False));
-    harness
-        .get_by_role_and_label(Role::Button, "Search")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Search").run_steps(2);
     assert!(harness.state().1);
     assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::True));
     let mut off = controlled(approval_options(), "auto", false);
@@ -973,10 +883,7 @@ fn painted(harness: &Harness<'_, Read>, text: &str) -> bool {
 }
 
 fn open_menu(harness: &mut Harness<'_, Read>) {
-    harness
-        .get_by_role_and_label(Role::Button, "Add and more")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Add and more").run_steps(3);
 }
 
 // RC-MESSAGE-COMPOSER-5.1: the "+" button named "Add and more" opens a menu above the composer,
@@ -987,24 +894,17 @@ fn the_plus_menu_opens_above_in_sections() {
         enabled: true,
         ..Read::default()
     });
-    let input = harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .rect();
+    let input = harness.rect_of(Role::MultilineTextInput, "Message");
     open_menu(&mut harness);
     for title in ["Add", "Tools"] {
-        assert!(
-            harness.query_by_label(title).is_some(),
-            "no {title} heading"
-        );
+        assert!(harness.shows_label(title), "no {title} heading");
     }
     let photo = harness.get_by_label_contains("Photo").rect();
     assert!(
         photo.bottom() < input.top(),
         "the menu is not above: {photo:?}"
     );
-    let button = harness
-        .get_by_role_and_label(Role::Button, "Add and more")
-        .rect();
+    let button = harness.rect_of(Role::Button, "Add and more");
     assert!(
         photo.left() < button.right(),
         "the menu does not start at the composer's start: {photo:?}"
@@ -1117,9 +1017,8 @@ fn a_held_chord_sends_once() {
         type_message(&mut harness, "one");
         hold_enter(&mut harness, modifiers, 1);
         harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Message")
-            .type_text("two");
-        harness.run_steps(2);
+            .type_in(Role::MultilineTextInput, "Message", "two")
+            .run_steps(2);
         harness.event(egui::Event::Key {
             key: Key::Enter,
             physical_key: None,
@@ -1152,8 +1051,7 @@ fn recall_survives_a_shorter_history() {
     harness.run_steps(2);
     type_message(&mut harness, "");
     for _ in 0..6 {
-        harness.key_press(Key::ArrowUp);
-        harness.run_steps(2);
+        harness.press(Key::ArrowUp).run_steps(2);
     }
     assert_eq!(harness.state().draft.text, "one");
     harness.state_mut().history = ["alpha", "beta", "gamma"]
@@ -1161,11 +1059,9 @@ fn recall_survives_a_shorter_history() {
         .map(ComposerMessage::from)
         .collect();
     harness.run_steps(2);
-    harness.key_press(Key::ArrowDown);
-    harness.run_steps(2);
+    harness.press(Key::ArrowDown).run_steps(2);
     assert_eq!(harness.state().draft.text, "");
-    harness.key_press(Key::ArrowUp);
-    harness.run_steps(2);
+    harness.press(Key::ArrowUp).run_steps(2);
     assert_eq!(harness.state().draft.text, "gamma");
 }
 
@@ -1199,10 +1095,6 @@ fn composed(setup: Compose) -> Harness<'static, Composed> {
     harness
 }
 
-fn rect_of(harness: &Harness<'_, Composed>, role: Role, label: &str) -> egui::Rect {
-    harness.get_by_role_and_label(role, label).rect()
-}
-
 fn host_button(ui: &mut egui::Ui, label: &str) {
     if ui.add(rusty_components::Button::new(label)).clicked() {
         let label = label.to_owned();
@@ -1232,15 +1124,15 @@ fn rc_message_composer_1_5_6_2_attachments_and_controls() {
                 host_button(ui, "Host last");
             })
     });
-    let input = rect_of(&harness, Role::MultilineTextInput, "Message");
-    let attached = harness.get_by_label("report.pdf attached").rect();
+    let input = harness.rect_of(Role::MultilineTextInput, "Message");
+    let attached = harness.rect_of_label("report.pdf attached");
     assert!(
         attached.bottom() <= input.top() + 0.5,
         "attachments above the text box"
     );
-    let first = rect_of(&harness, Role::Button, "Host first");
-    let last = rect_of(&harness, Role::Button, "Host last");
-    let send = rect_of(&harness, Role::Button, "Send");
+    let first = harness.rect_of(Role::Button, "Host first");
+    let last = harness.rect_of(Role::Button, "Host last");
+    let send = harness.rect_of(Role::Button, "Send");
     assert!(
         first.top() >= input.bottom() - 0.5,
         "the controls under the text box"
@@ -1267,10 +1159,7 @@ fn rc_message_composer_1_5_6_2_attachments_and_controls() {
         "start and end"
     );
     assert!(send.left() >= last.right(), "the send button ends the row");
-    harness
-        .get_by_role_and_label(Role::Button, "Host last")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Host last").run_steps(2);
     assert_eq!(harness.state().pressed, ["Host last"]);
 }
 
@@ -1288,7 +1177,7 @@ fn rc_message_composer_3_1_the_banner() {
     });
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let banner = crate::drawing::painted_text(&harness, "Replying to Ana");
-    let input = rect_of(&harness, Role::MultilineTextInput, "Message");
+    let input = harness.rect_of(Role::MultilineTextInput, "Message");
     assert!(
         banner.rect.bottom() <= input.top(),
         "first, above the text box"
@@ -1327,16 +1216,14 @@ fn rc_message_composer_5_6_the_composers_own_sections() {
                 controls.attach(ui);
             })
     });
-    let plus = rect_of(&own, Role::Button, "Add and more");
-    let attach = rect_of(&own, Role::Button, "Attach files");
+    let plus = own.rect_of(Role::Button, "Add and more");
+    let attach = own.rect_of(Role::Button, "Attach files");
     assert!(
         plus.right() <= attach.left() + 0.5,
         "the composer's \"+\" comes first"
     );
-    own.get_by_role_and_label(Role::Button, "Add and more")
-        .click();
-    own.run_steps(3);
-    assert!(own.query_by_label("Composer tools").is_some());
+    own.click(Role::Button, "Add and more").run_steps(3);
+    assert!(own.shows_label("Composer tools"));
     assert!(own.query_by_label_contains("Summarize").is_some());
 
     let mut placed = composed(|composer| {
@@ -1360,12 +1247,9 @@ fn rc_message_composer_5_6_the_composers_own_sections() {
         1,
         "no second \"+\""
     );
-    placed
-        .get_by_role_and_label(Role::Button, "Add and more")
-        .click();
-    placed.run_steps(3);
-    let host = placed.get_by_label("Host tools").rect();
-    let own = placed.get_by_label("Composer tools").rect();
+    placed.click(Role::Button, "Add and more").run_steps(3);
+    let host = placed.rect_of_label("Host tools");
+    let own = placed.rect_of_label("Composer tools");
     assert!(
         host.top() < own.top(),
         "the closure's sections, then the composer's"
@@ -1377,10 +1261,10 @@ fn rc_message_composer_5_6_the_composers_own_sections() {
 #[test]
 fn rc_message_composer_6_3_the_send_button() {
     let editing = composed(|composer| composer.edit(1, "Draft text"));
-    let cancel = rect_of(&editing, Role::Button, "Cancel");
-    let save = rect_of(&editing, Role::Button, "Save");
+    let cancel = editing.rect_of(Role::Button, "Cancel");
+    let save = editing.rect_of(Role::Button, "Save");
     assert!(cancel.right() <= save.left() + 0.5, "Cancel before it");
-    let input = rect_of(&editing, Role::MultilineTextInput, "Message");
+    let input = editing.rect_of(Role::MultilineTextInput, "Message");
     assert!(save.right() > input.center().x, "at the row's end");
 
     let placed = composed(|composer| {
@@ -1394,7 +1278,7 @@ fn rc_message_composer_6_3_the_send_button() {
         .map(|node| node.rect())
         .collect();
     assert_eq!(sends.len(), 1, "drawn once, where placed");
-    let after = rect_of(&placed, Role::Button, "After send");
+    let after = placed.rect_of(Role::Button, "After send");
     assert!(
         sends.iter().all(|send| send.right() <= after.left() + 0.5),
         "{sends:?} {after:?}"

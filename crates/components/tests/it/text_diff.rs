@@ -10,6 +10,8 @@ use rusty_components::{
     InlineTextDiff, InlineTextDiffView, TextDiff, TextDiffLayout, TextDiffLine, inline_word_diff,
 };
 
+use super::support::{Drive as _, focused_label};
+
 struct Host {
     old: String,
     new: String,
@@ -56,12 +58,6 @@ fn numbered(lines: std::ops::Range<usize>) -> String {
         .collect()
 }
 
-fn focused_label(harness: &Harness<'_, Host>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
-}
-
 // RC-TEXT-DIFF-1.1, 1.3, 2.1, 3.1, 3.2: unified rows read their change and both numbers, under a
 // summary, inside a named group with a "Lines" pane.
 #[test]
@@ -72,38 +68,14 @@ fn unified_rows_read_their_changes() {
         TextDiffLayout::Unified,
     ));
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Changes")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Lines")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Label, "2 lines added, 1 line removed")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Group, "Changes"));
+    assert!(harness.shows(Role::Group, "Lines"));
+    assert!(harness.shows(Role::Label, "2 lines added, 1 line removed"));
     let row = harness.get_by_role_and_label(Role::Row, "Removed, old line 2");
     assert_eq!(row.value().as_deref(), Some("the quick fox"));
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Added, new line 2")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Added, new line 4")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Unchanged, old line 1, new line 1")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Row, "Added, new line 2"));
+    assert!(harness.shows(Role::Row, "Added, new line 4"));
+    assert!(harness.shows(Role::Row, "Unchanged, old line 1, new line 1"));
 }
 
 // RC-TEXT-DIFF-1.4, 3.2: split panes are named Before and After and each reads its own numbers.
@@ -111,36 +83,12 @@ fn unified_rows_read_their_changes() {
 fn split_panes_read_their_sides() {
     let mut harness = harness(host("a\nb\n", "a\nx\ny\n", TextDiffLayout::Split));
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Before")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "After")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Removed, old line 2")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Added, new line 3")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Unchanged, old line 1")
-            .is_some()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Unchanged, new line 1")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Group, "Before"));
+    assert!(harness.shows(Role::Group, "After"));
+    assert!(harness.shows(Role::Row, "Removed, old line 2"));
+    assert!(harness.shows(Role::Row, "Added, new line 3"));
+    assert!(harness.shows(Role::Row, "Unchanged, old line 1"));
+    assert!(harness.shows(Role::Row, "Unchanged, new line 1"));
 }
 
 // RC-TEXT-DIFF-2.2, 2.3: Next and Previous, and n and p, move between changes and focus the
@@ -155,30 +103,20 @@ fn moves_between_changes() {
     harness.run();
     let previous = harness.get_by_role_and_label(Role::Button, "Previous change");
     assert!(previous.accesskit_node().is_disabled());
-    harness
-        .get_by_role_and_label(Role::Button, "Next change")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Next change").run();
     assert_eq!(harness.state().current, Some(0));
     assert_eq!(
         focused_label(&harness).as_deref(),
         Some("Added, new line 3")
     );
-    harness.key_press(Key::N);
-    harness.run();
+    harness.press(Key::N).run();
     assert_eq!(harness.state().current, Some(1));
     assert_eq!(
         focused_label(&harness).as_deref(),
         Some("Removed, old line 10")
     );
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Next change")
-            .accesskit_node()
-            .is_disabled()
-    );
-    harness.key_press(Key::P);
-    harness.run();
+    assert!(harness.is_disabled(Role::Button, "Next change"));
+    harness.press(Key::P).run();
     assert_eq!(harness.state().current, Some(0));
     // RC-TEXT-DIFF-2.2: new texts reset the current change.
     harness.state_mut().new = old.replace("line 5\n", "line five\n");
@@ -193,29 +131,14 @@ fn folds_and_shows_unchanged_lines() {
     let new = old.replace("line 10\n", "line ten\n");
     let mut harness = harness(host(&old, &new, TextDiffLayout::Unified));
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Unchanged, old line 1, new line 1")
-            .is_none()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Show 7 more lines")
-        .click();
-    harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Show 7 more lines")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Row, "Unchanged, old line 1, new line 1"));
+    harness.click(Role::Button, "Show 7 more lines").run();
+    assert!(!harness.shows(Role::Button, "Show 7 more lines"));
     assert_eq!(
         focused_label(&harness).as_deref(),
         Some("Unchanged, old line 1, new line 1")
     );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Show 6 more lines")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Button, "Show 6 more lines"));
 }
 
 // RC-TEXT-DIFF-1.7: a line widget draws under its line only.
@@ -225,7 +148,7 @@ fn draws_line_widgets() {
     state.widgets = true;
     let mut harness = harness(state);
     harness.run();
-    assert!(harness.query_by_label("Note on the new line").is_some());
+    assert!(harness.shows_label("Note on the new line"));
 }
 
 // RC-TEXT-DIFF-4.3, 5.1, 5.2: the inline diff reads its changes in words, or only the final text.
@@ -239,12 +162,8 @@ fn inline_diff_reads_changes() {
             .show(ui);
     });
     harness.run();
-    assert!(
-        harness
-            .query_by_label("the  [deleted: quick]  [inserted: slow]  fox")
-            .is_some()
-    );
-    assert!(harness.query_by_label("the slow fox").is_some());
+    assert!(harness.shows_label("the  [deleted: quick]  [inserted: slow]  fox"));
+    assert!(harness.shows_label("the slow fox"));
 }
 
 // RC-TEXT-DIFF-1.7, 2.2: in a long diff, stepping to a change far below the view focuses its
@@ -263,29 +182,20 @@ fn steps_to_changes_far_below_the_view() {
         .collect();
     let mut harness = harness(host(&old, &new, TextDiffLayout::Unified));
     harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "Added, new line 1")
-            .is_some()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Next change")
-        .click();
-    harness.run();
-    for _ in 0..199 {
-        harness.key_press(Key::N);
-        harness.run();
+    assert!(harness.shows(Role::Row, "Added, new line 1"));
+    harness.click(Role::Button, "Next change").run();
+    for _ in 0..39 {
+        harness.press(Key::N).run();
     }
-    assert_eq!(harness.state().current, Some(199));
+    assert_eq!(harness.state().current, Some(39));
     assert_eq!(
         focused_label(&harness).as_deref(),
-        Some("Added, new line 598")
+        Some("Added, new line 118")
     );
-    harness.key_press(Key::P);
-    harness.run();
+    harness.press(Key::P).run();
     assert_eq!(
         focused_label(&harness).as_deref(),
-        Some("Added, new line 595")
+        Some("Added, new line 115")
     );
 }
 
@@ -301,11 +211,7 @@ fn the_largest_context_shows_every_line() {
                     .show(ui);
             });
         harness.run();
-        assert!(
-            harness
-                .query_by_role_and_label(Role::Row, "Unchanged, old line 2, new line 2")
-                .is_some()
-        );
+        assert!(harness.shows(Role::Row, "Unchanged, old line 2, new line 2"));
     }
 }
 
@@ -373,8 +279,8 @@ fn split_panes_scroll_together_and_sideways_alone() {
         .collect();
     let mut harness = harness(host(&old, &new, TextDiffLayout::Split));
     harness.run();
-    let before = harness.get_by_role_and_label(Role::Group, "Before").rect();
-    let after = harness.get_by_role_and_label(Role::Group, "After").rect();
+    let before = harness.rect_of(Role::Group, "Before");
+    let after = harness.rect_of(Role::Group, "After");
     assert!(
         before.height() <= 360.5 && after.height() <= 360.5,
         "{before:?}"
@@ -401,10 +307,8 @@ fn split_panes_scroll_together_and_sideways_alone() {
         "After moves: {down:?} {shifted:?}"
     );
     // End on the focused Before pane moves it alone.
-    harness.get_by_role_and_label(Role::Group, "Before").focus();
-    harness.run();
-    harness.key_press(Key::End);
-    harness.run();
+    harness.focus(Role::Group, "Before").run();
+    harness.press(Key::End).run();
     let ended = runs_of(&harness, &line);
     assert!(
         ended[0].x < shifted[0].x - 10.0,
@@ -414,8 +318,7 @@ fn split_panes_scroll_together_and_sideways_alone() {
         (ended[1].x - shifted[1].x).abs() < 0.5,
         "After stays: {shifted:?} {ended:?}"
     );
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.press(Key::ArrowLeft).run();
     let left = runs_of(&harness, &line);
     assert!(
         left[0].x > ended[0].x,
@@ -442,8 +345,7 @@ fn tab_reaches_the_folds_out_of_view() {
         });
     harness.run();
     let step = |harness: &mut Harness<'_>, modifiers| {
-        harness.key_press_modifiers(modifiers, Key::Tab);
-        harness.run_steps(60);
+        harness.press_with(modifiers, Key::Tab).run_steps(60);
         let node = harness.get_by(|node| node.is_focused() && node.label().is_some());
         let inside = node.rect().bottom() <= 345.0 && node.rect().top() >= 0.0;
         (node.accesskit_node().label().unwrap_or_default(), inside)

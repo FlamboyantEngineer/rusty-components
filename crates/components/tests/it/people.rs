@@ -11,6 +11,9 @@ use rusty_components::{
     Steps, UserIdentity, color_index, describe_relative_time, initials,
 };
 
+use super::drawing::assert_painted;
+use super::support::Drive as _;
+
 // RC-AVATAR-1.2: initials come from the first and last words, else the first two characters.
 #[test]
 fn initials_from_names() {
@@ -41,9 +44,7 @@ fn avatar_is_a_named_image() {
     harness.get_by_role_and_label(Role::Image, "Ada Lovelace, Away");
     harness.get_by_role_and_label(Role::Image, "Unnamed");
     assert!(
-        harness
-            .query_by_role_and_label(Role::Image, "Grace Hopper")
-            .is_none(),
+        !harness.shows(Role::Image, "Grace Hopper"),
         "a decorative avatar is not read"
     );
 }
@@ -90,11 +91,7 @@ fn user_identity_reads_name_then_status() {
     harness.get_by_label("Ada Lovelace");
     harness.get_by_label("Analyst");
     harness.get_by_role_and_label(Role::Image, "Busy");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Image, "Ada Lovelace")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Image, "Ada Lovelace"));
 }
 
 fn import_steps() -> Vec<Step> {
@@ -158,14 +155,11 @@ fn settled_steps_can_be_returned_to() {
     harness.run();
     harness.get_by_role_and_label(Role::List, "Steps");
     harness
-        .get_by_role_and_label(Role::Button, "Prepare Completed Match the columns")
-        .click();
-    harness.run();
+        .click(Role::Button, "Prepare Completed Match the columns")
+        .run();
     assert_eq!(harness.state().step.as_deref(), Some("prepare"));
     assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Review Optional")
-            .is_none(),
+        !harness.shows(Role::Button, "Review Optional"),
         "the current step is not a button"
     );
     harness.get_by_role_and_label(Role::ListItem, "Import");
@@ -249,25 +243,6 @@ fn relative_time_mid_sentence_form() {
     harness.get_by_role_and_label(Role::Label, "Not set");
 }
 
-/// Where `text` is painted.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
-fn painted(harness: &Harness<'_>, text: &str) -> egui::Rect {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.job.text == text => {
-                Some(shape.galley.rect.translate(shape.pos.to_vec2()))
-            }
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("{text} is not painted"))
-}
-
 // RC-DESCRIPTION-LIST-1.2: a label too long for its column wraps in it and never reaches its
 // value.
 #[test]
@@ -285,7 +260,10 @@ fn a_long_description_label_wraps_beside_its_value() {
                     .columns(columns),
                 );
             });
-        let (label, value) = (painted(&harness, label), painted(&harness, "4 May"));
+        let (label, value) = (
+            assert_painted(&harness, label),
+            assert_painted(&harness, "4 May"),
+        );
         assert!(
             label.max.x <= value.min.x,
             "at {width}: the label ends at {} and the value starts at {}",
@@ -597,12 +575,7 @@ fn avatar_sizes() {
         }
     });
     harness.run();
-    let side = |label: &str| {
-        harness
-            .get_by_role_and_label(Role::Image, label)
-            .rect()
-            .width()
-    };
+    let side = |label: &str| harness.rect_of(Role::Image, label).width();
     for (label, width) in [
         ("Xs Person", 20.0),
         ("Sm Person", 24.0),
@@ -666,9 +639,7 @@ fn avatar_status_dots() {
     });
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let avatar = harness
-        .get_by_role_and_label(Role::Image, "Ada Lovelace, Busy")
-        .rect();
+    let avatar = harness.rect_of(Role::Image, "Ada Lovelace, Busy");
     let dots = drawn(&harness).circles;
     assert!(
         dots.iter()
@@ -689,7 +660,7 @@ fn avatar_groups_overlap_or_space() {
             );
         });
         harness.run();
-        let rect = |label: &str| harness.get_by_role_and_label(Role::Image, label).rect();
+        let rect = |label: &str| harness.rect_of(Role::Image, label);
         rect("Grace Hopper").left() - rect("Ada Lovelace").right()
     };
     assert!((lefts(false) + 10.0).abs() < 0.5, "{}", lefts(false));
@@ -707,8 +678,8 @@ fn user_identity_lays_out_name_and_description() {
         harness.query_by_role(Role::Image).is_none(),
         "the avatar is decorative"
     );
-    let name = harness.get_by_label("Ada Lovelace").rect();
-    let description = harness.get_by_label("Analyst").rect();
+    let name = harness.rect_of_label("Ada Lovelace");
+    let description = harness.rect_of_label("Analyst");
     assert!((name.left() - 8.0 - 32.0 - 8.0).abs() < 1.0, "{name:?}");
     assert!(description.top() >= name.bottom() - 0.5);
 }
@@ -882,7 +853,7 @@ fn description_places(width: f32, rows: Vec<DescriptionRow>, texts: &[&str]) -> 
     texts
         .iter()
         .map(|text| {
-            let rect = painted(&harness, text);
+            let rect = assert_painted(&harness, text);
             (rect.min.y.round() as i32, rect.min.x.round() as i32)
         })
         .collect()

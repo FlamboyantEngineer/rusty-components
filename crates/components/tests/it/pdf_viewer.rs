@@ -3,11 +3,8 @@
 //! on its own thread, so the tests step frames until it has answered.
 
 use std::fmt::Write as _;
-use std::sync::{
-    Arc,
-    mpsc::{Receiver, RecvTimeoutError, channel},
-};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2, vec2};
 use egui_kittest::{
@@ -20,6 +17,13 @@ use rusty_components::{
     PdfSearchStatus, PdfSelection, PdfStatus, PdfViewer, PdfZoom, pdf_zoom_levels,
     resolve_zoom_levels, resolve_zoom_percent, zoom_scale,
 };
+
+use super::support::{Drive as _, button_event, copied_texts};
+
+use wakes::Wakes;
+
+#[path = "../../src/pdf_viewer/wakes.rs"]
+mod wakes;
 
 /// Three pages of 420 by 595 points.
 const REPORT: &[u8] = include_bytes!("../../../../labs/samples/seasonal-report.pdf");
@@ -269,45 +273,9 @@ fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
     )
 }
 
-/// The requests to repaint a harness's context, as the viewer's worker makes one when it finishes
-/// a job, so that a test waits on the worker rather than guessing how long it takes. Each says
-/// how long the repaint may wait.
-struct Wakes(Receiver<Duration>, Instant);
-
-impl Wakes {
-    fn of<S>(harness: &Harness<'_, S>) -> Self {
-        let (wake, wakes) = channel();
-        harness.ctx.set_repaint_observer(move |info| {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the test that waited may have finished: its wakes then go nowhere"
-            )]
-            let _: Result<(), _> = wake.send(info.delay);
-        });
-        Self(wakes, Instant::now())
-    }
-
-    /// Waits for the next request to repaint, and for as long as it asks to wait unless another
-    /// comes first; fails with `what` once 30 s have passed since watching.
-    #[track_caller]
-    fn next(&self, what: &str) {
-        let left = || Duration::from_secs(30).saturating_sub(self.1.elapsed());
-        // A request that is already waiting is received however late it is.
-        assert!(!left().is_zero(), "{what}");
-        let delay = self.0.recv_timeout(left());
-        assert!(delay.is_ok(), "{what}");
-        if let Ok(delay) = delay
-            && !delay.is_zero()
-        {
-            let woken = self.0.recv_timeout(delay.min(left()));
-            assert!(woken != Err(RecvTimeoutError::Disconnected), "{what}");
-        }
-    }
-}
-
 /// Steps frames until `done` holds, as the engine answers from its thread.
 fn wait(harness: &mut Harness<'static, Host>, done: impl Fn(&Host) -> bool) {
-    let wakes = Wakes::of(harness);
+    let wakes = Wakes::of(&harness.ctx);
     harness.step();
     while !done(harness.state()) {
         wakes.next("the viewer did not settle");
@@ -375,13 +343,10 @@ fn rc_pdf_viewer_1_1_2_1_opens_the_document_and_draws_its_pages() {
     let document = harness.get_by_role_and_label(Role::Document, "Report");
     assert!(!document.accesskit_node().is_busy());
     harness.get_by_role_and_label(Role::Toolbar, "Report controls");
-    assert!(harness.query_by_label("of 3").is_some());
+    assert!(harness.shows_label("of 3"));
     // The same bytes in a new `Arc` are a new document, which starts at its first page.
     harness.state_mut().controls_page = false;
-    harness
-        .get_by_role_and_label(Role::Button, "Next page")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Next page").run_steps(3);
     assert_eq!(harness.state().page, 1);
     harness.state_mut().source = Some(report());
     wait(&mut harness, |host| {
@@ -400,20 +365,10 @@ fn rc_pdf_viewer_1_3_waits_for_bytes_still_coming() {
     assert_eq!(harness.state().status, PdfStatus::Loading);
     let document = harness.get_by_role_and_label(Role::Document, "Report");
     assert!(document.accesskit_node().is_busy());
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Next page")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Next page"));
     harness.state_mut().source = Some(report());
     wait(&mut harness, |host| host.status == PdfStatus::Open);
-    assert!(
-        !harness
-            .get_by_role_and_label(Role::Button, "Next page")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(!harness.is_disabled(Role::Button, "Next page"));
 }
 
 #[test]
@@ -424,13 +379,8 @@ fn rc_pdf_viewer_1_4_reports_a_document_that_does_not_open() {
         matches!(host.status, PdfStatus::Failed(_))
     });
     assert_eq!(harness.state().errors.len(), 1);
-    assert!(
-        harness
-            .query_by_label("The document could not be opened.")
-            .is_some()
-    );
-    harness.get_by_label("Retry").click();
-    harness.step();
+    assert!(harness.shows_label("The document could not be opened."));
+    harness.click_label("Retry").step();
     assert_eq!(harness.state().status, PdfStatus::Loading);
     wait(&mut harness, |host| {
         matches!(host.status, PdfStatus::Failed(_))
@@ -446,15 +396,11 @@ fn rc_pdf_viewer_1_6_asks_for_the_password() {
     field.click();
     field.type_text("pear");
     harness.run_steps(2);
-    harness.get_by_role_and_label(Role::Button, "Open").click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Open").run_steps(2);
     wait(&mut harness, |_| true);
-    let wakes = Wakes::of(&harness);
+    let wakes = Wakes::of(&harness.ctx);
     harness.step();
-    while harness
-        .query_by_label("The password is incorrect. Try again.")
-        .is_none()
-    {
+    while !harness.shows_label("The password is incorrect. Try again.") {
         wakes.next("no refusal shown");
         harness.step();
     }
@@ -464,11 +410,7 @@ fn rc_pdf_viewer_1_6_asks_for_the_password() {
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
     field.type_text("orchard");
     harness.run_steps(2);
-    assert!(
-        harness
-            .query_by_label("The password is incorrect. Try again.")
-            .is_none()
-    );
+    assert!(!harness.shows_label("The password is incorrect. Try again."));
     harness.key_press(Key::Enter);
     wait(&mut harness, |host| host.status == PdfStatus::Open);
     assert_eq!(harness.state().page_count, 3);
@@ -486,17 +428,12 @@ fn rc_pdf_viewer_1_7_4_4_opens_a_long_document_at_its_default_page() {
         harness.state().position.map(|position| position.page),
         Some(247)
     );
-    assert!(harness.query_by_label("of 250").is_some());
+    assert!(harness.shows_label("of 250"));
     // The keys of a reader in the focused pages: End and Home.
-    harness
-        .get_by_role_and_label(Role::Document, "Report")
-        .click();
-    harness.run_steps(2);
-    harness.key_press(Key::End);
-    harness.run_steps(3);
+    harness.click(Role::Document, "Report").run_steps(2);
+    harness.press(Key::End).run_steps(3);
     assert_eq!(harness.state().page, 249);
-    harness.key_press(Key::Home);
-    harness.run_steps(3);
+    harness.press(Key::Home).run_steps(3);
     assert_eq!(harness.state().page, 0);
 }
 
@@ -504,32 +441,18 @@ fn rc_pdf_viewer_1_7_4_4_opens_a_long_document_at_its_default_page() {
 fn rc_pdf_viewer_4_2_4_3_goes_to_pages() {
     let mut harness = open(Host::new(Some(report())));
     assert_eq!(harness.state().page, 0);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Previous page")
-            .accesskit_node()
-            .is_disabled()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Next page")
-        .click();
-    harness.run_steps(3);
+    assert!(harness.is_disabled(Role::Button, "Previous page"));
+    harness.click(Role::Button, "Next page").run_steps(3);
     assert_eq!(harness.state().page, 1);
     assert_eq!(harness.state().page_changes.last(), Some(&1));
     let field = harness.get_by_role_and_label(Role::TextInput, "Page");
     field.click();
     harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
     field.type_text("9");
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
+    harness.press(Key::Enter).run_steps(3);
     // Limited to the document's pages.
     assert_eq!(harness.state().page, 2);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Next page")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Next page"));
     // The caller's page goes there.
     harness.state_mut().page = 0;
     harness.run_steps(3);
@@ -546,14 +469,8 @@ fn rc_pdf_viewer_3_1_3_3_3_5_zooms_and_keeps_the_place() {
     let fit = harness.state().percent;
     // 800 points less the border and the column's padding fit 420 points just over 130%.
     assert!(fit > 125.0 && fit < 140.0, "{fit}");
-    harness
-        .get_by_role_and_label(Role::Button, "Next page")
-        .click();
-    harness.run_steps(3);
-    harness
-        .get_by_role_and_label(Role::Button, "Zoom in")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Next page").run_steps(3);
+    harness.click(Role::Button, "Zoom in").run_steps(3);
     assert_eq!(harness.state().zoom, PdfZoom::Percent(150.0));
     assert!((harness.state().percent - 150.0).abs() < 1e-9);
     assert_eq!(
@@ -562,18 +479,18 @@ fn rc_pdf_viewer_3_1_3_3_3_5_zooms_and_keeps_the_place() {
     );
     // The reader stays on the page they were reading.
     assert_eq!(harness.state().page, 1);
+    harness.click(Role::Document, "Report").run_steps(2);
     harness
-        .get_by_role_and_label(Role::Document, "Report")
-        .click();
-    harness.run_steps(2);
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Minus);
-    harness.run_steps(3);
+        .press_with(Modifiers::COMMAND, Key::Minus)
+        .run_steps(3);
     assert_eq!(harness.state().zoom, PdfZoom::Percent(125.0));
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Equals);
-    harness.run_steps(3);
+    harness
+        .press_with(Modifiers::COMMAND, Key::Equals)
+        .run_steps(3);
     assert_eq!(harness.state().zoom, PdfZoom::Percent(150.0));
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Num0);
-    harness.run_steps(3);
+    harness
+        .press_with(Modifiers::COMMAND, Key::Num0)
+        .run_steps(3);
     assert_eq!(harness.state().zoom, PdfZoom::PageWidth);
     // egui's own interface zoom never saw the keys.
     assert!((harness.ctx.zoom_factor() - 1.0).abs() < f32::EPSILON);
@@ -583,51 +500,34 @@ fn rc_pdf_viewer_3_1_3_3_3_5_zooms_and_keeps_the_place() {
 #[test]
 fn rc_pdf_viewer_3_2_4_6_fits_the_whole_page_and_pages_by_keys() {
     let mut harness = open(Host::new(Some(report())));
-    harness
-        .get_by_role_and_label(Role::Button, "Fit whole page")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Fit whole page").run_steps(3);
     assert_eq!(harness.state().zoom, PdfZoom::PageFit);
     assert!(harness.state().percent < 100.0);
-    harness
-        .get_by_role_and_label(Role::Document, "Report")
-        .click();
-    harness.run_steps(2);
-    harness.key_press(Key::PageDown);
-    harness.run_steps(3);
+    harness.click(Role::Document, "Report").run_steps(2);
+    harness.press(Key::PageDown).run_steps(3);
     assert_eq!(harness.state().page, 1);
-    harness.key_press(Key::PageDown);
-    harness.run_steps(3);
+    harness.press(Key::PageDown).run_steps(3);
     assert_eq!(harness.state().page, 2);
-    harness.key_press(Key::PageUp);
-    harness.run_steps(3);
+    harness.press(Key::PageUp).run_steps(3);
     assert_eq!(harness.state().page, 1);
 }
 
 /// Types `text` into the find box, replacing what it holds.
 fn find(harness: &mut Harness<'static, Host>, text: &str) {
     harness
-        .get_by_role_and_label(Role::SearchInput, "Find in document")
-        .click();
-    harness.run_steps(2);
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    harness.run_steps(1);
+        .click(Role::SearchInput, "Find in document")
+        .run_steps(2);
+    harness.press_with(Modifiers::COMMAND, Key::A).run_steps(1);
     harness
-        .get_by_role_and_label(Role::SearchInput, "Find in document")
-        .type_text(text);
-    harness.run_steps(2);
+        .type_in(Role::SearchInput, "Find in document", text)
+        .run_steps(2);
     wait(harness, |host| {
         !host.search.pending && !host.search.query.trim().is_empty()
     });
 }
 
 fn pointer(harness: &Harness<'static, Host>, at: Pos2, button: PointerButton, pressed: bool) {
-    harness.event(Event::PointerButton {
-        pos: at,
-        button,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(button_event(at, button, pressed));
 }
 
 fn click_at(harness: &mut Harness<'static, Host>, at: Pos2, button: PointerButton) {
@@ -654,9 +554,7 @@ fn drag(harness: &mut Harness<'static, Host>, from: Pos2, to: Pos2) {
 
 /// Where a point of the first page sits on screen, found by clicking the page once.
 fn on_first_page(harness: &mut Harness<'static, Host>) -> impl Fn(Pos2) -> Pos2 + use<> {
-    let document = harness
-        .get_by_role_and_label(Role::Document, "Report")
-        .rect();
+    let document = harness.rect_of(Role::Document, "Report");
     let probe = pos2(document.center().x, document.top() + 120.0);
     click_at(harness, probe, PointerButton::Primary);
     let spot = *harness
@@ -672,17 +570,7 @@ fn on_first_page(harness: &mut Harness<'static, Host>) -> impl Fn(Pos2) -> Pos2 
 fn copied(harness: &mut Harness<'static, Host>) -> Option<String> {
     harness.event(Event::Copy);
     harness.step();
-    harness
-        .output()
-        .platform_output
-        .commands
-        .iter()
-        .find_map(|command| match command {
-            egui::OutputCommand::CopyText(text) => Some(text.clone()),
-            egui::OutputCommand::TextSelectionSettled(_)
-            | egui::OutputCommand::CopyImage(_)
-            | egui::OutputCommand::OpenUrl(_) => None,
-        })
+    copied_texts(harness).into_iter().next()
 }
 
 #[test]
@@ -691,27 +579,23 @@ fn rc_pdf_viewer_5_1_5_2_5_3_finds_and_steps_through_matches() {
     find(&mut harness, "HARVEST");
     assert_eq!(harness.state().search.status, PdfSearchStatus::Ready);
     assert_eq!(harness.state().search.total, 4);
-    assert!(harness.query_by_label("1 of 4").is_some());
-    harness.key_press(Key::Enter);
-    harness.run_steps(2);
-    harness.key_press(Key::Enter);
-    harness.run_steps(3);
-    assert!(harness.query_by_label("3 of 4").is_some());
+    assert!(harness.shows_label("1 of 4"));
+    harness.press(Key::Enter).run_steps(2);
+    harness.press(Key::Enter).run_steps(3);
+    assert!(harness.shows_label("3 of 4"));
     // The third match is on the second page, which the view moved to.
     wait(&mut harness, |host| host.page == 1);
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
-    harness.run_steps(2);
-    assert!(harness.query_by_label("2 of 4").is_some());
+    harness
+        .press_with(Modifiers::SHIFT, Key::Enter)
+        .run_steps(2);
+    assert!(harness.shows_label("2 of 4"));
     for _ in 0..3 {
-        harness
-            .get_by_role_and_label(Role::Button, "Next match")
-            .click();
-        harness.run_steps(2);
+        harness.click(Role::Button, "Next match").run_steps(2);
     }
-    assert!(harness.query_by_label("1 of 4").is_some());
+    assert!(harness.shows_label("1 of 4"));
     assert_eq!(harness.state().match_changes, [0, 1, 2, 1, 2, 3, 0]);
     find(&mut harness, "quince");
-    assert!(harness.query_by_label("No results").is_some());
+    assert!(harness.shows_label("No results"));
     assert_eq!(harness.state().search.total, 0);
 }
 
@@ -787,30 +671,17 @@ fn rc_pdf_viewer_5_7_options_change_the_matches() {
     harness.run_steps(2);
     assert_eq!(harness.state().search.total, 4);
     // The options menu turns them on and off.
-    harness
-        .get_by_role_and_label(Role::Button, "Find options")
-        .click();
-    harness.run_steps(2);
-    harness.get_by_label("Match case").click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Find options").run_steps(2);
+    harness.click_label("Match case").run_steps(2);
     assert!(harness.state().options.match_case);
 }
 
 #[test]
 fn rc_pdf_viewer_5_8_ctrl_f_focuses_the_find_box() {
     let mut harness = open_wide(Host::new(Some(report())));
-    harness
-        .get_by_role_and_label(Role::Document, "Report")
-        .focus();
-    harness.run_steps(2);
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::F);
-    harness.run_steps(3);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::SearchInput, "Find in document")
-            .accesskit_node()
-            .is_focused()
-    );
+    harness.focus(Role::Document, "Report").run_steps(2);
+    harness.press_with(Modifiers::COMMAND, Key::F).run_steps(3);
+    assert!(harness.has_focus(Role::SearchInput, "Find in document"));
 }
 
 #[test]
@@ -855,8 +726,7 @@ fn rc_pdf_viewer_8_1_8_3_8_4_context_menu_entries() {
         at(pos2(200.0, 150.0)),
         PointerButton::Secondary,
     );
-    harness.get_by_label("Note on page 1").click();
-    harness.run_steps(2);
+    harness.click_label("Note on page 1").run_steps(2);
     let (key, target) = harness.state().menu_actions[0].clone();
     assert_eq!(key, "note");
     let PdfMenuTarget::Page(spot) = target else {
@@ -871,9 +741,8 @@ fn rc_pdf_viewer_8_1_8_3_8_4_context_menu_entries() {
         at(pos2(100.0, 69.0)),
         PointerButton::Secondary,
     );
-    assert!(harness.query_by_label("Copy").is_some());
-    harness.get_by_label("Quote").click();
-    harness.run_steps(2);
+    assert!(harness.shows_label("Copy"));
+    harness.click_label("Quote").run_steps(2);
     let (key, target) = harness.state().menu_actions[1].clone();
     assert_eq!(key, "quote");
     assert!(
@@ -892,15 +761,13 @@ fn titles(items: &[PdfOutlineItem]) -> Vec<String> {
 fn rc_pdf_viewer_2_4_follows_links() {
     let mut harness = open(Host::new(Some(report())));
     // "See the markets on page 3" goes to the markets destination.
-    harness.get_by_role_and_label(Role::Link, "Page 3").click();
+    harness.click(Role::Link, "Page 3");
     wait(&mut harness, |host| host.page == 2);
     assert!(matches!(
         harness.state().followed[..],
         [PdfLinkTarget::Destination(destination)] if destination.page == 2
     ));
-    harness
-        .get_by_role_and_label(Role::Document, "Report")
-        .focus();
+    harness.focus(Role::Document, "Report");
     harness.key_press(Key::Home);
     wait(&mut harness, |host| host.page == 0);
     harness
@@ -913,9 +780,8 @@ fn rc_pdf_viewer_2_4_follows_links() {
         2
     );
     harness
-        .get_by_role_and_label(Role::Link, "https://example.com/")
-        .click();
-    harness.run_steps(2);
+        .click(Role::Link, "https://example.com/")
+        .run_steps(2);
     assert_eq!(
         harness.state().followed[1],
         PdfLinkTarget::Uri("https://example.com/".to_owned())
@@ -941,7 +807,7 @@ fn rc_pdf_viewer_7_1_7_2_7_3_overlays_viewports_and_revealed_rectangles() {
     let mut host = Host::new(Some(report()));
     host.overlay = true;
     let mut harness = open(host);
-    assert!(harness.query_by_label("Stamp on page 1").is_some());
+    assert!(harness.shows_label("Stamp on page 1"));
     let first = harness.state().viewports[0];
     assert_eq!(first.page, 0);
     assert!((first.rect.width() / first.scale - 420.0).abs() < 0.5);
@@ -964,7 +830,7 @@ fn rc_pdf_viewer_10_3_11_1_reads_the_outline_and_page_text() {
     let document = harness.state().document.clone().expect("an open document");
     assert_eq!(document.page_count(), 3);
     assert_eq!(document.page_text(9), PdfPageTextRead::NoSuchPage);
-    let wakes = Wakes::of(&harness);
+    let wakes = Wakes::of(&harness.ctx);
     let text = loop {
         if let PdfPageTextRead::Ready(text) = document.page_text(2) {
             break text;
@@ -999,44 +865,25 @@ fn is_selected(harness: &Harness<'static, Host>, role: Role, label: &str) -> boo
 fn rc_pdf_viewer_10_1_10_3_the_sidebar_opens_on_the_outline() {
     let mut harness = open_with_room(Host::new(Some(report())));
     assert!(!harness.state().sidebar_open);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Tab, "Pages")
-            .is_none()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Sidebar")
-        .click();
-    harness.run_steps(2);
+    assert!(!harness.shows(Role::Tab, "Pages"));
+    harness.click(Role::Button, "Sidebar").run_steps(2);
     assert!(harness.state().sidebar_open);
     // A document with an outline opens the sidebar on it.
     assert!(is_selected(&harness, Role::Tab, "Outline"));
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Markets")
-        .click();
+    harness.click(Role::TreeItem, "Markets");
     wait(&mut harness, |host| host.page == 2);
-    harness.get_by_role_and_label(Role::Tab, "Pages").click();
-    harness.run_steps(2);
+    harness.click(Role::Tab, "Pages").run_steps(2);
     assert!(is_selected(&harness, Role::ListBoxOption, "Page 3"));
     assert!(!is_selected(&harness, Role::ListBoxOption, "Page 2"));
     // The list scrolled the reader's page into view; the one above it shows too.
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Page 2")
-        .click();
+    harness.click(Role::ListBoxOption, "Page 2");
     wait(&mut harness, |host| host.page == 1);
     harness.run_steps(2);
     assert!(is_selected(&harness, Role::ListBoxOption, "Page 2"));
     // Closing the sidebar gives the pages its room back.
-    harness
-        .get_by_role_and_label(Role::Button, "Sidebar")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Sidebar").run_steps(2);
     assert!(!harness.state().sidebar_open);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ListBox, "Pages")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::ListBox, "Pages"));
 }
 
 #[test]
@@ -1046,23 +893,13 @@ fn rc_pdf_viewer_10_2_thumbnails_follow_the_arrow_keys() {
     let mut harness = open_with_room(host);
     assert!(harness.state().sidebar_open);
     // Without an outline the sidebar shows the pages alone.
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Tab, "Outline")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Tab, "Outline"));
     assert!(is_selected(&harness, Role::ListBoxOption, "Page 1"));
-    harness
-        .get_by_role_and_label(Role::ListBoxOption, "Page 1")
-        .focus();
-    harness.run_steps(1);
+    harness.focus(Role::ListBoxOption, "Page 1").run_steps(1);
     harness.key_press(Key::ArrowDown);
     wait(&mut harness, |host| host.page == 1);
     harness.run_steps(2);
-    let focused = harness
-        .get_by_role_and_label(Role::ListBoxOption, "Page 2")
-        .accesskit_node()
-        .is_focused();
+    let focused = harness.has_focus(Role::ListBoxOption, "Page 2");
     assert!(focused);
     harness.key_press(Key::End);
     wait(&mut harness, |host| host.page == 11);
@@ -1091,36 +928,26 @@ fn rc_pdf_viewer_10_4_the_sidebar_resizes_between_its_limits() {
             .unwrap_or_default()
     };
     assert!((width(&harness) - 200.0).abs() < 0.5);
-    harness
-        .get_by_role_and_label(Role::Splitter, "Sidebar")
-        .focus();
-    harness.run_steps(1);
-    harness.key_press(Key::ArrowRight);
-    harness.run_steps(2);
+    harness.focus(Role::Splitter, "Sidebar").run_steps(1);
+    harness.press(Key::ArrowRight).run_steps(2);
     assert!(width(&harness) > 200.0);
     // The keys resize without moving the pages.
     assert_eq!(harness.state().page, 0);
-    harness.key_press(Key::End);
-    harness.run_steps(2);
+    harness.press(Key::End).run_steps(2);
     assert!((width(&harness) - 480.0).abs() < 0.5);
-    harness.key_press(Key::Home);
-    harness.run_steps(2);
+    harness.press(Key::Home).run_steps(2);
     assert!((width(&harness) - 120.0).abs() < 0.5);
 }
 
 fn choose_command(harness: &mut Harness<'static, Host>, command: &str) {
-    harness
-        .get_by_role_and_label(Role::Button, "More options")
-        .click();
-    harness.run_steps(2);
-    harness.get_by_label(command).click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "More options").run_steps(2);
+    harness.click_label(command).run_steps(2);
 }
 
 #[test]
 fn rc_pdf_viewer_9_1_9_2_turns_every_page() {
     let mut harness = open_with_room(Host::new(Some(report())));
-    let link = harness.get_by_role_and_label(Role::Link, "Page 3").rect();
+    let link = harness.rect_of(Role::Link, "Page 3");
     assert!(link.width() > link.height());
     choose_command(&mut harness, "Rotate clockwise");
     wait(&mut harness, |host| host.rotation == 90 && !host.drawing);
@@ -1129,7 +956,7 @@ fn rc_pdf_viewer_9_1_9_2_turns_every_page() {
     let page = harness.state().viewports[0];
     assert!(page.rect.width() > page.rect.height());
     assert!((page.rect.width() / page.scale - 595.0).abs() < 0.5);
-    let link = harness.get_by_role_and_label(Role::Link, "Page 3").rect();
+    let link = harness.rect_of(Role::Link, "Page 3");
     assert!(link.height() > link.width());
     // The find still finds and shows its matches on the turned pages.
     find(&mut harness, "harvest");
@@ -1185,7 +1012,7 @@ fn rc_pdf_viewer_1_8_returns_where_the_reader_left() {
     field.click();
     field.type_text("orchard");
     harness.run_steps(2);
-    harness.get_by_role_and_label(Role::Button, "Open").click();
+    harness.click(Role::Button, "Open");
     wait(&mut harness, |host| {
         host.status == PdfStatus::Open && !host.drawing
     });
@@ -1337,7 +1164,7 @@ fn rc_pdf_viewer_2_4_bounds_links() {
         link("0 0 50 50", "near"),
     ];
     let harness = open(Host::new(Some(page_pdf(entries, "", extra))));
-    assert!(harness.query_by_label("https://example.com/near").is_some());
+    assert!(harness.shows_label("https://example.com/near"));
     assert_eq!(harness.query_all_by_role(Role::Link).count(), 1);
 }
 
@@ -1385,7 +1212,7 @@ fn rc_pdf_viewer_2_6_a_page_that_fails_offers_retry() {
     );
     // The document itself stays open.
     assert_eq!(harness.state().status, PdfStatus::Open);
-    harness.get_by_role_and_label(Role::Button, "Retry").click();
+    harness.click(Role::Button, "Retry");
     wait(&mut harness, |host| host.page_errors.len() == 2);
     assert!(
         harness
@@ -1426,14 +1253,12 @@ fn rc_pdf_viewer_3_4_ctrl_and_the_wheel_step_the_zoom() {
 fn rc_pdf_viewer_6_1_the_controls_are_a_named_toolbar_in_order() {
     let harness = open_wide(Host::new(Some(report())));
     let toolbar = harness.get_by_role_and_label(Role::Toolbar, "Report controls");
-    let pages = harness
-        .get_by_role_and_label(Role::Document, "Report")
-        .rect();
+    let pages = harness.rect_of(Role::Document, "Report");
     assert!(
         toolbar.rect().bottom() <= pages.top() + 0.5,
         "the controls sit above the pages"
     );
-    let left = |role: Role, label: &str| harness.get_by_role_and_label(role, label).rect().left();
+    let left = |role: Role, label: &str| harness.rect_of(role, label).left();
     let order = [
         left(Role::Button, "Sidebar"),
         left(Role::Button, "Zoom in"),
@@ -1454,29 +1279,19 @@ fn rc_pdf_viewer_6_1_the_controls_are_one_tab_stop() {
     let mut harness = open_wide(Host::new(Some(report())));
     let inside = |harness: &Harness<'_, Host>| {
         harness
-            .get_by_role_and_label(Role::Toolbar, "Report controls")
-            .rect()
+            .rect_of(Role::Toolbar, "Report controls")
             .contains_rect(
                 harness
                     .get_by(|node| node.is_focused() && !node.is_disabled())
                     .rect(),
             )
     };
-    harness
-        .get_by_role_and_label(Role::Button, "Sidebar")
-        .focus();
-    harness.run();
+    harness.focus(Role::Button, "Sidebar").run();
     assert!(inside(&harness));
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert!(inside(&harness));
-    assert!(
-        !harness
-            .get_by_role_and_label(Role::Button, "Sidebar")
-            .is_focused()
-    );
-    harness.key_press(Key::Tab);
-    harness.run();
+    assert!(!harness.has_focus(Role::Button, "Sidebar"));
+    harness.press(Key::Tab).run();
     assert!(!inside(&harness), "Tab leaves the controls");
 }
 
@@ -1484,7 +1299,7 @@ fn rc_pdf_viewer_6_1_the_controls_are_one_tab_stop() {
 /// they never end.
 #[track_caller]
 fn assert_comes_to_rest(harness: &mut Harness<'static, Host>, what: &str) {
-    let wakes = Wakes::of(harness);
+    let wakes = Wakes::of(&harness.ctx);
     harness.step();
     let mut frames = 0;
     while let Ok(delay) = wakes.0.recv_timeout(Duration::from_millis(400)) {
@@ -1506,7 +1321,7 @@ fn rc_pdf_viewer_10_2_a_thumbnail_that_fails_is_not_drawn_again_and_again() {
     assert!(harness.state().sidebar_open);
     harness.get_by_role_and_label(Role::ListBoxOption, "Page 1");
     assert_comes_to_rest(&mut harness, "a failed thumbnail");
-    harness.get_by_role_and_label(Role::Button, "Retry").click();
+    harness.click(Role::Button, "Retry");
     wait(&mut harness, |host| host.page_errors.len() == 2);
     assert_comes_to_rest(&mut harness, "a failed thumbnail tried again");
 }
@@ -1568,7 +1383,7 @@ fn rc_pdf_viewer_9_2_thumbnails_take_the_shape_of_the_turned_page() {
         "{turned:?} {upright:?}"
     );
     // The reader's page is still in the list's view.
-    let list = harness.get_by_role_and_label(Role::ListBox, "Pages").rect();
+    let list = harness.rect_of(Role::ListBox, "Pages");
     assert!(
         list.expand(0.5).contains_rect(turned),
         "{turned:?} in {list:?}"
@@ -1624,7 +1439,7 @@ fn rc_pdf_viewer_2_3_the_document_and_a_new_one() {
                 page: 0,
             },
         );
-    let wakes = Wakes::of(&harness);
+    let wakes = Wakes::of(&harness.ctx);
     harness.step();
     while harness.state().status != PdfStatus::Open {
         wakes.next("the document did not open");
@@ -1634,14 +1449,8 @@ fn rc_pdf_viewer_2_3_the_document_and_a_new_one() {
     let document = harness.get_by_role_and_label(Role::Document, "Document");
     document.focus();
     harness.run_steps(2);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Document, "Document")
-            .is_focused(),
-        "focusable"
-    );
-    harness.key_press(Key::End);
-    harness.run_steps(3);
+    assert!(harness.has_focus(Role::Document, "Document"), "focusable");
+    harness.press(Key::End).run_steps(3);
     assert_eq!(harness.state().page, 3);
     harness.state_mut().source = long_pdf(6);
     harness.state_mut().status = PdfStatus::Loading;
@@ -1658,16 +1467,8 @@ fn rc_pdf_viewer_2_3_the_document_and_a_new_one() {
     );
 
     let labelled = open(Host::new(Some(long_pdf(2))));
-    assert!(
-        labelled
-            .query_by_role_and_label(Role::Document, "Report")
-            .is_some()
-    );
-    assert!(
-        labelled
-            .query_by_role_and_label(Role::Document, "Document")
-            .is_none()
-    );
+    assert!(labelled.shows(Role::Document, "Report"));
+    assert!(!labelled.shows(Role::Document, "Document"));
 }
 
 /// A one-page PDF with a line in Helvetica and one in a Japanese font whose encoding is the
@@ -1705,8 +1506,7 @@ fn rc_pdf_viewer_2_7_says_which_character_map_is_missing() {
     );
     // The rest of the page is read.
     wait(&mut harness, |host| host.search.total == 1);
-    harness.get_by_label("Dismiss").click();
-    harness.run_steps(3);
+    harness.click_label("Dismiss").run_steps(3);
     assert!(
         harness
             .query_all_by_label_contains("NoSuchMap-H")
@@ -1727,16 +1527,12 @@ fn rc_pdf_viewer_4_1_the_page_in_the_toolbar() {
         .into_iter()
         .find(|text| text.text == "Page" && text.rect.right() <= field.left() + 1.0);
     assert!(label.is_some(), "a Page label before the field");
-    let total = harness.get_by_label("of 5").rect();
+    let total = harness.rect_of_label("of 5");
     assert!(total.left() >= field.right() - 1.0, "of 5 after the field");
     harness.state_mut().page = 3;
     harness.run_steps(3);
     assert_eq!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Page")
-            .accesskit_node()
-            .value()
-            .as_deref(),
+        harness.value_of(Role::TextInput, "Page").as_deref(),
         Some("4")
     );
 }

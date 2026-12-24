@@ -13,6 +13,8 @@ use rusty_components::{
     layout_layered_graph,
 };
 
+use super::support::Drive as _;
+
 fn boxes(ids: &[&str]) -> Vec<LayeredNode> {
     ids.iter()
         .map(|id| LayeredNode {
@@ -216,7 +218,7 @@ fn rc_state_machine_view_1_2_states_read_whether_they_are_current_initial_or_fin
 fn rc_state_machine_view_2_2_places_states_in_layers_from_the_initial_state() {
     let mut harness = graph(door());
     harness.run();
-    let rect = |label: &str| harness.get_by_role_and_label(Role::Group, label).rect();
+    let rect = |label: &str| harness.rect_of(Role::Group, label);
     let (closed, open, locked) = (rect("Closed"), rect("Open"), rect("Locked"));
     assert!(closed.right() < open.left(), "the initial state leads");
     assert!(
@@ -231,13 +233,11 @@ fn rc_state_machine_view_3_1_read_only_states_have_no_ports_and_do_not_move() {
     let mut harness = graph(door());
     harness.run();
     assert!(
-        harness.query_by_label("Closed, new transition").is_none(),
+        !harness.shows_label("Closed, new transition"),
         "no ports outside edit mode"
     );
-    harness.get_by_role_and_label(Role::Group, "Closed").focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Group, "Closed").run();
+    harness.press(Key::ArrowRight).run();
     assert!(
         harness
             .state()
@@ -253,10 +253,8 @@ fn rc_state_machine_view_3_2_moves_and_removals_reach_the_owner_by_its_own_ids()
     owner.editing = true;
     let mut harness = graph(owner);
     harness.run();
-    harness.get_by_role_and_label(Role::Group, "Locked").focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::NONE, Key::ArrowDown);
-    harness.run();
+    harness.focus(Role::Group, "Locked").run();
+    harness.press_with(Modifiers::NONE, Key::ArrowDown).run();
     let positions: Vec<bool> = harness
         .state()
         .states
@@ -268,10 +266,8 @@ fn rc_state_machine_view_3_2_moves_and_removals_reach_the_owner_by_its_own_ids()
         [true, true, true],
         "every state carries its place"
     );
-    harness.get_by_role_and_label(Role::Group, "Open").focus();
-    harness.run();
-    harness.key_press(Key::Delete);
-    harness.run();
+    harness.focus(Role::Group, "Open").run();
+    harness.press(Key::Delete).run();
     let owner = harness.state();
     assert_eq!(
         owner
@@ -298,12 +294,9 @@ fn rc_state_machine_view_3_2_a_port_connected_to_a_state_asks_for_a_transition()
     owner.editing = true;
     let mut harness = graph(owner);
     harness.run();
-    harness.get_by_label("Locked, new transition").click();
-    harness.run();
-    harness.get_by_role_and_label(Role::Group, "Open").focus();
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.click_label("Locked, new transition").run();
+    harness.focus(Role::Group, "Open").run();
+    harness.press(Key::Enter).run();
     assert_eq!(
         harness.state().added,
         Some(StateMachineTransitionRequest {
@@ -338,10 +331,8 @@ fn rc_state_machine_view_3_3_a_state_and_a_transition_may_share_an_id() {
     ];
     let mut harness = graph(owner);
     harness.run();
-    harness.get_by_role_and_label(Role::Group, "Locked").focus();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.focus(Role::Group, "Locked").run();
+    harness.press(Key::ArrowDown).run();
     let moved: Vec<(&str, bool)> = harness
         .state()
         .states
@@ -349,10 +340,8 @@ fn rc_state_machine_view_3_3_a_state_and_a_transition_may_share_an_id() {
         .map(|state| (state.id.as_str(), state.position.is_some()))
         .collect();
     assert_eq!(moved, [("closed", true), ("open", true), ("locked", true)]);
-    harness.get_by_role_and_label(Role::Group, "Locked").focus();
-    harness.run();
-    harness.key_press(Key::Delete);
-    harness.run();
+    harness.focus(Role::Group, "Locked").run();
+    harness.press(Key::Delete).run();
     let owner = harness.state();
     assert_eq!(
         owner

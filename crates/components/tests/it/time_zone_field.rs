@@ -8,12 +8,12 @@ use egui_kittest::{
 };
 use rusty_components::{TimeZoneField, ValidationStatus};
 
+use super::support::{Drive as _, Seen, names_of};
+
 #[derive(Default)]
 struct State {
     value: Option<String>,
-    changes: usize,
-    status: ValidationStatus,
-    message: Option<String>,
+    seen: Seen,
 }
 
 /// 1 July 2026, noon UTC.
@@ -26,9 +26,8 @@ fn field(
     Harness::new_ui_state(
         move |ui, state: &mut State| {
             let response = build(TimeZoneField::new("Zone", &mut state.value)).show(ui);
-            state.changes += usize::from(response.changed);
-            state.status = response.validation.status;
-            state.message.clone_from(&response.validation.message);
+            state.seen.changes += usize::from(response.changed);
+            state.seen.validation(&response.validation);
         },
         State {
             value: value.map(str::to_owned),
@@ -38,26 +37,12 @@ fn field(
 }
 
 fn open(harness: &mut Harness<'_, State>) {
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Zone")
-        .click();
+    harness.click(Role::ComboBox, "Zone").run();
     harness.run();
-    harness.run();
-}
-
-fn options(harness: &Harness<'_, State>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::ListBoxOption)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
 }
 
 fn trigger_text(harness: &Harness<'_, State>) -> String {
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Zone")
-        .accesskit_node()
-        .value()
-        .unwrap_or_default()
+    harness.value_of(Role::ComboBox, "Zone").unwrap_or_default()
 }
 
 // RC-TIME-ZONE-FIELD-1.2: the zones are ordered by their offset at the reference instant, west to
@@ -74,7 +59,7 @@ fn zones_in_offset_order() {
     });
     open(&mut harness);
     assert_eq!(
-        options(&harness),
+        names_of(&harness, Role::ListBoxOption),
         [
             "America/New York GMT-04:00",
             "UTC GMT",
@@ -83,11 +68,10 @@ fn zones_in_offset_order() {
         ]
     );
     harness
-        .get_by_role_and_label(Role::ListBoxOption, "Europe/Paris GMT+02:00")
-        .click();
-    harness.run();
+        .click(Role::ListBoxOption, "Europe/Paris GMT+02:00")
+        .run();
     assert_eq!(harness.state().value.as_deref(), Some("Europe/Paris"));
-    assert_eq!(harness.state().changes, 1);
+    assert_eq!(harness.state().seen.changes, 1);
 }
 
 // RC-TIME-ZONE-FIELD-1.2: the filter matches the identifier and the offset.
@@ -101,7 +85,10 @@ fn the_filter_matches_offsets() {
     open(&mut harness);
     harness.get_by_label("Filter Zone").type_text("+05:45");
     harness.run();
-    assert_eq!(options(&harness), ["Asia/Kathmandu GMT+05:45"]);
+    assert_eq!(
+        names_of(&harness, Role::ListBoxOption),
+        ["Asia/Kathmandu GMT+05:45"]
+    );
 }
 
 // RC-TIME-ZONE-FIELD-1.2: the default list holds the database's geographic zones and UTC.
@@ -117,7 +104,7 @@ fn every_zone_by_default() {
     harness.get_by_label("Filter Zone").type_text("Kiritimati");
     harness.run();
     assert!(
-        options(&harness)
+        names_of(&harness, Role::ListBoxOption)
             .iter()
             .any(|label| label.starts_with("Pacific/Kiritimati"))
     );
@@ -131,10 +118,10 @@ fn aliases_and_unknown_zones() {
         field.reference_time(JULY).zones(["Europe/Paris"])
     });
     assert_eq!(trigger_text(&harness), "US/Eastern");
-    assert_eq!(harness.state().status, ValidationStatus::Valid);
+    assert_eq!(harness.state().seen.status, ValidationStatus::Valid);
     open(&mut harness);
     assert_eq!(
-        options(&harness),
+        names_of(&harness, Role::ListBoxOption),
         ["US/Eastern GMT-04:00", "Europe/Paris GMT+02:00"]
     );
 
@@ -143,7 +130,7 @@ fn aliases_and_unknown_zones() {
     });
     assert_eq!(trigger_text(&harness), "Mars/Olympus_Mons");
     assert_eq!(
-        harness.state().message.as_deref(),
+        harness.state().seen.message.as_deref(),
         Some("Not a known time zone")
     );
 }
@@ -152,7 +139,7 @@ fn aliases_and_unknown_zones() {
 #[test]
 fn required() {
     let harness = field(None, |field| field.required(true));
-    assert_eq!(harness.state().status, ValidationStatus::Invalid);
+    assert_eq!(harness.state().seen.status, ValidationStatus::Invalid);
 }
 
 // RC-TIME-ZONE-FIELD-1.2: each zone is listed once, under the name the database keeps; an older
@@ -176,9 +163,12 @@ fn older_names_find_the_zone_that_replaced_them() {
     open(&mut harness);
     harness.get_by_label("Filter Zone").type_text("calcutta");
     harness.run();
-    assert_eq!(options(&harness), ["Asia/Kolkata GMT+05:30"]);
+    assert_eq!(
+        names_of(&harness, Role::ListBoxOption),
+        ["Asia/Kolkata GMT+05:30"]
+    );
 
     let harness = field(Some("Europe/Kiev"), |field| field.reference_time(JULY));
     assert_eq!(trigger_text(&harness), "Europe/Kiev");
-    assert_eq!(harness.state().status, ValidationStatus::Valid);
+    assert_eq!(harness.state().seen.status, ValidationStatus::Valid);
 }

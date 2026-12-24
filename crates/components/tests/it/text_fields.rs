@@ -12,6 +12,9 @@ use rusty_components::{
     ValidationMode, ValidationStatus, Validity,
 };
 
+use super::drawing::painted_rects;
+use super::support::{Drive as _, primary};
+
 #[derive(Default)]
 struct Form {
     value: String,
@@ -49,14 +52,8 @@ fn field_harness(
 }
 
 fn type_into(harness: &mut Harness<'_, Form>, label: &str, text: &str) {
-    harness
-        .get_by_role_and_label(Role::TextInput, label)
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, label)
-        .type_text(text);
-    harness.run();
+    harness.focus(Role::TextInput, label).run();
+    harness.type_in(Role::TextInput, label, text).run();
 }
 
 // RC-TEXT-FIELD-1.1: the text box is named by the field label; typing changes the value without
@@ -75,20 +72,15 @@ fn typing_changes_the_value_without_committing() {
 fn enter_commits_once() {
     let mut harness = field_harness("", |field| field);
     type_into(&mut harness, "Host", "alpha");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().commits, ["alpha"]);
     assert!(!harness.state().dirty);
     assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Host")
-            .is_focused(),
+        harness.has_focus(Role::TextInput, "Host"),
         "Enter keeps focus in the field"
     );
-    harness.key_press(Key::Enter);
-    harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Enter).run();
+    harness.press(Key::Tab).run();
     assert_eq!(harness.state().commits, ["alpha"]);
 }
 
@@ -98,37 +90,27 @@ fn leaving_the_field_commits() {
     let mut harness = field_harness("old", |field| field);
     type_into(&mut harness, "Host", "-new");
     assert_eq!(harness.state().commits, Vec::<String>::new());
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     assert_eq!(harness.state().commits, ["old-new"]);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Other")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::TextInput, "Other"));
 }
 
 // RC-TEXT-FIELD-2.1: an Enter inside an input method composition is the input method's.
 #[test]
 fn enter_inside_a_composition_does_not_commit() {
     let mut harness = field_harness("", |field| field);
-    harness
-        .get_by_role_and_label(Role::TextInput, "Host")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Host").run();
     harness.event(Event::Ime(ImeEvent::Preedit {
         text: "e".to_owned(),
         active_range_chars: None,
     }));
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().commits, Vec::<String>::new());
     harness.event(Event::Ime(ImeEvent::Commit("é".to_owned())));
     harness.run();
     assert_eq!(harness.state().value, "é");
     assert_eq!(harness.state().commits, Vec::<String>::new());
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().commits, ["é"]);
 }
 
@@ -138,17 +120,11 @@ fn escape_reverts_and_keeps_focus() {
     let mut harness = field_harness("kept", |field| field);
     type_into(&mut harness, "Host", "-typed");
     assert_eq!(harness.state().value, "kept-typed");
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().value, "kept");
     assert_eq!(harness.state().reverts, 1);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Host")
-            .is_focused()
-    );
-    harness.key_press(Key::Tab);
-    harness.run();
+    assert!(harness.has_focus(Role::TextInput, "Host"));
+    harness.press(Key::Tab).run();
     assert_eq!(
         harness.state().commits,
         Vec::<String>::new(),
@@ -176,8 +152,7 @@ fn a_controlled_committed_value_stays_until_the_caller_passes_it() {
         },
     );
     type_into(&mut harness, "Host", "!");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().commits, ["saved!"]);
     assert!(harness.state().dirty);
 }
@@ -186,10 +161,7 @@ fn a_controlled_committed_value_stays_until_the_caller_passes_it() {
 #[test]
 fn too_long_text_is_reported_not_cut() {
     let mut harness = field_harness("", |field| field.max_length(5).show_count(true));
-    harness
-        .get_by_role_and_label(Role::TextInput, "Host")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Host").run();
     harness.event(Event::Paste("abcdefgh".to_owned()));
     harness.run();
     assert_eq!(harness.state().value, "abcdefgh");
@@ -214,9 +186,8 @@ fn email_and_url_fields_check_their_format() {
         Some("Enter an email address.")
     );
     harness
-        .get_by_role_and_label(Role::TextInput, "Host")
-        .type_text("@example.invalid");
-    harness.run();
+        .type_in(Role::TextInput, "Host", "@example.invalid")
+        .run();
     assert_eq!(harness.state().status, ValidationStatus::Valid);
 
     let mut harness = field_harness("", |field| field.kind(TextFieldType::Url));
@@ -266,13 +237,9 @@ fn blur_mode_waits_for_focus_to_leave() {
         field.required(true).validation_mode(ValidationMode::Blur)
     });
     assert_eq!(harness.state().status, ValidationStatus::Valid);
-    harness
-        .get_by_role_and_label(Role::TextInput, "Host")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Host").run();
     assert_eq!(harness.state().status, ValidationStatus::Valid);
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     assert_eq!(harness.state().status, ValidationStatus::Invalid);
 }
 
@@ -282,8 +249,7 @@ fn blur_mode_waits_for_focus_to_leave() {
 fn read_only_field_refuses_edits() {
     let mut harness = field_harness("fixed.example.invalid", |field| field.read_only(true));
     type_into(&mut harness, "Host", "x");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value, "fixed.example.invalid");
     assert_eq!(harness.state().commits, Vec::<String>::new());
     let control = harness.get_by_role_and_label(Role::TextInput, "Host");
@@ -295,15 +261,9 @@ fn read_only_field_refuses_edits() {
 #[test]
 fn disabled_field_cannot_submit() {
     let mut harness = field_harness("idle", |field| field.enabled(false));
-    harness
-        .get_by_role_and_label(Role::TextInput, "Host")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Host")
-        .type_text("x");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.focus(Role::TextInput, "Host").run();
+    harness.type_in(Role::TextInput, "Host", "x");
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value, "idle");
     assert_eq!(harness.state().commits, Vec::<String>::new());
 }
@@ -345,15 +305,9 @@ fn tree_mentions(harness: &Harness<'_, Secret>, text: &str) -> bool {
 #[test]
 fn masked_text_stays_hidden_until_revealed() {
     let mut harness = secret_harness();
-    harness
-        .get_by_role_and_label(Role::PasswordInput, "Access key")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::PasswordInput, "Access key")
-        .type_text("hunter22");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.focus(Role::PasswordInput, "Access key").run();
+    harness.type_in(Role::PasswordInput, "Access key", "hunter22");
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().value, "hunter22");
     assert!(!tree_mentions(&harness, "hunter22"));
     assert!(
@@ -362,15 +316,10 @@ fn masked_text_stays_hidden_until_revealed() {
         harness.state().last
     );
 
-    harness
-        .get_by_role_and_label(Role::Button, "Show Access key")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Show Access key").run();
     assert!(tree_mentions(&harness, "hunter22"));
     assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Access key")
-            .is_focused(),
+        harness.has_focus(Role::TextInput, "Access key"),
         "a pointer press keeps focus in the text"
     );
 }
@@ -379,14 +328,10 @@ fn masked_text_stays_hidden_until_revealed() {
 #[test]
 fn masked_text_is_never_copied() {
     let mut harness = secret_harness();
+    harness.focus(Role::PasswordInput, "Access key").run();
     harness
-        .get_by_role_and_label(Role::PasswordInput, "Access key")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::PasswordInput, "Access key")
-        .type_text("hunter22");
-    harness.run();
+        .type_in(Role::PasswordInput, "Access key", "hunter22")
+        .run();
     harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
     harness.event(Event::Copy);
     harness.step();
@@ -400,23 +345,12 @@ fn masked_text_is_never_copied() {
 #[test]
 fn restore_button_puts_the_committed_value_back() {
     let mut harness = field_harness("first", |field| field.show_restore_button(true));
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Restore Host")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Restore Host"));
     type_into(&mut harness, "Host", "!");
-    harness
-        .get_by_role_and_label(Role::Button, "Restore Host")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Restore Host").run();
     assert_eq!(harness.state().value, "first");
     assert_eq!(harness.state().commits, Vec::<String>::new());
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Restore Host")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Restore Host"));
 }
 
 // RC-TEXT-FIELD-2.1: each field keeps its own draft.
@@ -440,14 +374,8 @@ fn input_edits_its_value() {
         },
         String::new(),
     );
-    harness
-        .get_by_role_and_label(Role::TextInput, "Search")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Search")
-        .type_text("query");
-    harness.run();
+    harness.focus(Role::TextInput, "Search").run();
+    harness.type_in(Role::TextInput, "Search", "query").run();
     assert_eq!(harness.state(), "query");
 }
 
@@ -489,7 +417,7 @@ fn field_help_is_inline_unless_a_button_shows_it() {
         street.accesskit_node().description().as_deref(),
         Some("No house number. Where it goes.")
     );
-    assert!(harness.query_by_label("Help for Street").is_none());
+    assert!(!harness.shows_label("Help for Street"));
 
     let town = harness.get_by_role_and_label(Role::TextInput, "Town");
     assert_eq!(
@@ -521,7 +449,7 @@ fn field_label_takes_a_css_line() {
     );
     harness.run();
     let line = *harness.state();
-    let label = harness.get_by_role_and_label(Role::Label, "Name").rect();
+    let label = harness.rect_of(Role::Label, "Name");
     assert!((label.height() - line).abs() < 0.01, "{label:?} vs {line}");
 }
 
@@ -696,19 +624,11 @@ fn records_harness(texts: [&str; 2], field: RecordField) -> Harness<'static, Rec
 fn assert_another_record_commits(texts: [&str; 2], field: RecordField) {
     let mut harness = records_harness(texts, field);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Second")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Second").run();
     assert!(!harness.state().dirty, "another record is no edit");
-    harness
-        .get_by_role_and_label(Role::TextInput, "Field")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
-    harness.get_by_role_and_label(Role::Button, "First").focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Field").run();
+    harness.press(Key::Escape).run();
+    harness.focus(Role::Button, "First").run();
     assert_eq!(harness.state().texts, texts, "Escape restored the text");
     assert_eq!(
         harness.state().commits,
@@ -743,17 +663,13 @@ fn escape_reverts_to_the_shown_records_text() {
         let edit = TextField::new("Field", text).show(ui);
         (edit.committed, edit.dirty)
     });
-    harness
-        .get_by_role_and_label(Role::Button, "Second")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Second").run();
     let field = harness.get_by_role_and_label(Role::TextInput, "Field");
     field.focus();
     field.type_text("!");
     harness.run();
     assert!(harness.state().dirty);
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().texts, ["alpha", "beta"]);
 }
 
@@ -926,24 +842,13 @@ fn a_field_out_of_view_keeps_an_unread_draft_and_its_message() {
         },
     );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Name")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Backspace);
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Count")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Name").run();
+    harness.press(Key::Backspace).run();
+    harness.focus(Role::TextInput, "Count").run();
     harness.event(Event::Text("12x".to_owned()));
     harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Name")
-        .focus();
-    harness.run();
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.focus(Role::TextInput, "Name").run();
+    harness.press(Key::Tab).run();
     let message = harness.state().message.clone();
     assert!(message.is_some(), "the empty name shows its message");
     harness.state_mut().shown = false;
@@ -952,10 +857,7 @@ fn a_field_out_of_view_keeps_an_unread_draft_and_its_message() {
     harness.run();
     assert_eq!(harness.state().message, message);
     assert_eq!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Count")
-            .value()
-            .as_deref(),
+        harness.value_of(Role::TextInput, "Count").as_deref(),
         Some("12x")
     );
 }
@@ -981,8 +883,7 @@ fn the_field_names_and_describes_its_control() {
     });
     assert!(asterisk, "the label is followed by an asterisk");
     type_into(&mut harness, "Host", "db1");
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     let control = harness.get_by_role_and_label(Role::TextInput, "Host");
     assert!(control.accesskit_node().data().invalid().is_none());
     assert_eq!(
@@ -1006,14 +907,8 @@ fn fields_keep_their_own_drafts() {
         [String::new(), String::new(), String::new(), String::new()],
     );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Street")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::TextInput, "Street")
-        .type_text("Elm");
-    harness.run();
+    harness.focus(Role::TextInput, "Street").run();
+    harness.type_in(Role::TextInput, "Street", "Elm").run();
     let names: Vec<_> = harness
         .get_all_by_role_and_label(Role::TextInput, "Name")
         .collect();
@@ -1080,9 +975,8 @@ fn multiline_fields_size_by_their_rows() {
         Page::default(),
     );
     harness.run();
-    let text = |harness: &Harness<'_, Page>, role, label: &str| {
-        harness.get_by_role_and_label(role, label).rect().height()
-    };
+    let text =
+        |harness: &Harness<'_, Page>, role, label: &str| harness.rect_of(role, label).height();
     // A one-line text box fills its frame, so the rest of its height is the label's.
     let one = text(&harness, Role::TextInput, "One");
     let label = harness.state().heights[0] - one;
@@ -1098,17 +992,10 @@ fn multiline_fields_size_by_their_rows() {
     assert!(frame(&harness, 1) >= 64.0 - 0.5, "{}", frame(&harness, 1));
     assert!(frame(&harness, 3) < 64.0, "{}", frame(&harness, 3));
     for label in ["Short", "Three"] {
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, label)
-            .focus();
-        harness.run();
+        harness.focus(Role::MultilineTextInput, label).run();
         for line in ["a", "b", "c", "d", "e"] {
-            harness
-                .get_by_role_and_label(Role::MultilineTextInput, label)
-                .type_text(line);
-            harness.run();
-            harness.key_press(Key::Enter);
-            harness.run();
+            harness.type_in(Role::MultilineTextInput, label, line).run();
+            harness.press(Key::Enter).run();
         }
     }
     // The text runs past three rows, and both frames stop at three: the rest scrolls.
@@ -1174,9 +1061,7 @@ fn laid_out(layout: rusty_components::LabelLayout) -> Parts {
             .query_by_role_and_label(Role::Label, "Name")
             .or_else(|| harness.query_by_role_and_label(Role::Label, "Name:"))
             .map(|label| label.rect()),
-        input: harness
-            .get_by_role_and_label(Role::TextInput, "Name")
-            .rect(),
+        input: harness.rect_of(Role::TextInput, "Name"),
         description: painted_at(&harness, "As on the card."),
         field: *harness.state(),
     }
@@ -1320,20 +1205,8 @@ fn issues_carry_severity_message_and_validity() {
 
 /// The control frame around the text input `label`: the smallest stroked rectangle holding it.
 fn frame_around(harness: &Harness<'_, Form>, label: &str) -> egui::epaint::RectShape {
-    fn walk(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
-        if let egui::Shape::Rect(rect) = shape {
-            found.push(rect.clone());
-        } else if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, found);
-            }
-        }
-    }
-    let input = harness.get_by_role_and_label(Role::TextInput, label).rect();
-    let mut rects = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, &mut rects);
-    }
+    let input = harness.rect_of(Role::TextInput, label);
+    let rects = painted_rects(&harness.output().shapes);
     let frame = rects
         .iter()
         .filter(|rect| {
@@ -1362,9 +1235,7 @@ fn adornments_padding_and_the_frame() {
     });
     harness.run();
     let frame = frame_around(&harness, "Host").rect;
-    let input = harness
-        .get_by_role_and_label(Role::TextInput, "Host")
-        .rect();
+    let input = harness.rect_of(Role::TextInput, "Host");
     let start = crate::drawing::painted_text(&harness, "$").rect;
     let end = crate::drawing::painted_text(&harness, "kg").rect;
     assert!(
@@ -1381,9 +1252,7 @@ fn adornments_padding_and_the_frame() {
     );
     assert!(end.right() <= frame.right(), "inside the frame");
     let other = frame_around(&harness, "Other").rect;
-    let plain = harness
-        .get_by_role_and_label(Role::TextInput, "Other")
-        .rect();
+    let plain = harness.rect_of(Role::TextInput, "Other");
     assert!(
         (plain.left() - other.left() - 8.0).abs() < 0.5,
         "{plain:?} in {other:?}"
@@ -1400,11 +1269,7 @@ fn adornments_padding_and_the_frame() {
     harness.drop_at(padding);
     harness.run();
     harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Other")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::TextInput, "Other"));
 
     let mut invalid = field_harness("12", |field| field.error(Some("Not a host.")));
     invalid.run();
@@ -1422,9 +1287,7 @@ fn adornments_padding_and_the_frame() {
             .end_adornment(|ui| drop(ui.label("key")))
     });
     secret.run();
-    let reveal = secret
-        .get_by_role_and_label(Role::Button, "Show Host")
-        .rect();
+    let reveal = secret.rect_of(Role::Button, "Show Host");
     let adornment = crate::drawing::painted_text(&secret, "key").rect;
     assert!(
         reveal.right() <= adornment.left(),
@@ -1456,10 +1319,7 @@ fn a_press_in_a_zoomed_field_keeps_its_focus() {
         let field = harness.get_by_role_and_label(Role::TextInput, "Name");
         (field.is_focused(), field.rect())
     };
-    harness
-        .get_by_role_and_label(Role::TextInput, "Name")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Name").run();
     let ctx = harness.ctx.clone();
     let shown = name(&harness).1;
     let layer = ctx.memory(|memory| {
@@ -1473,20 +1333,10 @@ fn a_press_in_a_zoomed_field_keeps_its_focus() {
     for (at, stays) in [(place, true), (egui::pos2(590.0, 390.0), false)] {
         harness.event(Event::PointerMoved(at));
         harness.run();
-        harness.event(Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed: true,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(primary(at, true));
         harness.run();
         assert_eq!(name(&harness).0, stays, "pressed at {at}");
-        harness.event(Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(primary(at, false));
         harness.run();
     }
 }
