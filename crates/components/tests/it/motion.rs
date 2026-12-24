@@ -642,6 +642,66 @@ fn save_status_fades_each_new_phase_in() {
     );
 }
 
+/// The alpha of the skeleton's fill at `time`, drawn alone in `ctx`.
+fn skeleton_alpha_at(ctx: &egui::Context, time: f64, animated: bool) -> u8 {
+    let input = egui::RawInput {
+        time: Some(time),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        ui.add(Skeleton::new().animated(animated));
+    });
+    output.textures_delta.clear();
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| {
+            if let Shape::Rect(rect) = &clipped.shape {
+                Some(rect.fill.a())
+            } else {
+                None
+            }
+        })
+        .unwrap_or_default()
+}
+
+// RC-SKELETON-1.3: a skeleton pulses to 45% opacity and back over the loop duration, unless
+// `animated(false)`.
+#[test]
+fn skeleton_pulses_to_45_percent_and_back() {
+    let ctx = egui::Context::default();
+    let tokens = Theme::of_ctx(&ctx).tokens;
+    let full = Theme::of_ctx(&ctx).border().a();
+    let period = f64::from(tokens.duration_loop);
+    let start = 3.0 * period;
+    let pulse: Vec<u8> = (0..=20)
+        .map(|step| skeleton_alpha_at(&ctx, start + period * f64::from(step) / 20.0, true))
+        .collect();
+    assert_eq!(pulse[0], full, "{pulse:?}");
+    assert_eq!(pulse[20], full, "{pulse:?}");
+    let lowest = (f32::from(full) * 0.45).round() as i32;
+    assert!(
+        (i32::from(pulse[10]) - lowest).abs() <= 1,
+        "half way it is at 45%: {pulse:?}"
+    );
+    assert!(
+        pulse[..=10].windows(2).all(|pair| pair[1] <= pair[0]),
+        "{pulse:?}"
+    );
+    assert!(
+        pulse[10..].windows(2).all(|pair| pair[1] >= pair[0]),
+        "{pulse:?}"
+    );
+    let still: Vec<u8> = (0..=20)
+        .map(|step| skeleton_alpha_at(&ctx, start + period * f64::from(step) / 20.0, false))
+        .collect();
+    assert_eq!(
+        still,
+        vec![full; 21],
+        "animated(false) holds the border color"
+    );
+}
+
 // RC-DRAWER-2.3: a drawer released past a third of its size leaves from where it was let go, and
 // opens in its place again.
 #[test]

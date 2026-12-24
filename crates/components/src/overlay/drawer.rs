@@ -321,6 +321,11 @@ impl<'a> Drawer<'a> {
     ) {
         let theme = Theme::of(ui);
         let panel = ui.max_rect();
+        // Header, body and footer meet with no gap: their paddings are the whole space between
+        // them (RC-DRAWER-1.4). Each part gets the spacing back inside it.
+        let spacing = ui.spacing().clone();
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.spacing_mut().interact_size.y = 0.0;
         if self.title.is_some() || self.close_button {
             // `.ui-drawer__header`: padding 16px 16px 8px, gap 12px.
             egui::Frame::new()
@@ -331,6 +336,7 @@ impl<'a> Drawer<'a> {
                     bottom: 8,
                 })
                 .show(ui, |ui| {
+                    *ui.spacing_mut() = spacing.clone();
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 12.0;
@@ -369,6 +375,7 @@ impl<'a> Drawer<'a> {
                         bottom: 16,
                     })
                     .show(ui, |ui| {
+                        *ui.spacing_mut() = spacing.clone();
                         ui.set_width(ui.available_width());
                         content(ui, close);
                     });
@@ -381,6 +388,7 @@ impl<'a> Drawer<'a> {
             egui::Frame::new()
                 .inner_margin(Margin::symmetric(16, 12))
                 .show(ui, |ui| {
+                    *ui.spacing_mut() = spacing.clone();
                     ui.set_width(ui.available_width());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;

@@ -416,9 +416,48 @@ impl<'a> Message<'a> {
                     }
                     let inner = body(ui);
                     if let Some(footer) = self.footer {
-                        ui.horizontal_wrapped(|ui| {
+                        // `.ui-message__footer { gap: 4px }`, against the end edge for an end
+                        // message. Laid out left to right after last frame's spare room, so the
+                        // items keep their order (a right-to-left row would reverse them).
+                        let width_id = ui.unique_id().with("footer-width");
+                        let end = self.align == MessageAlign::End;
+                        let room = ui.available_width();
+                        let last: Option<f32> =
+                            crate::common::memory::recall_drawn(ui.ctx(), width_id);
+                        // Items that fit on one line are laid out on it, measured exactly; only
+                        // a footer wider than the message wraps (between items).
+                        let fits = last.is_none_or(|last| last <= room);
+                        let spare = match last {
+                            Some(last) if end && fits => room - last,
+                            Some(_) | None => 0.0,
+                        };
+                        let layout = if fits {
+                            Layout::left_to_right(Align::Center)
+                        } else {
+                            Layout::left_to_right(Align::Center).with_main_wrap(true)
+                        };
+                        ui.allocate_ui_with_layout(vec2(room, 0.0), layout, |ui| {
                             ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                            // An end footer not measured yet stays hidden for its first frame,
+                            // rather than flash at the start edge; discarding the pass instead
+                            // would replay its input, and run a press in the footer twice.
+                            if end && last.is_none() {
+                                ui.set_invisible();
+                            }
+                            ui.add_space(spare);
+                            let start = ui.cursor().min.x;
                             footer(ui);
+                            // A wrapping row claims its whole width, so it keeps the width the
+                            // footer took on one line: it wraps until the message is that wide.
+                            let used = match last {
+                                Some(last) if !fits => last,
+                                Some(_) | None => ui.min_rect().right() - start,
+                            };
+                            crate::common::memory::keep_drawn(ui.ctx(), width_id, used);
+                            if end && last.is_none_or(|last| (last - used).abs() > 0.5) {
+                                ui.ctx().request_repaint();
+                            }
                         });
                     }
                     inner

@@ -274,7 +274,7 @@ impl<'a> ListRowContent<'a> {
                     let corner = rusty_theme::radius(tokens.radius);
                     painter.add(
                         egui::epaint::RectShape::filled(rect, corner, Color32::WHITE)
-                            .with_texture(texture, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0))),
+                            .with_texture(texture, square_crop(painter, texture)),
                     );
                 }
             }
@@ -1012,4 +1012,26 @@ impl List {
             navigated_past_start,
         }
     }
+}
+
+/// The middle square of `texture`, as `object-fit: cover` shows a picture in a square: the
+/// whole texture when its size is unknown.
+fn square_crop(painter: &Painter, texture: TextureId) -> Rect {
+    let resolution = painter
+        .ctx()
+        .tex_manager()
+        .read()
+        .meta(texture)
+        .map(|meta| meta.resolution);
+    let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+    let Some([width, height]) = resolution else {
+        return whole;
+    };
+    let (width, height) = (width as f32, height as f32);
+    if width <= 0.0 || height <= 0.0 {
+        return whole;
+    }
+    let square = width.min(height);
+    let (x, y) = ((1.0 - square / width) / 2.0, (1.0 - square / height) / 2.0);
+    Rect::from_min_max(pos2(x, y), pos2(1.0 - x, 1.0 - y))
 }

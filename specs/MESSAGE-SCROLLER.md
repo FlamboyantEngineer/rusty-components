@@ -45,5 +45,6 @@ caller attributes.
   top (`ScrollerEdge::Start`, "Scroll backward" by default, an up arrow) or bottom (`End`, "Jump to
   latest", a down arrow), shown while that edge is out of view; pressing it scrolls the edge into
   view at once, reports the edge in `ScrollerResponse::jumped` and returns focus to the viewport.
-- **2.3** Observers of its own window: not applicable. egui measures every row as it draws it, in
-  whichever viewport it is drawn.
+
+ui-components' observers of the scroller's own window have no counterpart: egui measures every row
+as it draws it, in whichever viewport it is drawn.

@@ -668,3 +668,157 @@ fn rules_no_value_meets_say_so() {
         }
     }
 }
+
+/// The filled rectangles painted in the last frame, inside shape lists too: box and fill.
+fn filled_rects(harness: &Harness<'_, One>) -> Vec<(egui::Rect, egui::Color32)> {
+    fn walk(shape: &egui::Shape, found: &mut Vec<(egui::Rect, egui::Color32)>) {
+        if let egui::Shape::Rect(rect) = shape {
+            found.push((rect.rect, rect.fill));
+        } else if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(shape, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        walk(&clipped.shape, &mut found);
+    }
+    found
+}
+
+// RC-NUMBER-FIELD-1.3: one frame as tall as a control of its size; the input sits 8 px inside;
+// with `show_stepper` square buttons (`height - 2px`) inside the frame on the surface fill, with a
+// border toward the input, a hover fill, and the minus or plus glyph at the field's icon size.
+#[test]
+fn the_number_frame_and_its_stepper() {
+    for size in [
+        rusty_components::Size::Sm,
+        rusty_components::Size::Md,
+        rusty_components::Size::Lg,
+    ] {
+        let mut harness = harness(Some(d("12")), move |value| {
+            NumberField::new("Amount", value)
+                .show_stepper(true)
+                .size(size)
+        });
+        harness.run();
+        let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+        let tokens = theme.tokens;
+        let height = size.control_height(tokens);
+        let decrease = harness
+            .get_by_role_and_label(Role::Button, "Decrease Amount")
+            .rect();
+        let increase = harness
+            .get_by_role_and_label(Role::Button, "Increase Amount")
+            .rect();
+        for button in [decrease, increase] {
+            assert!(
+                (button.width() - (height - 2.0)).abs() < 0.01
+                    && (button.height() - (height - 2.0)).abs() < 0.01,
+                "{size:?}: square buttons: {button:?}"
+            );
+        }
+        let frame = egui::Rect::from_min_max(
+            decrease.min - egui::vec2(1.0, 1.0),
+            increase.max + egui::vec2(1.0, 1.0),
+        );
+        assert!(
+            (frame.height() - height).abs() < 0.01,
+            "{size:?}: one control tall"
+        );
+        let fills = filled_rects(&harness);
+        assert!(
+            fills.contains(&(decrease, theme.surface()))
+                && fills.contains(&(increase, theme.surface())),
+            "{size:?}: the buttons are on the surface fill"
+        );
+        let borders: Vec<f32> = harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::LineSegment { points, stroke } = &clipped.shape
+                    && stroke.color == theme.border()
+                    && (points[0].x - points[1].x).abs() < 0.01
+                {
+                    Some(points[0].x)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(
+            borders,
+            [decrease.right() + 0.5, increase.left() - 0.5],
+            "{size:?}: a border toward the input"
+        );
+        let text = crate::drawing::painted_text(&harness, "12").rect;
+        assert!(
+            (text.left() - (decrease.right() + 1.0) - 8.0).abs() < 0.5,
+            "{size:?}: the input's 8 px padding: {text:?} after {decrease:?}"
+        );
+        let icon = match size {
+            rusty_components::Size::Xs | rusty_components::Size::Sm => tokens.icon_size_sm,
+            rusty_components::Size::Md => tokens.icon_size_md,
+            rusty_components::Size::Lg => tokens.icon_size_lg,
+        };
+        for (button, glyph) in [
+            (decrease, rusty_components::Glyph::Minus),
+            (increase, rusty_components::Glyph::Plus),
+        ] {
+            let inside: Vec<egui::epaint::ClippedShape> = harness
+                .output()
+                .shapes
+                .iter()
+                .filter(|clipped| button.contains_rect(clipped.shape.visual_bounding_rect()))
+                .cloned()
+                .collect();
+            crate::drawing::assert_draws_glyph(
+                &crate::drawing::outline(&inside, theme.text()),
+                glyph,
+                icon,
+                theme.text(),
+                &format!("{size:?} {glyph:?}"),
+            );
+        }
+        harness
+            .get_by_role_and_label(Role::Button, "Increase Amount")
+            .hover();
+        harness.run();
+        assert!(
+            filled_rects(&harness).contains(&(increase, theme.hover())),
+            "{size:?}: a hover fill"
+        );
+    }
+}
+
+// RC-NUMBER-FIELD-4.1: the field draws the label, required marker, description and message line
+// of the shared field, names the input by the label and describes it by the description and the
+// message.
+#[test]
+fn the_number_field_is_a_whole_field() {
+    let mut harness = harness(Some(d("5000")), |value| {
+        NumberField::new("Amount", value)
+            .required(true)
+            .description("Whole euros only.")
+            .error(Some("Too large."))
+    });
+    harness.run();
+    harness.run();
+    for text in ["Amount", "Whole euros only.", "Too large."] {
+        crate::drawing::painted_text(&harness, text);
+    }
+    assert!(
+        crate::drawing::painted_texts(&harness)
+            .iter()
+            .any(|text| text.text.contains('*')),
+        "the required marker"
+    );
+    let input = harness.get_by_role_and_label(Role::TextInput, "Amount");
+    let description = input.accesskit_node().description().unwrap_or_default();
+    assert!(
+        description.contains("Whole euros only.") && description.contains("Too large."),
+        "{description:?}"
+    );
+}

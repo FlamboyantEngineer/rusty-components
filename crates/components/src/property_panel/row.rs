@@ -608,11 +608,15 @@ impl PropertyStrip {
 
     /// Draws the strip; `cells` draws its [`PropertyStripCell`]s.
     pub fn show<R>(self, ui: &mut Ui, cells: impl FnOnce(&mut Ui) -> R) -> R {
-        ui.horizontal_wrapped(|ui| {
-            // `.ui-property-strip { gap: 8px }`.
-            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-            cells(ui)
-        })
+        // `.ui-property-strip { display: inline-flex; flex-wrap: wrap; gap: 8px }`: the cells of
+        // a line start at its top, as flex items stretch.
+        ui.with_layout(
+            Layout::left_to_right(Align::Min).with_main_wrap(true),
+            |ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                cells(ui)
+            },
+        )
         .inner
     }
 }
@@ -637,13 +641,29 @@ impl PropertyStripCell {
 
     /// Draws the cell; `control` draws its control, which names itself.
     pub fn show<R>(self, ui: &mut Ui, control: impl FnOnce(&mut Ui) -> R) -> R {
-        ui.horizontal(|ui| {
-            // `.ui-property-strip-cell { gap: 4px }`.
-            ui.spacing_mut().item_spacing.x = 4.0;
-            paint_letter(ui, &self.letter, &self.label);
-            control(ui)
-        })
-        .inner
+        // The strip wraps a cell that no longer fits onto the next line: the cell asks for last
+        // frame's width, which a wrapping row measures against the room left in it.
+        let width_id = ui.make_persistent_id(("property-strip-cell", &self.letter, &self.label));
+        let last: Option<f32> = crate::common::memory::recall_drawn(ui.ctx(), width_id);
+        let inner = ui.allocate_ui_with_layout(
+            // As `ui.horizontal`, at least a control's height, so cells line up on one line.
+            vec2(last.unwrap_or(0.0), ui.spacing().interact_size.y),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                // `.ui-property-strip-cell { gap: 4px }`.
+                ui.spacing_mut().item_spacing.x = 4.0;
+                paint_letter(ui, &self.letter, &self.label);
+                control(ui)
+            },
+        );
+        let width = inner.response.rect.width();
+        crate::common::memory::keep_drawn(ui.ctx(), width_id, width);
+        if last.is_none_or(|last| (last - width).abs() > 0.5) {
+            // Next frame, not a discarded pass: a replayed pass would run the control's edits
+            // twice.
+            ui.ctx().request_repaint();
+        }
+        inner.inner
     }
 }
 

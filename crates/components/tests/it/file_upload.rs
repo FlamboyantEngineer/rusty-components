@@ -855,6 +855,129 @@ fn files_not_committed_are_marked_added() {
     assert!(!marked.iter().any(|row| row.contains_rect(report)));
 }
 
+/// A file upload listing `files`, with the test pictures' loader.
+fn listing(files: Vec<FileUploadItem>) -> Harness<'static, (Vec<FileUploadItem>, bool)> {
+    let mut harness = Harness::new_ui_state(
+        |ui, (files, installed): &mut (Vec<FileUploadItem>, bool)| {
+            if !*installed {
+                ui.ctx()
+                    .add_image_loader(Arc::new(crate::collections::TestPictures::default()));
+                *installed = true;
+            }
+            let _shown = FileUpload::new("Upload files").files(files).show(ui);
+        },
+        (files, false),
+    );
+    harness.run_steps(3);
+    harness
+}
+
+/// The shapes painted in the row of the file named `name`, before its name.
+fn before_name<S>(harness: &Harness<'_, S>, name: &str) -> Vec<egui::epaint::ClippedShape> {
+    let text = crate::drawing::painted_text(harness, name).rect;
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| {
+            let bounds = clipped.shape.visual_bounding_rect();
+            bounds.is_finite()
+                && (bounds.center().y - text.center().y).abs() < 12.0
+                && bounds.right() <= text.left()
+                && bounds.width() < 40.0
+        })
+        .cloned()
+        .collect()
+}
+
+/// RC-FILE-UPLOAD-3.5: a file with a preview shows it as a 24 px thumbnail; one that cannot load
+/// shows the type glyph.
+#[test]
+fn previews_show_a_thumbnail_or_the_type_glyph() {
+    let harness = listing(vec![
+        FileUploadItem::new("a", "harbor.png")
+            .mime("image/png")
+            .preview("pic://small"),
+        FileUploadItem::new("b", "lost.png")
+            .mime("image/png")
+            .preview("pic://gone"),
+        FileUploadItem::new("c", "notes.pdf").mime("application/pdf"),
+    ]);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let thumbnails: Vec<egui::Rect> = before_name(&harness, "harbor.png")
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.brush.is_some()
+            {
+                Some(rect.rect)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(thumbnails.len(), 1, "{thumbnails:?}");
+    assert!((thumbnails[0].size() - egui::Vec2::splat(24.0)).length() < 0.01);
+    for (name, glyph) in [
+        ("lost.png", rusty_components::Glyph::FileBadgeImage),
+        ("notes.pdf", rusty_components::Glyph::Document),
+    ] {
+        crate::drawing::assert_draws_glyph(
+            &crate::drawing::outline(&before_name(&harness, name), theme.muted()),
+            glyph,
+            theme.tokens.icon_size_md,
+            theme.muted(),
+            name,
+        );
+    }
+}
+
+/// RC-FILE-UPLOAD-3.9: a file marked `added` has a success border and tint.
+#[test]
+fn an_added_file_has_a_success_border_and_tint() {
+    let harness = listing(vec![
+        FileUploadItem::new("a", "old.pdf").mime("application/pdf"),
+        FileUploadItem::new("b", "new.pdf")
+            .mime("application/pdf")
+            .added(true),
+    ]);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let success = theme.tokens.success.color();
+    let frame_of = |name: &str| {
+        let text = crate::drawing::painted_text(&harness, name).rect;
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::Rect(rect) = &clipped.shape
+                    && rect.stroke.width > 0.0
+                    && rect.rect.contains_rect(text)
+                {
+                    Some((rect.rect.area(), rect.fill, rect.stroke))
+                } else {
+                    None
+                }
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, fill, stroke)| (fill, stroke))
+    };
+    assert_eq!(
+        frame_of("new.pdf"),
+        Some((
+            theme.tint(success, theme.tokens.tint_subtle),
+            egui::Stroke::new(1.0, success)
+        ))
+    );
+    assert_eq!(
+        frame_of("old.pdf"),
+        Some((
+            egui::Color32::TRANSPARENT,
+            egui::Stroke::new(1.0, theme.border())
+        ))
+    );
+}
+
 // RC-FOCUS-3.3: a file let go while the list is not drawn stays where it was, and no line shows a
 // place to land.
 #[test]

@@ -605,6 +605,148 @@ fn a_repeated_id_is_switched_off_at_once() {
     assert_eq!(harness.state().values, ["apple"]);
 }
 
+/// Every rectangle painted, inside shape lists too: its box, fill, stroke and shadow blur.
+fn all_rects(shapes: &[egui::epaint::ClippedShape]) -> Vec<egui::epaint::RectShape> {
+    fn walk(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
+        if let egui::Shape::Rect(rect) = shape {
+            found.push(rect.clone());
+        } else if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(shape, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in shapes {
+        walk(&clipped.shape, &mut found);
+    }
+    found
+}
+
+// RC-COMBOBOX-2.7: the list floats 4 px below the field at the field's width, in the raised panel
+// with the border and shadow, and scrolls within 320 px.
+#[test]
+fn the_list_floats_under_the_field_in_a_raised_panel() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(500.0, 800.0))
+        .build_ui_state(
+            |ui, picks: &mut Picks| {
+                let many: Vec<PickerOption> = (0..40)
+                    .map(|index| PickerOption::new(format!("o{index}"), format!("Option {index}")))
+                    .collect();
+                // Away from the window's edge, which the list keeps its distance from.
+                egui::Frame::new().inner_margin(40).show(ui, |ui| {
+                    let response = Combobox::single("many", &mut picks.value)
+                        .label("Fruit")
+                        .default_items(many)
+                        .show(ui);
+                    record(picks, &response);
+                });
+            },
+            Picks::default(),
+        );
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Show suggestions")
+        .click();
+    harness.run();
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let input = harness
+        .get_by_role_and_label(Role::ComboBox, "Fruit")
+        .rect();
+    let rects = all_rects(&harness.output().shapes);
+    let field = rects
+        .iter()
+        .filter(|rect| rect.stroke.width > 0.0 && rect.rect.contains_rect(input))
+        .map(|rect| rect.rect)
+        .min_by(|a, b| a.area().total_cmp(&b.area()))
+        .unwrap_or(egui::Rect::NOTHING);
+    let panel = rects
+        .iter()
+        .find(|rect| rect.fill == theme.raised() && rect.rect.top() > field.bottom())
+        .cloned();
+    let Some(panel) = panel else {
+        panic!("a raised panel under {field:?}: {rects:?}");
+    };
+    assert!(
+        (panel.rect.top() - field.bottom() - 4.0).abs() < 0.5,
+        "4 px below the field: {:?} under {field:?}",
+        panel.rect
+    );
+    assert!(
+        (panel.rect.left() - field.left()).abs() < 0.5,
+        "{:?} under {field:?}, input {input:?}",
+        panel.rect
+    );
+    assert!(
+        (panel.rect.width() - field.width()).abs() < 0.5,
+        "the field's width"
+    );
+    assert_eq!(panel.stroke, egui::Stroke::new(1.0, theme.border()));
+    assert!(
+        rects
+            .iter()
+            .any(|rect| rect.blur_width > 0.0 && rect.rect.intersects(panel.rect)),
+        "the panel casts its shadow"
+    );
+    assert!(
+        // The list scrolls inside the panel's 1 px border.
+        (panel.rect.height() - 2.0 - 320.0).abs() < 0.5,
+        "it scrolls within 320 px: {:?}",
+        panel.rect
+    );
+}
+
+// RC-COMBOBOX-3.5: a chip draws its option's icon before its label.
+#[test]
+fn a_chip_draws_its_options_icon_before_its_label() {
+    let mut harness = Harness::new_ui_state(
+        |ui, picks: &mut Picks| {
+            let response = Combobox::multiple("weather", &mut picks.values)
+                .label("Weather")
+                .default_items([
+                    PickerOption::new("sun", "Sunny").icon(rusty_components::Glyph::Sun),
+                    PickerOption::new("rain", "Rainy"),
+                ])
+                .show(ui);
+            record(picks, &response);
+        },
+        Picks {
+            values: vec!["sun".to_owned()],
+            ..Picks::default()
+        },
+    );
+    harness.run();
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let chip = harness.get_by_role_and_label(Role::Label, "Sunny").rect();
+    let label = crate::drawing::painted_text(&harness, "Sunny").rect;
+    let before_label: Vec<egui::epaint::ClippedShape> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| {
+            let bounds = clipped.shape.visual_bounding_rect();
+            chip.contains_rect(bounds) && bounds.right() <= label.left() + 0.5
+        })
+        .cloned()
+        .collect();
+    crate::drawing::assert_draws_glyph(
+        &crate::drawing::outline(&before_label, theme.muted()),
+        rusty_components::Glyph::Sun,
+        14.0,
+        theme.muted(),
+        "the chip's icon",
+    );
+    assert!(
+        crate::drawing::painted_texts(&harness)
+            .iter()
+            .all(|text| text.text != "Rainy"),
+        "an option without a chip draws nothing"
+    );
+}
+
 // RC-COMBOBOX-2.6: a list whose options are all disabled is not an empty one: it opens and shows
 // them.
 #[test]

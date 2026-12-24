@@ -45,7 +45,11 @@ pub(crate) fn chips(
     let font = theme.font(font_size, Weight::Regular);
     let mut removed = None;
     for (chosen_id, label, icon, avatar) in chosen {
-        let text = galley(ui, label.as_str(), font.clone());
+        // A group's name is set in italics on its chip too
+        // (`.ui-people-picker__person[data-kind='group']`, RC-PEOPLE-PICKER-2.2).
+        let group = avatar.as_ref().is_some_and(|avatar| avatar.group);
+        let text = egui::RichText::new(label.as_str());
+        let text = galley(ui, if group { text.italics() } else { text }, font.clone());
         // A person's avatar fills the 16 px chip icon box (`.ui-people-picker__avatar`).
         let icon_room = if avatar.is_some() {
             16.0 + 4.0

@@ -398,3 +398,33 @@ fn the_picker_opens_at_its_top_in_a_short_window() {
         }
     }
 }
+
+/// RC-COLOR-FIELD-1.1: without a value the field holds nothing, opening and closing the picker
+/// leaves it empty, and Clear returns to that empty state.
+#[test]
+fn an_empty_field_holds_nothing_and_clear_returns_to_it() {
+    let mut harness = field(None, |field| field);
+    harness.run();
+    assert_eq!(harness.state().value, None);
+    assert_eq!(trigger_text(&harness), "No color");
+    open(&mut harness);
+    assert!(harness.state().open);
+    harness.key_press(Key::Escape);
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().value, None, "looking does not pick a color");
+    assert_eq!(harness.state().changes, 0);
+    assert_eq!(trigger_text(&harness), "No color");
+
+    let mut harness = field(Some("#3366ff"), |field| field);
+    open(&mut harness);
+    harness.get_by_role_and_label(Role::Button, "Clear").click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().value, None);
+    assert_eq!(
+        trigger_text(&harness),
+        "No color",
+        "Clear returns to the empty field"
+    );
+}

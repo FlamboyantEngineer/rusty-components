@@ -354,3 +354,146 @@ fn a_date_rules_calendar_opens_on_today() {
     harness.run();
     assert!(harness.query_all_by_label("June 2026").next().is_some());
 }
+
+/// Every id in `group`, depth first, the group's own first.
+fn all_ids(group: &ConditionGroup) -> Vec<String> {
+    let mut ids = vec![group.id.clone()];
+    for node in &group.rules {
+        match node {
+            ConditionNode::Rule(rule) => ids.push(rule.id.clone()),
+            ConditionNode::Group(inner) => ids.extend(all_ids(inner)),
+        }
+    }
+    ids
+}
+
+// RC-CONDITION-BUILDER-1.1: a new group is an empty And group; the builder edits the caller's
+// tree in place, reports `changed`, and every node it adds or copies takes a `rule-n` or
+// `group-n` id that no node of the tree holds.
+#[test]
+fn the_builder_edits_the_tree_in_place_under_fresh_ids() {
+    let empty = ConditionGroup::new("root");
+    assert_eq!(empty.combinator, ConditionCombinator::And);
+    assert_eq!(empty.rules.len(), 0);
+    let mut tree = tree();
+    tree.rules.push(rule(
+        "rule-1",
+        "name",
+        FilterOperator::Contains,
+        FilterValue::Text("x".to_owned()),
+    ));
+    if let Some(ConditionNode::Group(group)) = tree.rules.get_mut(1) {
+        group.id = "group-1".to_owned();
+    }
+    let mut harness = builder(tree);
+    harness.run();
+    assert_eq!(harness.state().changes, 0, "drawing changes nothing");
+    let before = all_ids(&harness.state().tree);
+    harness
+        .get_all_by_role_and_label(Role::Button, "Add rule")
+        .last()
+        .expect("root add rule")
+        .click();
+    harness.run();
+    harness.run();
+    assert_eq!(harness.state().changes, 1);
+    let after = all_ids(&harness.state().tree);
+    let added: Vec<&String> = after.iter().filter(|id| !before.contains(id)).collect();
+    let [added] = added[..] else {
+        panic!("one new id: {after:?}")
+    };
+    assert!(added.starts_with("rule-") && added != "rule-1", "{added}");
+    // Duplicate the nested group: the copy and its rules all take fresh ids.
+    harness
+        .get_all_by_label("Actions")
+        .nth(1)
+        .expect("the group's menu")
+        .click();
+    harness.run();
+    harness.get_by_label("Duplicate").click();
+    harness.run();
+    harness.run();
+    let copied = all_ids(&harness.state().tree);
+    let fresh: Vec<&String> = copied.iter().filter(|id| !after.contains(id)).collect();
+    assert_eq!(fresh.len(), 3, "the group and its two rules: {copied:?}");
+    assert!(
+        fresh
+            .iter()
+            .any(|id| id.starts_with("group-") && *id != "group-1")
+    );
+    assert_eq!(fresh.iter().filter(|id| id.starts_with("rule-")).count(), 2);
+    let mut unique = copied.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), copied.len(), "no id twice");
+}
+
+fn secondary_click(harness: &mut Harness<'_, Host>, at: egui::Pos2) {
+    harness.hover_at(at);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    harness.run();
+}
+
+// RC-CONDITION-BUILDER-1.8: a secondary click on a rule or a nested group opens its actions as a
+// context menu, the innermost node's only.
+#[test]
+fn a_secondary_click_opens_the_innermost_nodes_actions() {
+    let mut harness = builder(tree());
+    harness.run();
+    // Group nodes carry no rect: press beside each node's own menu button, in the row's gap or
+    // the group's padding. Down the page: a's menu, the group's, then b's and c's.
+    let menus = |harness: &Harness<'_, Host>| {
+        let mut menus: Vec<egui::Rect> = harness
+            .get_all_by_label("Actions")
+            .map(|node| node.rect())
+            .collect();
+        menus.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        menus
+    };
+    let inner_rule = menus(&harness)[2];
+    secondary_click(
+        &mut harness,
+        egui::pos2(inner_rule.left() - 3.0, inner_rule.center().y),
+    );
+    assert_eq!(harness.query_all_by_label("Move up").count(), 1, "one menu");
+    assert!(
+        harness
+            .get_by_label("Move up")
+            .accesskit_node()
+            .is_disabled(),
+        "the inner rule is first in its group"
+    );
+    harness.get_by_label("Delete").click();
+    harness.run();
+    harness.run();
+    let tree = &harness.state().tree;
+    assert_eq!(ids(tree), ["a", "g"], "the root keeps its nodes");
+    let Some(ConditionNode::Group(group)) = tree.rules.get(1) else {
+        panic!("the group stays")
+    };
+    assert_eq!(ids(group), ["c"]);
+
+    let group_menu = menus(&harness)[1];
+    secondary_click(
+        &mut harness,
+        egui::pos2(group_menu.right() + 5.0, group_menu.center().y),
+    );
+    assert!(
+        !harness
+            .get_by_label("Move up")
+            .accesskit_node()
+            .is_disabled(),
+        "the group is second at the root"
+    );
+    harness.get_by_label("Move up").click();
+    harness.run();
+    harness.run();
+    assert_eq!(ids(&harness.state().tree), ["g", "a"]);
+}

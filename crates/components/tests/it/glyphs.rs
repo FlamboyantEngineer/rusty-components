@@ -78,3 +78,44 @@ fn custom_button_and_tree_glyphs_are_decorative() {
     assert!(size.y > 0.0 && (size.x - 2.0 * size.y).abs() < 0.01);
     assert!(mesh.vertices.iter().all(|v| v.color == Color32::WHITE));
 }
+
+/// RC-GLYPH-1.1: every source glyph is there once, under its export's name, with path data from
+/// each of the five source files.
+#[test]
+fn the_set_holds_every_source_glyph_by_name() {
+    let names: Vec<&str> = Glyph::ALL.iter().map(|glyph| glyph.name()).collect();
+    let mut unique = names.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), names.len(), "each name is used once");
+    for (glyph, name) in Glyph::ALL.iter().zip(&names) {
+        assert!(
+            name.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+                && name.chars().all(|c| c.is_ascii_alphanumeric()),
+            "{name} is the export's camel-case name"
+        );
+        assert!(!glyph.path().is_empty(), "{name} has path data");
+    }
+    // One glyph from each source file.
+    assert_eq!(Glyph::Check.name(), "check", "from checkPath");
+    assert_eq!(Glyph::ArrowPath.name(), "arrowPath", "from arrowPathPath");
+    assert_eq!(Glyph::Orbit.name(), "orbit", "from orbitStrokes");
+    assert_eq!(Glyph::FileBadgeImage.name(), "fileBadgeImage");
+    assert_eq!(Glyph::TextAlignLeft.name(), "textAlignLeft");
+    assert!(
+        Glyph::Orbit.strokes().len() > 1,
+        "the orbit is several strokes"
+    );
+    assert!(
+        !Glyph::BorderAll.strokes().is_empty(),
+        "table borders are strokes"
+    );
+    let board = Glyph::CircuitBoard.strokes();
+    assert!(
+        board.iter().all(|stroke| stroke.color.is_some()),
+        "the circuit board keeps its full colors"
+    );
+    // The Heroicons MIT notice travels with the generated paths.
+    let source = include_str!("../../src/glyph/generated.rs");
+    assert!(source.contains("MIT License") && source.contains("Tailwind Labs"));
+}

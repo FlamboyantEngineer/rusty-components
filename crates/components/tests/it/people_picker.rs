@@ -169,3 +169,118 @@ fn multiple_people_as_chips() {
     assert_eq!(harness.state().results, Vec::<PickerPerson>::new());
     harness.get_by_label("Ben Ortiz");
 }
+
+/// The side of the filled square painted under the text `initials`.
+fn avatar_under(harness: &Harness<'_, State>, initials: &str) -> f32 {
+    let at = crate::drawing::painted_text(harness, initials)
+        .rect
+        .center();
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.rect.contains(at)
+                && (rect.rect.width() - rect.rect.height()).abs() < 0.01
+            {
+                Some(rect.rect.width())
+            } else {
+                None
+            }
+        })
+        .fold(f32::INFINITY, f32::min)
+}
+
+/// RC-PEOPLE-PICKER-2.1: each option shows the person's avatar (`xs`, `sm` or `md` for a `sm`, `md`
+/// or `lg` picker), their name and description, and is named by them.
+#[test]
+fn options_show_avatar_name_and_description() {
+    for (size, side) in [
+        (rusty_components::Size::Sm, 20.0),
+        (rusty_components::Size::Md, 24.0),
+        (rusty_components::Size::Lg, 32.0),
+    ] {
+        let mut harness = Harness::new_ui_state(
+            move |ui, state: &mut State| {
+                let _shown = PeoplePicker::single("People", &mut state.one)
+                    .size(size)
+                    .recent(directory())
+                    .show(ui);
+            },
+            State::default(),
+        );
+        open(&mut harness);
+        harness.get_by_role_and_label(Role::ListBoxOption, "Ben Ortiz Design");
+        crate::drawing::painted_text(&harness, "Ben Ortiz");
+        crate::drawing::painted_text(&harness, "Design");
+        let drawn = avatar_under(&harness, "BO");
+        assert!((drawn - side).abs() < 0.01, "{size:?}: a {drawn} px avatar");
+    }
+}
+
+/// RC-PEOPLE-PICKER-2.2: a group is drawn with the group glyph and its name in italics, on the row
+/// and on the chip.
+#[test]
+fn groups_draw_their_glyph_and_italic_name() {
+    let mut harness = picker(true, None, &["g1"]);
+    harness.run();
+    harness.run();
+    let chip = harness
+        .get_by_role_and_label(Role::Label, "Design team")
+        .rect();
+    let painted = crate::drawing::painted_texts(&harness);
+    let on_chip = painted
+        .iter()
+        .find(|text| text.text == "Design team" && chip.contains_rect(text.rect));
+    assert!(
+        on_chip.is_some_and(|text| text.format.italics),
+        "the chip's name is italic"
+    );
+    let assert_group_glyph =
+        |harness: &Harness<'_, State>, within: egui::Rect, glyph_side: f32, what: &str| {
+            let inside: Vec<egui::epaint::ClippedShape> = harness
+                .output()
+                .shapes
+                .iter()
+                .filter(|clipped| {
+                    !matches!(clipped.shape, egui::Shape::Text(_) | egui::Shape::Rect(_))
+                        && within.contains_rect(clipped.shape.visual_bounding_rect())
+                })
+                .cloned()
+                .collect();
+            let color = inside.iter().find_map(|clipped| {
+                if let egui::Shape::Path(path) = &clipped.shape
+                    && let egui::epaint::ColorMode::Solid(color) = path.stroke.color
+                {
+                    Some(color)
+                } else {
+                    None
+                }
+            });
+            let Some(color) = color else {
+                panic!("{what}: a glyph is drawn in {within:?}");
+            };
+            crate::drawing::assert_draws_glyph(
+                &crate::drawing::outline(&inside, color),
+                rusty_components::Glyph::Users,
+                glyph_side,
+                color,
+                what,
+            );
+        };
+    // The glyph takes 60% of the avatar: 16 px on a chip, 24 px on a row of a medium picker.
+    assert_group_glyph(&harness, chip, 16.0 * 0.6, "the chip");
+    open(&mut harness);
+    let row = harness
+        .get_by_role_and_label(Role::ListBoxOption, "Design team 6 members")
+        .rect();
+    let in_row = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .find(|text| text.text == "Design team" && row.contains_rect(text.rect));
+    assert!(
+        in_row.is_some_and(|text| text.format.italics),
+        "the row's name is italic"
+    );
+    assert_group_glyph(&harness, row, 24.0 * 0.6, "the row");
+}

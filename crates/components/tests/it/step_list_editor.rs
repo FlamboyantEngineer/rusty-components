@@ -332,6 +332,58 @@ fn a_step_removed_during_its_drag_ends_it() {
     assert_eq!(ids(&harness), ["a", "c"]);
 }
 
+// RC-STEP-LIST-EDITOR-1.4: column ids are any unique strings: spaces, punctuation, other
+// scripts, and one id the start of another.
+#[test]
+fn column_ids_are_any_unique_strings() {
+    let columns = vec![
+        StepColumn::new("do/this now", "Action"),
+        StepColumn::new("do", "Short"),
+        StepColumn::new("résultat attendu ✓", "Expected result"),
+    ];
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 700.0))
+        .build_ui_state(
+            move |ui, steps: &mut Vec<EditorStep>| {
+                let _ = StepListEditor::new("odd ids", &columns).show(ui, steps);
+            },
+            vec![EditorStep::new("one").value("do", "kept")],
+        );
+    harness.run();
+    for (label, text) in [("Action", "Press"), ("Expected result", "Done")] {
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, label)
+            .focus();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, label)
+            .type_text(text);
+        harness.run();
+    }
+    let step = harness.state().first().cloned().expect("one step");
+    assert_eq!(
+        step.values.get("do/this now").map(String::as_str),
+        Some("Press")
+    );
+    assert_eq!(
+        step.values.get("do").map(String::as_str),
+        Some("kept"),
+        "a prefix stays apart"
+    );
+    assert_eq!(
+        step.values.get("résultat attendu ✓").map(String::as_str),
+        Some("Done")
+    );
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::MultilineTextInput, "Short")
+            .accesskit_node()
+            .value()
+            .as_deref(),
+        Some("kept")
+    );
+}
+
 // RC-STEP-LIST-EDITOR-2.2: a step the host refuses, or one with no field to focus, asks for no
 // more passes, and takes no focus should its id turn up later.
 #[test]

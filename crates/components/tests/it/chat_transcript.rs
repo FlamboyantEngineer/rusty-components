@@ -1062,6 +1062,408 @@ fn read_receipts_name_and_list_the_readers() {
     harness.get_by_label("Eli");
 }
 
+/// The fill of the smallest filled rectangle painted around `at`, inside any group.
+fn fill_around<S>(harness: &Harness<'_, S>, at: egui::Pos2) -> Option<(egui::Rect, egui::Color32)> {
+    fn walk(shape: &egui::Shape, at: egui::Pos2, found: &mut Vec<(egui::Rect, egui::Color32)>) {
+        if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(shape, at, found);
+            }
+        } else if let egui::Shape::Rect(rect) = shape
+            && rect.fill.a() > 0
+            && rect.rect.contains(at)
+        {
+            found.push((rect.rect, rect.fill));
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        walk(&clipped.shape, at, &mut found);
+    }
+    found
+        .into_iter()
+        .min_by(|a, b| a.0.area().total_cmp(&b.0.area()))
+}
+
+/// Two messages drawn on their own, as a host places them.
+fn two_messages(
+    build: impl Fn(ChatMessage<'_>, bool) -> ChatMessage<'_> + 'static,
+) -> Harness<'static, ()> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui(move |ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let _ = build(
+                ChatMessage::new("1")
+                    .origin(ChatOrigin::Received)
+                    .author(ChatAuthor::new("Ben")),
+                false,
+            )
+            .show_text(ui, "Who brings the map?");
+            let _ = build(
+                ChatMessage::new("2")
+                    .origin(ChatOrigin::Sent)
+                    .author(ChatAuthor::new("Ana")),
+                true,
+            )
+            .show_text(ui, "I will.");
+        });
+    harness.run_steps(3);
+    harness
+}
+
+// RC-CHAT-TRANSCRIPT-2.1: an article with a 28 px avatar slot and an 8 px gap on the author's
+// side, the name in the strong weight 4 px in, the content in a bubble (Secondary sent, Muted
+// received), at most 85 % of the row, sent ones at the end.
+#[test]
+fn rc_chat_transcript_2_1_message_layout() {
+    let harness = two_messages(|message, _| message);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    assert_eq!(harness.query_all_by_role(Role::Article).count(), 2);
+    let row = harness.ctx.content_rect().shrink(8.0);
+    let name = crate::drawing::painted_text(&harness, "Ben");
+    assert_eq!(
+        name.format.font_id,
+        theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Strong)
+    );
+    assert!(
+        (name.rect.left() - (row.left() + 28.0 + 8.0 + 4.0)).abs() < 0.5,
+        "{:?}",
+        name.rect
+    );
+    let received = crate::drawing::painted_text(&harness, "Who brings the map?").rect;
+    let (bubble, fill) = fill_around(&harness, received.center()).expect("a received bubble");
+    assert_eq!(fill, theme.surface(), "Muted");
+    assert!(
+        (bubble.left() - (row.left() + 36.0)).abs() < 0.5,
+        "{bubble:?}"
+    );
+    let sent = crate::drawing::painted_text(&harness, "I will.").rect;
+    let (bubble, fill) = fill_around(&harness, sent.center()).expect("a sent bubble");
+    assert_eq!(
+        fill,
+        rusty_theme::Theme::mix(theme.canvas(), theme.text(), theme.tokens.tint_subtle),
+        "Secondary"
+    );
+    assert!(
+        (bubble.right() - (row.right() - 36.0)).abs() < 0.5,
+        "at the end: {bubble:?}"
+    );
+
+    // A long message stops at 85 % of the row.
+    let mut long = Harness::builder()
+        .with_size(vec2(600.0, 400.0))
+        .build_ui(|ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            let _ = ChatMessage::new("1")
+                .origin(ChatOrigin::Received)
+                .show_text(ui, &"A long line of words. ".repeat(20));
+        });
+    long.run_steps(3);
+    let text = crate::drawing::painted_texts(&long)
+        .into_iter()
+        .find(|text| text.text.starts_with("A long"))
+        .expect("the text");
+    let (bubble, _) = fill_around(&long, text.rect.center()).expect("its bubble");
+    assert!(
+        bubble.right() <= row.left() + row.width() * 0.85 + 0.5,
+        "{bubble:?} in {row:?}"
+    );
+}
+
+// RC-CHAT-TRANSCRIPT-2.5: an author with a presence status draws it on the avatar.
+#[test]
+fn rc_chat_transcript_2_5_presence_on_the_avatar() {
+    let harness = two_messages(|message, sent| {
+        if sent {
+            message
+        } else {
+            message.author(ChatAuthor::new("Ben").status(rusty_components::PresenceStatus::Active))
+        }
+    });
+    assert!(
+        harness.query_all_by_label("Ben, Active").count() >= 1,
+        "the avatar names its status"
+    );
+    assert_eq!(
+        harness.query_all_by_label_contains("Ana,").count(),
+        0,
+        "no status, no node"
+    );
+}
+
+// RC-CHAT-TRANSCRIPT-2.6: a middle or last message sits 8 px closer, has no avatar or name, and
+// shows its time beside the bubble while hovered.
+#[test]
+fn rc_chat_transcript_2_6_grouped_messages() {
+    let tops = |position: rusty_components::GroupPosition| {
+        let mut harness = Harness::builder()
+            .with_size(vec2(600.0, 400.0))
+            .build_ui(move |ui| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                for (id, text, position) in [
+                    ("1", "First note", rusty_components::GroupPosition::First),
+                    ("2", "Second note", position),
+                ] {
+                    let _ = ChatMessage::new(id)
+                        .origin(ChatOrigin::Received)
+                        .author(ChatAuthor::new("Ben"))
+                        .time("2026-03-02T09:40:00Z")
+                        .now(1_772_445_000.0)
+                        .group_position(position)
+                        .show_text(ui, text);
+                }
+            });
+        harness.run_steps(3);
+        harness
+    };
+    let single = tops(rusty_components::GroupPosition::Single);
+    let middle = tops(rusty_components::GroupPosition::Middle);
+    let top = |harness: &Harness<'_, ()>| {
+        crate::drawing::painted_text(harness, "Second note")
+            .rect
+            .top()
+    };
+    let names = |harness: &Harness<'_, ()>| {
+        crate::drawing::painted_texts(harness)
+            .into_iter()
+            .filter(|text| text.text == "Ben")
+            .count()
+    };
+    assert_eq!(names(&single), 2);
+    assert_eq!(names(&middle), 1, "no name inside a run");
+    // The header row: 18 px and the body's 2 px gap.
+    let header = 18.0 + 2.0;
+    assert!(
+        (top(&single) - top(&middle) - header - 8.0).abs() <= 1.0,
+        "no header and 8 px closer: {} {} {header}",
+        top(&single),
+        top(&middle)
+    );
+    let times = |harness: &Harness<'_, ()>| {
+        crate::drawing::painted_texts(harness)
+            .into_iter()
+            .filter(|text| text.text.contains(':') || text.text.contains("ago"))
+            .count()
+    };
+    let mut middle = middle;
+    let before = times(&middle);
+    let second = crate::drawing::painted_text(&middle, "Second note").rect;
+    middle.hover_at(second.center());
+    middle.run_steps(6);
+    assert_eq!(
+        times(&middle),
+        before + 1,
+        "its time shows beside it while hovered"
+    );
+    let shown = crate::drawing::painted_texts(&middle)
+        .into_iter()
+        .filter(|text| text.text.contains(':') || text.text.contains("ago"))
+        .map(|text| text.rect)
+        .find(|rect| rect.top() >= second.top() - 12.0)
+        .expect("the side time");
+    assert!(
+        shown.left() > second.right(),
+        "beside the bubble: {shown:?} {second:?}"
+    );
+}
+
+// RC-CHAT-TRANSCRIPT-1.7: embedded (the default) draws no frame and washes received bubbles with
+// half the subtle tint of the text color; framed draws the canvas in a 1 px border with the radius.
+#[test]
+fn rc_chat_transcript_1_7_presentation() {
+    let shown = |framed: bool| {
+        let mut harness = Harness::builder()
+            .with_size(vec2(600.0, 400.0))
+            .build_ui(move |ui| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let entries = vec![TranscriptEntry::message(
+                    "m1",
+                    TranscriptMessage::new(ChatOrigin::Received, "Who brings the map?"),
+                )];
+                let mut transcript = ChatTranscript::new("chat", &entries).height(300.0);
+                if framed {
+                    transcript =
+                        transcript.presentation(rusty_components::TranscriptPresentation::Framed);
+                }
+                let _ = transcript.show(ui, |ui, row| {
+                    let _ = ChatMessage::new("m1")
+                        .row(row)
+                        .origin(ChatOrigin::Received)
+                        .show_text(ui, "Who brings the map?");
+                });
+            });
+        harness.run_steps(3);
+        harness
+    };
+    let embedded = shown(false);
+    let theme = rusty_theme::Theme::of_ctx(&embedded.ctx);
+    let text = crate::drawing::painted_text(&embedded, "Who brings the map?").rect;
+    assert_eq!(
+        fill_around(&embedded, text.center()).map(|(_, fill)| fill),
+        Some(rusty_theme::Theme::mix(
+            egui::Color32::TRANSPARENT,
+            theme.text(),
+            theme.tokens.tint_subtle / 2.0
+        )),
+        "a faint wash"
+    );
+    let bordered = |harness: &Harness<'_, ()>| {
+        harness.output().shapes.iter().any(|clipped| {
+            if let egui::Shape::Rect(frame) = &clipped.shape {
+                frame.fill == theme.canvas()
+                    && frame.stroke == egui::Stroke::new(1.0, theme.border())
+                    && frame.corner_radius.nw == theme.tokens.radius.round() as u8
+            } else {
+                false
+            }
+        })
+    };
+    assert!(!bordered(&embedded), "no frame");
+    let framed = shown(true);
+    assert!(bordered(&framed), "the canvas in a border");
+    let text = crate::drawing::painted_text(&framed, "Who brings the map?").rect;
+    assert_eq!(
+        fill_around(&framed, text.center()).map(|(_, fill)| fill),
+        Some(theme.surface())
+    );
+}
+
+// RC-CHAT-TRANSCRIPT-2.14: the actions bar fades in over the fast duration and a footer time over
+// the base duration, both easing out.
+#[test]
+fn rc_chat_transcript_2_14_bar_and_time_fade_in() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 300.0))
+        .with_step_dt(0.01)
+        .build_ui(|ui| {
+            rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+            ui.add_space(60.0);
+            let _ = ChatMessage::new("1")
+                .origin(ChatOrigin::Received)
+                .time("2026-03-02T09:40:00Z")
+                .now(1_772_445_000.0)
+                .time_placement(rusty_components::TimePlacement::Footer)
+                .actions(|ui| drop(ui.button("Copy")))
+                .show_text(ui, "Who brings the map?");
+            ui.add_space(100.0);
+            ui.label("Elsewhere");
+        });
+    let tokens = rusty_theme::Theme::of_ctx(&harness.ctx).tokens;
+    harness
+        .ctx
+        .all_styles_mut(|style| style.animation_time = tokens.duration_fast);
+    harness.run_steps(3);
+    let text = crate::drawing::painted_text(&harness, "Who brings the map?").rect;
+    let before: Vec<String> = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .map(|text| text.text)
+        .collect();
+    harness.hover_at(text.center());
+    let alpha = |harness: &Harness<'_, ()>, pick: &dyn Fn(&str) -> bool| {
+        crate::drawing::painted_texts(harness)
+            .into_iter()
+            .find(|text| pick(&text.text))
+            .map_or(0, |text| text.color.a())
+    };
+    let is_copy = |text: &str| text == "Copy";
+    let is_time = |text: &str| !before.iter().any(|seen| seen == text) && text != "Copy";
+    let mut copy = Vec::new();
+    let mut time = Vec::new();
+    let steps = (tokens.duration / 0.01).ceil() as usize + 4;
+    for _ in 0..steps {
+        harness.step();
+        copy.push(alpha(&harness, &is_copy));
+        time.push(alpha(&harness, &is_time));
+    }
+    let full_copy = *copy.last().unwrap_or(&0);
+    let full_time = *time.last().unwrap_or(&0);
+    assert!(
+        full_copy > 0 && full_time > 0,
+        "both show: {copy:?} {time:?}"
+    );
+    let reached = |series: &[u8], full: u8| series.iter().position(|alpha| *alpha >= full);
+    let copy_at = reached(&copy, full_copy).unwrap_or(steps) as f32 * 0.01;
+    let time_at = reached(&time, full_time).unwrap_or(steps) as f32 * 0.01;
+    assert!(
+        copy.iter().any(|alpha| *alpha > 0 && *alpha < full_copy),
+        "the bar fades: {copy:?}"
+    );
+    assert!(
+        time.iter().any(|alpha| *alpha > 0 && *alpha < full_time),
+        "the time fades: {time:?}"
+    );
+    assert!(
+        (copy_at - tokens.duration_fast).abs() <= 0.03,
+        "the bar over the fast duration: {copy_at} {copy:?}"
+    );
+    assert!(
+        (time_at - tokens.duration).abs() <= 0.03,
+        "the time over the duration: {time_at} {time:?}"
+    );
+    // Eased out: past halfway in value before halfway in time.
+    let half = (tokens.duration_fast / 0.01 / 2.0) as usize;
+    assert!(
+        copy.get(half)
+            .is_some_and(|alpha| f32::from(*alpha) > f32::from(full_copy) / 2.0),
+        "{copy:?}"
+    );
+}
+
+// RC-CHAT-TRANSCRIPT-4.2: away from the bottom with nothing anchored, the first message in view
+// keeps its place as rows above it are added or grow.
+#[test]
+fn rc_chat_transcript_4_2_the_message_in_view_keeps_its_place() {
+    let mut harness = harness(host(40));
+    harness.run_steps(4);
+    for _ in 0..3 {
+        wheel(&harness, 200.0);
+        harness.run_steps(6);
+    }
+    // The first note wholly in view, under the window's 8 px margin.
+    let view_top = 8.0;
+    let first = (0..40)
+        .filter_map(|n| {
+            harness
+                .query_by_label(&format!("Note {n}"))
+                .map(|node| (n, node.rect().top()))
+        })
+        .find(|(_, top)| *top >= view_top)
+        .map(|(n, _)| n)
+        .expect("a note in view");
+    let before = top_of_note(&harness, first);
+    assert!(first > 0, "away from the top");
+
+    // Older messages arrive above it.
+    for n in 0..5 {
+        harness
+            .state_mut()
+            .items
+            .insert(0, item(&format!("o{n}"), "Ben", &format!("Older {n}")));
+    }
+    harness.run_steps(6);
+    assert!(
+        (top_of_note(&harness, first) - before).abs() < 1.0,
+        "after rows above were added"
+    );
+
+    // A row above it grows.
+    let above = first.saturating_sub(1);
+    if let Some(row) = harness
+        .state_mut()
+        .items
+        .iter_mut()
+        .find(|item| item.text == format!("Note {above}"))
+    {
+        row.text = format!("Note {above}\nwith\nmore\nlines");
+    }
+    harness.run_steps(6);
+    assert!(
+        (top_of_note(&harness, first) - before).abs() < 1.0,
+        "after a row above grew"
+    );
+}
+
 // RC-CHAT-TRANSCRIPT-1.6: a run of undrawn rows keeps its whole height below the history line or
 // a kept row, so a slow wheel moves the view as far as it does without them, and then it rests.
 #[test]

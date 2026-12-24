@@ -1134,6 +1134,150 @@ fn dock_panel_persists_when_asked() {
     assert!(persisted(true) > persisted(false));
 }
 
+/// The filled rectangles painted in `color`, also inside a frame's group.
+fn filled_in(
+    shapes: &[egui::epaint::ClippedShape],
+    color: egui::Color32,
+) -> Vec<egui::epaint::RectShape> {
+    fn walk(shape: &egui::Shape, color: egui::Color32, found: &mut Vec<egui::epaint::RectShape>) {
+        if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(shape, color, found);
+            }
+        } else if let egui::Shape::Rect(rect) = shape
+            && rect.fill == color
+        {
+            found.push(rect.clone());
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in shapes {
+        walk(&clipped.shape, color, &mut found);
+    }
+    found
+}
+
+fn toolbar_harness(surface: bool) -> Harness<'static, RowRects> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 120.0))
+        .build_ui_state(
+            move |ui, rects: &mut RowRects| {
+                rects.leading.clear();
+                rusty_components::ToolbarRow::new("tools")
+                    .surface(surface)
+                    .show(ui, |row| {
+                        row.leading(|ui| {
+                            for name in ["Bold", "Italic"] {
+                                rects
+                                    .leading
+                                    .push(ui.add(rusty_components::Button::new(name)).rect);
+                            }
+                        });
+                        row.separator();
+                        row.leading(|ui| {
+                            rects
+                                .leading
+                                .push(ui.add(rusty_components::Button::new("Link")).rect);
+                        });
+                        row.trailing(|ui| {
+                            rects.trailing =
+                                Some(ui.add(rusty_components::Button::new("Done")).rect);
+                        });
+                    });
+            },
+            RowRects::default(),
+        );
+    harness.run();
+    harness.run();
+    harness
+}
+
+// RC-LAYOUT-2.1: a toolbar row lines controls up centred, `md` apart, with a 1 px separator at
+// least 16 px tall between groups and the trailing group against the end; `surface(true)` draws it
+// on the surface with a border, the radius and 4 px by 8 px padding.
+#[test]
+fn toolbar_rows_space_separate_and_frame_their_groups() {
+    let harness = toolbar_harness(false);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let rects = harness.state();
+    let [bold, italic, link] = rects.leading[..] else {
+        panic!("three leading controls: {:?}", rects.leading);
+    };
+    let md = rusty_components::Space::Md.px();
+    expect_near(italic.left() - bold.right(), md);
+    let rules: Vec<egui::Rect> = filled_in(&harness.output().shapes, theme.border())
+        .into_iter()
+        .map(|rect| rect.rect)
+        .filter(|rect| (rect.width() - 1.0).abs() < 0.01)
+        .collect();
+    let [rule] = rules[..] else {
+        panic!("one separator: {rules:?}");
+    };
+    assert!(rule.height() >= 16.0, "{rule:?}");
+    expect_near(rule.left() - italic.right(), md);
+    expect_near(link.left() - rule.right(), md);
+    let trailing = rects.trailing.expect("the trailing group draws");
+    expect_near(trailing.right(), harness.ctx.content_rect().right() - 8.0);
+    for rect in [bold, italic, link, trailing] {
+        assert!(
+            (rect.center().y - bold.center().y).abs() < 0.5,
+            "{rect:?} centred with {:?} {trailing:?} {rule:?}",
+            rects.leading
+        );
+    }
+
+    let framed = toolbar_harness(true);
+    let surface = filled_in(&framed.output().shapes, theme.surface());
+    let bold = framed.state().leading[0];
+    let frame = surface
+        .iter()
+        .find(|frame| frame.rect.contains_rect(bold))
+        .expect("a surface frame holds the row");
+    assert_eq!(frame.stroke, egui::Stroke::new(1.0, theme.border()));
+    assert_eq!(frame.corner_radius.nw, theme.tokens.radius.round() as u8);
+    // CSS pads inside the 1 px border.
+    expect_near(bold.left() - frame.rect.left(), 1.0 + 8.0);
+    expect_near(bold.top() - frame.rect.top(), 1.0 + 4.0);
+}
+
+// RC-LAYOUT-2.2: a status bar is always on the surface, `xs` apart, in muted small text.
+#[test]
+fn status_bars_are_muted_small_text_on_the_surface() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(600.0, 80.0))
+        .build_ui(|ui| {
+            rusty_components::StatusBar::new("status").show(ui, |bar| {
+                bar.leading(|ui| {
+                    ui.label("Ready");
+                    ui.label("12 items");
+                });
+                bar.trailing(|ui| drop(ui.label("Saved")));
+            });
+        });
+    harness.run();
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let ready = crate::drawing::painted_text(&harness, "Ready");
+    let items = crate::drawing::painted_text(&harness, "12 items");
+    assert_eq!(ready.color, theme.muted());
+    assert_eq!(
+        ready.format.font_id,
+        theme.font(theme.tokens.font_size_sm, rusty_theme::Weight::Regular)
+    );
+    expect_near(
+        items.rect.left() - ready.rect.right(),
+        rusty_components::Space::Xs.px(),
+    );
+    let surface = filled_in(&harness.output().shapes, theme.surface());
+    assert!(
+        surface
+            .iter()
+            .any(|frame| frame.rect.contains_rect(ready.rect)
+                && frame.stroke == egui::Stroke::new(1.0, theme.border())),
+        "on the surface with a border"
+    );
+}
+
 // RC-DOCK-PANEL-3.5: the drawer of a narrow frame is not saved with the panel's state: a restart
 // starts without it over the window.
 #[cfg(all(feature = "persistence", feature = "code"))]

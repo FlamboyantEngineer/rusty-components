@@ -231,9 +231,6 @@ fn text_box_upright(
         // Not a tab stop of its own: the text is.
         Sense::CLICK,
     );
-    if frame_hit.clicked() && ui.is_enabled() {
-        ui.memory_mut(|memory| memory.request_focus(options.control_id));
-    }
 
     let mut end_width = 0.0;
     if let Some(end) = end {
@@ -393,6 +390,10 @@ fn text_box_upright(
             read,
         )
     };
+    // Asked after the text registers: egui takes focus from a focused widget the press missed.
+    if frame_hit.clicked() && ui.is_enabled() {
+        ui.memory_mut(|memory| memory.request_focus(options.control_id));
+    }
     let response = if options.read_only {
         crate::input_group::unchanged(response)
     } else {

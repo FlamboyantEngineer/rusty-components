@@ -8,7 +8,7 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    AddonAlign, BooleanField, BooleanVariant, Choice, ChoiceGroup, Dialog, InlineTextField,
+    AddonAlign, BooleanField, BooleanVariant, Choice, ChoiceGroup, Dialog, Glyph, InlineTextField,
     InputGroup, InputGroupText, Issue, MultiChoiceGroup, Rating, RatingField, RatingStep,
     SearchField, SearchLabelLayout, Size, Textarea, ValidationStatus, rating_pick,
 };
@@ -1188,6 +1188,156 @@ fn boolean_toggle_keeps_its_width() {
         .rect()
         .width();
     assert!((before - after).abs() < 0.01, "{before} then {after}");
+}
+
+// RC-RATING-FIELD-1.5: the empty glyph is outlined in the muted color where the fill is not; the
+// filled glyph is drawn in the warning fill, clipped to its share from the start.
+#[test]
+fn rating_glyphs_fill_their_share_over_the_empty_outline() {
+    let mut harness = Harness::new_ui(|ui| {
+        let mut value = Some(2.5);
+        let _shown = RatingField::new("Score", &mut value)
+            .step(RatingStep::Half)
+            .icon(Glyph::Star)
+            .empty_icon(Glyph::Sun)
+            .show(ui);
+    });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let fill = theme.tokens.warning_fill.color();
+    let clips = |color: egui::Color32| {
+        let mut clips: Vec<egui::Rect> = Vec::new();
+        for clipped in &harness.output().shapes {
+            let painted = crate::drawing::outline(std::slice::from_ref(clipped), color);
+            if !painted.is_empty() && !clips.contains(&clipped.clip_rect) {
+                clips.push(clipped.clip_rect);
+            }
+        }
+        clips.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        clips
+    };
+    let filled = clips(fill);
+    let empty = clips(theme.muted());
+    assert_eq!(filled.len(), 3, "two whole stars and a half: {filled:?}");
+    assert_eq!(empty.len(), 3, "half of the third and two empty: {empty:?}");
+    let whole = filled[0].width();
+    assert!((filled[2].width() - whole / 2.0).abs() < 0.5, "{filled:?}");
+    assert!(
+        (empty[0].left() - filled[2].right()).abs() < 0.01,
+        "the outline starts where the fill ends: {empty:?} after {filled:?}"
+    );
+    let in_clip = |clip: egui::Rect| -> Vec<egui::epaint::ClippedShape> {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter(|clipped| clipped.clip_rect == clip)
+            .cloned()
+            .collect()
+    };
+    let star = crate::drawing::outline(&in_clip(filled[0]), fill);
+    let size = whole;
+    let mut harness_star = Harness::new_ui(move |ui| {
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::Vec2::splat(size));
+        Glyph::Star.paint_filled(ui.painter(), rect, fill);
+    });
+    harness_star.run();
+    let expected = crate::drawing::outline(&harness_star.output().shapes, fill);
+    assert_eq!(
+        star.len(),
+        expected.len(),
+        "the filled layer is the star, filled"
+    );
+    assert!(
+        star.iter()
+            .zip(&expected)
+            .all(|(drawn, expected)| (*drawn - *expected).length() < 0.05),
+        "the filled layer is the star, filled"
+    );
+    crate::drawing::assert_draws_glyph(
+        &crate::drawing::outline(&in_clip(empty[2]), theme.muted()),
+        Glyph::Sun,
+        size,
+        theme.muted(),
+        "the empty layer",
+    );
+}
+
+/// The stroked rectangles painted in the last frame, inside shape lists too: box and stroke.
+fn stroked_rects<S>(harness: &Harness<'_, S>) -> Vec<(egui::Rect, egui::Stroke)> {
+    fn walk(shape: &egui::Shape, found: &mut Vec<(egui::Rect, egui::Stroke)>) {
+        if let egui::Shape::Rect(rect) = shape
+            && rect.stroke.width > 0.0
+        {
+            found.push((rect.rect, rect.stroke));
+        } else if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                walk(shape, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        walk(&clipped.shape, &mut found);
+    }
+    found
+}
+
+// RC-INLINE-TEXT-FIELD-1.1: a borderless one-line text box that draws a border on hover, the
+// focus border and thin ring on keyboard focus, and the dirty border while the draft differs; it
+// never takes focus on its own.
+#[test]
+fn inline_text_field_borders_follow_hover_focus_and_draft() {
+    let mut harness = inline_harness("lake");
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let field = harness.get_by_role_and_label(Role::TextInput, "Caption");
+    assert!(!field.is_focused(), "it never takes focus on its own");
+    let rect = field.rect();
+    let around = |harness: &Harness<'_, Inline>| -> Vec<(egui::Rect, egui::Stroke)> {
+        stroked_rects(harness)
+            .into_iter()
+            .filter(|(drawn, _)| {
+                drawn.expand(1.5).contains_rect(rect) && rect.expand(1.5).contains_rect(*drawn)
+            })
+            .collect()
+    };
+    assert_eq!(around(&harness), [], "borderless at rest");
+    harness
+        .get_by_role_and_label(Role::TextInput, "Caption")
+        .hover();
+    harness.run();
+    assert_eq!(
+        around(&harness),
+        [(rect, egui::Stroke::new(1.0, theme.border()))]
+    );
+    harness.key_press(Key::Tab);
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "Caption")
+            .is_focused()
+    );
+    assert_eq!(
+        around(&harness),
+        [
+            (rect.expand(1.0), egui::Stroke::new(1.0, theme.focus())),
+            (rect, egui::Stroke::new(1.0, theme.focus())),
+        ],
+        "the thin ring and the focus border"
+    );
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::Text("s".to_owned()));
+    harness.run();
+    assert!(harness.state().dirty);
+    let dirty = theme.tokens.dirty.color();
+    assert!(
+        around(&harness).contains(&(rect, egui::Stroke::new(1.0, dirty))),
+        "the dirty border: {:?}",
+        around(&harness)
+    );
 }
 
 /// What one pass painted: the rectangles' and circles' fills and borders, and the dashes.

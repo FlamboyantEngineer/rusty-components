@@ -202,6 +202,204 @@ fn moves_between_conflicts() {
     );
 }
 
+/// Where every painted run of `text` stands, with its clip.
+fn runs_of<S>(harness: &Harness<'_, S>, text: &str) -> Vec<(egui::Pos2, egui::Rect)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Text(shape) = &clipped.shape
+                && shape.galley.text() == text
+            {
+                Some((shape.pos, clipped.clip_rect))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-MERGE-VIEW-2.1: a clean chunk's block shows the lines it merges to, tinted when a side
+// changed them.
+#[test]
+fn clean_blocks_show_their_merged_lines() {
+    let mut harness = harness();
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let tint = theme.tint(theme.tokens.info.color(), theme.tokens.tint_subtle);
+    let tinted: Vec<egui::Rect> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && rect.fill == tint
+            {
+                Some(rect.rect)
+            } else {
+                None
+            }
+        })
+        .collect();
+    let block = |label: &str| harness.get_by_role_and_label(Role::Label, label).rect();
+    // Only theirs changed the soil: the block takes their line, tinted.
+    let sand = block("soil: sand");
+    assert!(
+        tinted
+            .iter()
+            .any(|rect| rect.contains_rect(sand.shrink(1.0))),
+        "{sand:?} {tinted:?}"
+    );
+    // Nobody changed the title: the base line, untinted.
+    let title = harness
+        .get_all_by_role_and_label(Role::Label, "title: plan")
+        .last()
+        .expect("the result's title")
+        .rect();
+    assert!(
+        !tinted.iter().any(|rect| rect.intersects(title.shrink(1.0))),
+        "{title:?}"
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Label, "soil: loam")
+            .is_none()
+    );
+}
+
+fn long_lines(changed: Option<(usize, &str)>) -> String {
+    (1..=40)
+        .map(|n| match changed {
+            Some((at, text)) if at == n => format!("{text}\n"),
+            Some(_) | None => format!("line {n:02}: {}\n", "a long tail of words ".repeat(6)),
+        })
+        .collect()
+}
+
+// RC-MERGE-VIEW-1.3: the input panes scroll vertically together (at most 240 points) and
+// sideways each on its own; the result pane (at most 320) follows them, and they follow it.
+#[test]
+fn panes_scroll_together_and_the_result_follows() {
+    let base = long_lines(None);
+    let ours = long_lines(Some((30, "ours changed this")));
+    let theirs = long_lines(Some((5, "theirs changed this")));
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(900.0, 900.0))
+        .build_ui(move |ui| {
+            let _ = MergeView::new("long", &base, &ours, &theirs)
+                .show_base(true)
+                .label("Long merge")
+                .show(ui);
+        });
+    harness.run();
+    let line = format!("line 08: {}", "a long tail of words ".repeat(6));
+    let before = runs_of(&harness, &line);
+    // The panes clip each row to their column; the result clips to its whole pane.
+    let in_result = |clip: &egui::Rect| clip.width() > 600.0;
+    let result_clip = before
+        .iter()
+        .find(|(_, clip)| in_result(clip))
+        .map(|(_, clip)| *clip)
+        .expect("the result draws the line");
+    assert!(result_clip.height() <= 320.5, "{result_clip:?}");
+    let base_title = harness.get_by_role_and_label(Role::Group, "Base").rect();
+    assert!(
+        base_title.height() <= 240.5,
+        "the panes stop at 240: {base_title:?}"
+    );
+    harness.hover_at(base_title.center());
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -100.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run();
+    let after = runs_of(&harness, &line);
+    let sides: Vec<f32> = after
+        .iter()
+        .filter(|(_, clip)| !in_result(clip))
+        .map(|(pos, _)| pos.y)
+        .collect();
+    assert_eq!(sides.len(), 3, "base, ours and theirs: {after:?}");
+    assert!(
+        sides.iter().all(|y| (y - sides[0]).abs() < 0.5),
+        "together: {sides:?}"
+    );
+    let moved = before
+        .iter()
+        .find(|(_, clip)| !in_result(clip))
+        .map_or(0.0, |(pos, _)| pos.y)
+        - sides[0];
+    assert!(moved > 50.0, "the sides scrolled: {moved}");
+    let result = after
+        .iter()
+        .find(|(_, clip)| in_result(clip))
+        .expect("the result draws the line");
+    let result_moved = before
+        .iter()
+        .find(|(_, clip)| in_result(clip))
+        .map_or(0.0, |(pos, _)| pos.y)
+        - result.0.y;
+    // The result keeps the same share of the same chunk, whose rows differ in height.
+    assert!(
+        (result_moved - moved).abs() < 10.0,
+        "the result follows: {moved} {result_moved}"
+    );
+    // Scrolled back from the result, the panes follow it.
+    let sides_before = sides[0];
+    harness.hover_at(result.1.center());
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 60.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run();
+    let back = runs_of(&harness, &line)
+        .iter()
+        .find(|(_, clip)| !in_result(clip))
+        .map_or(sides_before, |(pos, _)| pos.y);
+    assert!(
+        back > sides_before + 30.0,
+        "the panes follow the result: {sides_before} {back}"
+    );
+    harness.hover_at(base_title.center());
+    // Sideways, the pane under the pointer moves alone.
+    let xs = |harness: &Harness<'_>| -> Vec<f32> {
+        let mut xs: Vec<f32> = runs_of(harness, &line)
+            .iter()
+            .filter(|(_, clip)| !in_result(clip))
+            .map(|(pos, _)| pos.x)
+            .collect();
+        xs.sort_by(f32::total_cmp);
+        xs
+    };
+    let left = xs(&harness);
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(-80.0, 0.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run();
+    let right = xs(&harness);
+    let shifted: Vec<bool> = left
+        .iter()
+        .zip(&right)
+        .map(|(a, b)| (a - b).abs() > 1.0)
+        .collect();
+    assert_eq!(
+        shifted.iter().filter(|moved| **moved).count(),
+        1,
+        "{left:?} {right:?}"
+    );
+}
+
 // RC-MERGE-VIEW-3.2: the current conflict doubles its frame in its own tone: the warning, and
 // the success tone once it is resolved.
 #[test]

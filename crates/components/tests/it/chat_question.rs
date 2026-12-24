@@ -357,3 +357,66 @@ fn the_card_starts_at_the_top_of_a_row() {
     };
     assert!((card(true).top() - card(false).top()).abs() < 0.5);
 }
+
+// RC-CHAT-QUESTION-2.7: while the host's request is pending, Submit does nothing, the other
+// actions are unavailable and the answers read-only.
+#[test]
+fn a_pending_request_holds_the_card() {
+    let mut harness = harness(loaves(), true);
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::RadioButton, "Rye")
+        .click();
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::Button, "Next").click();
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::TextInput, "When should it be ready?")
+        .type_text("Friday");
+    harness.run_steps(2);
+
+    harness.state_mut().request = QuestionRequest::Pending;
+    harness.run_steps(3);
+    for name in ["Back", "Dismiss"] {
+        assert!(
+            harness
+                .get_by_role_and_label(Role::Button, name)
+                .accesskit_node()
+                .is_disabled(),
+            "{name} is unavailable"
+        );
+    }
+    harness
+        .get_by_role_and_label(Role::Button, "Dismiss")
+        .click();
+    harness
+        .get_by_role_and_label(Role::Button, "Submit")
+        .click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().dismissed, 0);
+    assert_eq!(
+        harness.state().submitted,
+        Vec::<Vec<ChatQuestionAnswer>>::new()
+    );
+    harness
+        .get_by_role_and_label(Role::TextInput, "When should it be ready?")
+        .type_text(" morning");
+    harness.run_steps(2);
+
+    harness.state_mut().request = QuestionRequest::Idle;
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::Button, "Submit")
+        .click();
+    harness.run_steps(3);
+    let [answers] = &harness.state().submitted[..] else {
+        panic!("one submission: {:?}", harness.state().submitted);
+    };
+    assert_eq!(
+        answers
+            .last()
+            .and_then(|answer| answer.other_text.as_deref()),
+        Some("Friday"),
+        "the answer stayed as it was"
+    );
+}

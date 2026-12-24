@@ -31,6 +31,8 @@ struct BarHost {
     replaced_all: Vec<String>,
     closes: u32,
     empty_after_next: bool,
+    focus_query: bool,
+    focus_replacement: bool,
 }
 
 fn bar_harness(host: BarHost) -> Harness<'static, BarHost> {
@@ -48,7 +50,10 @@ fn bar_harness(host: BarHost) -> Harness<'static, BarHost> {
             if let Some(text) = replacement.as_mut() {
                 bar = bar.replacement(text);
             }
-            let bar = bar.show(ui);
+            let bar = bar
+                .focus_query(std::mem::take(&mut host.focus_query))
+                .focus_replacement(std::mem::take(&mut host.focus_replacement))
+                .show(ui);
             host.replacement = replacement;
             if bar.next {
                 host.nexts += 1;
@@ -509,6 +514,49 @@ fn search_pane_escape_keeps_or_closes() {
     harness.key_press(Key::Escape);
     harness.run();
     assert_eq!(harness.state().closes, 1);
+}
+
+// RC-FIND-BAR-4.3: `focus_query(true)` focuses the find box and selects its text that frame, and
+// `focus_replacement(true)` the replacement, as a caller's Ctrl+F and Ctrl+H do.
+#[test]
+fn find_bar_focuses_and_selects_on_request() {
+    let mut harness = bar_harness(BarHost {
+        query: "bed".to_owned(),
+        replacement: Some("cot".to_owned()),
+        ..BarHost::default()
+    });
+    harness.run();
+    harness.get_by_label("Elsewhere").focus();
+    harness.run();
+    harness.state_mut().focus_query = true;
+    harness.run();
+    harness.run();
+    assert!(
+        harness
+            .get_by_role_and_label(Role::SearchInput, "Find")
+            .accesskit_node()
+            .is_focused()
+    );
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::Text("lamp".to_owned()));
+    harness.run();
+    assert_eq!(
+        harness.state().query,
+        "lamp",
+        "typing replaces the selected text"
+    );
+    harness.state_mut().focus_replacement = true;
+    harness.run();
+    harness.run();
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::Text("rug".to_owned()));
+    harness.run();
+    assert_eq!(harness.state().replacement.as_deref(), Some("rug"));
+    assert_eq!(harness.state().query, "lamp");
 }
 
 // RC-FOCUS-1.3, RC-SEARCH-PANE-3.2: the row a key moves to stays in the list's view, and the list
