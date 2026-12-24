@@ -13,58 +13,41 @@ use rusty_components::{
     Shortcut, SkeletonText, Switch, Tabs, ToggleButton, Tone, Wizard, WizardStep,
 };
 
+use super::drawing::{assert_painted, circles_in};
 use super::support::Drive as _;
 
-#[derive(Default)]
-struct Clicks {
-    count: u32,
+/// A harness whose state counts the clicks on `button`.
+fn clicks(button: fn() -> Button) -> Harness<'static, u32> {
+    Harness::new_ui_state(
+        move |ui, clicks: &mut u32| *clicks += u32::from(ui.add(button()).clicked()),
+        0,
+    )
 }
 
 // RC-BUTTON-1.1: a button reports a click, and is named by its label.
 #[test]
 fn button_reports_clicks() {
-    let mut harness = Harness::new_ui_state(
-        |ui, clicks: &mut Clicks| {
-            if ui.add(Button::new("Save")).clicked() {
-                clicks.count += 1;
-            }
-        },
-        Clicks::default(),
-    );
+    let mut harness = clicks(|| Button::new("Save"));
     harness.click(Role::Button, "Save").run();
-    assert_eq!(harness.state().count, 1);
+    assert_eq!(*harness.state(), 1);
 }
 
 // RC-BUTTON-1.5: a pending button ignores clicks.
 #[test]
 fn pending_button_ignores_clicks() {
-    let mut harness = Harness::new_ui_state(
-        |ui, clicks: &mut Clicks| {
-            if ui.add(Button::new("Save").pending(true)).clicked() {
-                clicks.count += 1;
-            }
-        },
-        Clicks::default(),
-    );
+    let mut harness = clicks(|| Button::new("Save").pending(true));
     harness.click_label("Save");
     // The spinner keeps repainting, so step instead of running until the ui settles.
     harness.run_steps(4);
-    assert_eq!(harness.state().count, 0);
+    assert_eq!(*harness.state(), 0);
 }
 
 // RC-BUTTON-1.6: a disabled button ignores clicks.
 #[test]
 fn disabled_button_ignores_clicks() {
-    let mut harness = Harness::new_ui_state(
-        |ui, clicks: &mut Clicks| {
-            if ui.add(Button::new("Save").enabled(false)).clicked() {
-                clicks.count += 1;
-            }
-        },
-        Clicks::default(),
-    );
+    let mut harness = clicks(|| Button::new("Save").enabled(false));
     harness.click_label("Save").run();
-    assert_eq!(harness.state().count, 0);
+    assert_eq!(*harness.state(), 0);
 }
 
 // RC-BUTTON-1.4: an icon-only button is named by its label.
@@ -548,25 +531,6 @@ fn a_progress_bar_of_no_number_is_empty() {
     harness.run();
     let bar = harness.get_by_role_and_label(Role::ProgressIndicator, "Import");
     assert_eq!(bar.accesskit_node().numeric_value(), Some(0.0));
-}
-
-/// Where `text` is painted.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
-fn assert_painted(harness: &Harness<'_>, text: &str) -> egui::Rect {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.job.text == text => {
-                Some(shape.galley.rect.translate(shape.pos.to_vec2()))
-            }
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("{text} is not painted"))
 }
 
 // RC-PROGRESS-2.5: a long label wraps in the room the percentage leaves, 8 px from it.
@@ -1141,24 +1105,6 @@ fn button_groups_space_or_attach() {
     assert!(last.ne > 0 && last.se > 0 && last.nw == 0 && last.sw == 0);
 }
 
-/// The circles drawn in `fill`: their centers and radii.
-fn filled_circles<S>(harness: &Harness<'_, S>, fill: egui::Color32) -> Vec<(egui::Pos2, f32)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Circle(circle) = &clipped.shape
-                && circle.fill == fill
-            {
-                Some((circle.center, circle.radius))
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
 const FRUIT: [&str; 3] = ["Apple", "Banana", "Cherry"];
 
 fn fruit_group(
@@ -1209,7 +1155,7 @@ fn choice_groups_lay_out_and_size_their_choices() {
         let harness = fruit_group(ChoiceOrientation::Vertical, size);
         let theme = rusty_components::Theme::of_ctx(&harness.ctx);
         let tokens = theme.tokens;
-        let rings = filled_circles(&harness, theme.canvas());
+        let rings = circles_in(&harness, theme.canvas());
         assert_eq!(rings.len(), FRUIT.len(), "{size:?}: a ring each");
         for (_, radius) in rings {
             assert!(
@@ -1249,7 +1195,7 @@ fn a_radio_alone_thickens_its_ring() {
     let mut inner = Vec::new();
     for _ in 0..30 {
         harness.step();
-        let dots = filled_circles(&harness, theme.on_fill());
+        let dots = circles_in(&harness, theme.on_fill());
         inner.extend(dots.into_iter().map(|(_, radius)| radius));
     }
     assert_eq!(*harness.state(), 1);
@@ -1278,7 +1224,7 @@ fn a_picked_ring_thickens() {
     for _ in 0..30 {
         harness.step();
         inner.extend(
-            filled_circles(&harness, theme.on_fill())
+            circles_in(&harness, theme.on_fill())
                 .into_iter()
                 .map(|(_, radius)| radius),
         );

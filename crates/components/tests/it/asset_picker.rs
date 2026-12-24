@@ -6,7 +6,7 @@ use egui::Role;
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{AssetPicker, AssetPickerItem, AssetSearchState};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, drawn_at_every_width};
 
 const PAGE: usize = 4;
 
@@ -285,23 +285,12 @@ fn a_new_search_key_clears_the_choice_and_searches_again() {
 fn the_picker_draws_at_any_width() {
     // RC-ASSET-PICKER-1.1: also in a side panel dragged closed.
     let results = catalog();
-    let mut harness = Harness::new_ui_state(
-        move |ui, width: &mut u8| {
-            let size = egui::vec2(f32::from(*width), 300.0);
-            let area = egui::Rect::from_min_size(egui::pos2(8.0, 8.0), size);
-            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-                let _ = AssetPicker::new("Insert an image")
-                    .results(&results)
-                    .state(AssetSearchState::Ready)
-                    .show(ui);
-            });
-        },
-        60_u8,
-    );
-    for width in (0..60).rev() {
-        *harness.state_mut() = width;
-        harness.run_steps(2);
-    }
+    let harness = drawn_at_every_width(move |ui| {
+        let _ = AssetPicker::new("Insert an image")
+            .results(&results)
+            .state(AssetSearchState::Ready)
+            .show(ui);
+    });
     harness.get_by_role_and_label(Role::Group, "Insert an image");
 }
 

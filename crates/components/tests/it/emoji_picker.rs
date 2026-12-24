@@ -15,7 +15,7 @@ use rusty_components::{
     to_emoji_selection, to_hexcode,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, drawn_at_every_width, names_of};
 
 const SAMPLE: &str = "smileys\n\
 😀||grinning face|grinning,grinning_face|happy,smile|1\n\
@@ -235,10 +235,7 @@ fn harness_drawn(recent: &[&str], custom: bool, art: EmojiArt) -> Harness<'stati
 }
 
 fn tabs<S>(harness: &Harness<'_, S>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::Tab)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
+    names_of(harness, Role::Tab)
 }
 
 fn selected_tab(harness: &Harness<'_, Lab>) -> Option<String> {
@@ -643,20 +640,9 @@ fn typed_letters_move_the_active_emoji() {
 // RC-EMOJI-PICKER-1.3: a picker in a side panel dragged closed draws at every width down to none.
 #[test]
 fn draws_at_any_width() {
-    let mut harness = Harness::new_ui_state(
-        |ui, width: &mut u8| {
-            let size = egui::vec2(f32::from(*width), 300.0);
-            let area = egui::Rect::from_min_size(egui::pos2(8.0, 8.0), size);
-            ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-                let _ = EmojiPicker::new("narrow").show(ui);
-            });
-        },
-        60_u8,
-    );
-    for width in (0..60).rev() {
-        *harness.state_mut() = width;
-        harness.run_steps(2);
-    }
+    let harness = drawn_at_every_width(|ui| {
+        let _ = EmojiPicker::new("narrow").show(ui);
+    });
     assert_ne!(tabs(&harness).len(), 0);
 }
 

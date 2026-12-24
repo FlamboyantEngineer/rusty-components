@@ -14,7 +14,8 @@ use rusty_components::{
     carousel_step, format_outline_number, overview_segments, rail_count_text, scroll_spy,
 };
 
-use super::support::{Drive as _, primary, wheel_event};
+use super::drawing::fills_in;
+use super::support::{Drive as _, drawn_at_every_width, primary, wheel_event};
 
 // RC-SCROLL-REGION-4.5: the last heading whose top reached the offset is current, the first
 // before any has, and the last at the end.
@@ -223,14 +224,7 @@ fn outline_sections_collapse() {
     toggle.click();
     harness.run();
     assert!(!harness.shows(Role::Link, "Model"));
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Link, "Design")
-            .accesskit_node()
-            .data()
-            .is_expanded(),
-        Some(false)
-    );
+    assert_eq!(harness.is_expanded(Role::Link, "Design"), Some(false));
 }
 
 // RC-OUTLINE-5.1: one tab stop; Down, End, Left and a typed letter move between entries.
@@ -437,24 +431,13 @@ fn carousel_rotates_until_stopped() {
 #[test]
 fn carousel_draws_at_any_width() {
     for per_page in [1, 3] {
-        let mut harness = Harness::new_ui_state(
-            move |ui, width: &mut u8| {
-                let size = egui::vec2(f32::from(*width), 300.0);
-                let area = egui::Rect::from_min_size(egui::pos2(8.0, 8.0), size);
-                ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-                    let _ = Carousel::new("narrow", "Narrow", 3)
-                        .slides_per_page(per_page)
-                        .show(ui, |ui, _| {
-                            ui.label("Slide");
-                        });
+        let harness = drawn_at_every_width(move |ui| {
+            let _ = Carousel::new("narrow", "Narrow", 3)
+                .slides_per_page(per_page)
+                .show(ui, |ui, _| {
+                    ui.label("Slide");
                 });
-            },
-            60_u8,
-        );
-        for width in (0..60).rev() {
-            *harness.state_mut() = width;
-            harness.run_steps(2);
-        }
+        });
         harness.get_by_role_and_label(Role::Region, "Narrow");
     }
 }
@@ -856,13 +839,8 @@ fn rail_reports_current_and_expanded() {
         Some(egui::accesskit::AriaCurrent::Page)
     );
     assert_eq!(current("Sent"), None);
-    let expanded = |harness: &Harness<'_, RailSeen>, label: &str| {
-        harness
-            .get_by_role_and_label(Role::Button, label)
-            .accesskit_node()
-            .data()
-            .is_expanded()
-    };
+    let expanded =
+        |harness: &Harness<'_, RailSeen>, label: &str| harness.is_expanded(Role::Button, label);
     assert_eq!(expanded(&harness, "Folders"), Some(false));
     assert_eq!(expanded(&harness, "Collapse navigation"), Some(true));
     harness.click(Role::Button, "Folders").run();
@@ -910,23 +888,6 @@ fn rows_region(mode: ScrollbarMode, overview: bool, fades: bool) -> Harness<'sta
     harness
 }
 
-fn fills_of(harness: &Harness<'_, Drawn>, color: Color32) -> Vec<egui::Rect> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.fill == color
-            {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
 // RC-SCROLL-REGION-1.2: `Native` leaves the bars to egui; `Overlay` draws its own thin bars, named
 // scroll bars, over the content, which keeps the viewport's whole width.
 #[test]
@@ -966,7 +927,7 @@ fn overview_strip_sits_beside_the_bar() {
     ] {
         let harness = rows_region(mode, true, false);
         let viewport = harness.state().viewport.unwrap_or(egui::Rect::NOTHING);
-        let strip = fills_of(&harness, color);
+        let strip = fills_in(&harness, color);
         assert!(
             strip
                 .first()
