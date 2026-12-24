@@ -32,7 +32,7 @@ pub use message::{ComposerMessage, MessageToken, TokenKind, TokenTrigger};
 
 use crate::common::dashed_rect;
 use crate::common::memory;
-use crate::common::text_edit::selected_bytes;
+use crate::common::text_edit::{byte_range, char_to_byte, selected_bytes};
 use crate::completion::{Answer, composing_key, set_caret, set_selection};
 use crate::composer_drafts;
 use crate::{
@@ -41,8 +41,7 @@ use crate::{
     picker::{PickerAvatar, PickerOption},
     strings,
     token_text::{
-        Token, TokenLook, byte_index, follow_tokens, pill_shapes, repair_announced, snap_caret,
-        token_job,
+        Token, TokenLook, follow_tokens, pill_shapes, repair_announced, snap_caret, token_job,
     },
 };
 use controls::{ActionState, ControlEvents};
@@ -1802,17 +1801,14 @@ fn follow_selection(
     let selection = snap_caret(ui.ctx(), control_id, &message.text, pills, memory.selection);
     memory.selection = selection;
     let selection_changed = selection
-        .map(|range| {
-            let [a, b] = range.sorted_cursors();
-            byte_index(&message.text, a.index.0)..byte_index(&message.text, b.index.0)
-        })
+        .map(|range| byte_range(&message.text, &range))
         .filter(|range| memory.reported.as_ref() != Some(range));
     if let Some(range) = &selection_changed {
         memory.reported = Some(range.clone());
     }
     let caret = selection
         .filter(|range| range.primary.index == range.secondary.index)
-        .map(|range| byte_index(&message.text, range.primary.index.0));
+        .map(|range| char_to_byte(&message.text, range.primary.index.0));
     (selection_changed, caret)
 }
 

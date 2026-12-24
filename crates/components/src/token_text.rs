@@ -15,9 +15,12 @@ use egui::{
     text::{LayoutJob, TextFormat},
 };
 
+use crate::common::text_edit::byte_to_char;
 use crate::text_mask::MaskEdit;
 
 // The composers' editing helpers.
+#[cfg(feature = "conversation")]
+use crate::common::text_edit::char_to_byte;
 #[cfg(feature = "conversation")]
 use egui::text::{CCursor, CCursorRange};
 #[cfg(feature = "conversation")]
@@ -283,8 +286,8 @@ pub(crate) fn pill_shapes(
         if !token.fits(text) {
             continue;
         }
-        let first = char_index(text, token.range.start);
-        let last = char_index(text, token.range.end);
+        let first = byte_to_char(text, token.range.start);
+        let last = byte_to_char(text, token.range.end);
         for rect in text_rects(galley, &(first..last)) {
             let rect = Rect::from_center_size(
                 rect.center(),
@@ -343,7 +346,7 @@ pub(crate) fn picture_rects<'t>(
         if !token.fits(text) {
             continue;
         }
-        let first = char_index(text, token.range.start);
+        let first = byte_to_char(text, token.range.start);
         if let Some(rect) = text_rects(galley, &(first..first + 2)).first() {
             let min = egui::pos2(rect.left() + PILL_PAD, rect.center().y - side / 2.0);
             out.push((
@@ -397,20 +400,6 @@ pub(crate) fn unquoted_runs(raw: &str, from: usize) -> (Vec<Range<usize>>, usize
     runs.push(start..at);
     runs.retain(|run| !run.is_empty());
     (runs, at)
-}
-
-/// The character index of byte `at`.
-pub(crate) fn char_index(text: &str, at: usize) -> usize {
-    text.get(..at)
-        .map_or_else(|| text.chars().count(), |head| head.chars().count())
-}
-
-#[cfg(feature = "conversation")]
-/// The byte offset of character `index`.
-pub(crate) fn byte_index(text: &str, index: usize) -> usize {
-    text.char_indices()
-        .nth(index)
-        .map_or(text.len(), |(at, _)| at)
 }
 
 #[cfg(feature = "conversation")]
@@ -503,14 +492,14 @@ pub(crate) fn snap_range(
     previous: Option<CCursorRange>,
 ) -> CCursorRange {
     let snap = |cursor: CCursor, before: Option<CCursor>| -> CCursor {
-        let at = byte_index(text, cursor.index.0);
+        let at = char_to_byte(text, cursor.index.0);
         let Some(token) = tokens
             .iter()
             .find(|token| token.range.start < at && at < token.range.end)
         else {
             return cursor;
         };
-        let forward = match before.map(|b| byte_index(text, b.index.0)) {
+        let forward = match before.map(|b| char_to_byte(text, b.index.0)) {
             Some(was) if was < at => true,
             Some(was) if was > at => false,
             _ => at - token.range.start > token.range.end - at,
@@ -520,7 +509,7 @@ pub(crate) fn snap_range(
         } else {
             token.range.start
         };
-        CCursor::new(char_index(text, edge))
+        CCursor::new(byte_to_char(text, edge))
     };
     let mut snapped = range;
     snapped.primary = snap(range.primary, previous.map(|p| p.primary));

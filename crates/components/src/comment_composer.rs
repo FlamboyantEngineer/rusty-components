@@ -10,6 +10,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
+use crate::common::text_edit::char_to_byte;
 use crate::{
     Announcer, Button, CommentImageData, CommentTextSegment, Glyph, ImageResolver, InlineError,
     MentionCandidate, Variant,
@@ -23,7 +24,7 @@ use crate::{
     picker::{PickerAvatar, PickerOption},
     strings,
     text_field::{TextBox, TokenBox, text_box},
-    token_text::{Token, TokenLook, byte_index, repair_announced, snap_caret, unquoted_runs},
+    token_text::{Token, TokenLook, repair_announced, snap_caret, unquoted_runs},
 };
 
 /// Where a submitted comment or message stands, as the host reports it the frames after
@@ -522,7 +523,7 @@ impl<'a> CommentComposer<'a> {
                 // The suggestion list (RC-COMMENT-COMPOSER-2.1).
                 let caret = selection
                     .filter(|range| range.primary.index == range.secondary.index)
-                    .map(|range| byte_index(&draft, range.primary.index.0));
+                    .map(|range| char_to_byte(&draft, range.primary.index.0));
                 crate::completion::hold_dismissal(
                     &mut memory.dismissed,
                     dismiss_list,
@@ -859,7 +860,7 @@ impl<'a> CommentComposer<'a> {
         }
         let state = TextEditState::load(ui.ctx(), id.with("text")).unwrap_or_default();
         let caret = state.cursor.char_range().map_or(draft.len(), |range| {
-            byte_index(draft, range.primary.index.0)
+            char_to_byte(draft, range.primary.index.0)
         });
         let (text, after) = insert_image_line(draft, caret, &adding);
         *draft = text;

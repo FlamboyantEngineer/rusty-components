@@ -6,11 +6,12 @@ use std::ops::Range;
 use egui::{Galley, Id, Key, Modifiers, Pos2, Rect, Ui, text::CCursor};
 
 use super::{
-    CodeEditor, Memory, apply_edit, byte_to_char, changed_range,
+    CodeEditor, Memory, apply_edit, changed_range,
     edit::{edit, normalize_line_breaks, selection},
     tools::select,
 };
 use crate::common::access::accesskit_node;
+use crate::common::text_edit::byte_to_char;
 use crate::{Completion, CompletionList, completion_list::ListKeys, match_completions};
 
 /// What a completion source is asked (`completions` as a function).

@@ -7,7 +7,7 @@ use std::ops::Range;
 use egui::{Id, Ui, text_edit::TextEditState};
 
 use super::indent::Edit;
-use crate::common::letters::is_mark;
+use crate::common::{letters::is_mark, text_edit::byte_range};
 
 /// The pairs an opener starts.
 fn partner(opener: char) -> Option<char> {
@@ -121,34 +121,10 @@ pub(crate) fn normalize_line_breaks(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-/// The byte offset of char `index` in `text`; past the end, its length.
-pub(crate) fn char_to_byte(text: &str, index: usize) -> usize {
-    text.char_indices()
-        .nth(index)
-        .map_or(text.len(), |(at, _)| at)
-}
-
 /// The selection of the text area `id`, in bytes of `text`; `None` before it has one.
 pub(crate) fn selection(ui: &Ui, id: Id, text: &str) -> Option<Range<usize>> {
     let range = TextEditState::load(ui.ctx(), id)?.cursor.char_range()?;
     Some(byte_range(text, &range))
-}
-
-/// The chars `range` selects, in bytes of `text`, counted from its start once.
-pub(crate) fn byte_range(text: &str, range: &egui::text::CCursorRange) -> Range<usize> {
-    let [start, end] = range.sorted_cursors();
-    let from = char_to_byte(text, start.index.0);
-    let rest = text.get(from..).unwrap_or_default();
-    from..from + char_to_byte(rest, end.index.0 - start.index.0)
-}
-
-/// The char index of byte `at` in `text`; of the character it lies in when it is inside one, so an
-/// offset into the text of a moment ago never ends the application (RC-CODE-EDITOR-1.11).
-pub(crate) fn byte_to_char(text: &str, at: usize) -> usize {
-    text.get(..text.floor_char_boundary(at))
-        .unwrap_or_default()
-        .chars()
-        .count()
 }
 
 #[cfg(test)]
@@ -170,27 +146,6 @@ mod tests {
         assert!(insert_pair("é\u{301}", 4..4, '"').is_none());
         let (text, selection) = apply("a b", &insert_pair("a b", 0..1, '"').unwrap());
         assert_eq!((text.as_str(), selection), ("\"a\" b", 1..2));
-    }
-
-    // RC-CODE-EDITOR-1.11: an offset inside a character counts as the character's start.
-    #[test]
-    fn an_offset_inside_a_character_is_its_start() {
-        assert_eq!(byte_to_char("aé日", 2), 1);
-        assert_eq!(byte_to_char("aé日", 5), 2);
-        assert_eq!(byte_to_char("aé日", 99), 3);
-    }
-
-    #[test]
-    fn a_selection_is_the_same_place_in_bytes() {
-        use egui::text::{CCursor, CCursorRange};
-        let range = |from, to| {
-            let range = CCursorRange::two(CCursor::new(from), CCursor::new(to));
-            byte_range("aé日b", &range)
-        };
-        assert_eq!(range(1, 3), 1..6);
-        assert_eq!(range(3, 1), 1..6);
-        assert_eq!(range(2, 2), 3..3);
-        assert_eq!(range(3, 99), 6..7);
     }
 
     #[test]

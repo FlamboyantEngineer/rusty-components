@@ -10,13 +10,14 @@ use egui::{
 use rusty_theme::Theme;
 
 use super::{
-    CodeEditor, Memory, Tip, apply_edit, byte_to_char, char_to_byte,
+    CodeEditor, Memory, Tip, apply_edit,
     diagnostics::{self, Mark},
     edit::{edit, selection},
     search, severity_color,
 };
 use crate::FindBar;
 use crate::common::access::accesskit_node;
+use crate::common::text_edit::{byte_to_char, char_to_byte};
 
 /// How long the hover tip stays after the pointer leaves the range and the tip, in seconds.
 const TIP_LINGER: f64 = 0.3;

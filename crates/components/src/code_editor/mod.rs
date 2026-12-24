@@ -33,7 +33,10 @@ use crate::common::access::accesskit_node;
 use crate::{
     CodeSyntax, CodeToken, Completion, Severity,
     code_syntax::{Reader, TokenColors, retokenize, tokenize_with},
-    common::memory,
+    common::{
+        memory,
+        text_edit::{byte_range, byte_to_char},
+    },
     field::{FrameState, ValidationStatus, control_frame_shapes},
     text_mask::changed_range,
 };
@@ -41,7 +44,6 @@ use crate::{
 pub(crate) use complete::Completions;
 pub use complete::{CodeCompletionSource, CompletionAnswer, CompletionRequest};
 pub use diagnostics::CodeDiagnostic;
-pub(crate) use edit::{byte_to_char, char_to_byte};
 pub use field::{CodeField, CodeFieldResponse};
 
 /// How long lines show (`wrap`).
@@ -497,7 +499,7 @@ impl<'a> CodeEditor<'a> {
         let text_focused = response.has_focus();
         let selection = output
             .cursor_range
-            .map(|range| edit::byte_range(self.value, &range));
+            .map(|range| byte_range(self.value, &range));
 
         // What the view shows: only the marks and matches there are worked out and drawn.
         let window = paint::visible_window(&galley, galley_pos, scroll_clip, self.value);
