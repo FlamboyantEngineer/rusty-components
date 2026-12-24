@@ -18,6 +18,13 @@ use crate::{
     strings,
 };
 
+/// The bar that marks the selected thread, at the start of its padding: its thickness and how far
+/// in it starts.
+const MARK: f32 = 3.0;
+const MARK_INSET: f32 = 3.0;
+/// `.ui-comment-thread { padding: 10px }`: the bar ends as far from the card's corners.
+const PADDING: f32 = 10.0;
+
 /// Who wrote a comment: a name, and optionally the initials and color key of their avatar.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommentAuthor {
@@ -815,6 +822,15 @@ impl<'a> CommentThread<'a> {
                         self.body_ui(ui, id, &mut memory, &mut out);
                     }
                 });
+                if self.selected {
+                    let card = shown.response.rect;
+                    let bar = Rect::from_min_max(
+                        egui::pos2(card.left() + MARK_INSET, card.top() + PADDING),
+                        egui::pos2(card.left() + MARK_INSET + MARK, card.bottom() - PADDING),
+                    );
+                    let round = rusty_theme::radius(MARK / 2.0);
+                    ui.painter().rect_filled(bar, round, theme.accent());
+                }
                 // Resolve, Retry and Cancel go once pressed; a control near them takes the focus.
                 crate::focus::recover(ui, id, shown.response.rect, None);
             })

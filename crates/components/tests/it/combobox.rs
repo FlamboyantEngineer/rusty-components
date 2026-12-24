@@ -1044,14 +1044,16 @@ fn a_held_remove_button_draws_its_disc() {
         let shapes = &harness.output().shapes;
         shapes
             .iter()
-            .filter_map(|clipped| match &clipped.shape {
+            .filter_map(|clipped| {
                 // The cross ends in round caps, far smaller.
-                egui::Shape::Circle(disc)
-                    if button.contains(disc.center) && disc.radius > button.width() / 4.0 =>
+                if let egui::Shape::Circle(disc) = &clipped.shape
+                    && button.contains(disc.center)
+                    && disc.radius > button.width() / 4.0
                 {
                     Some(disc.fill)
+                } else {
+                    None
                 }
-                _ => None,
             })
             .collect()
     };

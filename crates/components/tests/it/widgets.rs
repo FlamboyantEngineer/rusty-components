@@ -1405,9 +1405,14 @@ fn track_shapes<S>(harness: &Harness<'_, S>, track: egui::Rect) -> Vec<egui::epa
         .output()
         .shapes
         .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) if track.contains_rect(rect.rect) => Some(rect.clone()),
-            _ => None,
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && track.contains_rect(rect.rect)
+            {
+                Some(rect.clone())
+            } else {
+                None
+            }
         })
         .collect()
 }
@@ -1433,13 +1438,14 @@ fn lines_in<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<Vec<egui::
         .output()
         .shapes
         .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Path(path)
-                if path.stroke.color == egui::epaint::ColorMode::Solid(color) =>
+        .filter_map(|clipped| {
+            if let egui::Shape::Path(path) = &clipped.shape
+                && path.stroke.color == egui::epaint::ColorMode::Solid(color)
             {
                 Some(path.points.clone())
+            } else {
+                None
             }
-            _ => None,
         })
         .collect()
 }
@@ -1494,5 +1500,45 @@ fn a_read_only_switch_dashes_along_its_pill() {
                 "{size:?} {on}: the fill starts {inside} in"
             );
         }
+    }
+}
+
+// RC-CAROUSEL-1.3: the current thumbnail, and it alone, stands over an accent bar as wide as it,
+// which moves with the choice.
+#[test]
+fn an_accent_bar_marks_the_current_thumbnail() {
+    let mut harness = Harness::new_ui_state(
+        |ui, index: &mut usize| {
+            let _ = Carousel::new("views", "Views", 3)
+                .index(index)
+                .thumbnails(|_, _| {})
+                .show(ui, |ui, _| {
+                    ui.label("View");
+                });
+        },
+        0,
+    );
+    harness.run();
+    let accent = rusty_components::Theme::of_ctx(&harness.ctx).accent();
+    for slide in ["Slide 1", "Slide 3"] {
+        harness.get_by_role_and_label(Role::Button, slide).click();
+        harness.run();
+        let picture = harness.get_by_role_and_label(Role::Button, slide).rect();
+        let shapes = &harness.output().shapes;
+        let bars: Vec<egui::Rect> = shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::Rect(bar) = &clipped.shape
+                    && bar.fill == accent
+                {
+                    Some(bar.rect)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(bars.len(), 1, "{slide}: {bars:?}");
+        assert_eq!(bars[0].x_range(), picture.x_range(), "{slide}");
+        assert!(bars[0].top() > picture.bottom(), "{slide}: under it");
     }
 }
