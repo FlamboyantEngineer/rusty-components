@@ -559,7 +559,7 @@ fn row_with_trail_dyn(
     main: &mut dyn FnMut(&mut Ui),
     trail: &mut dyn FnMut(&mut Ui),
 ) -> Rect {
-    let known: Option<RowMemory> = ui.data(|data| data.get_temp(id));
+    let known: Option<RowMemory> = memory::load(ui.ctx(), id);
     let memory = known.unwrap_or_default();
     let width = ui.available_width();
     let lead_room = if lead > 0.0 { lead + gap } else { 0.0 };
@@ -612,7 +612,7 @@ fn row_with_trail_dyn(
         || (next.main - memory.main).abs() > 0.5
         || (next.trail - memory.trail).abs() > 0.5;
     if changed {
-        ui.data_mut(|data| data.insert_temp(id, next));
+        memory::store(ui.ctx(), id, next);
         lay_out_again(ui.ctx(), known.is_none(), "a row's trailing part measured");
     }
     rect
@@ -636,24 +636,23 @@ pub(crate) fn lay_out_again(ctx: &egui::Context, first: bool, reason: &'static s
 /// another layout when they differ.
 pub(crate) fn keep_size(ui: &Ui, id: egui::Id, laid: f32, now: f32, reason: &'static str) {
     if (now - laid).abs() > 0.5 {
-        let first = ui.data(|data| data.get_temp::<f32>(id)).is_none();
-        ui.data_mut(|data| data.insert_temp(id, now));
+        let first = memory::load::<f32>(ui.ctx(), id).is_none();
+        memory::store(ui.ctx(), id, now);
         lay_out_again(ui.ctx(), first, reason);
     }
 }
 
 /// The trailing width a [`row_with_trail`] of `id` measured last frame.
 pub(crate) fn remembered_trail(ui: &Ui, id: egui::Id) -> f32 {
-    ui.data(|data| data.get_temp::<RowMemory>(id))
-        .map_or(0.0, |memory| memory.trail)
+    memory::load::<RowMemory>(ui.ctx(), id).map_or(0.0, |memory| memory.trail)
 }
 
 /// Keeps the trailing width of a [`row_with_trail`] of `id` whose caller stacks the parts in a
 /// narrow room, so that it puts them side by side again once they fit.
 pub(crate) fn remember_trail(ui: &Ui, id: egui::Id, trail: f32) {
-    let memory: RowMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    let memory: RowMemory = memory::load(ui.ctx(), id).unwrap_or_default();
     if (memory.trail - trail).abs() > 0.5 {
-        ui.data_mut(|data| data.insert_temp(id, RowMemory { trail, ..memory }));
+        memory::store(ui.ctx(), id, RowMemory { trail, ..memory });
         ui.ctx().request_repaint();
     }
 }

@@ -9,6 +9,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::button::Button;
+use crate::common::memory;
 use crate::common::{dashed_rect, galley};
 
 /// Where an image's request stands (RC-IMAGE-1.3).
@@ -139,9 +140,7 @@ impl Image {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let key = self.key();
-        let mut state: RequestState = ui
-            .ctx()
-            .data(|data| data.get_temp(id))
+        let mut state: RequestState = memory::load(ui.ctx(), id)
             .filter(|state: &RequestState| state.key == key)
             .unwrap_or(RequestState {
                 key,
@@ -306,7 +305,7 @@ impl Image {
                 response
             })
             .inner;
-        ui.ctx().data_mut(|data| data.insert_temp(id, state));
+        memory::store(ui.ctx(), id, state);
         ImageResponse {
             response,
             status,

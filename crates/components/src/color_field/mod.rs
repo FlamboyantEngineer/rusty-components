@@ -11,6 +11,9 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::text_edit::BareText;
 use crate::{
     FieldReport, Issue, Placement, PlacementAlign, Validation, Validity,
@@ -314,7 +317,7 @@ impl<'a> ColorField<'a> {
         let trigger = crate::common::press::once(ui.interact(rect, control_id, sense));
         let label = self.options.label.clone();
         let current = shown.to_owned();
-        trigger.widget_info(|| {
+        trigger.describe(&|| {
             let mut info = WidgetInfo::labeled(Role::Button, !disabled, &label);
             info.current_text_value = Some(current.clone());
             info
@@ -573,14 +576,14 @@ impl<'a> ColorField<'a> {
         }
         ui.allocate_rect(frame_rect, Sense::hover());
         let expanded = memory.open;
-        ui.ctx().accesskit_node_builder(opener.id, |node| {
+        accesskit_node(ui.ctx(), opener.id, &mut |node| {
             node.set_expanded(expanded);
             node.set_has_popup(egui::accesskit::HasPopup::Dialog);
         });
         outcome.open = memory.open;
         outcome.response = trigger;
         crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         (outcome, validation, actual)
     }
 
@@ -612,7 +615,7 @@ impl<'a> ColorField<'a> {
             crate::common::click_sense(editable),
         );
         let name = strings::color_picker(&self.options.label);
-        button.widget_info(|| WidgetInfo::labeled(Role::Button, editable, &name));
+        button.describe(&|| WidgetInfo::labeled(Role::Button, editable, &name));
 
         // Escape puts back the value the typing started from and keeps focus. egui drops focus on
         // Escape before the pass, so it counts against the last pass's focus.
@@ -678,7 +681,7 @@ impl<'a> ColorField<'a> {
         };
         let response = look.show(&mut child, &mut text).response.response;
         let read_only = self.options.read_only;
-        ui.ctx().accesskit_node_builder(control_id, |node| {
+        accesskit_node(ui.ctx(), control_id, &mut |node| {
             if read_only {
                 node.set_read_only();
             }

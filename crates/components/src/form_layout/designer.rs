@@ -20,6 +20,7 @@ use super::tree::{
 };
 use super::{FormLayoutMode, arrange};
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::memory;
 use crate::{
     Button, Glyph,
     common::{focus_visible, galley, paint_focus_halo},
@@ -290,7 +291,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         mut leaf: impl FnMut(&mut Ui, &FormLayoutNode<D>, FormLayoutMode),
     ) -> FormLayoutDesignerResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let announcer = Announcer::new(id.with("moves"));
         let editable = !self.read_only && self.enabled;
         // A drag let go while no designer drew is over (RC-FOCUS-3.3).
@@ -365,7 +366,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         for text in std::mem::take(&mut memory.said) {
             announcer.announce(ui.ctx(), text, Politeness::Polite);
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         FormLayoutDesignerResponse {
             response: inner.response,
             change,
@@ -1076,9 +1077,7 @@ impl Canvas<'_> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let remove_width_id = id.with("remove-width");
-        let remove_width: f32 = ui
-            .data(|data| data.get_temp(remove_width_id))
-            .unwrap_or(28.0);
+        let remove_width: f32 = memory::load(ui.ctx(), remove_width_id).unwrap_or(28.0);
         ui.horizontal(|ui| {
             ui.set_min_height(28.0);
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -1113,7 +1112,7 @@ impl Canvas<'_> {
                 let remove = ui.add(
                     Button::icon(Glyph::XMark, strings::form_layout_remove(label)).size(Size::Sm),
                 );
-                ui.data_mut(|data| data.insert_temp(remove_width_id, remove.rect.width()));
+                memory::store(ui.ctx(), remove_width_id, remove.rect.width());
                 if remove.clicked() {
                     self.actions.push(Action::Remove(node.id.clone()));
                 }

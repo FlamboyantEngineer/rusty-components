@@ -17,6 +17,8 @@ pub use model::{
 };
 use row::{MIN_HEIGHT, PAD_X, RowPaint, paint_row, row_height, row_label, time_text, veil};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, paint_focus_inset};
 use crate::fit::{Typeahead, TypeaheadFold};
@@ -313,7 +315,7 @@ impl ChatList<'_> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
-        let mut state: State = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut state: State = memory::load(ui.ctx(), id).unwrap_or_default();
         let mut out = ChatListResponse {
             response: ui.response(),
             selected: None,
@@ -585,9 +587,9 @@ impl ChatList<'_> {
                             let label = row_label(conversation, time.as_deref());
                             crate::common::access::info_labeled(&response, Role::Row, true, &label);
                             let description = conversation.last_message.clone();
-                            ui.ctx().accesskit_node_builder(response.id, |node| {
+                            accesskit_node(ui.ctx(), response.id, &mut |node| {
                                 node.set_selected(is_selected);
-                                if let Some(message) = description {
+                                if let Some(message) = description.as_deref() {
                                     node.set_description(message);
                                 }
                             });
@@ -711,7 +713,7 @@ impl ChatList<'_> {
         if state.focus.is_some() {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|data| data.insert_temp(id, state));
+        memory::store(ui.ctx(), id, state);
         out
     }
 }
@@ -855,9 +857,9 @@ fn status(ui: &Ui, id: Id, text: &str) {
         Sense::hover(),
     );
     let text = text.to_owned();
-    ui.ctx().accesskit_node_builder(response.id, |node| {
+    accesskit_node(ui.ctx(), response.id, &mut |node| {
         node.set_role(Role::Status);
         node.set_live(egui::accesskit::Live::Polite);
-        node.set_label(text);
+        node.set_label(text.as_str());
     });
 }

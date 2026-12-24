@@ -11,6 +11,8 @@ use super::{
     clock_date,
     value::{date_bound, display_date},
 };
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
 use crate::{
     Date, FieldReport, Issue, Tag, TagGroup, Validation, Validity,
@@ -261,7 +263,7 @@ impl<'a> MultiDateField<'a> {
         let frame = egui::Rect::from_min_max(top_left, inner.rect.max + vec2(9.0, 9.0));
         ui.allocate_rect(frame, Sense::hover());
         let response = ui.interact(frame, id.with("calendar"), Sense::hover());
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(Role::Grid);
             if disabled {
                 node.set_disabled();
@@ -340,7 +342,7 @@ impl<'a> MultiDateField<'a> {
                 },
             ),
         );
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         let stop = super::calendar::day_id(id, inner.focus);
         ((response, changed), stop, validation, actual)
     }

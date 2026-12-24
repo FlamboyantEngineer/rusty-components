@@ -7,6 +7,8 @@ use egui::{Align, Layout, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, access
 use rusty_theme::{Size, Weight};
 
 use super::{PADDING, Part, Run, Spot};
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::{EmptyState, EmptyVariant, strings};
 
 impl<T> Run<'_, '_, T> {
@@ -105,9 +107,9 @@ impl<T> Run<'_, '_, T> {
                 Sense::CLICK
             },
         );
-        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, true, strings::SUMMARY));
+        response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, strings::SUMMARY));
         let index = spot.row;
-        ui.ctx().accesskit_node_builder(id, |node| {
+        accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(accesskit::Role::Row);
             node.set_row_index(index);
         });
@@ -157,8 +159,8 @@ impl<T> Run<'_, '_, T> {
                 footer(&rows)
             };
             let node = ui.interact(cell, id.with(lane), Sense::hover());
-            node.widget_info(|| WidgetInfo::labeled(accesskit::Role::Cell, true, &text));
-            ui.ctx().accesskit_node_builder(node.id, |node| {
+            node.describe(&|| WidgetInfo::labeled(accesskit::Role::Cell, true, &text));
+            accesskit_node(ui.ctx(), node.id, &mut |node| {
                 node.set_role(accesskit::Role::Cell);
                 node.set_row_index(index);
                 node.set_column_index(lane);

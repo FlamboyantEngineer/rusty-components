@@ -12,6 +12,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::breadcrumb::{Breadcrumb, Crumb};
 use crate::common::access::widget_info;
 use crate::common::galley;
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::sort::OrderOnce as _;
 use crate::feedback::EmptyState;
@@ -238,7 +239,7 @@ impl<'a> RelationColumns<'a> {
         mut related: impl FnMut(&RelationItem, RelationDirection) -> Vec<RelationItem>,
     ) -> RelationColumnsResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: WalkMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: WalkMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let columns = resolve_relation_columns(self.item, path, &mut related);
         let mut next_path: Option<RelationPath> = None;
         let mut action = None;
@@ -319,7 +320,7 @@ impl<'a> RelationColumns<'a> {
             };
             if let Some(column) = target.and_then(|target| columns.get(target)) {
                 let place = (column.direction, column.depth);
-                ui.data_mut(|data| data.insert_temp(id.with("focus-to"), place));
+                memory::store(ui.ctx(), id.with("focus-to"), place);
                 ui.ctx().request_repaint();
             }
         }
@@ -332,7 +333,7 @@ impl<'a> RelationColumns<'a> {
         widget_info(&inner.response, &|| {
             WidgetInfo::labeled(Role::Group, true, &label)
         });
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         let path_changed = match next_path {
             Some(next) if next != *path => {
                 *path = next;

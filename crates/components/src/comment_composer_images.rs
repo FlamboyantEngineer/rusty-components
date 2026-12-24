@@ -8,6 +8,7 @@ use std::ops::Range;
 use egui::{Rect, Sense, Ui, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
 use crate::{
     Button, CommentImageData, CommentImageSegment, CommentImageSize, DropdownMenu, Glyph,
     ImageResolver, InlineError, Input, ProgressBar, Variant, parse_comment_images,
@@ -326,7 +327,7 @@ pub(crate) fn image_list(
         });
     }
     if let Some(editing) = editing {
-        ui.data_mut(|d| d.insert_temp(editing_id, editing));
+        memory::store(ui.ctx(), editing_id, editing);
     }
     events
 }

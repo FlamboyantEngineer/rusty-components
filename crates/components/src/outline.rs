@@ -1,5 +1,6 @@
 //! The outline of a document's headings and outline numbers (`specs/OUTLINE.md`).
 
+use crate::common::memory;
 use crate::common::{flag, set_flag};
 use crate::fit::{Arrows, Typeahead, TypeaheadFold, step_pressed, step_target};
 use std::collections::HashMap;
@@ -336,7 +337,7 @@ impl<'a> Outline<'a> {
     /// Shows the outline.
     pub fn show(mut self, ui: &mut Ui) -> OutlineResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut state: OutlineState = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut state: OutlineState = memory::load(ui.ctx(), id).unwrap_or_default();
         let headings = self.headings;
         // Forget toggles of headings that left (RC-OUTLINE-4.2).
         if !state.toggled.is_empty() {
@@ -414,7 +415,7 @@ impl<'a> Outline<'a> {
                 node.set_busy();
             }
         });
-        ui.data_mut(|data| data.insert_temp(id, state));
+        memory::store(ui.ctx(), id, state);
         OutlineResponse {
             response,
             followed,

@@ -5,6 +5,7 @@ use egui::text::{LayoutJob, TextFormat};
 use egui::{Response, Sense, Stroke, Ui, WidgetInfo, accesskit::Role};
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::Describe as _;
 use crate::diff::{DiffKind, diff_words};
 
 /// What a segment of an inline diff is.
@@ -237,7 +238,7 @@ impl<'a> InlineTextDiff<'a> {
         let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
         let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
         ui.painter().galley(rect.min, galley, theme.text());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, reading.trim()));
+        response.describe(&|| WidgetInfo::labeled(Role::Label, true, reading.trim()));
         response
     }
 }

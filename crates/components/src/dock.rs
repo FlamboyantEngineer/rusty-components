@@ -904,7 +904,7 @@ impl<'a> DockPanel<'a> {
         let drawn = state.size.clamp(self.min_size, max);
         let opens = id.with("opens");
         if response.drag_started() {
-            ui.data_mut(|data| data.insert_temp(opens, collapsed));
+            memory::store(ui.ctx(), opens, collapsed);
         }
         // Expanded, the separator is in the tab order; arrows step 10 px, Shift+arrows 2: the
         // split's keys over a 200 px extent.
@@ -922,7 +922,7 @@ impl<'a> DockPanel<'a> {
         if response.dragged() {
             let travel = crate::common::drag::travel(&response).map_or(0.0, |travel| travel[axis]);
             if travel.abs() > 0.0 {
-                if ui.data(|data| data.get_temp(opens)).unwrap_or(collapsed) {
+                if memory::load(ui.ctx(), opens).unwrap_or(collapsed) {
                     state.expanded = true;
                 }
                 if let Some(next) = next
@@ -1046,7 +1046,7 @@ impl DockPaneUi<'_> {
     pub fn footer(&mut self, footer: impl FnOnce(&mut Ui)) {
         let theme = Theme::of(self.ui);
         let id = self.ui.scope_id().with("footer-height");
-        let height: f32 = self.ui.data(|data| data.get_temp(id)).unwrap_or(32.0);
+        let height: f32 = memory::load(self.ui.ctx(), id).unwrap_or(32.0);
         let pad = if self.drawer {
             vec2(0.0, 8.0)
         } else {

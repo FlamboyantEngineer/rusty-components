@@ -3,6 +3,7 @@
 
 use egui::{Response, Ui};
 
+use crate::common::access::accesskit_node;
 use crate::tooltip::tooltip;
 
 /// The most characters of an address a tooltip shows.
@@ -22,8 +23,7 @@ pub(crate) fn show_link_address(
     title: Option<&str>,
     href: &str,
 ) {
-    ui.ctx()
-        .accesskit_node_builder(response.id, |node| node.set_url(href));
+    accesskit_node(ui.ctx(), response.id, &mut |node| node.set_url(href));
     let title = title.map(str::trim).filter(|title| !title.is_empty());
     if title.is_none() && text == href {
         return;

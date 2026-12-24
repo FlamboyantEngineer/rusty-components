@@ -9,6 +9,9 @@ use egui::{
 };
 use rusty_theme::{Flavor, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
 use crate::{
     Issue, Validation, Validity,
@@ -341,7 +344,7 @@ impl<'a> PinInput<'a> {
             focus_within,
         );
         let (validation, actual) = crate::form::split(shown, decide(edit.value, true));
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
 
         let mut response = group;
         if edit.changed {
@@ -645,8 +648,9 @@ fn draw_cells(
         + dashes as f32 * dash;
     let (rect, _) = ui.allocate_exact_size(vec2(width, cell.y), Sense::hover());
     let group = ui.interact(rect, group_id, Sense::hover());
-    ui.ctx()
-        .accesskit_node_builder(group_id, |node| node.set_role(accesskit::Role::Group));
+    accesskit_node(ui.ctx(), group_id, &mut |node| {
+        node.set_role(accesskit::Role::Group);
+    });
 
     let chars: Vec<char> = value.chars().collect();
     let active = active_cell(value, shape.length);
@@ -690,9 +694,9 @@ fn draw_cells(
             Role::TextInput
         };
         crate::common::reveal_focus(&response);
-        response.widget_info(|| WidgetInfo::labeled(role, look.enabled, &name));
+        response.describe(&|| WidgetInfo::labeled(role, look.enabled, &name));
         let held = chars.get(index).copied();
-        ui.ctx().accesskit_node_builder(id, |node| {
+        accesskit_node(ui.ctx(), id, &mut |node| {
             if let Some(held) = held
                 && !look.concealed
             {

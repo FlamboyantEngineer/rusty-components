@@ -4,6 +4,7 @@
 use egui::{Id, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Size, Theme};
 
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, DropdownMenu, Glyph, Menu, MenuEntry, Variant,
@@ -314,7 +315,7 @@ impl ActionRow {
                 ui.add(action.button(size));
             });
             let lead_key = id.with("lead");
-            let known: Option<f32> = ui.data(|data| data.get_temp(lead_key));
+            let known: Option<f32> = memory::load(ui.ctx(), lead_key);
             let limit = self.lead_limit(available, all, row_gap);
             let room = self.lead_room(known, limit);
             let lead_rect = Rect::from_min_size(row_rect.min, vec2(room, height));

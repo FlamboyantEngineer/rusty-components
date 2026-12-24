@@ -8,6 +8,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::fit::{Arrows, grid_target, hold_arrows_of, step_pressed, step_target};
 use crate::{Button, Glyph, Variant, common::focus_visible, strings, swatch_color::SwatchColor};
 
@@ -196,8 +198,8 @@ impl Widget for ColorSwatch {
             );
         }
         let name = self.name();
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        response.describe(&|| WidgetInfo::labeled(Role::Image, true, &name));
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role_description("color swatch");
         });
         response
@@ -371,9 +373,9 @@ impl<'a> ColorSwatchPicker<'a> {
         let (rect, _) = ui.allocate_exact_size(extent, Sense::hover());
         let response = ui.interact(rect, id, Sense::hover());
         let label = self.label.clone();
-        ui.ctx().accesskit_node_builder(id, |node| {
+        accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(accesskit::Role::ListBox);
-            node.set_label(label);
+            node.set_label(label.as_str());
             node.set_orientation(match self.layout {
                 SwatchLayout::Grid => accesskit::Orientation::Horizontal,
                 SwatchLayout::Stack => accesskit::Orientation::Vertical,
@@ -409,10 +411,11 @@ impl<'a> ColorSwatchPicker<'a> {
             let name = item.color_name.clone().unwrap_or_else(|| color.name());
             let is_selected = selected(index);
             item_response
-                .widget_info(|| WidgetInfo::labeled(Role::ListBoxOption, usable(index), &name));
+                .describe(&|| WidgetInfo::labeled(Role::ListBoxOption, usable(index), &name));
             // An option is selected (`aria-selected`), not toggled as egui marks a selectable.
-            ui.ctx()
-                .accesskit_node_builder(item_id(index), |node| node.set_selected(is_selected));
+            accesskit_node(ui.ctx(), item_id(index), &mut |node| {
+                node.set_selected(is_selected);
+            });
             if ui.input(|input| {
                 input.has_accesskit_action_request(item_id(index), accesskit::Action::Focus)
             }) && usable(index)
@@ -609,8 +612,9 @@ impl Widget for ColorSwatchButton {
             fill.is_none(),
         );
         let description = swatch_name(self.color.as_deref(), self.color_name.as_deref());
-        ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_description(description));
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
+            node.set_description(description.as_str());
+        });
         response
     }
 }

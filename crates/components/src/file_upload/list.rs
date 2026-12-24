@@ -12,6 +12,9 @@ use egui::{
 use rusty_theme::{Size, Theme};
 
 use super::{FileStatus, FileUploadItem, FileUploadMove, Memory, file_glyph, tinted};
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{
     Button, DragHandle, DropPosition, Glyph, InlineError, ProgressBar,
     common::{
@@ -186,7 +189,7 @@ pub(super) fn show(
         .response
         .interact(Sense::hover())
         .on_hover_cursor(egui::CursorIcon::Default);
-    response.widget_info(|| WidgetInfo::labeled(Role::List, options.enabled, &label));
+    response.describe(&|| WidgetInfo::labeled(Role::List, options.enabled, &label));
     ListOutcome {
         response,
         removed,
@@ -260,7 +263,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
             }
             preview(ui, file, options.preview);
             let trail_id = ui.scope_id().with("trail");
-            let trail: f32 = ui.data(|data| data.get_temp(trail_id)).unwrap_or(0.0);
+            let trail: f32 = memory::load(ui.ctx(), trail_id).unwrap_or(0.0);
             let name_width = (ui.available_width() - trail - COLUMN_GAP).max(0.0);
             name(ui, file, status, name_width, line);
             let before = ui.cursor().min.x;
@@ -297,8 +300,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
             let progress = file.progress.unwrap_or_default() / 100.0;
             let bar = ui.add(ProgressBar::new(progress).size(Size::Sm));
             let name = file.name.clone();
-            ui.ctx()
-                .accesskit_node_builder(bar.id, |node| node.set_label(name));
+            accesskit_node(ui.ctx(), bar.id, &mut |node| node.set_label(name.as_str()));
         }
         if let Some(error) = &file.error {
             InlineError::new(error.clone()).show(ui);
@@ -310,7 +312,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
     }
     let item = ui.interact(rect, ui.scope_id().with("row"), Sense::hover());
     let label = file.name.clone();
-    item.widget_info(|| WidgetInfo::labeled(Role::ListItem, options.enabled, &label));
+    item.describe(&|| WidgetInfo::labeled(Role::ListItem, options.enabled, &label));
     // Alt+ArrowUp and Alt+ArrowDown anywhere in the row but a text control move it one place.
     let focused =
         focus_within(ui.ctx(), Some(rect)) || keyed_widgets.iter().any(Response::has_focus);

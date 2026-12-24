@@ -15,6 +15,7 @@ pub use layout::{
     place_dashboard_tiles, reflow_dashboard_layout,
 };
 
+use crate::common::access::Describe as _;
 use crate::{
     Glyph, MenuEntry,
     common::{dashed_line, drag_dropped, focus_visible, paint_focus_halo, rect_outline},
@@ -337,7 +338,7 @@ impl<'a> DashboardGrid<'a> {
             rows as f32 * step.y - GAP
         };
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::CLICK);
-        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &self.label));
+        response.describe(&|| WidgetInfo::labeled(Role::Group, true, &self.label));
 
         let mut out = Outcome::default();
         let mut run = Run {
@@ -515,7 +516,7 @@ impl Run<'_> {
         );
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
         let group = child.response();
-        group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &tile.label));
+        group.describe(&|| WidgetInfo::labeled(Role::Group, true, &tile.label));
         // `opacity` dims the whole tile, its ground included.
         if lift > 0.0 {
             child.multiply_opacity(1.0 - (1.0 - MOVING_OPACITY) * lift);
@@ -581,7 +582,7 @@ impl Run<'_> {
         } else {
             strings::resize_tile(&tile.label)
         };
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+        response.describe(&|| WidgetInfo::labeled(Role::Button, true, &label));
         if self
             .memory
             .refocus

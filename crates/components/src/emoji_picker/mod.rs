@@ -182,7 +182,7 @@ fn draws_as_one(ui: &Ui, font: &FontId, text: &str, width: f32) -> bool {
 
 fn support(ui: &Ui, font: &FontId, art: EmojiArt) -> Support {
     let key = Id::unique(("emoji-support", art, &font.family));
-    if let Some(known) = ui.data(|data| data.get_temp::<Support>(key)) {
+    if let Some(known) = memory::load::<Support>(ui.ctx(), key) {
         return known;
     }
     if art.is_color() {
@@ -197,7 +197,7 @@ fn support(ui: &Ui, font: &FontId, art: EmojiArt) -> Support {
             tones: true,
             art,
         };
-        ui.data_mut(|data| data.insert_temp(key, known.clone()));
+        memory::store(ui.ctx(), key, known.clone());
         return known;
     }
     let one = art::drawn_text("\u{1F600}");
@@ -225,7 +225,7 @@ fn support(ui: &Ui, font: &FontId, art: EmojiArt) -> Support {
         tones: draws_as_one(ui, font, &probe, width),
         art,
     };
-    ui.data_mut(|data| data.insert_temp(key, known.clone()));
+    memory::store(ui.ctx(), key, known.clone());
     known
 }
 

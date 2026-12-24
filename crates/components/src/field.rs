@@ -9,6 +9,8 @@ use egui::{
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
 use crate::{common::column, strings};
 
@@ -571,7 +573,7 @@ impl Field {
             }
             if pressed {
                 // The control may be drawn already: it hears of the press at the next pass.
-                ui.data_mut(|data| data.insert_temp(id.with("label-pressed"), true));
+                memory::store(ui.ctx(), id.with("label-pressed"), true);
                 ui.ctx().request_repaint();
             }
         });
@@ -710,8 +712,9 @@ impl Field {
                     .tooltip(help),
                 );
                 let help = help.to_owned();
-                ui.ctx()
-                    .accesskit_node_builder(response.id, |node| node.set_description(help));
+                accesskit_node(ui.ctx(), response.id, &mut |node| {
+                    node.set_description(help.as_str());
+                });
             });
             out
         })
@@ -731,15 +734,19 @@ impl Field {
         let invalid = validation.is_invalid();
         let read_only = report.read_only;
         let enabled = ui.is_enabled();
-        ui.ctx().accesskit_node_builder(control_id, |node| {
+        accesskit_node(ui.ctx(), control_id, &mut |node| {
             // A group of controls has no other place that says so.
             if !enabled {
                 node.set_disabled();
             }
-            node.set_label(label);
+            node.set_label(label.as_str());
             // What the control says of itself (a switch's unset caption) comes first.
             let own = node.description().map(str::to_owned);
-            let all: Vec<&str> = own.as_deref().into_iter().chain(described).collect();
+            let all: Vec<&str> = own
+                .as_deref()
+                .into_iter()
+                .chain(described.iter().copied())
+                .collect();
             if all.is_empty() {
                 node.clear_description();
             } else {

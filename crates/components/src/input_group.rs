@@ -9,6 +9,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::text_edit::BareText;
 use crate::{
     Button, Glyph, Variant,
@@ -177,7 +179,7 @@ impl InputGroup<'_> {
         let width = self.width.unwrap_or_else(|| ui.available_width());
         let top_left = ui.cursor().min;
         let background = ui.painter().add(Shape::Noop);
-        let remembered: Option<Rect> = ui.data(|data| data.get_temp(id.with("rect")));
+        let remembered: Option<Rect> = memory::load(ui.ctx(), id.with("rect"));
         // The group takes presses on its plain parts before its addons' controls register over
         // them (RC-INPUT-GROUP-1.2).
         let hit_rect =
@@ -196,9 +198,7 @@ impl InputGroup<'_> {
         );
 
         let row_height = self.size.control_height(theme.tokens);
-        let end_width: f32 = ui
-            .data(|data| data.get_temp(id.with("end-width")))
-            .unwrap_or(0.0);
+        let end_width: f32 = memory::load(ui.ctx(), id.with("end-width")).unwrap_or(0.0);
         let row_top = y;
         let row = |left: f32, right: f32| {
             Rect::from_min_max(pos2(left, row_top), pos2(right, row_top + row_height))
@@ -246,7 +246,7 @@ impl InputGroup<'_> {
         y = block_addons(ui, &mut addons, AddonAlign::BlockEnd, top_left.x, y, width);
 
         let rect = Rect::from_min_max(top_left, pos2(top_left.x + width, y));
-        ui.data_mut(|data| data.insert_temp(id.with("rect"), rect));
+        memory::store(ui.ctx(), id.with("rect"), rect);
         ui.allocate_rect(rect, Sense::hover());
         let state = FrameState {
             // `:has(> .ui-input-group__control:focus)`: any focus in the control.
@@ -264,8 +264,9 @@ impl InputGroup<'_> {
             background,
             Shape::Vec(frame_shapes(rect, corner, &theme, state)),
         );
-        ui.ctx()
-            .accesskit_node_builder(id.with("hit"), |node| node.set_role(accesskit::Role::Group));
+        accesskit_node(ui.ctx(), id.with("hit"), &mut |node| {
+            node.set_role(accesskit::Role::Group);
+        });
         response
     }
 }
@@ -309,7 +310,7 @@ impl InputGroup<'_> {
         let used = child.min_rect().height() + if self.multiline { 12.0 } else { 0.0 };
         response.rect = Rect::from_min_size(rect.min, vec2(rect.width(), used.max(rect.height())));
         crate::common::reveal_focus(&response);
-        let label = self.label.clone();
+        let label = self.label.as_deref();
         crate::text_field::describe_text(ui.ctx(), control_id, label, self.invalid, self.read_only);
         response
     }

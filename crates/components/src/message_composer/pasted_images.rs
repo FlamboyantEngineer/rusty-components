@@ -10,6 +10,7 @@ use egui::load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint};
 use egui::{Color32, ColorImage, Context, Id, Vec2};
 
 use crate::attachment::PASTED_IMAGE_SCHEME as SCHEME;
+use crate::common::memory;
 
 /// The longest side of the copy an address serves: a thumbnail is at most 480 points wide, and
 /// the media viewer shows the copy until the host's own address replaces it.
@@ -73,13 +74,13 @@ fn is_pasted(uri: &str) -> bool {
 /// The context's loader, installed on first use.
 fn loader(ctx: &Context) -> Arc<PastedImages> {
     let id = Id::unique("rusty-components-pasted-images");
-    if let Some(loader) = ctx.data(|data| data.get_temp::<Arc<PastedImages>>(id)) {
+    if let Some(loader) = memory::load::<Arc<PastedImages>>(ctx, id) {
         return loader;
     }
     let loader = Arc::new(PastedImages::default());
     let shared: Arc<PastedImages> = Arc::clone(&loader);
     ctx.add_image_loader(shared);
-    ctx.data_mut(|data| data.insert_temp(id, Arc::clone(&loader)));
+    memory::store(ctx, id, Arc::clone(&loader));
     loader
 }
 

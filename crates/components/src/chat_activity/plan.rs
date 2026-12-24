@@ -6,6 +6,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use super::{show_announcements, throttled_announce};
+use crate::common::access::accesskit_node;
 use crate::{Glyph, Spinner, strings};
 
 /// Where a plan step stands.
@@ -119,10 +120,10 @@ impl<'a> ChatPlan<'a> {
                 .response;
             let node = list.id;
             let described = progress.clone();
-            ui.ctx().accesskit_node_builder(node, |node| {
+            accesskit_node(ui.ctx(), node, &mut |node| {
                 node.set_role(Role::List);
                 node.set_label(name.as_str());
-                node.set_description(described);
+                node.set_description(described.as_str());
             });
             list
         });
@@ -248,7 +249,7 @@ fn plan_step(ui: &mut Ui, step: &ChatPlanStep) {
     let current = step.status == PlanStepStatus::InProgress;
     crate::common::access::info_labeled(&response, Role::ListItem, true, &name);
     if current {
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_aria_current(egui::accesskit::AriaCurrent::Step);
         });
     }

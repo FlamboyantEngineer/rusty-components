@@ -8,6 +8,8 @@ use std::hash::Hash;
 
 use egui::{Align, Key, Layout, Modifiers, Response, Role, Sense, Ui, UiBuilder, vec2};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::scroll_feed::{Feed, PADDING, Rows, Span, jump_button, page_step, settle, spacer};
 use crate::{Announcer, Button, Glyph, Politeness, strings};
 
@@ -463,9 +465,10 @@ impl<'a> MessageScroller<'a> {
                                 UiBuilder::new().id_salt(("scroller-item", &key)),
                                 |ui| {
                                     if item.streaming {
-                                        ui.ctx().accesskit_node_builder(
+                                        accesskit_node(
+                                            ui.ctx(),
                                             ui.unique_id(),
-                                            egui::accesskit::Node::set_busy,
+                                            &mut egui::accesskit::Node::set_busy,
                                         );
                                     }
                                     row(ui, index);
@@ -598,7 +601,7 @@ impl<'a> MessageScroller<'a> {
             }
         }
         announcer.show(ui);
-        ctx.data_mut(|d| d.insert_temp(memory_id, memory));
+        memory::store(&ctx, memory_id, memory);
         ScrollerResponse { response, jumped }
     }
 }

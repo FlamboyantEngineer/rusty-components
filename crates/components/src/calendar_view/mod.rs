@@ -12,6 +12,8 @@ use std::collections::HashMap;
 use egui::{Id, Pos2, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, accesskit::Live, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::memory;
 use crate::{
     Button, Date, Glyph, MenuEntry, SegmentedChoice, Tone, common::live_region,
     date_time_field::day_name, strings,
@@ -518,7 +520,7 @@ impl<'a> CalendarView<'a> {
         let rect = Rect::from_min_max(start, ui.min_rect().max);
         let response = ui.interact(rect, id, Sense::hover());
         let label = self.label.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
         let Run {
             mut memory,
             cells,
@@ -618,9 +620,7 @@ fn toolbar(
         let galley = crate::common::galley(ui, title, font);
         // The title takes the room the choice of view leaves, as measured last pass.
         let views_width = if views.len() > 1 {
-            ui.data(|data| data.get_temp::<f32>(views_key))
-                .unwrap_or(220.0)
-                + 4.0
+            memory::load::<f32>(ui.ctx(), views_key).unwrap_or(220.0) + 4.0
         } else {
             0.0
         };
@@ -633,7 +633,7 @@ fn toolbar(
             theme.text(),
         );
         let text = title.to_owned();
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+        response.describe(&|| WidgetInfo::labeled(Role::Label, true, &text));
         live_region(ui, response.id, Role::Status, Live::Polite);
         if views.len() > 1 {
             let mut current = *chosen;
@@ -643,7 +643,7 @@ fn toolbar(
                     .size(Size::Sm),
             );
             let measured = choice.rect.width();
-            ui.data_mut(|data| data.insert_temp(views_key, measured));
+            memory::store(ui.ctx(), views_key, measured);
             *chosen = current;
         }
     });

@@ -1,6 +1,7 @@
 //! Hover card (`specs/HOVER-CARD.md`).
 
 use crate::common::access::accesskit_node;
+use crate::common::memory;
 use std::time::Duration;
 
 use egui::{Id, Margin, Order, Rect, Response, Ui, accesskit::Role};
@@ -164,16 +165,13 @@ impl HoverCard {
         let now = ctx.input(|input| input.time);
         // An open card goes with its trigger (RC-HOVER-CARD-1.6).
         let drawn = |card: Id| Focus::new(card).seen(&ctx).is_some();
-        let mut phase = ctx
-            .data(|data| data.get_temp::<Phase>(phase_id))
+        let mut phase = memory::load::<Phase>(&ctx, phase_id)
             .filter(|phase| !matches!(phase, Phase::Open | Phase::Closing(_)) || drawn(id))
             .unwrap_or(Phase::Closed);
-        let mut shared = ctx
-            .data(|data| data.get_temp::<Shared>(shared_id()))
-            .unwrap_or_default();
+        let mut shared = memory::load::<Shared>(&ctx, shared_id()).unwrap_or_default();
         shared.current = shared.current.filter(|card| drawn(*card));
         let was_open = matches!(phase, Phase::Open | Phase::Closing(_));
-        let card_rect = ctx.data(|data| data.get_temp::<Rect>(card_rect_id));
+        let card_rect = memory::load::<Rect>(&ctx, card_rect_id);
         let pointer = ctx.pointer_hover_pos();
         let on_card = was_open
             && pointer
@@ -253,7 +251,7 @@ impl HoverCard {
                 focus.anchor(ui, Role::Dialog, &label, InitialFocus::None);
                 content(ui);
             });
-            ctx.data_mut(|data| data.insert_temp(card_rect_id, rect));
+            memory::store(&ctx, card_rect_id, rect);
             inner = Some(());
             placement = side;
             if take_escape(&ctx, id.with("card")) {

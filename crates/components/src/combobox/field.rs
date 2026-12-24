@@ -5,6 +5,7 @@ use egui::Ui;
 use rusty_theme::Size;
 
 use super::{Combobox, ComboboxResponse};
+use crate::common::memory;
 use crate::{Field, FieldReport, Issue, LabelLayout, Validation, ValidationMode};
 
 /// What a combobox field reports.
@@ -195,7 +196,7 @@ impl<'a> ComboboxField<'a> {
             };
             (response, report)
         });
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         let combobox = response.inner;
         let validation = response.validation;
         ComboboxFieldResponse {

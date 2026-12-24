@@ -10,6 +10,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::memory;
 use crate::{
     Button, DropdownMenu, FilterCondition, FilterField, Glyph, Popover, Variant,
     common::{focus_visible, paint_focus_inset},
@@ -126,7 +127,7 @@ impl<'a> FilterBar<'a> {
         search: Option<&mut dyn FnMut(&mut Ui)>,
     ) -> FilterBarResponse<()> {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: BarMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: BarMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let fields = self.fields;
         let conditions = self.conditions;
         let now = self.now;
@@ -273,7 +274,7 @@ impl<'a> FilterBar<'a> {
         }
         crate::overlay::note_open(ui.ctx(), id, open.is_some());
         memory.open = open;
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         FilterBarResponse {
             response,
             changed,

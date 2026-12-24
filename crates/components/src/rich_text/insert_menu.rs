@@ -8,6 +8,8 @@ use rusty_theme::Size;
 use super::engine::BlockId;
 use super::{RichTextCommand, RichTextController, block_items, wrap_items};
 use crate::button::Button;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
 use crate::completion_list::{Completion, CompletionList, ListKeys, score_completion};
 use crate::glyph::Glyph;
@@ -205,9 +207,9 @@ impl InsertMenu {
     pub fn show(self, ui: &mut Ui, controller: &mut RichTextController<'_>) {
         let content = controller.content();
         let memory_id = content.with("insert-menu");
-        let mut memory: SlashMemory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: SlashMemory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         if controller.is_editable() {
-            ui.ctx().accesskit_node_builder(content, |node| {
+            accesskit_node(ui.ctx(), content, &mut |node| {
                 node.set_auto_complete(accesskit::AutoComplete::List);
                 node.set_has_popup(accesskit::HasPopup::Listbox);
             });
@@ -254,7 +256,7 @@ impl InsertMenu {
                 }
             }
         }
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
     }
 }
 

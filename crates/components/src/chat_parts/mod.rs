@@ -20,6 +20,7 @@ pub use part::{
 
 #[cfg(feature = "math")]
 use crate::common::memory::memo;
+use crate::common::{access::accesskit_node, memory};
 use crate::{
     AnsweredMark, AttachmentList, ChatPlan, ChatQuestion, ChatQuestionAnswer, ChatReasoning,
     ChatSource, ChatSources, ChatSteps, ChatToolCall, ChatToolKind, CodeBlock, Denial, Glyph,
@@ -356,7 +357,7 @@ impl<'a> ChatParts<'a> {
         let mut own: ChatPartsExpansion = if held {
             ChatPartsExpansion::default()
         } else {
-            ui.data(|data| data.get_temp(id)).unwrap_or_default()
+            memory::load(ui.ctx(), id).unwrap_or_default()
         };
         // Borrowed when one part holds the sources, as usual.
         let mut sources = self.parts.iter().filter_map(|part| match part {
@@ -407,9 +408,7 @@ impl<'a> ChatParts<'a> {
             view: self,
         };
         let awaiting_id = id.with("awaiting");
-        let seen: BTreeSet<String> = ui
-            .data(|data| data.get_temp(awaiting_id))
-            .unwrap_or_default();
+        let seen: BTreeSet<String> = memory::load(ui.ctx(), awaiting_id).unwrap_or_default();
         let mut awaiting = BTreeSet::new();
         let count = items.len();
         // Under the message's own id: the parts of another message beside it have the same keys.
@@ -458,11 +457,11 @@ impl<'a> ChatParts<'a> {
             },
         );
         if awaiting != seen {
-            ui.data_mut(|data| data.insert_temp(awaiting_id, awaiting));
+            memory::store(ui.ctx(), awaiting_id, awaiting);
         }
         let mut out = drawer.out;
         if !held {
-            ui.data_mut(|data| data.insert_temp(id, own));
+            memory::store(ui.ctx(), id, own);
         }
         out.response = inner.response;
         out
@@ -672,8 +671,7 @@ impl Drawer<'_, '_> {
             }
         };
         if part.status == TextStatus::Streaming {
-            ui.ctx()
-                .accesskit_node_builder(response.id, egui::accesskit::Node::set_busy);
+            accesskit_node(ui.ctx(), response.id, &mut egui::accesskit::Node::set_busy);
         }
     }
 

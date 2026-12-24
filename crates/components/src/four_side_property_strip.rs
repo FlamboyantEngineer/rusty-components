@@ -10,6 +10,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::memory;
 use crate::common::text_edit::BareText;
 use crate::{
     Glyph, PropertyRow,
@@ -257,8 +258,7 @@ impl<'a> FourSidePropertyStrip<'a> {
             row = customize(row);
         }
         let linked_id = id.with("linked");
-        let mut own_linked: [bool; 2] =
-            ui.data(|data| data.get_temp(linked_id)).unwrap_or_default();
+        let mut own_linked: [bool; 2] = memory::load(ui.ctx(), linked_id).unwrap_or_default();
         let held_linked = self.linked.is_some();
         let linked = match self.linked {
             Some(linked) => linked,
@@ -277,7 +277,7 @@ impl<'a> FourSidePropertyStrip<'a> {
         let values = self.values;
         let shown = row.show(ui, |ui| strip.show(ui, values, linked));
         if !held_linked {
-            ui.data_mut(|data| data.insert_temp(linked_id, own_linked));
+            memory::store(ui.ctx(), linked_id, own_linked);
         }
         let (changed, linked_changed) = shown.inner;
         FourSideResponse {

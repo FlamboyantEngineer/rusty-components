@@ -10,6 +10,8 @@ mod status_line;
 use egui::{Id, Rect, Response, Ui, accesskit::Role};
 use rusty_theme::Theme;
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{AnimatedGlyph, Glyph, Markdown, Trace, TraceIcon, TraceLine, TraceStatus, strings};
 
 pub use plan::{ChatPlan, ChatPlanStep, PlanStepStatus};
@@ -174,7 +176,7 @@ impl Expansion<'_> {
             default_expanded,
             automatic,
         } = self;
-        let mut kept: Kept = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut kept: Kept = memory::load(ui.ctx(), id).unwrap_or_default();
         let mut own = kept.choice;
         let choice = own.follow(choice, default_expanded);
         let focus_within = crate::common::focus_within(ui.ctx(), kept.panel);
@@ -186,7 +188,7 @@ impl Expansion<'_> {
                 Trace::new().show(ui, |trace| {
                     trace.collapsible_with(line, &mut open, |ui| {
                         let node = ui.unique_id();
-                        ui.ctx().accesskit_node_builder(node, |node| {
+                        accesskit_node(ui.ctx(), node, &mut |node| {
                             node.set_role(Role::Group);
                             node.set_label(label);
                             if busy {
@@ -200,15 +202,16 @@ impl Expansion<'_> {
             })
             .inner;
         let expanded = shown.expanded;
-        ui.ctx()
-            .accesskit_node_builder(shown.trigger.id, |node| node.set_expanded(expanded));
+        accesskit_node(ui.ctx(), shown.trigger.id, &mut |node| {
+            node.set_expanded(expanded);
+        });
         let toggled = (open != before).then_some(open);
         if let Some(open) = toggled {
             *choice = Some(open);
         }
         kept.panel = panel_rect;
         kept.choice = own;
-        ui.data_mut(|data| data.insert_temp(id, kept));
+        memory::store(ui.ctx(), id, kept);
         ActivityResponse {
             trigger: shown.trigger,
             expanded: shown.expanded,

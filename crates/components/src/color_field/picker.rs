@@ -8,6 +8,8 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use super::value::{Channel, ColorFormat, Hsba};
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::{
     Button, ColorSwatchPicker, Input, SegmentedChoice, SwatchItem, SwatchSize, Variant,
     color_swatch::paint_checkerboard,
@@ -221,13 +223,13 @@ fn area(ui: &mut Ui, color: &mut Hsba) -> Response {
     );
     paint_thumb(ui, thumb, color.to_rgba().color32(), &response);
     let (saturation, brightness) = (color.saturation, color.brightness);
-    response.widget_info(|| {
+    response.describe(&|| {
         let mut info = WidgetInfo::labeled(Role::Slider, true, strings::SATURATION_BRIGHTNESS);
         info.value = Some(saturation);
         info
     });
     reach(100.0).describe(&response, saturation);
-    ui.ctx().accesskit_node_builder(id, |node| {
+    accesskit_node(ui.ctx(), id, &mut |node| {
         node.set_role_description("2D slider");
         node.set_value(format!(
             "Saturation {}%, Brightness {}%",
@@ -340,14 +342,14 @@ fn slider(ui: &mut Ui, channel: Channel, color: &mut Hsba) -> Response {
     } else {
         channel.text(value)
     };
-    response.widget_info(|| {
+    response.describe(&|| {
         let mut info = WidgetInfo::labeled(Role::Slider, true, name);
         info.value = Some(value);
         info
     });
     reach(max).describe(&response, value);
-    ui.ctx().accesskit_node_builder(id, |node| {
-        node.set_value(text);
+    accesskit_node(ui.ctx(), id, &mut |node| {
+        node.set_value(text.as_str());
     });
     response
 }

@@ -26,6 +26,9 @@ use super::{
     sizing::{ColumnWidth, Track, track_widths},
     tree::{Forest, Node, NodeKind, RowLayout, RowPin, detail_key},
 };
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     ColumnAlign, DragTrigger, DropPosition, DropdownMenu, EmptyState, EmptyVariant, Glyph,
@@ -333,7 +336,7 @@ pub(super) fn show<T>(
         if let Some(count) = page_count {
             // `.ui-table__pagination { align-self: flex-end }`: placed by last pass's width.
             let width_id = id.with("pagination-width");
-            let last: f32 = ui.data(|data| data.get_temp(width_id)).unwrap_or(0.0);
+            let last: f32 = memory::load(ui.ctx(), width_id).unwrap_or(0.0);
             ui.horizontal(|ui| {
                 ui.add_space((ui.available_width() - last).max(0.0));
                 // The page asked for stays the owner's; only the page shown is kept in range.
@@ -384,7 +387,7 @@ fn columns_menu<T>(ui: &mut Ui, id: Id, table: &Table<'_, T>, state: &mut TableS
     let order = crate::table::layout::ordered_columns(&ids, &state.layout);
     // At the toolbar's end, placed by last pass's width.
     let width_id = id.with("columns-menu-width");
-    let last: f32 = ui.data(|data| data.get_temp(width_id)).unwrap_or(0.0);
+    let last: f32 = memory::load(ui.ctx(), width_id).unwrap_or(0.0);
     ui.add_space((ui.available_width() - last).max(0.0));
     let mut changed = false;
     let (trigger, _) = DropdownMenu::new(strings::COLUMNS)
@@ -1437,9 +1440,9 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         } else {
             accesskit::Role::Grid
         };
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(role);
-            node.set_label(label);
+            node.set_label(label.as_str());
             node.set_row_count(rows);
             node.set_column_count(columns);
             if self.table.loading {
@@ -1769,8 +1772,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .get(self.row_header)
             .and_then(|column| column.text_of(row))
             .unwrap_or_default();
-        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
-        ui.ctx().accesskit_node_builder(id, |node| {
+        response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
+        accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(accesskit::Role::Row);
             node.set_row_index(spot.row);
             node.set_level(level);
@@ -1850,7 +1853,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             } else {
                 strings::expand_row(name)
             };
-            response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, true, &label));
+            response.describe(&|| WidgetInfo::labeled(accesskit::Role::Button, true, &label));
             let hovered = response.hovered();
             let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
             if hovered {
@@ -1965,7 +1968,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let response =
             crate::common::drag::primary(crate::common::press::once(ui.interact(rect, id, sense)));
         let label = format!("Drag {name}");
-        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, enabled, &label));
+        response.describe(&|| WidgetInfo::labeled(accesskit::Role::Button, enabled, &label));
         let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
         if enabled && (response.hovered() || response.dragged()) {
             painter.rect_filled(rect, rusty_theme::radius(tokens.radius_sm), theme.hover());
@@ -2173,8 +2176,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let text = match notice {
             Notice::Error(text) | Notice::Loading(text) | Notice::Empty(text) => text.clone(),
         };
-        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, true, &text));
-        ui.ctx().accesskit_node_builder(id, |node| {
+        response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &text));
+        accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(accesskit::Role::Row);
             node.set_row_index(1);
         });
@@ -2324,12 +2327,12 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             .get(self.row_header)
             .and_then(|column| column.text_of(row))
             .unwrap_or_else(|| key.clone());
-        row_response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, !disabled, &name));
+        row_response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, !disabled, &name));
         let (level, expandable, expanded) = self.node(at).map_or((0, false, false), |node| {
             (node.level, node.expandable, node.expanded)
         });
         let nests = self.tree_lane.is_some();
-        ui.ctx().accesskit_node_builder(row_id, |node| {
+        accesskit_node(ui.ctx(), row_id, &mut |node| {
             node.set_role(accesskit::Role::Row);
             node.set_row_index(spot_row);
             if nests {
@@ -2530,7 +2533,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             Lane::Actions | Lane::Data(_) => (accesskit::Role::Cell, None),
         };
         // The name is read only when egui asks for it (a screen reader or an event).
-        response.widget_info(|| {
+        response.describe(&|| {
             let label = match kind {
                 Lane::Select => strings::SELECT_ROW.to_owned(),
                 Lane::Data(_) | Lane::Actions => self
@@ -2540,7 +2543,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             };
             WidgetInfo::labeled(role, !disabled, label)
         });
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_role(role);
             node.set_row_index(spot_row);
             node.set_column_index(lane);
@@ -2782,9 +2785,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             };
             let id = self.id.with(("group", group, first));
             let response = ui.interact(cell, id, Sense::hover());
-            response
-                .widget_info(|| WidgetInfo::labeled(accesskit::Role::ColumnHeader, true, header));
-            ui.ctx().accesskit_node_builder(id, |node| {
+            response.describe(&|| WidgetInfo::labeled(accesskit::Role::ColumnHeader, true, header));
+            accesskit_node(ui.ctx(), id, &mut |node| {
                 node.set_role(accesskit::Role::ColumnHeader);
                 node.set_column_index(first);
                 node.set_column_span(count);
@@ -2853,8 +2855,8 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         } else {
             (false, false)
         };
-        response.widget_info(|| WidgetInfo::labeled(role, true, &label));
-        ui.ctx().accesskit_node_builder(id, |node| {
+        response.describe(&|| WidgetInfo::labeled(role, true, &label));
+        accesskit_node(ui.ctx(), id, &mut |node| {
             node.set_role(role);
             node.set_row_index(0);
             node.set_column_index(lane);
@@ -3045,7 +3047,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
                 Sense::CLICK
             },
         ));
-        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Button, true, &title));
+        response.describe(&|| WidgetInfo::labeled(accesskit::Role::Button, true, &title));
         let filtered = self.state.filters.contains_key(&column_id);
         // A dialog left open with its page stays behind with it (RC-OVERLAY-3.6).
         let mut open = self.memory.filter_open.as_deref() == Some(column_id.as_str())
@@ -3260,7 +3262,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let response = response.on_hover_cursor(egui::CursorIcon::ResizeColumn);
         let width = self.lane_width(lane);
         let name = strings::resize_column(&column.header);
-        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Slider, true, &name));
+        response.describe(&|| WidgetInfo::labeled(accesskit::Role::Slider, true, &name));
         let declared = Track {
             width: column.width,
             min: column.min_width,

@@ -7,6 +7,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::memory;
 use crate::{
     AnimatedGlyph, Glyph, Spinner, common::focus_visible, common::paint_focus_halo, fit::one_line,
 };
@@ -365,9 +366,9 @@ impl TraceUi<'_> {
                 .make_persistent_id(("trace-collapsible", self.collapsibles)),
         };
         self.collapsibles += 1;
-        let mut expanded = self.ui.data(|data| data.get_temp(id)).unwrap_or(false);
+        let mut expanded = memory::load(self.ui.ctx(), id).unwrap_or(false);
         let response = self.collapsible_with(line, &mut expanded, content);
-        self.ui.data_mut(|data| data.insert_temp(id, expanded));
+        memory::store(self.ui.ctx(), id, expanded);
         response
     }
 

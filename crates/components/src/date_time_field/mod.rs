@@ -28,6 +28,9 @@ use self::{
     segments::{Fill, Kind, Part, Piece, kinds, pieces},
     value::{Moment, Time, display, parse, parse_bound, write},
 };
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{
     Date, FieldReport, Glyph, Issue, Validation, Validity,
     ascii_digits::to_ascii_digit,
@@ -582,11 +585,10 @@ impl DateTimeField<'_> {
         ui.allocate_rect(frame_rect, Sense::hover());
         let open = run.memory.open;
         if let Some(first) = &first_response {
-            ui.ctx()
-                .accesskit_node_builder(first.id, |node| node.set_expanded(open));
+            accesskit_node(ui.ctx(), first.id, &mut |node| node.set_expanded(open));
         }
         crate::overlay::note_open(ui.ctx(), memory_id, open);
-        ui.data_mut(|data| data.insert_temp(memory_id, run.memory));
+        memory::store(ui.ctx(), memory_id, run.memory);
         let response =
             first_response.unwrap_or_else(|| ui.interact(frame_rect, id, Sense::hover()));
         (
@@ -714,7 +716,7 @@ impl DateTimeField<'_> {
         let value_text = if placeholder { String::new() } else { text };
         let editable = pass.editable;
         crate::common::reveal_focus(&response);
-        response.widget_info(|| {
+        response.describe(&|| {
             let mut info = WidgetInfo::labeled(Role::SpinButton, pass.enabled, &name);
             info.current_text_value = Some(value_text.clone());
             info
@@ -1076,9 +1078,9 @@ impl DateTimeField<'_> {
         let (required, read_only) = (self.options.required, self.options.read_only);
         for segment in segment_ids {
             let described = described.clone();
-            ui.ctx().accesskit_node_builder(segment, |node| {
+            accesskit_node(ui.ctx(), segment, &mut |node| {
                 if !described.is_empty() {
-                    node.set_description(described);
+                    node.set_description(described.as_str());
                 }
                 if required {
                     node.set_required();
@@ -1226,7 +1228,7 @@ impl Pass {
 
     /// Offers assistive technology the increment and decrement actions, and takes them.
     fn assistive_steps(&self, ui: &Ui, run: &mut Run, response: &Response, at: (usize, Kind)) {
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.add_action(Action::Increment);
             node.add_action(Action::Decrement);
         });
@@ -1265,7 +1267,7 @@ impl Pass {
             };
             let sense = crate::common::mark_sense(self.editable);
             let response = ui.interact(rect, self.id.with(("step", later)), sense);
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, self.editable, name));
+            response.describe(&|| WidgetInfo::labeled(Role::Button, self.editable, name));
             if response.clicked() {
                 let at = run.memory.last_time.unwrap_or((0, Kind::Hour));
                 self.step(run, at, if later { 1 } else { -1 });
@@ -1287,8 +1289,7 @@ impl Pass {
         let sense = crate::common::click_sense(self.editable);
         let response =
             crate::common::press::once(ui.interact(rect, self.id.with("calendar-button"), sense));
-        response
-            .widget_info(|| WidgetInfo::labeled(Role::Button, self.editable, strings::CALENDAR));
+        response.describe(&|| WidgetInfo::labeled(Role::Button, self.editable, strings::CALENDAR));
         run.field_focus |= response.has_focus();
         run.toggle_open = response.clicked();
         let radius = rusty_theme::radius(theme.tokens.radius_sm);

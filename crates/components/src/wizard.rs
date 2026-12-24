@@ -6,6 +6,7 @@ use std::fmt;
 use egui::{Align, Id, IdSalt, Layout, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Theme, Weight};
 
+use crate::common::memory;
 use crate::common::{
     access::{accesskit_node, widget_info},
     column,
@@ -266,7 +267,7 @@ impl<'a> Wizard<'a> {
     ) -> WizardResponse<()> {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: WizardMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: WizardMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let steps = self.steps;
         let workflow: Vec<String> = steps.iter().map(|step| step.id.clone()).collect();
         let mut aborted = false;
@@ -403,9 +404,7 @@ impl<'a> Wizard<'a> {
                         cancelled = footer(ui, &theme, Footer::default()).cancel;
                         return;
                     };
-                    let run: u64 = ui
-                        .data(|data| data.get_temp(id.with("run")))
-                        .unwrap_or_default();
+                    let run: u64 = memory::load(ui.ctx(), id.with("run")).unwrap_or_default();
                     let form = Form::new((id, step.id.as_str(), run)).show(ui, |ui, form| {
                         // `.ui-wizard__form { gap: 12px }`.
                         ui.spacing_mut().item_spacing.y = 12.0;
@@ -533,7 +532,7 @@ impl<'a> Wizard<'a> {
         if pending {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         WizardResponse {
             id,
             inner,
@@ -714,7 +713,7 @@ fn vertical_layout(
     form: impl FnOnce(&mut Ui),
 ) {
     let width_id = id.with("steps-width");
-    let last: f32 = ui.data(|data| data.get_temp(width_id)).unwrap_or(140.0);
+    let last: f32 = memory::load(ui.ctx(), width_id).unwrap_or(140.0);
     let column = last.max(140.0);
     let origin = ui.cursor().min;
     let total = ui.available_width();
@@ -730,7 +729,7 @@ fn vertical_layout(
     steps(&mut left);
     let used = left.min_rect();
     if (used.width() - last).abs() > 0.5 {
-        ui.data_mut(|data| data.insert_temp(width_id, used.width()));
+        memory::store(ui.ctx(), width_id, used.width());
         ui.ctx().request_repaint();
     }
     let x = origin.x + column + 16.0;

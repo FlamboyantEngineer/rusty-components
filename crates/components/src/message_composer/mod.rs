@@ -31,6 +31,7 @@ pub use keys::ComposerShortcuts;
 pub use message::{ComposerMessage, MessageToken, TokenKind, TokenTrigger};
 
 use crate::common::dashed_rect;
+use crate::common::memory;
 use crate::common::text_edit::selected_bytes;
 use crate::completion::{Answer, composing_key, set_caret, set_selection};
 use crate::composer_drafts;
@@ -676,7 +677,7 @@ impl<'a> MessageComposer<'a> {
         crate::install_color_emoji(ui.ctx());
         let ids = self.ids(ui);
         self.keep_focus(ui, &ids);
-        let mut memory: Memory = ui.data(|d| d.get_temp(ids.memory)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), ids.memory).unwrap_or_default();
         let enabled = self.enabled && ui.is_enabled();
         let now = ui.input(|i| i.time);
         let touch = self.touch.unwrap_or_else(|| {
@@ -863,7 +864,7 @@ impl<'a> MessageComposer<'a> {
         if changed || memory.edit_text != edit_before {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|d| d.insert_temp(ids.memory, memory.clone()));
+        memory::store(ui.ctx(), ids.memory, memory.clone());
         let shown = if editing {
             memory.edit_text.clone()
         } else {
@@ -911,9 +912,7 @@ impl<'a> MessageComposer<'a> {
             ids.hold_focus(ui);
             ui.ctx().request_repaint();
         }
-        if ui
-            .data(|d| d.get_temp::<u64>(ids.refocus))
-            .is_some_and(|until| ids.pass <= until)
+        if memory::load::<u64>(ui.ctx(), ids.refocus).is_some_and(|until| ids.pass <= until)
             && ui.memory(egui::Memory::focused) != Some(ids.control)
         {
             ui.memory_mut(|m| m.request_focus(ids.control));
@@ -1311,7 +1310,7 @@ impl<'a> MessageComposer<'a> {
         crate::completion::describe(
             ui.ctx(),
             ids.control,
-            label,
+            &label,
             !completing.openers.is_empty(),
             list_shown,
             active_row,
@@ -1646,7 +1645,7 @@ struct Ids {
 impl Ids {
     /// Keeps focus in the input for two more passes.
     fn hold_focus(&self, ui: &Ui) {
-        ui.data_mut(|d| d.insert_temp(self.refocus, self.pass + 2));
+        memory::store(ui.ctx(), self.refocus, self.pass + 2);
     }
 }
 

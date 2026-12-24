@@ -3,6 +3,7 @@
 //! size (RC-IMAGE-HOTSPOTS-1). The caller owns every pressed, disabled and advisory state.
 
 use crate::common::access;
+use crate::common::memory;
 use egui::accesskit::{Live, Role as AkRole, Toggled};
 use egui::load::TexturePoll;
 use egui::{
@@ -244,7 +245,7 @@ impl<'a> ImageHotspots<'a> {
             None => ui.next_auto_id().with("image-hotspots"),
         };
         let zoom_id = id.with("zoom");
-        let mut held: f64 = ui.data(|d| d.get_temp(zoom_id)).unwrap_or(100.0);
+        let mut held: f64 = memory::load(ui.ctx(), zoom_id).unwrap_or(100.0);
         let controlled = self.zoom.is_some();
         let owned = match self.zoom {
             Some(zoom) => zoom,
@@ -311,7 +312,7 @@ impl<'a> ImageHotspots<'a> {
             }
         });
         if !controlled {
-            ui.data_mut(|d| d.insert_temp(zoom_id, held));
+            memory::store(ui.ctx(), zoom_id, held);
         }
         inner.inner
     }

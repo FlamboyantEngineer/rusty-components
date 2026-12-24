@@ -10,6 +10,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::memory;
 use crate::common::{Tone, galley};
 use crate::progress::cubic_bezier;
 
@@ -261,11 +262,11 @@ impl SegmentedBar {
 fn sweep(ui: &Ui, id: egui::Id, rect: Rect) -> f32 {
     let theme = Theme::of(ui);
     let now = ui.input(|input| input.time);
-    let started: Option<f64> = ui.ctx().data(|data| data.get_temp(id));
+    let started: Option<f64> = memory::load(ui.ctx(), id);
     let start = match started {
         Some(start) => start,
         None if ui.is_rect_visible(rect) => {
-            ui.ctx().data_mut(|data| data.insert_temp(id, now));
+            memory::store(ui.ctx(), id, now);
             now
         }
         None => return 0.0,

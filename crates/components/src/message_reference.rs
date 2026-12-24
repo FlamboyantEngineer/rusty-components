@@ -17,6 +17,8 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::memory;
 use crate::{
     Button, Glyph, Size,
     common::{focus_visible, paint_focus_inset},
@@ -631,7 +633,7 @@ pub(crate) fn chip_context_menus(
             if let Some(text) = &menu.link {
                 area = area.on_hover_cursor(CursorIcon::PointingHand);
                 if row == 0 {
-                    area.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
+                    area.describe(&|| WidgetInfo::labeled(Role::Link, true, text));
                     if focus_visible(&area) {
                         paint_focus_inset(ui.painter(), rect, CornerRadius::ZERO, theme);
                     }
@@ -662,11 +664,9 @@ pub(crate) fn chip_context_menus(
                 let at = pointer
                     .filter(|at| place.contains(*at))
                     .unwrap_or(place.left_bottom());
-                ui.data_mut(|data| data.insert_temp(at_key, at));
+                memory::store(ui.ctx(), at_key, at);
             }
-            let at = ui
-                .data(|data| data.get_temp::<Pos2>(at_key))
-                .unwrap_or(place.left_bottom());
+            let at = memory::load::<Pos2>(ui.ctx(), at_key).unwrap_or(place.left_bottom());
             let popup = egui::Popup::menu(&area).at_position(at).open_memory(open);
             if let Some(inner) = crate::menu::show_menu_closing(
                 ui,
@@ -765,7 +765,7 @@ pub(crate) fn paint_icons(
         } else {
             Role::Link
         };
-        response.widget_info(|| WidgetInfo::labeled(role, true, &name));
+        response.describe(&|| WidgetInfo::labeled(role, true, &name));
         let corner = rusty_theme::radius(theme.tokens.radius_sm);
         let open_menu = menu.is_some() && egui::Popup::is_id_open(ui.ctx(), menu_id(&response));
         if response.is_pointer_button_down_on() || open_menu {

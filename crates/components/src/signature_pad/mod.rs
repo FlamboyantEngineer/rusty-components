@@ -18,6 +18,9 @@ pub use path::{
     format_signature_data_url, format_signature_svg, without_last_stroke,
 };
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{
     Button, Glyph, Issue, SegmentedChoice, Validation,
     common::layer::{in_layer, on_top},
@@ -415,7 +418,7 @@ impl<'a> SignaturePad<'a> {
                         response.mark_changed();
                         ui.ctx().request_repaint();
                     }
-                    ui.data_mut(|data| data.insert_temp(id, memory));
+                    memory::store(ui.ctx(), id, memory);
                     let report = crate::FieldReport {
                         validation: validation.clone(),
                         note: None,
@@ -592,10 +595,11 @@ fn draw_mode(
         .as_ref()
         .map_or(0, |drawing| drawing.paths.len());
     let label = look.label.to_owned();
-    surface.widget_info(|| WidgetInfo::labeled(Role::Image, look.enabled, &label));
+    surface.describe(&|| WidgetInfo::labeled(Role::Image, look.enabled, &label));
     let description = strings::signature_strokes(count);
-    ui.ctx()
-        .accesskit_node_builder(surface.id, |node| node.set_value(description));
+    accesskit_node(ui.ctx(), surface.id, &mut |node| {
+        node.set_value(description.as_str());
+    });
     if memory.stroke.is_none() && look.enabled && !look.locked {
         surface.clone().on_hover_cursor(egui::CursorIcon::Crosshair);
     }
@@ -800,8 +804,9 @@ fn type_mode(
     let shapes = crate::field::control_frame_shapes(rect, &theme, state);
     ui.painter().set(frame_slot, Shape::Vec(shapes));
     let label = look.label.to_owned();
-    ui.ctx()
-        .accesskit_node_builder(response.id, |node| node.set_label(label));
+    accesskit_node(ui.ctx(), response.id, &mut |node| {
+        node.set_label(label.as_str());
+    });
     response
 }
 
@@ -849,9 +854,10 @@ fn image_mode(
         strings::SIGNATURE_IMAGE_EMPTY.to_owned()
     };
     let label = look.label.to_owned();
-    area.widget_info(|| WidgetInfo::labeled(Role::Image, look.enabled, &label));
-    ui.ctx()
-        .accesskit_node_builder(area.id, |node| node.set_value(description));
+    area.describe(&|| WidgetInfo::labeled(Role::Image, look.enabled, &label));
+    accesskit_node(ui.ctx(), area.id, &mut |node| {
+        node.set_value(description.as_str());
+    });
     actions(ui, |ui| {
         let upload = action(
             ui,
@@ -884,7 +890,7 @@ fn image_mode(
                 .color(tokens.danger.color()),
         );
         let text = message.clone();
-        status.widget_info(|| WidgetInfo::labeled(Role::Status, true, &text));
+        status.describe(&|| WidgetInfo::labeled(Role::Status, true, &text));
     }
     area
 }

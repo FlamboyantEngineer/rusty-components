@@ -9,6 +9,9 @@ use egui::{
 use rusty_theme::{Size, Theme};
 
 use super::{DEFAULT_MATH_MAX_LENGTH, MathDisplay, MathPreview, MathRenderer, MathStatus};
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{
     TextField,
     common::{
@@ -193,7 +196,7 @@ impl<'a> MathField<'a> {
             None => ui.make_persistent_id(("math-field", &self.label)),
         };
         let kept_id = id.with("kept");
-        let mut kept: Kept = ui.data(|data| data.get_temp(kept_id)).unwrap_or_default();
+        let mut kept: Kept = memory::load(ui.ctx(), kept_id).unwrap_or_default();
         let theme = Theme::of(ui);
         let focused = kept
             .control
@@ -273,7 +276,7 @@ impl<'a> MathField<'a> {
         }
         kept.focused_once = true;
         kept.control = Some(control);
-        ui.data_mut(|data| data.insert_temp(kept_id, kept));
+        memory::store(ui.ctx(), kept_id, kept);
         MathFieldResponse {
             response,
             changed,
@@ -319,7 +322,7 @@ fn preview(
             preview.show(ui)
         });
     let group = ui.interact(inner.response.rect, id.with("group"), Sense::hover());
-    group.widget_info(|| WidgetInfo::labeled(Role::Group, true, strings::MATH_PREVIEW));
+    group.describe(&|| WidgetInfo::labeled(Role::Group, true, strings::MATH_PREVIEW));
     let shown = inner.inner;
     let problem = (shown.status == MathStatus::Invalid).then(|| {
         if super::is_math_too_long(source, max_length) {
@@ -337,8 +340,8 @@ fn preview(
         Sense::hover(),
     );
     let text = problem.unwrap_or_default();
-    status.widget_info(|| WidgetInfo::labeled(Role::Status, true, &text));
-    ui.ctx().accesskit_node_builder(status_id, |node| {
+    status.describe(&|| WidgetInfo::labeled(Role::Status, true, &text));
+    accesskit_node(ui.ctx(), status_id, &mut |node| {
         node.set_live(accesskit::Live::Polite);
     });
     shown.status

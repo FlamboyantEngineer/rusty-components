@@ -8,6 +8,7 @@ use crate::button::{Button, Variant};
 use crate::choice::{CheckMark, FullRow, MARK_GAP, MarkRow, paint_focused_mark};
 use crate::common::access::{accesskit_node, widget_info};
 use crate::common::galley;
+use crate::common::memory;
 use crate::heading::next_level;
 use crate::search_field::SearchField;
 use crate::segmented_bar::format_count;
@@ -211,7 +212,7 @@ impl<'a> FacetList<'a> {
     /// Shows the list; `value` holds the ticked values.
     pub fn show(self, ui: &mut Ui, value: &mut Vec<String>) -> FacetListResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: FacetMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: FacetMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let theme = Theme::of(ui);
         let filterable = self
             .filterable
@@ -324,7 +325,7 @@ impl<'a> FacetList<'a> {
         } else {
             memory.frozen = None;
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         FacetListResponse {
             response: inner.response,
             changed,

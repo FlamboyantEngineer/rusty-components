@@ -1,6 +1,7 @@
 //! Unsaved changes guard: one confirmation before leaving dirty editors
 //! (`specs/UNSAVED-CHANGES-GUARD.md`).
 
+use crate::common::memory;
 use crate::strings;
 use egui::{Context, Id, ViewportCommand};
 use rusty_theme::Theme;
@@ -127,8 +128,7 @@ impl UnsavedChangesGuard {
     }
 
     fn state(&self, ctx: &Context) -> State {
-        ctx.data(|data| data.get_temp::<State>(self.id))
-            .unwrap_or_default()
+        memory::load::<State>(ctx, self.id).unwrap_or_default()
     }
 
     /// Forgets the question dialog's opening once the guard closed it itself.
@@ -137,7 +137,7 @@ impl UnsavedChangesGuard {
     }
 
     fn store(&self, ctx: &Context, state: State) {
-        ctx.data_mut(|data| data.insert_temp(self.id, state));
+        memory::store(ctx, self.id, state);
     }
 
     /// Registers the editor `key` for this pass, replacing its last registration

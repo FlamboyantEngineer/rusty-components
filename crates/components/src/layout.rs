@@ -7,6 +7,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, radius};
 
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove;
 use crate::overflow_list::{more_entry, more_menu};
@@ -246,7 +247,7 @@ impl Cluster {
                 // from nothing and repaints; wrapped rows centre on the control height as
                 // `horizontal_wrapped` does.
                 let id = ui.next_auto_id().with("cluster-row");
-                let known: Option<f32> = ui.data(|data| data.get_temp(id));
+                let known: Option<f32> = memory::load(ui.ctx(), id);
                 let row = vec2(ui.available_width(), known.unwrap_or(0.0));
                 let inner = ui.allocate_ui_with_layout(row, layout, |ui| {
                     ui.spacing_mut().item_spacing = vec2(self.space.px(), self.space.px());
@@ -259,7 +260,7 @@ impl Cluster {
                 let (out, measured) = inner.inner;
                 let next = measured.unwrap_or(ui.spacing().interact_size.y);
                 if known.is_none_or(|known| (known - next).abs() > 0.5) {
-                    ui.data_mut(|data| data.insert_temp(id, next));
+                    memory::store(ui.ctx(), id, next);
                     ui.ctx().request_repaint();
                 }
                 out
@@ -598,9 +599,7 @@ impl ToolbarRow {
         row: Rect,
         content: impl FnOnce(&mut BarUi<'_>) -> R,
     ) -> R {
-        let trailing: f32 = ui
-            .data(|data| data.get_temp(self.id_salt.with("trailing")))
-            .unwrap_or(0.0);
+        let trailing: f32 = memory::load(ui.ctx(), self.id_salt.with("trailing")).unwrap_or(0.0);
         let gap = ui.spacing().item_spacing.x;
         let room = if trailing > 0.0 { trailing + gap } else { 0.0 };
         let width = (row.width() - room).max(0.0);
@@ -676,7 +675,7 @@ impl ToolbarRow {
                 }
             }
             if let Some(page) = moved {
-                ui.data_mut(|data| data.insert_temp(page_id, page));
+                memory::store(ui.ctx(), page_id, page);
                 ui.ctx().request_repaint();
             }
         }
@@ -753,10 +752,7 @@ impl BarUi<'_> {
 
     /// Where leading controls end: before the trailing group and a gap.
     fn leading_end(&self) -> f32 {
-        let trailing: f32 = self
-            .ui
-            .data(|data| data.get_temp(self.id.with("trailing")))
-            .unwrap_or(0.0);
+        let trailing: f32 = memory::load(self.ui.ctx(), self.id.with("trailing")).unwrap_or(0.0);
         let item = self.ui.spacing().item_spacing.x;
         let room = if trailing > 0.0 { trailing + item } else { 0.0 };
         self.row.max.x - room
@@ -835,7 +831,7 @@ impl BarUi<'_> {
     /// The trailing group's own `Ui` at the end of the row, by last frame's width.
     fn trailing_begin(&mut self) -> (Ui, f32) {
         let id = self.id.with("trailing");
-        let width: f32 = self.ui.data(|data| data.get_temp(id)).unwrap_or(0.0);
+        let width: f32 = memory::load(self.ui.ctx(), id).unwrap_or(0.0);
         let row = self.row;
         let left = (row.max.x - width).max(row.min.x);
         let rect = Rect::from_min_max(pos2(left, row.min.y), pos2(row.max.x.max(left), row.max.y));

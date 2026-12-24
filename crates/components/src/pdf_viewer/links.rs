@@ -9,6 +9,7 @@ use egui::{CursorIcon, OpenUrl, Pos2, Rect, Response, Ui, UiBuilder, Vec2, vec2}
 
 use super::geometry::{Column, PADDING};
 use super::navigation::{PageAction, PageLink, PdfDestination, PdfLinkTarget};
+use crate::common::access::Describe as _;
 use crate::link_address::show_link_address;
 
 use super::{Inner, PdfViewer, Phase, Report, Shared, Target, strings};
@@ -227,7 +228,7 @@ impl PdfViewer<'_> {
                     PageAction::Last => strings::page_number(inner.sizes.len()),
                 },
             };
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &label));
+            response.describe(&|| egui::WidgetInfo::labeled(egui::Role::Link, true, &label));
             let response = response.on_hover_cursor(CursorIcon::PointingHand);
             if response.clicked() {
                 followed = Some(link.target.clone());

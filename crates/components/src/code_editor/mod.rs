@@ -28,6 +28,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::{
     CodeSyntax, CodeToken, Completion, Severity,
     code_syntax::{Reader, TokenColors, retokenize, tokenize_with},
@@ -634,7 +636,7 @@ impl<'a> CodeEditor<'a> {
         describe_text(
             ui,
             text_id,
-            self.label.clone(),
+            self.label.as_deref(),
             (invalid, self.read_only, self.multiline),
         );
 
@@ -1289,10 +1291,10 @@ fn show_toolbar(ui: &mut Ui, theme: &Theme, rect: Rect, toolbar: Toolbar<'_>) ->
 fn describe_text(
     ui: &Ui,
     text_id: Id,
-    label: Option<String>,
+    label: Option<&str>,
     (invalid, read_only, multiline): (bool, bool, bool),
 ) {
-    ui.ctx().accesskit_node_builder(text_id, |node| {
+    accesskit_node(ui.ctx(), text_id, &mut |node| {
         if let Some(label) = label {
             node.set_label(label);
         }
@@ -1315,7 +1317,7 @@ fn announcement(ui: &Ui, id: Id, at: egui::Pos2, text: &str) {
         id.with("announcement"),
         Sense::hover(),
     );
-    status.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Status, true, text));
+    status.describe(&|| egui::WidgetInfo::labeled(egui::Role::Status, true, text));
     crate::common::live_region(
         ui,
         status.id,

@@ -11,6 +11,7 @@ use egui::{
 };
 use rusty_theme::Theme;
 
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, paint_focus_halo};
 
@@ -307,7 +308,7 @@ impl ScrollRegion {
     fn show_dyn(self, ui: &mut Ui, content: &mut dyn FnMut(&mut Ui)) -> ScrollRegionResponse<()> {
         let theme = Theme::of(ui);
         let id = state_id(ui, self.id_salt);
-        let mut state: RegionState = ui.ctx().data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut state: RegionState = memory::load(ui.ctx(), id).unwrap_or_default();
         let now = ui.input(|input| input.time);
         let enabled = self.axis.enabled();
         let native = self.scrollbar == ScrollbarMode::Native;
@@ -487,7 +488,7 @@ impl ScrollRegion {
                 }
             }
         }
-        ui.ctx().data_mut(|data| data.insert_temp(id, state));
+        memory::store(ui.ctx(), id, state);
         ScrollRegionResponse {
             inner: output.inner,
             viewport,

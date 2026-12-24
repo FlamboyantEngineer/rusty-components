@@ -14,7 +14,7 @@ use crate::{
     Glyph, Heading, Problem, Severity,
     common::{
         focus_visible, galley, live_region,
-        memory::{keep_drawn, recall_drawn},
+        memory::{self, keep_drawn, recall_drawn},
         near_view, paint_focus_halo,
     },
     heading::next_level,
@@ -299,7 +299,7 @@ impl<'a> ProblemList<'a> {
             if let Some(target) = target {
                 // Focus moves next frame: a text box that has focus drops it on any press in the
                 // frame of the press, which would undo a request made now.
-                ui.data_mut(|data| data.insert_temp(id.with("focus"), target));
+                memory::store(ui.ctx(), id.with("focus"), target);
                 ui.ctx().request_repaint();
             }
             chosen = Some(problem.id().to_owned());

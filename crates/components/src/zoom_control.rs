@@ -7,6 +7,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
 use crate::{
     Button, DropdownMenu, Glyph, MenuItem, Variant,
@@ -496,7 +497,7 @@ pub(crate) fn wheel_step(
         return None;
     }
     let acc_id = id.with("wheel");
-    let mut travel: Travel = ui.data(|data| data.get_temp(acc_id)).unwrap_or_default();
+    let mut travel: Travel = memory::load(ui.ctx(), acc_id).unwrap_or_default();
     let mut steps: i32 = 0;
     let mut used = false;
     ui.input(|input| {
@@ -538,7 +539,7 @@ pub(crate) fn wheel_step(
             steps += travel.add(touch.zoom_delta.ln() * PINCH);
         }
     });
-    ui.data_mut(|data| data.insert_temp(acc_id, travel));
+    memory::store(ui.ctx(), acc_id, travel);
     if used {
         ui.ctx()
             .input_mut(|input| input.smooth_scroll_delta = Vec2::ZERO);

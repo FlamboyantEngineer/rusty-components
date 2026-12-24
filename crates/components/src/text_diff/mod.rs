@@ -23,6 +23,8 @@ pub use inline::{
 };
 pub use rows::{TextDiffChange, TextDiffCounts, TextDiffLine};
 
+use crate::common::access::Describe as _;
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, Variant,
@@ -201,10 +203,10 @@ impl<'a> TextDiff<'a> {
         // RC-TEXT-DIFF-3.2: the root is a group with the caller's name.
         let group = ui.interact(response.rect, id.with("group"), Sense::hover());
         let label = self.label.clone().unwrap_or_default();
-        group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        group.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
         state.rect = Some(response.rect);
         let current = state.current;
-        ui.data_mut(|data| data.insert_temp(id, state));
+        memory::store(ui.ctx(), id, state);
         TextDiffResponse {
             response,
             current,
@@ -216,7 +218,7 @@ impl<'a> TextDiff<'a> {
     /// opened folds and the current change reset (RC-TEXT-DIFF-1.6, 2.2).
     fn load(&self, ui: &Ui, id: Id) -> State {
         let key = egui::util::hash((self.old_text, self.new_text));
-        let state: Option<State> = ui.data(|data| data.get_temp(id));
+        let state: Option<State> = memory::load(ui.ctx(), id);
         match state {
             Some(state) if state.key == key && state.navigation > 0.0 => state,
             _ => State {
@@ -289,7 +291,7 @@ impl<'a> TextDiff<'a> {
                 theme.text(),
             );
             let text = strings::text_diff_summary(counts.added, counts.removed);
-            summary.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+            summary.describe(&|| WidgetInfo::labeled(Role::Label, true, &text));
             let enabled = [
                 state.current.is_some_and(|current| current > 0),
                 next_change(state.current, counts.changes).is_some(),

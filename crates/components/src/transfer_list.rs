@@ -10,6 +10,7 @@ use crate::button::{Button, Variant};
 use crate::common::access::widget_info;
 use crate::common::drop_spot::move_beside;
 use crate::common::galley;
+use crate::common::memory;
 use crate::glyph::Glyph;
 use crate::list_view::{
     DragTrigger, DropPosition, ListMove, ListView, ListViewEntry, ListViewItem,
@@ -414,7 +415,7 @@ impl<'a> TransferList<'a> {
     /// [`Self::show`] in a layout that runs down from the top left.
     fn show_upright(self, ui: &mut Ui, value: &mut Vec<String>) -> TransferListResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: TransferMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: TransferMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         // Each key once, at its first place; the next change reports the value without repeats.
         let mut seen: HashSet<&String> = HashSet::with_capacity(value.len());
         let mut chosen: Vec<String> = value
@@ -507,7 +508,7 @@ impl<'a> TransferList<'a> {
         if changed {
             *value = chosen;
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         TransferListResponse {
             response,
             changed,

@@ -7,6 +7,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::Describe as _;
 use crate::{
     chat_model_picker::ChatEffortSliderFill,
     common::{
@@ -278,7 +279,7 @@ impl EffortSlider<'_> {
             .copied()
             .unwrap_or_default()
             .to_owned();
-        response.widget_info(|| {
+        response.describe(&|| {
             let mut info = WidgetInfo::labeled(Role::Slider, enabled, strings::CHAT_EFFORT);
             info.value = Some(shown as f64);
             info

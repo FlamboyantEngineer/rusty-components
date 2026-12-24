@@ -1,6 +1,7 @@
 //! Loading card, loading overlay and loading region (`specs/LOADING-OVERLAY.md`).
 
 use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::memory;
 use egui::{
     Align2, Area, Id, Margin, Order, Rect, Response, Sense, Stroke, Ui, UiBuilder,
     accesskit::{Live, Role},
@@ -233,7 +234,7 @@ pub fn loading_overlay(
     );
     child.set_opacity(opacity);
     let response = child.add(card.clone());
-    ui.data_mut(|data| data.insert_temp(id.with("card-size"), response.rect.size()));
+    memory::store(ui.ctx(), id.with("card-size"), response.rect.size());
 }
 
 /// The cover's rectangle over a region's content at `rect`: at least as wide as the card with its
@@ -252,7 +253,7 @@ fn card_room(ui: &mut Ui, id: Id, rect: Rect) -> Rect {
 
 /// The card's size at the last pass, or what to expect of it inside a cover `width` px wide.
 fn card_size(ui: &Ui, id: Id, width: f32) -> egui::Vec2 {
-    ui.data(|data| data.get_temp::<egui::Vec2>(id.with("card-size")))
+    memory::load::<egui::Vec2>(ui.ctx(), id.with("card-size"))
         .unwrap_or(vec2((width - 32.0).clamp(0.0, CARD_WIDTH), 100.0))
 }
 
@@ -319,10 +320,8 @@ impl LoadingRegion {
         let now = ui.input(|input| input.time);
         let since_id = id.with("since");
         let since = if self.loading {
-            let since = ui
-                .data(|data| data.get_temp::<f64>(since_id))
-                .unwrap_or(now);
-            ui.data_mut(|data| data.insert_temp(since_id, since));
+            let since = memory::load::<f64>(ui.ctx(), since_id).unwrap_or(now);
+            memory::store(ui.ctx(), since_id, since);
             Some(since)
         } else {
             ui.data_mut(|data| data.remove_temp::<f64>(since_id));
@@ -401,10 +400,10 @@ impl LoadingRegion {
             if let Some(focused) = focused
                 && (now.is_none() || self.fullscreen)
             {
-                ui.data_mut(|data| data.insert_temp(held_id, focused));
+                memory::store(ui.ctx(), held_id, focused);
             }
         } else if opacity <= 0.0 || !self.fullscreen {
-            let held = ui.data(|data| data.get_temp::<Id>(held_id));
+            let held = memory::load::<Id>(ui.ctx(), held_id);
             if let Some(held) = held {
                 ui.data_mut(|data| data.remove::<Id>(held_id));
                 if now.is_none() {

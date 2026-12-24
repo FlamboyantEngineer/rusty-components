@@ -14,6 +14,7 @@ use super::{
     space_before,
 };
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::memory;
 use crate::{
     Badge, BadgeVariant, Glyph, TextMatch,
     common::{focus_visible, paint_focus_inset},
@@ -70,10 +71,9 @@ fn header(ui: &mut Ui, header: Header<'_>) -> Response {
     let origin = ui.cursor().min;
     let actions_id = header.id.with("actions-width");
     let height_id = header.id.with("trigger-height");
-    let actions_width: f32 = ui.data(|data| data.get_temp(actions_id)).unwrap_or(0.0);
+    let actions_width: f32 = memory::load(ui.ctx(), actions_id).unwrap_or(0.0);
     let body = theme.font(tokens.font_size, Weight::Regular);
-    let content_height: f32 = ui
-        .data(|data| data.get_temp(height_id))
+    let content_height: f32 = memory::load(ui.ctx(), height_id)
         .unwrap_or_else(|| ui.fonts_mut(|fonts| fonts.row_height(&body)));
     // Section: `padding: 10px`, a header `padding-inline-end: 6px`; card: `padding: 6px 8px`,
     // `padding-inline-end: 4px`, `border-radius: var(--ref-radius-lg)`. `gap: 4px` before the
@@ -215,7 +215,7 @@ fn managed_open(ui: &Ui, sections: Sections, key: &str, default: bool) -> bool {
             });
         }
     }
-    ui.data(|data| data.get_temp::<Vec<String>>(sections.keys))
+    memory::load::<Vec<String>>(ui.ctx(), sections.keys)
         .is_some_and(|keys| keys.iter().any(|each| each == key))
 }
 
@@ -487,7 +487,7 @@ impl<'a> PropertySection<'a> {
 /// Whether a disclosure is open: as the caller `held` it, else as it was left, else `default`.
 fn own_open(ui: &Ui, id: Id, held: Option<&bool>, default: bool) -> bool {
     held.copied()
-        .unwrap_or_else(|| ui.data(|data| data.get_temp(id)).unwrap_or(default))
+        .unwrap_or_else(|| memory::load(ui.ctx(), id).unwrap_or(default))
 }
 
 /// Opens or closes a disclosure where [`own_open`] reads it.

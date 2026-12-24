@@ -4,6 +4,7 @@
 use std::hash::Hash;
 
 use crate::common::access;
+use crate::common::access::Describe as _;
 use crate::common::sort::OrderOnce as _;
 use egui::{
     Color32, EventFilter, Frame, Id, Key, Margin, Modifiers, Pos2, Rect, Role, Sense, Ui, Vec2,
@@ -468,7 +469,7 @@ fn tooltip(ui: &Ui, chart: Id, mark: &Mark<'_>, tip: &Tip) {
                 ui.scope_id().with(("tooltip-text", &name)),
                 Sense::hover(),
             )
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &name));
+            .describe(&|| egui::WidgetInfo::labeled(egui::Role::Label, true, &name));
             ui.painter().galley(at, galley, tint);
         };
         let mut top = rect.min.y;

@@ -6,6 +6,7 @@ use egui::{Id, RichText, Ui};
 use rusty_theme::{Theme, Weight};
 
 use super::{Timeline, TimelineItem, TimelineItemKind, TimelineResponse, TimelineRow};
+use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
 use crate::{
     CellValue, ColumnAlign, SelectionMode, Table, TableColumn, TableSlot, TableState, strings,
@@ -99,7 +100,7 @@ pub(super) fn show(timeline: Timeline<'_>, ui: &mut Ui, id: Id) -> TimelineRespo
         .align(ColumnAlign::End),
     ];
     let state_id = id.with("table");
-    let mut state: TableState = ui.data(|data| data.get_temp(state_id)).unwrap_or_default();
+    let mut state: TableState = memory::load(ui.ctx(), state_id).unwrap_or_default();
     // The chart and the table share the selection, kept to current items (RC-TIMELINE-2.4).
     let known: BTreeSet<&str> = listed.iter().map(|entry| entry.item.id.as_str()).collect();
     if let Some(selection) = &selection {
@@ -138,7 +139,7 @@ pub(super) fn show(timeline: Timeline<'_>, ui: &mut Ui, id: Id) -> TimelineRespo
     {
         selection.clone_from(&state.selected);
     }
-    ui.data_mut(|data| data.insert_temp(state_id, state));
+    memory::store(ui.ctx(), state_id, state);
     TimelineResponse {
         response: shown.response,
         change: None,

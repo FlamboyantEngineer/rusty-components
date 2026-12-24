@@ -7,6 +7,7 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::memory;
 use crate::{
     Glyph,
     common::{
@@ -131,13 +132,12 @@ impl NavigationMenu {
         content: impl FnOnce(&mut NavigationMenuUi<'_>),
     ) -> NavigationMenuResponse {
         let id = ui.make_persistent_id(("navigation-menu", &self.label));
-        let mut open: Option<String> = ui
-            .data(|data| data.get_temp(id.with("open")))
+        let mut open: Option<String> = memory::load(ui.ctx(), id.with("open"))
             .flatten()
             .filter(|_| !crate::overlay::left_open(ui.ctx(), id));
         let response = self.show_with(ui, &mut open, content);
         crate::overlay::note_open(ui.ctx(), id, open.is_some());
-        ui.data_mut(|data| data.insert_temp(id.with("open"), open));
+        memory::store(ui.ctx(), id.with("open"), open);
         response
     }
 
@@ -159,7 +159,7 @@ impl NavigationMenu {
         content: impl FnOnce(&mut NavigationMenuUi<'_>),
     ) -> NavigationMenuResponse {
         let id = ui.make_persistent_id(("navigation-menu", &self.label));
-        let mut state: NavState = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut state: NavState = memory::load(ui.ctx(), id).unwrap_or_default();
         state.open.clone_from(open);
         let before = state.open.clone();
         let now = ui.input(|input| input.time);
@@ -246,7 +246,7 @@ impl NavigationMenu {
             ui.ctx().request_repaint();
         }
         open.clone_from(&state.open);
-        ui.data_mut(|data| data.insert_temp(id, state));
+        memory::store(ui.ctx(), id, state);
         let response = inner.response;
         let label = self.label.clone();
         crate::common::access::widget_info(&response, &|| {
@@ -523,7 +523,7 @@ impl NavigationMenuUi<'_> {
         // (`.ui-navigation-menu__viewport { transition: width, height }`, RC-NAVIGATION-MENU-1.5):
         // moving between items resizes one box rather than swapping two.
         let size_id = self.id.with(("panel-size", key));
-        let measured: Option<Vec2> = self.ui.data(|data| data.get_temp(size_id));
+        let measured: Option<Vec2> = memory::load(self.ui.ctx(), size_id);
         let ctx = self.ui.ctx().clone();
         let area = Area::new(panel_id(self.id, key))
             .order(Order::Foreground)
@@ -564,7 +564,7 @@ impl NavigationMenuUi<'_> {
                 followed = panel.followed;
                 let natural = inner.min_rect().size() + vec2(32.0, 32.0);
                 if measured.is_none_or(|last| (last - natural).length() > 0.5) {
-                    ui.data_mut(|data| data.insert_temp(size_id, natural));
+                    memory::store(ui.ctx(), size_id, natural);
                     if measured.is_none() {
                         ui.ctx().request_discard("navigation panel measured");
                     }

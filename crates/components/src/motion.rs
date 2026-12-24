@@ -9,7 +9,7 @@
 
 use egui::{Color32, Context, Id, Rect, Ui, Vec2, emath::TSTransform, pos2};
 
-use crate::common::memory::{keep_drawn, recall_drawn};
+use crate::common::memory::{self, keep_drawn, recall_drawn};
 
 /// The timing function of a transition (CSS `transition-timing-function`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,7 +278,7 @@ fn reveal_upright<R>(
         return None;
     }
     let height_id = id.with("height");
-    let full: Option<f32> = ui.data(|data| data.get_temp(height_id));
+    let full: Option<f32> = memory::load(ui.ctx(), height_id);
     let top = ui.cursor().min;
     let width = ui.available_width();
     // A panel not measured yet shows nothing while it opens: this pass measures it.
@@ -296,7 +296,7 @@ fn reveal_upright<R>(
     let inner = content(&mut child);
     let height = child.min_rect().height();
     if full.is_none_or(|full| (full - height).abs() > 0.5) {
-        ui.data_mut(|data| data.insert_temp(height_id, height));
+        memory::store(ui.ctx(), height_id, height);
     }
     ui.advance_cursor_after_rect(Rect::from_min_size(
         top,

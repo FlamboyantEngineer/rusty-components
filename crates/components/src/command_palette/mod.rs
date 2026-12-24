@@ -16,6 +16,7 @@ pub use entries::{Command, CommandEntry, CommandFilter, rank_commands};
 use entries::{PaletteRow, Ranked, RowKind, commands_in, find_command, resolve_page, rows_of};
 
 use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::text_edit::BareText;
 use crate::{
     Button, CloseReason, Glyph, Menu, MenuItem, Spinner, TextMatchQuery, Variant,
@@ -201,7 +202,7 @@ impl<'a> CommandPalette<'a> {
             });
         }
         stack_touch(ctx, id);
-        let mut state: PaletteState = ctx.data(|data| data.get_temp(state_id)).unwrap_or_default();
+        let mut state: PaletteState = memory::load(ctx, state_id).unwrap_or_default();
         let theme = Theme::of_ctx(ctx);
         let opacity = fade(ctx, id);
         let scrim = theme.tokens.scrim.color().gamma_multiply(opacity);
@@ -328,7 +329,7 @@ impl<'a> CommandPalette<'a> {
                     pos2(screen.center().x - width / 2.0, top),
                     vec2(width, max_height),
                 );
-                let last: Option<Rect> = ui.data(|data| data.get_temp(id.with("panel")));
+                let last: Option<Rect> = memory::load(ui.ctx(), id.with("panel"));
                 ui.interact(
                     last.unwrap_or(panel),
                     id.with("dialog"),
@@ -393,7 +394,7 @@ impl<'a> CommandPalette<'a> {
                     })
                     .response
                     .rect;
-                ui.data_mut(|data| data.insert_temp(id.with("panel"), drawn));
+                memory::store(ui.ctx(), id.with("panel"), drawn);
             },
         );
         // RC-COMMAND-PALETTE-3.1: the field points at the highlighted command.
@@ -441,7 +442,7 @@ impl<'a> CommandPalette<'a> {
             ctx.data_mut(|data| data.remove::<PaletteState>(state_id));
             ctx.request_repaint();
         } else {
-            ctx.data_mut(|data| data.insert_temp(state_id, state));
+            memory::store(ctx, state_id, state);
         }
         response
     }

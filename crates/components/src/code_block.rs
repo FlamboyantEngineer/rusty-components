@@ -13,6 +13,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
 use crate::{
     Button, CodeToken, CopyButton, TextMatchQuery, Variant,
     code_syntax::{Reader, TokenColors, retokenize},
@@ -428,7 +429,7 @@ impl<'a> CodeBlock<'a> {
         let response = inner.response;
         // RC-CODE-BLOCK-1.1: a group named by its title.
         let group = ui.interact(response.rect, id.with("group"), Sense::hover());
-        group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &title));
+        group.describe(&|| WidgetInfo::labeled(Role::Group, true, &title));
         CodeBlockResponse {
             response,
             applied,
@@ -512,7 +513,7 @@ impl<'a> CodeBlock<'a> {
         if overflowing {
             offset = scroll_sideways(ui, &scroller, scroll_id, max_offset);
         }
-        scroller.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.code));
+        scroller.describe(&|| WidgetInfo::labeled(Role::Label, true, self.code));
         let painter = ui.painter_at(area);
         let mut y = area.top() + pad_top;
         let code_painter = painter.with_clip_rect(view.intersect(area));

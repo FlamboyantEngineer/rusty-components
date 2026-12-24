@@ -6,6 +6,8 @@ use std::collections::{BTreeSet, HashMap};
 use egui::{Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::memory;
 use crate::{
     Button, CardGrid, CardGridItem, EmptyState, EmptyVariant, Image, SearchField, SelectionMode,
     Variant, strings,
@@ -220,7 +222,7 @@ impl<'a> AssetPicker<'a> {
             Some(salt) => ui.make_persistent_id(salt),
             None => ui.make_persistent_id(("asset picker", &self.label)),
         };
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let now = ui.input(|input| input.time);
         let mut search = None;
         let mut key_changed = false;
@@ -297,7 +299,7 @@ impl<'a> AssetPicker<'a> {
                                 .font(theme.font(theme.tokens.font_size, Weight::Regular))
                                 .color(theme.muted()),
                         );
-                        status.widget_info(|| {
+                        status.describe(&|| {
                             WidgetInfo::labeled(Role::Status, true, strings::SEARCH_FAILED)
                         });
                         if ui
@@ -340,9 +342,9 @@ impl<'a> AssetPicker<'a> {
         let label = self.label.clone();
         inner
             .response
-            .widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+            .describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
         let chosen = memory.chosen.clone();
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         AssetPickerResponse {
             response: inner.response,
             search,
@@ -375,7 +377,7 @@ impl<'a> AssetPicker<'a> {
                 .show(ui, |_| {});
             if variant != EmptyVariant::Loading {
                 // The status says what the grid shows (RC-ASSET-PICKER-1.1).
-                shown.widget_info(|| WidgetInfo::labeled(Role::Status, true, message));
+                shown.describe(&|| WidgetInfo::labeled(Role::Status, true, message));
             }
             return false;
         }

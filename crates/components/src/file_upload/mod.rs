@@ -11,6 +11,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
 use crate::{
     Button, DropPosition, Glyph, InlineError,
@@ -396,7 +398,7 @@ impl<'a> FileUpload<'a> {
             .unwrap_or_else(|| IdSalt::new(self.label.as_str()));
         let id = ui.make_persistent_id(salt);
         let width = self.width.unwrap_or(360.0).min(ui.available_width());
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let enabled = self.enabled && ui.is_enabled();
         let locked = !enabled || self.read_only;
         // A drag let go while no list drew is over (RC-FOCUS-3.3).
@@ -507,7 +509,7 @@ impl<'a> FileUpload<'a> {
             .memory(egui::Memory::focused)
             .and_then(|focused| ui.ctx().read_response(focused))
             .is_some_and(|focused| inner.response.rect.contains_rect(focused.rect));
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         let response = command.or(list).unwrap_or_else(|| inner.response.clone());
         FileUploadResponse {
             response,
@@ -598,10 +600,10 @@ impl<'a> FileUpload<'a> {
         // `mime_of` does not know has no other type.
         let drag_id = id.with("drag-types");
         if !hovered.is_empty() {
-            ui.data_mut(|data| data.insert_temp(drag_id, hovered.clone()));
+            memory::store(ui.ctx(), drag_id, hovered.clone());
         }
         let zone_id = id.with("zone-rect");
-        let last_rect: Option<Rect> = ui.data(|data| data.get_temp(zone_id));
+        let last_rect: Option<Rect> = memory::load(ui.ctx(), zone_id);
         // Of the places on the page that take files, only one takes these (RC-FILE-UPLOAD-2.9).
         let drop_target = enabled
             && last_rect.is_some_and(|rect| is_file_target(ui, zone_id, rect))
@@ -693,7 +695,7 @@ impl<'a> FileUpload<'a> {
             },
         );
         let rect = shown.response.rect;
-        ui.data_mut(|data| data.insert_temp(zone_id, rect));
+        memory::store(ui.ctx(), zone_id, rect);
         let hovered_zone = enabled && crate::common::layer::pointer_over(ui, rect);
         let border = if !drop_target && hovered_zone && self.error.is_none() && !self.invalid {
             theme.accent()
@@ -747,12 +749,13 @@ fn hint(ui: &mut Ui, text: &str, whole: bool) {
 /// Adds `text` to a widget's accessible description.
 fn describe(ui: &Ui, id: Id, text: &str) {
     let text = text.to_owned();
-    ui.ctx()
-        .accesskit_node_builder(id, |node| node.set_description(text));
+    accesskit_node(ui.ctx(), id, &mut |node| {
+        node.set_description(text.as_str());
+    });
 }
 
 fn remembered(ui: &Ui, id: Id) -> f32 {
-    ui.data(|data| data.get_temp(id)).unwrap_or(64.0)
+    memory::load(ui.ctx(), id).unwrap_or(64.0)
 }
 
 /// A rounded border, dashed while no drag is over the drop zone (`border: 1px dashed`).

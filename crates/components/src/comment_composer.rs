@@ -7,6 +7,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
 use crate::{
     Announcer, Button, CommentImageData, CommentTextSegment, Glyph, ImageResolver, InlineError,
@@ -314,7 +316,7 @@ impl<'a> CommentComposer<'a> {
         let submit_id = id.with("submit");
         let list_id = id.with("list");
         let memory_id = id.with("memory");
-        let mut memory: Memory = ui.data(|d| d.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         let enabled = self.enabled && ui.is_enabled();
         let theme = Theme::of(ui);
 
@@ -603,7 +605,7 @@ impl<'a> CommentComposer<'a> {
                 crate::completion::describe(
                     ui.ctx(),
                     control_id,
-                    field_label.clone(),
+                    &field_label,
                     mentions_on,
                     list_shown,
                     active_row,
@@ -710,7 +712,7 @@ impl<'a> CommentComposer<'a> {
                     button_ids.push(submit.id);
                     submit_pressed =
                         submit.clicked() && can_submit_now(enabled, pending, has_text && !blocked);
-                    ui.ctx().accesskit_node_builder(submit.id, |node| {
+                    accesskit_node(ui.ctx(), submit.id, &mut |node| {
                         node.set_keyboard_shortcut(submit_keys.clone());
                     });
                     memory.actions_width = Some(child.min_rect().width());
@@ -787,7 +789,7 @@ impl<'a> CommentComposer<'a> {
         if changed {
             ui.ctx().request_repaint();
         }
-        ui.data_mut(|d| d.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         CommentComposerResponse {
             response: outer.inner,
             submitted,

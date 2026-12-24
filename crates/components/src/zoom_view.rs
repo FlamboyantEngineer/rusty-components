@@ -10,6 +10,7 @@ use egui::{
 };
 use rusty_theme::Theme;
 
+use crate::common::memory;
 use crate::common::{focus_visible, paint_focus_halo};
 use crate::theme::radius;
 use crate::zoom_control::{find_next_zoom_level, wheel_step, zoom_key};
@@ -60,7 +61,7 @@ pub(crate) fn forget(ctx: &egui::Context, id: Id) {
 #[cfg(feature = "canvas")]
 pub(crate) fn reveal(ctx: &egui::Context, id: Id, part: Rect) {
     let state_id = id.with("zoom-view");
-    let Some(mut view) = ctx.data(|d| d.get_temp::<ViewState>(state_id)) else {
+    let Some(mut view) = memory::load::<ViewState>(ctx, state_id) else {
         return;
     };
     let before = view.offset;
@@ -72,7 +73,7 @@ pub(crate) fn reveal(ctx: &egui::Context, id: Id, part: Rect) {
     }
     view.offset = clamp(view.offset, view.canvas, view.stage);
     if view.offset != before {
-        ctx.data_mut(|d| d.insert_temp(state_id, view));
+        memory::store(ctx, state_id, view);
         ctx.request_repaint();
     }
 }
@@ -143,7 +144,7 @@ impl ZoomView<'_> {
         let scale = fit_scale(self.natural, stage.size()) * (self.zoom / 100.0) as f32;
         let size = self.natural * scale;
         let state_id = self.id.with("zoom-view");
-        let mut view: ViewState = ui.data(|d| d.get_temp(state_id)).unwrap_or_default();
+        let mut view: ViewState = memory::load(ui.ctx(), state_id).unwrap_or_default();
         let fresh = view.canvas == Vec2::ZERO;
         // A new zoom, turn, image size or viewport size keeps the centre (or the wheel's point).
         let resized = (view.canvas - size).length() > 0.5;
@@ -240,7 +241,7 @@ impl ZoomView<'_> {
         view.zoom = self.zoom;
         view.canvas = size;
         view.stage = stage.size();
-        ui.data_mut(|d| d.insert_temp(state_id, view));
+        memory::store(ui.ctx(), state_id, view);
 
         let corner = radius(theme.tokens.radius);
         let painter = ui.painter();

@@ -14,6 +14,7 @@ use rusty_theme::{Size, Theme, Weight};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::Group;
 use crate::fit::Arrows;
@@ -459,7 +460,7 @@ impl<'a> SearchPane<'a> {
         });
         ui.spacing_mut().item_spacing.y = PANE_GAP;
         let memory_id = id.with("memory");
-        let mut memory: PaneMemory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: PaneMemory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         let can_replace = self.replace_mode != ReplaceMode::None && self.replacement.is_some();
 
         // Keys anywhere in the pane (RC-SEARCH-PANE-1.3): Ctrl+F focuses the query, Ctrl+H the
@@ -698,7 +699,7 @@ impl<'a> SearchPane<'a> {
         memory.focus_within = focused
             .and_then(|focused| ui.ctx().read_response(focused))
             .is_some_and(|response| pane_rect.intersects(response.rect));
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         let response = ui.interact(pane_rect, id.with("pane"), Sense::hover());
         SearchPaneResponse {
             response,

@@ -16,6 +16,7 @@ use super::{
     search, severity_color,
 };
 use crate::FindBar;
+use crate::common::access::accesskit_node;
 
 /// How long the hover tip stays after the pointer leaves the range and the tip, in seconds.
 const TIP_LINGER: f64 = 0.3;
@@ -253,7 +254,7 @@ impl CodeEditor<'_> {
                     .inner_margin(egui::Margin::symmetric(8, 6))
                     .show(ui, |ui| {
                         ui.set_max_width(360.0);
-                        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                        accesskit_node(ui.ctx(), ui.unique_id(), &mut |node| {
                             node.set_role(accesskit::Role::Tooltip);
                         });
                         ui.with_layout(Layout::top_down(Align::Min), |ui| {
@@ -352,7 +353,7 @@ impl CodeEditor<'_> {
                 .layout(Layout::top_down(Align::Min)),
         );
         list.spacing_mut().item_spacing.y = 2.0;
-        list.ctx().accesskit_node_builder(list.unique_id(), |node| {
+        accesskit_node(list.ctx(), list.unique_id(), &mut |node| {
             node.set_role(accesskit::Role::List);
             node.set_live(accesskit::Live::Polite);
         });

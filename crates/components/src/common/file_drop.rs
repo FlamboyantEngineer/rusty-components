@@ -7,6 +7,8 @@
 //! window to fetch the file: the target is then the only place in sight that takes files, else
 //! the one holding focus, else the one the pointer was last over.
 
+use crate::common::memory;
+
 use egui::{Context, Id, LayerId, Pos2, Rect, Ui};
 
 use super::layer::on_top;
@@ -44,7 +46,7 @@ pub(crate) fn is_file_target(ui: &Ui, id: Id, rect: Rect) -> bool {
         .map_or(clipped, |to_global| to_global * clipped);
     let pass = ctx.cumulative_pass_nr();
     let zones_id = zones_id(ctx);
-    let mut page: Zones = ctx.data(|data| data.get_temp(zones_id)).unwrap_or_default();
+    let mut page: Zones = memory::load(ctx, zones_id).unwrap_or_default();
     // A zone not drawn in the pass before is gone.
     page.zones
         .retain(|zone| zone.id != id && zone.pass + 1 >= pass);
@@ -65,7 +67,7 @@ pub(crate) fn is_file_target(ui: &Ui, id: Id, rect: Rect) -> bool {
         }
         None => zone_without_pointer(ctx, &page),
     };
-    ctx.data_mut(|data| data.insert_temp(zones_id, page));
+    memory::store(ctx, zones_id, page);
     target == Some(id)
 }
 

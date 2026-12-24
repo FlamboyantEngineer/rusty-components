@@ -9,6 +9,7 @@ use egui::{
     text::{LayoutJob, TextFormat, TextWrapping},
 };
 
+use crate::common::memory;
 use crate::overflow_list::CollapseFrom;
 use crate::text_match::{MatchOptions, fold_base, normalize_match_text};
 
@@ -94,12 +95,11 @@ pub(crate) struct Widths {
 
 impl Widths {
     pub(crate) fn load(ctx: &Context, id: Id) -> Self {
-        ctx.data(|data| data.get_temp::<Self>(id))
-            .unwrap_or_default()
+        memory::load::<Self>(ctx, id).unwrap_or_default()
     }
 
     pub(crate) fn store(self, ctx: &Context, id: Id) {
-        ctx.data_mut(|data| data.insert_temp(id, self));
+        memory::store(ctx, id, self);
     }
 
     pub(crate) fn get(&self, key: Id) -> Option<f32> {

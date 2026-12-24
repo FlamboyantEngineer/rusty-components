@@ -14,6 +14,9 @@ use super::{
     clock_date,
     value::{date_bound, parse},
 };
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::fit::{Arrows, hold_arrows_along};
 use crate::{
     Date, FieldReport, Glyph, Issue, PickerOption, Placement, PlacementAlign, Relation, Validation,
@@ -637,7 +640,7 @@ impl<'a> RelativeDateField<'a> {
         let trigger = crate::common::press::once(ui.interact(trigger_rect, trigger_id, sense));
         let label = self.options.label.clone();
         let named = format!("{shown} {label}");
-        trigger.widget_info(|| {
+        trigger.describe(&|| {
             let mut info = WidgetInfo::labeled(Role::ComboBox, !disabled, &named);
             info.current_text_value = Some(shown.clone());
             info
@@ -835,14 +838,14 @@ impl<'a> RelativeDateField<'a> {
             ui.painter().galley(at, text, theme.muted());
             let response = ui.interact(rect, id.with("preview"), Sense::hover());
             let preview = preview.clone();
-            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &preview));
+            response.describe(&|| WidgetInfo::labeled(Role::Label, true, &preview));
             used = used.union(rect);
         }
         ui.allocate_rect(used, Sense::hover());
         let expanded = memory.open;
         let active = list::active_row(id.with("list"), &rows, memory.highlight.as_ref())
             .filter(|_| expanded);
-        ui.ctx().accesskit_node_builder(trigger_id, |node| {
+        accesskit_node(ui.ctx(), trigger_id, &mut |node| {
             node.set_expanded(expanded);
             if let Some(active) = active {
                 node.set_active_descendant(active.accesskit_id());
@@ -850,7 +853,7 @@ impl<'a> RelativeDateField<'a> {
         });
         let open = memory.open;
         crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         (
             Outcome {
                 response: trigger,

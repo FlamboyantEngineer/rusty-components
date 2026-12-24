@@ -8,6 +8,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{
     Button, FieldReport, Glyph, Placement, PlacementAlign, Validation,
     common::{
@@ -424,7 +427,7 @@ impl<'a> CascaderField<'a> {
         } else {
             segments.join(&separator)
         };
-        trigger.widget_info(|| {
+        trigger.describe(&|| {
             let mut info = WidgetInfo::labeled(Role::Button, !disabled, &label);
             info.current_text_value = Some(current.clone());
             info
@@ -529,14 +532,14 @@ impl<'a> CascaderField<'a> {
         );
         ui.allocate_rect(trigger_rect, Sense::hover());
         let expanded = memory.open;
-        ui.ctx().accesskit_node_builder(trigger_id, |node| {
+        accesskit_node(ui.ctx(), trigger_id, &mut |node| {
             node.set_expanded(expanded);
             node.set_has_popup(egui::accesskit::HasPopup::Dialog);
         });
         outcome.open = memory.open;
         outcome.response = trigger;
         crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         (outcome, validation, actual)
     }
 
@@ -725,7 +728,7 @@ impl<'a> CascaderField<'a> {
                                 )
                                 .response;
                             let list_id = id.with(("listbox", level));
-                            ui.ctx().accesskit_node_builder(list_id, |node| {
+                            accesskit_node(ui.ctx(), list_id, &mut |node| {
                                 node.set_role(Role::ListBox);
                                 node.set_label(name.clone());
                             });

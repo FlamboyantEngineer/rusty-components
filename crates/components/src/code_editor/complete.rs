@@ -10,6 +10,7 @@ use super::{
     edit::{edit, normalize_line_breaks, selection},
     tools::select,
 };
+use crate::common::access::accesskit_node;
 use crate::{Completion, CompletionList, completion_list::ListKeys, match_completions};
 
 /// What a completion source is asked (`completions` as a function).
@@ -462,7 +463,7 @@ impl CodeEditor<'_> {
         memory: &mut Memory,
     ) -> bool {
         // RC-CODE-EDITOR-4.2: the text area autocompletes from a list.
-        ui.ctx().accesskit_node_builder(text_id, |node| {
+        accesskit_node(ui.ctx(), text_id, &mut |node| {
             node.set_auto_complete(egui::accesskit::AutoComplete::List);
             node.set_has_popup(egui::accesskit::HasPopup::Listbox);
         });

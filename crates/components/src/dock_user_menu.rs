@@ -9,6 +9,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::{focus_visible, galley, paint_focus_halo, paint_focus_inset};
 use crate::fit::one_line_job;
 use crate::glyph::Glyph;
@@ -183,8 +186,8 @@ impl<'a> DockUserMenu<'a> {
             (None, false, Some(description)) => format!("{} {description}", self.name),
             (None, false, None) => self.name.clone(),
         };
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
-        ctx.accesskit_node_builder(response.id, |node| {
+        response.describe(&|| WidgetInfo::labeled(Role::Button, true, &name));
+        accesskit_node(&ctx, response.id, &mut |node| {
             node.set_role(Role::Button);
             node.set_has_popup(egui::accesskit::HasPopup::Menu);
             node.set_expanded(open);
@@ -401,7 +404,7 @@ fn show_band(
         ease,
     );
     let height_id = popup_id.with("band-height");
-    let height: f32 = ctx.data(|data| data.get_temp(height_id)).unwrap_or(0.0);
+    let height: f32 = memory::load(ctx, height_id).unwrap_or(0.0);
     let band = Band {
         clip: Rect::from_x_y_ranges(panel.x_range(), panel.top()..=root.top()),
         // The rows' room: the panel above the foot less the band's line and padding.
@@ -438,7 +441,7 @@ fn show_band(
             shown = true;
             let drawn = drawn.rect.height();
             if (drawn - height).abs() > 0.5 {
-                ctx.data_mut(|data| data.insert_temp(height_id, drawn));
+                memory::store(ctx, height_id, drawn);
             }
         }
     }
@@ -522,7 +525,7 @@ impl Widget for DockUserAppearance<'_> {
             self.label.as_str()
         };
         ui.interact(group, response.id.with("modes"), Sense::hover())
-            .widget_info(|| WidgetInfo::labeled(Role::Group, true, name));
+            .describe(&|| WidgetInfo::labeled(Role::Group, true, name));
         for (index, mode) in AppearanceMode::ALL.into_iter().enumerate() {
             let cell = Rect::from_min_size(
                 group.min + vec2(index as f32 * CELL, 0.0),
@@ -537,8 +540,7 @@ impl Widget for DockUserAppearance<'_> {
                 (checked, self.enabled),
             );
             if item.clicked() {
-                ui.ctx()
-                    .data_mut(|data| data.insert_temp(keep_open_id(), true));
+                memory::store(ui.ctx(), keep_open_id(), true);
                 if !checked {
                     *self.mode = mode;
                     response.mark_changed();
@@ -572,7 +574,7 @@ fn mode_item(
 ) -> Response {
     let sense = crate::common::click_sense(enabled);
     let item = crate::common::press::once(ui.interact(cell, id, sense));
-    item.widget_info(|| WidgetInfo::selected(Role::MenuItemRadio, enabled, checked, mode.label()));
+    item.describe(&|| WidgetInfo::selected(Role::MenuItemRadio, enabled, checked, mode.label()));
     if enabled {
         note_item(ui, &item, mode.title(), checked);
     }

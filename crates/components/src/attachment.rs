@@ -10,6 +10,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Button, Glyph, InlineError, ProgressBar, Variant,
@@ -300,7 +303,7 @@ impl<'a> Attachment<'a> {
             })
             .flatten();
         let failed_id = id.with("failed");
-        let failed: Option<String> = ui.data(|d| d.get_temp(failed_id));
+        let failed: Option<String> = memory::load(ui.ctx(), failed_id);
         let thumbnail = thumbnail.filter(|uri| failed.as_deref() != Some(*uri));
         let mut events = AttachmentEvents::default();
         let ui_response = ui.push_id(id, |ui| match thumbnail {
@@ -431,7 +434,7 @@ impl<'a> Attachment<'a> {
             Ok(TexturePoll::Pending { size }) => (None, size.or(data.dimensions)),
             Err(_) => {
                 // RC-ATTACHMENT-1.2: only the address that failed gives way to the chip.
-                ui.data_mut(|d| d.insert_temp(id.with("failed"), uri.to_owned()));
+                memory::store(ui.ctx(), id.with("failed"), uri.to_owned());
                 ui.ctx().request_repaint();
                 return self.chip(ui, data.kind(), status, events);
             }
@@ -486,7 +489,7 @@ impl<'a> Attachment<'a> {
                     if self.previews {
                         let preview = crate::common::press::button(ui, rect, id.with("preview"));
                         let label = strings::view_attachment(&name);
-                        preview.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+                        preview.describe(&|| WidgetInfo::labeled(Role::Button, true, &label));
                         if preview.hovered() {
                             ui.painter().rect_filled(
                                 rect,
@@ -502,7 +505,7 @@ impl<'a> Attachment<'a> {
                         }
                     } else {
                         let image = ui.interact(rect, id.with("image"), Sense::hover());
-                        image.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
+                        image.describe(&|| WidgetInfo::labeled(Role::Image, true, &name));
                     }
                     // The controls float over the top corners on the surface, shadowed.
                     let control = Size::Sm.control_height(tokens);
@@ -597,8 +600,8 @@ impl<'a> Attachment<'a> {
                 };
                 let response = ui.add(bar.size(Size::Sm).width(ui.available_width()));
                 let label = strings::attachment_uploading(&data.name);
-                ui.ctx().accesskit_node_builder(response.id, |node| {
-                    node.set_label(label);
+                accesskit_node(ui.ctx(), response.id, &mut |node| {
+                    node.set_label(label.as_str());
                 });
             }
             AttachmentStatus::Error => {
@@ -761,7 +764,7 @@ impl<'a> AttachmentList<'a> {
             Some(salt) => ui.make_persistent_id(("attachment-list", salt)),
             None => ui.make_persistent_id("attachment-list"),
         };
-        let mut memory: ListMemory = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+        let mut memory: ListMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let ids: Vec<String> = self.attachments.iter().map(|a| a.id.clone()).collect();
         // RC-ATTACHMENT-2.4: the attachment whose remove button held focus is gone.
         let mut focus_final = false;
@@ -793,7 +796,7 @@ impl<'a> AttachmentList<'a> {
         let mut out = AttachmentListResponse::default();
         if self.attachments.is_empty() {
             memory.ids = ids;
-            ui.data_mut(|d| d.insert_temp(id, memory));
+            memory::store(ui.ctx(), id, memory);
             return out;
         }
         let in_row = self.attachments.len() > 1;
@@ -878,7 +881,7 @@ impl<'a> AttachmentList<'a> {
             .label
             .unwrap_or_else(|| strings::ATTACHMENT_LIST.to_owned());
         let list = ui.interact(inner.response.rect, id.with("list"), Sense::hover());
-        list.widget_info(|| WidgetInfo::labeled(Role::List, true, &label));
+        list.describe(&|| WidgetInfo::labeled(Role::List, true, &label));
         memory.ids = ids;
         memory.focused_remove = focused_remove;
         if let Some(pressed) = &out.previewed {
@@ -891,7 +894,7 @@ impl<'a> AttachmentList<'a> {
         if let Some(downloaded) = show_gallery(ui, id, &gallery, self.host_downloads, &mut memory) {
             out.downloaded = Some(downloaded);
         }
-        ui.data_mut(|d| d.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         out
     }
 }

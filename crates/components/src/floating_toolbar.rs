@@ -8,6 +8,7 @@ use egui::{
 };
 use rusty_theme::Theme;
 
+use crate::common::memory;
 use crate::common::{raised_frame, rove};
 use crate::overlay::{Float, Placement, PlacementAlign};
 
@@ -104,9 +105,7 @@ impl FloatingToolbar {
     ) -> FloatingToolbarResponse<R> {
         let ctx = ui.ctx().clone();
         let memory_id = self.id.with("memory");
-        let mut memory: ToolbarMemory = ctx
-            .data(|data| data.get_temp(memory_id))
-            .unwrap_or_default();
+        let mut memory: ToolbarMemory = memory::load(&ctx, memory_id).unwrap_or_default();
         let layer = LayerId::new(Order::Foreground, self.id);
         let has_focus_now = focus_in_layer(&ctx, layer);
         // RC-FLOATING-TOOLBAR-1.2: egui drops focus on Escape before the pass runs, so an Escape
@@ -180,7 +179,7 @@ impl FloatingToolbar {
         result.focus_left = !result.has_focus && memory.focus_inside;
         // A toolbar closed with focus inside forgets it, so it follows its target again.
         memory.focus_inside = result.has_focus;
-        ctx.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(&ctx, memory_id, memory);
         result
     }
 }

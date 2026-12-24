@@ -6,6 +6,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::Group;
 use crate::fit::Arrows;
@@ -158,7 +159,7 @@ impl RailUi<'_> {
         add: impl FnOnce(&mut RailUi<'_>),
     ) -> Response {
         let id = self.place("group", label);
-        let mut open: bool = self.ui.data(|data| data.get_temp(id)).unwrap_or(false);
+        let mut open: bool = memory::load(self.ui.ctx(), id).unwrap_or(false);
         let shown_open = open && !self.collapsed;
         let response = self.entry(id, label, icon, None, false, Some(shown_open));
         if response.clicked() {
@@ -169,7 +170,7 @@ impl RailUi<'_> {
                 open = !open;
             }
             self.response.group_toggled = Some((label.to_owned(), open));
-            self.ui.data_mut(|data| data.insert_temp(id, open));
+            memory::store(self.ui.ctx(), id, open);
         }
         if shown_open {
             self.ui.horizontal(|ui| {
@@ -422,7 +423,7 @@ impl<'a> NavigationRail<'a> {
         let available = finite_area(ui);
         let rect = Rect::from_min_size(available.min, vec2(shown_width, available.height()));
         ui.painter().rect_filled(rect, 0.0, theme.surface());
-        let memory: RailMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let memory: RailMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         arrow_keys(ui, &memory.order);
         let mut toggled = false;
         let mut rail = ui

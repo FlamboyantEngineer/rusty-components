@@ -11,6 +11,7 @@ use rusty_theme::{Theme, Weight};
 use super::{
     StateMachineState, StateMachineTransition, StateMachineTransitionRequest, describe_state,
 };
+use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
 use crate::{
     DiagramCanvas, DiagramEdge, DiagramNode, DiagramNodeState, DiagramPort, DiagramPortSide,
@@ -316,8 +317,7 @@ fn placed(
     (orientation, initial).hash(&mut hasher);
     let key = hasher.finish();
     let id = ui.make_persistent_id(("state-machine-layout", label));
-    if let Some((held, places)) =
-        ui.data(|data| data.get_temp::<(u64, Arc<HashMap<String, Pos2>>)>(id))
+    if let Some((held, places)) = memory::load::<(u64, Arc<HashMap<String, Pos2>>)>(ui.ctx(), id)
         && held == key
     {
         return places;
@@ -351,7 +351,7 @@ fn placed(
             .map(|place| (place.id, pos2(place.x, place.y)))
             .collect(),
     );
-    ui.data_mut(|data| data.insert_temp(id, (key, Arc::clone(&places))));
+    memory::store(ui.ctx(), id, (key, Arc::clone(&places)));
     places
 }
 

@@ -9,6 +9,7 @@ use egui::{Id, Key, Modifiers, Response, RichText, Ui, WidgetInfo, vec2};
 use rusty_theme::Theme;
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::memory;
 use crate::{
     CodeDiagnostic, CodeEditor, CodeTokenizer, Completion, FieldContext, FieldReport, Issue,
     Validation,
@@ -372,7 +373,7 @@ impl<'a> ExpressionField<'a> {
             shown_now,
             Validation::decide(options.required, value.trim().is_empty(), issues, false),
         );
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         if changed {
             response.mark_changed();
             ui.ctx().request_repaint();

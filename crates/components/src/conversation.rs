@@ -7,6 +7,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use crate::common::galley;
+use crate::common::memory;
 
 /// Which side of the conversation a bubble or message sits on (`data-align`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -171,7 +172,7 @@ impl Bubble {
         let x = match self.align {
             MessageAlign::Start => row.min.x,
             MessageAlign::End => {
-                let width: Option<f32> = ui.data(|data| data.get_temp(id));
+                let width: Option<f32> = memory::load(ui.ctx(), id);
                 row.max.x - width.unwrap_or(max_width)
             }
         };
@@ -194,13 +195,13 @@ impl Bubble {
         });
         if self.align == MessageAlign::End {
             let width = response.response.rect.width();
-            let before: Option<f32> = ui.data(|data| data.get_temp(id));
+            let before: Option<f32> = memory::load(ui.ctx(), id);
             if before.is_none_or(|before| (before - width).abs() > 0.5) {
                 if before.is_none() {
                     // A new bubble shows only in its place.
                     ui.ctx().request_discard("a new end bubble takes its place");
                 }
-                ui.data_mut(|data| data.insert_temp(id, width));
+                memory::store(ui.ctx(), id, width);
                 ui.ctx().request_repaint();
             }
         }
@@ -236,7 +237,7 @@ impl Bubble {
         };
         // inset-inline: 12px. An end pill is placed by last frame's width.
         let id = response.response.id.with("reactions-width");
-        let last: f32 = ui.data(|data| data.get_temp(id)).unwrap_or(0.0);
+        let last: f32 = memory::load(ui.ctx(), id).unwrap_or(0.0);
         let x = match align {
             MessageAlign::Start => bubble.min.x + 12.0,
             MessageAlign::End => bubble.max.x - 12.0 - last,
@@ -276,7 +277,7 @@ impl Bubble {
                 ui.ctx()
                     .request_discard("a new reactions pill takes its place");
             }
-            ui.data_mut(|data| data.insert_temp(id, pill.width()));
+            memory::store(ui.ctx(), id, pill.width());
             ui.ctx().request_repaint();
         }
         response

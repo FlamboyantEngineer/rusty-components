@@ -1,6 +1,7 @@
 //! Disclosure and accordion (`specs/DISCLOSURE.md`).
 
 use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::memory;
 use egui::{
     Id, Key, Modifiers, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetText, accesskit::Role,
     vec2,
@@ -123,9 +124,7 @@ impl<'a> Disclosure<'a> {
         let state_id = id.with("expanded");
         let mut expanded = match &self.expanded {
             Some(expanded) => **expanded,
-            None => ui
-                .data(|data| data.get_temp::<bool>(state_id))
-                .unwrap_or(self.default_expanded),
+            None => memory::load::<bool>(ui.ctx(), state_id).unwrap_or(self.default_expanded),
         };
         let trigger = trigger(
             ui,
@@ -205,9 +204,7 @@ fn trigger(
         // The trigger takes the room the actions left at the last pass; they follow it, in
         // order, at the row's end.
         let actions_id = id.with("actions-width");
-        let actions_last = ui
-            .data(|data| data.get_temp::<f32>(actions_id))
-            .unwrap_or(0.0);
+        let actions_last = memory::load::<f32>(ui.ctx(), actions_id).unwrap_or(0.0);
         let actions_width = if actions.is_some() {
             actions_last + 4.0
         } else {
@@ -279,7 +276,7 @@ fn trigger(
             let taken = used.right() - start;
             // Measured anew, the row is laid out again before it shows (RC-DISCLOSURE-2.3).
             if (taken - actions_last).abs() > 0.5 {
-                ui.data_mut(|data| data.insert_temp(actions_id, taken));
+                memory::store(ui.ctx(), actions_id, taken);
                 ui.ctx().request_discard("disclosure actions measured");
             }
             ui.allocate_rect(used, Sense::hover());
@@ -330,7 +327,7 @@ fn panel<R>(
         return None;
     }
     let height_id = id.with("height");
-    let full = ui.data(|data| data.get_temp::<f32>(height_id));
+    let full = memory::load::<f32>(ui.ctx(), height_id);
     let top = ui.cursor().min;
     let width = ui.available_width();
     // A panel not measured yet shows nothing while it opens: this pass measures it.
@@ -346,7 +343,7 @@ fn panel<R>(
     let inner = content(&mut child);
     let measured = child.min_rect().height() + 8.0;
     if full.is_none_or(|full| (full - measured).abs() > 0.5) {
-        ui.data_mut(|data| data.insert_temp(height_id, measured));
+        memory::store(ui.ctx(), height_id, measured);
     }
     let shown = if openness < 1.0 {
         measured * openness
@@ -419,8 +416,7 @@ impl<'a> Accordion<'a> {
         let keys_id = id.with("keys");
         let mut keys = match &self.expanded {
             Some(keys) => (*keys).clone(),
-            None => ui
-                .data(|data| data.get_temp::<Vec<String>>(keys_id))
+            None => memory::load::<Vec<String>>(ui.ctx(), keys_id)
                 .unwrap_or_else(|| self.default_expanded.clone()),
         };
         if !self.multiple {
@@ -459,7 +455,7 @@ impl<'a> Accordion<'a> {
         if let Some(target) = self.expanded {
             *target = keys;
         } else {
-            ui.data_mut(|data| data.insert_temp(keys_id, keys));
+            memory::store(ui.ctx(), keys_id, keys);
         }
         inner
     }

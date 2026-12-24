@@ -200,7 +200,7 @@ impl List<'_, '_> {
             let list_rect = area.inner_rect;
             let label = list.label.to_owned();
             let is_tree = list.tree.is_some();
-            ui.ctx().accesskit_node_builder(id, |node| {
+            accesskit_node(ui.ctx(), id, &mut |node| {
                 node.set_role(if is_tree { Role::Tree } else { Role::ListBox });
                 if !label.is_empty() {
                     node.set_label(label.clone());

@@ -6,6 +6,7 @@ use egui::accesskit::HasPopup;
 use egui::{Context, Event, EventFilter, Id, ImeEvent, Key, Modifiers, Rect, Ui};
 use rusty_theme::Size;
 
+use crate::common::access::accesskit_node;
 pub(crate) use crate::completion_list::ListKeys;
 use crate::picker::{PickerOption, Row, RowKey, list};
 use crate::strings;
@@ -182,13 +183,13 @@ pub(crate) fn suggestions(
 pub(crate) fn describe(
     ctx: &Context,
     control_id: Id,
-    label: String,
+    label: &str,
     completes: bool,
     open: bool,
     active_row: Option<Id>,
     enabled: bool,
 ) {
-    ctx.accesskit_node_builder(control_id, |node| {
+    accesskit_node(ctx, control_id, &mut |node| {
         node.set_label(label);
         if completes {
             node.set_has_popup(HasPopup::Listbox);

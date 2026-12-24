@@ -11,6 +11,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use self::salts::Salt;
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::{Group, focus_clicked};
 use crate::fit::Arrows;
@@ -404,10 +405,9 @@ impl Strip<'_> {
         let salts = self.salts.clone().unwrap_or_else(|| {
             let kept = group.with("salts");
             let labels: Vec<&str> = self.labels.iter().map(|label| label.text()).collect();
-            let mut last: Vec<(String, Salt)> =
-                ui.data(|data| data.get_temp(kept)).unwrap_or_default();
+            let mut last: Vec<(String, Salt)> = memory::load(ui.ctx(), kept).unwrap_or_default();
             let salts = salts::by_label(&mut last, &labels);
-            ui.data_mut(|data| data.insert_temp(kept, last));
+            memory::store(ui.ctx(), kept, last);
             salts
         });
         salts.iter().map(|salt| group.with(("tab", salt))).collect()
@@ -641,10 +641,10 @@ impl Strip<'_> {
                 let revealed = group.id.with("revealed");
                 if let Some(selected) = selected_index
                     && let (Some(&id), Some(&rect)) = (ids.get(selected), rects.get(selected))
-                    && ui.data(|data| data.get_temp::<egui::Id>(revealed)) != Some(id)
+                    && memory::load::<egui::Id>(ui.ctx(), revealed) != Some(id)
                 {
                     ui.scroll_to_rect(rect, Some(Align::Center));
-                    ui.data_mut(|data| data.insert_temp(revealed, id));
+                    memory::store(ui.ctx(), revealed, id);
                 }
                 let mut pick = None;
                 let mut moved = None;

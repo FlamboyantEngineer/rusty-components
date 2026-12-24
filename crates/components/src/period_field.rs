@@ -7,6 +7,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{
     Date, FieldReport, Issue, Placement, PlacementAlign, Validation, Validity,
     common::{focus_visible, galley, paint_focus_halo, press::pressed_within},
@@ -344,7 +347,7 @@ impl<'a> PeriodField<'a> {
         };
         let label = self.options.label.clone();
         let current = shown.clone();
-        trigger.widget_info(|| {
+        trigger.describe(&|| {
             let mut info = WidgetInfo::labeled(Role::Button, !disabled, &label);
             info.current_text_value = Some(current.clone());
             info
@@ -475,10 +478,10 @@ impl<'a> PeriodField<'a> {
                                 let response = ui.interact(rect, id.with(("period", index)), sense);
                                 let selected = chosen == Some(index);
                                 let name = granularity.full_name(index);
-                                response.widget_info(|| {
+                                response.describe(&|| {
                                     WidgetInfo::labeled(Role::ListBoxOption, enabled, &name)
                                 });
-                                ui.ctx().accesskit_node_builder(response.id, |node| {
+                                accesskit_node(ui.ctx(), response.id, &mut |node| {
                                     node.set_selected(selected);
                                 });
                                 if memory.focus_now && index == memory.focus {
@@ -544,9 +547,9 @@ impl<'a> PeriodField<'a> {
                             }
                             let heading = granularity.heading(memory.page);
                             let grid_id = id.with("grid");
-                            ui.ctx().accesskit_node_builder(grid_id, |node| {
+                            accesskit_node(ui.ctx(), grid_id, &mut |node| {
                                 node.set_role(Role::ListBox);
-                                node.set_label(heading);
+                                node.set_label(heading.as_str());
                             });
                         });
                 });
@@ -640,12 +643,12 @@ impl<'a> PeriodField<'a> {
         );
         ui.allocate_rect(trigger_rect, Sense::hover());
         let expanded = memory.open;
-        ui.ctx().accesskit_node_builder(trigger_id, |node| {
+        accesskit_node(ui.ctx(), trigger_id, &mut |node| {
             node.set_expanded(expanded);
         });
         let open = memory.open;
         crate::overlay::note_open(ui.ctx(), memory_id, memory.open);
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         (
             Outcome {
                 response: trigger,

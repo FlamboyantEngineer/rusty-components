@@ -7,6 +7,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::accesskit_node;
 use crate::{
     Badge, Button, Glyph, Menu, MenuItem, Tone, Variant,
     chat_effort_slider::EffortSlider,
@@ -473,7 +474,7 @@ impl<'a> ChatModelPicker<'a> {
         };
         let mut stored = memory::load_kept::<Stored>(ui.ctx(), stored_id).unwrap_or_default();
         let request_id = id.with("requested");
-        let mut requested: Option<Requested> = ui.data(|d| d.get_temp(request_id)).flatten();
+        let mut requested: Option<Requested> = memory::load(ui.ctx(), request_id).flatten();
 
         let Some(model) = self.resolve_model(&stored) else {
             return out;
@@ -537,7 +538,7 @@ impl<'a> ChatModelPicker<'a> {
                 .focusable_when_disabled(self.composer_enabled)
                 .selected(open),
         );
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             node.set_has_popup(egui::accesskit::HasPopup::Menu);
             node.set_expanded(open);
         });
@@ -607,7 +608,7 @@ impl<'a> ChatModelPicker<'a> {
             ui.ctx().request_repaint();
         }
         memory::store_kept(ui.ctx(), stored_id, stored, self.persist_key.is_some());
-        ui.data_mut(|d| d.insert_temp(request_id, requested));
+        memory::store(ui.ctx(), request_id, requested);
         out.response = Some(response);
         out
     }

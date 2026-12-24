@@ -20,6 +20,7 @@ pub use pivot::{
     PivotResult, PivotRow, PivotValue, pivot,
 };
 
+use crate::common::memory;
 use crate::{CellValue, SortDescriptor, SortDirection, Table, TableState};
 use columns::{Line, PivotColumns, lines};
 
@@ -325,7 +326,7 @@ impl<'a, T> PivotTable<'a, T> {
         }
         state.expanded.clone_from(&table_state.expanded);
         state.widths.clone_from(&table_state.widths);
-        ui.data_mut(|data| data.insert_temp(id.with("table"), table_state));
+        memory::store(ui.ctx(), id.with("table"), table_state);
         PivotTableResponse {
             response: shown.response,
             sort_changed,
@@ -344,7 +345,7 @@ impl<T> PivotTable<'_, T> {
         let (Some(revision), Some(print)) = (self.revision, LayoutPrint::of(layout)) else {
             return (Arc::new(pivot(self.records, &self.read, layout)), None);
         };
-        let earlier: Option<Arc<KeptPivot>> = ui.data(|data| data.get_temp(id.with("pivot")));
+        let earlier: Option<Arc<KeptPivot>> = memory::load(ui.ctx(), id.with("pivot"));
         if let Some(kept) = &earlier
             && kept.revision == revision
             && kept.records == self.records.len()
@@ -361,23 +362,21 @@ impl<T> PivotTable<'_, T> {
             result: Arc::clone(&result),
             generation,
         });
-        ui.data_mut(|data| data.insert_temp(id.with("pivot"), kept));
+        memory::store(ui.ctx(), id.with("pivot"), kept);
         (result, Some(generation))
     }
 }
 
 /// The table's own state from last pass, with the owner's expanded groups and widths.
 fn sync_in(ui: &Ui, id: Id, state: &PivotTableState) -> TableState {
-    let mut table: TableState = ui
-        .data(|data| data.get_temp(id.with("table")))
-        .unwrap_or_default();
+    let mut table: TableState = memory::load(ui.ctx(), id.with("table")).unwrap_or_default();
     table.expanded.clone_from(&state.expanded);
     table.widths.clone_from(&state.widths);
     table
 }
 
 fn remember_drawn(ui: &Ui, id: Id, drawn: bool) {
-    ui.data_mut(|data| data.insert_temp(id.with("sort-drawn"), drawn));
+    memory::store(ui.ctx(), id.with("sort-drawn"), drawn);
 }
 
 /// Drops a sort whose column was drawn and has left, unless records are loading; a sort never
@@ -395,9 +394,7 @@ fn release_sort(
     if built.column_of(sort).is_some() || loading {
         return false;
     }
-    let drawn = ui
-        .data(|data| data.get_temp::<bool>(id.with("sort-drawn")))
-        .unwrap_or(false);
+    let drawn = memory::load::<bool>(ui.ctx(), id.with("sort-drawn")).unwrap_or(false);
     if !drawn {
         return false;
     }

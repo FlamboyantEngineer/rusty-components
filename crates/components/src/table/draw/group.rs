@@ -4,6 +4,8 @@ use egui::{Rect, Sense, Stroke, Ui, WidgetInfo, accesskit, pos2, vec2};
 use rusty_theme::Weight;
 
 use super::{Lane, PADDING, Part, Run, Spot};
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::{
     strings,
     table::{
@@ -75,8 +77,8 @@ impl<T> Run<'_, '_, T> {
         );
         let count_words = strings::item_count(u32::try_from(count).unwrap_or(u32::MAX));
         let name = format!("{heading} {count_words}");
-        response.widget_info(|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
-        ui.ctx().accesskit_node_builder(row_id, |node| {
+        response.describe(&|| WidgetInfo::labeled(accesskit::Role::Row, true, &name));
+        accesskit_node(ui.ctx(), row_id, &mut |node| {
             node.set_role(accesskit::Role::Row);
             node.set_row_index(spot.row);
             node.set_level(level);
@@ -151,8 +153,8 @@ impl<T> Run<'_, '_, T> {
                 }
             };
             let node = ui.interact(cell, row_id.with(lane), Sense::hover());
-            node.widget_info(|| WidgetInfo::labeled(accesskit::Role::Cell, true, &text));
-            ui.ctx().accesskit_node_builder(node.id, |node| {
+            node.describe(&|| WidgetInfo::labeled(accesskit::Role::Cell, true, &text));
+            accesskit_node(ui.ctx(), node.id, &mut |node| {
                 node.set_role(accesskit::Role::Cell);
                 node.set_row_index(spot.row);
                 node.set_column_index(lane);

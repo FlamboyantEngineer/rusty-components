@@ -7,6 +7,8 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{
     Glyph, HoverCard, Link,
     common::{focus_visible, paint_focus_halo},
@@ -203,9 +205,7 @@ impl<'a> ChatSources<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("chat-sources", &self.id_salt));
-        let mut own: bool = ui
-            .data(|data| data.get_temp(id))
-            .unwrap_or(self.default_expanded);
+        let mut own: bool = memory::load(ui.ctx(), id).unwrap_or(self.default_expanded);
         let held = self.choice.is_some();
         let open: &mut bool = match self.choice {
             Some(choice) => choice,
@@ -271,8 +271,9 @@ impl<'a> ChatSources<'a> {
         }
         let expanded = *open;
         crate::common::access::info_labeled(&trigger, Role::Button, true, &label);
-        ui.ctx()
-            .accesskit_node_builder(trigger.id, |node| node.set_expanded(expanded));
+        accesskit_node(ui.ctx(), trigger.id, &mut |node| {
+            node.set_expanded(expanded);
+        });
         // `.ui-chat-sources__panel { transition: height var(--ref-duration) ease }`: the panel
         // opens and closes smoothly (RC-CHAT-SOURCES-1.4).
         crate::motion::reveal(ui, id.with("panel"), expanded, tokens.duration, |ui| {
@@ -310,7 +311,7 @@ impl<'a> ChatSources<'a> {
             crate::common::access::info_labeled(&list, Role::List, true, &label);
         });
         if !held {
-            ui.data_mut(|data| data.insert_temp(id, own));
+            memory::store(ui.ctx(), id, own);
         }
         ChatSourcesResponse {
             trigger,
@@ -387,7 +388,7 @@ pub(crate) fn citation_card(
     };
     crate::common::access::info_labeled(response, role, true, &name);
     let pinned_id = response.id.with("pinned");
-    let mut pinned: bool = ui.data(|data| data.get_temp(pinned_id)).unwrap_or(false);
+    let mut pinned: bool = memory::load(ui.ctx(), pinned_id).unwrap_or(false);
     if response.clicked() {
         match &url {
             Some(url) => ui.ctx().open_url(egui::OpenUrl {
@@ -410,7 +411,7 @@ pub(crate) fn citation_card(
     if !card.open || pressed_elsewhere {
         pinned = false;
     }
-    ui.data_mut(|data| data.insert_temp(pinned_id, pinned));
+    memory::store(ui.ctx(), pinned_id, pinned);
     response
         .clone()
         .on_hover_cursor(egui::CursorIcon::PointingHand)

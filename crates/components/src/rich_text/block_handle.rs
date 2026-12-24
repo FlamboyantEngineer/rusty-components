@@ -9,6 +9,7 @@ use rusty_theme::{Size, Theme};
 use super::engine::BlockId;
 use super::{BlockDirection, RichTextCommand, RichTextController, block_items, wrap_items};
 use crate::button::Button;
+use crate::common::memory;
 use crate::common::{
     drag,
     layer::{in_layer, latest_pos, painter_over, pointer_over},
@@ -123,9 +124,9 @@ impl BlockHandle {
         };
         controller.keep_gutter(gutter);
         let memory_id = controller.content().with("block-handle");
-        let memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let memory: Memory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         let memory = self.place(ui, controller, memory_id, memory);
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
     }
 
     /// Draws the handle beside its block, if it has one; answers what to keep.

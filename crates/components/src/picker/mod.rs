@@ -14,6 +14,9 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 use unicode_normalization::UnicodeNormalization as _;
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::{
     Glyph, Placement, TextMatch, TextMatchQuery,
     common::{focus_visible, galley},
@@ -408,7 +411,7 @@ pub(crate) fn option_row(
     // but lays out no text (RC-SELECT-FIELD-3.1, RC-COMBOBOX-2.1).
     let kept_id = id.with("height");
     let kept_key = row_height_key(option, look, width);
-    if let Some((key, height)) = ui.data(|data| data.get_temp::<(u64, f32)>(kept_id))
+    if let Some((key, height)) = memory::load::<(u64, f32)>(ui.ctx(), kept_id)
         && key == kept_key
     {
         let rect = Rect::from_min_size(ui.cursor().min, vec2(width, height));
@@ -500,7 +503,7 @@ pub(crate) fn option_row(
         label.size().y + description.as_ref().map_or(0.0, |galley| galley.size().y);
     let height = (content_height + ROW_PADDING).max(min_height);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    ui.data_mut(|data| data.insert_temp(kept_id, (kept_key, height)));
+    memory::store(ui.ctx(), kept_id, (kept_key, height));
     let response = ui.interact(rect, id, row_sense(look, disabled));
     describe_row(ui, &response, option, look, disabled);
     let top = rect.center().y - content_height / 2.0;
@@ -667,7 +670,7 @@ fn describe_row(
             look.selected,
             &option.label,
         );
-        ui.ctx().accesskit_node_builder(response.id, |node| {
+        accesskit_node(ui.ctx(), response.id, &mut |node| {
             let opens = level.branch.then_some(strings::CASCADER_OPENS_LEVEL);
             let described: Vec<&str> = option
                 .description
@@ -681,7 +684,7 @@ fn describe_row(
         });
         return;
     }
-    response.widget_info(|| {
+    response.describe(&|| {
         let mut name = option.label.clone();
         if let Some(suffix) = &option.suffix {
             name.push(' ');
@@ -700,7 +703,7 @@ fn describe_row(
     });
     // A list option reports its choice as `aria-selected`, which egui leaves out.
     let tree = look.tree;
-    ui.ctx().accesskit_node_builder(response.id, |node| {
+    accesskit_node(ui.ctx(), response.id, &mut |node| {
         node.set_selected(look.selected);
         if let Some(tree) = tree {
             node.set_level(tree.depth + 1);
@@ -720,7 +723,7 @@ pub(crate) fn section_header(ui: &mut Ui, text: &str) {
         vec2(ui.available_width(), text_galley.size().y + HEADER_PADDING),
         Sense::hover(),
     );
-    response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text));
+    response.describe(&|| WidgetInfo::labeled(Role::Heading, true, text));
     ui.painter().galley(
         pos2(rect.left() + 8.0, rect.top() + 4.0),
         text_galley,
@@ -780,7 +783,7 @@ fn line_row(
         Sense::hover()
     };
     let response = ui.interact(rect, id, sense);
-    response.widget_info(|| WidgetInfo::labeled(role, true, text));
+    response.describe(&|| WidgetInfo::labeled(role, true, text));
     if action == Some(true) {
         ui.painter()
             .rect_filled(rect, rusty_theme::radius(tokens.radius_sm), theme.hover());

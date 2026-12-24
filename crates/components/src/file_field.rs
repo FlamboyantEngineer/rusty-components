@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use egui::{Align, Layout, Margin, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, vec2};
 use rusty_theme::{Size, Theme};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::{
     Button, FileRejection, FileUpload, FileUploadItem, FileUploadVariant, FileVerdict, Glyph,
     Issue, MultipleFileBehavior, OfferedFile, PickResponse, Variant,
@@ -511,8 +513,9 @@ fn download_link(ui: &mut Ui, item: &FileFieldItem, url: &str) {
             .variant(Variant::Ghost)
             .size(Size::Sm),
     );
-    ui.ctx()
-        .accesskit_node_builder(link.id, |node| node.set_role(egui::accesskit::Role::Link));
+    accesskit_node(ui.ctx(), link.id, &mut |node| {
+        node.set_role(egui::accesskit::Role::Link);
+    });
     if link.clicked() {
         crate::common::press::open_link(ui.ctx(), url, true);
     }
@@ -625,7 +628,7 @@ fn removed_files<'r>(
             }
         },
     );
-    group.response.widget_info(|| {
+    group.response.describe(&|| {
         WidgetInfo::labeled(egui::accesskit::Role::Group, true, strings::REMOVED_FILES)
     });
     Restored {

@@ -9,6 +9,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::common::text_edit::select_all;
 use crate::{
     Button, Glyph, InlineError, Variant,
@@ -340,7 +342,7 @@ impl<'a> InlineEdit<'a> {
             && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F2));
         let open = enabled && (response.clicked() || f2);
         let name = format!("{} {shown}", strings::edit_value(&self.label));
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, &name));
+        response.describe(&|| WidgetInfo::labeled(Role::Button, enabled, &name));
 
         let corner = rusty_theme::radius(tokens.radius);
         let painter = ui.painter();
@@ -479,11 +481,9 @@ impl<'a> InlineEdit<'a> {
             None,
             None,
         );
-        let label = Some(self.label.clone());
-        describe_text(ui.ctx(), control_id, label, invalid, false);
+        describe_text(ui.ctx(), control_id, Some(&self.label), invalid, false);
         if pending {
-            ui.ctx()
-                .accesskit_node_builder(control_id, egui::accesskit::Node::set_busy);
+            accesskit_node(ui.ctx(), control_id, &mut egui::accesskit::Node::set_busy);
         }
         if enabled && draft != memory.draft {
             memory.draft = draft;

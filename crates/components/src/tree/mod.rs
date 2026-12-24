@@ -3,6 +3,7 @@
 
 mod model;
 
+use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::fit::{Step, Typeahead, TypeaheadFold, nearest_remaining_by, page_target, step_target};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -651,7 +652,7 @@ impl<'a> Tree<'a> {
         actions: &mut dyn FnMut(&mut Ui, &TreeNode),
     ) -> TreeResponse {
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: TreeMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: TreeMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let visits = preorder(nodes);
         // Forget requests for branches that left (RC-TREE-2.4).
         if !memory.requested.is_empty() {
@@ -851,7 +852,7 @@ impl<'a> Tree<'a> {
                 node.set_busy();
             }
         });
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         response
     }
 
@@ -1106,7 +1107,7 @@ impl<'a> Tree<'a> {
         }
         // Trailing actions, measured last frame.
         let trail_key = row_id.with("trail");
-        let trail_width: f32 = ui.data(|data| data.get_temp(trail_key)).unwrap_or(0.0);
+        let trail_width: f32 = memory::load(ui.ctx(), trail_key).unwrap_or(0.0);
         let right = rect.max.x - 6.0; // padding-inline-end: 6px
         let trail_rect = Rect::from_min_max(
             pos2(right - trail_width, rect.min.y),

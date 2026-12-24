@@ -1,5 +1,7 @@
 //! Announcements of activity at most once every two seconds (`activity-announcer.tsx`).
 
+use crate::common::memory;
+
 use egui::{Id, Ui};
 
 /// How long announcements of one part stand apart, in seconds.
@@ -17,7 +19,7 @@ pub(crate) fn throttled_announce<S: Clone + Send + Sync + 'static>(
 ) {
     let now = ui.input(|input| input.time);
     let (last_at, announced): (Option<f64>, Option<S>) =
-        ui.data(|data| data.get_temp(id)).unwrap_or((None, None));
+        memory::load(ui.ctx(), id).unwrap_or((None, None));
     if let Some(at) = last_at {
         let wait = at + INTERVAL - now;
         if wait > 0.0 {
@@ -29,10 +31,10 @@ pub(crate) fn throttled_announce<S: Clone + Send + Sync + 'static>(
     match next(announced.as_ref(), &current) {
         Some(text) => {
             crate::Announcer::new(id).announce(ui.ctx(), text, crate::Politeness::Polite);
-            ui.data_mut(|data| data.insert_temp(id, (Some(now), Some(current))));
+            memory::store(ui.ctx(), id, (Some(now), Some(current)));
         }
         None if announced.is_none() => {
-            ui.data_mut(|data| data.insert_temp(id, (last_at, Some(current))));
+            memory::store(ui.ctx(), id, (last_at, Some(current)));
         }
         None => {}
     }

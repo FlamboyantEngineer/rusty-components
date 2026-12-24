@@ -9,6 +9,8 @@ use egui::{
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::{
     Button, Glyph, Variant,
     common::focus_visible,
@@ -94,11 +96,11 @@ impl TextBox<'_> {
 pub(crate) fn describe_text(
     ctx: &egui::Context,
     id: Id,
-    label: Option<String>,
+    label: Option<&str>,
     invalid: bool,
     read_only: bool,
 ) {
-    ctx.accesskit_node_builder(id, |node| {
+    accesskit_node(ctx, id, &mut |node| {
         if let Some(label) = label {
             node.set_label(label);
         }
@@ -118,7 +120,7 @@ pub(crate) fn plain_text_box(
     value: &mut String,
     width: Option<f32>,
     options: TextBox<'_>,
-    label: Option<String>,
+    label: Option<&str>,
     invalid: bool,
 ) -> Response {
     let enabled = !options.frame.disabled;
@@ -621,7 +623,7 @@ impl Widget for Input<'_> {
             self.value,
             self.width,
             options,
-            self.label,
+            self.label.as_deref(),
             self.invalid,
         )
     }
@@ -919,9 +921,8 @@ impl<'a> TextField<'a> {
                         )
                     })
                     .inner;
-                response.widget_info(|| {
-                    WidgetInfo::selected(Role::Button, enabled, revealed_now, &name)
-                });
+                response
+                    .describe(&|| WidgetInfo::selected(Role::Button, enabled, revealed_now, &name));
                 reveal_clicked = Some(response);
             }
             if show_restore {

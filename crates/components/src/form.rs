@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use egui::{Id, IdSalt, Key, Rect, Response, Sense, Ui, UiBuilder, UiStackInfo};
 
+use crate::common::memory;
 use crate::field::{Severity, Validation, ValidationMode, ValidationStatus};
 
 /// The tag a form puts on its ui, which the fields inside read.
@@ -129,7 +130,7 @@ fn reveal_id() -> Id {
 pub(crate) fn focus_field(ctx: &egui::Context, target: Id) {
     ctx.memory_mut(|memory| memory.request_focus(target));
     let now = ctx.input(|input| input.time);
-    ctx.data_mut(|data| data.insert_temp(reveal_id(), (target, now)));
+    memory::store(ctx, reveal_id(), (target, now));
     ctx.request_repaint();
 }
 
@@ -138,7 +139,7 @@ pub(crate) fn focus_field(ctx: &egui::Context, target: Id) {
 pub(crate) fn reveal_field(ui: &Ui, target: Id, rect: Rect) {
     /// How long a field may take to come into view, longer than any opening.
     const PATIENCE: f64 = 0.5;
-    let asked: Option<(Id, f64)> = ui.data(|data| data.get_temp(reveal_id()));
+    let asked: Option<(Id, f64)> = memory::load(ui.ctx(), reveal_id());
     let Some((_, since)) = asked.filter(|(asked, _)| *asked == target) else {
         return;
     };
@@ -155,7 +156,7 @@ pub(crate) fn reveal_field(ui: &Ui, target: Id, rect: Rect) {
 /// Returns whether this pass does: the section then draws its content with [`unseen`].
 pub(crate) fn collapsed(ui: &Ui) -> bool {
     scope(ui).is_some_and(|form| {
-        ui.data_mut(|data| data.insert_temp(form.id.with("collapsed"), true));
+        memory::store(ui.ctx(), form.id.with("collapsed"), true);
         form.checking
     })
 }
@@ -166,7 +167,7 @@ pub(crate) fn collapsed(ui: &Ui) -> bool {
 pub(crate) fn unseen(ui: &mut Ui, builder: UiBuilder, content: &mut dyn FnMut(&mut Ui)) -> bool {
     let blocked = |ui: &Ui| {
         scope(ui).is_some_and(|form| {
-            ui.data(|data| data.get_temp::<Arc<Vec<FormEntry>>>(form.id.with("collect")))
+            memory::load::<Arc<Vec<FormEntry>>>(ui.ctx(), form.id.with("collect"))
                 .is_some_and(|entries| entries.iter().any(FormEntry::is_blocking))
         })
     };
@@ -180,15 +181,14 @@ pub(crate) fn unseen(ui: &mut Ui, builder: UiBuilder, content: &mut dyn FnMut(&m
 /// Asks the form around `ui` to submit at the end of the frame, as Enter in a text field does.
 pub(crate) fn request_submit(ui: &Ui) {
     if let Some(form) = scope(ui) {
-        ui.data_mut(|data| data.insert_temp(form.id.with("requested"), true));
+        memory::store(ui.ctx(), form.id.with("requested"), true);
     }
 }
 
 /// The problems the form around `ui` showed last frame, for a problem list inside it.
 pub(crate) fn problems(ui: &Ui) -> Option<Arc<Vec<Problem>>> {
     scope(ui).map(|form| {
-        ui.data(|data| data.get_temp::<Arc<Vec<Problem>>>(form.id.with("problems")))
-            .unwrap_or_default()
+        memory::load::<Arc<Vec<Problem>>>(ui.ctx(), form.id.with("problems")).unwrap_or_default()
     })
 }
 
@@ -426,7 +426,7 @@ impl Form {
     ) -> FormResponse<()> {
         let id = ui.make_persistent_id(self.id_salt);
         let revealed_id = id.with("revealed");
-        let revealed: bool = ui.data(|data| data.get_temp(revealed_id)).unwrap_or(false);
+        let revealed: bool = memory::load(ui.ctx(), revealed_id).unwrap_or(false);
         // A submit or check that waited for the fields of collapsed sections (RC-FORM-1.12).
         let deferred: Option<FormActions> = ui.data_mut(|data| {
             data.insert_temp(id.with("collect"), Arc::new(Vec::<FormEntry>::new()));
@@ -438,9 +438,7 @@ impl Form {
             id,
             mode: self.mode,
             revealed,
-            generation: ui
-                .data(|data| data.get_temp(id.with("generation")))
-                .unwrap_or(0),
+            generation: memory::load(ui.ctx(), id.with("generation")).unwrap_or(0),
             checking: deferred.is_some(),
         };
         let mut actions = FormActions::default();
@@ -450,12 +448,9 @@ impl Form {
                 .ui_stack_info(UiStackInfo::default().with_tag_value(FORM_TAG, scope)),
             |ui| content(ui, &mut actions),
         );
-        let entries: Arc<Vec<FormEntry>> = ui
-            .data(|data| data.get_temp(id.with("collect")))
-            .unwrap_or_default();
-        let implicit: bool = ui
-            .data(|data| data.get_temp(id.with("requested")))
-            .unwrap_or(false);
+        let entries: Arc<Vec<FormEntry>> =
+            memory::load(ui.ctx(), id.with("collect")).unwrap_or_default();
+        let implicit: bool = memory::load(ui.ctx(), id.with("requested")).unwrap_or(false);
         // A running save refuses both ways to submit (RC-FORM-1.10).
         let mut submit = (actions.submit || implicit) && !self.pending;
         let mut validate = actions.validate;
@@ -463,16 +458,14 @@ impl Form {
             submit |= deferred.submit;
             validate |= deferred.validate;
         } else if (submit || validate)
-            && ui
-                .data(|data| data.get_temp(id.with("collapsed")))
-                .unwrap_or(false)
+            && memory::load(ui.ctx(), id.with("collapsed")).unwrap_or(false)
         {
             let waiting = FormActions {
                 submit,
                 validate,
                 reset: false,
             };
-            ui.data_mut(|data| data.insert_temp(id.with("deferred"), waiting));
+            memory::store(ui.ctx(), id.with("deferred"), waiting);
             ui.ctx().request_repaint();
             (submit, validate) = (false, false);
         }
@@ -491,7 +484,7 @@ impl Form {
         if submit || validate {
             // Every field shows its validation from the next frame on (RC-FORM-1.2).
             if !revealed {
-                ui.data_mut(|data| data.insert_temp(revealed_id, true));
+                memory::store(ui.ctx(), revealed_id, true);
                 ui.ctx().request_repaint();
             }
             if let Some(first) = blockers.first() {
@@ -529,9 +522,9 @@ impl Form {
             .collect();
         // Stored again only when they changed: a quiet frame copies nothing.
         let problems_id = id.with("problems");
-        let stored: Option<Arc<Vec<Problem>>> = ui.data(|data| data.get_temp(problems_id));
+        let stored: Option<Arc<Vec<Problem>>> = memory::load(ui.ctx(), problems_id);
         if stored.is_none_or(|stored| *stored != problems) {
-            ui.data_mut(|data| data.insert_temp(problems_id, Arc::new(problems.clone())));
+            memory::store(ui.ctx(), problems_id, Arc::new(problems.clone()));
         }
         if actions.reset {
             Self::reset(ui.ctx(), id);

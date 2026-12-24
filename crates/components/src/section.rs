@@ -6,6 +6,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
 use crate::{
     Button, Glyph, Space, Stack, Variant,
     common::{
@@ -379,9 +380,7 @@ impl Section {
         let id = ui.next_auto_id().with("section");
         let state_id = id.with("expanded");
         let mut expanded = !self.collapsible
-            || ui
-                .data(|data| data.get_temp::<bool>(state_id))
-                .unwrap_or(self.default_expanded);
+            || memory::load::<bool>(ui.ctx(), state_id).unwrap_or(self.default_expanded);
         let builder = UiBuilder::new()
             .accessibility_role(Role::Region)
             .accessibility_label(self.parts.title.clone());
@@ -414,7 +413,7 @@ impl Section {
                 .inner
         });
         if self.collapsible {
-            ui.data_mut(|data| data.insert_temp(state_id, expanded));
+            memory::store(ui.ctx(), state_id, expanded);
         }
         SectionResponse {
             response,

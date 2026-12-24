@@ -3,6 +3,7 @@
 //! RC-STATE-MACHINE-VIEW-4 to 6).
 
 use crate::common::access;
+use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
 use std::collections::HashMap;
 
@@ -271,7 +272,7 @@ impl<'a> StateMachineSequence<'a> {
     )]
     pub fn show(self, ui: &mut Ui) -> StateMachineSequenceResponse {
         let id = ui.make_persistent_id(("state-machine-sequence", &self.label));
-        let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), id).unwrap_or_default();
         let theme = Theme::of(ui);
         let mut result = StateMachineSequenceResponse {
             response: ui.interact(Rect::NOTHING, id.with("none"), Sense::hover()),
@@ -500,7 +501,7 @@ impl<'a> StateMachineSequence<'a> {
             Some(held) => *held = selected_transition,
             None => memory.selected_transition = Held::Set(selected_transition),
         }
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         result.response = group_response;
         result
     }

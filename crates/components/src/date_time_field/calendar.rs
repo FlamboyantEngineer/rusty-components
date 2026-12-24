@@ -7,6 +7,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
 use crate::{
     Button, Date, Glyph, Placement, Variant,
     common::{focus_visible, galley, paint_focus_halo, press::pressed_within},
@@ -73,7 +74,7 @@ pub(crate) fn page_header(
             let room = ui.available_width() - previous.rect.width();
             let (rect, response) =
                 ui.allocate_exact_size(vec2(room.max(0.0), 28.0), Sense::hover());
-            response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, heading));
+            response.describe(&|| WidgetInfo::labeled(Role::Heading, true, heading));
             ui.painter()
                 .galley(rect.center() - text.size() / 2.0, text, theme.text());
             let next = button(ui, Glyph::ChevronRight, strings::NEXT, has_next);
@@ -354,7 +355,7 @@ impl Calendar<'_> {
             let selected = within || self.set.contains(&date);
             let name = day_name(date);
             crate::common::reveal_focus(&response);
-            response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, &name));
+            response.describe(&|| WidgetInfo::selected(Role::Button, enabled, selected, &name));
             // Pointing at a day while a range is being chosen focuses it, as it does in
             // ui-components.
             if self.picking.is_some() && pointing && response.hovered() && enabled {

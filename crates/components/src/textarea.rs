@@ -139,7 +139,7 @@ impl Widget for Textarea<'_> {
             self.value,
             self.width,
             options,
-            self.label,
+            self.label.as_deref(),
             self.invalid,
         )
     }

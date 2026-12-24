@@ -19,6 +19,8 @@ use geometry::{
     supports,
 };
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     Date, ExpandToggle, SelectionMode, Tone,
@@ -717,7 +719,7 @@ impl<'a> Timeline<'a> {
                         .is_some_and(|selection| selection.contains(&item.id));
                     let conflict = conflicts.contains(item.id.as_str());
                     let label = &item.label;
-                    response.widget_info(|| {
+                    response.describe(&|| {
                         if selecting {
                             WidgetInfo::selected(Role::Button, true, selected, label)
                         } else {
@@ -725,7 +727,7 @@ impl<'a> Timeline<'a> {
                         }
                     });
                     // The description is built only for a screen reader (RC-TIMELINE-4).
-                    ui.ctx().accesskit_node_builder(item_id, |node| {
+                    accesskit_node(ui.ctx(), item_id, &mut |node| {
                         let before =
                             before.get_or_init(|| predecessors(self.items, self.dependencies));
                         node.set_description(describe(
@@ -878,7 +880,7 @@ impl<'a> Timeline<'a> {
         );
         painter.rect_stroke(frame, radius, Stroke::new(1.0, border), StrokeKind::Inside);
         let label = self.label.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
         crate::common::memory::put_state(ui.ctx(), id, memory);
         TimelineResponse {
             response,

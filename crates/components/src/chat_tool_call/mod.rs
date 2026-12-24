@@ -7,7 +7,9 @@ mod body;
 mod format;
 
 use crate::chat_activity::Choice;
+use crate::common::access::accesskit_node;
 use crate::common::focus_within;
+use crate::common::memory;
 use egui::{
     Align2, Color32, CornerRadius, FontId, Frame, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2,
     accesskit::Role, text::LayoutJob, vec2,
@@ -313,7 +315,7 @@ impl<'a> ChatToolCall<'a> {
         let tokens = theme.tokens;
         let data = self.data;
         let id = ui.make_persistent_id(("chat-tool-call", &data.id));
-        let mut kept: Kept = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+        let mut kept: Kept = memory::load(ui.ctx(), id).unwrap_or_default();
         let mut own = kept.choice;
         let choice = own.follow(self.choice, self.default_expanded);
         let pending = data.approval_pending();
@@ -416,14 +418,17 @@ impl<'a> ChatToolCall<'a> {
         kept.choice = own;
         let busy = data.status == ToolCallStatus::Running;
         let expanded = open;
-        ui.ctx().accesskit_node_builder(out.trigger.id, |node| {
+        accesskit_node(ui.ctx(), out.trigger.id, &mut |node| {
             node.set_expanded(expanded);
         });
         if busy {
-            ui.ctx()
-                .accesskit_node_builder(out.trigger.id, egui::accesskit::Node::set_busy);
+            accesskit_node(
+                ui.ctx(),
+                out.trigger.id,
+                &mut egui::accesskit::Node::set_busy,
+            );
         }
-        ui.data_mut(|d| d.insert_temp(id, kept));
+        memory::store(ui.ctx(), id, kept);
         out.expanded = open;
         out.toggled = toggled;
         out

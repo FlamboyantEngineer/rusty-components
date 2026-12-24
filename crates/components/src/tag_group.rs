@@ -9,6 +9,9 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::rove::Group;
 use crate::common::text_edit::{BareText, select_all};
 use crate::{
@@ -252,9 +255,9 @@ pub(crate) const GAP: f32 = 4.0;
 
 fn set_group_node(ui: &Ui, id: Id, label: &str) {
     let label = label.to_owned();
-    ui.ctx().accesskit_node_builder(id, |node| {
+    accesskit_node(ui.ctx(), id, &mut |node| {
         node.set_role(accesskit::Role::Grid);
-        node.set_label(label);
+        node.set_label(label.as_str());
     });
 }
 
@@ -408,7 +411,7 @@ impl TagsLayout<'_, '_> {
         let theme = Theme::of(ui);
         let count = self.tags.len();
         let memory_id = self.id.with("stop");
-        let remembered: Option<String> = ui.data(|data| data.get_temp(memory_id));
+        let remembered: Option<String> = memory::load(ui.ctx(), memory_id);
         let focused = (0..count).find(|index| ui.memory(|m| m.has_focus(self.tag_id(*index))));
         let stop = focused
             .or_else(|| {
@@ -438,8 +441,8 @@ impl TagsLayout<'_, '_> {
             let ring = response.has_focus() && focus_visible(&response);
             let describe = shows_remove && ring;
             let selectable = self.selection_mode != SelectionMode::None;
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Row, usable, &text));
-            ui.ctx().accesskit_node_builder(tag_id, |node| {
+            response.describe(&|| egui::WidgetInfo::labeled(egui::Role::Row, usable, &text));
+            accesskit_node(ui.ctx(), tag_id, &mut |node| {
                 if selectable {
                     node.set_selected(is_selected);
                 }
@@ -469,7 +472,7 @@ impl TagsLayout<'_, '_> {
             }
             if response.has_focus() {
                 out.focused = true;
-                ui.data_mut(|data| data.insert_temp(memory_id, tag.key.clone()));
+                memory::store(ui.ctx(), memory_id, tag.key.clone());
                 crate::fit::hold_arrows_of(ui, tag_id);
                 self.keys(ui, index, &mut out, &mut move_to, &mut remove_at, selection);
             }
@@ -520,7 +523,7 @@ impl TagsLayout<'_, '_> {
                 let remove_id = tag_id.with("remove");
                 let remove = ui.interact(button, remove_id, Sense::CLICK);
                 let name = format!("{} {}", strings::REMOVE, tag.text);
-                remove.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+                remove.describe(&|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
                 paint_remove(&painter, &remove, &theme);
                 if remove.clicked() {
                     remove_at = Some(vec![index]);
@@ -670,8 +673,8 @@ impl TagsLayout<'_, '_> {
             .get(edit.index)
             .map(|tag| tag.text.clone())
             .unwrap_or_default();
-        let label = Some(strings::edit_value(&tag));
-        crate::text_field::describe_text(ui.ctx(), editor_id, label, edit.invalid, false);
+        let label = strings::edit_value(&tag);
+        crate::text_field::describe_text(ui.ctx(), editor_id, Some(&label), edit.invalid, false);
         out.editor = Some(response);
     }
 }

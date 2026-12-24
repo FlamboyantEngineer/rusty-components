@@ -5,6 +5,7 @@
 use egui::Ui;
 use rusty_theme::Size;
 
+use crate::common::memory;
 use crate::{
     AvatarKind, Combobox, ComboboxField, ComboboxFieldResponse, ComboboxInputChangeReason,
     ComboboxValue, LabelLayout, PickerEntry, PickerOption, PickerSection, ValidationMode,
@@ -366,7 +367,7 @@ impl<'a> PeoplePicker<'a> {
             .id_salt
             .unwrap_or_else(|| egui::IdSalt::new(&self.label));
         let memory_id = ui.make_persistent_id(salt).with("people");
-        let mut memory: Memory = ui.data(|data| data.get_temp(memory_id)).unwrap_or_default();
+        let mut memory: Memory = memory::load(ui.ctx(), memory_id).unwrap_or_default();
         if memory.search_key != self.search_key {
             memory.learned.clear();
             memory.search_key.clone_from(&self.search_key);
@@ -452,7 +453,7 @@ impl<'a> PeoplePicker<'a> {
         });
         let query_changed = memory.query != before;
         let query = memory.query.clone();
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        memory::store(ui.ctx(), memory_id, memory);
         if query_changed {
             ui.ctx().request_repaint();
         }

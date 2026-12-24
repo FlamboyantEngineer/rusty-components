@@ -27,6 +27,7 @@ pub use row::{
 pub(crate) use row::{letter_size, paint_letter_at};
 
 use crate::common::access::{accesskit_node, widget_info};
+use crate::common::memory;
 use crate::{
     Button, EmptyState, SearchField, TextMatch, TextMatchQuery, Variant, common::live_region,
     strings, with_text_match,
@@ -237,9 +238,7 @@ pub(crate) fn space_before(ui: &Ui, scope: Option<&Scope>, kind: Part) -> f32 {
 
 /// Whether the last part drawn at `scope`'s level was a section (for the hairline between).
 pub(crate) fn after_section(ui: &Ui, scope: Option<&Scope>) -> bool {
-    scope.is_some_and(|scope| {
-        ui.data(|data| data.get_temp::<Part>(scope.siblings)) == Some(Part::Section)
-    })
+    scope.is_some_and(|scope| memory::load::<Part>(ui.ctx(), scope.siblings) == Some(Part::Section))
 }
 
 /// Raises the column widths of `grid` for this frame.
@@ -424,10 +423,8 @@ impl Level {
     /// when it changed, and returns it.
     pub fn finish(self, ui: &Ui) -> Tally {
         let id = self.inner.tally;
-        let now = ui
-            .data(|data| data.get_temp::<Tally>(id.with("now")))
-            .unwrap_or_default();
-        ui.data_mut(|data| data.insert_temp(id.with("last"), now));
+        let now = memory::load::<Tally>(ui.ctx(), id.with("now")).unwrap_or_default();
+        memory::store(ui.ctx(), id.with("last"), now);
         let mut changed = self.last != Some(now);
         let mut first = self.last.is_none();
         if let (true, Some(grid)) = (self.own_grid, self.inner.grid) {
@@ -437,7 +434,7 @@ impl Level {
                     data.get_temp(grid.id.with("last")),
                 )
             });
-            ui.data_mut(|data| data.insert_temp(grid.id.with("last"), now));
+            memory::store(ui.ctx(), grid.id.with("last"), now);
             first |= last.is_none();
             changed |= last
                 .is_none_or(|last| (last.0 - now.0).abs() > 0.5 || (last.1 - now.1).abs() > 0.5);
@@ -736,7 +733,7 @@ impl<'a> PropertyPanel<'a> {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
         let query_id = id.with("query");
-        let mut own_query: String = ui.data(|data| data.get_temp(query_id)).unwrap_or_default();
+        let mut own_query: String = memory::load(ui.ctx(), query_id).unwrap_or_default();
         let held_query = self.query.is_some();
         let sections = self.section_memory(ui, id);
         let query = match self.query {
@@ -807,13 +804,13 @@ impl<'a> PropertyPanel<'a> {
         );
         let query_changed = *query != before;
         if !held_query {
-            ui.data_mut(|data| data.insert_temp(query_id, own_query));
+            memory::store(ui.ctx(), query_id, own_query);
         }
         if query_changed {
             ui.ctx().request_repaint();
         }
-        let keys_after: Option<Vec<String>> = sections
-            .map(|sections| ui.data(|data| data.get_temp(sections.keys).unwrap_or_default()));
+        let keys_after: Option<Vec<String>> =
+            sections.map(|sections| memory::load(ui.ctx(), sections.keys).unwrap_or_default());
         // A press, not a section recording how it starts (RC-PROPERTY-PANEL-2.4).
         let expanded_changed = sections.is_some_and(|sections| {
             ui.data_mut(|data| data.remove_temp::<bool>(sections.keys.with("toggled")))
@@ -846,7 +843,7 @@ impl<'a> PropertyPanel<'a> {
                 if self.accordion {
                     held.truncate(1);
                 }
-                ui.data_mut(|data| data.insert_temp(keys, held));
+                memory::store(ui.ctx(), keys, held);
                 Some(Sections {
                     keys,
                     seen: None,

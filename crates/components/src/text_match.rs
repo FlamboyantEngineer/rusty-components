@@ -6,6 +6,7 @@
 //! a letter's combining marks.
 
 use crate::common::access::info_labeled;
+use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
 use std::ops::Range;
 
@@ -376,7 +377,7 @@ impl TextMatchQuery {
 #[cfg(feature = "code")]
 /// The query [`with_text_match`] published, if any.
 pub(crate) fn published_query(ctx: &egui::Context) -> Option<TextMatchQuery> {
-    ctx.data(|data| data.get_temp::<TextMatchQuery>(query_id()))
+    memory::load::<TextMatchQuery>(ctx, query_id())
 }
 
 fn query_id() -> egui::Id {
@@ -390,9 +391,8 @@ pub fn with_text_match<R>(
     query: &TextMatchQuery,
     content: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    let outer: Option<TextMatchQuery> = ui.ctx().data(|data| data.get_temp(query_id()));
-    ui.ctx()
-        .data_mut(|data| data.insert_temp(query_id(), query.clone()));
+    let outer: Option<TextMatchQuery> = memory::load(ui.ctx(), query_id());
+    memory::store(ui.ctx(), query_id(), query.clone());
     let result = content(ui);
     ui.ctx().data_mut(|data| match outer {
         Some(outer) => {
@@ -485,10 +485,9 @@ impl Widget for TextMatch {
             .font
             .unwrap_or_else(|| theme.font(theme.tokens.font_size_md, Weight::Regular));
         let color = self.color.unwrap_or_else(|| theme.text());
-        let query = self.query.or_else(|| {
-            ui.ctx()
-                .data(|data| data.get_temp::<TextMatchQuery>(query_id()))
-        });
+        let query = self
+            .query
+            .or_else(|| memory::load::<TextMatchQuery>(ui.ctx(), query_id()));
         let mut job = match_job(&theme, &self.text, query.as_ref(), font, color);
         job.wrap.max_width = ui.available_width();
         let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));

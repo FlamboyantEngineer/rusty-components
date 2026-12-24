@@ -15,6 +15,7 @@ use rusty_theme::{Size, Theme, Weight};
 pub use decimal::{Decimal, DecimalError, Rounding};
 pub use rules::CommitBehavior;
 
+use crate::common::access::Describe as _;
 use crate::common::text_edit::{BareText, set_caret};
 use crate::{
     Glyph,
@@ -561,7 +562,7 @@ impl<'a> NumberField<'a> {
                 // Out of the tab order, as a spinbutton's buttons are.
                 let sense = crate::common::mark_sense(active);
                 let button = ui.interact(rect, id.with(("step", up)), sense);
-                button.widget_info(|| WidgetInfo::labeled(egui::Role::Button, active, &name));
+                button.describe(&|| WidgetInfo::labeled(egui::Role::Button, active, &name));
                 paint_stepper(ui, &theme, &button, rect, up, active, self.size);
                 if button.clicked() {
                     if let Some(next) = step(up, &mut draft, self.value) {

@@ -2,6 +2,8 @@
 //! document, for chrome drawn inside the editor (RC-RICH-TEXT-EDITOR-5.2), as ui-components'
 //! `useRichTextController` gives.
 
+use crate::common::memory;
+
 use egui::{Context, Id, Rect, Response};
 
 use super::RichTextCommand;
@@ -111,7 +113,7 @@ impl<'a> RichTextController<'a> {
             if !self.run(command) {
                 self.focus();
             }
-            ui.data_mut(|data| data.insert_temp(refocus_id, true));
+            memory::store(ui.ctx(), refocus_id, true);
         } else if ui
             .data_mut(|data| data.remove_temp::<bool>(refocus_id))
             .is_some()

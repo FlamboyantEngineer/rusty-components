@@ -9,6 +9,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::memory;
 use crate::{
     Button, Glyph, Spinner, Tone, Variant,
     common::{live_region, row_scope, row_with_trail},
@@ -597,14 +598,13 @@ impl SaveStatus {
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(self.id_salt);
         let now = ui.input(|input| input.time);
-        let memory = ui
-            .data(|data| data.get_temp::<SaveMemory>(id))
+        let memory = memory::load::<SaveMemory>(ui.ctx(), id)
             .filter(|memory| memory.phase == self.phase)
             .unwrap_or(SaveMemory {
                 phase: self.phase,
                 since: now,
             });
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         // The saved label leaves on schedule, fading over --ref-duration-slow.
         let opacity = match (self.phase, self.hide_saved_after) {
             (SavePhase::Saved, Some(after)) => {
@@ -852,7 +852,7 @@ impl EmptyState {
                 ui.add_space(if self.small { 0.0 } else { 4.0 });
                 // Centred actions start where last frame's width centres them.
                 let id = ui.unique_id().with("actions-width");
-                let last: f32 = ui.data(|data| data.get_temp(id)).unwrap_or(0.0);
+                let last: f32 = memory::load(ui.ctx(), id).unwrap_or(0.0);
                 let offset = if self.small {
                     0.0
                 } else {
@@ -953,9 +953,7 @@ impl<'a> CopyButton<'a> {
         };
         let now = ui.input(|input| input.time);
         // When it copied last, while that still shows.
-        let copied_at = ui
-            .data(|data| data.get_temp::<f64>(id))
-            .filter(|at| now - at < COPY_FEEDBACK);
+        let copied_at = memory::load::<f64>(ui.ctx(), id).filter(|at| now - at < COPY_FEEDBACK);
         let (glyph, color, status) = if let Some(at) = copied_at {
             ui.ctx()
                 .request_repaint_after_secs((COPY_FEEDBACK - (now - at)) as f32);
@@ -989,7 +987,7 @@ impl<'a> CopyButton<'a> {
         let copied = response.clicked();
         if copied {
             ui.ctx().copy_text(self.value.into_owned());
-            ui.data_mut(|data| data.insert_temp(id, now));
+            memory::store(ui.ctx(), id, now);
         }
         CopyResponse { response, copied }
     }

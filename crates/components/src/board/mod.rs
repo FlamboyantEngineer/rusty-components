@@ -13,6 +13,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 pub use moves::{BoardColumnMove, BoardMove, BoardPosition, apply_board_move, apply_column_move};
 
+use crate::common::access::Describe as _;
 use crate::common::flag;
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
@@ -317,7 +318,7 @@ impl Memory {
             ui.ctx().request_repaint();
         }
         let name = place.text.to_owned();
-        response.widget_info(|| WidgetInfo::labeled(Role::Row, true, &name));
+        response.describe(&|| WidgetInfo::labeled(Role::Row, true, &name));
         if self.focus.as_deref() == Some(key) {
             response.request_focus();
             self.focus = None;
@@ -550,7 +551,7 @@ impl<T> Board<'_, T> {
                             id.with(("cell", lane_index, column_index)),
                             Sense::hover(),
                         );
-                        cell_response.widget_info(|| WidgetInfo::labeled(Role::Grid, true, &name));
+                        cell_response.describe(&|| WidgetInfo::labeled(Role::Grid, true, &name));
                         ui.painter().rect_filled(
                             rect,
                             rusty_theme::radius(run.theme.tokens.radius),
@@ -676,8 +677,7 @@ impl<T> Board<'_, T> {
                         let lane_response =
                             ui.interact(rect, id.with(("lane", lane_index)), Sense::hover());
                         let title = lane.title.clone();
-                        lane_response
-                            .widget_info(|| WidgetInfo::labeled(Role::Group, true, &title));
+                        lane_response.describe(&|| WidgetInfo::labeled(Role::Group, true, &title));
                     }
                 }
                 let drags = [&run.memory.drag, &run.memory.column_drag];
@@ -742,7 +742,7 @@ impl<T> Board<'_, T> {
         let rect = Rect::from_min_max(start, ui.min_rect().max);
         let response = ui.interact(rect, id, Sense::hover());
         let label = self.label.clone();
-        response.widget_info(|| WidgetInfo::labeled(Role::Group, true, &label));
+        response.describe(&|| WidgetInfo::labeled(Role::Group, true, &label));
         run.out.response = response;
         crate::common::memory::put_state(ui.ctx(), id, run.memory);
         run.out
@@ -1361,7 +1361,7 @@ fn count_pill(ui: &mut Ui, theme: &Theme, text: &str, name: &str, over: bool) {
     ui.painter()
         .galley(rect.center() - text.size() / 2.0, text, color);
     let name = name.to_owned();
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
+    response.describe(&|| WidgetInfo::labeled(Role::Label, true, &name));
 }
 
 /// The pointer over a card that moves: grabbing while dragged.

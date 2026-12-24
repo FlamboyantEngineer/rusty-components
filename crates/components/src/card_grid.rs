@@ -1,5 +1,6 @@
 //! Card grid: cards as a navigable, selectable collection (`specs/CARD.md`, RC-CARD-5).
 
+use crate::common::memory;
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
 use std::collections::BTreeSet;
 
@@ -172,7 +173,7 @@ impl CardGrid {
     ) -> CardGridResponse {
         let theme = Theme::of(ui);
         let id = ui.make_persistent_id(self.id_salt);
-        let mut memory: GridMemory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut memory: GridMemory = memory::load(ui.ctx(), id).unwrap_or_default();
         let usable = |key: &str| !self.disabled_keys.iter().any(|disabled| disabled == key);
         if memory
             .stop
@@ -199,7 +200,7 @@ impl CardGrid {
         for (row_index, row) in items.chunks(columns).enumerate() {
             let mut row_height: f32 = 0.0;
             let heights_key = id.with(("row height", row_index));
-            let last_height: f32 = ui.data(|data| data.get_temp(heights_key)).unwrap_or(0.0);
+            let last_height: f32 = memory::load(ui.ctx(), heights_key).unwrap_or(0.0);
             for (column, item) in row.iter().enumerate() {
                 let index = row_index * columns + column;
                 let x = top.x + column as f32 * (cell_width + self.gap);
@@ -346,7 +347,7 @@ impl CardGrid {
                 node.set_multiselectable();
             }
         });
-        ui.data_mut(|data| data.insert_temp(id, memory));
+        memory::store(ui.ctx(), id, memory);
         CardGridResponse {
             response,
             selection_changed,

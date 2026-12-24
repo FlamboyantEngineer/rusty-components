@@ -19,7 +19,7 @@ pub use model::{
     QuestionSelection,
 };
 
-use crate::common::memory::memo;
+use crate::common::memory::{self, memo};
 use crate::{
     Announcer, Button, Glyph, InlineError, MarkdownBlock, MarkdownDocument, Politeness, Tabs,
     Variant, markdown_plain_text, parse_markdown, strings,
@@ -205,7 +205,7 @@ impl<'a> ChatQuestion<'a> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let id = ui.make_persistent_id(("rusty-chat-question", &self.data.id));
-        let mut kept: Kept = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut kept: Kept = memory::load(ui.ctx(), id).unwrap_or_default();
         let pending = self.data.status == ChatQuestionStatus::Pending;
         let mut out = ChatQuestionResponse {
             response: ui.response(),
@@ -267,7 +267,7 @@ impl<'a> ChatQuestion<'a> {
         Announcer::new(id.with("announce")).show(ui);
         kept.was_pending = pending;
         kept.focus_inside = crate::common::focus_within(ui.ctx(), Some(rect));
-        ui.data_mut(|data| data.insert_temp(id, kept));
+        memory::store(ui.ctx(), id, kept);
         out.response = root;
         out
     }

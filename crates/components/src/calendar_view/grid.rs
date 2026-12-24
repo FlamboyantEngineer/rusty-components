@@ -10,6 +10,7 @@ use rusty_theme::{Size, Theme, Weight};
 use super::event::{self, DAY_MINUTES, Drawn, EventShape, TimeText};
 use super::layout::{self, Segment};
 use super::{CalendarViewKind, Run};
+use crate::common::access::Describe as _;
 use crate::{
     Button, Date, Popover, Variant,
     common::{galley, paint_focus_inset},
@@ -41,7 +42,7 @@ fn cell(ui: &Ui, run: &mut Run<'_>, date: Date, rect: Rect) -> Response {
         name.push_str(", ");
         name.push_str(strings::TODAY);
     }
-    response.widget_info(|| WidgetInfo::labeled(Role::GridCell, true, &name));
+    response.describe(&|| WidgetInfo::labeled(Role::GridCell, true, &name));
     if focused && run.focus_cell == Some(date) {
         response.request_focus();
     }
@@ -117,7 +118,7 @@ fn covers(days: &[Date], segment: &Segment, focus: Date) -> bool {
 fn grid_frame(ui: &mut Ui, run: &Run<'_>, size: egui::Vec2, title: &str) -> Rect {
     let (frame, response) = ui.allocate_exact_size(size, Sense::hover());
     let name = title.to_owned();
-    response.widget_info(|| WidgetInfo::labeled(Role::Grid, true, &name));
+    response.describe(&|| WidgetInfo::labeled(Role::Grid, true, &name));
     let radius = rusty_theme::radius(run.theme.tokens.radius);
     ui.painter().rect_filled(frame, radius, run.theme.canvas());
     frame
@@ -127,7 +128,7 @@ fn grid_frame(ui: &mut Ui, run: &Run<'_>, size: egui::Vec2, title: &str) -> Rect
 fn column_header(ui: &Ui, run: &Run<'_>, rect: Rect, name: &str, key: i64) {
     let response = ui.interact(rect, run.id.with(("weekday", key)), Sense::hover());
     let name = name.to_owned();
-    response.widget_info(|| WidgetInfo::labeled(Role::ColumnHeader, true, &name));
+    response.describe(&|| WidgetInfo::labeled(Role::ColumnHeader, true, &name));
 }
 
 /// The month view (RC-CALENDAR-VIEW-1.1, 2.3, 2.4).

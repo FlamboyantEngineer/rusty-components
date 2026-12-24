@@ -31,6 +31,8 @@ pub use parse::{
     MarkdownTable, parse_markdown,
 };
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     ChatSource, Checkbox, ColumnAlign, Image, MessageReferenceResolver, MessageToken, ProseColumn,
@@ -41,7 +43,7 @@ use crate::{
         TokenPiece, list_text_tokens, restore_token_labels, split_token_markers, token_format,
         token_label, write_token_source,
     },
-    common::memory::memo,
+    common::memory::{self, memo},
     inline_links::{InlineLink, interact_links_with},
     message_reference::{
         ChipIcon, ChipLayout, ChipMenu, ChipSpan, MessageReferencePresentation, chip_context_menus,
@@ -268,7 +270,7 @@ impl<'a> Markdown<'a> {
             MarkdownSource::Document(_) | MarkdownSource::Shared(_) => Vec::new(),
         };
         let document = self.document(ui, id, &listed);
-        let mut state: State = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let mut state: State = memory::load(ui.ctx(), id).unwrap_or_default();
         let pills = listed
             .iter()
             .map(|token| (token_label(token), token.kind))
@@ -317,7 +319,7 @@ impl<'a> Markdown<'a> {
         }
         if scroll_to.is_some() || state.scroll_to.is_some() {
             state.scroll_to = scroll_to;
-            ui.data_mut(|data| data.insert_temp(id, state));
+            memory::store(ui.ctx(), id, state);
         }
         MarkdownResponse {
             response: inner.response,
@@ -512,13 +514,12 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
             };
             let response = draw_inlines(ui, context, children, size, 1.25, base);
             // The label is built only when the accessibility tree asks for it.
-            response.widget_info(|| {
+            response.describe(&|| {
                 let label = restore_pill_text(markdown_plain_text(children), &context.pills);
                 WidgetInfo::labeled(Role::Heading, true, label)
             });
             let level = usize::from(*level);
-            ui.ctx()
-                .accesskit_node_builder(response.id, |node| node.set_level(level));
+            accesskit_node(ui.ctx(), response.id, &mut |node| node.set_level(level));
             if context.scroll_to.as_deref() == Some(id.as_str()) {
                 ui.scroll_to_rect(response.rect, Some(Align::Min));
                 context.scroll_to = None;
@@ -533,7 +534,7 @@ fn draw_block(ui: &mut Ui, context: &mut Context<'_, '_>, block: &MarkdownBlock,
                 1.6,
                 InlineStyle::default(),
             );
-            response.widget_info(|| {
+            response.describe(&|| {
                 let label = restore_pill_text(markdown_plain_text(children), &context.pills)
                     .replace('\n', " ");
                 WidgetInfo::labeled(Role::Paragraph, true, label)
@@ -608,7 +609,7 @@ fn draw_code_block(ui: &mut Ui, context: &mut Context<'_, '_>, text: &str) {
                     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
                     let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
                     ui.painter().galley(rect.min, galley, theme.text());
-                    response.widget_info(|| {
+                    response.describe(&|| {
                         let mut info = WidgetInfo::labeled(Role::Code, true, "");
                         info.current_text_value = Some(code.to_owned());
                         info
@@ -676,8 +677,11 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
                     .layout(Layout::left_to_right(Align::Center)),
             );
             let response = row.add(Checkbox::new(&mut shown, label));
-            row.ctx()
-                .accesskit_node_builder(response.id, egui::accesskit::Node::set_read_only);
+            accesskit_node(
+                row.ctx(),
+                response.id,
+                &mut egui::accesskit::Node::set_read_only,
+            );
             let used = row.min_rect();
             drop(row);
             item_ui.allocate_exact_size(vec2(1.0, used.height()), Sense::hover());

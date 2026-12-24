@@ -9,6 +9,9 @@ use std::{borrow::Cow, collections::HashMap};
 
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::access::Describe as _;
+use crate::common::access::accesskit_node;
+use crate::common::memory;
 use crate::common::text_edit::BareText;
 use crate::{
     FieldReport, Glyph, Issue, PickerEntry, PickerOption, TreeNode, Validation,
@@ -463,7 +466,7 @@ impl SelectField<'_> {
             crate::common::click_sense(enabled),
         ));
         let label = self.options.label.clone();
-        trigger.widget_info(|| {
+        trigger.describe(&|| {
             let mut info =
                 WidgetInfo::labeled(Role::ComboBox, editable || self.options.read_only, &label);
             info.current_text_value = Some(shown.text.clone());
@@ -482,7 +485,7 @@ impl SelectField<'_> {
             );
             let response = crate::common::press::button(ui, rect, id.with("clear"));
             let name = strings::clear_value(&self.options.label);
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+            response.describe(&|| WidgetInfo::labeled(Role::Button, true, &name));
             response
         });
         if clear.as_ref().is_some_and(Response::clicked) {
@@ -598,17 +601,16 @@ impl SelectField<'_> {
         // Focus stays on the trigger or the search box, which names the highlighted option
         // (RC-SELECT-FIELD-3.1).
         let open = run.memory.open;
-        ui.ctx()
-            .accesskit_node_builder(trigger_id, |node| node.set_expanded(open));
+        accesskit_node(ui.ctx(), trigger_id, &mut |node| node.set_expanded(open));
         let highlight = run.memory.highlight.as_ref().filter(|_| open);
         if let Some(active) = list::active_row(id.with("list"), &rows, highlight) {
             let input = if filterable { search_id } else { trigger_id };
-            ui.ctx().accesskit_node_builder(input, |node| {
+            accesskit_node(ui.ctx(), input, &mut |node| {
                 node.set_active_descendant(active.accesskit_id());
             });
         }
         crate::overlay::note_open(ui.ctx(), memory_id, open);
-        ui.data_mut(|data| data.insert_temp(memory_id, run.memory));
+        memory::store(ui.ctx(), memory_id, run.memory);
         (
             Outcome {
                 response: trigger,
@@ -1315,7 +1317,7 @@ fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
     };
     let response = look.show(&mut child, text).response.response;
     let label = label.to_owned();
-    ui.ctx().accesskit_node_builder(id, |node| {
+    accesskit_node(ui.ctx(), id, &mut |node| {
         node.set_label(label.clone());
     });
     response.changed()
