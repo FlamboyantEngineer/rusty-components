@@ -95,65 +95,50 @@ def rust_files():
                 yield path
 
 
+# What starts a comment, a string (plain, byte or raw) or a character literal. A letter before the
+# quote belongs to it only where a name does not end there.
+TOKEN = re.compile(r"""//|/\*|'|(?<!\w)(?:b?r(?P<hashes>#*)|b)"|\"""")
+STRING_REST = re.compile(r'(?:[^"\\]|\\.)*"?', re.DOTALL)
+CHARACTER = re.compile(r"'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'")
+COMMENT_EDGE = re.compile(r"/\*|\*/")
+VISIBLE = re.compile(r"[^\n]")
+
+
 def lex(text):
     """The text with every string, character literal and comment blanked to spaces (newlines
     kept, so offsets and line numbers still match), and the comments as (line, text)."""
-    out = list(text)
-    comments = []
-    i, n = 0, len(text)
-
-    def blank(start, end):
-        for k in range(start, end):
-            if out[k] != "\n":
-                out[k] = " "
-
-    while i < n:
-        c = text[i]
-        if text.startswith("//", i):
-            end = text.find("\n", i)
-            end = n if end < 0 else end
-            comments.append((text.count("\n", 0, i) + 1, text[i:end]))
-            blank(i, end)
-            i = end
-        elif text.startswith("/*", i):
-            depth, j = 1, i + 2
-            while j < n and depth:
-                if text.startswith("/*", j):
-                    depth, j = depth + 1, j + 2
-                elif text.startswith("*/", j):
-                    depth, j = depth - 1, j + 2
-                else:
-                    j += 1
-            line = text.count("\n", 0, i) + 1
-            for k, part in enumerate(text[i:j].split("\n")):
-                comments.append((line + k, part))
-            blank(i, j)
-            i = j
-        elif (m := re.compile(r'b?r(#*)"').match(text, i)) and (i == 0 or not (
-                text[i - 1].isalnum() or text[i - 1] == "_")):
-            close = '"' + m.group(1)
+    out, comments = [], []
+    done, line = 0, 1  # what `out` covers, and the line there
+    at = 0
+    while m := TOKEN.search(text, at):
+        start, token = m.start(), m.group()
+        if token == "//":
+            end = text.find("\n", start)
+        elif token == "/*":
+            depth, end = 1, m.end()
+            while depth and (edge := COMMENT_EDGE.search(text, end)):
+                depth, end = depth + (1 if edge.group() == "/*" else -1), edge.end()
+            end = -1 if depth else end
+        elif token == "'":
+            character = CHARACTER.match(text, start)
+            if not character:  # a lifetime or label
+                at = start + 1
+                continue
+            end = character.end()
+        elif m.group("hashes") is not None:
+            close = '"' + m.group("hashes")
             end = text.find(close, m.end())
-            end = n if end < 0 else end + len(close)
-            blank(i, end)
-            i = end
-        elif c == '"' or (c == "b" and text.startswith('b"', i) and not (
-                i and (text[i - 1].isalnum() or text[i - 1] == "_"))):
-            j = i + (2 if c == "b" else 1)
-            while j < n and text[j] != '"':
-                j += 2 if text[j] == "\\" else 1
-            blank(i, j + 1)
-            i = j + 1
-        elif c == "'":
-            # A character literal, or a lifetime or label (left alone).
-            m = re.compile(r"'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'").match(text, i)
-            if m:
-                blank(i, m.end())
-                i = m.end()
-            else:
-                i += 1
+            end = end if end < 0 else end + len(close)
         else:
-            i += 1
-    return "".join(out), comments
+            end = STRING_REST.match(text, m.end()).end()
+        end = len(text) if end < 0 else end
+        line += text.count("\n", done, start)
+        if token in ("//", "/*"):
+            comments.extend(enumerate(text[start:end].split("\n"), line))
+        line += text.count("\n", start, end)
+        out += text[done:start], VISIBLE.sub(" ", text[start:end])
+        at = done = end
+    return "".join(out) + text[done:], comments
 
 
 def block_end(code, start):
