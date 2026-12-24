@@ -747,6 +747,10 @@ fn rc_pdf_viewer_5_4_5_5_5_6_5_9_5_10_caller_drives_the_find() {
     // A new index, taken modulo the total, becomes current and comes into view.
     harness.state_mut().match_index = 6;
     harness.run_steps(3);
+    // The list is written once and shared until the matches change.
+    harness.run_steps(2);
+    let results = &harness.state().search.results;
+    assert!(Arc::ptr_eq(&search.results, results), "the same list");
     assert_eq!(harness.state().search.current, Some(2));
     wait(&mut harness, |host| host.page == 1);
     // A blank query finds nothing and reads idle.

@@ -161,7 +161,8 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 - **5.8** With focus in the viewer, Ctrl or Command + F focuses the find box and selects its
   text; without the find row the shortcut is left to the host.
 - **5.9** Without the find row, `search.results` lists every match in order: its page, the text
-  matched and its character offsets in the page's text.
+  matched and its character offsets in the page's text. The list is shared, not copied, from
+  frame to frame until the matches change.
 - **5.10** `search.status` is `Idle` for a blank query, `Loading` while the document or pages'
   text are coming, `Ready` once every page was searched, `Unavailable` when no page has text and
   `Error` when the document or some page's text could not be read; matches found remain.

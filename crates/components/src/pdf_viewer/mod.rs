@@ -708,7 +708,7 @@ impl<'a> PdfViewer<'a> {
         if inner.find.reveal || inner.find.pending != searching || reading {
             ui.ctx().request_repaint();
         }
-        let search = self.search_report(&inner);
+        let search = self.search_report(&mut inner);
         PdfViewerResponse {
             response,
             status,
