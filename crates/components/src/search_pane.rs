@@ -126,7 +126,7 @@ impl SearchPaneState {
 
 /// The result a step lands on, wrapping at either end; from no current result, the first or the
 /// last (RC-SEARCH-PANE-2.2).
-pub fn step_search_result(current: Option<usize>, count: usize, forward: bool) -> Option<usize> {
+fn step_search_result(current: Option<usize>, count: usize, forward: bool) -> Option<usize> {
     if count == 0 {
         return None;
     }

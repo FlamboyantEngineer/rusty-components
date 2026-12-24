@@ -53,7 +53,7 @@ pub struct SequenceDiffHunk<T> {
 /// diffs when a caller bounds their total. Once spent, each middle left is one deletion and one
 /// insertion, so the diff stays correct but keeps fewer tokens in common.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DiffWork {
+pub(crate) struct DiffWork {
     /// Units of work left.
     pub remaining: i64,
 }
@@ -354,7 +354,7 @@ fn diff_hunks<T: Clone + Eq + Hash>(a: &[T], b: &[T], work: &mut DiffWork) -> Ve
 
 /// Splits a text into lines at `\n`, `\r\n` or `\r`; a final line break ends the last line
 /// (RC-DIFF-1.2).
-pub fn split_lines(text: &str) -> Vec<String> {
+pub(crate) fn split_lines(text: &str) -> Vec<String> {
     if text.is_empty() {
         return Vec::new();
     }
@@ -425,8 +425,8 @@ pub(crate) fn is_word_char(character: char) -> bool {
 }
 
 /// The tokens `diff_words` compares whole: words, runs of spaces and single punctuation marks
-/// (RC-DIFF-2.2).
-pub fn split_words(text: &str) -> Vec<&str> {
+/// (RC-DIFF-2.1).
+pub(crate) fn split_words(text: &str) -> Vec<&str> {
     let mut tokens = Vec::new();
     let mut chars = text.char_indices().peekable();
     while let Some((start, character)) = chars.next() {
@@ -477,8 +477,12 @@ fn join_spaced_changes(hunks: Vec<Edit<&str>>) -> Vec<Edit<&str>> {
 }
 
 /// The word diff of two texts: equal, deleted and inserted runs of text in order (RC-DIFF-2).
-/// `work` bounds the comparisons it makes.
-pub fn diff_words_with(old_text: &str, new_text: &str, work: &mut DiffWork) -> Vec<WordDiffHunk> {
+/// `work` bounds the comparisons it makes, and those of the diffs it is shared with (RC-DIFF-2.2).
+pub(crate) fn diff_words_with(
+    old_text: &str,
+    new_text: &str,
+    work: &mut DiffWork,
+) -> Vec<WordDiffHunk> {
     let hunks = diff_hunks(&split_words(old_text), &split_words(new_text), work);
     join_spaced_changes(hunks)
         .into_iter()
@@ -551,7 +555,7 @@ mod tests {
         assert_eq!(split_lines("one\n\n"), vec!["one", ""]);
     }
 
-    // RC-DIFF-2.2, 2.3: whole words, and changes joined across spaces.
+    // RC-DIFF-2.1, 2.3: whole words, and changes joined across spaces.
     #[test]
     fn diffs_words() {
         assert_eq!(
@@ -569,6 +573,19 @@ mod tests {
                 (DiffKind::Equal, " fox"),
             ]
         );
+    }
+
+    // RC-DIFF-2.2: diffs share one work allowance; once spent, a middle is replaced whole.
+    #[test]
+    fn a_shared_allowance_runs_out() {
+        let mut work = DiffWork { remaining: 40 };
+        let diff = |work: &mut DiffWork| diff_words_with("x a b y", "z a b w", work).len();
+        let first = diff(&mut work);
+        assert!(first > 2, "the shared words are found");
+        while work.remaining > 0 {
+            diff(&mut work);
+        }
+        assert_eq!(diff(&mut work), 2, "one deletion and one insertion");
     }
 
     // RC-DIFF-1.3: a long text with scattered changes keeps its shared lines.

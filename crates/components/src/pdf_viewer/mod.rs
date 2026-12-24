@@ -45,7 +45,7 @@ use navigation::Navigation;
 pub use navigation::{PageAction, PdfDestination, PdfLinkTarget, PdfOutlineItem};
 use reading::{OpenMenu, Selection};
 pub use reading::{PdfMenuEntries, PdfMenuTarget, PdfPageSpot, PdfSelection};
-pub use search::{PdfMatch, PdfSearchOptions};
+pub use search::PdfSearchOptions;
 use text::PageText;
 pub use zoom::{PdfZoom, pdf_zoom_levels, resolve_zoom_levels, resolve_zoom_percent, zoom_scale};
 
