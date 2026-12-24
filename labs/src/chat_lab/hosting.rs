@@ -507,11 +507,8 @@ pub(crate) fn draft_files(ui: &mut Ui, lab: &mut ChatLab) {
             }
             for file in out.pasted_files {
                 drafts.attached += 1;
-                either_mut(&mut drafts.drafts, drafts.tower).push(AttachmentData::new(
-                    format!("draft-file-{}", drafts.attached),
-                    file.name,
-                    file.media_type,
-                ));
+                either_mut(&mut drafts.drafts, drafts.tower)
+                    .push(file.attachment(format!("draft-file-{}", drafts.attached)));
             }
             if let Some(id) = &out.attachment_removed {
                 either_mut(&mut drafts.drafts, drafts.tower).retain(|file| &file.id != id);

@@ -283,6 +283,15 @@ fn bitmap_paste_protects_the_draft_and_edit_sessions() {
     assert_eq!(host.draft.text, "Trip notes");
     assert_eq!(host.pasted.len(), 1);
     assert_eq!(host.pasted[0].name, "pasted.png");
+    assert_eq!(host.pasted[0].dimensions, Some(egui::vec2(2.0, 1.0)));
+    assert!(
+        host.pasted[0]
+            .thumbnail_url
+            .as_deref()
+            .is_some_and(|url| url.starts_with("pasted-image://")),
+        "RC-MESSAGE-COMPOSER-3.12: {:?}",
+        host.pasted[0]
+    );
     assert_eq!(host.clipboard.len(), 1);
     harness.state_mut().editing = Some("Previous message".into());
     harness.run_steps(2);

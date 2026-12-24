@@ -150,7 +150,17 @@ pub fn attachment_kind(media_type: &str, name: &str) -> AttachmentKind {
 }
 
 /// The schemes an attachment's addresses may use besides relative ones (RC-ATTACHMENT-1.8).
-const SCHEMES: [&str; 5] = ["http", "https", "blob", "data", "bytes"];
+const SCHEMES: [&str; 6] = [
+    "http",
+    "https",
+    "blob",
+    "data",
+    "bytes",
+    PASTED_IMAGE_SCHEME,
+];
+
+/// The scheme of the addresses a composer serves pasted pictures from (RC-MESSAGE-COMPOSER-3.12).
+pub(crate) const PASTED_IMAGE_SCHEME: &str = "pasted-image";
 
 /// Whether an address is relative or uses one of the safe schemes, or one of `extra`, read as
 /// the shared check reads it (control characters ignored first). A blank address is none.

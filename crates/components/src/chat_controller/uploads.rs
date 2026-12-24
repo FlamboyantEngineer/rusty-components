@@ -70,11 +70,11 @@ impl ChatController {
             .map(|file| (self.new_id(), file))
             .collect();
         for (id, file) in &added {
-            let mut attachment = AttachmentData::new(id.clone(), &file.name, &file.media_type);
-            attachment.size = file.size;
-            attachment.status = Some(AttachmentStatus::Uploading);
-            attachment.progress = Some(0.0);
-            self.attachments.push(attachment);
+            self.attachments.push(AttachmentData {
+                status: Some(AttachmentStatus::Uploading),
+                progress: Some(0.0),
+                ..file.attachment(id.clone())
+            });
         }
         for (id, file) in added {
             self.start_upload(&id, file);
