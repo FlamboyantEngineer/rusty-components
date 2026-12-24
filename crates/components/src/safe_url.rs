@@ -72,6 +72,17 @@ fn opens(url: &str, schemes: &[&str], in_page: bool) -> bool {
     }
 }
 
+/// The address a PDF's link hands to the platform, without the white space at its ends: one of
+/// `schemes`, never a relative one, which in a web page would lead into the page that shows the
+/// document (RC-PDF-VIEWER-2.4). As [`opens`] outside a page, but a space in the scheme makes no
+/// link, and U+0080 to U+009F, which letters of a PDF string read as Latin-1 become, are allowed.
+#[cfg(feature = "pdf")]
+pub(crate) fn document_address<'a>(url: &'a str, schemes: &[&str]) -> Option<&'a str> {
+    let url = url.trim();
+    let listed = scheme(url).is_some_and(|scheme| lists(schemes, scheme));
+    (listed && !url.chars().any(|c| c.is_ascii_control())).then_some(url)
+}
+
 /// Whether following a URL leads to another site, so it opens in a new tab: `http` or `https` in
 /// any case, or `//host`.
 #[cfg(any(test, feature = "conversation"))]
@@ -127,6 +138,69 @@ mod tests {
             r"C:\x.html",
         ] {
             assert!(!opens(url, false) && !opens(url, true), "{url}");
+        }
+    }
+
+    // RC-PDF-VIEWER-2.4: an offered scheme in any spelling makes a link, a relative address never
+    // does, and an address the platform gets is the one that was checked.
+    #[cfg(feature = "pdf")]
+    #[test]
+    fn a_documents_address_needs_an_offered_scheme() {
+        let address = |url| document_address(url, &["http", "https", "mailto"]);
+        let long = format!("https://example.com/{}", "a".repeat(100_000));
+        for url in [
+            "https://example.com/a b",
+            "HTTPS://EXAMPLE.COM/",
+            "mailto:someone@example.com",
+            "mailto:",
+            "http:page",
+            "https:/one-slash",
+            r"https:\\example.com",
+            "https://example.com/\u{202e}fdp.exe",
+            "https://example.com/\u{200b}",
+            // "É" of a UTF-8 address, read as Latin-1.
+            "https://example.com/\u{c3}\u{89}t\u{e9}",
+            &long,
+        ] {
+            assert_eq!(address(url), Some(url));
+        }
+        for url in [
+            " https://example.com",
+            "https://example.com \r\n",
+            "\thttps://example.com",
+            "\u{a0}https://example.com\u{a0}",
+        ] {
+            assert_eq!(address(url), Some("https://example.com"), "{url:?}");
+        }
+        for url in [
+            "",
+            " ",
+            "page.html",
+            "/page",
+            "//example.com",
+            "?q",
+            "#part",
+            "www.example.com",
+            r"\\host\share",
+            r"C:\x.html",
+            "ht tp://example.com",
+            "https ://example.com",
+            "://example.com",
+            "tel:+15550100",
+            "ftp://example.com",
+            "file:///etc/hosts",
+            "data:text/html,x",
+            "javascript:alert(1)",
+            "java\tscript:alert(1)",
+            "https://example.com/a\tb",
+            "https://example.com/a\nb",
+            "ht\ntps://example.com",
+            "https://example.com/\0",
+            "https://example.com/\u{7f}",
+            "\u{feff}https://example.com",
+            "\u{202e}https://example.com",
+        ] {
+            assert_eq!(address(url), None, "{url:?}");
         }
     }
 
