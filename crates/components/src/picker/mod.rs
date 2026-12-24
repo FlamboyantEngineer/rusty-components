@@ -267,6 +267,11 @@ pub(crate) fn fold_case(text: &str) -> String {
         .collect()
 }
 
+/// The space above and below an option's text: `padding: 2px 8px`.
+const ROW_PADDING: f32 = 4.0;
+/// The space above and below a heading: `padding: 4px 8px 2px`.
+const HEADER_PADDING: f32 = 6.0;
+
 /// A row of a picker's list.
 #[derive(Clone, Debug)]
 pub(crate) enum Row<'e> {
@@ -296,6 +301,15 @@ impl Row<'_> {
             Row::Option(option) if !option.disabled => Some(RowKey::Option(option.id.clone())),
             Row::Create(_) => Some(RowKey::Create),
             Row::Header(_) | Row::Option(_) | Row::Message(_) => None,
+        }
+    }
+
+    /// Whether `key` is this row's [`Self::key`].
+    pub(crate) fn is_at(&self, key: &RowKey) -> bool {
+        match (self, key) {
+            (Row::Option(option), RowKey::Option(id)) => !option.disabled && option.id == *id,
+            (Row::Create(_), RowKey::Create) => true,
+            (Row::Header(_) | Row::Option(_) | Row::Create(_) | Row::Message(_), _) => false,
         }
     }
 }
@@ -468,7 +482,7 @@ pub(crate) fn option_row(
     });
     let content_height =
         label.size().y + description.as_ref().map_or(0.0, |galley| galley.size().y);
-    let height = (content_height + 4.0).max(min_height);
+    let height = (content_height + ROW_PADDING).max(min_height);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     ui.data_mut(|data| data.insert_temp(kept_id, (kept_key, height)));
     let response = ui.interact(rect, id, row_sense(disabled));
@@ -647,7 +661,7 @@ pub(crate) fn section_header(ui: &mut Ui, text: &str) {
     let font = theme.font(theme.tokens.font_size_xs, Weight::Strong);
     let text_galley = galley(ui, text, font);
     let (rect, response) = ui.allocate_exact_size(
-        vec2(ui.available_width(), text_galley.size().y + 6.0),
+        vec2(ui.available_width(), text_galley.size().y + HEADER_PADDING),
         Sense::hover(),
     );
     response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text));
@@ -675,7 +689,7 @@ pub(crate) fn text_row(
         egui::text::LayoutJob::simple(text.to_owned(), font, Color32::PLACEHOLDER, width - 16.0);
     job.wrap.max_width = width - 16.0;
     let text_galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let height = (text_galley.size().y + 4.0).max(size.control_height(tokens));
+    let height = (text_galley.size().y + ROW_PADDING).max(size.control_height(tokens));
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let response = if action.is_some() {
         let response = ui.interact(rect, id, Sense::CLICK);

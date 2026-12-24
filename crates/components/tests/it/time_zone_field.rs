@@ -109,10 +109,15 @@ fn the_filter_matches_offsets() {
 fn every_zone_by_default() {
     let mut harness = field(None, |field| field.reference_time(JULY));
     open(&mut harness);
-    let shown = options(&harness);
-    assert!(shown.len() > 300, "{} zones", shown.len());
+    let count = harness
+        .query_all_by_role(Role::ListBoxOption)
+        .next()
+        .and_then(|zone| zone.accesskit_node().data().size_of_set());
+    assert!(count.is_some_and(|count| count > 300), "{count:?} zones");
+    harness.get_by_label("Filter Zone").type_text("Kiritimati");
+    harness.run();
     assert!(
-        shown
+        options(&harness)
             .iter()
             .any(|label| label.starts_with("Pacific/Kiritimati"))
     );
