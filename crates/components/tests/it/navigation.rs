@@ -12,6 +12,8 @@ use rusty_components::{
     ReactionBar, ReactionPresentation, RowAction, Size, Trace, TraceLine, ZoomControl, ZoomPreset,
 };
 
+use super::support::{Drive as _, wheel_event};
+
 fn trail() -> Vec<Crumb> {
     vec![
         Crumb::new("Home").id("home"),
@@ -40,12 +42,8 @@ fn breadcrumb_links_report_their_crumb() {
         },
         Vec::new(),
     );
-    harness.get_by_role_and_label(Role::Link, "Garden").click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Link, "Row four")
-        .click();
-    harness.run();
+    harness.click(Role::Link, "Garden").run();
+    harness.click(Role::Link, "Row four").run();
     assert_eq!(harness.state(), &vec!["garden".to_owned()]);
     assert!(
         harness
@@ -62,19 +60,14 @@ fn breadcrumb_arrow_keys_move_between_crumbs() {
     let mut harness = Harness::new_ui(|ui| {
         let _ = Breadcrumb::new(trail()).show(ui);
     });
-    harness.get_by_label("Home").focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus_label("Home").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Garden"));
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("South wall"));
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("South wall"));
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Home"));
 }
 
@@ -96,12 +89,10 @@ fn two_breadcrumbs_in_one_place_keep_apart() {
     );
     let mut stops = Vec::new();
     for _ in 0..3 {
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         stops.push(focused_label(&harness).unwrap_or_default());
         if stops.len() < 3 {
-            harness.key_press(Key::Enter);
-            harness.run();
+            harness.press(Key::Enter).run();
         }
     }
     assert_eq!(stops, ["Home", "Home", "after"]);
@@ -122,7 +113,7 @@ fn breadcrumb_menu_keeps_first_and_current() {
     harness.run();
     let _ = harness.get_by_label("Home");
     let _ = harness.get_by_label("Row four");
-    assert!(harness.query_by_label("Garden").is_none());
+    assert!(!harness.shows_label("Garden"));
     harness.get_by_label_contains("more item").click();
     harness.run();
     let _ = harness.get_by_label("Garden");
@@ -146,10 +137,8 @@ fn breadcrumb_places_menu_reports_the_place() {
         },
         Vec::new(),
     );
-    harness.get_by_label("Places beside South wall").click();
-    harness.run();
-    harness.get_by_label("North wall").click();
-    harness.run();
+    harness.click_label("Places beside South wall").run();
+    harness.click_label("North wall").run();
     assert_eq!(harness.state(), &vec!["north".to_owned()]);
 }
 
@@ -181,7 +170,7 @@ fn overflow_list_hides_what_does_not_fit() {
     let hidden = *harness.state();
     assert!(hidden > 0 && hidden < fruit.len(), "hid {hidden}");
     let _ = harness.get_by_label(&format!("+{hidden}"));
-    assert!(harness.query_by_label("Fig").is_none());
+    assert!(!harness.shows_label("Fig"));
     let _ = harness.get_by_label("Apple");
 }
 
@@ -202,21 +191,15 @@ fn navigation_menu_opens_by_press_and_closes_on_escape() {
                 });
             });
     });
-    assert!(harness.query_by_label("Planting").is_none());
-    harness
-        .get_by_role_and_label(Role::Button, "Guides")
-        .click();
-    harness.run();
+    assert!(!harness.shows_label("Planting"));
+    harness.click(Role::Button, "Guides").run();
     let _ = harness.get_by_role_and_label(Role::Link, "Planting");
-    harness.get_by_role_and_label(Role::Button, "Tools").click();
-    harness.run();
-    assert!(harness.query_by_label("Planting").is_none());
+    harness.click(Role::Button, "Tools").run();
+    assert!(!harness.shows_label("Planting"));
     let _ = harness.get_by_role_and_label(Role::Link, "Planner");
-    harness.get_by_role_and_label(Role::Button, "Tools").focus();
-    harness.run();
-    harness.key_press(Key::Escape);
-    harness.run();
-    assert!(harness.query_by_label("Planner").is_none());
+    harness.focus(Role::Button, "Tools").run();
+    harness.press(Key::Escape).run();
+    assert!(!harness.shows_label("Planner"));
 }
 
 // RC-NAVIGATION-MENU-2.4: following a link in a panel closes it.
@@ -235,12 +218,10 @@ fn navigation_menu_link_closes_the_panel() {
         },
         None,
     );
-    harness.get_by_label("Guides").click();
-    harness.run();
-    harness.get_by_label("Planting").click();
-    harness.run();
+    harness.click_label("Guides").run();
+    harness.click_label("Planting").run();
     assert_eq!(harness.state().as_deref(), Some("Planting"));
-    assert!(harness.query_by_label("Planting").is_none());
+    assert!(!harness.shows_label("Planting"));
 }
 
 fn actions() -> Vec<RowAction> {
@@ -278,12 +259,9 @@ fn action_row_reports_presses_and_menu_choices() {
         },
         Pressed::default(),
     );
-    harness.get_by_label("Italic").click();
-    harness.run();
-    harness.get_by_label("Arrange").click();
-    harness.run();
-    harness.get_by_label("Move up").click();
-    harness.run();
+    harness.click_label("Italic").run();
+    harness.click_label("Arrange").run();
+    harness.click_label("Move up").run();
     assert_eq!(harness.state().pressed, vec!["italic".to_owned()]);
     assert_eq!(
         harness.state().chosen,
@@ -306,11 +284,9 @@ fn disabled_action_with_tooltip_stays_focusable() {
         },
         Pressed::default(),
     );
-    harness.get_by_label("Share").focus();
-    harness.run();
+    harness.focus_label("Share").run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Share"));
-    harness.get_by_label("Share").click();
-    harness.run();
+    harness.click_label("Share").run();
     assert_eq!(harness.state().pressed, Vec::<String>::new());
 }
 
@@ -323,13 +299,10 @@ fn action_toolbar_moves_focus_with_arrows() {
             .show(ui, &actions());
     });
     let _ = harness.get_by_role_and_label(Role::Toolbar, "Formatting");
-    harness.get_by_label("Bold").focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus_label("Bold").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Italic"));
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.press(Key::ArrowLeft).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Bold"));
 }
 
@@ -348,11 +321,10 @@ fn action_row_overflow_menu_lists_hidden_actions() {
             Pressed::default(),
         );
     harness.run();
-    assert!(harness.query_by_label("Link").is_none());
+    assert!(!harness.shows_label("Link"));
     harness.get_by_label_contains("more item").click();
     harness.run();
-    harness.get_by_label("Link").click();
-    harness.run();
+    harness.click_label("Link").run();
     assert_eq!(harness.state().pressed, vec!["link".to_owned()]);
 }
 
@@ -369,8 +341,7 @@ fn zoom_steps_between_levels() {
         137.5,
     );
     let _ = harness.get_by_label("137.5%");
-    harness.get_by_label("Zoom in").click();
-    harness.run();
+    harness.click_label("Zoom in").run();
     assert!((*harness.state() - 200.0).abs() < 1e-9);
     let _ = harness.get_by_label("200%");
     let zoom_in = harness.get_by_label("Zoom in");
@@ -378,8 +349,7 @@ fn zoom_steps_between_levels() {
     zoom_in.focus();
     harness.run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Zoom in"));
-    harness.get_by_label("Zoom out").click();
-    harness.run();
+    harness.click_label("Zoom out").run();
     assert!((*harness.state() - 100.0).abs() < 1e-9);
 }
 
@@ -394,15 +364,10 @@ fn zoom_slider_steps_with_keys() {
         },
         100.0,
     );
-    harness
-        .get_by_role_and_label(Role::Slider, "Zoom level")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Slider, "Zoom level").run();
+    harness.press(Key::ArrowRight).run();
     assert!((*harness.state() - 200.0).abs() < 1e-9);
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert!((*harness.state() - 50.0).abs() < 1e-9);
 }
 
@@ -415,8 +380,7 @@ fn zoom_reset_requests_reset_value() {
         },
         300.0,
     );
-    harness.get_by_label("Reset zoom").click();
-    harness.run();
+    harness.click_label("Reset zoom").run();
     assert!((*harness.state() - 100.0).abs() < 1e-9);
     assert!(
         harness
@@ -434,18 +398,8 @@ fn drag_handle_is_named_and_disables() {
         let _ = ui.add(DragHandle::new("Drag Apples"));
         let _ = ui.add(DragHandle::new("Drag Pears").enabled(false));
     });
-    assert!(
-        !harness
-            .get_by_role_and_label(Role::Button, "Drag Apples")
-            .accesskit_node()
-            .is_disabled()
-    );
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Drag Pears")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(!harness.is_disabled(Role::Button, "Drag Apples"));
+    assert!(harness.is_disabled(Role::Button, "Drag Pears"));
 }
 
 // RC-TRACE-1.1, RC-TRACE-2.1: lines read their title and description; a collapsible step shows
@@ -461,11 +415,8 @@ fn trace_step_shows_details_on_press() {
         });
     });
     let _ = harness.get_by_label("Read notes.txt 0.2s");
-    assert!(harness.query_by_label("Compared both lists").is_none());
-    harness
-        .get_by_role_and_label(Role::Button, "Thought for 3s")
-        .click();
-    harness.run();
+    assert!(!harness.shows_label("Compared both lists"));
+    harness.click(Role::Button, "Thought for 3s").run();
     let _ = harness.get_by_label("Compared both lists");
 }
 
@@ -495,8 +446,7 @@ fn reaction_chips_toggle() {
     assert_eq!(thumbs.accesskit_node().toggled(), Some(Toggled::True));
     thumbs.click();
     harness.run();
-    harness.get_by_label("🎉 1, reacted by Ana Lima").click();
-    harness.run();
+    harness.click_label("🎉 1, reacted by Ana Lima").run();
     assert_eq!(
         harness.state(),
         &vec![("👍".to_owned(), false), ("🎉".to_owned(), true)]
@@ -518,19 +468,11 @@ fn add_button_opens_the_emoji_picker() {
             },
             Vec::new(),
         );
-    harness.get_by_label("Add reaction").click();
-    harness.run();
+    harness.click_label("Add reaction").run();
     harness.get_by_role_and_label(Role::Dialog, "Emoji picker");
-    harness
-        .get_by_role_and_label(Role::Row, "grinning face")
-        .click();
-    harness.run();
+    harness.click(Role::Row, "grinning face").run();
     assert_eq!(harness.state(), &vec![("\u{1F600}".to_owned(), true)]);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Emoji picker")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Dialog, "Emoji picker"));
 }
 
 // RC-REACTION-BAR-1.5: a read-only bar has no add button and its chips refuse presses.
@@ -543,9 +485,8 @@ fn read_only_reactions_refuse_presses() {
         },
         Vec::new(),
     );
-    assert!(harness.query_by_label("Add reaction").is_none());
-    harness.get_by_label("🎉 1, reacted by Ana Lima").click();
-    harness.run();
+    assert!(!harness.shows_label("Add reaction"));
+    harness.click_label("🎉 1, reacted by Ana Lima").run();
     assert_eq!(*harness.state(), Vec::<(String, bool)>::new());
 }
 
@@ -608,7 +549,7 @@ fn trace_steps_keep_their_own_state() {
     };
     press(&mut harness, "Read a file", 0);
     harness.get_by_label("one.txt");
-    assert!(harness.query_by_label("two.txt").is_none());
+    assert!(!harness.shows_label("two.txt"));
     press(&mut harness, "Running", 0);
     press(&mut harness, "Searched", 0);
     harness.state_mut().renamed = true;
@@ -617,7 +558,7 @@ fn trace_steps_keep_their_own_state() {
     harness.get_by_role_and_label(Role::Button, "Ran for 3 s");
     harness.get_by_label("output");
     harness.get_by_label("3 results");
-    assert!(harness.query_by_label("at noon").is_none());
+    assert!(!harness.shows_label("at noon"));
 }
 
 // RC-REACTION-BAR-1.9: a chip is known by its emoji: when the focused one leaves, focus goes to
@@ -639,8 +580,7 @@ fn a_leaving_reaction_hands_focus_to_the_add_button() {
     harness.run_steps(2);
     harness.get_by_label_contains("👍 1").focus();
     harness.run_steps(2);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    harness.press(egui::Key::Enter).run_steps(3);
     assert_eq!(harness.state().len(), 1);
     assert_eq!(focused_label(&harness).as_deref(), Some("Add reaction"));
 }
@@ -682,10 +622,7 @@ fn navigation_menu_is_a_landmark_whose_open_item_the_caller_holds() {
     harness.run();
     harness.get_by_role_and_label(Role::Navigation, "Main");
     harness.get_by_role_and_label(Role::Link, "Home");
-    harness
-        .get_by_role_and_label(Role::Button, "Guides")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Guides").run();
     assert_eq!(harness.state().0.as_deref(), Some("guides"));
     assert_eq!(harness.state().1, 1);
     harness.get_by_role_and_label(Role::Link, "Planting");
@@ -694,15 +631,15 @@ fn navigation_menu_is_a_landmark_whose_open_item_the_caller_holds() {
     shop.click();
     harness.run();
     assert_eq!(harness.state().0.as_deref(), Some("guides"));
-    assert!(harness.query_by_label("Seeds").is_none());
+    assert!(!harness.shows_label("Seeds"));
     harness.state_mut().0 = Some("tools".to_owned());
     harness.run();
     harness.get_by_role_and_label(Role::Link, "Planner");
-    assert!(harness.query_by_label("Planting").is_none());
+    assert!(!harness.shows_label("Planting"));
     harness.state_mut().0 = Some("nothing".to_owned());
     harness.run();
-    assert!(harness.query_by_label("Planner").is_none());
-    assert!(harness.query_by_label("Planting").is_none());
+    assert!(!harness.shows_label("Planner"));
+    assert!(!harness.shows_label("Planting"));
 }
 
 // RC-NAVIGATION-MENU-2.3: a resting mouse opens an item after 200 ms; the panel closes 300 ms
@@ -711,7 +648,7 @@ fn navigation_menu_is_a_landmark_whose_open_item_the_caller_holds() {
 fn navigation_menu_opens_on_a_resting_mouse() {
     let mut harness = site_menu(true);
     harness.run_steps(2);
-    let guides = harness.get_by_role_and_label(Role::Button, "Guides").rect();
+    let guides = harness.rect_of(Role::Button, "Guides");
     harness.event(egui::Event::PointerMoved(guides.center()));
     harness.run_steps(2);
     assert_eq!(harness.state().0, None, "not before 200 ms");
@@ -742,7 +679,7 @@ fn breadcrumb_is_a_named_landmark_in_order() {
     harness.run();
     harness.get_by_role_and_label(Role::Navigation, "Breadcrumbs");
     harness.get_by_role_and_label(Role::Navigation, "Shed path");
-    let x = |label: &str| harness.get_by_label(label).rect().center().x;
+    let x = |label: &str| harness.rect_of_label(label).center().x;
     assert!(x("Home") < x("Garden") && x("Garden") < x("Orchard") && x("Orchard") < x("Row four"));
     assert!(harness.get_by_label("Shed").accesskit_node().is_disabled());
 }
@@ -761,10 +698,9 @@ fn action_row_keeps_the_callers_order() {
         Pressed::default(),
     );
     harness.run();
-    let x = |label: &str| harness.get_by_label(label).rect().center().x;
+    let x = |label: &str| harness.rect_of_label(label).center().x;
     assert!(x("Arrange") < x("Share") && x("Link") < x("Italic") && x("Italic") < x("Bold"));
-    harness.get_by_label("Link").click();
-    harness.run();
+    harness.click_label("Link").run();
     assert_eq!(harness.state().pressed, vec!["link".to_owned()]);
 }
 
@@ -782,8 +718,7 @@ fn action_row_keeps_focus_when_an_action_leaves() {
         },
         false,
     );
-    harness.get_by_label("Italic").focus();
-    harness.run();
+    harness.focus_label("Italic").run();
     assert_eq!(focused_label(&harness).as_deref(), Some("Italic"));
     *harness.state_mut() = true;
     harness.run();
@@ -799,14 +734,13 @@ fn row_actions_show_their_tooltip_or_label() {
     });
     harness.run();
     assert_eq!(harness.query_all_by_label("Bold").count(), 1);
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     assert_eq!(
         harness.query_all_by_label("Bold").count(),
         2,
         "the focused action's label shows as its tooltip"
     );
-    let share = harness.get_by_label("Share").rect().center();
+    let share = harness.rect_of_label("Share").center();
     harness.key_press(Key::Escape);
     harness.hover_at(share);
     harness.run();
@@ -828,8 +762,8 @@ fn row_action_sizes_and_gaps() {
             let _ = ActionRow::new("row").size(size).show(ui, &actions());
         });
         harness.run();
-        let bold = harness.get_by_label("Bold").rect();
-        let italic = harness.get_by_label("Italic").rect();
+        let bold = harness.rect_of_label("Bold");
+        let italic = harness.rect_of_label("Italic");
         let tokens = rusty_components::Theme::of_ctx(&harness.ctx).tokens;
         assert!(
             (bold.height() - size.control_height(tokens)).abs() < 0.01,
@@ -853,7 +787,7 @@ fn crumb_places(set: fn(Breadcrumb) -> Breadcrumb) -> (Vec<egui::Rect>, usize) {
     harness.run();
     let rects: Vec<egui::Rect> = ["Home", "Garden", "Orchard", "South wall", "Row four"]
         .iter()
-        .map(|label| harness.get_by_label(label).rect())
+        .map(|label| harness.rect_of_label(label))
         .collect();
     let end = rects.last().map_or(0.0, egui::Rect::right);
     let after = harness
@@ -910,8 +844,7 @@ fn cut_crumbs_show_their_whole_label() {
     harness.run();
     assert_eq!(harness.query_all_by_label(long).count(), 1);
     for _ in 0..2 {
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
     }
     assert_eq!(focused_label(&harness).as_deref(), Some(long));
     assert_eq!(
@@ -948,7 +881,7 @@ fn overflow_list_collapses_from_either_end() {
             );
         harness.run();
         let hidden = *harness.state();
-        let indicator = harness.get_by_label(&format!("+{hidden}")).rect();
+        let indicator = harness.rect_of_label(&format!("+{hidden}"));
         let shown: Vec<(&str, egui::Rect)> = fruit
             .iter()
             .filter_map(|name| {
@@ -1004,7 +937,7 @@ fn breadcrumb_sizes_and_truncation() {
             "{size:?}: {} px type",
             home.format.font_id.size
         );
-        let link = harness.get_by_role_and_label(Role::Link, "Home").rect();
+        let link = harness.rect_of(Role::Link, "Home");
         assert!((link.height() - line).abs() < 0.01, "{size:?}: {link:?}");
     }
     let long = "The long walled kitchen garden by the old south gate";
@@ -1048,11 +981,9 @@ fn drag_handles_stay_out_of_the_tab_order() {
             let _ = ui.add(rusty_components::Button::new("After"));
         });
         harness.run();
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         assert_eq!(focused_label(&harness).as_deref(), Some("Before"));
-        harness.key_press(Key::Tab);
-        harness.run();
+        harness.press(Key::Tab).run();
         let expected = if tab_stop { "Drag Apples" } else { "After" };
         assert_eq!(
             focused_label(&harness).as_deref(),
@@ -1109,7 +1040,7 @@ fn lead_content_takes_the_room_the_actions_leave() {
     for scroll in [false, true] {
         let mut harness = build(scroll);
         let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-        let bold = harness.get_by_label("Bold").rect();
+        let bold = harness.rect_of_label("Bold");
         let (text, clip) = painted_in_clip(&harness, LONG);
         assert_eq!(
             crate::drawing::painted_text(&harness, LONG).color,
@@ -1124,13 +1055,7 @@ fn lead_content_takes_the_room_the_actions_leave() {
         assert!(text.width() > clip.width(), "wider than its room");
         if scroll {
             harness.hover_at(text.center());
-            harness.event(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: vec2(-120.0, 0.0),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-                modifiers: egui::Modifiers::NONE,
-            });
+            harness.event(wheel_event(vec2(-120.0, 0.0)));
             harness.run_steps(3);
             let (moved, _) = painted_in_clip(&harness, LONG);
             assert!(
@@ -1203,15 +1128,13 @@ fn navigation_menu_chevron_turns_with_its_panel() {
     let mut harness = menu_in_motion(dt);
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let trigger = harness.get_by_role_and_label(Role::Button, "Guides").rect();
+    let trigger = harness.rect_of(Role::Button, "Guides");
     let down = std::f32::consts::FRAC_PI_2;
     assert!(
         (chevron_angle(&harness, trigger) - down).abs() < 0.05,
         "points down"
     );
-    harness
-        .get_by_role_and_label(Role::Button, "Guides")
-        .click();
+    harness.click(Role::Button, "Guides");
     let frames = (theme.tokens.duration_fast / dt).ceil() as usize + 2;
     let mut angles = Vec::new();
     for _ in 0..frames {
@@ -1281,16 +1204,13 @@ fn navigation_menu_panel_box_eases_between_items() {
     let mut harness = menu_in_motion(dt);
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let guides = harness.get_by_role_and_label(Role::Button, "Guides").rect();
-    harness
-        .get_by_role_and_label(Role::Button, "Guides")
-        .click();
-    harness.step();
+    let guides = harness.rect_of(Role::Button, "Guides");
+    harness.click(Role::Button, "Guides").step();
     harness.step();
     let small = panel_box(&harness, guides).expect("a panel box");
     harness.step();
     assert_eq!(panel_box(&harness, guides), Some(small), "its size at once");
-    harness.get_by_role_and_label(Role::Button, "Tools").click();
+    harness.click(Role::Button, "Tools");
     let frames = (theme.tokens.duration / dt).ceil() as usize + 4;
     let mut sizes = Vec::new();
     for _ in 0..frames {
@@ -1312,13 +1232,11 @@ fn navigation_menu_panel_box_eases_between_items() {
     // Mid-way the content is clipped to the box.
     let mut harness = menu_in_motion(dt);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Guides")
-        .click();
+    harness.click(Role::Button, "Guides");
     for _ in 0..3 {
         harness.step();
     }
-    harness.get_by_role_and_label(Role::Button, "Tools").click();
+    harness.click(Role::Button, "Tools");
     for _ in 0..3 {
         harness.step();
     }
@@ -1431,24 +1349,22 @@ fn a_page_field_under_the_panel_is_not_inside_it() {
             );
         harness.run();
         if !stays {
-            harness.get_by_label(focused).focus();
-            harness.run();
+            harness.focus_label(focused).run();
         }
-        let trigger = harness.get_by_label("Guides").rect().center();
+        let trigger = harness.rect_of_label("Guides").center();
         harness.hover_at(trigger);
         harness.run_steps(20);
-        let panel = harness.get_by_label("Planting").rect();
+        let panel = harness.rect_of_label("Planting");
         if stays {
-            harness.get_by_label(focused).focus();
-            harness.run_steps(4);
+            harness.focus_label(focused).run_steps(4);
         } else {
-            let under = harness.get_by_label("Under").rect();
+            let under = harness.rect_of_label("Under");
             assert!(under.intersects(panel.expand(16.0)), "the panel covers it");
         }
         harness.hover_at(egui::pos2(590.0, 390.0));
         harness.run_steps(120);
         assert_eq!(
-            harness.query_by_label("Planting").is_some(),
+            harness.shows_label("Planting"),
             stays,
             "with focus on {focused}"
         );
@@ -1539,10 +1455,7 @@ fn wheel_over(
     delta: egui::Vec2,
     modifiers: Modifiers,
 ) {
-    let over = harness
-        .get_by_role_and_label(Role::Slider, "Zoom level")
-        .rect()
-        .center();
+    let over = harness.rect_of(Role::Slider, "Zoom level").center();
     harness.hover_at(over);
     harness.event(egui::Event::MouseWheel {
         unit,
@@ -1596,10 +1509,8 @@ fn rc_zoom_control_1_2_levels_are_sorted_and_requests_reported() {
         control.levels(vec![200.0, 50.0, f64::NAN, 100.0, 100.0, f64::INFINITY])
     });
     let _ = harness.get_by_label("60%");
-    harness.get_by_label("Zoom in").click();
-    harness.run();
-    harness.get_by_label("Zoom in").click();
-    harness.run();
+    harness.click_label("Zoom in").run();
+    harness.click_label("Zoom in").run();
     assert!(
         harness
             .get_by_label("Zoom in")
@@ -1631,22 +1542,10 @@ fn rc_zoom_control_1_7_a_disabled_control_disables_every_part() {
         (Role::Button, "Zoom presets"),
         (Role::Button, "Reset zoom"),
     ] {
-        assert!(
-            harness
-                .get_by_role_and_label(role, name)
-                .accesskit_node()
-                .is_disabled(),
-            "{name}"
-        );
+        assert!(harness.is_disabled(role, name), "{name}");
     }
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Group, "Zoom")
-            .accesskit_node()
-            .is_disabled()
-    );
-    harness.get_by_label("Zoom out").click();
-    harness.run();
+    assert!(harness.is_disabled(Role::Group, "Zoom"));
+    harness.click_label("Zoom out").run();
     assert_eq!(harness.state().requested, Vec::<f64>::new());
 }
 
@@ -1655,10 +1554,8 @@ fn rc_zoom_control_1_7_a_disabled_control_disables_every_part() {
 fn rc_zoom_control_1_9_size_sizes_buttons_and_slider() {
     let mut harness = zooming(100.0, |control| control);
     let tokens = rusty_theme::Theme::of_ctx(&harness.ctx).tokens;
-    let small = harness.get_by_label("Zoom out").rect();
-    let small_slider = harness
-        .get_by_role_and_label(Role::Slider, "Zoom level")
-        .rect();
+    let small = harness.rect_of_label("Zoom out");
+    let small_slider = harness.rect_of(Role::Slider, "Zoom level");
     assert!(
         (small.height() - Size::Sm.control_height(tokens)).abs() < 0.5,
         "{small:?}"
@@ -1669,10 +1566,8 @@ fn rc_zoom_control_1_9_size_sizes_buttons_and_slider() {
     );
     harness.state_mut().size = Some(Size::Lg);
     harness.run();
-    let large = harness.get_by_label("Zoom out").rect();
-    let large_slider = harness
-        .get_by_role_and_label(Role::Slider, "Zoom level")
-        .rect();
+    let large = harness.rect_of_label("Zoom out");
+    let large_slider = harness.rect_of(Role::Slider, "Zoom level");
     assert!(
         (large.height() - Size::Lg.control_height(tokens)).abs() < 0.5,
         "{large:?}"
@@ -1694,21 +1589,13 @@ fn rc_zoom_control_1_10_presets_request_or_report() {
         ])
     });
     let value = crate::drawing::painted_text(&harness, "100%").rect;
-    let trigger = harness
-        .get_by_role_and_label(Role::Button, "Zoom presets")
-        .rect();
+    let trigger = harness.rect_of(Role::Button, "Zoom presets");
     assert!(trigger.left() > value.right(), "after the value");
-    harness.get_by_label("Zoom presets").click();
-    harness.run();
-    harness.get_by_role_and_label(Role::MenuItem, "75%").click();
-    harness.run();
+    harness.click_label("Zoom presets").run();
+    harness.click(Role::MenuItem, "75%").run();
     assert_eq!(harness.state().requested, [75.0]);
-    harness.get_by_label("Zoom presets").click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Fit width")
-        .click();
-    harness.run();
+    harness.click_label("Zoom presets").run();
+    harness.click(Role::MenuItem, "Fit width").run();
     assert_eq!(harness.state().presets, ["fit-width"]);
     assert_eq!(
         harness.state().requested,
@@ -1840,12 +1727,10 @@ fn an_action_toolbar_is_one_tab_stop_without_home_and_end() {
         (Key::Tab, "After"),
     ];
     for (key, place) in places {
-        harness.key_press(key);
-        harness.run();
+        harness.press(key).run();
         assert_eq!(focused_label(&harness).as_deref(), Some(place), "{key:?}");
     }
-    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::Tab);
-    harness.run();
+    harness.press_with(egui::Modifiers::SHIFT, Key::Tab).run();
     assert_eq!(
         focused_label(&harness).as_deref(),
         Some("3 more items"),
@@ -1869,8 +1754,7 @@ fn an_action_that_moves_to_the_menu_hands_its_focus_on() {
             400.0,
         );
     harness.run();
-    harness.get_by_label("Arrange").focus();
-    harness.run();
+    harness.focus_label("Arrange").run();
     *harness.state_mut() = 100.0;
     harness.run();
     assert_eq!(focused_label(&harness).as_deref(), Some("3 more items"));
