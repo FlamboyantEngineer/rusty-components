@@ -1593,15 +1593,18 @@ fn a_panel_opens_at_its_trigger_in_a_zoomed_layer() {
             ui.add_space(120.0);
             picker.show(ui, value);
         });
-        let trigger = match picker {
-            Picker::Navigation | Picker::Menu | Picker::PlainSelect => {
-                harness.get_by_label("Pick").rect()
-            }
-            _ => harness
+        let is_plain = matches!(
+            picker,
+            Picker::Navigation | Picker::Menu | Picker::PlainSelect
+        );
+        let trigger = if is_plain {
+            harness.get_by_label("Pick").rect()
+        } else {
+            harness
                 .query_by_role(Role::ComboBox)
                 .or_else(|| harness.query_all_by_role(Role::Button).next())
                 .map(|node| node.rect())
-                .unwrap(),
+                .unwrap()
         };
         let trigger = zoomed() * trigger;
         let at = pos2(trigger.right() - 16.0, trigger.center().y);

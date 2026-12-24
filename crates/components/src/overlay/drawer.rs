@@ -320,7 +320,6 @@ impl<'a> Drawer<'a> {
         content: &mut dyn FnMut(&mut Ui, &mut Close),
     ) {
         let theme = Theme::of(ui);
-        let tokens = theme.tokens;
         let panel = ui.max_rect();
         if self.title.is_some() || self.close_button {
             // `.ui-drawer__header`: padding 16px 16px 8px, gap 12px.
