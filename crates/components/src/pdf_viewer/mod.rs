@@ -228,11 +228,59 @@ fn bitmap_size(ui: &Ui, size: Vec2, pixels_per_point: f32) -> [u32; 2] {
 #[derive(Default)]
 struct Inner {
     engine: Engine,
-    source: Option<Arc<[u8]>>,
+    source: Source,
     lifetime: u64,
     phase: Phase,
     sizes: Vec<Vec2>,
     textures: HashMap<usize, PageTexture>,
+/// The document's bytes, as a viewer holds them.
+#[derive(Default)]
+enum Source {
+    /// The host has none yet.
+    #[default]
+    Missing,
+    /// Shared with the host.
+    Held(Arc<[u8]>),
+    /// Given back while the viewer was not shown: what tells the same bytes when the host hands
+    /// them in again (RC-PDF-VIEWER-1.8).
+    Released { len: usize, hash: u64 },
+}
+
+impl Source {
+    fn bytes(&self) -> Option<&Arc<[u8]>> {
+        match self {
+            Self::Held(bytes) => Some(bytes),
+            Self::Missing | Self::Released { .. } => None,
+        }
+    }
+
+    /// Lets the bytes go, keeping what knows them again.
+    fn release(&mut self) {
+        if let Self::Held(bytes) = self {
+            *self = Self::Released {
+                len: bytes.len(),
+                hash: egui::util::hash(bytes),
+            };
+        }
+    }
+
+    /// Whether `given` is the document these bytes are, which takes released bytes back.
+    fn accept(&mut self, given: Option<&Arc<[u8]>>) -> bool {
+        match (&*self, given) {
+            (Self::Held(held), Some(given)) => Arc::ptr_eq(held, given),
+            (Self::Released { len, hash }, Some(given)) => {
+                let same = *len == given.len() && *hash == egui::util::hash(given);
+                if same {
+                    *self = Self::Held(Arc::clone(given));
+                }
+                same
+            }
+            (Self::Missing, None) => true,
+            (Self::Held(_) | Self::Released { .. }, None) | (Self::Missing, Some(_)) => false,
+        }
+    }
+}
+
     requested: HashSet<RenderKey>,
     failed: HashMap<usize, (RenderKey, String)>,
     own_zoom: PdfZoom,
@@ -282,7 +330,7 @@ impl Inner {
         // What outlives a document; everything else starts afresh.
         *self = Self {
             engine: std::mem::take(&mut self.engine),
-            source: source.cloned(),
+            source: source.cloned().map_or(Source::Missing, Source::Held),
             lifetime: self.lifetime + 1,
             own_zoom: self.own_zoom,
             reported_zoom: self.reported_zoom,
@@ -305,8 +353,8 @@ impl Inner {
         }
     }
 
-    /// Gives back everything the engine made and the engine itself, keeping the reader's place,
-    /// choices and find, for a viewer that is not shown (RC-PDF-VIEWER-1.8).
+    /// Gives back the document's bytes, everything the engine made and the engine itself, keeping
+    /// the reader's place, choices and find, for a viewer that is not shown (RC-PDF-VIEWER-1.8).
     fn release(&mut self) {
         self.engine.release();
         self.textures = HashMap::new();
@@ -322,11 +370,12 @@ impl Inner {
     }
 
     /// Opens the document again in the same lifetime after a [`Self::release`]: the pages in view
+        self.source.release();
     /// are asked for again as a new page is.
     fn resume(&mut self, ctx: &Context) {
         self.released = false;
         if matches!(self.phase, Phase::Loading | Phase::Open)
-            && let Some(bytes) = self.source.clone()
+            && let Some(bytes) = self.source.bytes().cloned()
         {
             self.engine
                 .open(ctx, self.lifetime, bytes, self.unlocked.clone());
@@ -589,11 +638,7 @@ impl<'a> PdfViewer<'a> {
             inner.sidebar.seeded = true;
             inner.sidebar.open = self.default_sidebar_open;
         }
-        let same_source = match (&inner.source, self.source) {
-            (Some(held), Some(given)) => Arc::ptr_eq(held, given),
-            (None, None) => inner.lifetime > 0,
-            _ => false,
-        };
+        let same_source = inner.source.accept(self.source) && inner.lifetime > 0;
         if !same_source {
             inner.own_zoom = self.default_zoom;
             inner.load(ui.ctx(), self.source);
@@ -1023,7 +1068,7 @@ impl<'a> PdfViewer<'a> {
                             .show(ui)
                             .retry
                         {
-                            let source = inner.source.clone();
+                            let source = inner.source.bytes().cloned();
                             inner.load(ui.ctx(), source.as_ref());
                         }
                     });
@@ -1085,7 +1130,7 @@ impl<'a> PdfViewer<'a> {
             });
         if submit
             && !pending
-            && let Some(bytes) = inner.source.clone()
+            && let Some(bytes) = inner.source.bytes().cloned()
         {
             inner.phase = Phase::Locked {
                 incorrect: false,
@@ -1519,7 +1564,7 @@ impl PdfViewer<'_> {
                 ui.ctx().request_repaint();
             }
             Some(Command::Download) => {
-                if let Some(bytes) = &inner.source {
+                if let Some(bytes) = inner.source.bytes() {
                     out.download = Some(PdfDownload {
                         bytes: Arc::clone(bytes),
                         file_name: format!("{}.pdf", self.label),

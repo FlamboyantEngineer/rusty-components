@@ -161,4 +161,50 @@ mod tests {
         assert!(lock().engine.is_running());
         assert_eq!((page, lock().offset), (2, offset));
     }
+
+    // RC-PDF-VIEWER-1.8: a viewer no longer shown lets the document's bytes go, and knows them
+    // again when the host reads the file anew.
+    #[test]
+    fn rc_pdf_viewer_1_8_a_hidden_viewer_lets_the_bytes_go() {
+        let ctx = Context::default();
+        let read = || -> Arc<[u8]> {
+            Arc::from(include_bytes!("../../../../labs/samples/seasonal-report.pdf").as_slice())
+        };
+        let source = read();
+        let mut page = 0;
+        settle(&ctx, &source, &mut page);
+        page = 2;
+        for _ in 0..3 {
+            pass(&ctx, Some(&source), &mut page);
+        }
+        let shared = settle(&ctx, &source, &mut page);
+        let lock = || shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let offset = lock().offset;
+        for _ in 0..=HIDDEN_PASSES {
+            pass(&ctx, None, &mut page);
+        }
+        // The worker frees its own hold as its thread ends.
+        let start = std::time::Instant::now();
+        while Arc::strong_count(&source) > 1 && start.elapsed().as_secs() < 30 {
+            std::thread::yield_now();
+        }
+        assert_eq!(
+            Arc::strong_count(&source),
+            1,
+            "only the host holds the bytes"
+        );
+        drop(source);
+        let again = read();
+        settle(&ctx, &again, &mut page);
+        assert_eq!((page, lock().offset), (2, offset));
+        // Other bytes are another document, which starts at its first page.
+        for _ in 0..=HIDDEN_PASSES {
+            pass(&ctx, None, &mut page);
+        }
+        let mut other = again.to_vec();
+        other.push(b'\n');
+        let lifetime = lock().lifetime;
+        pass(&ctx, Some(&Arc::from(other)), &mut page);
+        assert_eq!(lock().lifetime, lifetime + 1);
+    }
 }

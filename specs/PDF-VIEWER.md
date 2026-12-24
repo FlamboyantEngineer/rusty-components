@@ -13,10 +13,11 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 ## RC-PDF-VIEWER-1 Document
 
 - **1.1** `PdfViewer::new(id_salt, source)` reads `source`, the document's bytes as an
-  `Option<&Arc<[u8]>>`. A different `Arc`, even with the same bytes, is a new document; each new
-  document, and each retry, is a new lifetime: the engine's work of the previous one is dropped
-  and its late results change nothing. Natively the engine opens documents and draws pages on a
-  worker thread; on the web, where a page cannot leave the UI thread, it runs one job a frame.
+  `Option<&Arc<[u8]>>`. A different `Arc`, even with the same bytes, is a new document, except after
+  a release (RC-PDF-VIEWER-1.8); each new document, and each retry, is a new lifetime: the engine's
+  work of the previous one is dropped and its late results change nothing. Natively the engine opens
+  documents and draws pages on a worker thread; on the web, where a page cannot leave the UI thread,
+  it runs one job a frame.
 - **1.3** From the moment it has a source until the document opens, and while `source` is `None`
   (a host still fetching the bytes), the viewer reports `PdfStatus::Loading`, marks its page
   scroller busy, covers the stage with a loading overlay and disables its zoom and page controls.
@@ -32,10 +33,11 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 - **1.7** The viewer opens documents of at least 250 pages and draws only the pages within one
   view height above or below the view (RC-PDF-VIEWER-2.1).
 - **1.8** A viewer that its window has not shown for 60 passes, or whose window closed, gives back
-  its engine and worker thread, the parsed document, the bitmaps and the pages' texts. It keeps the
-  document's bytes and the reader's place, zoom, rotation, sidebar and find. Shown again, it opens
-  the same document again (a protected one with the password that opened it) and its pages draw
-  again where the reader left them, without a loading state.
+  its engine and worker thread, the parsed document, the document's bytes, the bitmaps and the pages'
+  texts. It keeps the reader's place, zoom, rotation, sidebar and find. Shown again with the same
+  bytes, in the same `Arc` or another, it opens the document again (a protected one with the password
+  that opened it) and its pages draw again where the reader left them, without a loading state; other
+  bytes are a new document.
 - **1.9** No document ends the application or keeps the viewer. A page that reaches an image which
   says it has more than 2²⁸ pixels or 2³⁰ colour values is not drawn (RC-PDF-VIEWER-2.6). Natively,
   a document opened, or a viewer given back, while the worker is still on a page leaves that worker
