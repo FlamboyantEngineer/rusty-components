@@ -91,6 +91,9 @@ pub struct ThreadComment {
     pub delete: Submission,
     /// What a failed save or deletion says; "The action could not be completed." by default.
     pub error: Option<String>,
+    /// The host's tokens over the text as written, drawn as [`crate::CommentText::tokens`]
+    /// draws them (RC-COMMENT-THREAD-3.9).
+    pub tokens: Vec<crate::MessageToken>,
 }
 
 impl ThreadComment {
@@ -117,7 +120,15 @@ impl ThreadComment {
             save: Submission::Idle,
             delete: Submission::Idle,
             error: None,
+            tokens: Vec::new(),
         }
+    }
+
+    /// The host's tokens over the text as written (RC-COMMENT-THREAD-3.9).
+    #[must_use]
+    pub fn tokens(mut self, tokens: Vec<crate::MessageToken>) -> Self {
+        self.tokens = tokens;
+        self
     }
 
     /// When it was written.
@@ -277,6 +288,9 @@ pub struct CommentThreadResponse {
     /// What the reader did with images in the thread's composers: dropped files, retries and
     /// uploads to stop.
     pub images: CommentComposerImagesResponse,
+    /// The destination of a link followed in a comment's text in this pass: a Markdown link or a
+    /// link of a reference chip (RC-COMMENT-THREAD-3.9).
+    pub clicked_link: Option<String>,
 }
 
 /// One of a thread's composers: the reply box, or the editor of a comment.
@@ -386,6 +400,7 @@ pub struct CommentThread<'a> {
     mention_card: Option<ThreadMentionCard<'a>>,
     composer: Option<ThreadComposer<'a>>,
     images: Option<ImageResolver<'a>>,
+    references: Option<crate::MessageReferenceResolver<'a>>,
     uploads: &'a [ImageUpload],
     insert: Option<(ThreadComposerKey, Vec<CommentImageData>)>,
     math: bool,
@@ -438,6 +453,7 @@ impl<'a> CommentThread<'a> {
             mention_card: None,
             composer: None,
             images: None,
+            references: None,
             uploads: &[],
             insert: None,
             math: true,
@@ -451,6 +467,14 @@ impl<'a> CommentThread<'a> {
     /// from, as [`CommentText::images`] and [`CommentComposer::images`] take it.
     pub fn images(mut self, resolve: ImageResolver<'a>) -> Self {
         self.images = Some(resolve);
+        self
+    }
+
+    /// Draws the reference tokens among each comment's [`ThreadComment::tokens`] as record chips
+    /// with what `resolve` returns, as [`crate::CommentText::references`] does
+    /// (RC-COMMENT-THREAD-3.9).
+    pub fn references(mut self, resolve: crate::MessageReferenceResolver<'a>) -> Self {
+        self.references = Some(resolve);
         self
     }
 
@@ -724,6 +748,7 @@ impl<'a> CommentThread<'a> {
             retry_activity: None,
             add_image: None,
             images: CommentComposerImagesResponse::default(),
+            clicked_link: None,
         };
 
         // An editor opens in the pass after its choice: drawn in the same one, it would take the
@@ -1391,7 +1416,13 @@ impl<'a> CommentThread<'a> {
                             if let Some(resolve) = self.images {
                                 text = text.images(resolve);
                             }
-                            ui.add(text);
+                            text = text.tokens(&comment.tokens);
+                            if let Some(resolve) = self.references {
+                                text = text.references(resolve);
+                            }
+                            if let Some(link) = text.show(ui).clicked_link {
+                                out.clicked_link = Some(link);
+                            }
                         }
                         if let Some(reactions) = self.reactions.as_mut() {
                             reactions(ui, comment);

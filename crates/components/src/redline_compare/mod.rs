@@ -7,8 +7,8 @@ mod text;
 use std::{collections::BTreeMap, hash::Hash, sync::Arc};
 
 use egui::{
-    Align, CornerRadius, Id, IdSalt, Layout, OpenUrl, Rect, Response, RichText, Sense, Shape,
-    Stroke, Ui, UiBuilder,
+    Align, CornerRadius, Id, IdSalt, Layout, Rect, Response, RichText, Sense, Shape, Stroke, Ui,
+    UiBuilder,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -923,7 +923,7 @@ fn paint_block(
     if let Some(index) = interact_links(ui, theme, &galley, origin, &links, id, safe)
         && let Some(link) = links.get(index)
     {
-        ui.ctx().open_url(OpenUrl::new_tab(&link.href));
+        crate::common::press::open_link(ui.ctx(), &link.href, true);
     }
     painter.galley(origin, galley, theme.text());
     height

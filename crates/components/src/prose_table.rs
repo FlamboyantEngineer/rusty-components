@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use egui::text::LayoutJob;
 use egui::{
-    Align, Galley, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    Align, Galley, Pos2, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -164,11 +164,88 @@ impl ProseTable {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Part {
+/// A part of the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Part {
     Head,
     Body,
     Foot,
+}
+
+/// Where a cell stands: its part, its row in the part (0 for the heading) and its column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct CellAt {
+    pub(crate) part: Part,
+    pub(crate) row: usize,
+    pub(crate) column: usize,
+}
+
+/// What a table's cells hold: the plain text of [`ProseRow`]s, or a caller's own laid-out text
+/// (a Markdown table's formatting, links and chips).
+pub(crate) trait TableCells {
+    /// Changes whenever what a cell shows does: the measures are kept while it stays the same.
+    fn key(&self) -> u64;
+    /// The cell's text, as assistive technology reads it.
+    fn plain(&self, at: CellAt) -> String;
+    /// The cell's text laid out in the table's type, `strong` in a heading, wrapping at `wrap`.
+    fn job(&self, ui: &Ui, at: CellAt, strong: bool, wrap: f32) -> LayoutJob;
+    /// Draws the laid-out cell at `origin`.
+    fn paint(&mut self, ui: &mut Ui, at: CellAt, galley: Arc<Galley>, origin: Pos2);
+}
+
+/// A [`ProseTable`]'s own cells: its headings and its rows' plain text.
+struct PlainCells<'t> {
+    table: &'t ProseTable,
+    size: f32,
+    line_height: f32,
+}
+
+impl TableCells for PlainCells<'_> {
+    fn key(&self) -> u64 {
+        let cells = |row: &ProseRow| egui::util::hash(&row.cells);
+        let body: Vec<u64> = self.table.rows.iter().map(cells).collect();
+        let foot: Vec<u64> = self.table.footer.iter().map(cells).collect();
+        egui::util::hash((body, foot))
+    }
+
+    fn plain(&self, at: CellAt) -> String {
+        let row = match at.part {
+            Part::Head => {
+                return self
+                    .table
+                    .columns
+                    .get(at.column)
+                    .map(|column| column.label.clone())
+                    .unwrap_or_default();
+            }
+            Part::Body => self.table.rows.get(at.row),
+            Part::Foot => self.table.footer.get(at.row),
+        };
+        row.and_then(|row| row.cells.get(at.column))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn job(&self, ui: &Ui, at: CellAt, strong: bool, wrap: f32) -> LayoutJob {
+        let theme = Theme::of(ui);
+        let weight = if strong {
+            Weight::Strong
+        } else {
+            Weight::Regular
+        };
+        let font = theme.font(self.size, weight);
+        let mut job = LayoutJob::simple(self.plain(at), font, theme.text(), wrap);
+        for section in &mut job.sections {
+            section.format.line_height = Some(self.line_height);
+        }
+        job.wrap.max_width = wrap;
+        job
+    }
+
+    fn paint(&mut self, ui: &mut Ui, _at: CellAt, galley: Arc<Galley>, origin: Pos2) {
+        let color = Theme::of(ui).text();
+        ui.painter().galley(origin, galley, color);
+    }
 }
 
 /// `.ui-prose-table :is(th, td) { padding: 4px 8px }`.
@@ -231,33 +308,53 @@ fn column_widths(natural: &[f32], least: &[f32], width: f32) -> Vec<f32> {
 
 impl egui::Widget for ProseTable {
     fn ui(self, ui: &mut Ui) -> Response {
-        crate::common::upright(ui, |ui| self.show_upright(ui))
+        let size = self.size(ui);
+        let line_height = Theme::of(ui).line_height(size);
+        let mut cells = PlainCells {
+            table: &self,
+            size,
+            line_height,
+        };
+        crate::common::upright(ui, |ui| self.show_upright(ui, &mut cells))
     }
 }
 
 impl ProseTable {
+    /// The size of its text: the medium text size unless the table sets its own.
+    fn size(&self, ui: &Ui) -> f32 {
+        self.text_size
+            .unwrap_or_else(|| Theme::of(ui).tokens.font_size_md)
+    }
+
+    /// Draws the table with `cells` in place of its rows' plain text: its rows give their number
+    /// and the current one.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn show_cells(&self, ui: &mut Ui, cells: &mut dyn TableCells) -> Response {
+        crate::common::upright(ui, |ui| self.show_upright(ui, cells))
+    }
+
+    /// Whether the cells of `part` in `column` are headers, in the strong face.
+    fn is_header(&self, part: Part, column: usize) -> bool {
+        part == Part::Head
+            || part == Part::Foot
+            || self.columns.get(column).is_some_and(|c| c.row_header)
+    }
+
     /// Draws it from its top left corner down.
     #[expect(
         clippy::too_many_lines,
         reason = "one pass lays out, paints and names the table"
     )]
-    fn show_upright(self, ui: &mut Ui) -> Response {
+    fn show_upright(&self, ui: &mut Ui, cells: &mut dyn TableCells) -> Response {
         let theme = Theme::of(ui);
-        let tokens = theme.tokens;
-        let size = self.text_size.unwrap_or(tokens.font_size_md);
+        let size = self.size(ui);
         let regular = theme.font(size, Weight::Regular);
         let strong = theme.font(size, Weight::Strong);
         // Cells inherit the document's `line-height: 1.5` (RC-THEME-3.2).
         let line_height = theme.line_height(size);
         let count = self.columns.len().max(1);
-        let cell_text = |row: &ProseRow, column: usize| -> String {
-            row.cells.get(column).cloned().unwrap_or_default()
-        };
         let font_of = |part: Part, column: usize| {
-            let header = part == Part::Head
-                || part == Part::Foot
-                || self.columns.get(column).is_some_and(|c| c.row_header);
-            if header {
+            if self.is_header(part, column) {
                 strong.clone()
             } else {
                 regular.clone()
@@ -267,87 +364,79 @@ impl ProseTable {
         // The column widths and row heights take every cell: they are kept while what they come
         // from stays the same (RC-PROSE-TABLE-1.6).
         let probe = crate::common::atlas_probe(ui);
-        let cells = |rows: &[ProseRow]| {
-            egui::util::hash(rows.iter().map(|row| &row.cells).collect::<Vec<_>>())
-        };
         let inputs = (
             self.columns
                 .iter()
                 .map(|column| (&column.label, column.row_header))
                 .collect::<Vec<_>>(),
-            [cells(&self.rows), cells(&self.footer)],
+            (cells.key(), self.rows.len(), self.footer.len()),
             (&regular, &strong),
             [width, line_height, ui.ctx().pixels_per_point()].map(f32::to_bits),
             Arc::as_ptr(&probe).addr(),
         );
         let ctx = ui.ctx().clone();
-        let layout = |text: &str, font: egui::FontId, wrap: f32| -> Arc<Galley> {
-            let mut job = LayoutJob::simple(text.to_owned(), font, theme.text(), wrap);
-            for section in &mut job.sections {
-                section.format.line_height = Some(line_height);
-            }
-            job.wrap.max_width = wrap;
+        let layout = |ui: &Ui, cells: &dyn TableCells, at: CellAt, wrap: f32| -> Arc<Galley> {
+            let job = cells.job(ui, at, self.is_header(at.part, at.column), wrap);
             ctx.fonts_mut(|fonts| fonts.layout_job(job))
         };
-        let heading = |column: usize| {
-            self.columns
-                .get(column)
-                .map(|column| column.label.clone())
-                .unwrap_or_default()
-        };
         let measures_id = ui.next_auto_id().with("prose-table-measures");
+        let parts = [
+            (Part::Body, self.rows.len()),
+            (Part::Foot, self.footer.len()),
+        ];
         let measures = memo(ui.ctx(), measures_id, &inputs, || {
             // Natural and least widths per column, over every row.
             let mut natural = vec![0.0_f32; count];
             let mut least = vec![0.0_f32; count];
-            let mut measure = |text: &str, font: &egui::FontId, column: usize| {
-                let line = crate::common::galley(ui, text, font.clone()).size().x;
-                let word = text
+            let mut measure = |at: CellAt| {
+                let line = layout(ui, &*cells, at, f32::INFINITY).size().x;
+                let font = font_of(at.part, at.column);
+                let word = cells
+                    .plain(at)
                     .split_whitespace()
                     .map(|word| crate::common::galley(ui, word, font.clone()).size().x)
                     .fold(0.0_f32, f32::max);
-                if let Some(natural) = natural.get_mut(column) {
+                if let Some(natural) = natural.get_mut(at.column) {
                     *natural = natural.max(line + PAD_X * 2.0);
                 }
-                if let Some(least) = least.get_mut(column) {
+                if let Some(least) = least.get_mut(at.column) {
                     *least = least.max(word + PAD_X * 2.0);
                 }
             };
-            for (column, heading) in self.columns.iter().enumerate() {
-                measure(&heading.label, &strong, column);
+            for column in 0..self.columns.len() {
+                measure(CellAt {
+                    part: Part::Head,
+                    row: 0,
+                    column,
+                });
             }
-            for (part, rows) in [(Part::Body, &self.rows), (Part::Foot, &self.footer)] {
-                for row in rows {
+            for (part, rows) in parts {
+                for row in 0..rows {
                     for column in 0..count {
-                        measure(&cell_text(row, column), &font_of(part, column), column);
+                        measure(CellAt { part, row, column });
                     }
                 }
             }
             let widths = column_widths(&natural, &least, (width - BORDER).max(0.0));
-            let height = |part: Part, text: &dyn Fn(usize) -> String| {
+            let height = |part: Part, row: usize| {
                 widths
                     .iter()
                     .enumerate()
                     .map(|(column, width)| {
-                        let wrap = width - PAD_X * 2.0;
-                        layout(&text(column), font_of(part, column), wrap).size().y
+                        let at = CellAt { part, row, column };
+                        layout(ui, &*cells, at, width - PAD_X * 2.0).size().y
                     })
                     .fold(0.0_f32, f32::max)
                     + PAD_Y * 2.0
             };
-            let head = height(Part::Head, &|column| heading(column));
-            let body = self
-                .rows
-                .iter()
-                .map(|row| height(Part::Body, &|c| cell_text(row, c)));
-            let foot = self
-                .footer
-                .iter()
-                .map(|row| height(Part::Foot, &|c| cell_text(row, c)));
             Arc::new(Measures {
-                head,
-                body: body.collect(),
-                foot: foot.collect(),
+                head: height(Part::Head, 0),
+                body: (0..self.rows.len())
+                    .map(|row| height(Part::Body, row))
+                    .collect(),
+                foot: (0..self.footer.len())
+                    .map(|row| height(Part::Foot, row))
+                    .collect(),
                 widths,
                 _probe: Arc::clone(&probe),
             })
@@ -382,10 +471,9 @@ impl ProseTable {
             y += BORDER / 2.0;
             let border = theme.border();
             let row_ui = |ui: &mut Ui,
-                          y: f32,
-                          part: Part,
-                          text: &dyn Fn(usize) -> String,
-                          height: f32,
+                          cells: &mut dyn TableCells,
+                          (y, height): (f32, f32),
+                          (part, row): (Part, usize),
                           current: bool,
                           paint: bool| {
                 let rect = Rect::from_min_size(pos2(left, y), vec2(table_width, height));
@@ -413,8 +501,8 @@ impl ProseTable {
                         if long && !ui.is_rect_visible(cell) {
                             continue;
                         }
-                        let galley =
-                            layout(&text(column), font_of(part, column), width - PAD_X * 2.0);
+                        let at = CellAt { part, row, column };
+                        let galley = layout(ui, &*cells, at, width - PAD_X * 2.0);
                         let row_header =
                             part != Part::Head && columns.get(column).is_some_and(|c| c.row_header);
                         let role = match part {
@@ -423,7 +511,7 @@ impl ProseTable {
                             Part::Body | Part::Foot => Role::Cell,
                         };
                         let response = ui.allocate_rect(cell, Sense::hover());
-                        let text = galley.text().to_owned();
+                        let text = cells.plain(at);
                         crate::common::access::widget_info(&response, &|| {
                             WidgetInfo::labeled(role, true, &text)
                         });
@@ -450,21 +538,27 @@ impl ProseTable {
                             let align = columns.get(column).map(|c| c.align).unwrap_or_default();
                             let inner = cell.shrink2(vec2(PAD_X, PAD_Y));
                             let gx = align.left(inner, galley.size().x);
-                            painter.galley(pos2(gx, inner.top()), galley, theme.text());
+                            cells.paint(ui, at, galley, pos2(gx, inner.top()));
                         }
                     }
                 });
             };
             let head_y = y;
-            row_ui(ui, y, Part::Head, &heading, measures.head, false, !sticky);
+            row_ui(
+                ui,
+                cells,
+                (y, measures.head),
+                (Part::Head, 0),
+                false,
+                !sticky,
+            );
             y += measures.head;
             for (part, rows, heights) in [
                 (Part::Body, &self.rows, &measures.body),
                 (Part::Foot, &self.footer, &measures.foot),
             ] {
-                for (row, height) in rows.iter().zip(heights) {
-                    let text = |column: usize| cell_text(row, column);
-                    row_ui(ui, y, part, &text, *height, row.current, true);
+                for (index, (row, height)) in rows.iter().zip(heights).enumerate() {
+                    row_ui(ui, cells, (y, *height), (part, index), row.current, true);
                     y += height;
                 }
             }
@@ -475,11 +569,16 @@ impl ProseTable {
                     .top()
                     .clamp(head_y, (y - measures.head).max(head_y));
                 // Painted last, it covers the rows on their own layer.
-                let painter = ui.painter();
                 let mut x = left;
                 for (column, width) in widths.iter().enumerate() {
-                    let galley = layout(&heading(column), strong.clone(), width - PAD_X * 2.0);
+                    let at = CellAt {
+                        part: Part::Head,
+                        row: 0,
+                        column,
+                    };
+                    let galley = layout(ui, &*cells, at, width - PAD_X * 2.0);
                     let cell = Rect::from_min_size(pos2(x, stuck), vec2(*width, measures.head));
+                    let painter = ui.painter();
                     painter.rect_filled(cell, 0.0, theme.surface());
                     painter.rect_stroke(
                         cell,
@@ -490,7 +589,7 @@ impl ProseTable {
                     let align = columns.get(column).map(|c| c.align).unwrap_or_default();
                     let inner = cell.shrink2(vec2(PAD_X, PAD_Y));
                     let gx = align.left(inner, galley.size().x);
-                    painter.galley(pos2(gx, inner.top()), galley, theme.text());
+                    cells.paint(ui, at, galley, pos2(gx, inner.top()));
                     x += *width;
                 }
             }

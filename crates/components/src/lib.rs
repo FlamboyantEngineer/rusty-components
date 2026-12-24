@@ -199,6 +199,7 @@ mod four_side_property_strip;
 pub mod glyph;
 mod grid_size_picker;
 pub mod heading;
+mod host_links;
 mod image;
 #[cfg(feature = "canvas")]
 mod image_hotspots;
@@ -502,7 +503,9 @@ pub use comment_mentions::{
     parse_mentions, serialize_mention,
 };
 #[cfg(feature = "conversation")]
-pub use comment_text::{CommentFormat, CommentMention, CommentText, MentionCard};
+pub use comment_text::{
+    CommentFormat, CommentMention, CommentText, CommentTextResponse, MentionCard,
+};
 #[cfg(feature = "conversation")]
 pub use comment_text_images::ImageResolver;
 #[cfg(feature = "conversation")]
@@ -597,9 +600,10 @@ pub use field::{
 pub use field_value::PickResponse;
 pub use file_field::{FileField, FileFieldItem, FileFieldResponse, restore_file_item};
 pub use file_upload::{
-    FileDrawing, FileRejection, FileStatus, FileUpload, FileUploadItem, FileUploadMove,
-    FileUploadResponse, FileUploadVariant, FileValidator, FileVerdict, MultipleFileBehavior,
-    OfferedFile, RejectionReason, file_glyph, format_bytes, is_file_type_accepted,
+    FileDrawing, FileDropResponse, FileDropZone, FileRejection, FileStatus, FileUpload,
+    FileUploadItem, FileUploadMove, FileUploadResponse, FileUploadVariant, FileValidator,
+    FileVerdict, MultipleFileBehavior, OfferedFile, RejectionReason, file_drop_taken, file_glyph,
+    format_bytes, is_file_type_accepted,
 };
 #[cfg(feature = "data-views")]
 pub use filter::{
@@ -627,6 +631,7 @@ pub use four_side_property_strip::{
 pub use glyph::{AnimatedGlyph, Glyph, GlyphStroke};
 pub use grid_size_picker::{GridSize, GridSizePicker, GridSizeResponse, move_grid_size};
 pub use heading::Heading;
+pub use host_links::{clear_host_links, host_link_followed, set_host_links};
 pub use image::{Image, ImageResponse, ImageStatus};
 #[cfg(feature = "canvas")]
 pub use image_hotspots::{Hotspot, HotspotRect, ImageHotspots, ImageHotspotsResponse};

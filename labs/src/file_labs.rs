@@ -4,9 +4,10 @@
 
 use egui::Ui;
 use rusty_components::{
-    DrawnSignature, FileField, FileFieldItem, FileFieldResponse, FileUpload, FileUploadItem,
-    FileUploadResponse, FileUploadVariant, FileVerdict, ImageSignature, OfferedFile,
-    SIGNATURE_SPACE, SignatureMode, SignaturePad, SignatureStroke, SignatureValue,
+    DrawnSignature, FileDropZone, FileField, FileFieldItem, FileFieldResponse, FileUpload,
+    FileUploadItem, FileUploadResponse, FileUploadVariant, FileVerdict, ImageSignature,
+    OfferedFile, SIGNATURE_SPACE, SignatureMode, SignaturePad, SignatureStroke, SignatureValue,
+    file_drop_taken,
 };
 
 use crate::{
@@ -42,6 +43,9 @@ pub struct FileState {
     zone_offer: Vec<OfferedFile>,
     next_id: usize,
     events: Vec<String>,
+    /// The files dropped on the two host panels, and what the window's own handler got.
+    panels: [Vec<String>; 2],
+    window_drops: usize,
     signature: Option<SignatureValue>,
     signature_offer: Option<SignatureOffer>,
     initials: Option<SignatureValue>,
@@ -133,6 +137,8 @@ impl Default for FileState {
             zone_offer: Vec::new(),
             next_id: 0,
             events: Vec::new(),
+            panels: [Vec::new(), Vec::new()],
+            window_drops: 0,
             signature: None,
             signature_offer: None,
             initials: Some(SignatureValue::Drawn(DrawnSignature {
@@ -490,6 +496,12 @@ pub fn file_upload(ui: &mut Ui, state: &mut FileState) {
     );
     section(
         ui,
+        "Host panels that take files",
+        "Two plain panels of the host's own, which take files as the drop zone does: drop a file on one and only that one lists it. The window's own drop handler counts the drops no panel took.",
+        |ui| host_panels(ui, state),
+    );
+    section(
+        ui,
         "Read-only",
         "The files keep their previews and sizes; there is no command and no removal.",
         |ui| {
@@ -505,6 +517,40 @@ pub fn file_upload(ui: &mut Ui, state: &mut FileState) {
                 .id_salt("read-only upload")
                 .show(ui);
         },
+    );
+}
+
+/// Two host panels that take files (RC-FILE-UPLOAD-4), and the window's own handler, which
+/// leaves the drops a panel took alone.
+fn host_panels(ui: &mut Ui, state: &mut FileState) {
+    ui.horizontal_top(|ui| {
+        for (index, label) in ["Inbox", "Archive"].into_iter().enumerate() {
+            let shown = FileDropZone::new(label).label(label).show(ui, |ui| {
+                ui.set_width(220.0);
+                ui.set_min_height(96.0);
+                ui.vertical(|ui| {
+                    ui.strong(label);
+                    let names = state.panels.get(index).map_or(&[][..], Vec::as_slice);
+                    if names.is_empty() {
+                        caption(ui, "Drop files here");
+                    }
+                    for name in names {
+                        ui.label(name);
+                    }
+                });
+            });
+            if let Some(names) = state.panels.get_mut(index) {
+                names.extend(shown.dropped.into_iter().map(|file| file.name));
+            }
+        }
+    });
+    let dropped = ui.input(|input| !input.raw.dropped_files.is_empty());
+    if dropped && !file_drop_taken(ui.ctx()) {
+        state.window_drops += 1;
+    }
+    caption(
+        ui,
+        &format!("Drops the window's handler took: {}", state.window_drops),
     );
 }
 

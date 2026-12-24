@@ -104,3 +104,19 @@ egui's loaders read).
 - **3.11** A list of more than 100 files draws only the rows in view, the dragged one, the one with
   the focus and its neighbours; the others keep last frame's height and are left out of the
   accessibility tree. Tab still walks through every file.
+
+## RC-FILE-UPLOAD-4 File drop zone
+
+ui-components has no such widget: a browser delivers a drop to the element under the pointer, so
+any element there can take files. egui hands every widget the same files, so `FileDropZone` lets
+a host's own panel take part in the choice of 2.9. It checks nothing: the host checks the files.
+
+- **4.1** `FileDropZone::new(id).label(..).show(ui, |ui| ..)` draws the contents in a group named
+  by the label. It takes part in the choice of 2.9 with the upload's drop zone and the composers,
+  every pass it is drawn and enabled, and reports `files_hovered` while it is the place a drag
+  over the window would go to and `dropped`, the files dropped on it, each with egui's handle.
+  The other places take none of them.
+- **4.2** While files hover over it, it draws the drop zone's success border and tint (2.8)
+  behind and around what it holds. A disabled zone takes nothing and draws nothing.
+- **4.3** `file_drop_taken(ctx)` tells whether one of the page's places that take files took the
+  pass's drop, so a window-level drop handler that runs after the page leaves it alone.

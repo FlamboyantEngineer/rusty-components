@@ -99,9 +99,9 @@ pub(crate) fn follow(ui: &Ui, url: &str) {
 }
 
 /// Opens the `url` a host gave a link, whatever its scheme, but nothing for an address that would
-/// run as script (RC-LINK-1.3).
+/// run as script (RC-LINK-1.3), nor one the host follows itself (RC-LINK-2.1).
 pub(crate) fn open_link(ctx: &Context, url: &str, new_tab: bool) {
-    if !runs_script(url) {
+    if !crate::host_links::take(ctx, url) && !runs_script(url) {
         ctx.open_url(OpenUrl {
             url: url.to_owned(),
             new_tab,

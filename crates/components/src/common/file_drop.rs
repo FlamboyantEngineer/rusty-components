@@ -24,9 +24,11 @@ struct Zone {
 
 #[derive(Clone, Debug, Default)]
 struct Zones {
-    zones: Vec<Zone>,
+    places: Vec<Zone>,
     /// The zone the pointer was last over.
     last_over: Option<Id>,
+    /// The last pass whose dropped files a zone took.
+    taken: Option<u64>,
 }
 
 fn zones_id(ctx: &Context) -> Id {
@@ -46,9 +48,9 @@ pub(crate) fn is_file_target(ui: &Ui, id: Id, rect: Rect) -> bool {
     let zones_id = zones_id(ctx);
     let mut page: Zones = ctx.data(|data| data.get_temp(zones_id)).unwrap_or_default();
     // A zone not drawn in the pass before is gone.
-    page.zones
+    page.places
         .retain(|zone| zone.id != id && zone.pass + 1 >= pass);
-    page.zones.push(Zone {
+    page.places.push(Zone {
         id,
         layer,
         visible,
@@ -57,7 +59,7 @@ pub(crate) fn is_file_target(ui: &Ui, id: Id, rect: Rect) -> bool {
     let pointer = ctx.input(|input| input.pointer.latest_pos());
     let target = match pointer {
         Some(pointer) => {
-            let target = zone_at(ctx, &page.zones, pointer);
+            let target = zone_at(ctx, &page.places, pointer);
             if target.is_some() {
                 page.last_over = target;
             }
@@ -65,8 +67,18 @@ pub(crate) fn is_file_target(ui: &Ui, id: Id, rect: Rect) -> bool {
         }
         None => zone_without_pointer(ctx, &page),
     };
+    let is_target = target == Some(id);
+    if is_target && ctx.input(|input| !input.raw.dropped_files.is_empty()) {
+        page.taken = Some(pass);
+    }
     ctx.data_mut(|data| data.insert_temp(zones_id, page));
-    target == Some(id)
+    is_target
+}
+
+/// Whether a zone took this pass's dropped files (RC-FILE-UPLOAD-4.3).
+pub(crate) fn drop_taken(ctx: &Context) -> bool {
+    let page: Option<Zones> = ctx.data(|data| data.get_temp(zones_id(ctx)));
+    page.and_then(|page| page.taken) == Some(ctx.cumulative_pass_nr())
 }
 
 /// The zone under the pointer: in sight there, on the layer on top there, the innermost first.
@@ -82,7 +94,7 @@ fn zone_at(ctx: &Context, zones: &[Zone], pointer: Pos2) -> Option<Id> {
 /// nothing tells them apart. A zone behind an open modal never takes it.
 fn zone_without_pointer(ctx: &Context, page: &Zones) -> Option<Id> {
     let candidates: Vec<&Zone> = page
-        .zones
+        .places
         .iter()
         .filter(|zone| {
             zone.visible.is_positive() && ctx.memory(|memory| memory.allows_interaction(zone.layer))

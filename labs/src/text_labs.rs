@@ -6,8 +6,9 @@ use rusty_components::{
     CodeBlock, CodeBlockVariant, CodeLineMark, CompareTreeNode, DocumentBlock, Glyph, Hotspot,
     ImageHotspots, InlineTextDiff, InlineTextDiffView, Markdown, MarkdownBlock, MarkupImagePolicy,
     MathDisplay, MathField, MathPreview, MediaItem, MediaViewer, MergeConflictResolution,
-    MergeView, RedlineCompare, RedlineCompareLayout, RedlineDecision, RedlineDecisions, Switch,
-    TextDiff, TextDiffLayout, TextDiffLine, Tone, TreeCompare, attachment_group,
+    MergeView, MessageReferenceData, MessageReferenceLink, MessageReferencePresentation,
+    MessageToken, RedlineCompare, RedlineCompareLayout, RedlineDecision, RedlineDecisions, Switch,
+    TextDiff, TextDiffLayout, TextDiffLine, TokenKind, Tone, TreeCompare, attachment_group,
     inline_text_diff_excerpt, inline_word_diff,
 };
 
@@ -1073,4 +1074,55 @@ pub fn markdown(ui: &mut Ui, state: &mut TextState) {
             );
         },
     );
+    section(
+        ui,
+        "References, tables and host links",
+        "Table cells draw emphasis, code, links and reference chips. Links into the page itself (here the /guides/ and /notes/ addresses) are reported and never opened; others open as before. Drag across the paragraph to select it, chip included, and copy it.",
+        |ui| {
+            rusty_components::set_host_links(ui.ctx(), |url| {
+                url.starts_with("/guides/") || url.starts_with("/notes/")
+            });
+            let tokens = reference_tokens(REFERENCES);
+            let response = Markdown::new("lab-markdown-references", REFERENCES)
+                .tokens(&tokens)
+                .references(&reference_lookup)
+                .show(ui);
+            if let Some(link) = response.clicked_link {
+                state.markdown_event = Some(format!("Reported {link}; nothing opened."));
+            }
+            caption(
+                ui,
+                state
+                    .markdown_event
+                    .as_deref()
+                    .unwrap_or("Follow a link or a chip's link to see it reported."),
+            );
+        },
+    );
+}
+
+/// A paragraph and a table naming the same record.
+const REFERENCES: &str = "The order follows NOTE-4, see the [shipping guide](/guides/shipping) or the [public notes](https://example.com/notes).\n\n| Item | Size | Record |\n| --- | --- | --- |\n| *Soft* bolts | `M6` | NOTE-4 |\n| **Hard** washers | `M8` | [guide](/guides/washers) |\n";
+
+/// Reference tokens over every `NOTE-4` of `text`.
+fn reference_tokens(text: &str) -> Vec<MessageToken> {
+    text.match_indices("NOTE-4")
+        .map(|(start, found)| {
+            let mut token = MessageToken::new(TokenKind::Reference, "note-4", found);
+            token.range = start..start + found.len();
+            token
+        })
+        .collect()
+}
+
+fn reference_lookup(reference: &MessageReferenceData) -> Option<MessageReferencePresentation> {
+    (reference.id == "note-4").then(|| MessageReferencePresentation {
+        name: Some("Packing list".into()),
+        links: vec![MessageReferenceLink::new(
+            "Open the packing list",
+            Glyph::PencilSquare,
+            "/notes/4",
+        )],
+        ..MessageReferencePresentation::default()
+    })
 }
