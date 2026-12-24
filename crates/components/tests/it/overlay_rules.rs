@@ -16,37 +16,11 @@ use rusty_components::{
     UnsavedChangesGuard, UnsavedEditor, context_menu,
 };
 
+use super::menus::{PASSES, click, focus, press, sized};
 use super::support::{Drive as _, focused_label, wheel_event};
-
-/// Passes an overlay takes to open, close or settle at most.
-const PASSES: usize = 20;
-
-fn sized<S>(
-    size: egui::Vec2,
-    state: S,
-    app: impl FnMut(&mut egui::Ui, &mut S) + 'static,
-) -> Harness<'static, S> {
-    let mut harness = Harness::builder()
-        .with_size(size)
-        .build_ui_state(app, state);
-    harness.run_steps(PASSES);
-    harness
-}
 
 fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
     sized(vec2(900.0, 700.0), state, app)
-}
-
-fn press<S>(harness: &mut Harness<'_, S>, key: Key) {
-    harness.press(key).run_steps(PASSES);
-}
-
-fn click<S>(harness: &mut Harness<'_, S>, label: &str) {
-    harness.click_label(label).run_steps(PASSES);
-}
-
-fn focus<S>(harness: &mut Harness<'_, S>, label: &str) {
-    harness.focus_label(label).run_steps(PASSES);
 }
 
 fn shown<S>(harness: &Harness<'_, S>, label: &str) -> bool {

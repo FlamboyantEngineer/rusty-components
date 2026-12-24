@@ -529,24 +529,19 @@ fn focus_moves_to_the_nearest_card_when_the_focused_one_goes() {
     assert!(harness.has_focus(Role::Button, "Collapse Doing"));
 }
 
-/// Where a role's named node sits, in the cell or header that holds it.
-fn rect_of(harness: &Harness<'_, Desk>, role: Role, label: &str) -> egui::Rect {
-    harness.rect_of(role, label)
-}
-
 #[test]
 fn cards_sort_into_cells_in_item_order() {
     // RC-BOARD-2.1
     let mut harness = board(desk());
     harness.run();
-    let top = |card: &str| rect_of(&harness, Role::Row, &format!("Pick {card}")).top();
-    let todo = rect_of(&harness, Role::Grid, "To do");
-    let doing = rect_of(&harness, Role::Grid, "Doing");
+    let top = |card: &str| harness.rect_of(Role::Row, &format!("Pick {card}")).top();
+    let todo = harness.rect_of(Role::Grid, "To do");
+    let doing = harness.rect_of(Role::Grid, "Doing");
     for card in ["apples", "pears", "plums"] {
-        assert!(todo.contains(rect_of(&harness, Role::Row, &format!("Pick {card}")).center()));
+        assert!(todo.contains(harness.rect_of(Role::Row, &format!("Pick {card}")).center()));
     }
     for card in ["figs", "limes"] {
-        assert!(doing.contains(rect_of(&harness, Role::Row, &format!("Pick {card}")).center()));
+        assert!(doing.contains(harness.rect_of(Role::Row, &format!("Pick {card}")).center()));
     }
     assert!(top("apples") < top("pears") && top("pears") < top("plums"));
     assert!(top("figs") < top("limes"));
@@ -555,7 +550,7 @@ fn cards_sort_into_cells_in_item_order() {
     desk.lanes = true;
     let mut harness = board(desk);
     harness.run();
-    let top = |card: &str| rect_of(&harness, Role::Row, &format!("Pick {card}")).top();
+    let top = |card: &str| harness.rect_of(Role::Row, &format!("Pick {card}")).top();
     // Home's cells come before Work's, each keeping the items' order.
     assert!(top("apples") < top("pears") && top("pears") < top("plums"));
     assert!(top("limes") < top("figs"), "limes is Home's, figs Work's");
@@ -609,8 +604,8 @@ fn decorated() -> Harness<'static, Desk> {
 fn column_actions_end_the_open_headers() {
     // RC-BOARD-1.9
     let mut harness = decorated();
-    let sort = rect_of(&harness, Role::Button, "Sort To do");
-    let title = rect_of(&harness, Role::Label, "To do");
+    let sort = harness.rect_of(Role::Button, "Sort To do");
+    let title = harness.rect_of(Role::Label, "To do");
     let count = harness.rect_of_label("3 cards");
     assert!(title.right() <= count.left() && count.right() <= sort.left());
     assert!(
@@ -675,11 +670,11 @@ fn muted_between(harness: &Harness<'_, Desk>, from: f32, to: f32, row: egui::Rec
 fn column_and_lane_icons_sit_between_toggle_and_title() {
     // RC-BOARD-1.10
     let harness = decorated();
-    let toggle = rect_of(&harness, Role::Button, "Collapse To do");
-    let title = rect_of(&harness, Role::Label, "To do");
+    let toggle = harness.rect_of(Role::Button, "Collapse To do");
+    let title = harness.rect_of(Role::Label, "To do");
     assert!(muted_between(&harness, toggle.right(), title.left(), title) > 0);
-    let plain_toggle = rect_of(&harness, Role::Button, "Collapse Doing");
-    let plain_title = rect_of(&harness, Role::Label, "Doing");
+    let plain_toggle = harness.rect_of(Role::Button, "Collapse Doing");
+    let plain_title = harness.rect_of(Role::Label, "Doing");
     assert_eq!(
         muted_between(
             &harness,
@@ -691,8 +686,8 @@ fn column_and_lane_icons_sit_between_toggle_and_title() {
         "a column without an icon draws none"
     );
     assert!(title.left() - toggle.right() > plain_title.left() - plain_toggle.right() + 10.0);
-    let lane_toggle = rect_of(&harness, Role::Button, "Collapse Home");
-    let lane_title = rect_of(&harness, Role::Label, "Home");
+    let lane_toggle = harness.rect_of(Role::Button, "Collapse Home");
+    let lane_title = harness.rect_of(Role::Label, "Home");
     assert!(muted_between(&harness, lane_toggle.right(), lane_title.left(), lane_title) > 0);
 }
 
@@ -701,8 +696,8 @@ fn dragging_a_column_handle_onto_a_header_moves_it() {
     // RC-BOARD-3.1
     let mut harness = board(desk());
     harness.run();
-    let handle = rect_of(&harness, Role::Button, "Move column To do").center();
-    let done = rect_of(&harness, Role::Button, "Move column Done").center();
+    let handle = harness.rect_of(Role::Button, "Move column To do").center();
+    let done = harness.rect_of(Role::Button, "Move column Done").center();
     drag(&mut harness, handle, done + egui::vec2(20.0, 0.0), 4);
     assert_eq!(
         harness.state().column_moves,
@@ -713,8 +708,8 @@ fn dragging_a_column_handle_onto_a_header_moves_it() {
         }],
         "from the start side it lands after"
     );
-    let handle = rect_of(&harness, Role::Button, "Move column Done").center();
-    let doing = rect_of(&harness, Role::Button, "Move column Doing").center();
+    let handle = harness.rect_of(Role::Button, "Move column Done").center();
+    let doing = harness.rect_of(Role::Button, "Move column Doing").center();
     drag(&mut harness, handle, doing + egui::vec2(20.0, 0.0), 4);
     assert_eq!(
         harness.state().column_moves.last(),
@@ -733,8 +728,8 @@ fn a_dragged_column_shows_its_landing_bar() {
     let mut harness = board(desk());
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let from = rect_of(&harness, Role::Button, "Move column To do").center();
-    let to = rect_of(&harness, Role::Button, "Move column Done").center() + egui::vec2(20.0, 0.0);
+    let from = harness.rect_of(Role::Button, "Move column To do").center();
+    let to = harness.rect_of(Role::Button, "Move column Done").center() + egui::vec2(20.0, 0.0);
     harness.event(Event::PointerMoved(from));
     harness.run();
     harness.event(primary(from, true));
@@ -760,7 +755,7 @@ fn a_dragged_column_shows_its_landing_bar() {
         })
         .filter(|rect| (rect.width() - 3.0).abs() < 0.01)
         .collect();
-    let done = rect_of(&harness, Role::Grid, "Done");
+    let done = harness.rect_of(Role::Grid, "Done");
     assert!(
         bars.iter()
             .any(|bar| (bar.right() - done.right()).abs() < 2.0),

@@ -217,10 +217,6 @@ fn open(harness: &mut Harness<'_, State>, opener: Opener) {
     assert!(harness.state().open, "{opener:?} opens");
 }
 
-fn focused(harness: &Harness<'_, State>, label: &str) -> bool {
-    harness.has_focus(Role::Button, label)
-}
-
 /// RC-OVERLAY-1.7: a list, calendar or menu stays open while Tab moves inside it and closes once
 /// the keyboard is on another widget of the page, which keeps it.
 #[test]
@@ -230,7 +226,9 @@ fn tab_leaves_nothing_open() {
         harness.run();
         open(&mut harness, opener);
         let mut tabs = 0;
-        while !focused(&harness, "After") && !focused(&harness, "Before") {
+        while !harness.has_focus(Role::Button, "After")
+            && !harness.has_focus(Role::Button, "Before")
+        {
             tabs += 1;
             assert!(tabs < 120, "{opener:?}: Tab never leaves");
             harness.press(Key::Tab).run();
@@ -238,7 +236,7 @@ fn tab_leaves_nothing_open() {
         harness.run();
         assert!(!harness.state().open, "{opener:?} stays open after Tab");
         assert!(
-            focused(&harness, "After") || focused(&harness, "Before"),
+            harness.has_focus(Role::Button, "After") || harness.has_focus(Role::Button, "Before"),
             "{opener:?} pulls the keyboard back"
         );
     }

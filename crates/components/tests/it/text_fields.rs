@@ -12,6 +12,7 @@ use rusty_components::{
     ValidationMode, ValidationStatus, Validity,
 };
 
+use super::drawing::painted_rects;
 use super::support::{Drive as _, primary};
 
 #[derive(Default)]
@@ -1204,20 +1205,8 @@ fn issues_carry_severity_message_and_validity() {
 
 /// The control frame around the text input `label`: the smallest stroked rectangle holding it.
 fn frame_around(harness: &Harness<'_, Form>, label: &str) -> egui::epaint::RectShape {
-    fn walk(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
-        if let egui::Shape::Rect(rect) = shape {
-            found.push(rect.clone());
-        } else if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, found);
-            }
-        }
-    }
     let input = harness.rect_of(Role::TextInput, label);
-    let mut rects = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, &mut rects);
-    }
+    let rects = painted_rects(&harness.output().shapes);
     let frame = rects
         .iter()
         .filter(|rect| {

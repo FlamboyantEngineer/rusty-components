@@ -11,13 +11,13 @@ use rusty_components::{Button, DropdownMenu, MenuItem, Menubar, Select, context_
 use super::support::{Drive as _, focused_label, primary};
 
 /// Passes a menu takes to open, close or settle at most.
-const PASSES: usize = 20;
+pub(super) const PASSES: usize = 20;
 
 fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
     sized(vec2(600.0, 400.0), state, app)
 }
 
-fn sized<S>(
+pub(super) fn sized<S>(
     size: egui::Vec2,
     state: S,
     app: impl FnMut(&mut egui::Ui, &mut S) + 'static,
@@ -29,15 +29,15 @@ fn sized<S>(
     harness
 }
 
-fn press<S>(harness: &mut Harness<'_, S>, key: Key) {
+pub(super) fn press<S>(harness: &mut Harness<'_, S>, key: Key) {
     harness.press(key).run_steps(PASSES);
 }
 
-fn click<S>(harness: &mut Harness<'_, S>, label: &str) {
+pub(super) fn click<S>(harness: &mut Harness<'_, S>, label: &str) {
     harness.click_label(label).run_steps(PASSES);
 }
 
-fn focus<S>(harness: &mut Harness<'_, S>, label: &str) {
+pub(super) fn focus<S>(harness: &mut Harness<'_, S>, label: &str) {
     harness.focus_label(label).run_steps(PASSES);
 }
 

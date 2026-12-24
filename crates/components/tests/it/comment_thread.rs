@@ -95,7 +95,7 @@ fn harness(host: Host) -> Harness<'static, Host> {
         )
 }
 
-fn articles(harness: &Harness<'_, Host>) -> usize {
+fn articles(harness: &Harness<'_, impl Sized>) -> usize {
     harness.query_all_by_role(Role::Article).count()
 }
 
@@ -465,14 +465,10 @@ fn two_comments() -> Vec<ThreadComment> {
 #[test]
 fn read_only_thread_offers_no_changes() {
     let harness = built(two_comments(), |thread| thread.read_only(true));
-    assert_eq!(articles_of(&harness), 2);
+    assert_eq!(articles(&harness), 2);
     assert!(!harness.shows(Role::MultilineTextInput, "Reply"));
     assert!(!harness.shows(Role::Button, "Resolve"));
     assert!(!harness.shows(Role::Button, "Comment actions"));
-}
-
-fn articles_of<S>(harness: &Harness<'_, S>) -> usize {
-    harness.query_all_by_role(Role::Article).count()
 }
 
 // RC-COMMENT-THREAD-1.7: `error` shows after the comments.

@@ -10,6 +10,7 @@ use rusty_components::{
     CodeDiagnostic, CodeEditor, Completion, CompletionAnswer, CompletionRequest, Input,
 };
 
+use super::drawing::painted_rects;
 use super::support::{Drive as _, names_of, primary, type_letters, wheel_event};
 
 #[derive(Default)]
@@ -1082,28 +1083,7 @@ fn outlined_boxes(
     fill: egui::Color32,
     outline: egui::Color32,
 ) -> Vec<egui::Rect> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
-        match shape {
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, found)),
-            egui::Shape::Rect(rect) => found.push(rect.clone()),
-            egui::Shape::Noop
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::LineSegment { .. }
-            | egui::Shape::Path(_)
-            | egui::Shape::Band(_)
-            | egui::Shape::Text(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_)
-            | egui::Shape::Clear(_) => {}
-        }
-    }
-    let mut rects = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, &mut rects);
-    }
+    let rects = painted_rects(&harness.output().shapes);
     rects
         .iter()
         .filter(|rect| rect.fill == fill)

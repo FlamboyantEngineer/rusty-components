@@ -498,10 +498,6 @@ fn dragging_a_short_events_edge_out_and_back_changes_nothing() {
     );
 }
 
-fn event_focused(harness: &Harness<'_, Book>, label: &str) -> bool {
-    harness.has_focus(Role::Button, label)
-}
-
 #[test]
 fn a_press_gives_an_event_focus_and_makes_its_day_the_focused_day() {
     // RC-CALENDAR-VIEW-4.2, 2.2
@@ -510,7 +506,7 @@ fn a_press_gives_an_event_focus_and_makes_its_day_the_focused_day() {
     harness.click(Role::Button, "Offsite, March 2 – 4").run();
     assert_eq!(harness.state().actions, vec!["offsite".to_owned()]);
     assert_eq!(harness.state().state.date, day("2026-03-02"));
-    assert!(event_focused(&harness, "Offsite, March 2 – 4"));
+    assert!(harness.has_focus(Role::Button, "Offsite, March 2 – 4"));
     harness.press(Key::ArrowRight).run();
     assert_eq!(
         when(&harness, "offsite"),
@@ -519,7 +515,7 @@ fn a_press_gives_an_event_focus_and_makes_its_day_the_focused_day() {
             last: day("2026-03-05")
         }
     );
-    assert!(event_focused(&harness, "Offsite, March 3 – 5"));
+    assert!(harness.has_focus(Role::Button, "Offsite, March 3 – 5"));
     // The owner may still move the calendar elsewhere.
     harness.state_mut().state.date = day("2026-03-26");
     harness.run();
@@ -538,7 +534,10 @@ fn a_focused_event_keeps_focus_when_its_owner_changes_it() {
             last: day("2026-03-13"),
         };
         harness.run();
-        assert!(event_focused(&harness, "Sprint, March 12 – 13"), "{view:?}");
+        assert!(
+            harness.has_focus(Role::Button, "Sprint, March 12 – 13"),
+            "{view:?}"
+        );
         assert_eq!(harness.state().state.date, day("2026-03-12"));
         harness.press(Key::ArrowRight).run();
         assert_eq!(harness.state().changes.len(), 1, "{view:?}");
@@ -581,13 +580,13 @@ fn a_focused_agenda_event_that_goes_hands_focus_to_the_nearest() {
         .events
         .retain(|event| event.id != "review");
     harness.run();
-    assert!(event_focused(&harness, "Lunch, 12:00 – 1:00 PM"));
+    assert!(harness.has_focus(Role::Button, "Lunch, 12:00 – 1:00 PM"));
     harness
         .state_mut()
         .events
         .retain(|event| event.id != "lunch");
     harness.run();
-    assert!(event_focused(&harness, "Standup, 9:00 – 9:30 AM"));
+    assert!(harness.has_focus(Role::Button, "Standup, 9:00 – 9:30 AM"));
 }
 
 #[test]
@@ -603,7 +602,7 @@ fn a_step_the_owner_refuses_leaves_the_focused_day_and_focus() {
     harness.press(Key::ArrowRight).run();
     assert_eq!(harness.state().changes.len(), 1);
     assert_eq!(harness.state().state.date, day("2026-03-11"));
-    assert!(event_focused(&harness, name));
+    assert!(harness.has_focus(Role::Button, name));
     // Nothing waits for the event: focus elsewhere stays there.
     harness.focus(Role::Button, "Today").run();
     harness.state_mut().events[3].when = CalendarWhen::Timed {
@@ -611,7 +610,7 @@ fn a_step_the_owner_refuses_leaves_the_focused_day_and_focus() {
         end: at("2026-03-12", 11, 0),
     };
     harness.run();
-    assert!(event_focused(&harness, "Today"));
+    assert!(harness.has_focus(Role::Button, "Today"));
 }
 
 #[test]

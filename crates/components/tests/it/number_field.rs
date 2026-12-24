@@ -8,6 +8,7 @@ use egui_kittest::{
 };
 use rusty_components::{CommitBehavior, Decimal, NumberField, Rounding, ValidationStatus};
 
+use super::drawing::painted_rects;
 use super::support::Drive as _;
 
 /// One field's value and what the field reported.
@@ -569,20 +570,8 @@ fn rules_no_value_meets_say_so() {
 
 /// The filled rectangles painted in the last frame, inside shape lists too: box and fill.
 fn filled_rects(harness: &Harness<'_, One>) -> Vec<(egui::Rect, egui::Color32)> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<(egui::Rect, egui::Color32)>) {
-        if let egui::Shape::Rect(rect) = shape {
-            found.push((rect.rect, rect.fill));
-        } else if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, found);
-            }
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
+    let rects = painted_rects(&harness.output().shapes).into_iter();
+    rects.map(|rect| (rect.rect, rect.fill)).collect()
 }
 
 // RC-NUMBER-FIELD-1.3: one frame as tall as a control of its size; the input sits 8 px inside;

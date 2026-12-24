@@ -103,10 +103,6 @@ fn toggled(harness: &Harness<'_, Owner>, label: &str) -> bool {
     harness.toggled(Role::Button, label) == Some(Toggled::True)
 }
 
-fn focused(harness: &Harness<'_, Owner>, label: &str) -> bool {
-    harness.has_focus(Role::Button, label)
-}
-
 fn take_log(harness: &mut Harness<'_, Owner>) -> Vec<String> {
     std::mem::take(&mut harness.state_mut().log)
 }
@@ -219,19 +215,22 @@ fn rc_state_machine_view_5_2_one_tab_stop_moved_by_arrows_home_and_end() {
     harness.run();
     // No focus yet and no selection: the current state holds the tab stop.
     harness.press(Key::Tab).run();
-    assert!(focused(&harness, "Review"));
+    assert!(harness.has_focus(Role::Button, "Review"));
     harness.press(Key::ArrowRight).run();
     harness.run();
-    assert!(focused(&harness, "Done"), "the disabled state is skipped");
+    assert!(
+        harness.has_focus(Role::Button, "Done"),
+        "the disabled state is skipped"
+    );
     harness.press(Key::ArrowRight).run();
     harness.run();
-    assert!(focused(&harness, "Done"), "no wrapping");
+    assert!(harness.has_focus(Role::Button, "Done"), "no wrapping");
     harness.press(Key::Home).run();
     harness.run();
-    assert!(focused(&harness, "Draft"));
+    assert!(harness.has_focus(Role::Button, "Draft"));
     harness.press(Key::End).run();
     harness.run();
-    assert!(focused(&harness, "Done"));
+    assert!(harness.has_focus(Role::Button, "Done"));
     assert_eq!(
         take_log(&mut harness),
         Vec::<String>::new(),
@@ -239,7 +238,9 @@ fn rc_state_machine_view_5_2_one_tab_stop_moved_by_arrows_home_and_end() {
     );
     // The next Tab leaves the row for the first transition label.
     harness.press(Key::Tab).run();
-    assert!(!focused(&harness, "Draft") && !focused(&harness, "Review"));
+    assert!(
+        !harness.has_focus(Role::Button, "Draft") && !harness.has_focus(Role::Button, "Review")
+    );
 }
 
 #[test]
@@ -247,11 +248,14 @@ fn rc_state_machine_view_5_2_focus_recovers_when_the_focused_state_goes() {
     let mut harness = sequence(owner());
     harness.run();
     harness.press(Key::Tab).run();
-    assert!(focused(&harness, "Review"));
+    assert!(harness.has_focus(Role::Button, "Review"));
     harness.state_mut().states.remove(1);
     harness.run();
     harness.run();
-    assert!(focused(&harness, "Ready"), "the next neighbour");
+    assert!(
+        harness.has_focus(Role::Button, "Ready"),
+        "the next neighbour"
+    );
     harness.state_mut().states.clear();
     harness.run();
     harness.run();
@@ -399,7 +403,7 @@ fn rc_state_machine_view_4_5_a_longer_label_lays_the_row_out_again() {
     let done = rect(&harness, "Done");
     harness.click(Role::Button, "Draft").run();
     assert!(toggled(&harness, "Draft"));
-    assert!(focused(&harness, "Draft"));
+    assert!(harness.has_focus(Role::Button, "Draft"));
     let long = "Review by everyone who signed up for it this week";
     if let Some(state) = harness.state_mut().states.get_mut(1) {
         state.label = long.to_owned();
@@ -416,7 +420,7 @@ fn rc_state_machine_view_4_5_a_longer_label_lays_the_row_out_again() {
         "later states move over: {done:?} {moved:?}"
     );
     assert!(toggled(&harness, "Draft"), "the selection stays");
-    assert!(focused(&harness, "Draft"), "focus stays");
+    assert!(harness.has_focus(Role::Button, "Draft"), "focus stays");
 }
 
 // RC-STATE-MACHINE-VIEW-4.4: the selected transition's label takes the selected fill; one leaving

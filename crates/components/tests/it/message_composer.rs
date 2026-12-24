@@ -1095,10 +1095,6 @@ fn composed(setup: Compose) -> Harness<'static, Composed> {
     harness
 }
 
-fn rect_of(harness: &Harness<'_, Composed>, role: Role, label: &str) -> egui::Rect {
-    harness.rect_of(role, label)
-}
-
 fn host_button(ui: &mut egui::Ui, label: &str) {
     if ui.add(rusty_components::Button::new(label)).clicked() {
         let label = label.to_owned();
@@ -1128,15 +1124,15 @@ fn rc_message_composer_1_5_6_2_attachments_and_controls() {
                 host_button(ui, "Host last");
             })
     });
-    let input = rect_of(&harness, Role::MultilineTextInput, "Message");
+    let input = harness.rect_of(Role::MultilineTextInput, "Message");
     let attached = harness.rect_of_label("report.pdf attached");
     assert!(
         attached.bottom() <= input.top() + 0.5,
         "attachments above the text box"
     );
-    let first = rect_of(&harness, Role::Button, "Host first");
-    let last = rect_of(&harness, Role::Button, "Host last");
-    let send = rect_of(&harness, Role::Button, "Send");
+    let first = harness.rect_of(Role::Button, "Host first");
+    let last = harness.rect_of(Role::Button, "Host last");
+    let send = harness.rect_of(Role::Button, "Send");
     assert!(
         first.top() >= input.bottom() - 0.5,
         "the controls under the text box"
@@ -1181,7 +1177,7 @@ fn rc_message_composer_3_1_the_banner() {
     });
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let banner = crate::drawing::painted_text(&harness, "Replying to Ana");
-    let input = rect_of(&harness, Role::MultilineTextInput, "Message");
+    let input = harness.rect_of(Role::MultilineTextInput, "Message");
     assert!(
         banner.rect.bottom() <= input.top(),
         "first, above the text box"
@@ -1220,8 +1216,8 @@ fn rc_message_composer_5_6_the_composers_own_sections() {
                 controls.attach(ui);
             })
     });
-    let plus = rect_of(&own, Role::Button, "Add and more");
-    let attach = rect_of(&own, Role::Button, "Attach files");
+    let plus = own.rect_of(Role::Button, "Add and more");
+    let attach = own.rect_of(Role::Button, "Attach files");
     assert!(
         plus.right() <= attach.left() + 0.5,
         "the composer's \"+\" comes first"
@@ -1265,10 +1261,10 @@ fn rc_message_composer_5_6_the_composers_own_sections() {
 #[test]
 fn rc_message_composer_6_3_the_send_button() {
     let editing = composed(|composer| composer.edit(1, "Draft text"));
-    let cancel = rect_of(&editing, Role::Button, "Cancel");
-    let save = rect_of(&editing, Role::Button, "Save");
+    let cancel = editing.rect_of(Role::Button, "Cancel");
+    let save = editing.rect_of(Role::Button, "Save");
     assert!(cancel.right() <= save.left() + 0.5, "Cancel before it");
-    let input = rect_of(&editing, Role::MultilineTextInput, "Message");
+    let input = editing.rect_of(Role::MultilineTextInput, "Message");
     assert!(save.right() > input.center().x, "at the row's end");
 
     let placed = composed(|composer| {
@@ -1282,7 +1278,7 @@ fn rc_message_composer_6_3_the_send_button() {
         .map(|node| node.rect())
         .collect();
     assert_eq!(sends.len(), 1, "drawn once, where placed");
-    let after = rect_of(&placed, Role::Button, "After send");
+    let after = placed.rect_of(Role::Button, "After send");
     assert!(
         sends.iter().all(|send| send.right() <= after.left() + 0.5),
         "{sends:?} {after:?}"

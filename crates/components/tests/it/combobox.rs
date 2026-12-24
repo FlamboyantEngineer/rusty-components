@@ -730,23 +730,10 @@ fn lockable(trigger: rusty_components::MenuTrigger) -> Harness<'static, Locked> 
 
 /// The smallest stroked frame painted around `inner`.
 fn frame_around<S>(harness: &Harness<'_, S>, inner: egui::Rect) -> egui::Rect {
-    fn walk(shape: &egui::Shape, found: &mut Vec<egui::Rect>) {
-        if let egui::Shape::Rect(rect) = shape
-            && rect.stroke.width > 0.0
-        {
-            found.push(rect.rect);
-        } else if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, found);
-            }
-        }
-    }
-    let mut frames = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, &mut frames);
-    }
-    frames
+    painted_rects(&harness.output().shapes)
         .into_iter()
+        .filter(|rect| rect.stroke.width > 0.0)
+        .map(|rect| rect.rect)
         .filter(|frame| frame.contains(inner.center()) && frame.width() >= inner.width())
         .min_by(|a, b| a.area().total_cmp(&b.area()))
         .unwrap_or(inner)

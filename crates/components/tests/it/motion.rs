@@ -8,30 +8,16 @@ use rusty_components::{
 };
 use rusty_theme::Theme;
 
+use super::drawing::painted_rects;
 use super::support::Drive as _;
 
 /// Every filled rectangle drawn this frame, in `color`.
 fn filled_rects(shapes: &[ClippedShape], color: Color32) -> Vec<Rect> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "egui's shapes: only the named ones change here, and epaint adds more"
-    )]
-    fn walk(shape: &Shape, color: Color32, found: &mut Vec<Rect>) {
-        match shape {
-            Shape::Rect(rect) if rect.fill == color => found.push(rect.rect),
-            Shape::Vec(shapes) => {
-                for shape in shapes {
-                    walk(shape, color, found);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in shapes {
-        walk(&clipped.shape, color, &mut found);
-    }
-    found
+    let filled = painted_rects(shapes).into_iter();
+    filled
+        .filter(|rect| rect.fill == color)
+        .map(|rect| rect.rect)
+        .collect()
 }
 
 fn tabs_harness(reduced: bool) -> Harness<'static, usize> {
