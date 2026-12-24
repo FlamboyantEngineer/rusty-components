@@ -14,7 +14,7 @@ use self::salts::Salt;
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     DropPosition, Glyph,
-    common::{drag_dropped, focus_visible, galley, paint_focus_inset, touch},
+    common::{drag_dropped, focus_visible, galley, paint_focus_inset, reorder::alt_step, touch},
     menu::{Menu, MenuItem, context_menu_opened},
     strings,
     text::Badge,
@@ -552,18 +552,10 @@ impl Strip<'_> {
         index: usize,
         count: usize,
     ) -> Option<(usize, usize, DropPosition)> {
-        let (back, forward) = ui.input_mut(|input| {
-            (
-                input.consume_key(Modifiers::ALT, Key::ArrowLeft),
-                input.consume_key(Modifiers::ALT, Key::ArrowRight),
-            )
-        });
-        if back && index > 0 {
-            self.tab_move(index, index - 1, DropPosition::Before)
-        } else if forward && index + 1 < count {
-            self.tab_move(index, index + 1, DropPosition::After)
-        } else {
-            None
+        match alt_step(ui, Key::ArrowLeft, Key::ArrowRight)? {
+            false if index > 0 => self.tab_move(index, index - 1, DropPosition::Before),
+            true if index + 1 < count => self.tab_move(index, index + 1, DropPosition::After),
+            _ => None,
         }
     }
 

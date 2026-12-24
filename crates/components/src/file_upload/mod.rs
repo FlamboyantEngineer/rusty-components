@@ -400,7 +400,7 @@ impl<'a> FileUpload<'a> {
         let locked = !enabled || self.read_only;
         // A drag let go while no list drew is over (RC-FOCUS-3.3).
         if crate::common::drag::over(ui.ctx()) {
-            memory.drag = None;
+            memory.drag.retain(|_| false);
         }
         // A new list is the owner's answer: the files handed on count again from it.
         let key = egui::util::hash(self.files.iter().map(|file| &file.id).collect::<Vec<_>>());
@@ -409,7 +409,7 @@ impl<'a> FileUpload<'a> {
             memory.handed = 0;
             // A file removed during its drag takes the drag with it (RC-FILE-UPLOAD-3.10).
             let listed = |key: &String| self.files.iter().any(|file| file.id == *key);
-            memory.drag = memory.drag.take().filter(listed);
+            memory.drag.retain(listed);
         }
         let (max_files, listed) = (self.rules.max_files, self.files.len());
         let places =
@@ -857,9 +857,7 @@ pub(crate) struct Memory {
     /// Focus the command this frame.
     pub focus_command: bool,
     /// The file being dragged by its handle.
-    pub drag: Option<String>,
-    /// The file whose drag ended this frame.
-    pub dropped: Option<String>,
+    pub drag: crate::common::reorder::RowDrag,
     /// The removed file and its place, until the owner drops it from the list.
     pub removing: Option<(String, usize)>,
     /// The remove button to focus once the removed row is gone.

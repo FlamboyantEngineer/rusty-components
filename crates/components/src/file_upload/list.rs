@@ -2,8 +2,8 @@
 //! progress or error, the owner's actions and a remove button (RC-FILE-UPLOAD-3).
 
 use egui::{
-    Align, FocusDirection, Id, Key, Layout, Margin, Rect, Response, Sense, Stroke, TextFormat, Ui,
-    UiBuilder, Vec2, WidgetInfo,
+    Align, Id, Key, Layout, Margin, Rect, Response, Sense, Stroke, TextFormat, Ui, UiBuilder, Vec2,
+    WidgetInfo,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextWrapping},
@@ -14,7 +14,7 @@ use rusty_theme::{Size, Theme};
 use super::{FileStatus, FileUploadItem, FileUploadMove, Memory, file_glyph, tinted};
 use crate::{
     Button, DragHandle, DropPosition, Glyph, InlineError, ProgressBar,
-    common::drag_dropped,
+    common::reorder::{RowDrag, alt_step, drop_line, row_under_pointer},
     overlay::announcer::{Announcer, Politeness},
     strings,
 };
@@ -115,8 +115,7 @@ pub(super) fn show(
     if options.reorderable && options.enabled && moved.is_none() {
         moved = drag_feedback(ui, files, &rows, memory);
     } else {
-        memory.drag = None;
-        memory.dropped = None;
+        memory.drag = RowDrag::default();
     }
     if let Some(step) = &moved
         && let (Some(from), Some(to)) = (
@@ -176,7 +175,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
     } else {
         egui::Color32::TRANSPARENT
     };
-    let dragging = memory.drag.as_deref() == Some(file.id.as_str());
+    let dragging = memory.drag.is(&file.id);
     let radius = rusty_theme::radius(tokens.radius);
     // `padding: 4px 4px 4px 8px`, 4px at the start beside a handle.
     let start = if options.reorderable { 4 } else { 8 };
@@ -212,13 +211,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
                         .tab_stop(true)
                         .enabled(options.enabled),
                 );
-                if handle.drag_started() {
-                    memory.drag = Some(file.id.clone());
-                }
-                if handle.drag_stopped() {
-                    let drag = memory.drag.take();
-                    memory.dropped = drag.filter(|_| drag_dropped(&handle));
-                }
+                memory.drag.follow(&handle, &file.id);
                 keyed_widgets.push(handle);
             }
             preview(ui, file, options.preview);
@@ -286,24 +279,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
         || keyed_widgets.iter().any(Response::has_focus);
     let mut keyed = None;
     if options.reorderable && options.enabled && focus_in_row && !ui.ctx().text_edit_focused() {
-        keyed = ui.input(|input| {
-            let only_alt = input.modifiers.alt
-                && !input.modifiers.shift
-                && !input.modifiers.command
-                && !input.modifiers.ctrl;
-            if !only_alt {
-                None
-            } else if input.key_pressed(Key::ArrowUp) {
-                Some(false)
-            } else if input.key_pressed(Key::ArrowDown) {
-                Some(true)
-            } else {
-                None
-            }
-        });
-        if keyed.is_some() {
-            ui.memory_mut(|memory| memory.move_focus(FocusDirection::None));
-        }
+        keyed = alt_step(ui, Key::ArrowUp, Key::ArrowDown);
     }
     Row {
         rect,
@@ -393,17 +369,8 @@ fn drag_feedback(
     rows: &[Rect],
     memory: &mut Memory,
 ) -> Option<FileUploadMove> {
-    let pointer = crate::common::layer::interact_pos(ui);
-    let target = pointer.and_then(|pointer| {
-        rows.iter()
-            .position(|rect| rect.y_range().contains(pointer.y))
-    });
-    let dragged = memory
-        .dropped
-        .take()
-        .map(|id| (id, true))
-        .or_else(|| memory.drag.clone().map(|id| (id, false)))?;
-    let (key, dropped) = dragged;
+    let (key, dropped) = memory.drag.moving()?;
+    let target = row_under_pointer(ui, rows.iter().copied());
     // A file removed or replaced during the drag is never moved.
     let from = files.iter().position(|file| file.id == key)?;
     let to = target.filter(|to| *to != from)?;
@@ -419,14 +386,8 @@ fn drag_feedback(
             position,
         });
     }
-    let rect = *rows.get(to)?;
-    let y = match position {
-        DropPosition::Before => rect.min.y,
-        DropPosition::After => rect.max.y,
-    };
-    let theme = Theme::of(ui);
-    ui.painter()
-        .hline(rect.x_range(), y, Stroke::new(2.0, theme.accent()));
+    // `border-color: accent; box-shadow: 0 1px 0 accent`: two pixels over the edge.
+    drop_line(ui, *rows.get(to)?, to > from, (2.0, 0.0));
     ui.ctx().request_repaint();
     None
 }
