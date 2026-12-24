@@ -12,7 +12,7 @@ pub use sequence::{
 };
 pub use sequence_layout::{SequenceDensity, SequenceGeometry, SequenceSize};
 
-use crate::{Tone, strings};
+use crate::{Tone, common::setters, strings};
 
 /// A state (`StateMachineState`).
 #[derive(Clone, Debug, PartialEq)]
@@ -75,25 +75,16 @@ impl StateMachineState {
         self
     }
 
-    /// A structural count (`count`).
-    #[must_use]
-    pub fn count(mut self, count: u32) -> Self {
-        self.count = Some(count);
-        self
-    }
-
-    /// A notification count (`notificationCount`).
-    #[must_use]
-    pub fn notification_count(mut self, count: u32) -> Self {
-        self.notification_count = Some(count);
-        self
-    }
-
-    /// What the shown count is read as (`countLabel`).
-    #[must_use]
-    pub fn count_label(mut self, label: impl Into<String>) -> Self {
-        self.count_label = Some(label.into());
-        self
+    setters! {
+        /// A structural count (`count`).
+        #[must_use]
+        count(count: u32) = Some(count);
+        /// A notification count (`notificationCount`).
+        #[must_use]
+        notification_count(count: u32) = Some(count);
+        /// What the shown count is read as (`countLabel`).
+        #[must_use]
+        count_label(label: impl Into<String>) = Some(label.into());
     }
 
     /// Marks a state the machine ends in (`isFinal`).
@@ -146,18 +137,13 @@ impl StateMachineTransition {
         }
     }
 
-    /// Its description, read on its sequence label.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Its label.
-    #[must_use]
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
+    setters! {
+        /// Its description, read on its sequence label.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// Its label.
+        #[must_use]
+        label(label: impl Into<String>) = Some(label.into());
     }
 
     /// Its label, unless that is blank: a transition without one draws no label.

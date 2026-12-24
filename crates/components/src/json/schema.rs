@@ -12,7 +12,7 @@ use super::{
     tree::{Content, Node, Scalar, Step},
     value::{is_equal, to_text},
 };
-use crate::strings;
+use crate::{common::setters, strings};
 
 /// A JSON Schema `type`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -183,39 +183,22 @@ impl JsonSchema {
         self
     }
 
-    /// `items`: the schema of every array item.
-    #[must_use]
-    pub fn items(mut self, schema: JsonSchema) -> Self {
-        self.items = Some(Box::new(schema));
-        self
-    }
-
-    /// `minimum`, compared by its decimal spelling.
-    #[must_use]
-    pub fn minimum(mut self, minimum: f64) -> Self {
-        self.minimum = Some(minimum);
-        self
-    }
-
-    /// `maximum`, compared by its decimal spelling.
-    #[must_use]
-    pub fn maximum(mut self, maximum: f64) -> Self {
-        self.maximum = Some(maximum);
-        self
-    }
-
-    /// `minLength`, in characters.
-    #[must_use]
-    pub fn min_length(mut self, length: usize) -> Self {
-        self.min_length = Some(length);
-        self
-    }
-
-    /// `maxLength`, in characters.
-    #[must_use]
-    pub fn max_length(mut self, length: usize) -> Self {
-        self.max_length = Some(length);
-        self
+    setters! {
+        /// `items`: the schema of every array item.
+        #[must_use]
+        items(schema: JsonSchema) = Some(Box::new(schema));
+        /// `minimum`, compared by its decimal spelling.
+        #[must_use]
+        minimum(minimum: f64) = Some(minimum);
+        /// `maximum`, compared by its decimal spelling.
+        #[must_use]
+        maximum(maximum: f64) = Some(maximum);
+        /// `minLength`, in characters.
+        #[must_use]
+        min_length(length: usize) = Some(length);
+        /// `maxLength`, in characters.
+        #[must_use]
+        max_length(length: usize) = Some(length);
     }
 
     /// `pattern`: a regular expression a string must match somewhere. A pattern that is not a
@@ -228,32 +211,19 @@ impl JsonSchema {
         self
     }
 
-    /// `minItems`.
-    #[must_use]
-    pub fn min_items(mut self, count: usize) -> Self {
-        self.min_items = Some(count);
-        self
-    }
-
-    /// `maxItems`.
-    #[must_use]
-    pub fn max_items(mut self, count: usize) -> Self {
-        self.max_items = Some(count);
-        self
-    }
-
-    /// `description`: documentation in completions and hover tips.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// `default`: offered as a value completion and as a new key's starting value.
-    #[must_use]
-    pub fn default_value(mut self, value: impl Into<Value>) -> Self {
-        self.default = Some(value.into());
-        self
+    setters! {
+        /// `minItems`.
+        #[must_use]
+        min_items(count: usize) = Some(count);
+        /// `maxItems`.
+        #[must_use]
+        max_items(count: usize) = Some(count);
+        /// `description`: documentation in completions and hover tips.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// `default`: offered as a value completion and as a new key's starting value.
+        #[must_use]
+        default_value(value: impl Into<Value>) => default = Some(value.into());
     }
 
     /// A hash of everything that decides what the schema checks: a host may build it again every

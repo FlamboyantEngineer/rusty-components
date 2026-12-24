@@ -8,11 +8,14 @@ use rusty_theme::{Size, Theme};
 
 use super::view::{self, SurfaceOptions};
 use super::{RichTextController, RichTextDocument};
-use crate::field::{
-    Field, FieldContext, FieldReport, FrameState, LabelLayout, Validation, ValidationStatus,
-    control_frame_shapes,
-};
 use crate::field_value::{Baseline, Step, restore_button};
+use crate::{
+    common::setters,
+    field::{
+        Field, FieldContext, FieldReport, FrameState, LabelLayout, Validation, ValidationStatus,
+        control_frame_shapes,
+    },
+};
 
 /// Draws chrome with the editor's controller: the toolbar row, or what follows the document.
 type Chrome<'a> = Box<dyn FnMut(&mut Ui, &mut RichTextController<'_>) + 'a>;
@@ -108,67 +111,30 @@ impl<'a> RichTextEditor<'a> {
         }
     }
 
-    /// The committed document, which the caller controls: the field is dirty while the value
-    /// differs from it, and restore puts it back.
-    pub fn committed(mut self, committed: &'a RichTextDocument) -> Self {
-        self.committed = Some(committed);
-        self
-    }
-
-    /// Muted text an empty document shows (RC-RICH-TEXT-EDITOR-1.4).
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Help text under the field.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
-    /// button's tooltip (RC-FIELD-1.7).
-    pub fn help(mut self, help: impl Into<String>) -> Self {
-        self.help.text = Some(help.into());
-        self
-    }
-
-    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
-    pub fn help_button(mut self, show: bool) -> Self {
-        self.help.button = show;
-        self
-    }
-
-    /// Where the label sits.
-    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Requires content: an empty document is invalid (RC-RICH-TEXT-EDITOR-4.1).
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// Keeps the document readable, focusable and selectable but refuses every edit.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// Disables the editor: no edits and out of the tab sequence. `ui.add_enabled_ui` does the
-    /// same.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Marks the field invalid, as a host's own check does.
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
+    setters! {
+        /// The committed document, which the caller controls: the field is dirty while the value
+        /// differs from it, and restore puts it back.
+        committed(committed: &'a RichTextDocument) = Some(committed);
+        /// Muted text an empty document shows (RC-RICH-TEXT-EDITOR-1.4).
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// Help text under the field.
+        description(description: impl Into<String>) = Some(description.into());
+        /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
+        /// button's tooltip (RC-FIELD-1.7).
+        help(help: impl Into<String>) => help.text = Some(help.into());
+        /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
+        help_button(show: bool) => help.button = show;
+        /// Where the label sits.
+        label_layout(layout: LabelLayout) => layout = layout;
+        /// Requires content: an empty document is invalid (RC-RICH-TEXT-EDITOR-4.1).
+        required(required: bool) = required;
+        /// Keeps the document readable, focusable and selectable but refuses every edit.
+        read_only(read_only: bool) = read_only;
+        /// Disables the editor: no edits and out of the tab sequence. `ui.add_enabled_ui` does the
+        /// same.
+        enabled(enabled: bool) = enabled;
+        /// Marks the field invalid, as a host's own check does.
+        invalid(invalid: bool) = invalid;
     }
 
     /// The field's width; 640 pixels by default (`.ui-field.ui-rich-text-editor { width: 640px }`),
@@ -185,27 +151,17 @@ impl<'a> RichTextEditor<'a> {
         self
     }
 
-    /// Shows a restore button while the document differs from the committed one.
-    pub fn show_restore_button(mut self, show: bool) -> Self {
-        self.show_restore_button = show;
-        self
-    }
-
-    /// Draws a row above the document, such as a [`FormatToolbar`](super::FormatToolbar)
-    /// (RC-RICH-TEXT-EDITOR-1.5), with the editor's controller (`toolbar`).
-    pub fn toolbar(
-        mut self,
-        toolbar: impl FnMut(&mut Ui, &mut RichTextController<'_>) + 'a,
-    ) -> Self {
-        self.toolbar = Some(Box::new(toolbar));
-        self
-    }
-
-    /// Draws chrome after the document, with the editor's controller, such as a
-    /// [`SelectionToolbar`](super::SelectionToolbar) (ui-components' `children`).
-    pub fn chrome(mut self, chrome: impl FnMut(&mut Ui, &mut RichTextController<'_>) + 'a) -> Self {
-        self.chrome = Some(Box::new(chrome));
-        self
+    setters! {
+        /// Shows a restore button while the document differs from the committed one.
+        show_restore_button(show: bool) = show;
+        /// Draws a row above the document, such as a [`FormatToolbar`](super::FormatToolbar)
+        /// (RC-RICH-TEXT-EDITOR-1.5), with the editor's controller (`toolbar`).
+        toolbar(toolbar: impl FnMut(&mut Ui, &mut RichTextController<'_>) + 'a)
+            = Some(Box::new(toolbar));
+        /// Draws chrome after the document, with the editor's controller, such as a
+        /// [`SelectionToolbar`](super::SelectionToolbar) (ui-components' `children`).
+        chrome(chrome: impl FnMut(&mut Ui, &mut RichTextController<'_>) + 'a)
+            = Some(Box::new(chrome));
     }
 
     /// Names the field's kept state (document, history, scroll); its label by default.

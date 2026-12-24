@@ -6,7 +6,10 @@ mod pairing;
 
 use std::collections::HashMap;
 
-use crate::diff::{DiffKind, DiffWork, WordDiffHunk, diff_sequences, diff_words};
+use crate::{
+    common::setters,
+    diff::{DiffKind, DiffWork, WordDiffHunk, diff_sequences, diff_words},
+};
 use pairing::{MAX_PAIRING_WORK, pair_similar};
 
 /// The kind of a document block.
@@ -154,18 +157,13 @@ impl DocumentBlock {
         Self::new(DocumentBlockType::Code, text)
     }
 
-    /// Sets the block's id.
-    #[must_use]
-    pub fn id(mut self, id: impl Into<BlockId>) -> Self {
-        self.id = Some(id.into());
-        self
-    }
-
-    /// Sets the heading level or list depth.
-    #[must_use]
-    pub fn level(mut self, level: u32) -> Self {
-        self.level = Some(level);
-        self
+    setters! {
+        /// Sets the block's id.
+        #[must_use]
+        id(id: impl Into<BlockId>) = Some(id.into());
+        /// Sets the heading level or list depth.
+        #[must_use]
+        level(level: u32) = Some(level);
     }
 
     /// Adds an inline mark.

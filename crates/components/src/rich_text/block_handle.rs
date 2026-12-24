@@ -8,13 +8,13 @@ use rusty_theme::{Size, Theme};
 
 use super::engine::BlockId;
 use super::{BlockDirection, RichTextCommand, RichTextController, block_items, wrap_items};
-use crate::button::Button;
 use crate::common::{
     drag,
     layer::{in_layer, latest_pos, painter_over, pointer_over},
 };
 use crate::glyph::Glyph;
 use crate::menu::{DropdownMenu, MenuItem};
+use crate::{button::Button, common::setters};
 
 /// `blockActions`: labels a block's menu button.
 const BLOCK_ACTIONS: &str = "Block actions";
@@ -92,16 +92,11 @@ impl BlockHandle {
         }
     }
 
-    /// Whether the handle has the grip, and dragging (RC-RICH-TEXT-EDITOR-9.4); on by default.
-    pub fn grip(mut self, grip: bool) -> Self {
-        self.grip = grip;
-        self
-    }
-
-    /// Whether the handle has the menu button; on by default.
-    pub fn menu(mut self, menu: bool) -> Self {
-        self.menu = menu;
-        self
+    setters! {
+        /// Whether the handle has the grip, and dragging (RC-RICH-TEXT-EDITOR-9.4); on by default.
+        grip(grip: bool) = grip;
+        /// Whether the handle has the menu button; on by default.
+        menu(menu: bool) = menu;
     }
 
     /// The gutter the surface keeps for these controls (`data-gutter`):

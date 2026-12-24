@@ -23,7 +23,7 @@ pub use inline::{
 };
 pub use rows::{TextDiffChange, TextDiffCounts, TextDiffLine};
 
-use crate::common::reveal::RevealingScroll as _;
+use crate::common::{reveal::RevealingScroll as _, setters};
 use crate::{
     Button, Variant,
     common::{focus_visible, memory::memo, paint_focus_inset},
@@ -125,16 +125,11 @@ impl<'a> TextDiff<'a> {
         }
     }
 
-    /// Unified (the default) or split (RC-TEXT-DIFF-1.3, 1.4).
-    pub fn layout(mut self, layout: TextDiffLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Unchanged lines kept beside each change; 3 by default (RC-TEXT-DIFF-1.6).
-    pub fn context(mut self, context: usize) -> Self {
-        self.context = context;
-        self
+    setters! {
+        /// Unified (the default) or split (RC-TEXT-DIFF-1.3, 1.4).
+        layout(layout: TextDiffLayout) = layout;
+        /// Unchanged lines kept beside each change; 3 by default (RC-TEXT-DIFF-1.6).
+        context(context: usize) = context;
     }
 
     /// Tells diffs of the same texts apart.
@@ -143,22 +138,13 @@ impl<'a> TextDiff<'a> {
         self
     }
 
-    /// Names the diff's group (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// The panes' greatest height before they scroll; 360 by default (`max-height: 360px`).
-    pub fn max_height(mut self, height: f32) -> Self {
-        self.max_height = height;
-        self
-    }
-
-    /// Draws widgets under lines (RC-TEXT-DIFF-1.7).
-    pub fn line_widget(mut self, widget: LineWidget<'a>) -> Self {
-        self.line_widget = Some(widget);
-        self
+    setters! {
+        /// Names the diff's group (`aria-label`).
+        label(label: impl Into<String>) = Some(label.into());
+        /// The panes' greatest height before they scroll; 360 by default (`max-height: 360px`).
+        max_height(height: f32) = height;
+        /// Draws widgets under lines (RC-TEXT-DIFF-1.7).
+        line_widget(widget: LineWidget<'a>) = Some(widget);
     }
 
     /// Draws the diff.

@@ -11,7 +11,10 @@ use std::ops::Range;
 use egui::{Align, Galley, IdSalt, Layout, Pos2, Rect, Response, Sense, Ui, UiBuilder, pos2, vec2};
 use rusty_theme::Theme;
 
-use crate::common::layer::{in_layer, on_top};
+use crate::common::{
+    layer::{in_layer, on_top},
+    setters,
+};
 
 pub use margin::{
     AnnotationCardState, AnnotationMargin, AnnotationMarkerState, AnnotationPresentation,
@@ -214,16 +217,11 @@ impl<'a> AnnotationLayer<'a> {
         }
     }
 
-    /// The current annotation, held by the owner (`currentKey`); `None` for none.
-    pub fn current(mut self, current: &'a mut Option<String>) -> Self {
-        self.current = Some(current);
-        self
-    }
-
-    /// The annotation current at first, while the layer holds it (`defaultCurrentKey`).
-    pub fn default_current(mut self, id: impl Into<String>) -> Self {
-        self.default_current = Some(id.into());
-        self
+    setters! {
+        /// The current annotation, held by the owner (`currentKey`); `None` for none.
+        current(current: &'a mut Option<String>) = Some(current);
+        /// The annotation current at first, while the layer holds it (`defaultCurrentKey`).
+        default_current(id: impl Into<String>) = Some(id.into());
     }
 
     /// Shows the content alone, with the marks over it.

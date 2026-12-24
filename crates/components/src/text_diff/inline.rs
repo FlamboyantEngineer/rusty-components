@@ -5,7 +5,10 @@ use egui::text::{LayoutJob, TextFormat};
 use egui::{Response, Sense, Stroke, Ui, WidgetInfo, accesskit::Role};
 use rusty_theme::{Theme, Weight};
 
-use crate::diff::{DiffKind, diff_words};
+use crate::{
+    common::setters,
+    diff::{DiffKind, diff_words},
+};
 
 /// What a segment of an inline diff is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -165,18 +168,13 @@ impl<'a> InlineTextDiff<'a> {
         }
     }
 
-    /// What the diff shows.
-    #[must_use]
-    pub fn view(mut self, view: InlineTextDiffView) -> Self {
-        self.view = view;
-        self
-    }
-
-    /// The whole text after the change, for the final view of an excerpt.
-    #[must_use]
-    pub fn final_text(mut self, text: &'a str) -> Self {
-        self.final_text = Some(text);
-        self
+    setters! {
+        /// What the diff shows.
+        #[must_use]
+        view(view: InlineTextDiffView) = view;
+        /// The whole text after the change, for the final view of an excerpt.
+        #[must_use]
+        final_text(text: &'a str) = Some(text);
     }
 
     /// Draws the diff as wrapping text.

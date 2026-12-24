@@ -19,7 +19,7 @@ use crate::{
     common::{
         focus_visible,
         memory::{recall, remember},
-        paint_focus_inset,
+        paint_focus_inset, setters,
     },
     sideways_scroll::scroll_sideways,
     strings,
@@ -126,59 +126,26 @@ impl<'a> CodeBlock<'a> {
         self
     }
 
-    /// The header's title; the language, or "Code" or "Terminal", by default.
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-
-    /// The code's language, which also picks its highlighting (`json`, `ts`, `py`, `sh`…).
-    pub fn language(mut self, language: impl Into<String>) -> Self {
-        self.language = Some(language.into());
-        self
-    }
-
-    /// Code (the default) or a terminal of commands and output.
-    pub fn variant(mut self, variant: CodeBlockVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// A terminal block's prompt; `$` by default.
-    pub fn prompt(mut self, prompt: impl Into<String>) -> Self {
-        self.prompt = prompt.into();
-        self
-    }
-
-    /// Numbers the lines, from `first` (1 by default, `firstLineNumber`).
-    pub fn line_numbers(mut self, on: bool) -> Self {
-        self.line_numbers = on;
-        self
-    }
-
-    /// The first line's number.
-    pub fn first_line_number(mut self, first: usize) -> Self {
-        self.first_line_number = first;
-        self
-    }
-
-    /// Wraps long lines (`wrap="soft"`) instead of scrolling sideways.
-    pub fn wrap(mut self, wrap: bool) -> Self {
-        self.wrap = wrap;
-        self
-    }
-
-    /// The small size: tighter padding and one step smaller type (`size="sm"`).
-    pub fn small(mut self, small: bool) -> Self {
-        self.small = small;
-        self
-    }
-
-    /// The caller's tokens of the code, covering it exactly in order, in place of the language's
-    /// highlighting (`tokenize`).
-    pub fn tokens(mut self, tokens: &'a [CodeToken]) -> Self {
-        self.tokens = Some(tokens);
-        self
+    setters! {
+        /// The header's title; the language, or "Code" or "Terminal", by default.
+        title(title: impl Into<String>) = Some(title.into());
+        /// The code's language, which also picks its highlighting (`json`, `ts`, `py`, `sh`…).
+        language(language: impl Into<String>) = Some(language.into());
+        /// Code (the default) or a terminal of commands and output.
+        variant(variant: CodeBlockVariant) = variant;
+        /// A terminal block's prompt; `$` by default.
+        prompt(prompt: impl Into<String>) = prompt.into();
+        /// Numbers the lines, from `first` (1 by default, `firstLineNumber`).
+        line_numbers(on: bool) = on;
+        /// The first line's number.
+        first_line_number(first: usize) = first;
+        /// Wraps long lines (`wrap="soft"`) instead of scrolling sideways.
+        wrap(wrap: bool) = wrap;
+        /// The small size: tighter padding and one step smaller type (`size="sm"`).
+        small(small: bool) = small;
+        /// The caller's tokens of the code, covering it exactly in order, in place of the language's
+        /// highlighting (`tokenize`).
+        tokens(tokens: &'a [CodeToken]) = Some(tokens);
     }
 
     /// Shows Apply, named `label` (or "Apply"), which reports the block's value in `applied`.

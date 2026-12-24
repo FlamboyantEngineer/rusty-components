@@ -9,7 +9,7 @@ use std::sync::Arc;
 use egui::{Align2, Rect, Response, Sense, Ui, Widget, WidgetInfo, accesskit::Role, vec2};
 use rusty_theme::Theme;
 
-use crate::common::{access::widget_info, memory::memo};
+use crate::common::{access::widget_info, memory::memo, setters};
 use crate::layout::size_or;
 use crate::strings;
 use crate::symbol::{SymbolFrame, dark_runs, paint_runs, paint_symbol_frame};
@@ -215,16 +215,11 @@ impl Barcode {
         self
     }
 
-    /// Shows the human-readable value under the bars, check digit included.
-    pub fn show_value(mut self, show: bool) -> Self {
-        self.show_value = show;
-        self
-    }
-
-    /// Names the image instead of `<format> barcode: <value>` (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
+    setters! {
+        /// Shows the human-readable value under the bars, check digit included.
+        show_value(show: bool) = show;
+        /// Names the image instead of `<format> barcode: <value>` (`aria-label`).
+        label(label: impl Into<String>) = Some(label.into());
     }
 
     /// The encoded value, encoded again only when the value or the format changes.

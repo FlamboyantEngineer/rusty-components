@@ -16,7 +16,7 @@ pub use blocks::{ConflictMarkers, MergeConflictResolution, MergeViewResult, merg
 
 use crate::{
     Button, MergeChunkKind, Textarea, Variant,
-    common::memory::memo,
+    common::{memory::memo, setters},
     comparison::{
         Line, Metrics, Pane, ROW, Step, change_navigation, code_line, header_strip, paint_filler,
     },
@@ -125,23 +125,14 @@ impl<'a> MergeView<'a> {
         self
     }
 
-    /// Draws the base between the sides; on by default (RC-MERGE-VIEW-1.1).
-    pub fn show_base(mut self, show: bool) -> Self {
-        self.show_base = show;
-        self
-    }
-
-    /// Names the view's group.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Holds each conflict's resolution in order (`resolutions`): a missing one is unresolved,
-    /// an extra one ignored (RC-MERGE-VIEW-2.6).
-    pub fn resolutions(mut self, resolutions: &'a mut Vec<MergeConflictResolution>) -> Self {
-        self.resolutions = Some(resolutions);
-        self
+    setters! {
+        /// Draws the base between the sides; on by default (RC-MERGE-VIEW-1.1).
+        show_base(show: bool) = show;
+        /// Names the view's group.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Holds each conflict's resolution in order (`resolutions`): a missing one is unresolved,
+        /// an extra one ignored (RC-MERGE-VIEW-2.6).
+        resolutions(resolutions: &'a mut Vec<MergeConflictResolution>) = Some(resolutions);
     }
 
     fn markers(&self) -> ConflictMarkers {

@@ -7,10 +7,10 @@ use rusty_theme::Size;
 
 use super::engine::BlockId;
 use super::{RichTextCommand, RichTextController, block_items, wrap_items};
-use crate::button::Button;
 use crate::completion_list::{Completion, CompletionList, ListKeys, score_completion};
 use crate::glyph::Glyph;
 use crate::menu::{DropdownMenu, MenuItem};
+use crate::{button::Button, common::setters};
 
 /// `divider`: the horizontal rule between blocks.
 const DIVIDER: &str = "Divider";
@@ -51,16 +51,11 @@ impl InsertMenuItem {
         }
     }
 
-    /// A short explanation shown beside the label.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// A glyph before the label in the insert button's menu.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
+    setters! {
+        /// A short explanation shown beside the label.
+        description(description: impl Into<String>) = Some(description.into());
+        /// A glyph before the label in the insert button's menu.
+        glyph(glyph: Glyph) = Some(glyph);
     }
 
     /// Other words that find the entry.

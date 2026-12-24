@@ -23,7 +23,7 @@ use crate::{
     common::{
         focus_visible,
         memory::{load, memo, recall, remember, store},
-        paint_focus_inset,
+        paint_focus_inset, setters,
     },
     sideways_scroll::scroll_sideways,
     strings,
@@ -205,22 +205,13 @@ impl<'a> MathPreview<'a> {
         }
     }
 
-    /// Inline (the default) or display math.
-    pub fn display(mut self, display: MathDisplay) -> Self {
-        self.display = display;
-        self
-    }
-
-    /// Typesets with `renderer` instead of [`render_latex_math`].
-    pub fn renderer(mut self, renderer: MathRenderer<'a>) -> Self {
-        self.renderer = Some(renderer);
-        self
-    }
-
-    /// The longest source typeset, in characters; 10000 by default.
-    pub fn max_length(mut self, max_length: usize) -> Self {
-        self.max_length = max_length;
-        self
+    setters! {
+        /// Inline (the default) or display math.
+        display(display: MathDisplay) = display;
+        /// Typesets with `renderer` instead of [`render_latex_math`].
+        renderer(renderer: MathRenderer<'a>) = Some(renderer);
+        /// The longest source typeset, in characters; 10000 by default.
+        max_length(max_length: usize) = max_length;
     }
 
     /// Names the preview's kept state; its place by default.

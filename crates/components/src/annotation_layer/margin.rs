@@ -2,7 +2,7 @@
 //! or a marker per annotation that opens its card (`annotation-margin.tsx`,
 //! RC-ANNOTATION-LAYER-2).
 
-use crate::common::access;
+use crate::common::{access, setters};
 use std::collections::{BTreeSet, HashMap};
 
 use egui::{
@@ -142,23 +142,14 @@ impl<'a> AnnotationMargin<'a> {
         self
     }
 
-    /// Cards for every annotation, or a marker for each (`presentation`).
-    pub fn presentation(mut self, presentation: AnnotationPresentation) -> Self {
-        self.presentation = presentation;
-        self
-    }
-
-    /// What the cards before the current one do where they do not fit above it (`crowding`).
-    pub fn crowding(mut self, crowding: CardCrowding) -> Self {
-        self.crowding = crowding;
-        self
-    }
-
-    /// The annotations whose cards are open in the icons presentation, held by the owner
-    /// (`openKeys`).
-    pub fn open(mut self, open: &'a mut BTreeSet<String>) -> Self {
-        self.open = Some(open);
-        self
+    setters! {
+        /// Cards for every annotation, or a marker for each (`presentation`).
+        presentation(presentation: AnnotationPresentation) = presentation;
+        /// What the cards before the current one do where they do not fit above it (`crowding`).
+        crowding(crowding: CardCrowding) = crowding;
+        /// The annotations whose cards are open in the icons presentation, held by the owner
+        /// (`openKeys`).
+        open(open: &'a mut BTreeSet<String>) = Some(open);
     }
 
     /// The cards open at first, while the margin holds them (`defaultOpenKeys`).
@@ -167,28 +158,18 @@ impl<'a> AnnotationMargin<'a> {
         self
     }
 
-    /// Where each card or entry starts, in points from the margin's start edge; `None` leaves it
-    /// where the margin puts it (`getInlineOffset`).
-    pub fn inline_offset(mut self, inset: impl Fn(&Annotation) -> Option<f32> + 'a) -> Self {
-        self.inset = Some(Box::new(inset));
-        self
-    }
-
-    /// A marker's glyph in the icons presentation; `None`, or no function, shows its number
-    /// (`renderMarker`).
-    pub fn marker(
-        mut self,
-        marker: impl Fn(&Annotation, AnnotationMarkerState) -> Option<Glyph> + 'a,
-    ) -> Self {
-        self.marker = Some(Box::new(marker));
-        self
-    }
-
-    /// Makes no annotation current once focus leaves the margin and its popups
-    /// (`clearsCurrentOnBlur`).
-    pub fn clears_current_on_blur(mut self, clears: bool) -> Self {
-        self.clears_current_on_blur = clears;
-        self
+    setters! {
+        /// Where each card or entry starts, in points from the margin's start edge; `None` leaves it
+        /// where the margin puts it (`getInlineOffset`).
+        inline_offset(inset: impl Fn(&Annotation) -> Option<f32> + 'a)
+            => inset = Some(Box::new(inset));
+        /// A marker's glyph in the icons presentation; `None`, or no function, shows its number
+        /// (`renderMarker`).
+        marker(marker: impl Fn(&Annotation, AnnotationMarkerState) -> Option<Glyph> + 'a)
+            = Some(Box::new(marker));
+        /// Makes no annotation current once focus leaves the margin and its popups
+        /// (`clearsCurrentOnBlur`).
+        clears_current_on_blur(clears: bool) = clears;
     }
 
     /// The open cards: the owner's or the margin's own.

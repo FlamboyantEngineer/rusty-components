@@ -8,7 +8,10 @@ use std::fmt;
 use egui::{Id, Key, Modifiers, Response, RichText, Ui, WidgetInfo, vec2};
 use rusty_theme::Theme;
 
-use crate::common::access::{accesskit_node, widget_info};
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    setters,
+};
 use crate::{
     CodeDiagnostic, CodeEditor, CodeTokenizer, Completion, FieldContext, FieldReport, Issue,
     Validation,
@@ -160,23 +163,14 @@ impl<'a> ExpressionField<'a> {
 
     field_option_setters!();
 
-    /// The committed source, which the caller controls: the field is dirty while the source
-    /// differs from it. Without it the field keeps the source it last committed.
-    pub fn committed(mut self, committed: &'a str) -> Self {
-        self.committed = Some(committed);
-        self
-    }
-
-    /// The host's evaluation, shown after the source (RC-EXPRESSION-FIELD-2).
-    pub fn result(mut self, result: &'a ExpressionResult) -> Self {
-        self.result = Some(result);
-        self
-    }
-
-    /// The expression language: splits the source into tokens for highlighting.
-    pub fn tokenize(mut self, tokenize: CodeTokenizer<'a>) -> Self {
-        self.tokenize = Some(tokenize);
-        self
+    setters! {
+        /// The committed source, which the caller controls: the field is dirty while the source
+        /// differs from it. Without it the field keeps the source it last committed.
+        committed(committed: &'a str) = Some(committed);
+        /// The host's evaluation, shown after the source (RC-EXPRESSION-FIELD-2).
+        result(result: &'a ExpressionResult) = Some(result);
+        /// The expression language: splits the source into tokens for highlighting.
+        tokenize(tokenize: CodeTokenizer<'a>) = Some(tokenize);
     }
 
     /// Names, constants or references to complete at the caret.
@@ -191,35 +185,18 @@ impl<'a> ExpressionField<'a> {
         self
     }
 
-    /// Problems the host found in the source, marked where they are; they never change the
-    /// field's validity.
-    pub fn diagnostics(mut self, diagnostics: &'a [CodeDiagnostic]) -> Self {
-        self.diagnostics = diagnostics;
-        self
-    }
-
-    /// The unit the result is in, shown after the source.
-    pub fn unit(mut self, unit: impl Into<String>) -> Self {
-        self.unit = Some(unit.into());
-        self
-    }
-
-    /// Host controls after the source, such as a button that inserts a reference.
-    pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.actions = Some(Box::new(actions));
-        self
-    }
-
-    /// Muted text while the source is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// The caller's check of the source.
-    pub fn validate(mut self, validate: impl Fn(&str) -> Vec<Issue> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
+    setters! {
+        /// Problems the host found in the source, marked where they are; they never change the
+        /// field's validity.
+        diagnostics(diagnostics: &'a [CodeDiagnostic]) = diagnostics;
+        /// The unit the result is in, shown after the source.
+        unit(unit: impl Into<String>) = Some(unit.into());
+        /// Host controls after the source, such as a button that inserts a reference.
+        actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
+        /// Muted text while the source is empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// The caller's check of the source.
+        validate(validate: impl Fn(&str) -> Vec<Issue> + 'a) = Some(Box::new(validate));
     }
 
     /// Draws the field.
