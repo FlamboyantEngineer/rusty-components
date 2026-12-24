@@ -12,7 +12,7 @@ where and why.
 | `python3 -B tools/anti-slop/check.py` | The source rules below against the baseline, without compiling (seconds) | CI `lint` job |
 | `cargo deny --locked check` | Licenses, advisories, yanked crates, sources, wildcard versions (`deny.toml`) | CI `lint` job |
 | `cargo machete` | Dependencies a manifest names and no code uses | CI `lint` job |
-| `cargo mutants` | Mutates the pilot module and runs its tests against each mutant (`.cargo/mutants.toml`) | locally; the `Mutation` workflow weekly |
+| `cargo mutants` | Mutates the pilot module and runs its tests against each mutant (`.cargo/mutants.toml`) | locally; the `Mutation` workflow weekly and on pull requests that touch the pilot |
 
 ## Lints denied outright
 
@@ -88,7 +88,7 @@ files; review reads that diff.
 | `commented-out-code` | a `//` line that is a statement, an item or a lone brace | 0 |
 | `module-wide-suppression` | `#![allow(…)]` or `#![expect(…)]` | 0 |
 | `unknown-requirement-id` | an `RC-` id the code names that no spec defines | 0 |
-| `requirement-without-test` | a requirement (`- **n.m**`) no test names, in a test file or a `#[cfg(test)]` module (a comment on library code tests nothing): by id in a comment (`RC-MENU-3.1, 3.2`, `RC-TREE-1.1 to 1.4` and `RC-TREE-1.1 to RC-TREE-1.4` name each), or in its name, `rc_<area>_<n>_<m>`, the numbers read in pairs (`rc_menu_3_1_3_2_…` names 3.1 and 3.2) | 194 |
+| `requirement-without-test` | a requirement (`- **n.m**`) no test names, in a test file or a `#[cfg(test)]` module (a comment on library code tests nothing): by id in a comment (`RC-MENU-3.1, 3.2`, `RC-TREE-1.1 to 1.4` and `RC-TREE-1.1 to RC-TREE-1.4` name each), or in its name, `rc_<area>_<n>_<m>`, the numbers read in pairs (`rc_menu_3_1_3_2_…` names 3.1 and 3.2) | in `baseline.json` |
 | `weakened-lint` | a lint the workspace turns off beyond `WORKSPACE_ALLOWED`, or a member with its own lint table | 0 |
 | `mocking-crate` | `mockall`, `mockito`, `faux` and other stand-ins in `Cargo.lock`: pass a real host through the widget's seam | 0 |
 
@@ -106,9 +106,8 @@ no crate with an open advisory, no yanked crate, crates.io only, no `*` versions
 ## The mutation pilot
 
 `.cargo/mutants.toml` mutates `crates/components/src/number_field/rules.rs`, the bounds, step grid
-and scale a number field checks and snaps values by (RC-NUMBER-FIELD-3), and runs the component
-crate's unit tests against each mutant (no default features, `--lib`: the integration tests link
-too long a binary per mutant). cargo-mutants copies the tree to a scratch directory and builds
+and scale a number field checks and snaps values by (RC-NUMBER-FIELD-3), and runs the
+number field's unit and integration tests against each mutant, without default features. cargo-mutants copies the tree to a scratch directory and builds
 there, so it stays outside `clean-build.py`'s output directories.
 
 The first run, on dev 6fb34be (2026-12-22, 12 minutes with two jobs): 74 mutants, 55 caught,
