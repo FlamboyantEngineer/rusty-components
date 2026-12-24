@@ -200,3 +200,161 @@ fn a_zone_scrolled_out_of_sight_takes_nothing() {
     drop_file(&mut harness);
     assert_eq!(*harness.state(), 0);
 }
+
+/// Two host panels that take files beside an upload and a composer, all in one registry.
+#[derive(Default)]
+struct Panels {
+    inbox: usize,
+    archive: usize,
+    upload: usize,
+    message: usize,
+    /// Passes in which `file_drop_taken` was true.
+    taken: usize,
+    /// Whether the archive saw files hover over it in the last pass.
+    archive_hovered: bool,
+}
+
+impl Panels {
+    fn counts(&self) -> [usize; 4] {
+        [self.inbox, self.archive, self.upload, self.message]
+    }
+}
+
+fn panel(ui: &mut egui::Ui, label: &str) -> rusty_components::FileDropResponse<()> {
+    rusty_components::FileDropZone::new(label)
+        .label(label)
+        .show(ui, |ui| {
+            ui.allocate_space(vec2(300.0, 100.0));
+        })
+}
+
+fn panels() -> Harness<'static, Panels> {
+    Harness::builder()
+        .with_size(vec2(500.0, 900.0))
+        .build_ui_state(
+            |ui, panels: &mut Panels| {
+                panels.inbox += panel(ui, "Inbox").dropped.len();
+                let archive = panel(ui, "Archive");
+                panels.archive += archive.dropped.len();
+                panels.archive_hovered = archive.files_hovered;
+                panels.upload += zone(ui, "Contract");
+                panels.message += MessageComposer::new("message")
+                    .label("Message")
+                    .accepts_files(true)
+                    .show(ui)
+                    .dropped
+                    .len();
+                panels.taken += usize::from(rusty_components::file_drop_taken(ui.ctx()));
+            },
+            Panels::default(),
+        )
+}
+
+fn centre_of(harness: &Harness<'_, Panels>, role: Role, label: &str) -> egui::Pos2 {
+    harness.get_by_role_and_label(role, label).rect().center()
+}
+
+/// RC-FILE-UPLOAD-4.1, RC-FILE-UPLOAD-4.3: without a pointer, the panel the pointer was last
+/// over takes the drop, the other none, and `file_drop_taken` tells the window's handler so.
+#[test]
+fn a_drop_zone_last_hovered_takes_a_drop_without_a_pointer() {
+    let mut harness = panels();
+    harness.run();
+    let archive = centre_of(&harness, Role::Group, "Archive");
+    harness.event(Event::PointerMoved(archive));
+    harness
+        .input_mut()
+        .hovered_files
+        .push(egui::HoveredFile::default());
+    // A drag repaints every pass while it lasts.
+    harness.run_steps(3);
+    assert!(harness.state().archive_hovered);
+    harness.event(Event::PointerGone);
+    harness.input_mut().hovered_files.clear();
+    harness.run();
+    assert_eq!(harness.state().taken, 0);
+    drop_file(&mut harness);
+    assert_eq!(harness.state().counts(), [0, 1, 0, 0]);
+    assert_eq!(harness.state().taken, 1);
+    assert!(!harness.state().archive_hovered);
+}
+
+/// RC-FILE-UPLOAD-4.1, RC-FILE-UPLOAD-2.9: the panels, the upload and the composer share one
+/// registry: each takes only what is dropped on it.
+#[test]
+fn drop_zones_share_the_registry_with_the_upload_and_the_composer() {
+    let mut harness = panels();
+    harness.run();
+    let places = [
+        centre_of(&harness, Role::Group, "Inbox"),
+        centre_of(&harness, Role::Group, "Archive"),
+        centre_of(&harness, Role::Button, "Browse"),
+        centre_of(&harness, Role::MultilineTextInput, "Message"),
+    ];
+    let mut expected = [0; 4];
+    for (index, place) in places.into_iter().enumerate() {
+        harness.event(Event::PointerMoved(place));
+        harness.run();
+        drop_file(&mut harness);
+        if let Some(count) = expected.get_mut(index) {
+            *count += 1;
+        }
+        assert_eq!(harness.state().counts(), expected);
+    }
+    assert_eq!(harness.state().taken, 4);
+}
+
+/// RC-FILE-UPLOAD-4.2: a drag over a panel draws the drop zone's success border and tint; a
+/// disabled panel takes nothing.
+#[test]
+fn a_drop_zone_shows_a_drag_and_a_disabled_one_takes_nothing() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(400.0, 300.0))
+        .build_ui_state(
+            |ui, (enabled, taken): &mut (bool, usize)| {
+                *taken += rusty_components::FileDropZone::new("panel")
+                    .label("Panel")
+                    .enabled(*enabled)
+                    .show(ui, |ui| {
+                        ui.allocate_space(vec2(300.0, 100.0));
+                    })
+                    .dropped
+                    .len();
+            },
+            (true, 0),
+        );
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let success = theme.tokens.success.color();
+    let rect = harness.get_by_role_and_label(Role::Group, "Panel").rect();
+    harness.event(Event::PointerMoved(rect.center()));
+    harness
+        .input_mut()
+        .hovered_files
+        .push(egui::HoveredFile::default());
+    // A drag repaints every pass while it lasts.
+    harness.run_steps(3);
+    let shapes = &harness.output().shapes;
+    let tint = theme.tint(success, theme.tokens.tint_subtle);
+    assert!(
+        shapes.iter().any(|clipped| matches!(
+            &clipped.shape,
+            egui::Shape::Rect(fill) if fill.rect == rect && fill.fill == tint
+        )),
+        "the tint fills the panel"
+    );
+    assert_eq!(
+        crate::drawing::rings_in(shapes, success),
+        vec![(rect, 1.0)],
+        "the success border rings the panel"
+    );
+    harness.input_mut().hovered_files.clear();
+    harness.state_mut().0 = false;
+    harness.run();
+    drop_file(&mut harness);
+    assert_eq!(harness.state().1, 0);
+    harness.state_mut().0 = true;
+    harness.run();
+    drop_file(&mut harness);
+    assert_eq!(harness.state().1, 1);
+}

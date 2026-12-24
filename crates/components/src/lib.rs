@@ -597,9 +597,10 @@ pub use field::{
 pub use field_value::PickResponse;
 pub use file_field::{FileField, FileFieldItem, FileFieldResponse, restore_file_item};
 pub use file_upload::{
-    FileDrawing, FileRejection, FileStatus, FileUpload, FileUploadItem, FileUploadMove,
-    FileUploadResponse, FileUploadVariant, FileValidator, FileVerdict, MultipleFileBehavior,
-    OfferedFile, RejectionReason, file_glyph, format_bytes, is_file_type_accepted,
+    FileDrawing, FileDropResponse, FileDropZone, FileRejection, FileStatus, FileUpload,
+    FileUploadItem, FileUploadMove, FileUploadResponse, FileUploadVariant, FileValidator,
+    FileVerdict, MultipleFileBehavior, OfferedFile, RejectionReason, file_drop_taken, file_glyph,
+    format_bytes, is_file_type_accepted,
 };
 #[cfg(feature = "data-views")]
 pub use filter::{
