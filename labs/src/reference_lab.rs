@@ -63,9 +63,9 @@ fn lookup(reference: &MessageReferenceData) -> Option<MessageReferencePresentati
     }
 }
 
-/// A text part whose `labels` are reference tokens of the records `ids`.
-fn text_with(text: &str, references: &[(&str, &str)], format: ChatTextFormat) -> ChatPart {
-    let tokens = references
+/// Reference tokens of the records `ids` where their `labels` stand in `text`.
+fn tokens(text: &str, references: &[(&str, &str)]) -> Vec<MessageToken> {
+    references
         .iter()
         .map(|(id, label)| {
             let start = text.find(label).unwrap_or(0);
@@ -73,11 +73,23 @@ fn text_with(text: &str, references: &[(&str, &str)], format: ChatTextFormat) ->
             token.range = start..start + label.len();
             token
         })
-        .collect();
+        .collect()
+}
+
+/// The records the tokens of the samples name, as id and label.
+const RECORDS: [(&str, &str); 4] = [
+    ("SKETCH-3", "SKETCH-3"),
+    ("PLAN-7", "PLAN-7"),
+    ("NOTE-12", "NOTE-12"),
+    ("TRIP-4", "TRIP-4"),
+];
+
+/// A text part whose `labels` are reference tokens of the records `ids`.
+fn text_with(text: &str, references: &[(&str, &str)], format: ChatTextFormat) -> ChatPart {
     ChatPart::Text(ChatTextPart {
         text: text.into(),
         format: Some(format),
-        tokens,
+        tokens: tokens(text, references),
         ..ChatTextPart::default()
     })
 }
@@ -219,15 +231,7 @@ fn flow(ui: &mut Ui, opened: &mut Option<String>) {
         });
     });
     let text = "Compare SKETCH-3 with **PLAN-7** and NOTE-12 before the review, then copy the changes into TRIP-4 so the whole team sees the same version tomorrow morning.";
-    let tokens: Vec<MessageToken> = ["SKETCH-3", "PLAN-7", "NOTE-12", "TRIP-4"]
-        .iter()
-        .map(|label| {
-            let start = text.find(label).unwrap_or(0);
-            let mut token = MessageToken::new(TokenKind::Reference, *label, *label);
-            token.range = start..start + label.len();
-            token
-        })
-        .collect();
+    let tokens = tokens(text, &RECORDS);
     let cases: [(&str, MessageReferenceVariant, Option<&str>); 4] = [
         ("In Markdown, as chips", MessageReferenceVariant::Chip, None),
         ("Inline, no box", MessageReferenceVariant::Inline, None),
@@ -296,7 +300,6 @@ pub fn reference_link_text(ui: &mut Ui, opened: &mut Option<String>) {
 
 fn link_text(ui: &mut Ui, opened: &mut Option<String>) {
     let text = "Compare SKETCH-3 with **PLAN-7** and NOTE-12 before the review, then copy the changes into TRIP-4 so everyone sees the same version tomorrow.";
-    let labels = ["SKETCH-3", "PLAN-7", "NOTE-12", "TRIP-4"];
     let resolve = |reference: &MessageReferenceData| {
         let mut presentation = three_links(&reference.id);
         presentation.name = Some(long_name(&reference.id).to_owned());
@@ -305,15 +308,7 @@ fn link_text(ui: &mut Ui, opened: &mut Option<String>) {
         presentation.links_menu = Some("Open in…".to_owned());
         Some(presentation)
     };
-    let tokens: Vec<MessageToken> = labels
-        .iter()
-        .map(|label| {
-            let start = text.find(label).unwrap_or(0);
-            let mut token = MessageToken::new(TokenKind::Reference, *label, *label);
-            token.range = start..start + label.len();
-            token
-        })
-        .collect();
+    let tokens = tokens(text, &RECORDS);
     let markdown = Markdown::new("reference-link-text", text)
         .tokens(&tokens)
         .references(&resolve)
@@ -322,11 +317,10 @@ fn link_text(ui: &mut Ui, opened: &mut Option<String>) {
         *opened = Some(href);
     }
     ui.add_space(8.0);
-    let pairs: Vec<(&str, &str)> = labels.iter().map(|label| (*label, *label)).collect();
     let plain = text.replace("**", "");
     let parts = [
-        text_with(text, &pairs, ChatTextFormat::Markdown),
-        text_with(&plain, &pairs, ChatTextFormat::Plain),
+        text_with(text, &RECORDS, ChatTextFormat::Markdown),
+        text_with(&plain, &RECORDS, ChatTextFormat::Plain),
     ];
     ChatParts::new("reference-link-text", &parts)
         .references(&resolve)

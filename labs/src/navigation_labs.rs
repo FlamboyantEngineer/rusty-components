@@ -9,12 +9,11 @@ use rusty_components::{
     TraceIcon, TraceLine, TraceStatus, ZoomControl, ZoomPreset,
 };
 
-use crate::section::{caption, row, section};
+use crate::section::{caption, log_change, row, section};
 
 /// What the navigation samples keep between frames.
 #[derive(Debug)]
 pub struct NavigationState {
-    events: Vec<String>,
     trail_width: f32,
     list_width: f32,
     row_width: f32,
@@ -36,7 +35,6 @@ pub struct NavigationState {
 impl Default for NavigationState {
     fn default() -> Self {
         Self {
-            events: Vec::new(),
             trail_width: 360.0,
             list_width: 320.0,
             row_width: 420.0,
@@ -60,20 +58,6 @@ impl Default for NavigationState {
             rows: vec!["Apples", "Pears", "Plums", "Quinces"],
             dragging: None,
             thought_open: true,
-        }
-    }
-}
-
-impl NavigationState {
-    /// The events the samples reported, newest last.
-    pub fn events(&self) -> &[String] {
-        &self.events
-    }
-
-    fn log(&mut self, event: impl Into<String>) {
-        let event = event.into();
-        if self.events.last() != Some(&event) {
-            self.events.push(event);
         }
     }
 }
@@ -118,7 +102,7 @@ pub fn breadcrumb(ui: &mut Ui, state: &mut NavigationState) {
             for size in Size::ALL {
                 let response = Breadcrumb::new(trail()).size(size).show(ui);
                 if let Some(id) = response.action {
-                    state.log(format!("breadcrumb: {id}"));
+                    log_change(ui, format!("breadcrumb: {id}"));
                 }
                 ui.add_space(4.0);
             }
@@ -135,7 +119,7 @@ pub fn breadcrumb(ui: &mut Ui, state: &mut NavigationState) {
             boxed(ui, state.trail_width, |ui| {
                 let response = Breadcrumb::new(trail()).show(ui);
                 if let Some(id) = response.action {
-                    state.log(format!("breadcrumb: {id}"));
+                    log_change(ui, format!("breadcrumb: {id}"));
                 }
             });
             caption(ui, "Menu");
@@ -145,7 +129,7 @@ pub fn breadcrumb(ui: &mut Ui, state: &mut NavigationState) {
                     .label("Collapsing trail")
                     .show(ui);
                 if let Some(id) = response.action {
-                    state.log(format!("breadcrumb: {id}"));
+                    log_change(ui, format!("breadcrumb: {id}"));
                 }
             });
         },
@@ -253,7 +237,7 @@ pub fn overflow_list(ui: &mut Ui, state: &mut NavigationState) {
 }
 
 /// The navigation menu lab.
-pub fn navigation_menu(ui: &mut Ui, state: &mut NavigationState) {
+pub fn navigation_menu(ui: &mut Ui) {
     section(
         ui,
         "Site navigation",
@@ -287,13 +271,16 @@ pub fn navigation_menu(ui: &mut Ui, state: &mut NavigationState) {
                 nav.link(NavigationLink::new("About"));
             });
             if response.open_changed {
-                state.log(format!(
-                    "navigation menu: open {}",
-                    response.open.as_deref().unwrap_or("none")
-                ));
+                log_change(
+                    ui,
+                    format!(
+                        "navigation menu: open {}",
+                        response.open.as_deref().unwrap_or("none")
+                    ),
+                );
             }
             if let Some(link) = response.followed {
-                state.log(format!("navigation menu: followed {link}"));
+                log_change(ui, format!("navigation menu: followed {link}"));
             }
             // Room under the list for an open panel.
             ui.add_space(150.0);
@@ -339,7 +326,7 @@ fn edit_actions(state: &NavigationState) -> Vec<RowAction> {
     ]
 }
 
-fn apply(state: &mut NavigationState, response: &rusty_components::ActionRowResponse) {
+fn apply(ui: &Ui, state: &mut NavigationState, response: &rusty_components::ActionRowResponse) {
     if let Some(id) = &response.pressed {
         match id.as_str() {
             "bold" => state.bold = !state.bold,
@@ -348,10 +335,10 @@ fn apply(state: &mut NavigationState, response: &rusty_components::ActionRowResp
             "save" => state.saving = !state.saving,
             _ => {}
         }
-        state.log(format!("action row: pressed {id}"));
+        log_change(ui, format!("action row: pressed {id}"));
     }
     if let Some((action, item)) = &response.chosen {
-        state.log(format!("action row: {action} chose {item}"));
+        log_change(ui, format!("action row: {action} chose {item}"));
     }
 }
 
@@ -377,7 +364,7 @@ pub fn action_row(ui: &mut Ui, state: &mut NavigationState) {
                 .show_with_lead(ui, &actions, |ui| {
                     ui.label("Twelve plum trees along the south wall");
                 });
-            apply(state, &response);
+            apply(ui, state, &response);
         },
     );
     section(
@@ -389,7 +376,7 @@ pub fn action_row(ui: &mut Ui, state: &mut NavigationState) {
             let response = ActionRow::new("toolbar")
                 .toolbar("Formatting")
                 .show(ui, &actions);
-            apply(state, &response);
+            apply(ui, state, &response);
         },
     );
     section(
@@ -405,7 +392,7 @@ pub fn action_row(ui: &mut Ui, state: &mut NavigationState) {
                     .show_with_lead(ui, &actions, |ui| {
                         ui.label("Row four");
                     });
-                apply(state, &response);
+                apply(ui, state, &response);
             });
         },
     );
@@ -430,12 +417,15 @@ pub fn zoom_control(ui: &mut Ui, state: &mut NavigationState) {
                 .enabled(!state.zoom_disabled)
                 .show(ui);
             if let Some(level) = response.requested {
-                state.log(format!("zoom: {}", rusty_components::format_zoom(level)));
+                log_change(
+                    ui,
+                    format!("zoom: {}", rusty_components::format_zoom(level)),
+                );
             }
             if let Some(preset) = response.preset {
                 // A host resolves a named preset; the lab fits to 137.5%.
                 state.zoom = 137.5;
-                state.log(format!("zoom: preset {preset}"));
+                log_change(ui, format!("zoom: preset {preset}"));
             }
             row(ui, |ui| {
                 ui.add(Switch::new(&mut state.zoom_disabled, "Disabled"));
@@ -489,7 +479,7 @@ pub fn drag_handle(ui: &mut Ui, state: &mut NavigationState) {
             if let Some((from, to)) = drop_at {
                 let moved = state.rows.remove(from);
                 state.rows.insert(to, moved);
-                state.log(format!("drag handle: moved {moved}"));
+                log_change(ui, format!("drag handle: moved {moved}"));
             }
             if ui.ctx().input(|input| input.pointer.any_released()) {
                 state.dragging = None;
@@ -512,6 +502,7 @@ pub fn trace(ui: &mut Ui, state: &mut NavigationState) {
         "Muted lines of what an agent did; the running step reads in the text color, a failed one \
          in danger, a pending one with its icon faded.",
         |ui| {
+            let mut toggled = None;
             Trace::new().show(ui, |trace| {
                 trace.line(
                     TraceLine::new("Read notes.txt")
@@ -534,7 +525,7 @@ pub fn trace(ui: &mut Ui, state: &mut NavigationState) {
                     },
                 );
                 if thought.trigger.clicked() {
-                    state.log(format!("trace: details open {}", thought.expanded));
+                    toggled = Some(thought.expanded);
                 }
                 trace.collapsible(
                     TraceLine::new("Ran the sowing planner")
@@ -560,6 +551,9 @@ pub fn trace(ui: &mut Ui, state: &mut NavigationState) {
                         .status(TraceStatus::Error),
                 );
             });
+            if let Some(open) = toggled {
+                log_change(ui, format!("trace: details open {open}"));
+            }
         },
     );
 }
@@ -573,13 +567,7 @@ pub fn reaction_bar(ui: &mut Ui, state: &mut NavigationState) {
          who reacted.",
         |ui| {
             let response = ReactionBar::new(&state.reactions).show(ui);
-            if let Some((emoji, on)) = response.toggled {
-                toggle(&mut state.reactions, &emoji, on);
-                state.log(format!(
-                    "reactions: {emoji} {}",
-                    if on { "on" } else { "off" }
-                ));
-            }
+            react(ui, &mut state.reactions, response.toggled);
         },
     );
     section(ui, "Read-only and summary", "", |ui| {
@@ -594,14 +582,17 @@ pub fn reaction_bar(ui: &mut Ui, state: &mut NavigationState) {
             .presentation(ReactionPresentation::Summary)
             .label("Reaction summary")
             .show(ui);
-        if let Some((emoji, on)) = response.toggled {
-            toggle(&mut state.reactions, &emoji, on);
-            state.log(format!(
-                "reactions: {emoji} {}",
-                if on { "on" } else { "off" }
-            ));
-        }
+        react(ui, &mut state.reactions, response.toggled);
     });
+}
+
+/// Applies and logs what a reaction bar toggled.
+fn react(ui: &Ui, reactions: &mut Vec<Reaction>, toggled: Option<(String, bool)>) {
+    if let Some((emoji, on)) = toggled {
+        toggle(reactions, &emoji, on);
+        let state = if on { "on" } else { "off" };
+        log_change(ui, format!("reactions: {emoji} {state}"));
+    }
 }
 
 /// Applies a toggle as a host would: adds or removes the reader, and drops empty reactions.

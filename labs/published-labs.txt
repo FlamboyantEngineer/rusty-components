@@ -1,0 +1,177 @@
+button|Button|Actions
+link|Link|Actions
+badge|Badge|Display
+checkbox|Checkbox and radio|Inputs
+switch|Switch|Inputs
+segmented-choice|Segmented choice|Actions
+tabs|Tabs|Navigation
+motion|Motion|Setup
+tooltip|Tooltip|Overlays
+menu|Menu|Overlays
+dropdown-menu|Dropdown menu|Actions
+context-menu|Context menu|Overlays
+menubar|Menubar|Overlays
+select|Select|Inputs
+input|Input|Inputs
+text-field|Text field|Text and numbers
+textarea|Textarea|Inputs
+input-group|Input group|Inputs
+inline-text-field|Inline text field|Text and numbers
+search-field|Search field|Inputs
+combobox|Combobox|Inputs
+combobox-field|Combobox field|Choice
+select-field|Select field|Choice
+select-tree-field|Tree select field|Choice
+date-time-field|Date time field|Dates
+multi-date-field|Multi date field|Dates
+relative-date-field|Relative date field|Dates
+period-field|Period field|Dates
+time-zone-field|Time zone field|Choice
+color-field|Color field|Choice
+cascader-field|Cascader field|Choice
+people-picker|People picker|Search and filtering
+file-upload|File upload|Inputs
+file-field|File field|Rich values
+signature-pad|Signature pad|Rich values
+asset-picker|Asset picker|Media and pickers
+timeline|Timeline|Planning
+calendar-view|Calendar view|Planning
+board|Board|Planning
+dashboard-grid|Dashboard grid|Planning
+relation-matrix|Relation matrix|Charts and diagrams
+table|Table|Collections
+table-rows|Table rows|Collections
+pivot-table|Pivot table|Collections
+annotation-layer|Annotation layer|Documents and code
+diagram-canvas|Diagram canvas|Charts and diagrams
+state-machine-view|State machine view|Charts and diagrams
+boolean-field|Boolean field|Choice
+choice-group|Choice group|Choice
+rating-field|Rating field|Choice
+pin-input|Pin input|Text and numbers
+masked-text-field|Masked text field|Text and numbers
+color-swatch|Color swatch|Display
+grid-size-picker|Grid size picker|Inputs
+inline-edit|Inline edit|Records and properties
+tag-group|Tag group|Collections
+tags-input|Tags input|Text and numbers
+find-bar|Find bar|Editing tools
+search-pane|Search pane|Editing tools
+form|Form|Base
+problem-list|Problem list|Editing tools
+form-layout|Form layout|Editing tools
+property-panel|Property panel|Records and properties
+settings-dialog|Settings dialog|Records and properties
+four-side-property-strip|Four-side property strip|Records and properties
+wizard|Wizard|App structure
+questionnaire|Questionnaire|Conversations
+filter-bar|Filter bar|Search and filtering
+condition-builder|Condition builder|Search and filtering
+floating-toolbar|Floating toolbar|Overlays
+command-palette|Command palette|App structure
+code-block|Code block|Rendered content
+code-editor|Code editor|Rich values
+completion-list|Completion list|Inputs
+expression-field|Expression field|Text and numbers
+math-preview|Math preview|Text and numbers
+attachment|Attachment|Conversations
+image-hotspots|Image hotspots|Media and pickers
+media-viewer|Media viewer|Media and pickers
+pdf-viewer|PDF viewer|Documents and code
+text-diff|Text diff|Documents and code
+tree-compare|Tree compare|Documents and code
+merge-view|Merge view|Documents and code
+redline-compare|Redline compare|Documents and code
+markdown|Markdown|Rendered content
+rich-text-editor|Rich text editor|Rich values
+comment-composer|Comment composer|Collaboration
+comment-thread|Comment thread|Collaboration
+chat-transcript|Chat transcript|Conversations
+message-scroller|Message scroller|Conversations
+message-composer|Message composer|Conversations
+chat-activity|Chat activity|Conversations
+chat-tool-call|Chat tool call|Conversations
+chat-parts|Chat parts|Conversations
+chat-question|Chat question|Conversations
+chat-message-actions|Chat message actions|Conversations
+chat-model-picker|Chat model picker|Conversations
+chat-stream|Chat stream|Conversations
+chat-controller|Chat controller|Conversations
+chat-reply-scroll|Chat reply scroll|Conversations
+chat|Chat|Conversations
+chat-list|Chat list|Conversations
+number-field|Number field|Text and numbers
+progress|Spinner and progress bar|Feedback and status
+shortcut|Shortcut|Display
+separator|Separator|Layout
+layout|Layout|Layout
+toolbar-row|Toolbar row and status bar|Actions
+split-view|Split view|Layout
+split-tabs|Split tabs|Layout
+dock-panel|Dock panel|App structure
+chart|Chart|Charts and diagrams
+calendar-heatmap|Calendar heatmap|Charts and diagrams
+sparkline|Sparkline|Charts and diagrams
+event-chart|Event chart|Charts and diagrams
+linked-line-chart|Linked line chart|Charts and diagrams
+breadcrumb|Breadcrumb|Navigation
+overflow-list|Overflow list|Layout
+navigation-menu|Navigation menu|App structure
+action-row|Action row|Actions
+zoom-control|Zoom control|Actions
+drag-handle|Drag handle|Collections
+trace|Trace|Conversations
+reaction-bar|Reaction bar|Collaboration
+list-row|List row|Collections
+list-view|List view|Collections
+card|Card|Display
+card-grid|Card grid|Collections
+attribution|Attribution|Display
+marker|Marker|Conversations
+skeleton|Skeleton|Feedback and status
+label|Label|Display
+meta-line|Meta line|Display
+bubble|Bubble|Conversations
+message|Message|Conversations
+expand-toggle|Expand toggle|Actions
+copy-button|Copy button|Actions
+save-status|Save status|Feedback and status
+inline-error|Inline error|Feedback and status
+banner|Banner|Feedback and status
+empty-state|Empty state|Feedback and status
+section-header|Section header|Display
+avatar|Avatar|People
+avatar-group|Avatar group|People
+user-identity|User identity|People
+steps|Steps|Navigation
+description-list|Description list|Display
+relative-time|Relative time|Display
+prose-table|Prose table|Display
+segmented-bar|Segmented bar|Feedback and status
+pagination|Pagination|Navigation
+load-more|Load more|Actions
+image|Image|Display
+text-match|Text match|Setup
+scroll-region|Scroll region|Layout
+outline|Outline|App structure
+navigation-rail|Navigation rail|App structure
+carousel|Carousel|Media and pickers
+tree|Tree|Collections
+transfer-list|Transfer list|Collections
+facet-list|Facet list|Collections
+relation-columns|Relation columns|Charts and diagrams
+step-list-editor|Step list editor|Editing tools
+character-grid|Character grid|Media and pickers
+emoji-picker|Emoji picker|Media and pickers
+qr-code|QR code|Rendered content
+barcode|Barcode|Rendered content
+disclosure|Disclosure|Navigation
+popover|Popover|Overlays
+hover-card|Hover card|Overlays
+dialog|Dialog|Overlays
+drawer|Drawer|Overlays
+toast|Toast|Feedback and status
+loading-overlay|Loading overlay|Feedback and status
+tour|Tour|App structure
+tokens|Tokens|Setup
+glyphs|Glyphs|Setup

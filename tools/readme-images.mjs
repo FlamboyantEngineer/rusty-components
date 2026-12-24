@@ -8,15 +8,9 @@
 // [x, y, width, height] in points. `click` presses a point first, to open an overlay.
 // When a lab's layout changes, change its clip and look at the new picture.
 
-import { createServer } from 'node:http';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, extname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const require = createRequire(join(root, 'tools', 'package.json'));
-const { chromium } = require('playwright');
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { launch, openLab, root, serve, toWebp } from './browser.mjs';
 
 /** The same rows of columns side by side, light then dark. */
 const both = (...shots) =>
@@ -66,38 +60,24 @@ const pictures = {
 };
 
 const wanted = process.argv[2]?.split(',') ?? Object.keys(pictures);
-const web = join(root, 'dist', 'web');
 const out = join(root, 'docs', 'images');
 mkdirSync(out, { recursive: true });
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
-const server = createServer((request, response) => {
-  const path = join(web, new URL(request.url, 'http://x').pathname.replace(/^\/$/, '/index.html'));
-  try {
-    const body = readFileSync(path);
-    response.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream' });
-    response.end(body);
-  } catch {
-    response.writeHead(404).end();
-  }
-});
-await new Promise((done) => server.listen(0, '127.0.0.1', done));
-const base = `http://127.0.0.1:${server.address().port}/`;
-const browser = await chromium.launch({
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+const server = await serve();
+const browser = await launch();
+// An emulated scale factor does not reach the canvas's device pixel size, so the window is twice
+// as large and the page reads a ratio of 2. The labs still take the pointer in points.
+const context = await browser.newContext({ viewport: { width: 2800, height: 2000 } });
+await context.addInitScript(() => {
+  Object.defineProperty(window, 'devicePixelRatio', { get: () => 2 });
 });
 
 async function shoot({ lab, theme, clip: [x, y, width, height], click, scroll }) {
-  // An emulated scale factor does not reach the canvas's device pixel size, so the window is twice
-  // as large and the page reads a ratio of 2. The labs still take the pointer in points.
-  const page = await browser.newPage({ viewport: { width: 2800, height: 2000 } });
-  await page.addInitScript(() => {
-    Object.defineProperty(window, 'devicePixelRatio', { get: () => 2 });
-  });
+  const page = await context.newPage();
   page.on('pageerror', (error) => {
     throw new Error(`${lab} ${theme}: ${error}`);
   });
-  await page.goto(`${base}index.html?lab=${lab}&theme=${theme}`);
+  await openLab(page, `${server.base}/index.html?lab=${lab}&theme=${theme}`);
   await page.waitForTimeout(4000);
   if (scroll) {
     await page.mouse.move(700, 600);
@@ -141,17 +121,7 @@ for (const name of wanted) {
     img { display: block; box-sizing: content-box; border: 1px solid #8886; border-radius: 8px; }
   </style><main>${body}</main>`);
   const png = await page.locator('main').screenshot({ omitBackground: true });
-  // WebP through the browser's own encoder.
-  const webp = await page.evaluate(async (data) => {
-    const image = new Image();
-    image.src = `data:image/png;base64,${data}`;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = image.width;
-    canvas.height = image.height;
-    canvas.getContext('2d').drawImage(image, 0, 0);
-    return canvas.toDataURL('image/webp', 0.86);
-  }, png.toString('base64'));
+  const webp = await toWebp(page, png, 0.86);
   const bytes = Buffer.from(webp.split(',')[1], 'base64');
   writeFileSync(join(out, `${name}.webp`), bytes);
   await page.close();

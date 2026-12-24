@@ -10,12 +10,11 @@ use rusty_components::{
     bubble_group, format_meta_line, message_group,
 };
 
-use crate::section::{caption, row, section};
+use crate::section::{caption, log, row, section};
 
 /// What the display samples keep between frames.
 #[derive(Debug)]
 pub struct DisplayState {
-    events: Vec<String>,
     loading: bool,
     animated: bool,
     rows: [bool; 3],
@@ -29,7 +28,6 @@ pub struct DisplayState {
 impl Default for DisplayState {
     fn default() -> Self {
         Self {
-            events: Vec::new(),
             loading: true,
             animated: true,
             rows: [true, false, false],
@@ -39,17 +37,6 @@ impl Default for DisplayState {
             banners: [true; 5],
             empty_variant: 0,
         }
-    }
-}
-
-impl DisplayState {
-    /// The events the samples reported, newest last.
-    pub fn events(&self) -> &[String] {
-        &self.events
-    }
-
-    fn log(&mut self, event: impl Into<String>) {
-        self.events.push(event.into());
     }
 }
 
@@ -141,7 +128,7 @@ pub fn skeleton(ui: &mut Ui, state: &mut DisplayState) {
                     .animated(animated)
                     .show(ui, |ui| {
                         if ui.add(Button::new("Open report")).clicked() {
-                            state.log("Clicked Open report");
+                            log(ui, "Clicked Open report");
                         }
                     });
             });
@@ -298,7 +285,7 @@ pub fn bubble(ui: &mut Ui) {
 }
 
 /// Messages with avatars, headers and footers, on both sides, one streaming.
-pub fn message(ui: &mut Ui, state: &mut DisplayState) {
+pub fn message(ui: &mut Ui) {
     section(
         ui,
         "Conversation",
@@ -342,7 +329,7 @@ pub fn message(ui: &mut Ui, state: &mut DisplayState) {
                             .show(ui)
                             .copied
                         {
-                            state.log("Copied the reply");
+                            log(ui, "Copied the reply");
                         }
                     })
                     .show(ui, |ui| {
@@ -411,7 +398,7 @@ pub fn expand_toggle(ui: &mut Ui, state: &mut DisplayState) {
 }
 
 /// Copy buttons in two variants and sizes.
-pub fn copy_button(ui: &mut Ui, state: &mut DisplayState) {
+pub fn copy_button(ui: &mut Ui) {
     section(
         ui,
         "Copy",
@@ -420,7 +407,7 @@ pub fn copy_button(ui: &mut Ui, state: &mut DisplayState) {
             row(ui, |ui| {
                 ui.monospace("sk-test-4f9a-22b1");
                 if CopyButton::new("sk-test-4f9a-22b1").show(ui).copied {
-                    state.log("Copied the key");
+                    log(ui, "Copied the key");
                 }
                 if CopyButton::new("https://example.com/share/42")
                     .label("Copy link")
@@ -429,7 +416,7 @@ pub fn copy_button(ui: &mut Ui, state: &mut DisplayState) {
                     .show(ui)
                     .copied
                 {
-                    state.log("Copied the link");
+                    log(ui, "Copied the link");
                 }
                 let _ = CopyButton::new("disabled").enabled(false).show(ui);
             });
@@ -450,7 +437,7 @@ pub fn save_status(ui: &mut Ui, state: &mut DisplayState) {
                     ui.add_sized([72.0, 20.0], egui::Label::new(phase.name()));
                     let response = SaveStatus::new(phase.name(), phase).retry(true).show(ui);
                     if response.retry {
-                        state.log("Retry");
+                        log(ui, "Retry");
                     }
                 });
             }
@@ -479,7 +466,7 @@ pub fn save_status(ui: &mut Ui, state: &mut DisplayState) {
                 status = status.hide_saved_after(2.0);
             }
             if status.show(ui).retry {
-                state.log("Retry");
+                log(ui, "Retry");
                 state.phase = SavePhase::Saving;
             }
         },
@@ -487,7 +474,7 @@ pub fn save_status(ui: &mut Ui, state: &mut DisplayState) {
 }
 
 /// Inline errors in each tone, pending, with Retry and suggested actions.
-pub fn inline_error(ui: &mut Ui, state: &mut DisplayState) {
+pub fn inline_error(ui: &mut Ui) {
     section(
         ui,
         "Tones",
@@ -518,10 +505,10 @@ pub fn inline_error(ui: &mut Ui, state: &mut DisplayState) {
                 .action(FeedbackAction::new("details", "Show details"))
                 .show(ui);
             if response.retry {
-                state.log("Retry");
+                log(ui, "Retry");
             }
             if let Some(action) = response.action {
-                state.log(format!("Action: {action}"));
+                log(ui, format!("Action: {action}"));
             }
             ui.add_space(6.0);
             ui.allocate_ui(egui::vec2(280.0, 60.0), |ui| {
@@ -571,10 +558,10 @@ pub fn banner(ui: &mut Ui, state: &mut DisplayState) {
                     if let Some(shown) = state.banners.get_mut(index) {
                         *shown = false;
                     }
-                    state.log(format!("Dismissed {}", tone.name()));
+                    log(ui, format!("Dismissed {}", tone.name()));
                 }
                 if let Some(action) = response.action {
-                    state.log(format!("Action: {action}"));
+                    log(ui, format!("Action: {action}"));
                 }
             }
             if state.banners.iter().any(|shown| !shown) && ui.add(Button::new("Show all")).clicked()
@@ -652,7 +639,7 @@ pub fn empty_state(ui: &mut Ui, state: &mut DisplayState) {
                             .add(Button::new(label).variant(Variant::Primary))
                             .clicked()
                         {
-                            state.log(label);
+                            log(ui, label);
                         }
                     }
                 });
@@ -678,7 +665,7 @@ pub fn empty_state(ui: &mut Ui, state: &mut DisplayState) {
 }
 
 /// Section headers and sections, nested and collapsible.
-pub fn section_header(ui: &mut Ui, state: &mut DisplayState) {
+pub fn section_header(ui: &mut Ui) {
     section(
         ui,
         "Header",
@@ -695,7 +682,7 @@ pub fn section_header(ui: &mut Ui, state: &mut DisplayState) {
                         )
                         .clicked()
                     {
-                        state.log("Invite");
+                        log(ui, "Invite");
                     }
                     let _ = ui.add(
                         Button::icon(Glyph::EllipsisHorizontal, "More").variant(Variant::Ghost),

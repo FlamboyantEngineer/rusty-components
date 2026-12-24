@@ -1,5 +1,5 @@
 # cargo-mutants (docs/ANTI-SLOP.md): the mutation pilot. Each mutant of the number field's rules
-# must fail one of the component crate's unit tests.
+# must fail one of the number field's unit or integration tests.
 examine_globs = ["crates/components/src/number_field/rules.rs"]
 test_package = ["rusty-components"]
 additional_cargo_test_args = ["--lib", "--test", "it", "--", "number_field"]

@@ -11,32 +11,11 @@ use rusty_components::{
 
 use crate::{
     collection_labs::install_lab_images,
-    section::{caption, section},
+    section::{caption, column, row_top_gap, section},
 };
 
 const MB: u64 = 1024 * 1024;
 const KB: u64 = 1024;
-
-/// A row of controls aligned at their tops, wrapping when narrow.
-fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
-    let layout = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(24.0, 12.0);
-        content(ui);
-    });
-}
-
-fn column(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
-    ui.allocate_ui_with_layout(
-        egui::vec2(width, 0.0),
-        egui::Layout::top_down(egui::Align::Min),
-        |ui| {
-            ui.set_width(width);
-            ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-            content(ui);
-        },
-    );
-}
 
 /// An upload the lab runs: it advances from `started`, or stays where it is when `held`.
 #[derive(Clone, Debug)]
@@ -392,7 +371,7 @@ pub fn file_field(ui: &mut Ui, state: &mut FileState) {
         "Read-only and disabled",
         "Read-only lists the files with their download links and no command; disabled dims the command and the remove buttons.",
         |ui| {
-            row(ui, |ui| {
+            row_top_gap(ui, 24.0, |ui| {
                 let mut held = state.attachments_saved.clone();
                 column(ui, 320.0, |ui| {
                     let _ = FileField::new("Signed copies", &mut held)
@@ -646,7 +625,7 @@ pub fn signature_pad(ui: &mut Ui, state: &mut FileState) {
         "Read-only and disabled",
         "A typed signature, read-only, and an image signature, disabled: both refuse every change.",
         |ui| {
-            row(ui, |ui| {
+            row_top_gap(ui, 24.0, |ui| {
                 column(ui, 300.0, |ui| {
                     let mut typed = Some(SignatureValue::Typed("Ada Park".to_owned()));
                     let _ = SignaturePad::new("Witness", &mut typed)

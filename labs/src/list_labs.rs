@@ -9,12 +9,11 @@ use rusty_components::{
     SelectionMode, Size, Switch, Tone, Variant,
 };
 
-use crate::section::{row, section};
+use crate::section::{log, row, section};
 
 /// What the list labs keep between frames.
 #[derive(Debug)]
 pub struct ListState {
-    events: Vec<String>,
     removed: BTreeSet<&'static str>,
     checked: BTreeSet<String>,
     picked: BTreeSet<String>,
@@ -37,7 +36,6 @@ const FRUIT: [(&str, &str); 6] = [
 impl Default for ListState {
     fn default() -> Self {
         Self {
-            events: Vec::new(),
             removed: BTreeSet::new(),
             checked: BTreeSet::from(["pears".to_owned()]),
             picked: BTreeSet::new(),
@@ -46,20 +44,6 @@ impl Default for ListState {
             handle_only: false,
             long: (1..=200).map(|n| format!("Seed packet {n}")).collect(),
             loading: false,
-        }
-    }
-}
-
-impl ListState {
-    /// What the samples reported.
-    pub fn events(&self) -> impl Iterator<Item = &String> {
-        self.events.iter()
-    }
-
-    fn log(&mut self, event: impl Into<String>) {
-        self.events.push(event.into());
-        if self.events.len() > 40 {
-            self.events.remove(0);
         }
     }
 }
@@ -100,10 +84,10 @@ pub fn list_row(ui: &mut Ui, state: &mut ListState) {
                 );
             });
             if let Some(key) = response.pressed {
-                state.log(format!("list: pressed {key}"));
+                log(ui, format!("list: pressed {key}"));
             }
             if response.navigated_past_start {
-                state.log("list: past the start");
+                log(ui, "list: past the start");
             }
         },
     );
@@ -153,7 +137,7 @@ pub fn list_row(ui: &mut Ui, state: &mut ListState) {
                 });
             if let Some(key) = remove {
                 state.removed.insert(key);
-                state.log(format!("list: removed {key}"));
+                log(ui, format!("list: removed {key}"));
             }
             if !state.removed.is_empty()
                 && ui
@@ -212,7 +196,7 @@ pub fn list_view(ui: &mut Ui, state: &mut ListState) {
                 .show(ui, &entries, &mut state.checked, |_, _| ());
             if response.selection_changed {
                 let keys: Vec<&str> = state.checked.iter().map(String::as_str).collect();
-                state.log(format!("list view: selected {}", keys.join(", ")));
+                log(ui, format!("list view: selected {}", keys.join(", ")));
             }
         },
     );
@@ -271,7 +255,7 @@ pub fn list_view(ui: &mut Ui, state: &mut ListState) {
                 .max_height(180.0)
                 .show(ui, &entries, &mut state.picked, |_, _| ());
             if let Some(key) = response.action {
-                state.log(format!("list view: opened {key}"));
+                log(ui, format!("list view: opened {key}"));
             }
         },
     );
@@ -306,12 +290,15 @@ pub fn list_view(ui: &mut Ui, state: &mut ListState) {
                 .show(ui, &entries, &mut state.moved, |_, _| ());
             if let Some(change) = response.moved {
                 apply_move(&mut state.order, &change);
-                state.log(format!(
-                    "list view: moved {} {:?} {}",
-                    change.keys.join(", "),
-                    change.position,
-                    change.target
-                ));
+                log(
+                    ui,
+                    format!(
+                        "list view: moved {} {:?} {}",
+                        change.keys.join(", "),
+                        change.position,
+                        change.target
+                    ),
+                );
             }
         },
     );
@@ -343,7 +330,7 @@ pub fn list_view(ui: &mut Ui, state: &mut ListState) {
                 state.loading = false;
             } else if response.load_more && state.long.len() < 400 {
                 state.loading = true;
-                state.log("list view: load more");
+                log(ui, "list view: load more");
             }
             ListView::new("empty")
                 .label("Empty")

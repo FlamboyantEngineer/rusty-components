@@ -1,24 +1,38 @@
 //! Conversation labs: comment composers and threads, chat transcripts, message scrollers and
 //! composers, and the chat.
 
+use std::cell::RefCell;
+
 use egui::Ui;
 use rusty_components::{
-    ActivityKind, ApprovalDecision, Attachment, AttachmentData, AttachmentStatus, Avatar,
-    ChatAuthor, ChatConversation, ChatDateSeparator, ChatDelivery, ChatList, ChatListLoadingRows,
-    ChatListParticipant, ChatMessage, ChatOrigin, ChatPlan, ChatPlanStep, ChatQuote, ChatQuoteData,
-    ChatReadReceipts, ChatReasoning, ChatSequenceItem, ChatStatus, ChatStatusLine, ChatSteps,
-    ChatToolCall, ChatToolKind, ChatTranscript, ChatTypingIndicator, ChatUnreadDivider,
-    ChatVariant, CommentAuthor, CommentComposer, CommentFormat, CommentMention, CommentText,
-    CommentThread, ComposerAction, ComposerMenuEvent, ComposerMenuItem, ComposerMenuSection,
-    ComposerMessage, ComposerOption, ComposerSelect, ComposerSuggestion, ComposerToggle,
-    DeliveryPresentation, Glyph, GroupOptions, GroupableMessage, ListLoading, MentionCandidate,
-    MentionSearch, MenuEntry, MenuItem, MessageComposer, MessageScroller, MessageToken,
-    PlanStepStatus, PresenceStatus, Reaction, ReactionBar, ReasoningFormat, ReasoningStatus,
-    ReplyOptions, ScrollMode, ScrollerEdge, ScrollerItem, ScrollerMode, ScrollerOpening,
-    StatusLineActivity, StatusLineIcon, StepsAction, Submission, Switch, TextField, ThreadActivity,
-    ThreadComment, TimePlacement, TokenKind, Tone, ToolApproval, ToolCallData, ToolCallStatus,
-    ToolCallVariant, TranscriptEntry, TranscriptMessage, TranscriptPresentation, TranscriptRow,
-    group_chat_messages, parse_mentions, serialize_mention,
+    ActivityKind, ApprovalDecision, Attachment, AttachmentData, AttachmentStatus, Avatar, Button,
+    Chat, ChatAuthor, ChatCodePart, ChatConversation, ChatDateSeparator, ChatDelivery,
+    ChatDiffPart, ChatEffortDisplay, ChatEffortOption, ChatEffortSliderFill, ChatFeedbackRating,
+    ChatFile, ChatFilesPart, ChatList, ChatListLoadingRows, ChatListParticipant, ChatMessage,
+    ChatMessageActions, ChatMessageActionsResponse, ChatMessageData, ChatModelChip, ChatModelGroup,
+    ChatModelMenuStyle, ChatModelOption, ChatModelPicker, ChatModelPickerPart, ChatOrigin,
+    ChatPart, ChatParticipant, ChatParts, ChatPartsExpansion, ChatPartsResponse, ChatPlan,
+    ChatPlanStep, ChatPreset, ChatQuestion, ChatQuestionAnswer, ChatQuestionData, ChatQuestionItem,
+    ChatQuestionOption, ChatQuestionStatus, ChatQueuedMessage, ChatQuote, ChatQuoteData,
+    ChatReaction, ChatReactionChange, ChatReadReceipts, ChatReasoning, ChatReasoningPart,
+    ChatReplyOutcome, ChatResponse, ChatSequenceItem, ChatSource, ChatSourcesPart, ChatStatus,
+    ChatStatusLine, ChatSteps, ChatStreamContext, ChatStreamEvent, ChatTextFormat, ChatTextPart,
+    ChatToolCall, ChatToolCallPart, ChatToolGroup, ChatToolGroupLabels, ChatToolKind,
+    ChatTranscript, ChatTypingIndicator, ChatUnreadDivider, ChatVariant, Checkbox,
+    CodeBlockVariant, CommentAuthor, CommentComposer, CommentFormat, CommentMention, CommentText,
+    CommentTextSegment, CommentThread, ComposerAction, ComposerInsertions, ComposerMenuEvent,
+    ComposerMenuItem, ComposerMenuSection, ComposerMessage, ComposerOption, ComposerSelect,
+    ComposerSuggestion, ComposerToggle, Date, DeliveryPresentation, Glyph, GroupOptions,
+    GroupableMessage, InsertOutcome, Label, ListLoading, MentionCandidate, MentionSearch,
+    MenuEntry, MenuItem, MessageComposer, MessageScroller, MessageToken, PlanStepStatus,
+    PresenceStatus, QuestionRequest, QuestionSelection, Reaction, ReactionBar, ReasoningFormat,
+    ReasoningStatus, ReplyOptions, ScrollMode, ScrollerEdge, ScrollerItem, ScrollerMode,
+    ScrollerOpening, SegmentedChoice, Size, StatusLineActivity, StatusLineIcon, StepsAction,
+    Submission, Switch, TextField, ThreadActivity, ThreadComment, TimePlacement, TokenKind, Tone,
+    ToolApproval, ToolCallData, ToolCallStatus, ToolCallVariant, ToolGrouping, TranscriptEntry,
+    TranscriptMessage, TranscriptPresentation, TranscriptRow, Variant, chat_reaction_entries,
+    end_chat_reply, group_chat_messages, parse_mentions, reduce_chat_stream, serialize_mention,
+    set_chat_reaction,
 };
 
 use crate::section::{caption, cycled, section};
@@ -226,11 +240,9 @@ fn mention_card(ui: Option<&mut Ui>, mention: &CommentMention) -> bool {
     if let Some(ui) = ui {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            ui.add(Avatar::new(name.clone()).size(rusty_components::Size::Md));
+            ui.add(Avatar::new(name.clone()).size(Size::Md));
             ui.vertical(|ui| {
-                ui.add(
-                    rusty_components::Label::new(name.clone()).weight(rusty_theme::Weight::Strong),
-                );
+                ui.add(Label::new(name.clone()).weight(rusty_theme::Weight::Strong));
                 if let Some(role) = &role {
                     caption(ui, role);
                 }
@@ -446,8 +458,8 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
                 let people: Vec<String> = parse_mentions(&text)
                     .into_iter()
                     .filter_map(|segment| match segment {
-                        rusty_components::CommentTextSegment::Mention { name, .. } => Some(name),
-                        rusty_components::CommentTextSegment::Text(_) => None,
+                        CommentTextSegment::Mention { name, .. } => Some(name),
+                        CommentTextSegment::Text(_) => None,
                     })
                     .collect();
                 state.mention_event =
@@ -465,6 +477,42 @@ pub fn comment_composer(ui: &mut Ui, state: &mut ConversationState) {
     crate::comment_image_labs::composer_images(ui, &mut state.images);
 }
 
+/// The reactions under a thread's comments while it draws, and the emoji chosen last.
+struct Reactions {
+    ids: Vec<String>,
+    lists: RefCell<(Vec<Vec<Reaction>>, Vec<String>)>,
+}
+
+impl Reactions {
+    fn take(
+        comments: &[ThreadComment],
+        lists: &mut Vec<Vec<Reaction>>,
+        recent: &mut Vec<String>,
+    ) -> Self {
+        Self {
+            ids: comments.iter().map(|comment| comment.id.clone()).collect(),
+            lists: RefCell::new((std::mem::take(lists), std::mem::take(recent))),
+        }
+    }
+
+    /// Draws `comment`'s reactions and applies a toggle.
+    fn show(&self, ui: &mut Ui, comment: &ThreadComment) {
+        let index = self.ids.iter().position(|id| *id == comment.id);
+        let (all, recent) = &mut *self.lists.borrow_mut();
+        let Some(list) = index.and_then(|index| all.get_mut(index)) else {
+            return;
+        };
+        let bar = ReactionBar::new(list).recent_emoji(recent).show(ui);
+        if let Some((emoji, on)) = bar.toggled {
+            toggle_reaction(list, &emoji, on);
+        }
+    }
+
+    fn into_inner(self) -> (Vec<Vec<Reaction>>, Vec<String>) {
+        self.lists.into_inner()
+    }
+}
+
 /// The comment thread lab.
 pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
     let now = ui.input(|input| input.time);
@@ -476,9 +524,11 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
         |ui| {
             let mut asked = samples.thread_asked.clone();
             let mut source = |query: &str| search_mentions(&mut asked, now, query);
-            let reactions = std::cell::RefCell::new(std::mem::take(&mut samples.reactions));
-            let recent = std::cell::RefCell::new(std::mem::take(&mut samples.recent_emoji));
-            let ids: Vec<String> = samples.discussion.iter().map(|c| c.id.clone()).collect();
+            let reactions = Reactions::take(
+                &samples.discussion,
+                &mut samples.reactions,
+                &mut samples.recent_emoji,
+            );
             let thread = CommentThread::new("lab-discussion", &samples.discussion)
                 .quote("Bake for 25 minutes, then rest the loaf on a rack.")
                 .resolvable(true)
@@ -487,24 +537,10 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
                 .mentions(&mut source)
                 .mention_card(mention_card)
                 .reply(ReplyOptions::default())
-                .reactions(|ui, comment| {
-                    let index = ids.iter().position(|id| *id == comment.id);
-                    let mut all = reactions.borrow_mut();
-                    if let Some(list) = index.and_then(|i| all.get_mut(i)) {
-                        let mut recent = recent.borrow_mut();
-                        let toggled = ReactionBar::new(list)
-                            .recent_emoji(&mut recent)
-                            .show(ui)
-                            .toggled;
-                        if let Some((emoji, on)) = toggled {
-                            toggle_reaction(list, &emoji, on);
-                        }
-                    }
-                })
+                .reactions(|ui, comment| reactions.show(ui, comment))
                 .width(460.0)
                 .show(ui);
-            samples.reactions = reactions.into_inner();
-            samples.recent_emoji = recent.into_inner();
+            (samples.reactions, samples.recent_emoji) = reactions.into_inner();
             samples.thread_asked = asked;
             if matches!(samples.thread_asked, Some((_, at)) if now - at < 0.2) {
                 ui.ctx().request_repaint();
@@ -559,27 +595,16 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
         |ui| {
             let mentions = lab_mentions();
             let mut posted = None;
-            let reactions = std::cell::RefCell::new(std::mem::take(&mut samples.rich_reactions));
-            let recent = std::cell::RefCell::new(std::mem::take(&mut samples.recent_emoji));
-            let ids: Vec<String> = samples.rich.iter().map(|c| c.id.clone()).collect();
+            let reactions = Reactions::take(
+                &samples.rich,
+                &mut samples.rich_reactions,
+                &mut samples.recent_emoji,
+            );
             let _ = CommentThread::new("lab-rich", &samples.rich)
                 .quote("Glaze the second batch before noon")
                 .now(NOW)
                 .mention_card(mention_card)
-                .reactions(|ui, comment| {
-                    let index = ids.iter().position(|id| *id == comment.id);
-                    let mut all = reactions.borrow_mut();
-                    if let Some(list) = index.and_then(|i| all.get_mut(i)) {
-                        let mut recent = recent.borrow_mut();
-                        let toggled = ReactionBar::new(list)
-                            .recent_emoji(&mut recent)
-                            .show(ui)
-                            .toggled;
-                        if let Some((emoji, on)) = toggled {
-                            toggle_reaction(list, &emoji, on);
-                        }
-                    }
-                })
+                .reactions(|ui, comment| reactions.show(ui, comment))
                 .composer(|ui| {
                     let out = MessageComposer::new("lab-rich-reply")
                         .label("Reply")
@@ -593,8 +618,7 @@ pub fn comment_thread(ui: &mut Ui, state: &mut ConversationState) {
                 })
                 .width(460.0)
                 .show(ui);
-            samples.rich_reactions = reactions.into_inner();
-            samples.recent_emoji = recent.into_inner();
+            (samples.rich_reactions, samples.recent_emoji) = reactions.into_inner();
             if let Some(message) = posted {
                 let id = format!("m{}", samples.rich.len() + 1);
                 samples.rich.push(
@@ -868,7 +892,7 @@ fn minutes_ago(minutes: i64) -> String {
     let at = (NOW as i64) - minutes * 60;
     let day = at.div_euclid(86_400);
     let seconds = at.rem_euclid(86_400);
-    let date = rusty_components::Date::from_days(day);
+    let date = Date::from_days(day);
     let (y, m, d) = date.ymd();
     format!(
         "{y:04}-{m:02}-{d:02}T{:02}:{:02}:00Z",
@@ -1092,12 +1116,9 @@ fn draw_row(
                 message = message.actions(|ui| {
                     copied = ui
                         .add(
-                            rusty_components::Button::icon(
-                                rusty_components::Glyph::DocumentDuplicate,
-                                "Copy",
-                            )
-                            .variant(rusty_components::Variant::Ghost)
-                            .size(rusty_components::Size::Xs),
+                            Button::icon(Glyph::DocumentDuplicate, "Copy")
+                                .variant(Variant::Ghost)
+                                .size(Size::Xs),
                         )
                         .clicked();
                 });
@@ -1112,8 +1133,8 @@ fn draw_row(
             if sample.delivery == Some(ChatDelivery::Read) {
                 message = message.readers(|ui| {
                     ui.add(ChatReadReceipts::new([
-                        rusty_components::Avatar::new("Ben Okafor"),
-                        rusty_components::Avatar::new("Chloe Martin"),
+                        Avatar::new("Ben Okafor"),
+                        Avatar::new("Chloe Martin"),
                     ]));
                 });
             }
@@ -1186,11 +1207,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui
-                    .add(rusty_components::Button::new("Send a question"))
-                    .clicked()
-                    && samples.reply.is_none()
-                {
+                if ui.add(Button::new("Send a question")).clicked() && samples.reply.is_none() {
                     samples.sent += 1;
                     let mut mine = Sample::new(
                         format!("s{}", samples.sent),
@@ -1210,10 +1227,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                     samples.reply = Some((reply.id.clone(), 0, now + 0.4));
                     samples.chat.push(reply);
                 }
-                if ui
-                    .add(rusty_components::Button::new("Receive a message"))
-                    .clicked()
-                {
+                if ui.add(Button::new("Receive a message")).clicked() {
                     samples.sent += 1;
                     samples.chat.push(Sample::new(
                         format!("x{}", samples.sent),
@@ -1222,7 +1236,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                         "Photo please!",
                     ));
                 }
-                if ui.add(rusty_components::Button::new("Reset")).clicked() {
+                if ui.add(Button::new("Reset")).clicked() {
                     samples.chat = chat_samples();
                     samples.reply = None;
                 }
@@ -1271,16 +1285,10 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                 }
             }
             ui.horizontal(|ui| {
-                if ui
-                    .add(rusty_components::Button::new("Highlight message 12"))
-                    .clicked()
-                {
+                if ui.add(Button::new("Highlight message 12")).clicked() {
                     samples.highlight = Some("h12".to_owned());
                 }
-                if ui
-                    .add(rusty_components::Button::new("Highlight message 3"))
-                    .clicked()
-                {
+                if ui.add(Button::new("Highlight message 3")).clicked() {
                     samples.highlight = Some("h3".to_owned());
                 }
             });
@@ -1312,7 +1320,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
             ui.set_max_width(560.0);
             ui.spacing_mut().item_spacing.y = 12.0;
             let _ = ChatMessage::new("m1")
-                .author(ChatAuthor::new("Helper").status(rusty_components::PresenceStatus::Active))
+                .author(ChatAuthor::new("Helper").status(PresenceStatus::Active))
                 .time(minutes_ago(2))
                 .now(NOW)
                 .status(ChatStatus::Streaming)
@@ -1418,7 +1426,7 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                     "Eve Moreau",
                     "Finn Ito",
                 ]
-                .map(rusty_components::Avatar::new),
+                .map(Avatar::new),
             ));
             let _ = ChatQuote::new("Ben Okafor", "Then shape it now and bake at noon.").show(ui);
             if ChatQuote::new("Chloe Martin", "Saving me a slice?")
@@ -1458,10 +1466,8 @@ pub fn chat_transcript(ui: &mut Ui, state: &mut ConversationState) {
                         .height(140.0)
                         .empty_state(|ui| {
                             caption(ui, "Ask anything. Try one of these:");
-                            let _ =
-                                ui.add(rusty_components::Button::new("How long does dough rise?"));
-                            let _ =
-                                ui.add(rusty_components::Button::new("What flour should I use?"));
+                            let _ = ui.add(Button::new("How long does dough rise?"));
+                            let _ = ui.add(Button::new("What flour should I use?"));
                         })
                         .show(ui, |_, _| {});
                 });
@@ -1553,7 +1559,7 @@ pub fn message_scroller(ui: &mut Ui, state: &mut ConversationState) {
         |ui| {
             ui.horizontal(|ui| {
                 if ui
-                    .add(rusty_components::Button::new("Prepend history"))
+                    .add(Button::new("Prepend history"))
                     .clicked()
                 {
                     samples.older += 1;
@@ -1569,7 +1575,7 @@ pub fn message_scroller(ui: &mut Ui, state: &mut ConversationState) {
                     samples.rows.splice(0..0, older);
                 }
                 if ui
-                    .add(rusty_components::Button::new("Add prompt"))
+                    .add(Button::new("Add prompt"))
                     .clicked()
                 {
                     let n = samples.next;
@@ -1585,7 +1591,7 @@ pub fn message_scroller(ui: &mut Ui, state: &mut ConversationState) {
                         .push((format!("m{}", n + 1), false, "Bake it".to_owned(), true));
                 }
                 if ui
-                    .add(rusty_components::Button::new("Grow reply"))
+                    .add(Button::new("Grow reply"))
                     .clicked()
                     && let Some(last) = samples.rows.last_mut()
                     && last.3
@@ -1595,7 +1601,7 @@ pub fn message_scroller(ui: &mut Ui, state: &mut ConversationState) {
                     );
                 }
                 if ui
-                    .add(rusty_components::Button::new("Complete reply"))
+                    .add(Button::new("Complete reply"))
                     .clicked()
                     && let Some(last) = samples.rows.last_mut()
                 {
@@ -1742,13 +1748,13 @@ fn mention_draft(parts: &[&str]) -> ComposerMessage {
 pub(crate) fn approval_options() -> Vec<ComposerOption> {
     vec![
         ComposerOption::new("ask", "Ask first")
-            .glyph(rusty_components::Glyph::HandRaised)
+            .glyph(Glyph::HandRaised)
             .description("Ask before every change."),
         ComposerOption::new("auto", "Auto edit")
-            .glyph(rusty_components::Glyph::PencilSquare)
+            .glyph(Glyph::PencilSquare)
             .description("Make changes, then report."),
         ComposerOption::new("locked", "Read only")
-            .glyph(rusty_components::Glyph::LockClosed)
+            .glyph(Glyph::LockClosed)
             .disabled(Some("Not allowed in this room.")),
     ]
 }
@@ -1760,23 +1766,23 @@ fn composer_sections(plan: bool) -> Vec<ComposerMenuSection> {
             "Add",
             vec![
                 ComposerMenuItem::new("files", "Files")
-                    .glyph(rusty_components::Glyph::PaperClip)
+                    .glyph(Glyph::PaperClip)
                     .description("From this device")
                     .action(ComposerAction::AttachFiles),
                 ComposerMenuItem::new("snippet", "Recipe card")
-                    .glyph(rusty_components::Glyph::Document)
+                    .glyph(Glyph::Document)
                     .action(ComposerAction::InsertText(
                         "Recipe: country loaf, 75% hydration".to_owned(),
                     )),
                 ComposerMenuItem::new("chef", "Mention the head baker")
-                    .glyph(rusty_components::Glyph::Users)
+                    .glyph(Glyph::Users)
                     .action(ComposerAction::InsertPill(MessageToken::new(
                         TokenKind::Mention,
                         "u1",
                         "Ben Okafor",
                     ))),
                 ComposerMenuItem::new("more", "More sources")
-                    .glyph(rusty_components::Glyph::Folder)
+                    .glyph(Glyph::Folder)
                     .items(vec![
                         ComposerMenuItem::new("notes", "Notebook"),
                         ComposerMenuItem::new("archive", "Archive")
@@ -1789,7 +1795,7 @@ fn composer_sections(plan: bool) -> Vec<ComposerMenuSection> {
             "Modes",
             vec![
                 ComposerMenuItem::new("plan", "Plan first")
-                    .glyph(rusty_components::Glyph::ListBullet)
+                    .glyph(Glyph::ListBullet)
                     .description("Outline before answering")
                     .selected(plan),
             ],
@@ -1798,16 +1804,13 @@ fn composer_sections(plan: bool) -> Vec<ComposerMenuSection> {
 }
 
 /// The lab supplies a file list on demand so the same paste works without OS clipboard access.
-pub(crate) fn sample_clipboard(
-    ui: &mut Ui,
-    enabled: &mut bool,
-) -> fn() -> Vec<rusty_components::ChatFile> {
+pub(crate) fn sample_clipboard(ui: &mut Ui, enabled: &mut bool) -> fn() -> Vec<ChatFile> {
     ui.add(Switch::new(enabled, "Paste sample files instead of text"));
     if *enabled {
         || {
             vec![
-                rusty_components::ChatFile::new("Notes.txt").media_type("text/plain"),
-                rusty_components::ChatFile::new("Photos.zip").media_type("application/zip"),
+                ChatFile::new("Notes.txt").media_type("text/plain"),
+                ChatFile::new("Photos.zip").media_type("application/zip"),
             ]
         }
     } else {
@@ -1874,8 +1877,7 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
                     controls.select(ui, ComposerSelect::new("Approval", &options, &mut approval));
                     controls.toggle(
                         ui,
-                        ComposerToggle::new("Search", &mut search)
-                            .glyph(rusty_components::Glyph::GlobeAlt),
+                        ComposerToggle::new("Search", &mut search).glyph(Glyph::GlobeAlt),
                     );
                 })
                 .show(ui);
@@ -2022,10 +2024,8 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
         "When the row cannot hold its controls, the select and the toggle show their icons alone. This one is 260 points wide.",
         |ui| {
             let options = vec![
-                ComposerOption::new("fast", "Fast answers")
-                    .glyph(rusty_components::Glyph::Sparkles),
-                ComposerOption::new("deep", "Deep answers")
-                    .glyph(rusty_components::Glyph::BookOpen),
+                ComposerOption::new("fast", "Fast answers").glyph(Glyph::Sparkles),
+                ComposerOption::new("deep", "Deep answers").glyph(Glyph::BookOpen),
             ];
             let mut mode = samples.narrow_mode.clone();
             let mut plan = samples.plan;
@@ -2037,8 +2037,7 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
                     controls.select(ui, ComposerSelect::new("Mode", &options, &mut mode));
                     controls.toggle(
                         ui,
-                        ComposerToggle::new("Plan first", &mut plan)
-                            .glyph(rusty_components::Glyph::ListBullet),
+                        ComposerToggle::new("Plan first", &mut plan).glyph(Glyph::ListBullet),
                     );
                 })
                 .show(ui);
@@ -2166,13 +2165,10 @@ pub fn chat_activity(ui: &mut Ui, state: &mut ConversationState) {
         "Streaming reasoning is open, labelled by its title and shimmering; complete reasoning collapses to how long it took. Simulate moves the reply on; press the trigger to choose for yourself.",
         |ui| {
             ui.horizontal(|ui| {
-                if ui.add(rusty_components::Button::new("Simulate")).clicked() {
+                if ui.add(Button::new("Simulate")).clicked() {
                     samples.stage = (samples.stage + 1) % 3;
                 }
-                if ui
-                    .add(rusty_components::Button::new("Forget choice"))
-                    .clicked()
-                {
+                if ui.add(Button::new("Forget choice")).clicked() {
                     samples.reasoning_choice = None;
                 }
             });
@@ -2249,7 +2245,7 @@ pub fn chat_activity(ui: &mut Ui, state: &mut ConversationState) {
         "Plan",
         "Each step shows its status; the current one has a spinner. Advance moves the plan on, and the changes are announced together at most every two seconds.",
         |ui| {
-            if ui.add(rusty_components::Button::new("Advance")).clicked() {
+            if ui.add(Button::new("Advance")).clicked() {
                 samples.advance_plan();
             }
             ui.add_space(8.0);
@@ -2264,10 +2260,7 @@ pub fn chat_activity(ui: &mut Ui, state: &mut ConversationState) {
         "What the assistant does now, shimmering. While it writes, only the busy indicator shows.",
         |ui| {
             ui.horizontal(|ui| {
-                if ui
-                    .add(rusty_components::Button::new("Next status"))
-                    .clicked()
-                {
+                if ui.add(Button::new("Next status")).clicked() {
                     samples.status = (samples.status + 1) % STATUS_TEXTS.len();
                 }
                 ui.add(Switch::new(&mut samples.writing, "Writing"));
@@ -2283,7 +2276,7 @@ pub fn chat_activity(ui: &mut Ui, state: &mut ConversationState) {
                 .show(ui);
             ui.add_space(8.0);
             ChatStatusLine::new("icon")
-                .icon(StatusLineIcon::Glyph(rusty_components::Glyph::Sparkles))
+                .icon(StatusLineIcon::Glyph(Glyph::Sparkles))
                 .show(ui);
         },
     );
@@ -2432,7 +2425,7 @@ pub fn chat_tool_call(ui: &mut Ui, state: &mut ConversationState) {
         "Cards",
         "A finished call opens to its arguments and result; a call that asks for approval is open with Approve, Deny (with a reason) and Always allow. Ctrl+Enter approves and Escape moves to Deny while focus is in the card.",
         |ui| {
-            if ui.add(rusty_components::Button::new("Reset")).clicked() {
+            if ui.add(Button::new("Reset")).clicked() {
                 let events = std::mem::take(&mut samples.events);
                 *samples = ToolSamples::new();
                 samples.events = events;
@@ -2509,23 +2502,16 @@ pub fn chat_tool_call(ui: &mut Ui, state: &mut ConversationState) {
 /// The chat parts samples' messages and what the reader did.
 #[derive(Debug)]
 struct PartsSamples {
-    answer: Vec<rusty_components::ChatPart>,
-    reply: Vec<rusty_components::ChatPart>,
-    work: Vec<rusty_components::ChatPart>,
+    answer: Vec<ChatPart>,
+    reply: Vec<ChatPart>,
+    work: Vec<ChatPart>,
     streaming: bool,
-    expansion: rusty_components::ChatPartsExpansion,
+    expansion: ChatPartsExpansion,
     events: Vec<String>,
 }
 
-fn sample_source(
-    title: &str,
-    site: &str,
-    url: Option<&str>,
-    snippet: &str,
-) -> rusty_components::ChatSource {
-    let source = rusty_components::ChatSource::new(title)
-        .site_name(site)
-        .snippet(snippet);
+fn sample_source(title: &str, site: &str, url: Option<&str>, snippet: &str) -> ChatSource {
+    let source = ChatSource::new(title).site_name(site).snippet(snippet);
     match url {
         Some(url) => source.url(url),
         None => source,
@@ -2538,20 +2524,16 @@ fn steps_call(
     kind: ChatToolKind,
     status: ToolCallStatus,
     target: &str,
-) -> rusty_components::ChatPart {
-    rusty_components::ChatPart::ToolCall(rusty_components::ChatToolCallPart {
+) -> ChatPart {
+    ChatPart::ToolCall(ChatToolCallPart {
         call: tool_call(id, name, kind, status, Some(target)),
-        grouping: rusty_components::ToolGrouping::Auto,
+        grouping: ToolGrouping::Auto,
         default_expanded: None,
     })
 }
 
 impl PartsSamples {
     fn new() -> Self {
-        use rusty_components::{
-            ChatCodePart, ChatDiffPart, ChatFilesPart, ChatPart, ChatReasoningPart,
-            ChatSourcesPart, ChatTextFormat, ChatTextPart,
-        };
         let answer = vec![
             ChatPart::Text(ChatTextPart {
                 text: "A rye starter wants a **warmer** spot than wheat [1], and feeding it twice a day keeps it lively [2, 3]. Ask @Ana before moving the jars. The times are in [the feeding log](#record).".to_owned(),
@@ -2609,7 +2591,7 @@ impl PartsSamples {
                 id: Some("k1".to_owned()),
                 code: "$ oven --status\nPreheating: 180 of 250 degrees".to_owned(),
                 title: Some("Oven".to_owned()),
-                variant: rusty_components::CodeBlockVariant::Terminal,
+                variant: CodeBlockVariant::Terminal,
                 ..ChatCodePart::default()
             }),
             ChatPart::Files(ChatFilesPart {
@@ -2661,9 +2643,9 @@ impl PartsSamples {
                 ToolCallStatus::Succeeded,
                 "rye",
             ),
-            ChatPart::ToolCall(rusty_components::ChatToolCallPart {
+            ChatPart::ToolCall(ChatToolCallPart {
                 call: ask,
-                grouping: rusty_components::ToolGrouping::Auto,
+                grouping: ToolGrouping::Auto,
                 default_expanded: None,
             }),
             ChatPart::text("Waiting for your go-ahead before I delete the old recipe."),
@@ -2688,18 +2670,14 @@ impl PartsSamples {
             reply,
             work,
             streaming: true,
-            expansion: rusty_components::ChatPartsExpansion::default(),
+            expansion: ChatPartsExpansion::default(),
             events: Vec::new(),
         }
     }
 }
 
 /// Records what a message's parts reported.
-fn record_parts(
-    events: &mut Vec<String>,
-    message: &str,
-    response: &rusty_components::ChatPartsResponse,
-) {
+fn record_parts(events: &mut Vec<String>, message: &str, response: &ChatPartsResponse) {
     if let Some(target) = &response.approved {
         events.push(format!("{message}: approved {}", target.part_id));
     }
@@ -2736,7 +2714,7 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
         "Markers cite the message's sources in order across its sources parts; rest on one or reach it with Tab to preview it. A source without an address opens its card on a press. Mentions draw as pills.",
         |ui| {
             let parts = samples.answer.clone();
-            let response = rusty_components::ChatParts::new("answer", &parts).show(ui);
+            let response = ChatParts::new("answer", &parts).show(ui);
             record_parts(&mut samples.events, "answer", &response);
         },
     );
@@ -2745,18 +2723,14 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
         "Math",
         "Markdown messages typeset $…$ inline and $$…$$ on a line of their own, as comments do; prices such as $3 and code stay text. The second reply turns math off, which keeps the dollars as written.",
         |ui| {
-            let parts = [rusty_components::ChatPart::Text(
-                rusty_components::ChatTextPart {
-                    text: MATH_REPLY.to_owned(),
-                    ..rusty_components::ChatTextPart::default()
-                },
-            )];
-            let _ = rusty_components::ChatParts::new("math", &parts).show(ui);
+            let parts = [ChatPart::Text(ChatTextPart {
+                text: MATH_REPLY.to_owned(),
+                ..ChatTextPart::default()
+            })];
+            let _ = ChatParts::new("math", &parts).show(ui);
             ui.add_space(12.0);
             caption(ui, "Math off");
-            let _ = rusty_components::ChatParts::new("math-off", &parts)
-                .math(false)
-                .show(ui);
+            let _ = ChatParts::new("math-off", &parts).math(false).show(ui);
         },
     );
     crate::reference_lab::reference_links(ui, &mut state.reference_opened);
@@ -2769,7 +2743,7 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
         "Reasoning and tool calls fold into a group summed up by its calls; text, a diff, code with Apply, terminal output, files with Retry and plain text with a command pill follow.",
         |ui| {
             let parts = samples.reply.clone();
-            let response = rusty_components::ChatParts::new("reply", &parts)
+            let response = ChatParts::new("reply", &parts)
                 .apply_code(None)
                 .retries_attachments(true)
                 .show(ui);
@@ -2783,7 +2757,7 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
         |ui| {
             ui.horizontal(|ui| {
                 ui.add(Switch::new(&mut samples.streaming, "Streaming"));
-                if ui.add(rusty_components::Button::new("Reset")).clicked() {
+                if ui.add(Button::new("Reset")).clicked() {
                     let events = std::mem::take(&mut samples.events);
                     *samples = PartsSamples::new();
                     samples.events = events;
@@ -2791,7 +2765,7 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
             });
             ui.add_space(8.0);
             let parts = samples.work.clone();
-            let response = rusty_components::ChatParts::new("work", &parts)
+            let response = ChatParts::new("work", &parts)
                 .streaming(samples.streaming)
                 .approvable(true)
                 .deniable(true)
@@ -2810,7 +2784,7 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
             };
             if let Some((decision, status)) = decision {
                 for part in &mut samples.work {
-                    if let rusty_components::ChatPart::ToolCall(call) = part
+                    if let ChatPart::ToolCall(call) = part
                         && call.call.id == "w2"
                     {
                         call.call.status = status;
@@ -2838,9 +2812,9 @@ pub fn chat_parts(ui: &mut Ui, state: &mut ConversationState) {
 /// The question samples' cards and the host's handling of them.
 #[derive(Debug)]
 struct QuestionSamples {
-    cards: Vec<rusty_components::ChatQuestionData>,
+    cards: Vec<ChatQuestionData>,
     /// A card's answers being "sent": its index, the answers and when they arrive.
-    sending: Option<(usize, Vec<rusty_components::ChatQuestionAnswer>, f64)>,
+    sending: Option<(usize, Vec<ChatQuestionAnswer>, f64)>,
     fail_next: bool,
     failed: Option<usize>,
     events: Vec<String>,
@@ -2848,10 +2822,6 @@ struct QuestionSamples {
 
 impl QuestionSamples {
     fn new() -> Self {
-        use rusty_components::{
-            ChatQuestionAnswer, ChatQuestionData, ChatQuestionItem, ChatQuestionOption,
-            ChatQuestionStatus, QuestionSelection,
-        };
         let plan = ChatQuestionData {
             id: "plan".to_owned(),
             questions: vec![
@@ -2931,7 +2901,7 @@ pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
             if std::mem::take(&mut samples.fail_next) {
                 samples.failed = Some(index);
             } else if let Some(card) = samples.cards.get_mut(index) {
-                card.status = rusty_components::ChatQuestionStatus::Answered;
+                card.status = ChatQuestionStatus::Answered;
                 card.answers = answers;
             }
         } else {
@@ -2949,7 +2919,7 @@ pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
                     &mut samples.fail_next,
                     "Refuse the next request",
                 ));
-                if ui.add(rusty_components::Button::new("Reset")).clicked() {
+                if ui.add(Button::new("Reset")).clicked() {
                     let events = std::mem::take(&mut samples.events);
                     *samples = QuestionSamples::new();
                     samples.events = events;
@@ -2964,13 +2934,13 @@ pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
                 .as_ref()
                 .is_some_and(|(index, _, _)| *index == 0)
             {
-                rusty_components::QuestionRequest::Pending
+                QuestionRequest::Pending
             } else if samples.failed == Some(0) {
-                rusty_components::QuestionRequest::Failed(None)
+                QuestionRequest::Failed(None)
             } else {
-                rusty_components::QuestionRequest::Idle
+                QuestionRequest::Idle
             };
-            let response = rusty_components::ChatQuestion::new(&card)
+            let response = ChatQuestion::new(&card)
                 .answerable(true)
                 .dismissible(true)
                 .request(request)
@@ -2985,7 +2955,7 @@ pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
             if response.dismissed {
                 samples.events.push("dismissed".to_owned());
                 if let Some(card) = samples.cards.first_mut() {
-                    card.status = rusty_components::ChatQuestionStatus::Dismissed;
+                    card.status = ChatQuestionStatus::Dismissed;
                 }
             }
             caption(
@@ -3007,7 +2977,7 @@ pub fn chat_question(ui: &mut Ui, state: &mut ConversationState) {
         "An answered card sums up each question's answer; a dismissed card keeps its first question and says so.",
         |ui| {
             for card in samples.cards.get(1..).unwrap_or_default() {
-                let _ = rusty_components::ChatQuestion::new(card).show(ui);
+                let _ = ChatQuestion::new(card).show(ui);
                 ui.add_space(12.0);
             }
         },
@@ -3021,7 +2991,7 @@ struct ActionMessage {
     author: Option<&'static str>,
     sent: bool,
     text: String,
-    reactions: Vec<rusty_components::ChatReaction>,
+    reactions: Vec<ChatReaction>,
     edited: bool,
 }
 
@@ -3033,12 +3003,11 @@ struct ActionSamples {
     events: Vec<String>,
     slow_delete: bool,
     deleting: Option<(String, f64)>,
-    rating: Option<rusty_components::ChatFeedbackRating>,
+    rating: Option<ChatFeedbackRating>,
 }
 
 impl ActionSamples {
     fn new() -> Self {
-        use rusty_components::ChatReaction;
         let message = |id, author, sent, text: &str| ActionMessage {
             id,
             author,
@@ -3104,13 +3073,12 @@ fn action_message(
     assistant_chat: bool,
     delete_request: Submission,
     events: &mut Vec<String>,
-) -> rusty_components::ChatMessageActionsResponse {
-    use rusty_components::{ChatMessageActions, chat_reaction_entries, set_chat_reaction};
+) -> ChatMessageActionsResponse {
     let own = message.sent;
     let mut actions = ChatMessageActions::new(("lab-actions", message.id))
         .copy_text(&message.text)
         .reply(true)
-        .size(rusty_components::Size::Xs);
+        .size(Size::Xs);
     if assistant_chat {
         if !own {
             actions = actions.ratings(true).feedback_reasons([
@@ -3166,7 +3134,7 @@ fn action_message(
         reacted = toggled;
     }
     if let Some((emoji, on)) = reacted {
-        let change = rusty_components::ChatReactionChange {
+        let change = ChatReactionChange {
             emoji: emoji.clone(),
             participant_id: "me".to_owned(),
             reacted: on,
@@ -3191,8 +3159,8 @@ fn action_message(
     }
     if let Some(feedback) = &out.feedback {
         let rating = match feedback.rating {
-            Some(rusty_components::ChatFeedbackRating::Up) => "good",
-            Some(rusty_components::ChatFeedbackRating::Down) => "bad",
+            Some(ChatFeedbackRating::Up) => "good",
+            Some(ChatFeedbackRating::Down) => "bad",
             None => "cleared",
         };
         let mut text = format!("rated {} {rating}", message.id);
@@ -3209,7 +3177,6 @@ fn action_message(
 
 /// The chat message actions lab.
 pub fn chat_message_actions(ui: &mut Ui, state: &mut ConversationState) {
-    use rusty_components::{ChatFeedbackRating, ChatMessageActions};
     let samples = state.actions.get_or_insert_with(ActionSamples::new);
     let now = ui.input(|input| input.time);
     if let Some((id, at)) = samples.deleting.clone() {
@@ -3305,7 +3272,7 @@ pub fn chat_message_actions(ui: &mut Ui, state: &mut ConversationState) {
                     samples.events.push(format!("deleted {id}"));
                 }
             }
-            if ui.add(rusty_components::Button::new("Reset")).clicked() {
+            if ui.add(Button::new("Reset")).clicked() {
                 let events = std::mem::take(&mut samples.events);
                 *samples = ActionSamples::new();
                 samples.events = events;
@@ -3340,8 +3307,7 @@ struct PickerSamples {
 }
 
 /// Six effort steps for the slider, the top two with their own fills.
-fn lab_stepped_efforts() -> Vec<rusty_components::ChatEffortOption> {
-    use rusty_components::{ChatEffortOption, ChatEffortSliderFill};
+fn lab_stepped_efforts() -> Vec<ChatEffortOption> {
     vec![
         ChatEffortOption::new("light", "Light"),
         ChatEffortOption::new("medium", "Medium"),
@@ -3353,8 +3319,7 @@ fn lab_stepped_efforts() -> Vec<rusty_components::ChatEffortOption> {
 }
 
 /// Host-named steps in the host's order, with fills on steps other than the last.
-fn lab_custom_efforts() -> Vec<rusty_components::ChatEffortOption> {
-    use rusty_components::{ChatEffortOption, ChatEffortSliderFill};
+fn lab_custom_efforts() -> Vec<ChatEffortOption> {
     vec![
         ChatEffortOption::new("glance", "Glance"),
         ChatEffortOption::new("read", "Read").slider_fill(ChatEffortSliderFill::Gradient),
@@ -3364,8 +3329,8 @@ fn lab_custom_efforts() -> Vec<rusty_components::ChatEffortOption> {
 }
 
 /// The orders the lab offers for the menu's parts, named as the segmented choice shows them.
-const PART_ORDERS: [(&str, [rusty_components::ChatModelPickerPart; 3]); 3] = {
-    use rusty_components::ChatModelPickerPart::{Effort, Models, More};
+const PART_ORDERS: [(&str, [ChatModelPickerPart; 3]); 3] = {
+    use ChatModelPickerPart::{Effort, Models, More};
     [
         ("models, effort, more", [Models, Effort, More]),
         ("effort, models, more", [Effort, Models, More]),
@@ -3378,8 +3343,7 @@ pub(crate) const LAB_EFFORT_INFO: &str =
     "More effort gives more thorough replies, but takes longer.";
 pub(crate) const LAB_MORE_MODELS_INFO: &str = "Older and preview models.";
 
-fn lab_models() -> Vec<rusty_components::ChatModelOption> {
-    use rusty_components::{ChatModelChip, ChatModelOption, Glyph, Tone};
+fn lab_models() -> Vec<ChatModelOption> {
     vec![
         ChatModelOption::new("swift", "Swift")
             .description("Quick answers to short questions")
@@ -3397,14 +3361,13 @@ fn lab_models() -> Vec<rusty_components::ChatModelOption> {
             .default_effort("high"),
         ChatModelOption::new("classic", "Classic")
             .glyph(Glyph::Clock)
-            .group(rusty_components::ChatModelGroup::More)
+            .group(ChatModelGroup::More)
             .disabled(Some("Retired last month")),
     ]
 }
 
 /// The chat lab's models, as ui-components' Chat lab lists them (`labModels`): no glyphs.
-pub(crate) fn chat_lab_models() -> Vec<rusty_components::ChatModelOption> {
-    use rusty_components::{ChatModelChip, ChatModelGroup, ChatModelOption, Tone};
+pub(crate) fn chat_lab_models() -> Vec<ChatModelOption> {
     vec![
         ChatModelOption::new("swift", "Swift")
             .description("Quick answers to everyday questions")
@@ -3429,8 +3392,7 @@ pub(crate) fn chat_lab_models() -> Vec<rusty_components::ChatModelOption> {
     ]
 }
 
-pub(crate) fn lab_efforts() -> Vec<rusty_components::ChatEffortOption> {
-    use rusty_components::{ChatEffortOption, ChatModelChip, Glyph, Tone};
+pub(crate) fn lab_efforts() -> Vec<ChatEffortOption> {
     vec![
         ChatEffortOption::new("low", "Low").description("Fastest replies"),
         ChatEffortOption::new("medium", "Medium")
@@ -3449,20 +3411,19 @@ pub(crate) fn lab_efforts() -> Vec<rusty_components::ChatEffortOption> {
 /// A segmented choice of the parts' order.
 fn order_choice(ui: &mut Ui, order: &mut usize) {
     ui.add(
-        rusty_components::SegmentedChoice::new(
+        SegmentedChoice::new(
             order,
             PART_ORDERS
                 .iter()
                 .enumerate()
                 .map(|(index, (name, _))| (index, *name)),
         )
-        .size(rusty_components::Size::Sm),
+        .size(Size::Sm),
     );
 }
 
 /// The chat model picker lab.
 pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
-    use rusty_components::{ChatEffortDisplay, ChatModelMenuStyle, ChatModelPicker};
     let samples = state.pickers.get_or_insert_with(|| PickerSamples {
         controlled: Some("deep".to_owned()),
         controlled_effort: Some("high".to_owned()),
@@ -3537,11 +3498,9 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
         |ui| {
             ui.add(Switch::new(&mut samples.animate, "Animate"));
             let stepped = lab_stepped_efforts();
-            let one = [
-                rusty_components::ChatModelOption::new("balanced", "Balanced")
-                    .description("Thoughtful answers for most work")
-                    .default_effort("ultra"),
-            ];
+            let one = [ChatModelOption::new("balanced", "Balanced")
+                .description("Thoughtful answers for most work")
+                .default_effort("ultra")];
             let _ = ChatModelPicker::new("lab-stepped-picker", &one)
                 .efforts(&stepped)
                 .menu_style(ChatModelMenuStyle::Submenus)
@@ -3557,11 +3516,9 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
         "The host names the steps, sets how many there are and their order; any step may set a slider_fill. Here four steps, Read with the gradient and Study, the third, with sparkles.",
         |ui| {
             let custom = lab_custom_efforts();
-            let one = [
-                rusty_components::ChatModelOption::new("balanced", "Balanced")
-                    .description("Thoughtful answers for most work")
-                    .default_effort("study"),
-            ];
+            let one = [ChatModelOption::new("balanced", "Balanced")
+                .description("Thoughtful answers for most work")
+                .default_effort("study")];
             let _ = ChatModelPicker::new("lab-custom-steps-picker", &one)
                 .efforts(&custom)
                 .menu_style(ChatModelMenuStyle::Submenus)
@@ -3634,13 +3591,13 @@ pub fn chat_model_picker(ui: &mut Ui, state: &mut ConversationState) {
 /// The streamed reply sample: a scripted stream folded one event at a time.
 #[derive(Debug)]
 pub(crate) struct StreamSamples {
-    script: Vec<rusty_components::ChatStreamEvent>,
+    script: Vec<ChatStreamEvent>,
     at: usize,
-    reply: rusty_components::ChatMessageData,
-    finished: rusty_components::ChatMessageData,
+    reply: ChatMessageData,
+    finished: ChatMessageData,
     playing: bool,
     next_at: f64,
-    expansion: rusty_components::ChatPartsExpansion,
+    expansion: ChatPartsExpansion,
     refused: Option<String>,
 }
 
@@ -3656,7 +3613,7 @@ impl StreamSamples {
         let script = stream_script();
         let mut finished = stream_reply();
         for event in &script {
-            rusty_components::reduce_chat_stream(&mut finished, event, &stream_context())
+            reduce_chat_stream(&mut finished, event, &stream_context())
                 .expect("the scripted stream never changes an approved call");
         }
         // The finished sample's reader approved the call, which then succeeded.
@@ -3672,7 +3629,7 @@ impl StreamSamples {
             finished,
             playing: false,
             next_at: 0.0,
-            expansion: rusty_components::ChatPartsExpansion::default(),
+            expansion: ChatPartsExpansion::default(),
             refused: None,
         };
         // Starts paused at the approval request, so the page opens on a reply at work.
@@ -3685,7 +3642,7 @@ impl StreamSamples {
     /// Whether the reply waits for the reader's decision.
     fn waits(&self) -> bool {
         self.reply.parts.iter().any(|part| {
-            matches!(part, rusty_components::ChatPart::ToolCall(call)
+            matches!(part, ChatPart::ToolCall(call)
                 if call.call.status == ToolCallStatus::ApprovalRequested)
         })
     }
@@ -3695,30 +3652,28 @@ impl StreamSamples {
         let Some(event) = self.script.get(self.at) else {
             return;
         };
-        if let Err(error) =
-            rusty_components::reduce_chat_stream(&mut self.reply, event, &stream_context())
-        {
+        if let Err(error) = reduce_chat_stream(&mut self.reply, event, &stream_context()) {
             self.refused = Some(error.to_string());
         }
         self.at += 1;
     }
 }
 
-fn stream_reply() -> rusty_components::ChatMessageData {
-    rusty_components::ChatMessageData::streaming_reply("reply", "assistant", "2026-03-02T10:00:00Z")
+fn stream_reply() -> ChatMessageData {
+    ChatMessageData::streaming_reply("reply", "assistant", "2026-03-02T10:00:00Z")
 }
 
-fn stream_context() -> rusty_components::ChatStreamContext<'static> {
-    rusty_components::ChatStreamContext::default()
+fn stream_context() -> ChatStreamContext<'static> {
+    ChatStreamContext::default()
 }
 
 fn approve_stream_call(
-    reply: &mut rusty_components::ChatMessageData,
+    reply: &mut ChatMessageData,
     decision: ApprovalDecision,
     status: ToolCallStatus,
 ) {
     for part in &mut reply.parts {
-        if let rusty_components::ChatPart::ToolCall(call) = part
+        if let ChatPart::ToolCall(call) = part
             && call.call.id == STREAM_APPROVAL
         {
             call.call.status = status;
@@ -3730,7 +3685,7 @@ fn approve_stream_call(
 }
 
 /// A reply that reads a file, answers with a source, and asks to save a summary.
-fn stream_script() -> Vec<rusty_components::ChatStreamEvent> {
+fn stream_script() -> Vec<ChatStreamEvent> {
     use rusty_components::{ChatSource, ChatStreamEvent as E, ToolCallEvent};
     let call = |id: &str, name: &str, target: &str, kind: ChatToolKind, args: &str| {
         E::ToolCall(ToolCallEvent {
@@ -3823,7 +3778,7 @@ pub fn chat_stream(ui: &mut Ui, state: &mut ConversationState) {
         "The whole script folded: the reasoning and calls fold into a group, the text keeps its citation and the source list follows.",
         |ui| {
             let parts = samples.finished.parts.clone();
-            rusty_components::ChatParts::new("stream-finished", &parts).show(ui);
+            ChatParts::new("stream-finished", &parts).show(ui);
         },
     );
 }
@@ -3832,14 +3787,14 @@ fn stream_controls(ui: &mut Ui, samples: &mut StreamSamples) {
     let now = ui.input(|input| input.time);
     ui.horizontal(|ui| {
         let play = if samples.playing { "Pause" } else { "Play" };
-        if ui.add(rusty_components::Button::new(play)).clicked() {
+        if ui.add(Button::new(play)).clicked() {
             samples.playing = !samples.playing;
             samples.next_at = now;
         }
-        if ui.add(rusty_components::Button::new("Step")).clicked() {
+        if ui.add(Button::new("Step")).clicked() {
             samples.step();
         }
-        if ui.add(rusty_components::Button::new("Reset")).clicked() {
+        if ui.add(Button::new("Reset")).clicked() {
             *samples = StreamSamples {
                 at: 0,
                 reply: stream_reply(),
@@ -3867,7 +3822,7 @@ fn stream_controls(ui: &mut Ui, samples: &mut StreamSamples) {
             .show(ui);
     }
     let parts = samples.reply.parts.clone();
-    let response = rusty_components::ChatParts::new("stream", &parts)
+    let response = ChatParts::new("stream", &parts)
         .streaming(streaming)
         .approvable(true)
         .deniable(true)
@@ -3906,12 +3861,12 @@ fn stream_controls(ui: &mut Ui, samples: &mut StreamSamples) {
 /// host owns its conversation.
 #[derive(Debug)]
 pub(crate) struct ChatSamples {
-    assistant: Vec<rusty_components::ChatMessageData>,
+    assistant: Vec<ChatMessageData>,
     /// The assistant's reply streaming in: its events and the next one's time.
-    streaming: Option<(Vec<rusty_components::ChatStreamEvent>, f64)>,
+    streaming: Option<(Vec<ChatStreamEvent>, f64)>,
     /// The reply holds still, so the queue can be tried.
     hold: bool,
-    queue: Vec<rusty_components::ChatQueuedMessage>,
+    queue: Vec<ChatQueuedMessage>,
     sent: usize,
     events: Vec<String>,
     /// The composer's files, and when each one uploading finishes.
@@ -3927,8 +3882,8 @@ struct MentionSamples {
     picked: [bool; 4],
     second: bool,
     disabled: bool,
-    inserts: rusty_components::ComposerInsertions,
-    messages: [Vec<rusty_components::ChatMessageData>; 2],
+    inserts: ComposerInsertions,
+    messages: [Vec<ChatMessageData>; 2],
     outcomes: Vec<String>,
 }
 
@@ -3953,32 +3908,20 @@ fn chat_file(id: &str, name: &str) -> AttachmentData {
 /// "Now" for the chat samples: 2026-03-02 10:05 UTC.
 const CHAT_NOW: f64 = 1_772_445_900.0;
 
-fn chat_text(text: &str) -> rusty_components::ChatPart {
-    rusty_components::ChatPart::Text(rusty_components::ChatTextPart {
+fn chat_text(text: &str) -> ChatPart {
+    ChatPart::Text(ChatTextPart {
         text: text.to_owned(),
-        ..rusty_components::ChatTextPart::default()
+        ..ChatTextPart::default()
     })
 }
 
-fn chat_message(
-    id: &str,
-    author: Option<&str>,
-    at: &str,
-    text: &str,
-) -> rusty_components::ChatMessageData {
-    rusty_components::ChatMessageData::new(id, author, at, vec![chat_text(text)])
+fn chat_message(id: &str, author: Option<&str>, at: &str, text: &str) -> ChatMessageData {
+    ChatMessageData::new(id, author, at, vec![chat_text(text)])
 }
 
 /// The assistant chat's opening turn, as ui-components' preset lab opens: a question, then a
 /// reply with its reasoning, the command it ran and an answer with a code block.
-fn look_reply() -> (
-    rusty_components::ChatMessageData,
-    rusty_components::ChatMessageData,
-) {
-    use rusty_components::{
-        ChatPart, ChatReasoningPart, ChatToolCallPart, ChatToolKind, ReasoningFormat,
-        ReasoningStatus, ToolCallData, ToolCallStatus, ToolGrouping,
-    };
+fn look_reply() -> (ChatMessageData, ChatMessageData) {
     let question = chat_message(
         "look-ask",
         Some("me"),
@@ -4010,7 +3953,7 @@ fn look_reply() -> (
         "```",
     ]
     .join("\n");
-    let reply = rusty_components::ChatMessageData::new(
+    let reply = ChatMessageData::new(
         "look-reply",
         Some("assistant"),
         "2026-03-02T09:59:00Z",
@@ -4081,12 +4024,11 @@ impl ChatSamples {
         );
         question.reply_to = reply_to;
         self.assistant.push(question);
-        self.assistant
-            .push(rusty_components::ChatMessageData::streaming_reply(
-                format!("r{}", self.sent),
-                "assistant",
-                "2026-03-02T10:05:00Z",
-            ));
+        self.assistant.push(ChatMessageData::streaming_reply(
+            format!("r{}", self.sent),
+            "assistant",
+            "2026-03-02T10:05:00Z",
+        ));
         self.streaming = Some((chat_reply_script(text), now + 0.4));
     }
 
@@ -4095,17 +4037,12 @@ impl ChatSamples {
         if self.streaming.take().is_some()
             && let Some(reply) = self.assistant.last_mut()
         {
-            rusty_components::end_chat_reply(
-                reply,
-                &rusty_components::ChatReplyOutcome::Cancelled,
-                &stream_context(),
-            );
+            end_chat_reply(reply, &ChatReplyOutcome::Cancelled, &stream_context());
         }
     }
 }
 
-fn chat_participants() -> Vec<rusty_components::ChatParticipant> {
-    use rusty_components::{ChatParticipant, PresenceStatus};
+fn chat_participants() -> Vec<ChatParticipant> {
     vec![
         ChatParticipant::new("me", "Sam Rivera"),
         ChatParticipant::new("ana", "Ana Lopez").status(PresenceStatus::Active),
@@ -4116,14 +4053,12 @@ fn chat_participants() -> Vec<rusty_components::ChatParticipant> {
 
 /// A group that only reads and searches inspects: "Inspecting…", then "Inspected", led by the
 /// search glyph; other groups keep their default labels (`toolGroupLabels`).
-fn lab_tool_group_labels(
-    group: &rusty_components::ChatToolGroup,
-) -> Option<rusty_components::ChatToolGroupLabels> {
+fn lab_tool_group_labels(group: &ChatToolGroup) -> Option<ChatToolGroupLabels> {
     group
         .kinds
         .iter()
         .all(|kind| matches!(kind, ChatToolKind::Read | ChatToolKind::Search))
-        .then(|| rusty_components::ChatToolGroupLabels {
+        .then(|| ChatToolGroupLabels {
             running: Some("Inspecting…".to_owned()),
             complete: Some("Inspected".to_owned()),
             glyph_kind: Some(ChatToolKind::Search),
@@ -4131,10 +4066,7 @@ fn lab_tool_group_labels(
 }
 
 /// A finished tool call of `kind` for the seeded replies.
-fn done_call(id: &str, name: &str, target: &str, kind: ChatToolKind) -> rusty_components::ChatPart {
-    use rusty_components::{
-        ChatPart, ChatToolCallPart, ToolCallData, ToolCallStatus, ToolGrouping,
-    };
+fn done_call(id: &str, name: &str, target: &str, kind: ChatToolKind) -> ChatPart {
     let mut call = ToolCallData::new(id, name);
     call.target = Some(target.to_owned());
     call.kind = kind;
@@ -4148,8 +4080,7 @@ fn done_call(id: &str, name: &str, target: &str, kind: ChatToolKind) -> rusty_co
 
 /// An inspection the host labels, then a mixed group that keeps the default labels, each between
 /// the reply's text.
-fn tool_group_history() -> [rusty_components::ChatMessageData; 4] {
-    use rusty_components::{ChatMessageData, ChatPart};
+fn tool_group_history() -> [ChatMessageData; 4] {
     [
         chat_message(
             "groups-q1",
@@ -4206,7 +4137,7 @@ fn tool_group_history() -> [rusty_components::ChatMessageData; 4] {
 /// The reply the lab's assistant streams to each question: a line, then a group of tool calls
 /// (search and read, plus an edit when the question asks to change, move or edit something),
 /// then the answer.
-fn chat_reply_script(question: &str) -> Vec<rusty_components::ChatStreamEvent> {
+fn chat_reply_script(question: &str) -> Vec<ChatStreamEvent> {
     use rusty_components::{ChatStreamEvent as E, ToolCallEvent};
     let asked = question.to_lowercase();
     let edits = ["change", "move", "edit"]
@@ -4276,7 +4207,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                 && !script.is_empty()
             {
                 let event = script.remove(0);
-                rusty_components::reduce_chat_stream(reply, &event, &stream_context())
+                reduce_chat_stream(reply, &event, &stream_context())
                     .expect("the scripted stream never changes an approved call");
             }
             *next = now + 0.06;
@@ -4306,10 +4237,9 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
         |ui| {
             let pending = samples.streaming.is_some();
             let commands = [
-                rusty_components::ComposerSuggestion::new("summarize", "summarize")
+                ComposerSuggestion::new("summarize", "summarize")
                     .description("Sum up the conversation"),
-                rusty_components::ComposerSuggestion::new("plan", "plan")
-                    .description("Draft a day-by-day plan"),
+                ComposerSuggestion::new("plan", "plan").description("Draft a day-by-day plan"),
             ];
             let models = chat_lab_models();
             let efforts = lab_efforts();
@@ -4317,44 +4247,40 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
                 .iter()
                 .filter_map(|&at| participants.get(at).cloned())
                 .collect();
-            let out =
-                rusty_components::Chat::new("lab-chat-assistant", &samples.assistant, &pair, "me")
-                    .conversation("trip")
-                    .preset(rusty_components::ChatPreset::Assistant)
-                    .tool_group_labels(&lab_tool_group_labels)
-                    .now(CHAT_NOW)
-                    .height(560.0)
-                    .composer(true)
-                    .placeholder("Ask the planner, or type / for a command")
-                    .pending(pending)
-                    .replies(true)
-                    .approvals(true, true, false)
-                    .searchable(true)
-                    .settings_button(true)
-                    .history_button(true)
-                    .new_chat_button(true)
-                    .label("Conversation with the trip planner")
-                    .queue(&samples.queue)
-                    .accepts_files(true)
-                    .attachments(&samples.files)
-                    .queue_changes(true)
-                    .queue_steers(true)
-                    .sends_now(true)
-                    .commands(&commands)
-                    .composer_end_controls(|ui, controls| {
-                        let _ = controls.model_picker(
-                            ui,
-                            rusty_components::ChatModelPicker::new(
-                                "lab-chat-assistant-picker",
-                                &models,
-                            )
+            let out = Chat::new("lab-chat-assistant", &samples.assistant, &pair, "me")
+                .conversation("trip")
+                .preset(ChatPreset::Assistant)
+                .tool_group_labels(&lab_tool_group_labels)
+                .now(CHAT_NOW)
+                .height(560.0)
+                .composer(true)
+                .placeholder("Ask the planner, or type / for a command")
+                .pending(pending)
+                .replies(true)
+                .approvals(true, true, false)
+                .searchable(true)
+                .settings_button(true)
+                .history_button(true)
+                .new_chat_button(true)
+                .label("Conversation with the trip planner")
+                .queue(&samples.queue)
+                .accepts_files(true)
+                .attachments(&samples.files)
+                .queue_changes(true)
+                .queue_steers(true)
+                .sends_now(true)
+                .commands(&commands)
+                .composer_end_controls(|ui, controls| {
+                    let _ = controls.model_picker(
+                        ui,
+                        ChatModelPicker::new("lab-chat-assistant-picker", &models)
                             .efforts(&efforts)
                             .default_model("balanced")
                             .effort_info(LAB_EFFORT_INFO)
                             .more_models_info(LAB_MORE_MODELS_INFO),
-                        );
-                    })
-                    .show(ui);
+                    );
+                })
+                .show(ui);
             // Files upload for a second and a half; sent files leave the composer.
             for (id, done) in &samples.uploads {
                 if now >= *done
@@ -4402,7 +4328,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
             if let Some(message) = out.sent.clone() {
                 if pending {
                     samples.sent += 1;
-                    samples.queue.push(rusty_components::ChatQueuedMessage {
+                    samples.queue.push(ChatQueuedMessage {
                         id: format!("queued-{}", samples.sent + 2),
                         text: message.text,
                         tokens: message.tokens,
@@ -4476,12 +4402,7 @@ pub fn chat(ui: &mut Ui, state: &mut ConversationState) {
 }
 
 /// The directory and viewer beside a chat, inserting mentions from outside it (RC-CHAT-4.9).
-fn mention_sample(
-    ui: &mut Ui,
-    mentions: &mut MentionSamples,
-    participants: &[rusty_components::ChatParticipant],
-) {
-    use rusty_components::{Button, Checkbox, InsertOutcome, SegmentedChoice};
+fn mention_sample(ui: &mut Ui, mentions: &mut MentionSamples, participants: &[ChatParticipant]) {
     let conversation = |second: bool| if second { "markers" } else { "route" };
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
@@ -4542,14 +4463,14 @@ fn mention_sample(
             let index = usize::from(mentions.second);
             let [route, markers] = &mut mentions.messages;
             let messages = if index == 1 { markers } else { route };
-            let out = rusty_components::Chat::new(
+            let out = Chat::new(
                 "lab-chat-mentions",
                 messages,
                 participants.get(..3).unwrap_or_default(),
                 "me",
             )
             .conversation(conversation(index == 1))
-            .preset(rusty_components::ChatPreset::Standard)
+            .preset(ChatPreset::Standard)
             .title(if index == 0 {
                 "Route check"
             } else {
@@ -4596,7 +4517,7 @@ fn mention_sample(
                     "2026-03-02T10:05:00Z",
                     &message.text,
                 );
-                if let Some(rusty_components::ChatPart::Text(part)) = mine.parts.first_mut() {
+                if let Some(ChatPart::Text(part)) = mine.parts.first_mut() {
                     part.tokens = message.tokens;
                 }
                 mine.reply_to = message.reply_to;
@@ -4624,7 +4545,7 @@ fn mention_sample(
     });
 }
 
-fn record_chat(events: &mut Vec<String>, out: &rusty_components::ChatResponse) {
+fn record_chat(events: &mut Vec<String>, out: &ChatResponse) {
     if let Some(message) = &out.sent {
         events.push(format!("sent \"{}\"", message.text));
     }

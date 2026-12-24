@@ -4,9 +4,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-
-const escape = (text) =>
-  String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+import { escapeHtml } from '../browser.mjs';
 
 const image = (out, name) =>
   `data:image/png;base64,${readFileSync(join(out, 'shots', name)).toString('base64')}`;
@@ -20,10 +18,10 @@ export function writeReport(out, { commit, tolerance, boxTolerance, sizeToleranc
     .map((result) => {
       const name = `${result.case}-${result.flavor}-${result.theme}`;
       const notes = result.layout.length
-        ? `<ul>${result.layout.map((text) => `<li>${escape(text)}</li>`).join('')}</ul>`
+        ? `<ul>${result.layout.map((text) => `<li>${escapeHtml(text)}</li>`).join('')}</ul>`
         : '<p class="quiet">Boxes, gaps and margins match.</p>';
       return `<section class="${result.pass ? 'pass' : 'fail'}">
-  <h2>${escape(result.case)} <small>${escape(result.flavor)} · ${escape(result.theme)}</small>
+  <h2>${escapeHtml(result.case)} <small>${escapeHtml(result.flavor)} · ${escapeHtml(result.theme)}</small>
     <span class="tag">${result.pass ? 'match' : 'differs'}</span>
     <span class="pct">${result.diffPercent.toFixed(2)}% pixels</span></h2>
   <div class="shots">
@@ -56,7 +54,7 @@ ul { margin: 8px 0 0; padding-left: 20px; }
 .quiet { color: #59636e; margin: 8px 0 0; }
 </style></head><body>
 <h1>Pixel parity: ui-components vs rusty-components</h1>
-<p>${passed} of ${results.length} cases match. ui-components ${escape(commit.slice(0, 10))}.
+<p>${passed} of ${results.length} cases match. ui-components ${escapeHtml(commit.slice(0, 10))}.
 A case matches when at most ${tolerance}% of the pixels in its content box differ and every
 margin, gap and position is within ${boxTolerance} px and every size within ${boxTolerance} px or
 ${sizeTolerance}%, whichever is more (the browser and egui draw the same type a few percent apart).</p>

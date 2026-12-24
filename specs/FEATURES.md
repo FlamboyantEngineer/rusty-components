@@ -60,5 +60,5 @@ The Cargo features of `rusty-components`, `rusty-theme` and `rusty-labs`. The
 - **3.4** `rusty-labs` has `a11y`, off by default (specs/LABS.md, Tools and process).
 
 The lint gate compiles the crate with `full`, with the defaults, without them and with each feature
-alone; the test gate runs the tests with `full` and with no feature (`crates/components/tests/it/main.rs` names the
+that changes its source alone; the test gate runs the tests with `full` and with no feature (`crates/components/tests/it/main.rs` names the
 feature of each test module).

@@ -46,8 +46,8 @@ cast_sign_loss = "allow"
 too_many_lines = "allow"
 struct_excessive_bools = "allow"
 # Anti-slop (docs/ANTI-SLOP.md): restriction and nursery lints the code already meets, so
-# `-D warnings` rejects them outright. Lints that still have findings are held per file by
-# tools/anti-slop/check.py instead, until they are fixed and move here.
+# `-D warnings` rejects them outright. The lints against panics, which test helpers may break, are
+# denied by the `--lib` stages of tools/clean-build.py instead.
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 as_pointer_underscore = "warn"
@@ -146,3 +146,11 @@ panic = "abort"
 # `strip = true` would also drop the target_features section wasm-bindgen reads; the function
 # names go in wasm-bindgen instead.
 strip = "debuginfo"
+
+# Laying out and tessellating a frame happens here: at `z` a page takes half as long again, for
+# about 0.2 MB of wasm.
+[profile.web.package]
+ecolor.opt-level = "s"
+egui.opt-level = "s"
+emath.opt-level = "s"
+epaint.opt-level = "s"

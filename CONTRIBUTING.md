@@ -24,8 +24,8 @@ and cleaning the local workspace outputs. Use the same entry point in editor tas
    `lib.rs`.
 4. Test its behaviour in `crates/components/tests/it/` by role and label, naming the ids: one
    module per file, listed in `main.rs` with the feature its widget is behind.
-5. Add its lab: a `Lab` variant and a function in `labs/src/labs.rs`, and its id in
-   `tools/showcase.mjs`.
+5. Add its lab: a function in the `labs/src/*_labs.rs` file of its family, and one entry in the
+   list of `labs/src/registry.rs` (its id, title, picker group, call and one-line description).
 6. Run the gates in [AGENTS.md](AGENTS.md) and attach a showcase to the pull request.
 
 ## Dependencies

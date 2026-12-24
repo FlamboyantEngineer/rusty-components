@@ -3,19 +3,18 @@
 
 use egui::{Rect, RichText, Sense, Stroke, Ui, UiBuilder, vec2};
 use rusty_components::{
-    AppearanceMode, Badge, BadgeVariant, Button, Cluster, Columns, DockPane, DockPaneUi, DockPanel,
-    DockPosition, DockUserAppearance, DockUserMenu, Glyph, Grid, Menu, MenuItem, Orientation, Pane,
-    Ratio, ResizeHandle, SegmentedChoice, Size, Space, SplitTabs, SplitTabsNode, SplitView, Stack,
-    StatusBar, Theme, ToggleButton, Tone, ToolbarItem, ToolbarOverflow, ToolbarRow, Variant,
-    fixed_split, theme::Weight,
+    AppearanceMode, Badge, BadgeVariant, BarUi, Button, Cluster, Columns, DockPane, DockPaneUi,
+    DockPanel, DockPosition, DockUserAppearance, DockUserMenu, Glyph, Grid, Menu, MenuItem,
+    Orientation, Pane, Ratio, ResizeHandle, SegmentedChoice, Size, Space, SplitTabs, SplitTabsNode,
+    SplitView, Stack, StatusBar, Theme, ToggleButton, Tone, ToolbarItem, ToolbarOverflow,
+    ToolbarRow, Variant, fixed_split, theme::Weight,
 };
 
-use crate::section::{caption, cycled, row, section};
+use crate::section::{caption, cycled, log, row, section};
 
 /// What the layout samples keep between frames.
 #[derive(Debug)]
 pub struct LayoutState {
-    events: Vec<String>,
     space: Space,
     columns: usize,
     bold: bool,
@@ -30,7 +29,6 @@ pub struct LayoutState {
 impl Default for LayoutState {
     fn default() -> Self {
         Self {
-            events: Vec::new(),
             space: Space::Md,
             columns: 3,
             bold: true,
@@ -55,17 +53,6 @@ impl Default for LayoutState {
                 ],
             ),
         }
-    }
-}
-
-impl LayoutState {
-    fn log(&mut self, event: impl Into<String>) {
-        self.events.push(event.into());
-    }
-
-    /// The events the samples reported, newest last.
-    pub fn events(&self) -> &[String] {
-        &self.events
     }
 }
 
@@ -237,6 +224,18 @@ pub fn layout(ui: &mut Ui, state: &mut LayoutState) {
 }
 
 /// Tools the overflow samples lay out.
+/// Ghost buttons named `tools` in the leading group and a Done button after them.
+fn tools_and_done(row: &mut BarUi<'_>, tools: &[&str]) {
+    row.leading(|ui| {
+        for name in tools {
+            let _ = ui.add(Button::new(*name).variant(Variant::Ghost).size(Size::Sm));
+        }
+    });
+    row.trailing(|ui| {
+        let _ = ui.add(Button::new("Done").variant(Variant::Primary).size(Size::Sm));
+    });
+}
+
 const TOOLS: [&str; 9] = [
     "Heading",
     "Bold",
@@ -283,7 +282,7 @@ pub fn toolbar_row(ui: &mut Ui, state: &mut LayoutState) {
                         .add(Button::new("Publish").variant(Variant::Primary))
                         .clicked()
                     {
-                        state.log("Publish pressed");
+                        log(ui, "Publish pressed");
                     }
                 });
             });
@@ -327,16 +326,10 @@ pub fn toolbar_row(ui: &mut Ui, state: &mut LayoutState) {
         |ui| {
             ui.allocate_ui(egui::vec2(300.0_f32.min(ui.available_width()), 0.0), |ui| {
                 ToolbarRow::new("wrapping").surface(true).show(ui, |row| {
-                    row.leading(|ui| {
-                        for name in ["Heading", "Bold", "Italic", "Underline", "Link", "Quote"] {
-                            let _ =
-                                ui.add(Button::new(name).variant(Variant::Ghost).size(Size::Sm));
-                        }
-                    });
-                    row.trailing(|ui| {
-                        let _ =
-                            ui.add(Button::new("Done").variant(Variant::Primary).size(Size::Sm));
-                    });
+                    tools_and_done(
+                        row,
+                        &["Heading", "Bold", "Italic", "Underline", "Link", "Quote"],
+                    );
                 });
             });
         },
@@ -350,18 +343,7 @@ pub fn toolbar_row(ui: &mut Ui, state: &mut LayoutState) {
                 ToolbarRow::new("scrolling")
                     .surface(true)
                     .overflow(ToolbarOverflow::Scroll)
-                    .show(ui, |row| {
-                        row.leading(|ui| {
-                            for name in TOOLS {
-                                let _ = ui
-                                    .add(Button::new(name).variant(Variant::Ghost).size(Size::Sm));
-                            }
-                        });
-                        row.trailing(|ui| {
-                            let _ = ui
-                                .add(Button::new("Done").variant(Variant::Primary).size(Size::Sm));
-                        });
-                    });
+                    .show(ui, |row| tools_and_done(row, &TOOLS));
             });
         },
     );
@@ -378,11 +360,11 @@ pub fn toolbar_row(ui: &mut Ui, state: &mut LayoutState) {
                             .priority(i32::from(*name == "Link"))
                     })
                     .collect();
-                ToolbarRow::new("more-menu")
+                let chosen = ToolbarRow::new("more-menu")
                     .surface(true)
                     .overflow(ToolbarOverflow::Menu)
                     .show(ui, |row| {
-                        let chosen = row.items(&items, |ui, item| {
+                        row.items(&items, |ui, item| {
                             if ui
                                 .add(
                                     Button::new(item.label.as_str())
@@ -391,13 +373,13 @@ pub fn toolbar_row(ui: &mut Ui, state: &mut LayoutState) {
                                 )
                                 .clicked()
                             {
-                                state.log(format!("{} pressed", item.label));
+                                log(ui, format!("{} pressed", item.label));
                             }
-                        });
-                        if let Some(id) = chosen {
-                            state.log(format!("{id} chosen from the menu"));
-                        }
+                        })
                     });
+                if let Some(id) = chosen {
+                    log(ui, format!("{id} chosen from the menu"));
+                }
             });
         },
     );
@@ -490,7 +472,7 @@ pub fn split_view(ui: &mut Ui, state: &mut LayoutState) {
                         .zip(&response.state.sizes)
                         .map(|(id, size)| format!("{id} {size:.0}"))
                         .collect();
-                    state.log(format!("Sizes: {}", sizes.join(", ")));
+                    log(ui, format!("Sizes: {}", sizes.join(", ")));
                 }
             });
         },
@@ -571,7 +553,7 @@ pub fn split_view(ui: &mut Ui, state: &mut LayoutState) {
                         .label("Resize the box"),
                 );
                 if response.drag_stopped() {
-                    state.log(format!("Box width {:.0}", state.handle));
+                    log(ui, format!("Box width {:.0}", state.handle));
                 }
             });
         },
@@ -594,7 +576,7 @@ fn files_pane(pane: DockPaneUi<'_>) {
     });
 }
 
-fn details_pane(mut pane: DockPaneUi<'_>, state: &mut LayoutState) {
+fn details_pane(mut pane: DockPaneUi<'_>) {
     let id = pane.id().to_owned();
     match id.as_str() {
         "properties" => {
@@ -635,7 +617,7 @@ fn details_pane(mut pane: DockPaneUi<'_>, state: &mut LayoutState) {
                     )
                     .clicked()
                 {
-                    state.log("Add comment pressed");
+                    log(ui, "Add comment pressed");
                 }
             });
             pane.content(|ui| {
@@ -668,12 +650,15 @@ fn details_pane(mut pane: DockPaneUi<'_>, state: &mut LayoutState) {
     }
 }
 
-fn report(state: &mut LayoutState, name: &str, response: &rusty_components::DockResponse) {
+fn report(ui: &Ui, name: &str, response: &rusty_components::DockResponse) {
     if response.selection_changed {
-        state.log(format!(
-            "{name}: selected {}",
-            response.state.selected.as_deref().unwrap_or("none")
-        ));
+        log(
+            ui,
+            format!(
+                "{name}: selected {}",
+                response.state.selected.as_deref().unwrap_or("none")
+            ),
+        );
     }
     if response.expanded_changed {
         let open = if response.overlay {
@@ -681,13 +666,13 @@ fn report(state: &mut LayoutState, name: &str, response: &rusty_components::Dock
         } else {
             response.state.expanded
         };
-        state.log(format!(
-            "{name}: {}",
-            if open { "opened" } else { "closed" }
-        ));
+        log(
+            ui,
+            format!("{name}: {}", if open { "opened" } else { "closed" }),
+        );
     }
     if response.size_changed_end {
-        state.log(format!("{name}: size {:.0}", response.state.size));
+        log(ui, format!("{name}: size {:.0}", response.state.size));
     }
 }
 
@@ -703,7 +688,7 @@ fn details_panel(id: impl std::hash::Hash + std::fmt::Debug) -> DockPanel<'stati
 }
 
 /// The signed-in person's menu: two sections, the second titled by the appearance row.
-fn person_menu(menu: &mut Menu<'_>, mode: &mut AppearanceMode, events: &mut Vec<String>) {
+fn person_menu(menu: &mut Menu<'_>, mode: &mut AppearanceMode) {
     menu.section("Maria Santos");
     let rows = [
         ("Location not verified", Glyph::MapPin, None),
@@ -724,18 +709,18 @@ fn person_menu(menu: &mut Menu<'_>, mode: &mut AppearanceMode, events: &mut Vec<
             );
         }
         if menu.add(item).clicked() {
-            events.push(format!("User menu: {label}"));
+            log(menu.ui(), format!("User menu: {label}"));
         }
     }
     if menu.ui().add(DockUserAppearance::new(mode)).changed() {
-        events.push(format!("Appearance: {}", mode.name()));
+        log(menu.ui(), format!("Appearance: {}", mode.name()));
     }
     for (label, glyph) in [
         ("Settings", Glyph::Cog6Tooth),
         ("Logout", Glyph::ArrowRightStartOnRectangle),
     ] {
         if menu.add(MenuItem::new(label).glyph(glyph)).clicked() {
-            events.push(format!("User menu: {label}"));
+            log(menu.ui(), format!("User menu: {label}"));
         }
     }
 }
@@ -744,7 +729,6 @@ fn person_menu(menu: &mut Menu<'_>, mode: &mut AppearanceMode, events: &mut Vec<
 fn user_menu_frame(ui: &mut Ui, state: &mut LayoutState, id: &str, expanded: bool, height: f32) {
     app_frame(ui, height, |ui| {
         let mut mode = state.appearance;
-        let mut events = Vec::new();
         let response = DockPanel::new(id, "Navigation")
             .position(DockPosition::Start)
             .default_size(260.0)
@@ -753,7 +737,7 @@ fn user_menu_frame(ui: &mut Ui, state: &mut LayoutState, id: &str, expanded: boo
             .pane(DockPane::new("search", "Search").glyph(Glyph::MagnifyingGlass))
             .user_menu(
                 DockUserMenu::new("Maria Santos", |menu| {
-                    person_menu(menu, &mut mode, &mut events);
+                    person_menu(menu, &mut mode);
                 })
                 .description("Engineer")
                 .badge("--"),
@@ -768,9 +752,6 @@ fn user_menu_frame(ui: &mut Ui, state: &mut LayoutState, id: &str, expanded: boo
             });
         });
         state.appearance = mode;
-        for event in events {
-            state.log(event);
-        }
     });
 }
 
@@ -844,13 +825,13 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
                             pane.content(|ui| muted(ui, "Search the project's files."));
                         }
                     });
-                report(state, "Explorer", &explorer);
+                report(ui, "Explorer", &explorer);
                 explorer.main(&mut body_ui, |ui| {
                     let details = details_panel("lab-details")
                         .default_size(280.0)
                         .min_main_size(240.0)
-                        .show(ui, |pane| details_pane(pane, state));
-                    report(state, "Details", &details);
+                        .show(ui, details_pane);
+                    report(ui, "Details", &details);
                     details.main(ui, |ui| {
                         let output = DockPanel::new("lab-output", "Output")
                             .position(DockPosition::Bottom)
@@ -867,7 +848,7 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
                                     }
                                 });
                             });
-                        report(state, "Output", &output);
+                        report(ui, "Output", &output);
                         output.main(ui, |ui| {
                             egui::Frame::NONE.inner_margin(16).show(ui, |ui| {
                                 heading(ui, "Main content");
@@ -903,8 +884,8 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
                             .size_range(120.0..=200.0)
                             .default_size(160.0)
                             .default_expanded(false)
-                            .show(ui, |pane| details_pane(pane, state));
-                        report(state, position.name(), &response);
+                            .show(ui, details_pane);
+                        report(ui, position.name(), &response);
                         response.main(ui, |ui| {
                             egui::Frame::NONE
                                 .inner_margin(8)
@@ -942,8 +923,8 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
                 app_frame(ui, 300.0, |ui| {
                     let response = details_panel("lab-narrow")
                         .overlay_below(600.0)
-                        .show(ui, |pane| details_pane(pane, state));
-                    report(state, "Narrow", &response);
+                        .show(ui, details_pane);
+                    report(ui, "Narrow", &response);
                     response.main(ui, |ui| {
                         egui::Frame::NONE.inner_margin(12).show(ui, |ui| {
                             heading(
@@ -1014,8 +995,8 @@ pub fn dock_panel(ui: &mut Ui, state: &mut LayoutState) {
                 let response = details_panel("lab-commands")
                     .default_size(260.0)
                     .collapse_below(420.0)
-                    .show(ui, |pane| details_pane(pane, state));
-                report(state, "Commands", &response);
+                    .show(ui, details_pane);
+                report(ui, "Commands", &response);
                 response.main(ui, |ui| {
                     egui::Frame::NONE.inner_margin(12).show(ui, |ui| {
                         muted(ui, "Use the buttons above.");
@@ -1065,10 +1046,10 @@ pub fn split_tabs(ui: &mut Ui, state: &mut LayoutState) {
                         |ui, tab| pane_text(ui, tab, tab_note(tab)),
                     );
                 if let Some(moved) = response.moved {
-                    state.log(format!("Moved {}", moved.key));
+                    log(ui, format!("Moved {}", moved.key));
                 }
                 for tab in response.removed {
-                    state.log(format!("Closed {tab}"));
+                    log(ui, format!("Closed {tab}"));
                 }
             });
         },

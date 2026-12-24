@@ -8,29 +8,7 @@ use rusty_components::{
     TagGroupSize, TagsInput, Tone, strings,
 };
 
-use crate::section::{caption, section};
-
-/// A row of samples aligned at their tops, wrapping when narrow.
-fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
-    let layout = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(16.0, 12.0);
-        content(ui);
-    });
-}
-
-/// A column of `width` inside a row.
-fn column(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
-    ui.allocate_ui_with_layout(
-        egui::vec2(width, 0.0),
-        egui::Layout::top_down(egui::Align::Min),
-        |ui| {
-            ui.set_width(width);
-            ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-            content(ui);
-        },
-    );
-}
+use crate::section::{caption, column, log, row_top as row, section};
 
 /// A save the lab runs later, as a host saving over the network would.
 #[derive(Debug, Default)]
@@ -42,7 +20,6 @@ struct SlowSave {
 /// What the editing samples keep between frames.
 #[derive(Debug)]
 pub struct EditingState {
-    events: Vec<String>,
     titles: [String; 5],
     pending: [SlowSave; 2],
     errors: [Option<String>; 2],
@@ -57,7 +34,6 @@ impl Default for EditingState {
     fn default() -> Self {
         let tag = |key: &str, text: &str| Tag::new(key, text);
         Self {
-            events: Vec::new(),
             titles: [
                 "Quarterly plan".to_owned(),
                 String::new(),
@@ -90,32 +66,6 @@ impl Default for EditingState {
                 vec!["one".to_owned(), "two".to_owned()],
                 vec!["locked".to_owned(), "values".to_owned()],
             ],
-        }
-    }
-}
-
-impl EditingState {
-    /// The lab's event log, newest last.
-    pub fn events(&self) -> &[String] {
-        &self.events
-    }
-
-    fn log(&mut self, event: String) {
-        self.events.push(event);
-        if self.events.len() > 40 {
-            self.events.remove(0);
-        }
-    }
-
-    fn log_edit(&mut self, label: &str, edit: &InlineEditResponse) {
-        if edit.opened {
-            self.log(format!("{label} opened"));
-        }
-        if edit.cancelled {
-            self.log(format!("{label} cancelled"));
-        }
-        if let Some(value) = &edit.save {
-            self.log(format!("{label} saves {value:?}"));
         }
     }
 }
@@ -210,7 +160,19 @@ pub fn inline_edit(ui: &mut Ui, state: &mut EditingState) {
         },
     );
     for (label, edit) in edits {
-        state.log_edit(label, &edit);
+        log_edit(ui, label, &edit);
+    }
+}
+
+fn log_edit(ui: &Ui, label: &str, edit: &InlineEditResponse) {
+    if edit.opened {
+        log(ui, format!("{label} opened"));
+    }
+    if edit.cancelled {
+        log(ui, format!("{label} cancelled"));
+    }
+    if let Some(value) = &edit.save {
+        log(ui, format!("{label} saves {value:?}"));
     }
 }
 
@@ -282,7 +244,7 @@ pub fn tag_group(ui: &mut Ui, state: &mut EditingState) {
         state
             .tags
             .retain(|tag| !removed.iter().any(|key| key == tag.key()));
-        state.log(format!("Topics removed {removed:?}"));
+        log(ui, format!("Topics removed {removed:?}"));
     }
     for name in changed {
         let selection = if name == "Topics" {
@@ -291,7 +253,7 @@ pub fn tag_group(ui: &mut Ui, state: &mut EditingState) {
             &state.single
         };
         let text = format!("{name} selected {selection:?}");
-        state.log(text);
+        log(ui, text);
     }
 }
 
@@ -366,7 +328,7 @@ pub fn tags_input(ui: &mut Ui, state: &mut EditingState) {
     );
     for (label, committed) in commits {
         if let Some(value) = committed {
-            state.log(format!("{label} committed {value:?}"));
+            log(ui, format!("{label} committed {value:?}"));
         }
     }
 }

@@ -8,12 +8,11 @@ use rusty_components::{
     UserIdentity,
 };
 
-use crate::section::{caption, cycled, row, section};
+use crate::section::{caption, cycled, log, row, section};
 
 /// What the people samples keep between frames.
 #[derive(Debug)]
 pub struct PeopleState {
-    events: Vec<String>,
     current: usize,
     vertical: bool,
     compact: bool,
@@ -24,20 +23,12 @@ pub struct PeopleState {
 impl Default for PeopleState {
     fn default() -> Self {
         Self {
-            events: Vec::new(),
             current: 2,
             vertical: false,
             compact: false,
             stacked: false,
             columns: 2,
         }
-    }
-}
-
-impl PeopleState {
-    /// The events the samples reported, newest last.
-    pub fn events(&self) -> &[String] {
-        &self.events
     }
 }
 
@@ -217,7 +208,7 @@ pub fn steps(ui: &mut Ui, state: &mut PeopleState) {
                 if let Some(index) = ids.iter().position(|step| *step == id) {
                     state.current = index;
                 }
-                state.events.push(format!("Returned to {id}"));
+                log(ui, format!("Returned to {id}"));
             }
         },
     );

@@ -7,15 +7,15 @@ use rusty_components::{
     RelationPath, StepColumn, StepListEditor, TransferItem, TransferList,
 };
 
-use crate::section::{caption, cycled, section};
+use crate::section::{caption, cycled, log, section};
 
 /// What the arranging samples keep between frames.
 #[derive(Debug)]
 pub struct ArrangeState {
-    events: Vec<String>,
     columns: Vec<String>,
     toppings: Vec<String>,
     long: Vec<String>,
+    long_items: Vec<TransferItem>,
     locked: Vec<String>,
     status: Vec<String>,
     cities: Vec<String>,
@@ -30,10 +30,12 @@ pub struct ArrangeState {
 impl Default for ArrangeState {
     fn default() -> Self {
         Self {
-            events: Vec::new(),
             columns: vec!["name".to_owned(), "status".to_owned()],
             toppings: vec!["basil".to_owned()],
             long: Vec::new(),
+            long_items: (1..=500)
+                .map(|n| TransferItem::new(format!("item-{n}"), format!("Item {n}")))
+                .collect(),
             locked: vec!["b".to_owned()],
             status: vec!["open".to_owned()],
             cities: vec!["city-3".to_owned()],
@@ -47,13 +49,6 @@ impl Default for ArrangeState {
                 downstream: vec!["check-3".to_owned()],
             },
         }
-    }
-}
-
-impl ArrangeState {
-    /// The events the samples reported, newest last.
-    pub fn events(&self) -> &[String] {
-        &self.events
     }
 }
 
@@ -90,7 +85,6 @@ fn topping_items() -> Vec<TransferItem> {
 
 /// Transfer lists: columns with reordering, accent-blind filtering, many items, disabled.
 pub fn transfer_list(ui: &mut Ui, state: &mut ArrangeState) {
-    let events = &mut state.events;
     section(
         ui,
         "Choose and order columns",
@@ -104,10 +98,10 @@ pub fn transfer_list(ui: &mut Ui, state: &mut ArrangeState) {
                 .reordering(true)
                 .show(ui, &mut state.columns);
             if response.changed {
-                events.push(format!("Columns: {}", state.columns.join(", ")));
+                log(ui, format!("Columns: {}", state.columns.join(", ")));
             }
             if let Some((count, from)) = response.transferred {
-                events.push(format!("Moved {count} from {from:?}"));
+                log(ui, format!("Moved {count} from {from:?}"));
             }
         },
     );
@@ -125,10 +119,7 @@ pub fn transfer_list(ui: &mut Ui, state: &mut ArrangeState) {
         "Many items",
         "Five hundred items: each side draws only the rows in view; Ctrl+A selects every shown row.",
         |ui| {
-            let items: Vec<TransferItem> = (1..=500)
-                .map(|n| TransferItem::new(format!("item-{n}"), format!("Item {n}")))
-                .collect();
-            let _ = TransferList::new("long", "Items", &items).show(ui, &mut state.long);
+            let _ = TransferList::new("long", "Items", &state.long_items).show(ui, &mut state.long);
         },
     );
     section(
@@ -192,7 +183,6 @@ fn narrow(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
 
 /// Facet lists: counts, a fold past the limit, search past ten values, selected first.
 pub fn facet_list(ui: &mut Ui, state: &mut ArrangeState) {
-    let events = &mut state.events;
     section(
         ui,
         "Values with counts",
@@ -210,7 +200,7 @@ pub fn facet_list(ui: &mut Ui, state: &mut ArrangeState) {
                 let response =
                     FacetList::new("status", "Status", &options).show(ui, &mut state.status);
                 if response.changed {
-                    events.push(format!("Status: {}", state.status.join(", ")));
+                    log(ui, format!("Status: {}", state.status.join(", ")));
                 }
             });
         },
@@ -226,7 +216,7 @@ pub fn facet_list(ui: &mut Ui, state: &mut ArrangeState) {
                     .selected_first(true)
                     .show(ui, &mut state.cities);
                 if response.changed {
-                    events.push(format!("Cities: {}", state.cities.join(", ")));
+                    log(ui, format!("Cities: {}", state.cities.join(", ")));
                 }
             });
         },
@@ -292,7 +282,6 @@ fn related(item: &RelationItem, direction: RelationDirection) -> Vec<RelationIte
 
 /// Relation columns: walk upstream and downstream from an item.
 pub fn relation_columns(ui: &mut Ui, state: &mut ArrangeState) {
-    let events = &mut state.events;
     section(
         ui,
         "Walk relations",
@@ -305,14 +294,17 @@ pub fn relation_columns(ui: &mut Ui, state: &mut ArrangeState) {
                 related,
             );
             if response.path_changed {
-                events.push(format!(
-                    "Path: up {} / down {}",
-                    state.relation_path.upstream.join(", "),
-                    state.relation_path.downstream.join(", ")
-                ));
+                log(
+                    ui,
+                    format!(
+                        "Path: up {} / down {}",
+                        state.relation_path.upstream.join(", "),
+                        state.relation_path.downstream.join(", ")
+                    ),
+                );
             }
             if let Some(key) = response.action {
-                events.push(format!("Start from {key}"));
+                log(ui, format!("Start from {key}"));
                 state.relation_start = key;
                 state.relation_path = RelationPath::default();
             }
@@ -351,7 +343,6 @@ fn step_columns() -> Vec<StepColumn> {
 
 /// Step list editors: editing with dirty marks, read-only, empty.
 pub fn step_list_editor(ui: &mut Ui, state: &mut ArrangeState) {
-    let events = &mut state.events;
     let columns = step_columns();
     section(
         ui,
@@ -364,7 +355,7 @@ pub fn step_list_editor(ui: &mut Ui, state: &mut ArrangeState) {
                 .show(ui, &mut state.steps);
             if response.changed {
                 let ids: Vec<&str> = state.steps.iter().map(|step| step.id.as_str()).collect();
-                events.push(format!("Steps: {}", ids.join(", ")));
+                log(ui, format!("Steps: {}", ids.join(", ")));
             }
             ui.horizontal(|ui| {
                 if ui
@@ -375,7 +366,7 @@ pub fn step_list_editor(ui: &mut Ui, state: &mut ArrangeState) {
                     .clicked()
                 {
                     state.saved_steps.clone_from(&state.steps);
-                    events.push("Saved".to_owned());
+                    log(ui, "Saved");
                 }
                 caption(
                     ui,

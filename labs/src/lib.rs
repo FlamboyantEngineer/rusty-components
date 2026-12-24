@@ -43,6 +43,7 @@ mod pdf_labs;
 mod people_labs;
 mod picker_labs;
 mod reference_lab;
+mod registry;
 mod rich_text_labs;
 mod scroll_labs;
 mod section;
@@ -53,7 +54,7 @@ mod text_labs;
 
 pub use app::{LabApp, Options};
 pub use lab_groups::LabGroup;
-pub use labs::Lab;
+pub use registry::Lab;
 
 /// Runs the labs in a native window, opened on the lab named on the command line, with
 /// `--theme light|dark` and `--flavor reference|shadcn` read from the command line.
@@ -78,42 +79,45 @@ pub fn run_native() -> eframe::Result {
 }
 
 /// The web entry point: starts the labs on the page's `#lab-canvas`, reading the lab, theme and
-/// flavor from the query string.
-///
-/// # Panics
-///
-/// When the page has no `#lab-canvas`, or the browser cannot start the app on it.
+/// flavor from the query string. A page without that canvas, or a browser that cannot start the app
+/// on it, reports an error in the console.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start_web() {
-    use wasm_bindgen::JsCast as _;
     wasm_bindgen_futures::spawn_local(async {
-        let window = web_sys::window().expect("a window");
-        let search = window.location().search().unwrap_or_default();
-        let params = web_sys::UrlSearchParams::new_with_str(&search).expect("query parameters");
-        let mut args = Vec::new();
-        if let Some(lab) = params.get("lab") {
-            args.push(lab);
+        if let Err(error) = run_web().await {
+            wasm_bindgen::throw_val(error);
         }
-        for key in ["theme", "flavor", "parity", "outline"] {
-            if let Some(value) = params.get(key) {
-                args.push(format!("--{key}"));
-                args.push(value);
-            }
-        }
-        let options = Options::from_args(args.into_iter());
-        let canvas = window
-            .document()
-            .and_then(|document| document.get_element_by_id("lab-canvas"))
-            .and_then(|element| element.dyn_into::<web_sys::HtmlCanvasElement>().ok())
-            .expect("a canvas with id lab-canvas");
-        eframe::WebRunner::new()
-            .start(
-                canvas,
-                eframe::WebOptions::default(),
-                Box::new(move |cc| Ok(Box::new(LabApp::new(&cc.egui_ctx, options)))),
-            )
-            .await
-            .expect("the labs to start");
     });
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn run_web() -> Result<(), wasm_bindgen::JsValue> {
+    use wasm_bindgen::JsCast as _;
+    let window = web_sys::window().ok_or("no window")?;
+    let search = window.location().search().unwrap_or_default();
+    let params = web_sys::UrlSearchParams::new_with_str(&search)?;
+    let mut args = Vec::new();
+    if let Some(lab) = params.get("lab") {
+        args.push(lab);
+    }
+    for key in ["theme", "flavor", "parity", "outline"] {
+        if let Some(value) = params.get(key) {
+            args.push(format!("--{key}"));
+            args.push(value);
+        }
+    }
+    let options = Options::from_args(args.into_iter());
+    let canvas = window
+        .document()
+        .and_then(|document| document.get_element_by_id("lab-canvas"))
+        .and_then(|element| element.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+        .ok_or("no canvas with id lab-canvas")?;
+    eframe::WebRunner::new()
+        .start(
+            canvas,
+            eframe::WebOptions::default(),
+            Box::new(move |cc| Ok(Box::new(LabApp::new(&cc.egui_ctx, options)))),
+        )
+        .await
 }

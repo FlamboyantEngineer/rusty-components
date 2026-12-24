@@ -49,35 +49,23 @@ class CleanBuild(unittest.TestCase):
         unit = m.WORK / "wasm32-unknown-unknown/web/build/widget/0123456789abcdef/out"
         path = self.seed(unit / ("a" * (234 - len(str(unit))) + ".rmeta"))
         self.assertLess(len(str(path)), 260)
-        staged = m.TRASH / ("old-" + "a" * 32) / path.relative_to(m.WORK)
+        staged = m.TRASH / ("old-" + "a" * 32) / "0" / path.relative_to(m.WORK)
         self.assertGreater(len(str(staged)), 260)
         with m.exclusive():
             m.clean()
         self.assertFalse(path.exists())
         self.assertFalse(m.TRASH.exists())
 
-    def test_profiles_custom_scratch_and_multi_stage(self):
+    def test_a_batch_cleans_once_whatever_the_private_files_are_called(self):
         m = self.m
-        run = "a" * 32
-        protected = [self.seed(m.LEGACY / "ui-components-glyph-reference/.git/config"),
-                     self.seed(m.LEGACY / "wasm-bindgen.exe"),
-                     self.seed(self.root / "dist/web/index.html"),
-                     self.seed(self.root / "specs/check.md")]
-        tree = m.LEGACY / f"tree-preview-{run}"
-        self.seed(tree / "light.png")
-        self.seed(tree / "example.rs")
-        self.seed(tree / "build.log")
-        paths = [self.seed(root / rel) for root in [m.OUT, m.WORK, m.LEGACY]
-                 for rel in ["debug/build/wasm-bindgen/0123456789abcdef/out/artifact.rlib",
-                             "debug/incremental/foo/stale.o", "release/old.pdb",
-                             "debug/examples/demo.exe", "web/old.wasm",
-                             "wasm32-unknown-unknown/web/app.wasm", "doc/fixture/index.html",
-                             "aarch64-unknown-linux-gnu/debug/deps/name.so",
-                             "wasm32-wasip1/release/old.wasm", "wasm32v1-none/debug/app.wasm",
-                             "thumbv8m.main-none-eabi/debug/deps/old.rlib",
-                             "debug/.fingerprint/fixture-abc/lib-fixture.json",
-                             "debug/.cargo-lock"]]
-        paths += [self.seed(tree / "preview.exe"), self.seed(m.LEGACY / f"check-{run}.log")]
+        kept = [self.seed(m.LEGACY / "debug/old.rlib"),
+                self.seed(self.root / "dist/web/index.html"),
+                self.seed(self.root / "specs/check.md")]
+        paths = [self.seed(root / rel) for root in [m.OUT, m.WORK]
+                 for rel in ["debug/incremental/foo/stale.o", "web/old.wasm",
+                             "debug/.cargo-lock", "flycheck0/stdout",
+                             "debug/deps/libwidget.rlib.tmp558c7f8", "doc/.DS_Store",
+                             "debug/recipes.txt", "debug/main.rs", "new-compiler/odd.name"]]
         phases = []
         sentinel = m.OUT / "debug/first-stage.rlib"
 
@@ -92,11 +80,22 @@ class CleanBuild(unittest.TestCase):
             m.main(["verify"])
         self.assertEqual(phases, m.batch("verify"))
         self.assertTrue(sentinel.exists())
-        self.assertFalse(tree.exists())
-        self.assertTrue(all(p.read_text() == "stale" for p in protected))
-        for name in ["light.png", "example.rs", "build.log"]:
-            self.assertTrue((m.EVIDENCE / tree.name / name).exists())
-        self.assertEqual((m.EVIDENCE / f"check-{run}.log").read_text(), "stale")
+        self.assertTrue(all(p.read_text() == "stale" for p in kept))
+
+    def test_clean_removes_only_what_cargo_tagged_at_the_root(self):
+        m = self.m
+        helper = self.seed(m.LEGACY / "wasm-bindgen.exe")
+        reference = self.seed(m.LEGACY / "ui-components-glyph-reference/.git/config")
+        stale = self.seed(m.LEGACY / "debug/old.exe")
+        self.seed(m.LEGACY / "flycheck0/stderr")
+        m.main(["--clean"])
+        self.assertTrue(stale.exists(), "no tag, so not Cargo's")
+        tag = self.seed(m.LEGACY / "CACHEDIR.TAG", m.CARGO_TAG.decode() + "\n# More.\n")
+        m.main(["--preview"])
+        self.assertTrue(stale.exists())
+        m.main(["--clean"])
+        self.assertFalse(stale.exists() or tag.exists())
+        self.assertEqual(sorted(m.LEGACY.iterdir()), sorted([helper, reference.parents[1]]))
 
     def test_budget_is_soft_cleanup_is_explicit_and_preview_only_reads(self):
         m = self.m
@@ -166,10 +165,21 @@ class CleanBuild(unittest.TestCase):
             self.assertNotIn("CARGO_PROFILE_DEV_INCREMENTAL", run.call_args.kwargs["env"])
             m.cargo(["clippy"], compact=True)
             self.assertEqual(run.call_args.kwargs["env"]["CARGO_PROFILE_DEV_INCREMENTAL"], "false")
+            self.assertEqual(run.call_args.kwargs["env"]["RUSTDOCFLAGS"], "-D warnings")
             self.assertEqual(run.call_args.kwargs["env"]["CARGO_PROFILE_DEV_DEBUG"], "2")
             os.environ["CARGO_PROFILE_DEV_INCREMENTAL"] = "true"
             m.cargo(["clippy"], compact=True)
             self.assertEqual(run.call_args.kwargs["env"]["CARGO_PROFILE_DEV_INCREMENTAL"], "true")
+
+    def test_added_rustflags_keep_the_callers_and_paths_with_spaces(self):
+        m = self.m
+        with patch.object(m.subprocess, "run") as run:
+            for given, first in [({"RUSTFLAGS": "-C debuginfo=1"}, ["-C", "debuginfo=1"]),
+                                 ({"CARGO_ENCODED_RUSTFLAGS": "-Clto"}, ["-Clto"]), ({}, [])]:
+                with patch.dict(os.environ, given):
+                    m.cargo(["build"], rustflags=["--remap-path-prefix=/a b=/c"])
+                flags = run.call_args.kwargs["env"]["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+                self.assertEqual(flags, [*first, "--remap-path-prefix=/a b=/c"])
 
     def test_two_real_builds_cold_with_shared_overrides(self):
         m = self.m
@@ -211,9 +221,9 @@ class CleanBuild(unittest.TestCase):
 
     def test_preview_and_conflicting_build_leave_outputs(self):
         m = self.m
-        stale = self.seed(m.LEGACY / "debug/old.exe")
+        stale = self.seed(m.OUT / "debug/old.exe")
         m.main(["--preview"])
-        self.assertFalse(m.STATE.exists())
+        self.assertEqual(list(m.STATE.iterdir()), [m.OUT])
         with m.exclusive():
             competing = self.build("check")
             self.assertNotEqual(competing.returncode, 0)
@@ -238,9 +248,20 @@ class CleanBuild(unittest.TestCase):
             self.assertEqual(guard.read_bytes(), local)
         self.assertFalse(guard.exists())
 
+    def test_an_empty_marker_is_stale_and_a_full_disk_leaves_none(self):
+        m = self.m
+        guard = self.seed(m.STATE / "active", "")
+        with m.exclusive():
+            self.assertTrue(guard.read_bytes().startswith(b"managed-v1 "))
+        with patch.object(Path, "write_bytes", side_effect=OSError(28, "No space left")), \
+                self.assertRaises(OSError):
+            with m.exclusive():
+                self.fail("started without a marker")
+        self.assertFalse(guard.exists())
+
     def test_native_lock(self):
         m = self.m
-        path = self.seed(m.LEGACY / "debug/.cargo-build-lock", "")
+        path = self.seed(m.OUT / "debug/.cargo-build-lock", "")
         with m.native_lock(path):
             competing = self.build("check")
             self.assertNotEqual(competing.returncode, 0)
@@ -266,94 +287,32 @@ class CleanBuild(unittest.TestCase):
                     m.main(["build"])
                 stage.assert_not_called()
 
-    def test_generated_sources_are_private_to_the_generating_unit(self):
-        m = self.m
-        key = "91bc149c23d7b15d"
-        for unit, name, data in [("glutin_glx_sys", "glx_extra_bindings.rs", "bindings"),
-                                 ("serde", "private.rs", "#[doc(hidden)]\npub mod __private230 {}"),
-                                 ("x11-dl", "config.rs", "pub mod config { pub mod libdir {\n}\n}")]:
-            split = self.seed(m.WORK / "debug/build" / unit / key / "out" / name, data)
-            legacy = self.seed(m.LEGACY / "release/build" / f"{unit}-{key}" / "out" / name, data)
-            with patch.object(m, "stage") as stage:
-                for directory in ("debug", f"debug/build/{unit}/not-a-hash/out",
-                                  f"debug/build/other/{key}/out", f"debug/build/{unit}/{key}"):
-                    with self.subTest(directory=directory, name=name):
-                        other = self.seed(m.WORK / directory / name, data)
-                        with self.assertRaises(m.Unsafe):
-                            m.main(["build"])
-                        stage.assert_not_called()
-                        self.assertTrue(split.exists() and legacy.exists() and other.exists())
-                        other.unlink()
-                if unit in {"x11-dl", "serde"}:
-                    self.seed(split, "fn user_source() {}")
-                    with self.assertRaises(m.Unsafe):
-                        m.main(["build"])
-                    stage.assert_not_called()
-                    self.assertTrue(split.exists() and legacy.exists())
-                    self.seed(split, data)
-                m.main(["build"])
-                stage.assert_called_once()
-                self.assertFalse(split.exists() or legacy.exists())
+    def test_lint_visits_each_feature_the_source_names(self):
+        self.seed_features()
+        alone = [stage[stage.index("--features") + 1] for stage in self.m.batch("lint")
+                 if "--no-default-features" in stage and "--features" in stage]
+        self.assertEqual(alone, ["charts", "pdf"])
 
-    def test_long_type_notes_belong_to_their_unit(self):
-        m = self.m
-        key = "988f0d4a57c6df2b"
-        note = self.seed(m.WORK / f"debug/build/rusty-components/{key}/out"
-                         / f"rusty_components-{key}.long-type-16680104683115864570.txt")
-        with patch.object(m, "stage") as stage:
-            for name in [f"rusty_components-{'0' * 16}.long-type-1.txt",
-                         f"rusty_components-{key}.long-type-notes.txt", "long-type-1.txt"]:
-                with self.subTest(name=name):
-                    other = self.seed(note.with_name(name))
-                    with self.assertRaises(m.Unsafe):
-                        m.main(["build"])
-                    stage.assert_not_called()
-                    other.unlink()
-            m.main(["build"])
-            stage.assert_called_once()
-        self.assertFalse(note.exists())
+    def seed_features(self):
+        self.seed(self.root / "crates/components/Cargo.toml",
+                  '[features]\ndefault = ["fonts"]\nfull = ["charts", "pdf", "fonts"]\n'
+                  'charts = []\npdf = []\nfonts = ["egui/fonts"]\n')
+        self.seed(self.root / "crates/components/src/pdf/view.rs",
+                  '#[cfg(all(feature = "pdf", feature="charts"))]\nfn page() {}\n'
+                  '#[cfg(feature = "full")]\nfn all() {}\n')
 
-    def test_long_type_notes_in_legacy_deps(self):
-        m = self.m
-        key = "988f0d4a57c6df2b"
-        note = self.seed(m.WORK / f"debug/deps/rusty_components-{key}.long-type-16680104683115864570.txt")
-        with patch.object(m, "stage") as stage:
-            for name in ["rusty_components-short.long-type-1.txt",
-                         f"rusty_components-{key}.long-type-notes.txt", "long-type-1.txt"]:
-                with self.subTest(name=name):
-                    other = self.seed(note.with_name(name))
-                    with self.assertRaises(m.Unsafe):
-                        m.main(["build"])
-                    stage.assert_not_called()
-                    other.unlink()
-            m.main(["build"])
-            stage.assert_called_once()
-        self.assertFalse(note.exists())
+    def test_lint_denies_panics_in_libraries_but_not_in_test_helpers(self):
+        self.seed_features()
+        for stage in self.m.batch("lint"):
+            with self.subTest(stage=stage):
+                self.assertEqual("clippy::unwrap_used" in stage, "--lib" in stage)
+        self.assertEqual(self.m.batch("lint")[-1][0], "doc")
+        with self.assertRaises(self.m.Unsafe):
+            self.m.main(["lint", "--update"])
 
-    def test_lint_batch_ends_with_the_anti_slop_ratchet(self):
-        self.assertEqual(self.m.batch("lint")[-1], ["anti-slop"])
-        self.assertEqual(self.m.batch("anti-slop"), [["anti-slop"]])
-        for args in (["anti-slop", "--update", "--accept"], ["anti-slop", "--web"],
-                     ["lint", "--update"]):
-            with self.subTest(args=args), self.assertRaises(self.m.Unsafe):
-                self.m.main(args)
-
-    def test_protected_and_ambiguous_inputs(self):
+    def test_tracked_files_in_build_storage_stop_every_command(self):
         m = self.m
         stale = self.seed(m.OUT / "debug/old.exe")
-        for key in ["debug/recipes.txt", "debug/fixtures/artifact.exe",
-                    "debug/.git/config", "debug/main.rs", "debug/Cargo.toml",
-                    "debug/wasm-bindgen.exe", "debug/.fingerprint/lib-private.rs"]:
-            with self.subTest(key=key), patch.object(m, "stage") as start:
-                path = self.seed(m.WORK / key)
-                with self.assertRaises(m.Unsafe):
-                    m.main(["build"])
-                start.assert_not_called()
-                self.assertTrue(stale.exists())
-                self.assertTrue(path.exists())
-                path.unlink()
-                if path.parent.name != "debug":
-                    path.parent.rmdir()
         subprocess.run(["git", "-C", self.root, "add", "-f", stale], check=True, timeout=15)
         with self.assertRaises(m.Unsafe):
             m.main(["build"])
@@ -366,7 +325,7 @@ class CleanBuild(unittest.TestCase):
             mountpoint = str(m.STATE).replace(" ", r"\040")
             with patch.object(Path, "read_text", return_value=f"1 0 8:1 / {mountpoint} rw"):
                 with self.assertRaises(m.Unsafe):
-                    m.reject_mounts()
+                    m.reject_mounts(m.STATE)
         sentry = self.seed(self.root / "outside/home.exe")
         redirect = m.OUT / "debug/build"
         redirect.parent.mkdir(parents=True)
@@ -386,6 +345,20 @@ class CleanBuild(unittest.TestCase):
                 redirect.rmdir()
             else:
                 redirect.unlink()
+
+    @unittest.skipIf(os.name == "nt", "a junction inside the output covers Windows")
+    def test_a_redirected_target_is_left_alone(self):
+        m = self.m
+        shared = self.root / "shared"
+        stale = self.seed(shared / "debug/old.exe")
+        self.seed(shared / "CACHEDIR.TAG", m.CARGO_TAG.decode())
+        m.LEGACY.symlink_to(shared, target_is_directory=True)
+        with patch.object(m, "stage") as stage:
+            m.main(["build"])
+            stage.assert_called_once()
+        with self.assertRaisesRegex(m.Unsafe, "redirect"):
+            m.main(["--clean"])
+        self.assertTrue(stale.exists())
 
     def test_actual_unmanaged_cargo_owns_native_locks(self):
         # The build script only signals the fixture and waits with an upper bound.
@@ -409,13 +382,15 @@ fn main() {
                 while not started.exists() and raw.poll() is None and time.monotonic() < end:
                     time.sleep(0.05)
                 self.assertTrue(started.exists(), "unmanaged fixture did not start")
-                blocked = self.build("check")
+                blocked = self.build("--clean")
                 self.assertNotEqual(blocked.returncode, 0)
                 self.assertIn("busy Cargo output", blocked.stderr)
             finally:
                 resume.touch()
                 _, errors = raw.communicate(timeout=40)
             self.assertEqual(raw.returncode, 0, errors)
+        self.assertEqual(self.build("--clean").returncode, 0)
+        self.assertFalse(any(self.m.LEGACY.iterdir()), "Cargo's own tag was not recognized")
 
     def test_real_example_doc_and_failure_status(self):
         self.seed(self.root / "examples/demo.rs", "fn main() {}")
@@ -439,8 +414,11 @@ fn main() {
         self.seed(self.root / "Cargo.lock", 'name = "wasm-bindgen"\nversion = "0.2.130"\n')
         self.seed(m.LEGACY / "wasm-bindgen.exe")
 
-        def link(args, **_):
+        def link(args, rustflags=(), **_):
             self.assertTrue((m.STATE / "active").is_file())
+            if args[0] == "fetch":
+                return
+            self.assertEqual(rustflags, [f"--remap-path-prefix={index}=/c"])
             profile = args[args.index("--profile") + 1]
             self.seed(m.OUT / "wasm32-unknown-unknown" / profile / "rusty_labs.wasm")
 
@@ -451,7 +429,10 @@ fn main() {
             self.seed(dest / "rusty_labs_bg.wasm")
             self.seed(dest / "rusty_labs.js")
 
-        with m.exclusive(), patch.object(m, "stage", side_effect=link) as compile_step, \
+        index = self.root / "cargo home/registry/src/index"
+        index.mkdir(parents=True)
+        with m.exclusive(), patch.dict(os.environ, {"CARGO_HOME": str(self.root / "cargo home")}), \
+                patch.object(m, "stage", side_effect=link) as compile_step, \
                 patch.object(m.subprocess, "check_output", return_value="wasm-bindgen 0.2.130"), \
                 patch.object(m.subprocess, "run", side_effect=bind) as bindgen:
             for args, profile in [([], "web"), (["--debug"], "release")]:
@@ -506,23 +487,6 @@ fn main() {
             m.validate(["check", "--profile", profile, "--target=wasm32-unknown-unknown"])
             m.validate(["check", "--profile=" + profile, "--target", "thumbv8m.main-none-eabi"])
         m.validate(["run", "--", "--profile=personal", "--target=../app-data.json"])
-
-    def test_protected_file_appearing_during_handoff_is_preserved(self):
-        m = self.m
-        self.seed(m.WORK / "debug/stale.o")
-        real_detach = m.detach
-        inserted = []
-
-        def add_file(src, dest, locks):
-            real_detach(src, dest, locks)
-            if dest.name == "debug":
-                inserted.append(self.seed(dest / "private.rs"))
-
-        with patch.object(m, "detach", add_file), patch.object(m, "stage") as start:
-            with self.assertRaises(m.Unsafe):
-                m.main(["build"])
-            start.assert_not_called()
-        self.assertEqual(inserted[0].read_text(), "stale")
 
     def test_clean_claiming_success_with_leftovers_still_stops(self):
         m = self.m
