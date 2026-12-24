@@ -244,6 +244,16 @@ pub(crate) fn as_typed(events: &[Event]) -> Vec<Event> {
     typed
 }
 
+/// The item of `order` nearest to place `at` that `stays`: from `at` on first, then before it.
+pub(crate) fn nearest<T>(order: &[T], at: usize, stays: impl Fn(&T) -> bool) -> Option<&T> {
+    let (before, after) = order.split_at_checked(at).unwrap_or((order, &[]));
+    let stays = |item: &&T| stays(item);
+    after
+        .iter()
+        .find(stays)
+        .or_else(|| before.iter().rev().find(stays))
+}
+
 /// Where focus goes when the item `lost` left the group: the nearest usable item of `keys` to its
 /// place in `before`, looking after it first, then before it, else the first usable item.
 pub(crate) fn nearest_remaining<K: PartialEq>(

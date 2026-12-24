@@ -356,13 +356,7 @@ fn select_survivor<T: PartialEq + Clone>(
     let Some(at) = items.iter().position(|(value, _)| value == &*current) else {
         return;
     };
-    let stays = |(value, _): &&(T, WidgetText)| !removal.keys.contains(value);
-    let next = items
-        .get(at..)
-        .unwrap_or_default()
-        .iter()
-        .find(stays)
-        .or_else(|| items.get(..at).unwrap_or_default().iter().rev().find(stays));
+    let next = crate::fit::nearest(items, at, |(value, _)| !removal.keys.contains(value));
     if let Some((value, _)) = next {
         *current = value.clone();
         group.mark_changed();

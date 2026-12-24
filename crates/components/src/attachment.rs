@@ -772,20 +772,8 @@ impl<'a> AttachmentList<'a> {
             && !ids.contains(&gone)
         {
             let at = memory.ids.iter().position(|id| *id == gone).unwrap_or(0);
-            let after = memory
-                .ids
-                .get(at + 1..)
-                .unwrap_or_default()
-                .iter()
-                .find(|id| ids.contains(id));
-            let before = memory
-                .ids
-                .get(..at)
-                .unwrap_or_default()
-                .iter()
-                .rev()
-                .find(|id| ids.contains(id));
-            match after.or(before) {
+            let next = crate::fit::nearest(&memory.ids, at, |id| ids.contains(id));
+            match next {
                 Some(next) if self.removes => memory.focus_next = Some(next.clone()),
                 _ => focus_final = true,
             }

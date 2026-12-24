@@ -361,18 +361,8 @@ impl<'a> StateMachineSequence<'a> {
             && !enabled(&lost)
         {
             let at = memory.order.iter().position(|key| *key == lost);
-            let candidates: Vec<String> = match at {
-                Some(at) => memory
-                    .order
-                    .get(at + 1..)
-                    .unwrap_or_default()
-                    .iter()
-                    .chain(memory.order.get(..at).unwrap_or_default().iter().rev())
-                    .cloned()
-                    .collect(),
-                None => Vec::new(),
-            };
-            let next = candidates.into_iter().find(|key| enabled(key)).or_else(|| {
+            let near = at.and_then(|at| crate::fit::nearest(&memory.order, at, |key| enabled(key)));
+            let next = near.cloned().or_else(|| {
                 self.states
                     .iter()
                     .find(|state| !state.disabled)
