@@ -31,9 +31,9 @@ fn route(
     let mut path = format!("M {}", point(route.start));
     for segment in &route.segments {
         match segment {
-            RouteSegment::Line(to) => path += &format!(" L {}", point(*to)),
+            RouteSegment::Line(to) => path = format!("{path} L {}", point(*to)),
             RouteSegment::Cubic(a, b, to) => {
-                path += &format!(" C {} {} {}", point(*a), point(*b), point(*to));
+                path = format!("{path} C {} {} {}", point(*a), point(*b), point(*to));
             }
         }
     }
