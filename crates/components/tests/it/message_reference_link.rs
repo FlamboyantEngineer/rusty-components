@@ -160,7 +160,7 @@ fn draws_link_text_without_buttons() {
 }
 
 // RC-MESSAGE-REFERENCE-1.8: a click, then a secondary click, on the link opens the same menu of
-// its links, and the destination chosen is followed and reported.
+// its links, and the destination chosen is reported; a relative one is not opened.
 #[test]
 fn opens_the_links_menu_on_either_click() {
     for button in [PointerButton::Primary, PointerButton::Secondary] {
@@ -182,7 +182,7 @@ fn opens_the_links_menu_on_either_click() {
             .click();
         harness.run_steps(3);
         assert_eq!(harness.state().clicked, ["#note-4/text".to_owned()]);
-        assert_eq!(harness.state().urls, [("#note-4/text".to_owned(), true)]);
+        assert_eq!(harness.state().urls, Vec::<(String, bool)>::new());
     }
 }
 

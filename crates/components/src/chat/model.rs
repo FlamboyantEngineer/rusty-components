@@ -309,25 +309,7 @@ fn read_prompt(message: &ChatMessageData) -> Option<ComposerMessage> {
 /// Whether a streaming reply waits for the reader: a call asks for approval or a question card
 /// waits for answers (RC-CHAT-1.2).
 pub(crate) fn awaits_reader(message: &ChatMessageData) -> bool {
-    message.parts.iter().any(|part| match part {
-        ChatPart::ToolCall(tool) => {
-            tool.call.status == crate::ToolCallStatus::ApprovalRequested
-                && tool
-                    .call
-                    .approval
-                    .as_ref()
-                    .is_none_or(|approval| approval.decision.is_none())
-        }
-        ChatPart::Question(question) => question.status == crate::ChatQuestionStatus::Pending,
-        ChatPart::Text(_)
-        | ChatPart::Reasoning(_)
-        | ChatPart::Plan(_)
-        | ChatPart::Sources(_)
-        | ChatPart::Files(_)
-        | ChatPart::Code(_)
-        | ChatPart::Diff(_)
-        | ChatPart::Custom(_) => false,
-    })
+    message.parts.iter().any(crate::is_awaiting_reader)
 }
 
 #[cfg(test)]

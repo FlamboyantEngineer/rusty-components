@@ -8,8 +8,7 @@ mod model;
 mod row;
 
 use egui::{
-    Event, Id, IdSalt, Key, Modifiers, Rect, Response, Role, Sense, Shape, Ui, UiBuilder, pos2,
-    vec2,
+    Id, IdSalt, Key, Modifiers, Rect, Response, Role, Sense, Shape, Ui, UiBuilder, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -20,6 +19,7 @@ use row::{MIN_HEIGHT, PAD_X, RowPaint, paint_row, row_height, row_label, time_te
 
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::{focus_visible, paint_focus_inset};
+use crate::fit::{Typeahead, TypeaheadFold};
 use crate::relative_time::Clock;
 use crate::text_match::{MatchOptions, TextMatchQuery, normalize_match_text};
 use crate::{
@@ -70,8 +70,7 @@ struct State {
     focus: Option<String>,
     /// Focus moved by keys, so its ring shows.
     keyboard: bool,
-    typed: String,
-    typed_at: f64,
+    typeahead: Typeahead,
     /// Rows that fit the view, for Page Up and Page Down.
     page: usize,
     /// The Load more row had focus last frame.
@@ -83,7 +82,8 @@ struct State {
 /// A list of conversations to open (`ChatList`, RC-CHAT-LIST-1).
 ///
 /// The host owns the conversations, the selection (or leaves it to the list) and what loads.
-/// The list fills the space it is given and scrolls its rows.
+/// Past 100 conversations it draws only the rows
+/// in view. The list fills the space it is given and scrolls its rows.
 #[must_use = "show it with `chat_list.show(ui)`"]
 pub struct ChatList<'a> {
     id_salt: IdSalt,
@@ -309,10 +309,6 @@ impl ChatList<'_> {
     }
 
     /// [`Self::show`] in a layout that runs down from the top left.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "egui's input events: this reads only the ones it names, and egui adds more"
-    )]
     fn show_upright(mut self, ui: &mut Ui) -> ChatListResponse {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
@@ -426,51 +422,16 @@ impl ChatList<'_> {
                 Step::PageUp => index.saturating_sub(page),
                 Step::PageDown => (index + page).min(end),
             });
-            let typed: Vec<String> = list.input(|input| {
-                input
-                    .events
-                    .iter()
-                    .filter_map(|event| match event {
-                        Event::Text(text) => Some(text.clone()),
-                        _ => None,
-                    })
-                    .collect()
+            // The space of a title being typed is a letter: the focused row takes no press.
+            let pause = crate::fit::TYPEAHEAD_PAUSE;
+            state.typeahead.hold_space(&list, pause);
+            let choose = list.input_mut(|input| {
+                crate::common::press::take(input, Modifiers::NONE, Key::Enter)
+                    || crate::common::press::take(input, Modifiers::NONE, Key::Space)
             });
-            let now = list.input(|input| input.time);
-            let mut found = None;
-            if now - state.typed_at > crate::fit::TYPEAHEAD_PAUSE {
-                state.typed.clear();
-            }
-            for text in typed {
-                // A space starts no search: it selects.
-                if state.typed.is_empty() && text.trim().is_empty() {
-                    continue;
-                }
-                state.typed.push_str(&text);
-                state.typed_at = now;
-                let typed = state.typed.to_lowercase();
-                // A first letter looks past the focused row; more letters refine from it.
-                let from = if state.typed.chars().count() == 1 {
-                    index + 1
-                } else {
-                    index
-                };
-                found = (0..keys.len())
-                    .map(|offset| (from + offset) % keys.len())
-                    .find(|&at| {
-                        rows.get(at)
-                            .is_some_and(|row| row.title.to_lowercase().starts_with(&typed))
-                    });
-            }
-            let choose = state.typed.is_empty()
-                && list.input_mut(|input| {
-                    crate::common::press::take(input, Modifiers::NONE, Key::Enter)
-                        || crate::common::press::take(input, Modifiers::NONE, Key::Space)
-                });
-            if !state.typed.is_empty() {
-                // The space belongs to the title being typed: the focused row takes no press.
-                list.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Space));
-            }
+            let title = |at: usize| rows.get(at).map(|row| row.title.as_str());
+            let fold = TypeaheadFold::Lowercase;
+            let found = (state.typeahead).step(&list, pause, fold, index, keys.len(), title);
             if choose && let Some(key) = keys.get(index) {
                 out.selected = Some((*key).to_owned());
             }
@@ -573,15 +534,26 @@ impl ChatList<'_> {
                                 });
                         }
                         let count = rows.len();
+                        let windowed = count > crate::list_view::AUTO_VIRTUALIZE_ROWS;
                         for (index, conversation) in rows.iter().enumerate() {
                             let key = conversation.id.as_str();
                             let height = row_height(&theme, conversation);
                             let (rect, _) =
                                 ui.allocate_exact_size(vec2(inner_width, height), Sense::hover());
+                            row_rects.push(rect);
+                            let is_end = index + 1 == count;
+                            if !is_end {
+                                ui.add_space(ROW_GAP);
+                            }
                             let tab = tab_stop.as_deref() == Some(key);
+                            let in_view = ui.is_rect_visible(rect);
+                            // The tab stop and a row being focused are there out of view too
+                            // (RC-CHAT-LIST-1.7).
+                            if windowed && !in_view && !tab && state.focus.as_deref() != Some(key) {
+                                continue;
+                            }
                             let sense = if tab { Sense::click() } else { Sense::CLICK };
                             let response = ui.interact(rect, row_id(key), sense);
-                            row_rects.push(rect);
                             if state.focus.as_deref() == Some(key) {
                                 response.request_focus();
                                 response.scroll_to_me(None);
@@ -620,15 +592,17 @@ impl ChatList<'_> {
                                 }
                             });
                             let background = ui.painter().add(Shape::Noop);
-                            paint_row(
-                                ui,
-                                rect,
-                                &RowPaint {
-                                    conversation,
-                                    query: marks.as_ref(),
-                                    time: time.as_deref(),
-                                },
-                            );
+                            if in_view {
+                                paint_row(
+                                    ui,
+                                    rect,
+                                    &RowPaint {
+                                        conversation,
+                                        query: marks.as_ref(),
+                                        time: time.as_deref(),
+                                    },
+                                );
+                            }
                             // The menu, by pointer or by keys (RC-CHAT-LIST-12).
                             let mut menu_open = false;
                             if self.has_menu(conversation)
@@ -667,11 +641,8 @@ impl ChatList<'_> {
                             }
                             // Edge fades: a veil of the canvas over the last two rows.
                             if self.edge_fades && show_load && index + 2 >= count {
-                                let amount = if index + 1 == count { 0.38 } else { 0.2 };
+                                let amount = if is_end { 0.38 } else { 0.2 };
                                 ui.painter().rect_filled(rect, corner, veil(&theme, amount));
-                            }
-                            if index + 1 < count {
-                                ui.add_space(ROW_GAP);
                             }
                         }
                         if loading_more {

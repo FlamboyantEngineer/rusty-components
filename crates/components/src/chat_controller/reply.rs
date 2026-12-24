@@ -6,27 +6,20 @@ use std::collections::{HashMap, HashSet};
 
 use super::ChatReaderResponse;
 use crate::{
-    ApprovalDecision, ChatFilesPart, ChatMessageData, ChatPart, ChatQuestionStatus,
-    ChatQueuedMessage, ChatRequestTarget, ChatStatus, ChatStreamEvent, ChatTextPart, ToolApproval,
-    ToolCallData, ToolCallStatus,
+    ApprovalDecision, ChatFilesPart, ChatMessageData, ChatPart, ChatQuestionData,
+    ChatQuestionStatus, ChatQueuedMessage, ChatRequestTarget, ChatStatus, ChatStreamEvent,
+    ChatTextPart, ToolApproval, ToolCallData, ToolCallStatus,
 };
 
 /// Whether the part waits for the reader: an approval request without a decision, or a pending
 /// question card (`isAwaitingReader`, RC-CHAT-CONTROLLER-2.5). A reply that holds one waits for
 /// the reader rather than streaming.
 pub fn is_awaiting_reader(part: &ChatPart) -> bool {
-    match part {
-        ChatPart::Question(question) => question.status == ChatQuestionStatus::Pending,
-        ChatPart::ToolCall(tool) => tool.call.approval_pending(),
-        ChatPart::Text(_)
-        | ChatPart::Reasoning(_)
-        | ChatPart::Plan(_)
-        | ChatPart::Sources(_)
-        | ChatPart::Files(_)
-        | ChatPart::Code(_)
-        | ChatPart::Diff(_)
-        | ChatPart::Custom(_) => false,
-    }
+    let asks = |card: &ChatQuestionData| card.status == ChatQuestionStatus::Pending;
+    part.as_question().is_some_and(asks)
+        || part
+            .as_tool_call()
+            .is_some_and(ToolCallData::approval_pending)
 }
 
 /// What kind of response a request takes.
@@ -84,24 +77,17 @@ pub(super) fn find_awaiting_message(
 
 /// The response that dismisses a part waiting for the reader: a denial, or a dismissed card.
 pub(super) fn to_dismissal(part: &ChatPart) -> ChatReaderResponse {
-    match part {
-        ChatPart::Question(_) => ChatReaderResponse::Question {
+    if part.as_question().is_some() {
+        ChatReaderResponse::Question {
             status: ChatQuestionStatus::Dismissed,
             answers: Vec::new(),
-        },
-        ChatPart::Text(_)
-        | ChatPart::Reasoning(_)
-        | ChatPart::ToolCall(_)
-        | ChatPart::Plan(_)
-        | ChatPart::Sources(_)
-        | ChatPart::Files(_)
-        | ChatPart::Code(_)
-        | ChatPart::Diff(_)
-        | ChatPart::Custom(_) => ChatReaderResponse::Approval {
+        }
+    } else {
+        ChatReaderResponse::Approval {
             decision: ApprovalDecision::Denied,
             reason: None,
             auto_approved: false,
-        },
+        }
     }
 }
 
@@ -215,28 +201,14 @@ fn remember(requests: &mut Requests, message_id: &str, id: &str, inputs: Option<
 pub(super) fn remember_requests(requests: &mut Requests, messages: &[ChatMessageData]) {
     for message in messages {
         for part in &message.parts {
-            match part {
-                ChatPart::Question(question) => remember(requests, &message.id, &question.id, None),
-                ChatPart::ToolCall(tool)
-                    if tool.call.approval.is_some()
-                        || tool.call.status == ToolCallStatus::ApprovalRequested =>
-                {
-                    remember(
-                        requests,
-                        &message.id,
-                        &tool.call.id,
-                        Some(CallInputs::of(&tool.call)),
-                    );
-                }
-                ChatPart::Text(_)
-                | ChatPart::Reasoning(_)
-                | ChatPart::ToolCall(_)
-                | ChatPart::Plan(_)
-                | ChatPart::Sources(_)
-                | ChatPart::Files(_)
-                | ChatPart::Code(_)
-                | ChatPart::Diff(_)
-                | ChatPart::Custom(_) => {}
+            let reserved = |call: &&ToolCallData| {
+                call.approval.is_some() || call.status == ToolCallStatus::ApprovalRequested
+            };
+            if let Some(question) = part.as_question() {
+                remember(requests, &message.id, &question.id, None);
+            } else if let Some(call) = part.as_tool_call().filter(reserved) {
+                let inputs = Some(CallInputs::of(call));
+                remember(requests, &message.id, &call.id, inputs);
             }
         }
     }
@@ -252,35 +224,23 @@ pub(super) fn find_changed_approval(
         message
             .parts
             .iter()
-            .any(|part| match part {
-                ChatPart::ToolCall(tool) => reply
-                    .get(&tool.call.id)
-                    .and_then(Option::as_ref)
-                    .is_some_and(|inputs| !inputs.same_as(&tool.call)),
-                ChatPart::Text(_)
-                | ChatPart::Reasoning(_)
-                | ChatPart::Question(_)
-                | ChatPart::Plan(_)
-                | ChatPart::Sources(_)
-                | ChatPart::Files(_)
-                | ChatPart::Code(_)
-                | ChatPart::Diff(_)
-                | ChatPart::Custom(_) => false,
+            .filter_map(ChatPart::as_tool_call)
+            .any(|call| {
+                let inputs = reply.get(&call.id).and_then(Option::as_ref);
+                inputs.is_some_and(|inputs| !inputs.same_as(call))
             })
             .then(|| message.id.clone())
     })
 }
 
-/// Registers the request an event makes against its reply; `false` refuses it: a repeated id, an
-/// awaited request in a deleted reply, or an awaited approval of a call that is not live.
-pub(super) fn register_request(
-    requests: &mut Requests,
-    reply: Option<&ChatMessageData>,
-    event: &ChatStreamEvent,
-) -> bool {
-    let (id, awaits, question) = match event {
-        ChatStreamEvent::ApprovalRequest { id, awaits, .. } => (id, *awaits, false),
-        ChatStreamEvent::Question { id, awaits, .. } => (id, *awaits, true),
+/// The request an event makes of the reader: its id, whether the stream waits for the response, and
+/// the kind it takes.
+pub(super) fn event_request(event: &ChatStreamEvent) -> Option<(&str, bool, ResponseKind)> {
+    match event {
+        ChatStreamEvent::ApprovalRequest { id, awaits, .. } => {
+            Some((id, *awaits, ResponseKind::Approval))
+        }
+        ChatStreamEvent::Question { id, awaits, .. } => Some((id, *awaits, ResponseKind::Question)),
         ChatStreamEvent::TextDelta(_)
         | ChatStreamEvent::ReasoningDelta { .. }
         | ChatStreamEvent::ReasoningEnd { .. }
@@ -296,7 +256,19 @@ pub(super) fn register_request(
         | ChatStreamEvent::Reaction { .. }
         | ChatStreamEvent::Status(_)
         | ChatStreamEvent::Finish
-        | ChatStreamEvent::Error(_) => return true,
+        | ChatStreamEvent::Error(_) => None,
+    }
+}
+
+/// Registers the request an event makes against its reply; `false` refuses it: a repeated id, an
+/// awaited request in a deleted reply, or an awaited approval of a call that is not live.
+pub(super) fn register_request(
+    requests: &mut Requests,
+    reply: Option<&ChatMessageData>,
+    event: &ChatStreamEvent,
+) -> bool {
+    let Some((id, awaits, kind)) = event_request(event) else {
+        return true;
     };
     let Some(reply) = reply else {
         return !awaits;
@@ -310,23 +282,12 @@ pub(super) fn register_request(
     if awaits && reply.deleted {
         return false;
     }
-    if question {
+    if kind == ResponseKind::Question {
         remember(requests, &reply.id, id, None);
         return true;
     }
-    let call = reply.parts.iter().find_map(|part| match part {
-        ChatPart::ToolCall(tool) if &tool.call.id == id => Some(&tool.call),
-        ChatPart::Text(_)
-        | ChatPart::Reasoning(_)
-        | ChatPart::ToolCall(_)
-        | ChatPart::Question(_)
-        | ChatPart::Plan(_)
-        | ChatPart::Sources(_)
-        | ChatPart::Files(_)
-        | ChatPart::Code(_)
-        | ChatPart::Diff(_)
-        | ChatPart::Custom(_) => None,
-    });
+    let mut calls = reply.parts.iter().filter_map(ChatPart::as_tool_call);
+    let call = calls.find(|call| call.id == id);
     let Some(call) = call else {
         return !awaits;
     };
@@ -345,25 +306,13 @@ pub(super) fn register_request(
 /// Whether the message still holds a response to one of the scheduled parts; an unrelated
 /// replacement under the same id has none to continue with.
 pub(super) fn has_current_response(message: &ChatMessageData, targets: &HashSet<String>) -> bool {
-    message.parts.iter().any(|part| match part {
-        ChatPart::Question(question) => {
+    message.parts.iter().any(|part| {
+        part.as_question().is_some_and(|question| {
             targets.contains(&question.id) && question.status != ChatQuestionStatus::Pending
-        }
-        ChatPart::ToolCall(tool) => {
-            targets.contains(&tool.call.id)
-                && tool
-                    .call
-                    .approval
-                    .as_ref()
-                    .is_some_and(|approval| approval.decision.is_some() || approval.auto_approved)
-        }
-        ChatPart::Text(_)
-        | ChatPart::Reasoning(_)
-        | ChatPart::Plan(_)
-        | ChatPart::Sources(_)
-        | ChatPart::Files(_)
-        | ChatPart::Code(_)
-        | ChatPart::Diff(_)
-        | ChatPart::Custom(_) => false,
+        }) || part.as_tool_call().is_some_and(|call| {
+            let decided =
+                |approval: &ToolApproval| approval.decision.is_some() || approval.auto_approved;
+            targets.contains(&call.id) && call.approval.as_ref().is_some_and(decided)
+        })
     })
 }

@@ -148,18 +148,7 @@ pub(crate) fn describe_tool_group(steps: &[(usize, &ChatPart)], running: bool) -
             .collect(),
         statuses: steps
             .iter()
-            .filter_map(|(_, step)| match step {
-                ChatPart::ToolCall(call) => Some(call.call.status),
-                ChatPart::Text(_)
-                | ChatPart::Reasoning(_)
-                | ChatPart::Question(_)
-                | ChatPart::Plan(_)
-                | ChatPart::Sources(_)
-                | ChatPart::Files(_)
-                | ChatPart::Code(_)
-                | ChatPart::Diff(_)
-                | ChatPart::Custom(_) => None,
-            })
+            .filter_map(|(_, step)| Some(step.as_tool_call()?.status))
             .collect(),
         running,
     }

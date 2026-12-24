@@ -81,13 +81,21 @@ fn without_markers(run: &str) -> String {
         kept.push(c);
         // Checked as each code closes, so what is left around one spells no other.
         if c == ';'
-            && let Some(at) = kept.rfind("&#")
+            && let Some(at) = code_start(&kept)
             && character_code(kept.get(at..).unwrap_or_default()).is_some_and(marker)
         {
             kept.truncate(at);
         }
     }
     kept
+}
+
+/// Where the character code that ends `kept` starts. Only the characters a code can hold are
+/// looked over, not the text before them: code is full of `;`.
+fn code_start(kept: &str) -> Option<usize> {
+    let body = kept.strip_suffix(';')?;
+    let head = body.trim_end_matches(|c: char| c.is_ascii_alphanumeric());
+    head.strip_suffix("&#").map(str::len)
 }
 
 /// The character `&#65529;` or `&#xFFF9;` stands for.
@@ -198,7 +206,8 @@ pub(crate) fn token_format(theme: &Theme, kind: TokenKind, mut format: TextForma
 #[cfg(test)]
 mod tests {
     use super::{
-        TokenPiece, list_text_tokens, restore_token_labels, split_token_markers, write_token_source,
+        TokenPiece, code_start, list_text_tokens, restore_token_labels, split_token_markers,
+        without_markers, write_token_source,
     };
     use crate::{MessageToken, TokenKind};
 
@@ -229,5 +238,24 @@ mod tests {
         let labels = vec!["@Ana".to_owned(), "@Ben".to_owned()];
         assert_eq!(restore_token_labels(&source, &labels), "Ask @Ana and @Ben.");
         assert_eq!(split_token_markers(&source, 1).len(), 3);
+    }
+
+    // RC-CHAT-PARTS-2.3: a marker's code goes however it is split or nested, other codes stay, and
+    // a `;` is matched with a code right before it only.
+    #[test]
+    fn drops_the_codes_of_markers_only() {
+        for (run, kept) in [
+            ("a&#65529;b", "ab"),
+            ("a&#xFFF9;b", "ab"),
+            ("a&#65\u{FFF9}529;b", "ab"),
+            ("a&#65&#xFFF9;529;b", "ab"),
+            ("a&#65;b", "a&#65;b"),
+            ("&#65529 = 1;", "&#65529 = 1;"),
+            ("let a = 1;", "let a = 1;"),
+        ] {
+            assert_eq!(without_markers(run), kept, "{run:?}");
+        }
+        assert_eq!(code_start("&# x = 1;"), None);
+        assert_eq!(code_start("a&#65;"), Some(1));
     }
 }

@@ -4583,6 +4583,8 @@ fn record_chat(events: &mut Vec<String>, out: &ChatResponse) {
 struct ChatListSamples {
     history: Vec<ChatConversation>,
     people: Vec<ChatConversation>,
+    /// Past 100 conversations, built when first shown.
+    long: Option<Vec<ChatConversation>>,
     pages: usize,
     loading_until: Option<f64>,
     events: Vec<String>,
@@ -4669,6 +4671,7 @@ impl ChatListSamples {
         Self {
             history: history_page(0),
             people: people_conversations(),
+            long: None,
             pages: 1,
             loading_until: None,
             events: Vec::new(),
@@ -4782,6 +4785,21 @@ pub fn chat_list(ui: &mut Ui, state: &mut ConversationState) {
             let last = samples.events.last().map_or("none yet", String::as_str);
             ui.add_space(8.0);
             ui.label(format!("Events: {last}"));
+        },
+    );
+    section(
+        ui,
+        "A long history",
+        "400 conversations: past 100 only the rows in view are drawn. End, Page Down and typed letters (try \"note 25\") still reach every row.",
+        |ui| {
+            let long = samples.long.get_or_insert_with(|| {
+                (0..400)
+                    .map(|n| ChatConversation::new(format!("note-{n}"), format!("Note {n:03}")))
+                    .collect()
+            });
+            list_box(ui, 300.0, 300.0, |ui| {
+                ChatList::new("long", long).label("Notes").now(NOW).show(ui);
+            });
         },
     );
 }

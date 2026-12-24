@@ -14,7 +14,7 @@ use super::{ChatController, ChatReaderResponse, ChatSendContext};
 use crate::{
     ApprovalDecision, ChatMessageData, ChatPart, ChatQueuedMessage, ChatReactionChange,
     ChatReplyOutcome, ChatRequestTarget, ChatStatus, ChatStreamContext, ChatStreamEvent,
-    ToolCallStatus, cancel_unfinished_calls, end_chat_reply, reduce_chat_stream,
+    ToolCallData, ToolCallStatus, cancel_unfinished_calls, end_chat_reply, reduce_chat_stream,
     set_message_reaction,
 };
 
@@ -152,11 +152,8 @@ impl ChatController {
             .messages
             .iter()
             .rposition(|message| message.id == run.reply_id);
-        let is_request = matches!(
-            event,
-            ChatStreamEvent::ApprovalRequest { .. } | ChatStreamEvent::Question { .. }
-        );
-        if is_request
+        let request = reply::event_request(event);
+        if request.is_some()
             && !reply::register_request(
                 &mut self.requests,
                 index.and_then(|index| self.messages.get(index)),
@@ -184,20 +181,8 @@ impl ChatController {
                 .and_then(|known| known.get(&call.id))
                 .and_then(Option::as_ref);
             if let Some(original) = original {
-                let same = next.parts.iter().any(|part| match part {
-                    ChatPart::ToolCall(tool) => {
-                        tool.call.id == call.id && original.same_as(&tool.call)
-                    }
-                    ChatPart::Text(_)
-                    | ChatPart::Reasoning(_)
-                    | ChatPart::Question(_)
-                    | ChatPart::Plan(_)
-                    | ChatPart::Sources(_)
-                    | ChatPart::Files(_)
-                    | ChatPart::Code(_)
-                    | ChatPart::Diff(_)
-                    | ChatPart::Custom(_) => false,
-                });
+                let mut calls = next.parts.iter().filter_map(ChatPart::as_tool_call);
+                let same = calls.any(|next| next.id == call.id && original.same_as(next));
                 if !same {
                     return Err(());
                 }
@@ -209,34 +194,12 @@ impl ChatController {
             reduce_chat_stream(reply, event, context)
         })
         .map_err(|_changed_approved_call| ())?;
-        match event {
-            ChatStreamEvent::ApprovalRequest { id, awaits, .. } => {
-                self.note_request(index, id, *awaits, ResponseKind::Approval);
-            }
-            ChatStreamEvent::Question { id, awaits, .. } => {
-                self.note_request(index, id, *awaits, ResponseKind::Question);
-            }
-            ChatStreamEvent::ToolResult { id, .. }
-                if run.awaited.get(id) == Some(&ResponseKind::Approval) =>
-            {
-                return Err(());
-            }
-            ChatStreamEvent::TextDelta(_)
-            | ChatStreamEvent::ReasoningDelta { .. }
-            | ChatStreamEvent::ReasoningEnd { .. }
-            | ChatStreamEvent::ToolCall(_)
-            | ChatStreamEvent::ToolResult { .. }
-            | ChatStreamEvent::Plan { .. }
-            | ChatStreamEvent::PlanStep { .. }
-            | ChatStreamEvent::Source(_)
-            | ChatStreamEvent::File(_)
-            | ChatStreamEvent::Code(_)
-            | ChatStreamEvent::Diff(_)
-            | ChatStreamEvent::Custom(_)
-            | ChatStreamEvent::Reaction { .. }
-            | ChatStreamEvent::Status(_)
-            | ChatStreamEvent::Finish
-            | ChatStreamEvent::Error(_) => {}
+        if let Some((id, awaits, kind)) = request {
+            self.note_request(index, id, awaits, kind);
+        } else if let ChatStreamEvent::ToolResult { id, .. } = event
+            && run.awaited.get(id) == Some(&ResponseKind::Approval)
+        {
+            return Err(());
         }
         Ok(())
     }
@@ -356,31 +319,16 @@ impl ChatController {
             });
             if complete {
                 // Only unfinished calls can take a result in a later run of this reply.
-                let starts: HashMap<String, i64> = reply
-                    .parts
-                    .iter()
-                    .filter_map(|part| match part {
-                        ChatPart::ToolCall(tool)
-                            if matches!(
-                                tool.call.status,
-                                ToolCallStatus::Running | ToolCallStatus::ApprovalRequested
-                            ) =>
-                        {
-                            run.starts
-                                .get(&tool.call.id)
-                                .map(|start| (tool.call.id.clone(), *start))
-                        }
-                        ChatPart::Text(_)
-                        | ChatPart::Reasoning(_)
-                        | ChatPart::ToolCall(_)
-                        | ChatPart::Question(_)
-                        | ChatPart::Plan(_)
-                        | ChatPart::Sources(_)
-                        | ChatPart::Files(_)
-                        | ChatPart::Code(_)
-                        | ChatPart::Diff(_)
-                        | ChatPart::Custom(_) => None,
-                    })
+                let unfinished = |call: &&ToolCallData| {
+                    matches!(
+                        call.status,
+                        ToolCallStatus::Running | ToolCallStatus::ApprovalRequested
+                    )
+                };
+                let calls = reply.parts.iter().filter_map(ChatPart::as_tool_call);
+                let starts: HashMap<String, i64> = calls
+                    .filter(unfinished)
+                    .filter_map(|call| Some((call.id.clone(), *run.starts.get(&call.id)?)))
                     .collect();
                 if !starts.is_empty() {
                     self.call_starts.insert(reply.id.clone(), starts);
