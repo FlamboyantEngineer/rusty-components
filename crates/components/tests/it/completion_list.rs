@@ -8,7 +8,7 @@ use egui_kittest::{
 };
 use rusty_components::{Completion, CompletionList};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, names_of};
 
 #[derive(Default)]
 struct Shown {
@@ -67,10 +67,7 @@ fn options_are_named_and_one_is_active() {
         ..Shown::default()
     });
     assert!(harness.shows(Role::ListBox, "Suggestions"));
-    let names: Vec<String> = harness
-        .query_all_by_role(Role::ListBoxOption)
-        .map(|node| node.accesskit_node().label().unwrap_or_default())
-        .collect();
+    let names: Vec<String> = names_of(&harness, Role::ListBoxOption);
     assert_eq!(names, ["Lyon France", "Lille France", "sum", "count"]);
     let lille = harness.get_by_role_and_label(Role::ListBoxOption, "Lille France");
     assert_eq!(lille.accesskit_node().is_selected(), Some(true));

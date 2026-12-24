@@ -10,7 +10,7 @@ use rusty_components::{
     Textarea,
 };
 
-use super::support::{Drive as _, key_event};
+use super::support::{Drive as _, key_event, preedit};
 
 /// What two fields of one kind hold and reported.
 #[derive(Default)]
@@ -18,13 +18,6 @@ struct Pair {
     values: [String; 2],
     tags: [Vec<String>; 2],
     reported: Vec<String>,
-}
-
-fn preedit(text: &str) -> Event {
-    Event::Ime(ImeEvent::Preedit {
-        text: text.to_owned(),
-        active_range_chars: None,
-    })
 }
 
 /// Composes in the box named A, presses the box named B before the composition ends, and types

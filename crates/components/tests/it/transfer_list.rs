@@ -13,7 +13,7 @@ use rusty_components::{
     transfer_count_text,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, focused_label};
 
 fn items() -> Vec<TransferItem> {
     ["Apple", "Banana", "Cherry", "Crème", "Date"]
@@ -136,12 +136,6 @@ fn move_all_follows_item_order() {
     assert_eq!(harness.state().value, Vec::<String>::new());
 }
 
-fn focused(harness: &Harness<'_, Lab>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
-}
-
 // RC-TRANSFER-LIST-2.3: a row that Enter moves across leaves the focus in its list, on the row that
 // took its place, else the one before; the last row leaves it on the filter of its side.
 #[test]
@@ -165,10 +159,10 @@ fn a_moved_row_leaves_the_focus_in_its_list() {
         harness.focus(Role::Row, from).run();
         for next in rest {
             harness.press(Key::Enter).run();
-            assert_eq!(focused(&harness).as_deref(), Some(*next));
+            assert_eq!(focused_label(&harness).as_deref(), Some(*next));
         }
         harness.press(Key::Enter).run();
-        assert_eq!(focused(&harness).as_deref(), Some(filter));
+        assert_eq!(focused_label(&harness).as_deref(), Some(filter));
     }
 }
 

@@ -3,14 +3,14 @@
 
 use std::sync::LazyLock;
 
-use egui::{Event, Key, Modifiers, Role};
+use egui::{Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{CodeField, Input, JsonSchema};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, names_of, type_letters};
 
 #[derive(Default)]
 struct Settings {
@@ -49,13 +49,6 @@ fn source(harness: &Harness<'_, Settings>) -> bool {
         .data()
         .invalid()
         .is_some()
-}
-
-fn type_text(harness: &mut Harness<'_, Settings>, text: &str) {
-    for c in text.chars() {
-        harness.event(Event::Text(c.to_string()));
-        harness.run();
-    }
 }
 
 fn focus_end(harness: &mut Harness<'_, Settings>) {
@@ -136,12 +129,12 @@ fn commit_on_leave_and_restore() {
         field.language("json").show_restore_button(true)
     });
     focus_end(&mut harness);
-    type_text(&mut harness, " ");
+    type_letters(&mut harness, " ");
     assert!(harness.state().dirty);
     harness.click(Role::Button, "Restore Settings").run();
     assert_eq!(harness.state().text, "[1]");
     assert!(!harness.state().dirty);
-    type_text(&mut harness, ",2");
+    type_letters(&mut harness, ",2");
     harness.focus_label("Other").run();
     assert_eq!(harness.state().committed, ["[1],2"]);
     assert!(!harness.state().dirty);
@@ -152,7 +145,7 @@ fn commit_on_leave_and_restore() {
 fn read_only_is_never_dirty() {
     let mut harness = harness_read_only();
     focus_end(&mut harness);
-    type_text(&mut harness, "x");
+    type_letters(&mut harness, "x");
     assert_eq!(harness.state().text, "[1]");
     assert!(!harness.state().dirty);
 }
@@ -162,7 +155,7 @@ fn read_only_is_never_dirty() {
 fn json_editing_pairs_and_indents() {
     let mut harness = harness("", |field| field.language("json").auto_close_brackets(true));
     focus_end(&mut harness);
-    type_text(&mut harness, "{");
+    type_letters(&mut harness, "{");
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().text, "{\n  \n}");
 }
@@ -187,13 +180,6 @@ fn plan_schema() -> JsonSchema {
 fn with_schema() -> impl Fn(CodeField<'_>) -> CodeField<'_> + 'static {
     static SCHEMA: LazyLock<JsonSchema> = LazyLock::new(plan_schema);
     |field| field.language("json").schema(&SCHEMA)
-}
-
-fn option_names(harness: &Harness<'_, Settings>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::ListBoxOption)
-        .map(|node| node.accesskit_node().label().unwrap_or_default())
-        .collect()
 }
 
 // RC-CODE-EDITOR-13.1, 13.5: text that parses is checked against the schema: the field reports
@@ -223,10 +209,13 @@ fn schema_completes_keys() {
     harness.key_press_modifiers(Modifiers::CTRL, Key::Home);
     harness.key_press(Key::ArrowDown);
     harness.press(Key::End).run();
-    type_text(&mut harness, "\"b");
-    assert_eq!(option_names(&harness), ["\"beds\" integer"]);
+    type_letters(&mut harness, "\"b");
+    assert_eq!(
+        names_of(&harness, Role::ListBoxOption),
+        ["\"beds\" integer"]
+    );
     harness.press(Key::Enter).run();
-    type_text(&mut harness, "5");
+    type_letters(&mut harness, "5");
     assert_eq!(harness.state().text, "{\n  \"beds\": 5\n}");
 }
 
@@ -240,8 +229,11 @@ fn schema_completes_values() {
         harness.key_press(Key::ArrowRight);
     }
     harness.run();
-    type_text(&mut harness, ":");
-    assert_eq!(option_names(&harness), ["\"loam\"", "\"clay\""]);
+    type_letters(&mut harness, ":");
+    assert_eq!(
+        names_of(&harness, Role::ListBoxOption),
+        ["\"loam\"", "\"clay\""]
+    );
     harness.key_press(Key::ArrowDown);
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().text, "{\"soil\":\"clay\"}");
@@ -261,6 +253,6 @@ fn an_edit_before_a_marked_problem_moves_its_mark() {
     // The mark went a byte back with the text: F8 selects the second key's quote, which the next
     // letter replaces.
     harness.press(Key::F8).run();
-    type_text(&mut harness, "x");
+    type_letters(&mut harness, "x");
     assert_eq!(harness.state().text, "{\n \"a\": 1\n  xé\": 2\n}");
 }

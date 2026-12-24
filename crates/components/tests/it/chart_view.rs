@@ -120,7 +120,7 @@ fn collect(shape: &egui::Shape, texts: &mut Vec<(String, Rect)>) {
 }
 
 /// Every text painted in the last frame, with its place.
-fn painted(harness: &Harness<'_, impl Sized>) -> Vec<(String, Rect)> {
+pub(super) fn painted(harness: &Harness<'_, impl Sized>) -> Vec<(String, Rect)> {
     let mut texts = Vec::new();
     for clipped in &harness.output().shapes {
         collect(&clipped.shape, &mut texts);

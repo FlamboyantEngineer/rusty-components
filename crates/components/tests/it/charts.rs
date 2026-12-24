@@ -12,7 +12,7 @@ use rusty_components::{
     ScatterSeries, Sparkline,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, focused_label, names_of, primary};
 
 /// What a test keeps of the chart's last response.
 #[derive(Default)]
@@ -50,13 +50,6 @@ fn date(text: &str) -> Date {
     Date::parse(text).expect("a date")
 }
 
-/// The label of the node with keyboard focus.
-fn focused(harness: &Harness<'_, impl Sized>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
-}
-
 // RC-CHART-1.1, RC-CHART-1.2, RC-CHART-4.5, RC-CHART-8.1: the chart is a figure named by its title
 // and described by a generated summary that lists its references.
 #[test]
@@ -86,16 +79,16 @@ fn bar_values_are_named_images() {
 fn arrow_keys_move_between_values() {
     let mut harness = bar_harness(BarOrientation::Vertical);
     harness.focus(Role::Image, "Apples, Q1: 42").run();
-    assert_eq!(focused(&harness).as_deref(), Some("Apples, Q1: 42"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Apples, Q1: 42"));
     harness.press(Key::ArrowRight).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Apples, Q2: 55"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Apples, Q2: 55"));
     // Pears has no Q2: down lands on the nearest of Q1 and Q3, the first of them.
     harness.press(Key::ArrowDown).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Pears, Q1: 24"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Pears, Q1: 24"));
     harness.press(Key::End).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Pears, Q3: 28"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Pears, Q3: 28"));
     harness.press(Key::ArrowUp).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Apples, Q3: 61"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Apples, Q3: 61"));
     assert_eq!(harness.state().active, Some(("apples".to_owned(), 2)));
 }
 
@@ -105,9 +98,9 @@ fn horizontal_bars_turn_the_arrow_keys() {
     let mut harness = bar_harness(BarOrientation::Horizontal);
     harness.focus(Role::Image, "Apples, Q1: 42").run();
     harness.press(Key::ArrowDown).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Apples, Q2: 55"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Apples, Q2: 55"));
     harness.press(Key::ArrowRight).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Pears, Q1: 24"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Pears, Q1: 24"));
 }
 
 // RC-CHART-4.4: focusing a value opens its tooltip; Escape closes it.
@@ -223,7 +216,7 @@ fn legend_arrows_move_between_items() {
     let mut harness = bar_harness(BarOrientation::Vertical);
     harness.focus(Role::Button, "Apples").run();
     harness.press(Key::ArrowRight).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Pears"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Pears"));
 }
 
 // RC-CHART-1.3, RC-CHART-5.3: the toggle shows a table of every series, its borders whole in the
@@ -292,7 +285,7 @@ fn line_chart_names_dated_points_and_skips_missing_ones() {
         .run();
     harness.press(Key::ArrowRight).run();
     assert_eq!(
-        focused(&harness).as_deref(),
+        focused_label(&harness).as_deref(),
         Some("Remaining, Mar 4, 2026: 31")
     );
 }
@@ -341,7 +334,7 @@ fn points_can_be_left_out() {
     assert_eq!(circles(&harness), 1, "only the value between two gaps");
     harness.focus(Role::Image, "Level, 1: 3").run();
     harness.press(Key::ArrowRight).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Level, 2: 4"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Level, 2: 4"));
     assert_eq!(circles(&harness), 2, "the focused value shows its point");
 }
 
@@ -471,9 +464,12 @@ fn heatmap_days_are_named_and_moved_by_weeks() {
     assert!(scale.max.y < day.min.y, "{scale:?} above {day:?}");
     harness.focus(Role::Image, "Mar 1, 2026: 0").run();
     harness.press(Key::ArrowRight).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Mar 8, 2026: 7"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Mar 8, 2026: 7"));
     harness.press(Key::ArrowDown).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Mar 9, 2026: No data"));
+    assert_eq!(
+        focused_label(&harness).as_deref(),
+        Some("Mar 9, 2026: No data")
+    );
 }
 
 // RC-CHART-13.1, RC-CHART-13.2: a sparkline is an image named by its label and described by its
@@ -491,7 +487,7 @@ fn sparkline_is_a_described_image() {
 }
 
 /// Asserts every centred cell border is drawn whole inside its clip (RC-CHART-1.3, RC-CHART-15.3).
-fn expect_borders_inside_clip<State>(harness: &Harness<'_, State>) {
+pub(super) fn expect_borders_inside_clip<State>(harness: &Harness<'_, State>) {
     let mut strokes = 0;
     for clipped in &harness.output().shapes {
         if let egui::Shape::Rect(rect) = &clipped.shape
@@ -507,7 +503,7 @@ fn expect_borders_inside_clip<State>(harness: &Harness<'_, State>) {
             );
         }
     }
-    assert!(strokes > 0, "the table draws its cell borders");
+    assert!(strokes > 0, "the chart draws its cell borders");
 }
 
 // RC-CHART-4.5, RC-CHART-2.1: a chart whose shown series have no value keeps its legend over `No
@@ -591,7 +587,7 @@ fn a_wide_heatmap_scrolls_to_the_focused_day() {
     for _ in 0..60 {
         harness.step();
     }
-    assert_eq!(focused(&harness).as_deref(), Some(last));
+    assert_eq!(focused_label(&harness).as_deref(), Some(last));
     let day = harness.rect_of(Role::Image, last);
     assert!(room.contains_rect(day), "{day:?}");
     assert_eq!(
@@ -650,10 +646,10 @@ fn focus_while_moving_on(chart: fn(&mut egui::Ui, i32)) -> [Option<String>; 2] {
     for _ in 0..2 {
         harness.press(Key::ArrowRight).run();
     }
-    let before = focused(&harness);
+    let before = focused_label(&harness);
     *harness.state_mut() = 1;
     harness.run();
-    [before, focused(&harness)]
+    [before, focused_label(&harness)]
 }
 
 // RC-CHART-4.3: focus stays with a value while it is drawn, whatever goes before it.
@@ -713,7 +709,7 @@ fn values_at_one_place_each_take_focus() {
     harness.focus(Role::Image, "Alpha, 1: 10").run();
     for name in ["Alpha, 1: 20", "Alpha, 1: 30", "Alpha, 2: 40"] {
         harness.press(Key::ArrowRight).run();
-        assert_eq!(focused(&harness).as_deref(), Some(name));
+        assert_eq!(focused_label(&harness).as_deref(), Some(name));
     }
 }
 
@@ -993,10 +989,7 @@ fn value_names(chart: impl FnMut(&mut egui::Ui)) -> Vec<String> {
     let harness = Harness::builder()
         .with_size(vec2(640.0, 420.0))
         .build_ui(chart);
-    harness
-        .query_all_by_role(Role::Image)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
+    names_of(&harness, Role::Image)
 }
 
 // RC-CHART-4.2: values that differ read differently, in names, the summary and the table.
@@ -1088,9 +1081,9 @@ fn only_the_keyboard_scrolls_to_a_value() {
         "a press scrolls: {}",
         harness.state()
     );
-    assert_eq!(focused(&harness).as_deref(), Some("Alpha, Q1: 50"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Alpha, Q1: 50"));
     harness.press(Key::ArrowRight).run_steps(60);
-    assert_eq!(focused(&harness).as_deref(), Some("Alpha, Q2: 48"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Alpha, Q2: 48"));
     assert!(*harness.state() > 1.0, "the arrow brings it into view");
 }
 
@@ -1510,7 +1503,7 @@ fn a_lines_active_index_is_the_hosts() {
             harness.key_press(key);
         }
         harness.run();
-        assert_eq!(focused(&harness).as_deref(), Some(name));
+        assert_eq!(focused_label(&harness).as_deref(), Some(name));
         assert_eq!(*harness.state(), Some(("a".to_owned(), index)), "{name}");
     }
 }

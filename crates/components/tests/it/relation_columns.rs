@@ -1,16 +1,13 @@
 //! Behaviour of relation columns, driven through their accessibility tree.
 
 use egui::{Key, Role};
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     RelationColumns, RelationDirection, RelationItem, RelationPath, choose_relation,
     resolve_relation_columns,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, names_of};
 
 const LINKS: [(&str, &str); 6] = [
     ("a", "b"),
@@ -57,10 +54,7 @@ fn harness() -> Harness<'static, Lab> {
 }
 
 fn columns(harness: &Harness<'_, Lab>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::Grid)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
+    names_of(harness, Role::Grid)
 }
 
 // RC-RELATION-COLUMNS-1.1, RC-RELATION-COLUMNS-3.1: the item's column between its upstream and

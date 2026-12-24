@@ -7,7 +7,7 @@ use egui_kittest::{
 };
 use rusty_components::{FacetList, FacetOption, Form, list_facet_options, order_ticked};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, names_of};
 
 fn statuses() -> Vec<FacetOption> {
     vec![
@@ -40,10 +40,7 @@ fn harness(
 }
 
 fn checkboxes(harness: &Harness<'_, Vec<String>>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::CheckBox)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
+    names_of(harness, Role::CheckBox)
 }
 
 // RC-FACET-LIST-1.1, RC-FACET-LIST-2.1: a heading names a group of checkboxes, each named with
@@ -71,13 +68,7 @@ fn ticks_follow_option_order() {
     harness.click(Role::CheckBox, "Done").run();
     harness.click(Role::CheckBox, "Open, 1,284").run();
     assert_eq!(*harness.state(), ["open", "done", "gone"]);
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::CheckBox, "Done")
-            .accesskit_node()
-            .toggled(),
-        Some(Toggled::True)
-    );
+    assert_eq!(harness.toggled(Role::CheckBox, "Done"), Some(Toggled::True));
     let ticked = ["done".to_owned(), "x".to_owned(), "open".to_owned()];
     assert_eq!(order_ticked(&statuses(), &ticked), ["open", "done", "x"]);
 }

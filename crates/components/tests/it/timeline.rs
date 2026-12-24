@@ -14,7 +14,7 @@ use rusty_components::{
     TimelineItem, TimelineRow, TimelineScale, TimelineView,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, drag, primary};
 
 fn day(text: &str) -> Date {
     Date::parse(text).expect("a date")
@@ -226,24 +226,6 @@ fn read_only_items_and_refused_resizes_stay_put() {
     );
 }
 
-fn press(harness: &Harness<'_, Plan>, at: Pos2, pressed: bool) {
-    harness.event(primary(at, pressed));
-}
-
-fn drag(harness: &mut Harness<'_, Plan>, from: Pos2, to: Pos2) {
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    press(harness, from, true);
-    harness.run();
-    for step in 1..=4 {
-        let t = step as f32 / 4.0;
-        harness.event(Event::PointerMoved(from + (to - from) * t));
-        harness.run();
-    }
-    press(harness, to, false);
-    harness.run();
-}
-
 #[test]
 fn dragging_moves_by_whole_days_and_reports_once() {
     // RC-TIMELINE-2.1
@@ -251,7 +233,7 @@ fn dragging_moves_by_whole_days_and_reports_once() {
     harness.run();
     let rect = harness.rect_of(Role::Button, "Sketches");
     let from = rect.center();
-    drag(&mut harness, from, from + egui::vec2(64.0, 0.0));
+    drag(&mut harness, from, from + egui::vec2(64.0, 0.0), 4);
     assert_eq!(harness.state().changes.len(), 1);
     assert_eq!(
         days(&harness, "sketches"),
@@ -266,7 +248,7 @@ fn dragging_moves_by_whole_days_and_reports_once() {
     // The end handle moves the last day only.
     let rect = harness.rect_of(Role::Button, "Sketches");
     let end = pos2(rect.max.x - 2.0, rect.center().y);
-    drag(&mut harness, end, end + egui::vec2(32.0, 0.0));
+    drag(&mut harness, end, end + egui::vec2(32.0, 0.0), 4);
     assert_eq!(
         days(&harness, "sketches"),
         (day("2026-03-07"), day("2026-03-13"))
@@ -276,9 +258,9 @@ fn dragging_moves_by_whole_days_and_reports_once() {
     let from = harness.rect_of(Role::Button, "Sketches").center();
     harness.event(Event::PointerMoved(from));
     harness.run();
-    press(&harness, from, true);
+    harness.event(primary(from, true));
     harness.event(Event::PointerMoved(from + egui::vec2(1.0, 0.0)));
-    press(&harness, from + egui::vec2(1.0, 0.0), false);
+    harness.event(primary(from + egui::vec2(1.0, 0.0), false));
     harness.run();
     assert_eq!(harness.state().changes.len(), 2);
     assert_eq!(
@@ -384,10 +366,7 @@ fn the_table_view_shares_the_selection() {
     harness.run();
     harness.run();
     assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Button, "Release")
-            .accesskit_node()
-            .toggled(),
+        harness.toggled(Role::Button, "Release"),
         Some(egui::accesskit::Toggled::True),
         "the chart shows the table's selection"
     );
@@ -457,7 +436,7 @@ fn an_unreadable_range_shows_the_items() {
         });
         harness.run();
         let from = harness.rect_of(Role::Button, "Interviews").center();
-        drag(&mut harness, from, from + egui::vec2(64.0, 0.0));
+        drag(&mut harness, from, from + egui::vec2(64.0, 0.0), 4);
         assert_eq!(
             days(&harness, "interviews"),
             (day("2026-03-04"), day("2026-03-08"))
@@ -471,7 +450,7 @@ fn hold_drag(harness: &mut Harness<'_, Plan>, label: &str) -> Pos2 {
     let to = from + egui::vec2(96.0, 0.0);
     harness.event(Event::PointerMoved(from));
     harness.run();
-    press(harness, from, true);
+    harness.event(primary(from, true));
     harness.run();
     for t in [0.5, 1.0] {
         harness.event(Event::PointerMoved(from.lerp(to, t)));
@@ -506,12 +485,12 @@ fn a_drag_given_up_does_not_start_again() {
         harness.run();
         harness.event(Event::PointerMoved(at + egui::vec2(10.0, 0.0)));
         harness.run();
-        press(&harness, at, false);
+        harness.event(primary(at, false));
         harness.run();
         assert_eq!(harness.state().changes, [], "{case}");
         // The next press drags again.
         hold_drag(&mut harness, "Sketches");
-        press(&harness, at, false);
+        harness.event(primary(at, false));
         harness.run();
         assert_eq!(harness.state().changes.len(), 1, "{case}");
     }
@@ -526,7 +505,7 @@ fn a_drag_ends_with_the_chart() {
     let at = hold_drag(&mut harness, "Sketches");
     harness.state_mut().view = TimelineView::Table;
     harness.run();
-    press(&harness, at, false);
+    harness.event(primary(at, false));
     harness.run();
     harness.state_mut().view = TimelineView::Chart;
     harness.run();
@@ -635,10 +614,9 @@ fn a_drag_in_a_timeline_disabled_under_it_reports_nothing() {
         );
     harness.run();
     let from = harness.rect_of(Role::Button, "Sketches").center();
-    let button = |pos, pressed| primary(pos, pressed);
     harness.event(Event::PointerMoved(from));
     harness.run();
-    harness.event(button(from, true));
+    harness.event(primary(from, true));
     harness.run();
     let to = from + egui::vec2(64.0, 0.0);
     for at in [from.lerp(to, 0.5), to] {
@@ -647,7 +625,7 @@ fn a_drag_in_a_timeline_disabled_under_it_reports_nothing() {
     }
     harness.state_mut().1 = false;
     harness.run();
-    harness.event(button(to, false));
+    harness.event(primary(to, false));
     harness.run();
     assert_eq!(harness.state().0.changes, []);
     harness.state_mut().1 = true;

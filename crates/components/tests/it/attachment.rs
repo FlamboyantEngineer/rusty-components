@@ -2,10 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{
-    ColorImage, Context, Role,
-    load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
-};
+use egui::Role;
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -13,34 +10,7 @@ use egui_kittest::{
 
 use rusty_components::{AttachmentData, AttachmentList, AttachmentListResponse, AttachmentStatus};
 
-use super::support::Drive as _;
-
-/// Serves `test://ok` as a small picture; every other `test://` address fails.
-struct TestImages;
-
-impl ImageLoader for TestImages {
-    fn id(&self) -> &'static str {
-        "attachment-test-images"
-    }
-
-    fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
-        match uri {
-            "test://ok" => Ok(ImagePoll::Ready {
-                image: Arc::new(ColorImage::filled([40, 30], egui::Color32::BLUE)),
-            }),
-            other if other.starts_with("test://") => Err(LoadError::Loading("missing".to_owned())),
-            _ => Err(LoadError::NotSupported),
-        }
-    }
-
-    fn forget(&self, _uri: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
-    }
-}
+use super::support::{Drive as _, TestImages};
 
 struct Host {
     files: Vec<AttachmentData>,
@@ -129,7 +99,7 @@ fn images_preview_and_fall_back_to_chips() {
         ..AttachmentData::new(id, name, "image/png")
     };
     let mut harness = harness(vec![
-        image("ok", "sky.png", "test://ok"),
+        image("ok", "sky.png", "test://40x30"),
         image("gone", "lost.png", "test://gone"),
         image("bad", "trick.png", "javascript:alert(1)"),
     ]);
@@ -170,10 +140,10 @@ fn wraps_rows_to_the_available_width() {
         ..AttachmentData::new(id, name, "image/png")
     };
     let mut harness = harness(vec![
-        image("a", "a.png", "test://ok"),
-        image("b", "b.png", "test://ok"),
-        image("c", "c.png", "test://ok"),
-        image("d", "d.png", "test://ok"),
+        image("a", "a.png", "test://40x30"),
+        image("b", "b.png", "test://40x30"),
+        image("c", "c.png", "test://40x30"),
+        image("d", "d.png", "test://40x30"),
         image("gone", "lost.png", "test://gone"),
     ]);
     harness.run();
@@ -481,7 +451,7 @@ fn a_long_list_draws_the_attachments_in_view() {
             .map(|index| {
                 if index % 10 == 0 {
                     AttachmentData {
-                        url: Some("test://ok".to_owned()),
+                        url: Some("test://40x30".to_owned()),
                         ..AttachmentData::new(
                             format!("a{index}"),
                             format!("{index}.png"),

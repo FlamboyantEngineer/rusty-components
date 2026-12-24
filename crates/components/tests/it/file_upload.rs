@@ -2,7 +2,7 @@
 //! role and label, with keys and clicks as a user would. The harness stands in for the system
 //! file chooser: a press of the command offers the files queued in its state.
 
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 use egui::{Key, Modifiers, Role};
 use egui_kittest::{
@@ -14,7 +14,7 @@ use rusty_components::{
     FileVerdict, OfferedFile, RejectionReason,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, drop_file, primary};
 
 #[derive(Default)]
 struct UploadState {
@@ -299,28 +299,6 @@ fn a_single_file_field_takes_one_file() {
     harness.get_by_role_and_label(Role::Button, "Photo Add a file");
 }
 
-/// A file dropped on the window, known by its path alone.
-#[derive(Debug)]
-struct Dropped(PathBuf);
-
-impl egui::DroppedFile for Dropped {
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-
-    fn bytes(&self) -> Result<Vec<u8>, String> {
-        Ok(Vec::new())
-    }
-}
-
-fn drop_file<S>(harness: &mut Harness<'_, S>, path: &str) {
-    harness
-        .input_mut()
-        .dropped_files
-        .push(Arc::new(Dropped(path.into())));
-    harness.run();
-}
-
 #[derive(Default)]
 struct Drops {
     selected: Vec<OfferedFile>,
@@ -533,9 +511,8 @@ fn a_file_removed_during_its_drag_is_not_dragged_when_it_returns() {
     harness.run();
     let from = harness.rect_of_label("Move one.pdf").center();
     let to = harness.rect_of_label("Move three.pdf").center();
-    let button = |pos, pressed| primary(pos, pressed);
     harness.event(egui::Event::PointerMoved(from));
-    harness.event(button(from, true));
+    harness.event(primary(from, true));
     harness.step();
     harness.event(egui::Event::PointerMoved(to));
     harness.step();
@@ -543,7 +520,7 @@ fn a_file_removed_during_its_drag_is_not_dragged_when_it_returns() {
     assert_eq!(accent_strokes(&harness), 1);
     harness.state_mut().files = files[1..].to_vec();
     harness.step();
-    harness.event(button(to, false));
+    harness.event(primary(to, false));
     harness.step();
     harness.state_mut().files = files;
     harness.step();

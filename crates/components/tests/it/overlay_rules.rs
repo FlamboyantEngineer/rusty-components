@@ -16,7 +16,7 @@ use rusty_components::{
     UnsavedChangesGuard, UnsavedEditor, context_menu,
 };
 
-use super::support::{Drive as _, wheel_event};
+use super::support::{Drive as _, focused_label, wheel_event};
 
 /// Passes an overlay takes to open, close or settle at most.
 const PASSES: usize = 20;
@@ -51,13 +51,6 @@ fn focus<S>(harness: &mut Harness<'_, S>, label: &str) {
 
 fn shown<S>(harness: &Harness<'_, S>, label: &str) -> bool {
     harness.query_all_by_label(label).next().is_some()
-}
-
-/// The label of the node with keyboard focus.
-fn focused<S>(harness: &Harness<'_, S>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
 }
 
 fn click_at<S>(harness: &mut Harness<'_, S>, at: Pos2) {
@@ -517,7 +510,7 @@ fn a_press_outside_closes_a_non_modal_popover() {
     let mut harness = harness(String::new(), header);
     click(&mut harness, "Pick");
     harness.click(Role::TextInput, "Notes").run_steps(PASSES);
-    assert_eq!(focused(&harness).as_deref(), Some("Notes"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Notes"));
 }
 
 // --- Loading -------------------------------------------------------------------------------------
@@ -708,12 +701,12 @@ fn an_overlay_opened_by_mouse_returns_focus_to_its_trigger() {
             }
             assert!(!shown(&harness, "Inside"), "{kind}");
             assert_eq!(
-                focused(&harness).as_deref(),
+                focused_label(&harness).as_deref(),
                 Some("Pick"),
                 "{kind}, closed by the host: {by_host}"
             );
             press(&mut harness, Key::Tab);
-            assert_eq!(focused(&harness).as_deref(), Some("After"), "{kind}");
+            assert_eq!(focused_label(&harness).as_deref(), Some("After"), "{kind}");
         }
     }
 }
@@ -728,7 +721,7 @@ fn escape_closes_a_navigation_panel_opened_by_mouse() {
     assert!(shown(&harness, "Planting"));
     press(&mut harness, Key::Escape);
     assert!(!shown(&harness, "Planting"));
-    assert_eq!(focused(&harness).as_deref(), Some("Pick"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Pick"));
 }
 
 // RC-OVERLAY-3.3: a dialog opened from a dialog returns focus into it, whichever is drawn first.
@@ -765,7 +758,11 @@ fn focus_returns_into_the_dialog_beneath() {
         assert!(shown(&harness, "Upper"));
         press(&mut harness, Key::Escape);
         assert!(!shown(&harness, "Upper"));
-        assert_eq!(focused(&harness).as_deref(), Some("More"), "{second_first}");
+        assert_eq!(
+            focused_label(&harness).as_deref(),
+            Some("More"),
+            "{second_first}"
+        );
     }
 }
 
@@ -817,7 +814,7 @@ fn an_acknowledgement_starts_on_its_action() {
     });
     focus(&mut harness, "Ask");
     press(&mut harness, Key::Enter);
-    assert_eq!(focused(&harness).as_deref(), Some("Confirm"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Confirm"));
     press(&mut harness, Key::Enter);
     assert_eq!(harness.state().1, Some(ConfirmOutcome::Confirm));
 }
@@ -848,7 +845,7 @@ fn a_dialog_without_the_wanted_button_starts_on_its_first_stop() {
         focus(&mut harness, "Ask");
         press(&mut harness, Key::Enter);
         assert_eq!(
-            focused(&harness).as_deref(),
+            focused_label(&harness).as_deref(),
             Some("Inside"),
             "{wanted:?} {enabled:?} {refuses}"
         );
@@ -1041,14 +1038,14 @@ fn an_overlay_left_undrawn_opens_afresh() {
                 .map(|node| node.accesskit_node().id());
             assert!(inside.is_some(), "{kind}, turn {turn}: focus moves in");
             assert_ne!(
-                focused(&harness).as_deref(),
+                focused_label(&harness).as_deref(),
                 Some("Pick"),
                 "{kind}, turn {turn}"
             );
             *harness.state_mut() = false;
             harness.run_steps(PASSES);
             assert_eq!(
-                focused(&harness).as_deref(),
+                focused_label(&harness).as_deref(),
                 Some("Pick"),
                 "{kind}, turn {turn}"
             );
@@ -1188,7 +1185,7 @@ fn escape_on_a_tooltip_reaches_the_dialog_around_it() {
             ui.add(Button::new("Send").tooltip("Sends it today"));
         });
     });
-    while focused(&harness).as_deref() != Some("Send") {
+    while focused_label(&harness).as_deref() != Some("Send") {
         press(&mut harness, Key::Tab);
     }
     assert!(shown(&harness, "Sends it today"));
@@ -1272,7 +1269,7 @@ fn a_loading_region_gives_focus_back() {
             harness.click(Role::TextInput, "Notes").run_steps(PASSES);
             harness.state_mut().0 = true;
             harness.run_steps(PASSES);
-            assert_eq!(focused(&harness), None);
+            assert_eq!(focused_label(&harness), None);
             if moved && !fullscreen {
                 focus(&mut harness, "Elsewhere");
             }
@@ -1283,7 +1280,7 @@ fn a_loading_region_gives_focus_back() {
             } else {
                 "Notes"
             };
-            assert_eq!(focused(&harness).as_deref(), Some(expected));
+            assert_eq!(focused_label(&harness).as_deref(), Some(expected));
         }
     }
 }
@@ -1475,7 +1472,7 @@ fn an_opener_that_is_spent_hands_focus_to_its_neighbour() {
                     }
                     assert!(harness.state().1 > 0 && !shown(&harness, "Spend"), "{case}");
                     let expected = if last { "Before" } else { "After" };
-                    assert_eq!(focused(&harness).as_deref(), Some(expected), "{case}");
+                    assert_eq!(focused_label(&harness).as_deref(), Some(expected), "{case}");
                 }
             }
         }
@@ -1505,7 +1502,7 @@ fn a_spent_opener_in_a_dialog_keeps_focus_in_it() {
     });
     click(&mut harness, "More");
     click(&mut harness, "Upper");
-    assert_eq!(focused(&harness).as_deref(), Some("Lower"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Lower"));
 }
 
 /// An open overlay of `kind` with a text field, which refuses Escape.
@@ -1579,7 +1576,7 @@ fn a_refused_escape_leaves_the_focus_in_the_overlay() {
         for typed in ["x", "xy"] {
             press(&mut harness, Key::Escape);
             assert!(harness.state().0, "{kind} stays open");
-            assert_eq!(focused(&harness).as_deref(), Some("Name"), "{kind}");
+            assert_eq!(focused_label(&harness).as_deref(), Some("Name"), "{kind}");
             let last = typed.chars().last().map(String::from).unwrap_or_default();
             harness.event(egui::Event::Text(last));
             harness.run_steps(PASSES);
@@ -1590,7 +1587,7 @@ fn a_refused_escape_leaves_the_focus_in_the_overlay() {
         assert!(shown(&harness, "Row"), "{kind}");
         press(&mut harness, Key::Escape);
         assert!(!shown(&harness, "Row"), "{kind}");
-        assert_eq!(focused(&harness).as_deref(), Some("Menu"), "{kind}");
+        assert_eq!(focused_label(&harness).as_deref(), Some("Menu"), "{kind}");
     }
 }
 
@@ -1619,11 +1616,11 @@ fn a_refused_escape_belongs_to_the_newest_dialog() {
         click(&mut harness, "More");
         focus(&mut harness, "Leave");
         press(&mut harness, Key::Escape);
-        assert_eq!(focused(&harness).as_deref(), Some("Leave"));
+        assert_eq!(focused_label(&harness).as_deref(), Some("Leave"));
         click(&mut harness, "Leave");
-        assert_eq!(focused(&harness).as_deref(), Some("More"));
+        assert_eq!(focused_label(&harness).as_deref(), Some("More"));
         press(&mut harness, Key::Escape);
-        assert_eq!(focused(&harness).as_deref(), Some("More"));
+        assert_eq!(focused_label(&harness).as_deref(), Some("More"));
     }
 }
 
@@ -2028,7 +2025,11 @@ fn a_confirmation_that_opens_pending_has_focus() {
                 .show(ui.ctx(), open);
         });
         harness.run_steps(PASSES);
-        assert_eq!(focused(&harness).as_deref(), Some("Cancel"), "{pending}");
+        assert_eq!(
+            focused_label(&harness).as_deref(),
+            Some("Cancel"),
+            "{pending}"
+        );
     }
 }
 

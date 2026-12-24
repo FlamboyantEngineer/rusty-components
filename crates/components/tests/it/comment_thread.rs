@@ -12,7 +12,7 @@ use rusty_components::{
     ThreadActivity, ThreadComment,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, focused_label};
 
 /// A host that applies every reported change at once.
 struct Host {
@@ -320,12 +320,6 @@ fn host_composer_replaces_the_reply_box() {
     *harness.state_mut() = true;
     harness.run();
     assert!(!harness.shows_label("Host composer"));
-}
-
-fn focused_label(harness: &Harness<'_, impl Sized>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
 }
 
 // RC-COMMENT-THREAD-1.19: Tab goes past a collapsible thread's quote, which only the pointer

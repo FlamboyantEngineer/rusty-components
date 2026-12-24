@@ -87,27 +87,25 @@ fn harness(state: Activity) -> Harness<'static, Activity> {
         )
 }
 
-fn expanded(harness: &Harness<'_, Activity>, label: &str) -> Option<bool> {
-    harness
-        .get_by_role_and_label(Role::Button, label)
-        .accesskit_node()
-        .data()
-        .is_expanded()
-}
-
 // RC-CHAT-ACTIVITY-1.2, RC-CHAT-ACTIVITY-1.3: streaming reasoning is open, labelled by its title
 // and busy; complete reasoning collapses to how long it took.
 #[test]
 fn reasoning_opens_while_streaming_and_collapses_when_complete() {
     let mut harness = harness(activity());
     harness.run_steps(3);
-    assert_eq!(expanded(&harness, "Checking opening hours"), Some(true));
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Checking opening hours"),
+        Some(true)
+    );
     harness.get_by_label("Compare the two routes.");
     let panel = harness.get_by_role_and_label(Role::Group, "Checking opening hours");
     assert!(panel.accesskit_node().is_busy());
     harness.state_mut().status = ReasoningStatus::Complete;
     harness.run_steps(3);
-    assert_eq!(expanded(&harness, "Thought for 4 s"), Some(false));
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Thought for 4 s"),
+        Some(false)
+    );
     assert!(!harness.shows_label("Compare the two routes."));
 }
 
@@ -120,11 +118,17 @@ fn the_readers_choice_wins_over_the_status() {
         .click(Role::Button, "Checking opening hours")
         .run_steps(3);
     assert_eq!(harness.state().choice, Some(false));
-    assert_eq!(expanded(&harness, "Checking opening hours"), Some(false));
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Checking opening hours"),
+        Some(false)
+    );
     harness.state_mut().status = ReasoningStatus::Complete;
     harness.run_steps(3);
     harness.click(Role::Button, "Thought for 4 s").run_steps(3);
-    assert_eq!(expanded(&harness, "Thought for 4 s"), Some(true));
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Thought for 4 s"),
+        Some(true)
+    );
     harness.get_by_label("Compare the two routes.");
 }
 
@@ -134,12 +138,21 @@ fn the_readers_choice_wins_over_the_status() {
 fn steps_sum_up_their_run() {
     let mut harness = harness(activity());
     harness.run_steps(3);
-    assert_eq!(expanded(&harness, "Working\u{2026}"), Some(true));
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Working\u{2026}"),
+        Some(true)
+    );
     harness.get_by_label("Read the timetable");
-    assert_eq!(expanded(&harness, "Worked for 12 s"), Some(false));
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Worked for 12 s"),
+        Some(false)
+    );
     harness.state_mut().running = false;
     harness.run_steps(3);
-    assert_eq!(expanded(&harness, "Read files, ran a command"), Some(false));
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Read files, ran a command"),
+        Some(false)
+    );
     assert!(!harness.shows_label("Read the timetable"));
 }
 
@@ -286,14 +299,7 @@ fn rc_chat_activity_1_1_the_disclosure() {
     let label = crate::drawing::painted_text(&harness, "Weighing it");
     assert!((label.format.font_id.size - theme.tokens.font_size_sm).abs() < 0.01);
     let icon = theme.tokens.icon_size_sm;
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Button, "Weighing it")
-            .accesskit_node()
-            .data()
-            .is_expanded(),
-        Some(true)
-    );
+    assert_eq!(harness.is_expanded(Role::Button, "Weighing it"), Some(true));
     crate::drawing::assert_draws_glyph(
         &after_label(&harness, "Weighing it", theme.muted()),
         rusty_components::Glyph::ChevronDown,

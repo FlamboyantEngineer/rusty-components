@@ -12,7 +12,7 @@ use rusty_components::{
     ToolCallVariant,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, copied_texts};
 
 struct Host {
     call: ToolCallData,
@@ -82,14 +82,6 @@ fn harness(host: Host) -> Harness<'static, Host> {
         )
 }
 
-fn expanded(harness: &Harness<'_, Host>, label: &str) -> Option<bool> {
-    harness
-        .get_by_role_and_label(Role::Button, label)
-        .accesskit_node()
-        .data()
-        .is_expanded()
-}
-
 // RC-CHAT-TOOL-CALL-1.1 to RC-CHAT-TOOL-CALL-1.4, RC-CHAT-TOOL-CALL-2.1, RC-CHAT-TOOL-CALL-3.1: the trigger reads the
 // label derived from the name, the status and the long duration; a finished call starts closed
 // and opens to its arguments and result as indented JSON.
@@ -98,10 +90,10 @@ fn opens_to_its_arguments_and_result() {
     let mut harness = harness(host(search()));
     harness.run_steps(2);
     let name = "Search recipes Done 1.2 seconds";
-    assert_eq!(expanded(&harness, name), Some(false));
+    assert_eq!(harness.is_expanded(Role::Button, name), Some(false));
     assert!(!harness.shows_label("Arguments"));
     harness.click(Role::Button, name).run_steps(2);
-    assert_eq!(expanded(&harness, name), Some(true));
+    assert_eq!(harness.is_expanded(Role::Button, name), Some(true));
     harness.get_by_role_and_label(Role::Group, "Arguments");
     harness.get_by_label("{\n  \"query\": \"rye\",\n  \"limit\": 3\n}");
     harness.get_by_role_and_label(Role::Button, "Copy result");
@@ -121,7 +113,7 @@ fn shows_the_error_and_no_details() {
     let mut harness = harness(host(failed));
     harness.run_steps(2);
     let name = "Read file notes.txt Failed";
-    assert_eq!(expanded(&harness, name), Some(false));
+    assert_eq!(harness.is_expanded(Role::Button, name), Some(false));
     assert!(!harness.shows_label("No such file"));
     harness.click(Role::Button, name).run_steps(2);
     harness.get_by_label("No such file");
@@ -135,7 +127,7 @@ fn approves_and_shows_the_decision() {
     let mut harness = harness(host(asking()));
     harness.run_steps(2);
     assert_eq!(
-        expanded(&harness, "Set oven temperature Needs approval"),
+        harness.is_expanded(Role::Button, "Set oven temperature Needs approval"),
         Some(true)
     );
     harness.get_by_role_and_label(Role::Group, "Allow \u{201c}Set oven temperature\u{201d}?");
@@ -224,22 +216,6 @@ fn approve_keys_follow_the_platform() {
     }
 }
 
-/// The texts the last pass copied.
-fn copied(harness: &Harness<'_, Host>) -> Vec<String> {
-    harness
-        .output()
-        .platform_output
-        .commands
-        .iter()
-        .filter_map(|command| match command {
-            egui::OutputCommand::CopyText(text) => Some(text.clone()),
-            egui::OutputCommand::TextSelectionSettled(_)
-            | egui::OutputCommand::CopyImage(_)
-            | egui::OutputCommand::OpenUrl(_) => None,
-        })
-        .collect()
-}
-
 // RC-CHAT-TOOL-CALL-2.2: the copy buttons copy the arguments and the result as shown.
 #[test]
 fn copy_buttons_copy_what_they_show() {
@@ -250,12 +226,12 @@ fn copy_buttons_copy_what_they_show() {
         .run_steps(2);
     harness.click(Role::Button, "Copy arguments").step();
     assert_eq!(
-        copied(&harness),
+        copied_texts(&harness),
         ["{\n  \"query\": \"rye\",\n  \"limit\": 3\n}"]
     );
     harness.run_steps(2);
     harness.click(Role::Button, "Copy result").step();
-    assert_eq!(copied(&harness), ["[]"]);
+    assert_eq!(copied_texts(&harness), ["[]"]);
 }
 
 // RC-CHAT-TOOL-CALL-2.3: a custom body takes the place of the arguments and the result.

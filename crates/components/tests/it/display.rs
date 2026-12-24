@@ -12,6 +12,7 @@ use rusty_components::{
     SavePhase, SaveStatus, Section, SectionHeader, Skeleton, SkeletonText, Tone, format_meta_line,
 };
 
+use super::drawing::circles_in;
 use super::support::Drive as _;
 
 fn is_hidden(node: &Node<'_>) -> bool {
@@ -1005,24 +1006,6 @@ fn meta_line_draws_muted_separators_and_small_labels() {
     );
 }
 
-/// The round avatar slots painted: their centre and radius.
-fn avatar_slots<S>(harness: &Harness<'_, S>, fill: egui::Color32) -> Vec<(egui::Pos2, f32)> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Circle(circle) = &clipped.shape
-                && circle.fill == fill
-            {
-                Some((circle.center, circle.radius))
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
 // RC-MESSAGE-1.2: a group stacks messages 8 px apart; the avatar's initials sit in a 28 px round
 // surface slot at the content's bottom, 8 px away, on the start side (the end side for an end
 // message); without one the content takes the width; the header is a muted small medium line;
@@ -1057,7 +1040,7 @@ fn messages_place_their_avatar_header_and_footer() {
         });
     harness.run_steps(2);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let slots = avatar_slots(&harness, theme.surface());
+    let slots = circles_in(&harness, theme.surface());
     let [(ada, radius), (mine, _), _] = slots[..] else {
         panic!("three avatar slots: {slots:?}");
     };

@@ -2,7 +2,7 @@
 //! by role and label. The harness state owns the states, the transitions and the selections, as
 //! an owner does, and logs what the sequence reports.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, accesskit::Toggled, vec2};
+use egui::{Key, Modifiers, Role, accesskit::Toggled, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -11,7 +11,7 @@ use rusty_components::{
     SequenceMenuTarget, StateMachineSequence, StateMachineState, StateMachineTransition, Tone,
 };
 
-use super::support::{Drive as _, button_event};
+use super::support::{Drive as _, right_click};
 
 struct Owner {
     states: Vec<StateMachineState>,
@@ -100,11 +100,7 @@ fn sequence(owner: Owner) -> Harness<'static, Owner> {
 }
 
 fn toggled(harness: &Harness<'_, Owner>, label: &str) -> bool {
-    harness
-        .get_by_role_and_label(Role::Button, label)
-        .accesskit_node()
-        .toggled()
-        == Some(Toggled::True)
+    harness.toggled(Role::Button, label) == Some(Toggled::True)
 }
 
 fn focused(harness: &Harness<'_, Owner>, label: &str) -> bool {
@@ -113,16 +109,6 @@ fn focused(harness: &Harness<'_, Owner>, label: &str) -> bool {
 
 fn take_log(harness: &mut Harness<'_, Owner>) -> Vec<String> {
     std::mem::take(&mut harness.state_mut().log)
-}
-
-fn right_click(harness: &mut Harness<'_, Owner>, at: Pos2) {
-    harness.event(Event::PointerMoved(at));
-    harness.run();
-    for pressed in [true, false] {
-        harness.event(button_event(at, PointerButton::Secondary, pressed));
-        harness.run();
-    }
-    harness.run();
 }
 
 #[test]

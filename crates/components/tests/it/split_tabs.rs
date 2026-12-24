@@ -1,12 +1,12 @@
 //! Split tabs: views side by side or stacked, tabs moved between them (`specs/SPLIT-TABS.md`).
 
-use egui::{Event, Key, Modifiers, Pos2, Rect, Role, pos2};
+use egui::{Event, Key, Modifiers, Rect, Role, pos2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     DropPosition, Orientation, SplitTabs, SplitTabsDrop, SplitTabsMove, SplitTabsNode,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, drag, focused_label, primary};
 
 type Layout = SplitTabsNode<&'static str>;
 
@@ -61,19 +61,6 @@ fn harness(layout: Layout) -> Harness<'static, Surface> {
                 removed: Vec::new(),
             },
         )
-}
-
-fn drag(harness: &mut Harness<'_, Surface>, from: Pos2, to: Pos2) {
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=8 {
-        harness.event(Event::PointerMoved(from.lerp(to, step as f32 / 8.0)));
-        harness.run();
-    }
-    harness.event(primary(to, false));
-    harness.run();
 }
 
 fn tab_rect(harness: &Harness<'_, Surface>, tab: &str) -> Rect {
@@ -190,6 +177,7 @@ fn dragging_a_tab_to_another_view() {
         &mut harness,
         from,
         pos2(onto.right() - 4.0, onto.center().y),
+        8,
     );
     assert_eq!(
         tabs_of(&harness.state().layout),
@@ -203,7 +191,7 @@ fn dragging_a_tab_to_an_edge_splits_the_view() {
     let mut harness = harness(two_views());
     let from = tab_rect(&harness, "Ideas").center();
     let later = tab_rect(&harness, "Later");
-    drag(&mut harness, from, pos2(later.center().x + 40.0, 390.0));
+    drag(&mut harness, from, pos2(later.center().x + 40.0, 390.0), 8);
     let layout = &harness.state().layout;
     assert_eq!(
         tabs_of(layout),
@@ -265,14 +253,6 @@ fn empty_view_shows_its_empty_state() {
     assert_eq!(harness.query_all_by_role(Role::TabList).count(), 1);
 }
 
-/// The name of what has the keyboard, or `None`.
-fn focused(harness: &Harness<'_, Surface>) -> Option<String> {
-    use egui_kittest::kittest::NodeT as _;
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
-}
-
 // RC-SPLIT-TABS-2.4: the focus of a view that closes goes to the view before it, after it for the
 // first, and to the body of the empty view that stays.
 #[test]
@@ -289,7 +269,7 @@ fn closing_a_view_hands_its_focus_on() {
     let mut close = |tab: &str| {
         harness.focus(Role::Tab, tab).run();
         harness.press(Key::Delete).run();
-        focused(&harness)
+        focused_label(&harness)
     };
     assert_eq!(close("Later").as_deref(), Some("Drafts"), "the view before");
     assert_eq!(close("Notes").as_deref(), Some("Drafts"), "the view after");
@@ -306,7 +286,7 @@ fn closing_a_view_from_the_menu_or_by_its_mark() {
     by_menu.press_with(Modifiers::SHIFT, Key::F10).run();
     by_menu.click(Role::MenuItem, "Close").run();
     assert_eq!(by_menu.state().removed, vec!["Later"]);
-    assert_eq!(focused(&by_menu).as_deref(), Some("Notes"));
+    assert_eq!(focused_label(&by_menu).as_deref(), Some("Notes"));
 
     let mut elsewhere = harness(two_views());
     elsewhere.click(Role::Tab, "Drafts").run();
@@ -320,7 +300,7 @@ fn closing_a_view_from_the_menu_or_by_its_mark() {
     }
     elsewhere.run();
     assert_eq!(elsewhere.state().removed, vec!["Later"]);
-    assert_eq!(focused(&elsewhere).as_deref(), Some("Drafts"));
+    assert_eq!(focused_label(&elsewhere).as_deref(), Some("Drafts"));
 }
 
 // RC-SPLIT-TABS-1.1: twelve views each keep their share and can be resized.

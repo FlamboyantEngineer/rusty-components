@@ -11,7 +11,7 @@ use rusty_components::{
     CardPlacement, stack_annotation_cards,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, press_at};
 
 const TEXT: &str = "Alpha beta gamma delta epsilon zeta eta theta.";
 
@@ -107,16 +107,11 @@ fn layer(review: Review) -> Harness<'static, Review> {
         )
 }
 
-fn press(harness: &mut Harness<'_, Review>, at: Pos2, pressed: bool) {
-    harness.event(primary(at, pressed));
-    harness.run();
-}
-
 fn click_at(harness: &mut Harness<'_, Review>, at: Pos2) {
     harness.event(Event::PointerMoved(at));
     harness.run();
-    press(harness, at, true);
-    press(harness, at, false);
+    press_at(harness, at, true);
+    press_at(harness, at, false);
 }
 
 fn input(id: &str, top: f32, height: f32) -> CardInput {
@@ -301,10 +296,10 @@ fn rc_annotation_layer_2_11_a_press_on_a_card_control_makes_it_current_on_releas
     let reply = harness.rect_of_label("Reply c").center();
     harness.event(Event::PointerMoved(reply));
     harness.run();
-    press(&mut harness, reply, true);
+    press_at(&mut harness, reply, true);
     harness.run();
     assert_eq!(harness.state().current, None, "not while the press is held");
-    press(&mut harness, reply, false);
+    press_at(&mut harness, reply, false);
     harness.run();
     assert_eq!(harness.state().current.as_deref(), Some("c"));
 }

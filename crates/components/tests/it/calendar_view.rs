@@ -2,7 +2,7 @@
 //! keys and pointer drags as a user would. The harness state owns the events and applies each
 //! change, as an owner does.
 
-use egui::{Event, Key, Modifiers, Pos2, Role};
+use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -13,7 +13,7 @@ use rusty_components::{
     CalendarWhen, Date, MenuEntry,
 };
 
-use super::support::{Drive as _, primary, wheel_event};
+use super::support::{Drive as _, drag, primary, wheel_event};
 
 fn day(text: &str) -> Date {
     Date::parse(text).expect("a date")
@@ -136,24 +136,6 @@ fn when(harness: &Harness<'_, Book>, id: &str) -> CalendarWhen {
         .when
 }
 
-fn press(harness: &Harness<'_, Book>, at: Pos2, pressed: bool) {
-    harness.event(primary(at, pressed));
-}
-
-fn drag(harness: &mut Harness<'_, Book>, from: Pos2, to: Pos2) {
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    press(harness, from, true);
-    harness.run();
-    for step in 1..=4 {
-        let t = step as f32 / 4.0;
-        harness.event(Event::PointerMoved(from + (to - from) * t));
-        harness.run();
-    }
-    press(harness, to, false);
-    harness.run();
-}
-
 #[test]
 fn the_month_grid_names_its_period_days_and_events() {
     // RC-CALENDAR-VIEW-1.1, 1.3, 2.2, 2.3, 4.1
@@ -272,7 +254,7 @@ fn dragging_a_bar_moves_it_by_days_and_reports_once() {
     let cell = harness.rect_of(Role::GridCell, "Monday, March 2, 2026");
     let bar = harness.rect_of(Role::Button, "Offsite, March 2 – 4");
     let from = bar.center();
-    drag(&mut harness, from, from + egui::vec2(cell.width(), 0.0));
+    drag(&mut harness, from, from + egui::vec2(cell.width(), 0.0), 4);
     assert_eq!(harness.state().changes.len(), 1);
     assert_eq!(
         when(&harness, "offsite"),
@@ -298,7 +280,7 @@ fn the_week_time_grid_moves_events_by_quarter_hours() {
     // 40 pixels an hour.
     assert!((block.height() - 40.0).abs() < 1.0);
     let from = block.center();
-    drag(&mut harness, from, from + egui::vec2(0.0, 20.0));
+    drag(&mut harness, from, from + egui::vec2(0.0, 20.0), 4);
     assert_eq!(
         when(&harness, "review"),
         CalendarWhen::Timed {
@@ -312,6 +294,7 @@ fn the_week_time_grid_moves_events_by_quarter_hours() {
         &mut harness,
         block.center(),
         block.center() + egui::vec2(0.0, 10.0),
+        4,
     );
     assert_eq!(
         when(&harness, "review"),
@@ -346,6 +329,7 @@ fn resize_mode_drags_edges_and_never_the_event() {
         &mut harness,
         block.center(),
         block.center() + egui::vec2(0.0, 40.0),
+        4,
     );
     assert_eq!(harness.state().changes.len(), 0);
 }
@@ -453,8 +437,8 @@ fn a_click_on_any_day_takes_focus_and_the_keys_go_on_from_it() {
         let cell = harness.rect_of(Role::GridCell, clicked);
         let at = egui::pos2(cell.center().x, cell.max.y - 3.0);
         harness.event(Event::PointerMoved(at));
-        press(&harness, at, true);
-        press(&harness, at, false);
+        harness.event(primary(at, true));
+        harness.event(primary(at, false));
         harness.run();
         assert!(harness.has_focus(Role::GridCell, clicked), "{clicked}");
         harness.press(Key::ArrowRight).run();
@@ -478,7 +462,7 @@ fn dragging_a_long_events_end_stays_in_the_period_on_show() {
         .rect_of(Role::GridCell, "Monday, March 2, 2026")
         .width();
     let edge = harness.rect_of(Role::Button, "Change end of Trip").center();
-    drag(&mut harness, edge, edge + egui::vec2(2.0 * width, 0.0));
+    drag(&mut harness, edge, edge + egui::vec2(2.0 * width, 0.0), 4);
     harness.run();
     assert_eq!(
         when(&harness, "trip"),
@@ -504,9 +488,9 @@ fn dragging_a_short_events_edge_out_and_back_changes_nothing() {
     let mut harness = calendar(short);
     harness.run();
     let edge = harness.rect_of(Role::Button, "Change end of Call").center();
-    drag(&mut harness, edge, edge + egui::vec2(30.0, 0.0));
+    drag(&mut harness, edge, edge + egui::vec2(30.0, 0.0), 4);
     assert_eq!(harness.state().changes, Vec::new());
-    drag(&mut harness, edge, edge + egui::vec2(0.0, 20.0));
+    drag(&mut harness, edge, edge + egui::vec2(0.0, 20.0), 4);
     assert_eq!(
         harness.state().changes.len(),
         1,
@@ -811,10 +795,9 @@ fn an_event_dragged_over_a_scrolling_grid_takes_the_time_under_the_pointer() {
     };
     let before = event(&harness);
     let grab = before.center();
-    let button = |pos, pressed| primary(pos, pressed);
     harness.event(Event::PointerMoved(grab));
     harness.run();
-    harness.event(button(grab, true));
+    harness.event(primary(grab, true));
     harness.run();
     for by in [4.0, 10.0] {
         harness.event(Event::PointerMoved(grab + egui::vec2(0.0, by)));
@@ -823,7 +806,7 @@ fn an_event_dragged_over_a_scrolling_grid_takes_the_time_under_the_pointer() {
     harness.event(wheel_event(egui::vec2(0.0, -200.0)));
     harness.run_steps(30);
     let to = grab + egui::vec2(0.0, 10.0);
-    harness.event(button(to, false));
+    harness.event(primary(to, false));
     harness.run();
     // 210 pixels down the grid at 40 an hour: 5 hours and a quarter.
     let changes: Vec<CalendarWhen> = harness

@@ -4,7 +4,7 @@ use egui::{Event, Key, Modifiers, Pos2, Role, pos2};
 use egui_kittest::Harness;
 use rusty_components::{DropPosition, TabMove, TabRemoval, TabRemovalKind, Tabs};
 
-use super::support::{Drive as _, primary, wheel_event};
+use super::support::{Drive as _, press_at, wheel_event};
 
 struct Strip {
     tabs: Vec<&'static str>,
@@ -74,11 +74,6 @@ fn harness(strip: Strip) -> Harness<'static, Strip> {
         )
 }
 
-fn press(harness: &mut Harness<'_, Strip>, at: Pos2, pressed: bool) {
-    harness.event(primary(at, pressed));
-    harness.run();
-}
-
 fn move_to(harness: &mut Harness<'_, Strip>, at: Pos2) {
     harness.event(Event::PointerMoved(at));
     harness.run();
@@ -97,8 +92,8 @@ fn close_mark_requests_close() {
     let mut harness = harness(Strip::new(false, true));
     let mark = close_mark(&harness, "Ideas");
     move_to(&mut harness, mark);
-    press(&mut harness, mark, true);
-    press(&mut harness, mark, false);
+    press_at(&mut harness, mark, true);
+    press_at(&mut harness, mark, false);
     let strip = harness.state();
     assert_eq!(
         strip.removals,
@@ -213,7 +208,7 @@ fn dragging_a_tab_moves_it() {
     let from = harness.rect_of(Role::Tab, "Notes");
     let onto = harness.rect_of(Role::Tab, "Ideas");
     move_to(&mut harness, from.center());
-    press(&mut harness, from.center(), true);
+    press_at(&mut harness, from.center(), true);
     for step in 1..=6 {
         let t = step as f32 / 6.0;
         move_to(
@@ -222,7 +217,7 @@ fn dragging_a_tab_moves_it() {
                 .lerp(pos2(onto.right() - 4.0, onto.center().y), t),
         );
     }
-    press(
+    press_at(
         &mut harness,
         pos2(onto.right() - 4.0, onto.center().y),
         false,
@@ -241,12 +236,12 @@ fn drop_in_place_is_refused() {
     let from = harness.rect_of(Role::Tab, "Drafts");
     let onto = harness.rect_of(Role::Tab, "Ideas");
     move_to(&mut harness, from.center());
-    press(&mut harness, from.center(), true);
+    press_at(&mut harness, from.center(), true);
     let end = pos2(onto.left() + 4.0, onto.center().y);
     for step in 1..=4 {
         move_to(&mut harness, from.center().lerp(end, step as f32 / 4.0));
     }
-    press(&mut harness, end, false);
+    press_at(&mut harness, end, false);
     assert_eq!(harness.state().moves, []);
 }
 

@@ -91,14 +91,6 @@ fn harness(host: Host) -> Harness<'static, Host> {
         )
 }
 
-fn toggled(harness: &Harness<'_, Host>, label: &str) -> Option<Toggled> {
-    harness
-        .get_by_role_and_label(Role::Button, label)
-        .accesskit_node()
-        .data()
-        .toggled()
-}
-
 /// RC-CHAT-MESSAGE-ACTIONS-1.1, RC-CHAT-MESSAGE-ACTIONS-2.1, RC-CHAT-MESSAGE-ACTIONS-2.3
 #[test]
 fn bar_offers_commands_and_copies() {
@@ -123,9 +115,15 @@ fn ratings_report_at_once_and_clear() {
     let mut harness = harness(Host::default());
     harness.run();
     harness.click(Role::Button, "Good response").run_steps(2);
-    assert_eq!(toggled(&harness, "Good response"), Some(Toggled::True));
+    assert_eq!(
+        harness.toggled(Role::Button, "Good response"),
+        Some(Toggled::True)
+    );
     harness.click(Role::Button, "Good response").run_steps(2);
-    assert_eq!(toggled(&harness, "Good response"), Some(Toggled::False));
+    assert_eq!(
+        harness.toggled(Role::Button, "Good response"),
+        Some(Toggled::False)
+    );
     let ratings: Vec<_> = harness.state().feedback.iter().map(|f| f.rating).collect();
     assert_eq!(ratings, [Some(ChatFeedbackRating::Up), None]);
 }
@@ -139,13 +137,22 @@ fn controlled_rating_follows_the_host() {
         ..Host::default()
     });
     harness.run();
-    assert_eq!(toggled(&harness, "Bad response"), Some(Toggled::True));
+    assert_eq!(
+        harness.toggled(Role::Button, "Bad response"),
+        Some(Toggled::True)
+    );
     harness.click(Role::Button, "Good response").run_steps(2);
     // The host has not passed the new rating back yet.
-    assert_eq!(toggled(&harness, "Bad response"), Some(Toggled::True));
+    assert_eq!(
+        harness.toggled(Role::Button, "Bad response"),
+        Some(Toggled::True)
+    );
     harness.state_mut().rating = Some(ChatFeedbackRating::Up);
     harness.run_steps(2);
-    assert_eq!(toggled(&harness, "Good response"), Some(Toggled::True));
+    assert_eq!(
+        harness.toggled(Role::Button, "Good response"),
+        Some(Toggled::True)
+    );
 }
 
 /// RC-CHAT-MESSAGE-ACTIONS-3.1
@@ -160,7 +167,10 @@ fn feedback_details_send_reasons_and_comment() {
     assert_eq!(harness.state().feedback.len(), 0);
     assert!(harness.state().open);
     harness.get_by_role_and_label(Role::Dialog, "What went wrong?");
-    assert_eq!(toggled(&harness, "Bad response"), Some(Toggled::True));
+    assert_eq!(
+        harness.toggled(Role::Button, "Bad response"),
+        Some(Toggled::True)
+    );
     harness.click(Role::Button, "Too long").run_steps(2);
     harness.click(Role::Button, "Clear").run_steps(2);
     harness
@@ -277,7 +287,10 @@ fn context_menu_shares_the_bar_state() {
         harness.state().feedback[0].rating,
         Some(ChatFeedbackRating::Up)
     );
-    assert_eq!(toggled(&harness, "Good response"), Some(Toggled::True));
+    assert_eq!(
+        harness.toggled(Role::Button, "Good response"),
+        Some(Toggled::True)
+    );
 
     // Shift+F10 with focus on the message opens it too.
     harness.focus_label("A message to act on").run_steps(2);
@@ -358,7 +371,7 @@ fn overlay_buttons_report_their_dialog_and_close_with_their_command() {
     harness.run_steps(4);
     assert!(!harness.shows_label("What went wrong?"), "not reopened");
     assert_eq!(
-        toggled(&harness, "Bad response"),
+        harness.toggled(Role::Button, "Bad response"),
         Some(Toggled::False),
         "the rating dropped"
     );

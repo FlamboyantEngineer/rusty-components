@@ -2,14 +2,14 @@
 //! pointer drags as a user would. The harness state owns the cards and applies each move, as an
 //! owner does.
 
-use egui::{Event, Key, Modifiers, Pos2, Role};
+use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Board, BoardCell, BoardColumn, BoardColumnMove, BoardLane, BoardMove, BoardPosition,
     apply_board_move, apply_column_move,
 };
 
-use super::support::{Drive as _, primary, wheel_event};
+use super::support::{Drive as _, drag, primary, wheel_event};
 
 #[derive(Clone, Debug, PartialEq)]
 struct Card {
@@ -218,24 +218,6 @@ fn alt_arrows_move_a_card_and_keep_its_focus() {
     assert_eq!(harness.state().moves.len(), count);
 }
 
-fn press(harness: &Harness<'_, impl Sized>, at: Pos2, pressed: bool) {
-    harness.event(primary(at, pressed));
-}
-
-fn drag(harness: &mut Harness<'_, Desk>, from: Pos2, to: Pos2) {
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    press(harness, from, true);
-    harness.run();
-    for step in 1..=4 {
-        let t = step as f32 / 4.0;
-        harness.event(Event::PointerMoved(from + (to - from) * t));
-        harness.run();
-    }
-    press(harness, to, false);
-    harness.run();
-}
-
 #[test]
 fn dragging_a_card_drops_it_beside_another_or_in_an_empty_cell() {
     // RC-BOARD-2.2
@@ -247,6 +229,7 @@ fn dragging_a_card_drops_it_beside_another_or_in_an_empty_cell() {
         &mut harness,
         from,
         egui::pos2(target.center().x, target.min.y + 4.0),
+        4,
     );
     assert_eq!(
         harness.state().moves,
@@ -269,6 +252,7 @@ fn dragging_a_card_drops_it_beside_another_or_in_an_empty_cell() {
         &mut harness,
         from,
         egui::pos2(empty.center().x, empty.min.y + 20.0),
+        4,
     );
     assert_eq!(
         harness
@@ -286,6 +270,7 @@ fn dragging_a_card_drops_it_beside_another_or_in_an_empty_cell() {
         &mut harness,
         pears.center(),
         pears.center() + egui::vec2(0.0, 6.0),
+        4,
     );
     assert_eq!(harness.state().moves.len(), count);
 }
@@ -369,13 +354,13 @@ fn a_card_held_at_the_edge_scrolls_to_the_columns_out_of_view() {
     let edge = egui::pos2(390.0, from.y);
     harness.event(Event::PointerMoved(from));
     harness.step();
-    press(&harness, from, true);
+    harness.event(primary(from, true));
     harness.step();
     harness.event(Event::PointerMoved(edge));
     for _ in 0..120 {
         harness.step();
     }
-    press(&harness, edge, false);
+    harness.event(primary(edge, false));
     harness.run();
     let moved: Vec<&str> = harness
         .state()
@@ -452,7 +437,7 @@ fn a_card_held_at_the_edge_scrolls_the_host_around_the_board() {
         let from = harness.rect_of(Role::Row, "card 1").center();
         harness.event(Event::PointerMoved(from));
         harness.step();
-        press(&harness, from, true);
+        harness.event(primary(from, true));
         harness.step();
         let edge = egui::pos2(from.x, 300.0);
         harness.event(Event::PointerMoved(edge));
@@ -465,7 +450,7 @@ fn a_card_held_at_the_edge_scrolls_the_host_around_the_board() {
             continue;
         }
         assert!(*host > 200.0, "the host scrolled: {host}");
-        press(&harness, edge, false);
+        harness.event(primary(edge, false));
         harness.run();
         let moves = &harness.state().2;
         assert_eq!(moves.len(), 1);
@@ -478,7 +463,7 @@ fn a_card_held_at_the_edge_scrolls_the_host_around_the_board() {
         let from = harness.rect_of(Role::Row, "card 28").center();
         harness.event(Event::PointerMoved(from));
         harness.step();
-        press(&harness, from, true);
+        harness.event(primary(from, true));
         harness.step();
         harness.event(Event::PointerMoved(egui::pos2(from.x, 10.0)));
         for _ in 0..200 {
@@ -516,6 +501,7 @@ fn a_press_or_a_drop_gives_a_card_focus_for_its_keys() {
         &mut harness,
         from,
         egui::pos2(target.center().x, target.min.y + 4.0),
+        4,
     );
     harness.run();
     assert!(order(&harness).contains(&("apples", "doing".to_owned())));
@@ -717,7 +703,7 @@ fn dragging_a_column_handle_onto_a_header_moves_it() {
     harness.run();
     let handle = rect_of(&harness, Role::Button, "Move column To do").center();
     let done = rect_of(&harness, Role::Button, "Move column Done").center();
-    drag(&mut harness, handle, done + egui::vec2(20.0, 0.0));
+    drag(&mut harness, handle, done + egui::vec2(20.0, 0.0), 4);
     assert_eq!(
         harness.state().column_moves,
         vec![BoardColumnMove {
@@ -729,7 +715,7 @@ fn dragging_a_column_handle_onto_a_header_moves_it() {
     );
     let handle = rect_of(&harness, Role::Button, "Move column Done").center();
     let doing = rect_of(&harness, Role::Button, "Move column Doing").center();
-    drag(&mut harness, handle, doing + egui::vec2(20.0, 0.0));
+    drag(&mut harness, handle, doing + egui::vec2(20.0, 0.0), 4);
     assert_eq!(
         harness.state().column_moves.last(),
         Some(&BoardColumnMove {
@@ -751,7 +737,7 @@ fn a_dragged_column_shows_its_landing_bar() {
     let to = rect_of(&harness, Role::Button, "Move column Done").center() + egui::vec2(20.0, 0.0);
     harness.event(Event::PointerMoved(from));
     harness.run();
-    press(&harness, from, true);
+    harness.event(primary(from, true));
     harness.run();
     for step in 1..=4 {
         harness.event(Event::PointerMoved(
@@ -780,7 +766,7 @@ fn a_dragged_column_shows_its_landing_bar() {
             .any(|bar| (bar.right() - done.right()).abs() < 2.0),
         "no accent bar on Done's end side: {bars:?}"
     );
-    press(&harness, to, false);
+    harness.event(primary(to, false));
     harness.run();
 }
 

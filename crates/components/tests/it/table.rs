@@ -15,7 +15,7 @@ use rusty_components::{
     TableSlot, TableState, apply_table_move, column_filter_matches, format_table_csv,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, names_of, primary};
 
 #[derive(Clone)]
 struct Fruit {
@@ -611,17 +611,16 @@ fn dragging_a_header_moves_its_column() {
     harness.run();
     let from = harness.rect_of(Role::ColumnHeader, "Color").center();
     let to = harness.rect_of(Role::ColumnHeader, "Code").left_center() + vec2(10.0, 0.0);
-    let button = |pos, pressed| primary(pos, pressed);
     harness.event(Event::PointerMoved(from));
     harness.run();
-    harness.event(button(from, true));
+    harness.event(primary(from, true));
     harness.run();
     for step in 1..=4 {
         let at = from + (to - from) * (step as f32 / 4.0);
         harness.event(Event::PointerMoved(at));
         harness.run();
     }
-    harness.event(button(to, false));
+    harness.event(primary(to, false));
     harness.run();
     assert_eq!(
         harness.state().0.layout.order,
@@ -1063,17 +1062,16 @@ fn dragging_a_row_drops_it_where_the_line_shows() {
     harness.run();
     let from = harness.rect_of(Role::Cell, "Yellow").center();
     let to = harness.rect_of(Role::Row, "Apple").left_top() + vec2(200.0, 4.0);
-    let button = |pos, pressed| primary(pos, pressed);
     harness.event(Event::PointerMoved(from));
     harness.run();
-    harness.event(button(from, true));
+    harness.event(primary(from, true));
     harness.run();
     for step in 1..=4 {
         let at = from + (to - from) * (step as f32 / 4.0);
         harness.event(Event::PointerMoved(at));
         harness.run();
     }
-    harness.event(button(to, false));
+    harness.event(primary(to, false));
     harness.run();
     harness.run();
     assert_eq!(
@@ -2297,12 +2295,7 @@ fn an_open_set_filter_lists_its_values_once_a_revision() {
         );
     harness.run();
     harness.click(Role::Button, "Filter Shelf").run_steps(20);
-    let options = |harness: &Harness<'_, (TableState, u64)>| {
-        harness
-            .query_all_by_role(Role::CheckBox)
-            .filter_map(|choice| choice.accesskit_node().label())
-            .collect::<Vec<_>>()
-    };
+    let options = |harness: &Harness<'_, (TableState, u64)>| names_of(harness, Role::CheckBox);
     assert_eq!(options(&harness), ["Shelf 0", "Shelf 1", "Shelf 2"]);
     calls.set(0);
     harness.step();
@@ -2439,15 +2432,14 @@ fn a_width_dragged_in_a_table_disabled_under_it_is_given_up() {
     harness.run();
     let from = harness.rect_of(Role::Slider, "Resize Name").center();
     let to = from + egui::vec2(24.0, 0.0);
-    let button = |pos, pressed| primary(pos, pressed);
     harness.event(egui::Event::PointerMoved(from));
-    harness.event(button(from, true));
+    harness.event(primary(from, true));
     harness.run();
     harness.event(egui::Event::PointerMoved(to));
     harness.run();
     harness.state_mut().enabled = false;
     harness.run();
-    harness.event(button(to, false));
+    harness.event(primary(to, false));
     harness.run();
     assert!(harness.state().state.widths.is_empty());
     assert_eq!(harness.state().reports, 0);

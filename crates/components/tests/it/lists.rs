@@ -13,13 +13,7 @@ use rusty_components::{
     ListViewEntry, ListViewItem, ListViewSection, SelectionBehavior, SelectionMode,
 };
 
-use super::support::{Drive as _, primary, wheel_event};
-
-fn focused_label(harness: &Harness<'_, impl Sized>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
-}
+use super::support::{Drive as _, focused_label, primary, wheel_event};
 
 /// What the list samples report.
 #[derive(Default)]
@@ -493,7 +487,7 @@ fn a_row_held_at_the_edge_scrolls_the_list() {
     let last = harness.rect_of(Role::Row, "Row 40");
     assert!(last.top() < 200.0, "the last row came into view: {last:?}");
     // The dragged row left the view long ago; the drop still lands under the pointer.
-    harness.event(button(edge, false));
+    harness.event(primary(edge, false));
     harness.step();
     harness.step();
     let moves = &harness.state().moves;
@@ -502,15 +496,11 @@ fn a_row_held_at_the_edge_scrolls_the_list() {
     assert_ne!(moves[0].target, "2");
 }
 
-fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
-    primary(at, pressed)
-}
-
 /// Presses at `from` and moves to `to` in steps, leaving the button down.
 fn drag_to(harness: &mut Harness<'_, impl Sized>, from: egui::Pos2, to: egui::Pos2) {
     harness.event(egui::Event::PointerMoved(from));
     harness.run();
-    harness.event(button(from, true));
+    harness.event(primary(from, true));
     harness.run();
     for step in 1..=4_u8 {
         harness.event(egui::Event::PointerMoved(
@@ -522,7 +512,7 @@ fn drag_to(harness: &mut Harness<'_, impl Sized>, from: egui::Pos2, to: egui::Po
 
 fn drag_and_drop(harness: &mut Harness<'_, impl Sized>, from: egui::Pos2, to: egui::Pos2) {
     drag_to(harness, from, to);
-    harness.event(button(to, false));
+    harness.event(primary(to, false));
     harness.run();
     harness.run();
 }
@@ -675,7 +665,7 @@ fn a_drag_ends_without_its_row() {
         harness.run();
     }
     assert!(!harness.shows(Role::Row, "Row 3"));
-    harness.event(button(to, false));
+    harness.event(primary(to, false));
     harness.run();
     let moves = &harness.state().moves;
     assert_eq!(moves.len(), 1);
@@ -693,7 +683,7 @@ fn a_drag_ends_without_its_row() {
     assert_eq!(accent_lines(&harness), 1);
     harness.state_mut().rows.remove(1);
     harness.run();
-    harness.event(button(to, false));
+    harness.event(primary(to, false));
     harness.run();
     harness.event(egui::Event::PointerMoved(to + egui::vec2(0.0, 60.0)));
     harness.run();
@@ -1275,16 +1265,15 @@ fn a_row_held_at_the_edge_scrolls_the_page_around_the_list() {
         );
     harness.run();
     let from = harness.rect_of(Role::Row, "Row 2").center();
-    let button = |pos, pressed| primary(pos, pressed);
     harness.event(Event::PointerMoved(from));
     harness.step();
-    harness.event(button(from, true));
+    harness.event(primary(from, true));
     harness.step();
     let edge = pos2(from.x, 204.0);
     harness.event(Event::PointerMoved(edge));
     harness.run_steps(120);
     assert!(*harness.state() > 100.0, "scrolled {}", harness.state());
-    harness.event(button(edge, false));
+    harness.event(primary(edge, false));
     harness.run();
 }
 

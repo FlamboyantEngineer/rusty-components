@@ -66,15 +66,11 @@ fn tab_walk<S>(harness: &mut Harness<'_, S>, presses: usize, back: bool) -> Vec<
         .collect()
 }
 
-fn button(at: Pos2, pressed: bool) -> Event {
-    primary(at, pressed)
-}
-
 /// Presses at the first point and moves through the others, still holding.
 fn hold_along<S>(harness: &mut Harness<'_, S>, points: &[Pos2]) {
     harness.event(Event::PointerMoved(points[0]));
     harness.run_steps(1);
-    harness.event(button(points[0], true));
+    harness.event(primary(points[0], true));
     harness.run_steps(1);
     for pair in points.windows(2) {
         for step in 1..=8 {
@@ -92,7 +88,7 @@ fn lift_finger<S>(harness: &mut Harness<'_, S>, at: Pos2) {
     harness
         .input_mut()
         .events
-        .extend([button(at, false), Event::PointerGone]);
+        .extend([primary(at, false), Event::PointerGone]);
     harness.run_steps(3);
 }
 
@@ -376,7 +372,7 @@ fn a_region_that_sticks_lets_its_bar_leave_the_bottom() {
     harness.run_steps(4);
     // The thumb follows a drag up to the top.
     hold_along(&mut harness, &[grip, grip - vec2(0.0, 290.0)]);
-    harness.event(button(grip - vec2(0.0, 290.0), false));
+    harness.event(primary(grip - vec2(0.0, 290.0), false));
     harness.run_steps(4);
     assert!(harness.state().offset < 1.0, "{}", harness.state().offset);
 }
@@ -636,7 +632,7 @@ fn a_split_whose_panes_change_mid_drag_ends_the_drag() {
         harness.event(Event::PointerMoved(grip + vec2(120.0, 0.0)));
         harness.run_steps(2);
         expect_sizes(&harness, name, expected);
-        harness.event(button(grip + vec2(120.0, 0.0), false));
+        harness.event(primary(grip + vec2(120.0, 0.0), false));
         harness.run_steps(2);
         expect_sizes(&harness, name, expected);
     }
@@ -794,7 +790,7 @@ fn a_separator_keeps_its_size_when_the_pointer_leaves() {
         harness.event(Event::PointerGone);
         harness.run_steps(3);
         assert!((*harness.state() - dragged).abs() < 1.0, "still held");
-        harness.event(button(end, false));
+        harness.event(primary(end, false));
         harness.run_steps(3);
         assert!((*harness.state() - dragged).abs() < 1.0, "let go");
         dragged
@@ -944,7 +940,7 @@ fn a_splitter_between_views_keeps_focus() {
         (held.x - (grip.x - 120.0)).abs() < 1.5,
         "{grip:?} -> {held:?}"
     );
-    harness.event(button(grip - vec2(120.0, 0.0), false));
+    harness.event(primary(grip - vec2(120.0, 0.0), false));
     harness.run_steps(3);
     let first = shares(&harness)[0];
     assert!((first - 44.5).abs() < 1.0, "{first}");
@@ -1195,7 +1191,7 @@ fn page_after_swipe(by: Vec2, mut draw: impl FnMut(&mut Ui) + 'static) -> f32 {
     send(vec![
         touch(egui::TouchPhase::Start, start),
         Event::PointerMoved(start),
-        button(start, true),
+        primary(start, true),
     ]);
     for step in 1..=20 {
         let at = start + by * (step as f32 / 20.0);
@@ -1310,7 +1306,7 @@ fn only_a_drag_across_the_slides_swipes() {
             middle
         };
         hold_along(&mut harness, &[start, start + by]);
-        harness.event(button(start + by, false));
+        harness.event(primary(start + by, false));
         harness.run_steps(3);
         assert_eq!(*harness.state(), expected, "{from_button} {by:?}");
     }
@@ -1937,7 +1933,7 @@ fn a_separator_in_a_split_disabled_under_it_reports_no_end() {
     assert!(reached > 58.0);
     harness.state_mut().0 = false;
     harness.run_steps(2);
-    harness.event(button(end, false));
+    harness.event(primary(end, false));
     harness.run_steps(2);
     assert!((harness.state().1 - reached).abs() < 0.5);
     assert_eq!(harness.state().2, 0);

@@ -10,7 +10,7 @@ use rusty_components::{
     TreeState,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, focused_label, names_of};
 
 fn nodes() -> Vec<TreeNode> {
     vec![
@@ -513,12 +513,6 @@ fn selected<'h>(harness: &'h Harness<'_, Grove>) -> Vec<&'h str> {
     state.selected.iter().map(String::as_str).collect()
 }
 
-fn focused(harness: &Harness<'_, Grove>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
-}
-
 fn focus(harness: &mut Harness<'_, Grove>, id: &str) {
     harness.focus(Role::TreeItem, &format!("Node {id}")).run();
 }
@@ -663,24 +657,24 @@ fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
     harness.run();
     focus(&mut harness, "c2");
     harness.click(Role::Button, "Collapse Node c").run();
-    assert_eq!(focused(&harness).as_deref(), Some("Node c"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Node c"));
     harness.state_mut().nodes.remove(2);
     harness.run();
-    assert_eq!(focused(&harness).as_deref(), Some("Node d"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Node d"));
     harness.state_mut().nodes.pop();
     harness.run();
-    assert_eq!(focused(&harness).as_deref(), Some("Node b"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Node b"));
     harness.press(Key::ArrowUp).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Node a"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Node a"));
     harness.ctx.memory_mut(|memory| {
         memory.surrender_focus(memory.focused().expect("the row has focus"));
     });
     harness.run();
     harness.state_mut().nodes = vec![leaf("x"), leaf("b")];
     harness.run();
-    assert_eq!(focused(&harness), None);
+    assert_eq!(focused_label(&harness), None);
     harness.press(Key::Tab).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Node b"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Node b"));
 }
 
 // RC-TREE-3.1, RC-TREE-3.2: in a replacing tree the arrows select the row they reach and Shift
@@ -746,7 +740,7 @@ fn a_rename_ends_when_its_row_goes() {
     harness.type_in(Role::TextInput, "Rename", "zz").run();
     let gone = harness.state_mut().nodes.remove(1);
     harness.run_steps(3);
-    assert_eq!(focused(&harness).as_deref(), Some("Node c"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Node c"));
     harness.state_mut().nodes.insert(1, gone);
     harness.run_steps(3);
     assert!(!harness.shows(Role::TextInput, "Rename"));
@@ -797,10 +791,7 @@ fn expansion_entries_follow_the_owner_entries() {
     });
     harness.run();
     open_row_menu(&mut harness, "Fruit");
-    let labels: Vec<String> = harness
-        .query_all_by_role(Role::MenuItem)
-        .filter_map(|item| item.accesskit_node().label())
-        .collect();
+    let labels: Vec<String> = names_of(&harness, Role::MenuItem);
     assert_eq!(labels, ["Open Fruit", "Expand all", "Collapse all"]);
     harness.click(Role::MenuItem, "Expand all").run();
     assert_eq!(harness.state().menu, []);
@@ -1176,14 +1167,14 @@ fn rc_tree_8_1_sections() {
     focus(&mut harness, "z");
     harness.press(Key::ArrowDown).run();
     assert_eq!(
-        focused(&harness).as_deref(),
+        focused_label(&harness).as_deref(),
         Some("Node y"),
         "keys run across sections"
     );
     harness.press(Key::ArrowUp).run();
     harness.press(Key::ArrowUp).run();
     assert_eq!(
-        focused(&harness).as_deref(),
+        focused_label(&harness).as_deref(),
         Some("Node x"),
         "headings take no focus"
     );
@@ -1215,7 +1206,7 @@ fn a_toggling_tree_selects_ranges_and_escape_clears() {
     assert_eq!(harness.state().changes, changes, "nothing changed");
     harness.press(Key::Escape).run();
     assert_eq!(selected(&harness), Vec::<String>::new());
-    assert_eq!(focused(&harness).as_deref(), Some("Node b"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Node b"));
 }
 
 // RC-TREE-3.2, RC-TREE-5.2: a range that shrinks in a propagating tree takes the descendants of

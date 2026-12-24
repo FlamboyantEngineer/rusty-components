@@ -9,7 +9,7 @@ use egui_kittest::{
 
 use rusty_components::{Button, CommentComposer, MentionCandidate, MentionSearch, Submission};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, names_of};
 
 /// A host of one composer that saves at once, or later while `slow`.
 #[derive(Default)]
@@ -550,10 +550,7 @@ fn rc_comment_composer_2_4_kinds_of_mentions() {
     harness.run_steps(2);
     harness.get_by_role(Role::MultilineTextInput).type_text("@");
     harness.run_steps(3);
-    let options: Vec<String> = harness
-        .query_all_by_role(Role::ListBoxOption)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect();
+    let options: Vec<String> = names_of(&harness, Role::ListBoxOption);
     assert_eq!(
         options.len(),
         2,

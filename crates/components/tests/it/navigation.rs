@@ -12,7 +12,7 @@ use rusty_components::{
     ReactionBar, ReactionPresentation, RowAction, Size, Trace, TraceLine, ZoomControl, ZoomPreset,
 };
 
-use super::support::{Drive as _, wheel_event};
+use super::support::{Drive as _, focused_label, wheel_event};
 
 fn trail() -> Vec<Crumb> {
     vec![
@@ -22,12 +22,6 @@ fn trail() -> Vec<Crumb> {
         Crumb::new("South wall").id("south"),
         Crumb::new("Row four"),
     ]
-}
-
-fn focused_label(harness: &Harness<'_, impl Sized>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
 }
 
 // RC-BREADCRUMB-1.2, RC-BREADCRUMB-1.3: crumbs before the current one are links that report

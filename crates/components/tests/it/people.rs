@@ -11,6 +11,7 @@ use rusty_components::{
     Steps, UserIdentity, color_index, describe_relative_time, initials,
 };
 
+use super::drawing::assert_painted;
 use super::support::Drive as _;
 
 // RC-AVATAR-1.2: initials come from the first and last words, else the first two characters.
@@ -242,25 +243,6 @@ fn relative_time_mid_sentence_form() {
     harness.get_by_role_and_label(Role::Label, "Not set");
 }
 
-/// Where `text` is painted.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
-fn painted(harness: &Harness<'_>, text: &str) -> egui::Rect {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.job.text == text => {
-                Some(shape.galley.rect.translate(shape.pos.to_vec2()))
-            }
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("{text} is not painted"))
-}
-
 // RC-DESCRIPTION-LIST-1.2: a label too long for its column wraps in it and never reaches its
 // value.
 #[test]
@@ -278,7 +260,10 @@ fn a_long_description_label_wraps_beside_its_value() {
                     .columns(columns),
                 );
             });
-        let (label, value) = (painted(&harness, label), painted(&harness, "4 May"));
+        let (label, value) = (
+            assert_painted(&harness, label),
+            assert_painted(&harness, "4 May"),
+        );
         assert!(
             label.max.x <= value.min.x,
             "at {width}: the label ends at {} and the value starts at {}",
@@ -868,7 +853,7 @@ fn description_places(width: f32, rows: Vec<DescriptionRow>, texts: &[&str]) -> 
     texts
         .iter()
         .map(|text| {
-            let rect = painted(&harness, text);
+            let rect = assert_painted(&harness, text);
             (rect.min.y.round() as i32, rect.min.x.round() as i32)
         })
         .collect()

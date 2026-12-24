@@ -92,14 +92,6 @@ fn reasoning(id: &str) -> ChatPart {
     })
 }
 
-fn expanded(harness: &Harness<'_, Host>, label: &str) -> Option<bool> {
-    harness
-        .get_by_role_and_label(Role::Button, label)
-        .accesskit_node()
-        .data()
-        .is_expanded()
-}
-
 // RC-CHAT-PARTS-1.1, RC-CHAT-PARTS-5.1, RC-CHAT-PARTS-5.2, RC-CHAT-PARTS-6.1: reasoning and calls
 // fold into a group summed up by its calls once it ends; text splits the run, and the group at the
 // end of a streaming message runs, open and labelled "Working…"; the reader's choice is kept by
@@ -132,11 +124,14 @@ fn folds_steps_into_groups() {
     let mut harness = harness(host);
     harness.run_steps(3);
     assert_eq!(
-        expanded(&harness, "Read a file, edited a file"),
+        harness.is_expanded(Role::Button, "Read a file, edited a file"),
         Some(false)
     );
     harness.get_by_role_and_label(Role::Paragraph, "Both files are in order.");
-    assert_eq!(expanded(&harness, "Working\u{2026}"), Some(true));
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Working\u{2026}"),
+        Some(true)
+    );
     harness
         .click(Role::Button, "Read a file, edited a file")
         .run_steps(3);
@@ -216,8 +211,14 @@ fn cites_sources_across_parts() {
     harness.get_by_role_and_label(Role::Link, "Source 2: Wheat notes");
     harness.get_by_role_and_label(Role::Button, "Source 3: Field journal");
     harness.get_by_role_and_label(Role::Paragraph, "Rye keeps [1] and wheat [2, 3]; see [7].");
-    assert_eq!(expanded(&harness, "Sources (2)"), Some(false));
-    assert_eq!(expanded(&harness, "Sources (1)"), Some(false));
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Sources (2)"),
+        Some(false)
+    );
+    assert_eq!(
+        harness.is_expanded(Role::Button, "Sources (1)"),
+        Some(false)
+    );
     harness.click(Role::Button, "Sources (2)").run_steps(3);
     assert_eq!(harness.state().expansion.parts.get("s1"), Some(&true));
     harness.get_by_role_and_label(Role::ListItem, "Wheat notes");
@@ -1070,7 +1071,11 @@ fn a_group_counts_the_calls_not_done_apart() {
         parts.push(ChatPart::text("That is all."));
         let mut harness = harness(host(parts));
         harness.run_steps(3);
-        assert_eq!(expanded(&harness, label), Some(false), "{label}");
+        assert_eq!(
+            harness.is_expanded(Role::Button, label),
+            Some(false),
+            "{label}"
+        );
     }
 }
 

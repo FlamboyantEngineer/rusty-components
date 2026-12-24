@@ -13,13 +13,7 @@ use rusty_components::{
     SelectionMode,
 };
 
-use super::support::{Drive as _, primary};
-
-fn focused_label(harness: &Harness<'_, impl Sized>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
-}
+use super::support::{Drive as _, focused_label, primary};
 
 // RC-CARD-1.1, RC-CARD-1.2, RC-CARD-1.3: a card is a region named by its title, a heading, with
 // its description, actions, body and footer.

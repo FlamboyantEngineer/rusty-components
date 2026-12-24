@@ -8,7 +8,7 @@ use egui_kittest::{
 
 use rusty_components::{CompareTreeNode, ComparedTreeRow, TreeCompare, TreeCompareSide};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, focused_label};
 
 struct Host {
     left: Vec<CompareTreeNode>,
@@ -73,12 +73,6 @@ fn harness(custom: bool) -> Harness<'static, Host> {
                 custom,
             },
         )
-}
-
-fn focused_label(harness: &Harness<'_, Host>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
 }
 
 // RC-TREE-COMPARE-2.1, 2.2, 3.1, 5.1, 6.1: rows read their differences, rows above a difference

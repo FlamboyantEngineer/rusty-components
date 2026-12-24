@@ -10,7 +10,7 @@ use rusty_components::{
     InlineTextDiff, InlineTextDiffView, TextDiff, TextDiffLayout, TextDiffLine, inline_word_diff,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, focused_label};
 
 struct Host {
     old: String,
@@ -56,12 +56,6 @@ fn numbered(lines: std::ops::Range<usize>) -> String {
     lines
         .flat_map(|n| ["line ".to_owned(), n.to_string(), "\n".to_owned()])
         .collect()
-}
-
-fn focused_label(harness: &Harness<'_, Host>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
 }
 
 // RC-TEXT-DIFF-1.1, 1.3, 2.1, 3.1, 3.2: unified rows read their change and both numbers, under a

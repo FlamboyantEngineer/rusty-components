@@ -21,25 +21,10 @@ fn drawn(size: Vec2, ui: impl FnMut(&mut egui::Ui) + 'static) -> Harness<'static
     harness
 }
 
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "an egui enum: only the named variants act here, and egui adds more"
-)]
-fn collect(shape: &egui::Shape, texts: &mut Vec<String>) {
-    match shape {
-        egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
-        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, texts)),
-        _ => {}
-    }
-}
-
 /// Every text painted in the last frame.
 fn painted(harness: &Harness<'_, impl Sized>) -> Vec<String> {
-    let mut texts = Vec::new();
-    for clipped in &harness.output().shapes {
-        collect(&clipped.shape, &mut texts);
-    }
-    texts
+    let texts = super::chart_view::painted(harness).into_iter();
+    texts.map(|(text, _)| text).collect()
 }
 
 // RC-CHART-3.4: values that differ by rounding only, or whose spread is near the resolution of

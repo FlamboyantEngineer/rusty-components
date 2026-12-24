@@ -14,39 +14,7 @@ use egui_kittest::{
 
 use rusty_components::{MediaItem, MediaStatus, MediaViewer, MediaViewerResponse};
 
-use super::support::Drive as _;
-
-/// Serves `test://wide` (400 by 200) and `test://tall` (100 by 300); other `test://` addresses
-/// fail.
-struct TestImages;
-
-impl ImageLoader for TestImages {
-    fn id(&self) -> &'static str {
-        "media-test-images"
-    }
-
-    fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
-        let size = match uri {
-            "test://wide" => [400, 200],
-            "test://tall" => [100, 300],
-            other if other.starts_with("test://") => {
-                return Err(LoadError::Loading("missing".to_owned()));
-            }
-            _ => return Err(LoadError::NotSupported),
-        };
-        Ok(ImagePoll::Ready {
-            image: Arc::new(ColorImage::filled(size, egui::Color32::BLUE)),
-        })
-    }
-
-    fn forget(&self, _uri: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
-    }
-}
+use super::support::{Drive as _, TestImages, focused_label};
 
 struct Host {
     items: Vec<MediaItem>,
@@ -58,10 +26,10 @@ struct Host {
 
 fn items() -> Vec<MediaItem> {
     vec![
-        MediaItem::new("wide", "wide.png", "test://wide")
+        MediaItem::new("wide", "wide.png", "test://400x200")
             .caption("A wide picture")
             .download("https://example.com/wide.png"),
-        MediaItem::new("tall", "tall.png", "test://tall").alt("A tall picture"),
+        MediaItem::new("tall", "tall.png", "test://100x300").alt("A tall picture"),
         MediaItem::new("gone", "gone.png", "test://gone"),
         MediaItem::new("notes", "notes.pdf", "test://notes.pdf").media_type("application/pdf"),
     ]
@@ -101,12 +69,6 @@ fn harness(items: Vec<MediaItem>) -> Harness<'static, Host> {
     harness
 }
 
-fn focused(harness: &Harness<'_, Host>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
-}
-
 // RC-MEDIA-VIEWER-1.1, 4.1: a dialog titled by the shown item, its stage focused and named.
 #[test]
 fn opens_on_the_first_item_with_its_stage_focused() {
@@ -116,7 +78,7 @@ fn opens_on_the_first_item_with_its_stage_focused() {
         dialog.accesskit_node().description().as_deref(),
         Some("A wide picture")
     );
-    assert_eq!(focused(&harness).as_deref(), Some("wide.png, viewer"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("wide.png, viewer"));
     harness.get_by_role_and_label(Role::Image, "wide.png");
     assert_eq!(harness.state().status, MediaStatus::Loaded);
     harness.get_by_label("1 of 4");
@@ -275,7 +237,7 @@ fn moving_by_key_keeps_the_focus() {
             .expect("a listed item")
             .name;
         assert_eq!(
-            focused(&harness),
+            focused_label(&harness),
             Some(format!("{name}, viewer")),
             "{key:?}"
         );
@@ -293,7 +255,7 @@ fn moving_by_key_keeps_the_focus() {
         ] {
             harness.press(key).run();
             assert_eq!(harness.state().selected, item, "{control}, {key:?}");
-            assert_eq!(focused(&harness).as_deref(), Some(control), "{key:?}");
+            assert_eq!(focused_label(&harness).as_deref(), Some(control), "{key:?}");
         }
     }
 }
@@ -309,7 +271,7 @@ fn panning_by_key_keeps_the_stage_focused() {
     let before = image(&harness);
     for key in [Key::ArrowRight, Key::ArrowDown] {
         harness.press(key).run();
-        assert_eq!(focused(&harness).as_deref(), Some("wide.png, viewer"));
+        assert_eq!(focused_label(&harness).as_deref(), Some("wide.png, viewer"));
     }
     let moved = image(&harness) - before;
     assert!((moved - vec2(-40.0, -40.0)).length() < 0.5, "{moved}");
@@ -324,7 +286,10 @@ fn moving_away_from_a_failure_moves_focus_from_retry_to_the_stage() {
     harness.focus(Role::Button, "Retry").run();
     harness.press(Key::PageDown).run();
     assert_eq!(harness.state().selected, "notes");
-    assert_eq!(focused(&harness).as_deref(), Some("notes.pdf, viewer"));
+    assert_eq!(
+        focused_label(&harness).as_deref(),
+        Some("notes.pdf, viewer")
+    );
 }
 
 // RC-MEDIA-VIEWER-2.1: the stage has no border: its picture runs to its edge.
@@ -344,7 +309,7 @@ fn the_stage_draws_no_border() {
     assert!(!outlined, "a border around the stage at {stage:?}");
 }
 
-/// Serves `slow://` addresses as still loading and `ready://wide` like `test://wide`.
+/// Serves `slow://` addresses as still loading and `ready://wide` like `test://400x200`.
 struct SlowImages;
 
 impl ImageLoader for SlowImages {

@@ -13,7 +13,7 @@ use rusty_components::{
     Button, FindBar, FindOption, ReplaceMode, SearchPane, SearchResult, SearchStatus,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, names_of};
 
 /// A host of one find bar over `count` matches.
 #[derive(Default)]
@@ -302,10 +302,7 @@ fn search_pane_lists_and_chooses_results() {
     harness.run();
     assert!(harness.shows(Role::Search, "Search"));
     assert!(harness.shows(Role::ListBox, "Search results"));
-    let options: Vec<String> = harness
-        .query_all_by_role(Role::ListBoxOption)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect();
+    let options: Vec<String> = names_of(&harness, Role::ListBoxOption);
     assert_eq!(options.len(), 4);
     assert_eq!(options[0], "Paragraph 1 The north bed is shaded.");
     assert!(harness.shows_label("4 matches"));

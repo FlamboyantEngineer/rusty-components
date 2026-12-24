@@ -2,11 +2,8 @@
 //! secondary click open the menu of its links, alone, in Markdown and in Chat, driven by role and
 //! label as a user would.
 
-use egui::{OutputCommand, PointerButton, Pos2, accesskit::Role};
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui::{PointerButton, Pos2, accesskit::Role};
+use egui_kittest::{Harness, kittest::Queryable as _};
 
 use rusty_components::{
     ChatPart, ChatParts, ChatTextFormat, ChatTextPart, Glyph, Markdown, MessageReference,
@@ -14,7 +11,8 @@ use rusty_components::{
     MessageReferenceVariant, MessageToken, TokenKind,
 };
 
-use super::support::{Drive as _, button_event, primary};
+use super::message_reference::opened_urls;
+use super::support::{Drive as _, button_event, names_of, primary};
 
 const EDITOR: Glyph = Glyph::outline("editor", "M4 4h16v16H4z");
 
@@ -41,21 +39,6 @@ struct State {
     opened: Vec<String>,
     clicked: Vec<String>,
     urls: Vec<(String, bool)>,
-}
-
-fn opened_urls(ui: &egui::Ui) -> Vec<(String, bool)> {
-    ui.ctx().output(|output| {
-        output
-            .commands
-            .iter()
-            .filter_map(|command| match command {
-                OutputCommand::OpenUrl(open) => Some((open.url.clone(), open.new_tab)),
-                OutputCommand::CopyText(_)
-                | OutputCommand::TextSelectionSettled(_)
-                | OutputCommand::CopyImage(_) => None,
-            })
-            .collect()
-    })
 }
 
 fn tokens(text: &str) -> Vec<MessageToken> {
@@ -119,10 +102,7 @@ fn press(harness: &mut Harness<'_, State>, button: PointerButton, at: Pos2) {
 }
 
 fn menu_items(harness: &Harness<'_, State>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::MenuItem)
-        .filter_map(|item| item.accesskit_node().label())
-        .collect()
+    names_of(harness, Role::MenuItem)
 }
 
 // RC-MESSAGE-REFERENCE-1.8: a link reference reads as a link named by its text, with no icon,

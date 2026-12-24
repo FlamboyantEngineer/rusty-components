@@ -54,17 +54,17 @@ fn harness_with(page: Page) -> Harness<'static, Page> {
     )
 }
 
-fn focus(harness: &mut Harness<'_, Page>) {
+pub(super) fn focus<S>(harness: &mut Harness<'_, S>) {
     harness.focus(Role::MultilineTextInput, "Notes").run();
 }
 
-fn type_text(harness: &mut Harness<'_, Page>, text: &str) {
+pub(super) fn type_text<S>(harness: &mut Harness<'_, S>, text: &str) {
     harness
         .type_in(Role::MultilineTextInput, "Notes", text)
         .run();
 }
 
-fn press(harness: &mut Harness<'_, Page>, modifiers: Modifiers, key: Key) {
+pub(super) fn press<S>(harness: &mut Harness<'_, S>, modifiers: Modifiers, key: Key) {
     harness.press_with(modifiers, key).run();
 }
 

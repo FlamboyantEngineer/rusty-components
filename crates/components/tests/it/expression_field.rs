@@ -3,7 +3,7 @@
 
 use std::sync::LazyLock;
 
-use egui::{Event, Key, Role};
+use egui::{Key, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -12,7 +12,7 @@ use rusty_components::{
     Button, CodeDiagnostic, Completion, ExpressionField, ExpressionResult, Input, ValidationMode,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, names_of, type_letters};
 
 const EXACT: &str = "9007199254740993.0000000000000001";
 
@@ -64,13 +64,6 @@ fn plain() -> Build {
     Box::new(|field| field)
 }
 
-fn type_text(harness: &mut Harness<'_, Sheet>, text: &str) {
-    for c in text.chars() {
-        harness.event(Event::Text(c.to_string()));
-        harness.run();
-    }
-}
-
 fn focus_end(harness: &mut Harness<'_, Sheet>) {
     harness.focus(Role::TextInput, "Area").run();
     harness.press(Key::End).run();
@@ -82,7 +75,7 @@ fn focus_end(harness: &mut Harness<'_, Sheet>) {
 fn the_source_stays_as_typed() {
     let mut harness = harness(EXACT, plain());
     focus_end(&mut harness);
-    type_text(&mut harness, "7");
+    type_letters(&mut harness, "7");
     harness.press(Key::Enter).run();
     let typed = format!("{EXACT}7");
     assert_eq!(harness.state().source, typed);
@@ -96,13 +89,13 @@ fn the_source_stays_as_typed() {
 fn escape_restores_and_leaving_commits() {
     let mut harness = harness("1e-100", plain());
     focus_end(&mut harness);
-    type_text(&mut harness, "0");
+    type_letters(&mut harness, "0");
     assert!(harness.state().dirty);
     harness.press(Key::Escape).run();
     assert_eq!(harness.state().source, "1e-100");
     assert_eq!(harness.state().reverted, 1);
     assert!(harness.has_focus(Role::TextInput, "Area"));
-    type_text(&mut harness, " + 1");
+    type_letters(&mut harness, " + 1");
     harness.press(Key::Tab).run();
     harness.run();
     assert_eq!(harness.state().committed, ["1e-100 + 1"]);
@@ -113,7 +106,7 @@ fn escape_restores_and_leaving_commits() {
 fn read_only_refuses_edits() {
     let mut harness = harness("width", Box::new(|field| field.read_only(true)));
     focus_end(&mut harness);
-    type_text(&mut harness, "2");
+    type_letters(&mut harness, "2");
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().source, "width");
     assert_eq!(harness.state().committed, Vec::<String>::new());
@@ -141,7 +134,7 @@ fn results_show_their_state() {
     let without = harness_with("2 * width", None, plain());
     assert_eq!(described(&harness), described(&without) + 1);
     focus_end(&mut harness);
-    type_text(&mut harness, "2");
+    type_letters(&mut harness, "2");
     assert!(harness.shows_label("Result 25 (Out of date)"));
 
     let cases = [
@@ -202,11 +195,8 @@ fn the_host_language_passes_through() {
     );
     assert!(!harness.state().invalid);
     focus_end(&mut harness);
-    type_text(&mut harness, " + he");
-    let options: Vec<String> = harness
-        .query_all_by_role(Role::ListBoxOption)
-        .map(|node| node.accesskit_node().label().unwrap_or_default())
-        .collect();
+    type_letters(&mut harness, " + he");
+    let options: Vec<String> = names_of(&harness, Role::ListBoxOption);
     assert_eq!(options, ["height"]);
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().source, "width * depth + height");
@@ -272,7 +262,7 @@ fn fields_are_independent() {
     );
     harness.focus(Role::TextInput, "Depth").run();
     harness.key_press(Key::End);
-    type_text(&mut harness, "0");
+    type_letters(&mut harness, "0");
     harness.press(Key::Enter).run();
     assert_eq!(harness.state().committed, ["20"]);
     assert_eq!(harness.state().source, "1");

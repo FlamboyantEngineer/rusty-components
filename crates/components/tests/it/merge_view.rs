@@ -8,7 +8,7 @@ use egui_kittest::{
 
 use rusty_components::{MergeConflictResolution, MergeView, MergeViewResult};
 
-use super::support::{Drive as _, wheel_event};
+use super::support::{Drive as _, focused_label, names_of, wheel_event};
 
 const BASE: &str = "title: plan\nbeds: 2\nwater: weekly\nsoil: loam\nrows: 6\nharvest: june\nend\n";
 const OURS: &str = "title: plan\nbeds: 3\nwater: weekly\nsoil: loam\nrows: 6\nharvest: july\nend\n";
@@ -43,12 +43,6 @@ fn harness() -> Harness<'static, Host> {
                 ..Host::default()
             },
         )
-}
-
-fn focused_label(harness: &Harness<'_, Host>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
 }
 
 // RC-MERGE-VIEW-1.1, 1.2, 3.1, 4.1: named panes, rows that read their change, and the count of
@@ -442,10 +436,7 @@ fn many(count: usize) -> Harness<'static, Vec<MergeConflictResolution>> {
 
 /// The conflicts whose blocks are drawn, by number.
 fn drawn_conflicts(harness: &Harness<'_, Vec<MergeConflictResolution>>, of: usize) -> Vec<usize> {
-    let found: Vec<String> = harness
-        .query_all_by_role(Role::Group)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect();
+    let found: Vec<String> = names_of(harness, Role::Group);
     (1..=of)
         .filter(|at| found.contains(&format!("Conflict {at} of {of}")))
         .collect()

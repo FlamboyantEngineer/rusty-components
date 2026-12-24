@@ -9,6 +9,7 @@ use rusty_components::{
     TokenKind,
 };
 
+use super::chat::text;
 use super::support::Drive as _;
 
 /// How the parts draw.
@@ -19,7 +20,7 @@ struct Options {
 }
 
 /// A renderer that refuses every source.
-fn refuse(_: &str, _: MathDisplay) -> MathTypeset {
+pub(super) fn refuse(_: &str, _: MathDisplay) -> MathTypeset {
     MathTypeset::Invalid("No math here.".to_owned())
 }
 
@@ -37,15 +38,8 @@ fn harness(parts: Vec<ChatPart>, options: Options) -> Harness<'static> {
     harness
 }
 
-fn text(text: &str) -> ChatPart {
-    ChatPart::Text(ChatTextPart {
-        text: text.to_owned(),
-        ..ChatTextPart::default()
-    })
-}
-
 /// Whether some node reads `text` in its label or value.
-fn reads(harness: &Harness<'_>, text: &str) -> bool {
+pub(super) fn reads(harness: &Harness<'_>, text: &str) -> bool {
     harness.query_by_label_contains(text).is_some()
 }
 

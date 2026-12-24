@@ -14,7 +14,7 @@ use rusty_components::{
     ToolCallStatus,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, names_of, primary};
 
 /// 2026-03-02 10:05 UTC.
 const NOW: f64 = 1_772_445_900.0;
@@ -52,7 +52,7 @@ struct Host {
     slow: bool,
 }
 
-fn text(text: &str) -> ChatPart {
+pub(super) fn text(text: &str) -> ChatPart {
     ChatPart::Text(ChatTextPart {
         text: text.to_owned(),
         ..ChatTextPart::default()
@@ -2187,10 +2187,7 @@ fn rc_chat_4_1_the_composer() {
     harness.get_by_label_contains("/summary");
     harness.press(egui::Key::Escape).run_steps(2);
     harness.type_in(input.0, input.1, " @").run_steps(3);
-    let options: Vec<String> = harness
-        .query_all_by_role(Role::ListBoxOption)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect();
+    let options: Vec<String> = names_of(&harness, Role::ListBoxOption);
     assert!(
         options.iter().any(|option| option.contains("Ana Lopez"))
             && options.iter().all(|option| !option.contains("Sam Rivera")),

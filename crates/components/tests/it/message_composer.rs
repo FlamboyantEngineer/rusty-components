@@ -772,12 +772,7 @@ fn the_select_names_its_option_and_refuses_a_disabled_one() {
 fn the_toggle_flips_and_follows_the_composer() {
     let mut harness = controlled(approval_options(), "auto", true);
     harness.run_steps(2);
-    let toggled = |harness: &Harness<'_, (String, bool)>| {
-        harness
-            .get_by_role_and_label(Role::Button, "Search")
-            .accesskit_node()
-            .toggled()
-    };
+    let toggled = |harness: &Harness<'_, (String, bool)>| harness.toggled(Role::Button, "Search");
     assert_eq!(toggled(&harness), Some(egui::accesskit::Toggled::False));
     harness.click(Role::Button, "Search").run_steps(2);
     assert!(harness.state().1);

@@ -583,9 +583,8 @@ fn rc_diagram_canvas_5_3_a_pressed_palette_item_asks_for_a_node_mid_view() {
 
 /// Presses at `from`, moves through `steps` (from there) and releases at the last.
 fn drag(harness: &mut Harness<'_, Owner>, from: Pos2, steps: &[egui::Vec2]) {
-    let button = |pos, pressed| primary(pos, pressed);
     harness.event(Event::PointerMoved(from));
-    harness.event(button(from, true));
+    harness.event(primary(from, true));
     harness.run();
     let mut at = from;
     for step in steps {
@@ -593,7 +592,7 @@ fn drag(harness: &mut Harness<'_, Owner>, from: Pos2, steps: &[egui::Vec2]) {
         harness.event(Event::PointerMoved(at));
         harness.run();
     }
-    harness.event(button(at, false));
+    harness.event(primary(at, false));
     harness.run();
 }
 

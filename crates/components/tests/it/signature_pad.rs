@@ -55,10 +55,6 @@ fn pad(state: PadState) -> Harness<'static, PadState> {
     )
 }
 
-fn press(harness: &Harness<'_, PadState>, at: Pos2, pressed: bool) {
-    harness.event(primary(at, pressed));
-}
-
 /// Draws a stroke across the drawing area through `points`, given as fractions of its size.
 fn stroke(harness: &mut Harness<'_, PadState>, points: &[(f32, f32)]) {
     let rect = harness.rect_of(Role::Image, "Signature");
@@ -70,13 +66,13 @@ fn stroke(harness: &mut Harness<'_, PadState>, points: &[(f32, f32)]) {
     };
     harness.event(Event::PointerMoved(at(points[0])));
     harness.run();
-    press(harness, at(points[0]), true);
+    harness.event(primary(at(points[0]), true));
     harness.run();
     for point in &points[1..] {
         harness.event(Event::PointerMoved(at(*point)));
         harness.run();
     }
-    press(harness, at(points[points.len() - 1]), false);
+    harness.event(primary(at(points[points.len() - 1]), false));
     harness.run();
 }
 
@@ -409,10 +405,6 @@ fn one_frame(harness: &mut Harness<'_, PadState>, events: Vec<Event>) {
     harness.step();
 }
 
-fn button(at: Pos2, pressed: bool) -> Event {
-    primary(at, pressed)
-}
-
 #[test]
 fn every_position_between_two_frames_joins_the_stroke() {
     // RC-SIGNATURE-PAD-1.2
@@ -431,8 +423,11 @@ fn every_position_between_two_frames_joins_the_stroke() {
 
     // The press and two moves arrive in one frame, two more moves and the release in the next.
     one_frame(&mut harness, vec![moved(0)]);
-    one_frame(&mut harness, vec![button(at[0], true), moved(1), moved(2)]);
-    one_frame(&mut harness, vec![moved(3), moved(4), button(at[4], false)]);
+    one_frame(&mut harness, vec![primary(at[0], true), moved(1), moved(2)]);
+    one_frame(
+        &mut harness,
+        vec![moved(3), moved(4), primary(at[4], false)],
+    );
     harness.run();
     assert_eq!(drawing(&harness).paths, vec![whole.clone()]);
 
@@ -441,12 +436,12 @@ fn every_position_between_two_frames_joins_the_stroke() {
         &mut harness,
         vec![
             moved(0),
-            button(at[0], true),
+            primary(at[0], true),
             moved(1),
             moved(2),
             moved(3),
             moved(4),
-            button(at[4], false),
+            primary(at[4], false),
         ],
     );
     harness.run();
@@ -465,11 +460,11 @@ fn a_press_outside_the_area_that_ends_inside_it_draws_nothing() {
         &mut harness,
         vec![
             Event::PointerMoved(outside),
-            button(outside, true),
+            primary(outside, true),
             Event::PointerMoved(inside),
         ],
     );
-    one_frame(&mut harness, vec![button(inside, false)]);
+    one_frame(&mut harness, vec![primary(inside, false)]);
     harness.run();
     assert_eq!(harness.state().value, None);
 }
@@ -495,7 +490,7 @@ fn a_value_replaced_during_a_stroke_drops_the_stroke() {
         );
         harness.event(Event::PointerMoved(start));
         harness.run();
-        press(&harness, start, true);
+        harness.event(primary(start, true));
         harness.run();
         harness.event(Event::PointerMoved(middle));
         harness.run();
@@ -503,7 +498,7 @@ fn a_value_replaced_during_a_stroke_drops_the_stroke() {
         harness.run();
         harness.event(Event::PointerMoved(end));
         harness.run();
-        press(&harness, end, false);
+        harness.event(primary(end, false));
         harness.run();
         assert_eq!(harness.state().value, replacement);
         assert_eq!(harness.state().commits, 0);

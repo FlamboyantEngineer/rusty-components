@@ -99,7 +99,6 @@ pub(super) fn assert_a_drag_let_go_unseen_is_over<S>(
     spots: impl Fn(&Harness<'static, S>) -> (Pos2, Pos2),
     read: impl Fn(&Harness<'static, S>) -> String,
 ) {
-    let primary = |pos, pressed| primary(pos, pressed);
     let reads = |dragged: bool| {
         let mut harness = make();
         harness.run_steps(4);

@@ -12,15 +12,8 @@ use rusty_components::{
     filter_picker_entries,
 };
 
-use super::support::Drive as _;
-
-fn fruits() -> Vec<PickerOption> {
-    ["Apple", "Apricot", "Banana", "Cherry", "Mango", "Pear"]
-        .into_iter()
-        .map(|label| PickerOption::new(label.to_lowercase(), label))
-        .chain([PickerOption::new("quince", "Quince").disabled(true)])
-        .collect()
-}
+use super::drawing::painted_rects;
+use super::support::{Drive as _, fruits, names_of, preedit};
 
 #[derive(Default)]
 struct Picks {
@@ -64,13 +57,6 @@ fn type_into(harness: &mut Harness<'_, Picks>, text: &str) {
     harness.type_in(Role::ComboBox, "Fruit", text).run();
 }
 
-fn options(harness: &Harness<'_, Picks>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::ListBoxOption)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
-}
-
 // RC-COMBOBOX-1.1, RC-COMBOBOX-2.2: the input is a combobox named by its label; typing opens a
 // list of the options whose labels contain the text, ignoring case.
 #[test]
@@ -79,7 +65,10 @@ fn typing_filters_the_options() {
     let input = harness.get_by_role_and_label(Role::ComboBox, "Fruit");
     assert_eq!(input.accesskit_node().data().is_expanded(), Some(false));
     type_into(&mut harness, "AP");
-    assert_eq!(options(&harness), ["Apple", "Apricot"]);
+    assert_eq!(
+        names_of(&harness, Role::ListBoxOption),
+        ["Apple", "Apricot"]
+    );
     let input = harness.get_by_role_and_label(Role::ComboBox, "Fruit");
     assert_eq!(input.accesskit_node().data().is_expanded(), Some(true));
     assert_eq!(
@@ -94,7 +83,10 @@ fn typing_filters_the_options() {
 fn arrows_and_enter_pick_an_option() {
     let mut harness = single(|combobox| combobox);
     type_into(&mut harness, "e");
-    assert_eq!(options(&harness), ["Apple", "Cherry", "Pear", "Quince"]);
+    assert_eq!(
+        names_of(&harness, Role::ListBoxOption),
+        ["Apple", "Cherry", "Pear", "Quince"]
+    );
     harness.press(Key::ArrowDown).run();
     harness.press(Key::ArrowDown).run();
     harness.press(Key::ArrowDown).run();
@@ -179,7 +171,7 @@ fn clear_button_empties_the_value() {
 fn list_button_opens_every_option() {
     let mut harness = single(|combobox| combobox);
     harness.click(Role::Button, "Show suggestions").run();
-    assert_eq!(options(&harness).len(), 7);
+    assert_eq!(names_of(&harness, Role::ListBoxOption).len(), 7);
     assert_eq!(
         harness.state().opens,
         [(true, ComboboxOpenChangeReason::Manual)]
@@ -191,7 +183,10 @@ fn list_button_opens_every_option() {
 fn disabled_combobox_stays_closed() {
     let mut harness = single(|combobox| combobox.enabled(false));
     harness.click(Role::Button, "Show suggestions").run();
-    assert_eq!(options(&harness), Vec::<String>::new());
+    assert_eq!(
+        names_of(&harness, Role::ListBoxOption),
+        Vec::<String>::new()
+    );
 }
 
 // RC-COMBOBOX-3.2: the add row offers typed text no option has, and reports it.
@@ -340,13 +335,6 @@ fn completing(labels: &'static [&'static str]) -> Harness<'static, Picks> {
         combobox
             .default_items(labels.iter().map(|label| PickerOption::new(*label, *label)))
             .completes_inline(true)
-    })
-}
-
-fn preedit(text: &str) -> Event {
-    Event::Ime(ImeEvent::Preedit {
-        text: text.to_owned(),
-        active_range_chars: None,
     })
 }
 
@@ -544,24 +532,6 @@ fn a_repeated_id_is_switched_off_at_once() {
     assert_eq!(harness.state().values, ["apple"]);
 }
 
-/// Every rectangle painted, inside shape lists too: its box, fill, stroke and shadow blur.
-fn all_rects(shapes: &[egui::epaint::ClippedShape]) -> Vec<egui::epaint::RectShape> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
-        if let egui::Shape::Rect(rect) = shape {
-            found.push(rect.clone());
-        } else if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, found);
-            }
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
-}
-
 // RC-COMBOBOX-2.7: the list floats 4 px below the field at the field's width, in the raised panel
 // with the border and shadow, and scrolls within 320 px.
 #[test]
@@ -589,7 +559,7 @@ fn the_list_floats_under_the_field_in_a_raised_panel() {
     harness.run();
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let input = harness.rect_of(Role::ComboBox, "Fruit");
-    let rects = all_rects(&harness.output().shapes);
+    let rects = painted_rects(&harness.output().shapes);
     let field = rects
         .iter()
         .filter(|rect| rect.stroke.width > 0.0 && rect.rect.contains_rect(input))

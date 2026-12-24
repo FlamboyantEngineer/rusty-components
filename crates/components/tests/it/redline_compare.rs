@@ -12,7 +12,7 @@ use rusty_components::{
     RedlineDecision, RedlineDecisions, RedlineResolution,
 };
 
-use super::support::{Drive as _, wheel_event};
+use super::support::{Drive as _, focused_label, wheel_event};
 
 struct Host {
     old: Vec<DocumentBlock>,
@@ -69,12 +69,6 @@ fn harness(host: Host) -> Harness<'static, Host> {
             },
             host,
         )
-}
-
-fn focused_label(harness: &Harness<'_, Host>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
 }
 
 // RC-REDLINE-COMPARE-2.1, 2.4, 3.1, 4.1: a named group with a summary and one list item per

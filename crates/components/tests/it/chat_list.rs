@@ -10,7 +10,7 @@ use rusty_components::{
     ChatConversation, ChatList, ChatListParticipant, Glyph, ListLoading, MenuItem, PresenceStatus,
 };
 
-use super::support::{Drive as _, wheel_event};
+use super::support::{Drive as _, names_of, wheel_event};
 
 /// 2025-12-15 12:00 UTC.
 const NOW: f64 = 1_765_800_000.0;
@@ -111,10 +111,7 @@ fn focused_row(harness: &Harness<'_, Host>) -> Option<String> {
 }
 
 fn row_labels(harness: &Harness<'_, Host>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::Row)
-        .map(|row| row.accesskit_node().label().unwrap_or_default())
-        .collect()
+    names_of(harness, Role::Row)
 }
 
 // RC-CHAT-LIST-1.1, 2.1, 3.1, 1.6: the rows of a grid named by the heading, each named by what it

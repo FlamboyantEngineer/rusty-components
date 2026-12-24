@@ -58,7 +58,7 @@ fn alone(label_link: bool) -> Harness<'static, Alone> {
         )
 }
 
-fn opened_urls(ui: &egui::Ui) -> Vec<(String, bool)> {
+pub(super) fn opened_urls(ui: &egui::Ui) -> Vec<(String, bool)> {
     ui.ctx().output(|output| {
         output
             .commands

@@ -13,14 +13,7 @@ use rusty_components::{
     ToastQueue, ToastRegion, Tone, Tour, TourStep, TourTarget, UnsavedChangesGuard, UnsavedEditor,
 };
 
-use super::support::{Drive as _, primary};
-
-/// The label of the node with keyboard focus.
-fn focused(harness: &Harness<'_, impl Sized>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
-}
+use super::support::{Drive as _, focused_label, names_of, primary};
 
 fn harness<S>(state: S, app: impl FnMut(&mut egui::Ui, &mut S) + 'static) -> Harness<'static, S> {
     let mut harness = Harness::builder()
@@ -147,15 +140,15 @@ fn accordion_arrows_move_between_triggers() {
     let mut harness = harness((), |ui, ()| accordion(ui, false));
     harness.focus(Role::Button, "First").run();
     harness.press(Key::ArrowDown).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Second"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Second"));
     harness.press(Key::End).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Third"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Third"));
     harness.press(Key::ArrowDown).run();
-    assert_eq!(focused(&harness).as_deref(), Some("First"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("First"));
     harness.press(Key::ArrowUp).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Third"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Third"));
     harness.press(Key::Home).run();
-    assert_eq!(focused(&harness).as_deref(), Some("First"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("First"));
 }
 
 // --- Popover ------------------------------------------------------------------------------------
@@ -190,7 +183,7 @@ fn popover_opens_as_a_named_dialog() {
     let mut harness = harness(PopoverSeen::default(), filters);
     harness.click(Role::Button, "Filters").run();
     let _ = harness.get_by_role_and_label(Role::Dialog, "Filter results");
-    assert_eq!(focused(&harness).as_deref(), Some("Filter results"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Filter results"));
 }
 
 // RC-POPOVER-2.1, RC-OVERLAY-3.3: Escape closes it and focus returns to the trigger.
@@ -203,7 +196,7 @@ fn escape_closes_the_popover_and_returns_focus() {
     harness.press(Key::Escape).run();
     assert!(!harness.shows(Role::Dialog, "Filter results"));
     assert_eq!(harness.state().closed, Some(CloseReason::Escape));
-    assert_eq!(focused(&harness).as_deref(), Some("Filters"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Filters"));
 }
 
 // RC-POPOVER-1.5, RC-POPOVER-3.2: the close button and the content's Close close it and report why.
@@ -227,7 +220,7 @@ fn modal_popover_traps_tab() {
     harness.click(Role::Button, "Filters").run();
     for _ in 0..4 {
         harness.press(Key::Tab).run();
-        let label = focused(&harness);
+        let label = focused_label(&harness);
         assert!(
             matches!(label.as_deref(), Some("Filter results" | "Close" | "Apply")),
             "focus left the popover: {label:?}"
@@ -274,7 +267,7 @@ fn dialog_is_named_and_focuses_its_body() {
         dialog.accesskit_node().description().as_deref(),
         Some("They get a link.")
     );
-    assert_eq!(focused(&harness).as_deref(), Some("Add a note"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Add a note"));
     let cancel = harness.get_by_role_and_label(Role::Button, "Cancel");
     let send = harness.get_by_role_and_label(Role::Button, "Send invites");
     let cancel_x = cancel.accesskit_node().raw_bounds().expect("bounds").x0;
@@ -306,7 +299,7 @@ fn escape_closes_the_dialog_and_returns_focus() {
     harness.press(Key::Escape).run();
     assert!(!harness.state().open);
     assert_eq!(harness.state().closed, Some(CloseReason::Escape));
-    assert_eq!(focused(&harness).as_deref(), Some("Invite"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Invite"));
 }
 
 // RC-DIALOG-6.1: Control+Enter runs the primary action.
@@ -325,7 +318,7 @@ fn dialog_traps_tab() {
     harness.click(Role::Button, "Invite").run();
     for _ in 0..5 {
         harness.press(Key::Tab).run();
-        let label = focused(&harness);
+        let label = focused_label(&harness);
         assert!(
             matches!(
                 label.as_deref(),
@@ -409,7 +402,7 @@ fn confirmation_focuses_cancel_and_reports() {
         }
     });
     let _ = harness.get_by_role_and_label(Role::AlertDialog, "Delete this project?");
-    assert_eq!(focused(&harness).as_deref(), Some("Cancel"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Cancel"));
     harness.click(Role::Button, "Delete").run();
     assert_eq!(harness.state().1, Some(ConfirmOutcome::Confirm));
     assert!(!harness.shows_label("Delete this project?"));
@@ -924,9 +917,8 @@ fn a_drawer_closed_during_a_swipe_opens_in_place() {
     });
     let body = harness.rect_of_label("Order body");
     let start = body.center() + vec2(0.0, 200.0);
-    let button = |pos, pressed| primary(pos, pressed);
     harness.event(egui::Event::PointerMoved(start));
-    harness.event(button(start, true));
+    harness.event(primary(start, true));
     harness.run();
     let end = start + vec2(80.0, 0.0);
     harness.event(egui::Event::PointerMoved(end));
@@ -934,7 +926,7 @@ fn a_drawer_closed_during_a_swipe_opens_in_place() {
     assert!(harness.rect_of_label("Order body").min.x > body.min.x + 40.0);
     *harness.state_mut() = false;
     harness.run();
-    harness.event(button(end, false));
+    harness.event(primary(end, false));
     harness.run();
     *harness.state_mut() = true;
     harness.run();
@@ -1202,7 +1194,7 @@ fn a_controlled_popover_focuses_its_first_control() {
     harness.get_by_role_and_label(Role::Dialog, "Pick a color");
     let panel = harness.rect_of(Role::Button, "Red");
     assert!(panel.top() >= 220.0, "{panel:?}");
-    assert_eq!(focused(&harness).as_deref(), Some("Red"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Red"));
 }
 
 // RC-TOUR-2.5, RC-TOUR-3.1: a step takes focus and closing returns it to the opener; with a
@@ -1222,10 +1214,10 @@ fn tour_returns_focus_and_remembers_it_was_done() {
     harness.focus(Role::Button, "Show me around").run();
     harness.press(Key::Enter).run();
     harness.run();
-    assert_ne!(focused(&harness).as_deref(), Some("Show me around"));
+    assert_ne!(focused_label(&harness).as_deref(), Some("Show me around"));
     harness.click(Role::Button, "Finish").run();
     harness.run();
-    assert_eq!(focused(&harness).as_deref(), Some("Show me around"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Show me around"));
     assert!(Tour::completed(&harness.ctx, "intro"));
     Tour::reset_completed(&harness.ctx, "intro");
     assert!(!Tour::completed(&harness.ctx, "intro"));
@@ -1408,10 +1400,7 @@ fn the_toast_region_shows_the_newest_five() {
         .get_by_role_and_label(Role::Status, "Note 6")
         .hover();
     harness.run_steps(PASSES);
-    let titles: Vec<String> = harness
-        .query_all_by_role(Role::Status)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect();
+    let titles: Vec<String> = names_of(&harness, Role::Status);
     assert_eq!(titles.len(), 5, "{titles:?}");
     assert!(!titles.iter().any(|title| title == "Note 1"), "{titles:?}");
     let newest = harness.rect_of(Role::Status, "Note 6");
@@ -1607,7 +1596,7 @@ fn tab_runs_through_triggers_and_open_panels() {
     let mut order = Vec::new();
     for _ in 0..4 {
         harness.press(Key::Tab).run();
-        order.extend(focused(&harness));
+        order.extend(focused_label(&harness));
     }
     assert_eq!(order, ["First", "Inside first", "Second", "Third"]);
 }
@@ -2060,11 +2049,10 @@ fn escape_gives_up_a_toasts_swipe() {
         let title = harness.rect_of(Role::Status, "Saved");
         // The card's start padding, left of its glyph: no button or selectable text there.
         let from = Pos2::new(harness.ctx.content_rect().right() - 412.0, title.center().y);
-        let press = |pos, pressed| primary(pos, pressed);
         let to = from + vec2(80.0, 0.0);
         for event in [
             Event::PointerMoved(from),
-            press(from, true),
+            primary(from, true),
             Event::PointerMoved(from + vec2(20.0, 0.0)),
             Event::PointerMoved(to),
         ] {
@@ -2074,7 +2062,7 @@ fn escape_gives_up_a_toasts_swipe() {
         if escape {
             harness.press(Key::Escape).run_steps(2);
         }
-        harness.event(press(to, false));
+        harness.event(primary(to, false));
         harness.run_steps(PASSES);
         assert_eq!(*harness.state(), dismissed, "escape: {escape}");
     }

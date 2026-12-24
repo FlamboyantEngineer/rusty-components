@@ -8,7 +8,7 @@ use egui_kittest::{
 };
 use rusty_components::{Button, DropdownMenu, MenuItem, Menubar, Select, context_menu};
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, focused_label, primary};
 
 /// Passes a menu takes to open, close or settle at most.
 const PASSES: usize = 20;
@@ -43,13 +43,6 @@ fn focus<S>(harness: &mut Harness<'_, S>, label: &str) {
 
 fn shown<S>(harness: &Harness<'_, S>, label: &str) -> bool {
     harness.shows_label(label)
-}
-
-/// The label of the node with keyboard focus.
-fn focused<S>(harness: &Harness<'_, S>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
 }
 
 fn row<S>(harness: &Harness<'_, S>, label: &str) -> Rect {
@@ -96,7 +89,7 @@ fn choosing_a_submenu_row_with_the_keyboard_closes_every_menu() {
     press(&mut harness, Key::Enter);
     harness.focus_label("More").run_steps(PASSES);
     press(&mut harness, Key::ArrowRight);
-    assert_eq!(focused(&harness).as_deref(), Some("Three"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Three"));
     press(&mut harness, Key::Enter);
     assert_eq!(*harness.state(), ["Three"]);
     assert!(!shown(&harness, "Three"));
@@ -224,10 +217,10 @@ fn the_row_a_key_moves_to_scrolls_into_view() {
     let mut harness = harness((), long_menu(0.0, 60));
     click(&mut harness, "Pick");
     press(&mut harness, Key::ArrowUp);
-    assert_eq!(focused(&harness).as_deref(), Some("Row 59"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Row 59"));
     assert!(in_view(&harness, Role::MenuItem, "Row 59", 400.0));
     press(&mut harness, Key::ArrowDown);
-    assert_eq!(focused(&harness).as_deref(), Some("Row 0"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Row 0"));
     assert!(in_view(&harness, Role::MenuItem, "Row 0", 400.0));
 }
 
@@ -316,7 +309,7 @@ fn keys_on_the_trigger_open_the_menu_on_a_row() {
         let mut harness = harness((), keyed);
         focus(&mut harness, "Pick");
         press(&mut harness, key);
-        assert_eq!(focused(&harness).as_deref(), Some(row), "{key:?}");
+        assert_eq!(focused_label(&harness).as_deref(), Some(row), "{key:?}");
     }
 }
 
@@ -327,13 +320,13 @@ fn home_and_end_move_to_the_ends_of_a_menu() {
     focus(&mut harness, "Pick");
     press(&mut harness, Key::Enter);
     press(&mut harness, Key::End);
-    assert_eq!(focused(&harness).as_deref(), Some("Copy path"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Copy path"));
     press(&mut harness, Key::Home);
-    assert_eq!(focused(&harness).as_deref(), Some("Bold"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Bold"));
     focus(&mut harness, "More");
     press(&mut harness, Key::ArrowRight);
     press(&mut harness, Key::End);
-    assert_eq!(focused(&harness).as_deref(), Some("Inner two"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Inner two"));
 }
 
 // RC-MENU-3.6: typed text moves to the next enabled row whose label starts with it.
@@ -345,13 +338,21 @@ fn typing_moves_to_the_row_that_starts_with_it() {
         harness.event(egui::Event::Text(text.to_owned()));
         harness.step();
         harness.step();
-        assert_eq!(focused(&harness).as_deref(), Some(row), "typed {text}");
+        assert_eq!(
+            focused_label(&harness).as_deref(),
+            Some(row),
+            "typed {text}"
+        );
     }
     let mut harness = self::harness((), keyed);
     click(&mut harness, "Pick");
     harness.event(egui::Event::Text("a".to_owned()));
     harness.run_steps(PASSES);
-    assert_eq!(focused(&harness), None, "a disabled row is passed over");
+    assert_eq!(
+        focused_label(&harness),
+        None,
+        "a disabled row is passed over"
+    );
 }
 
 // RC-SELECT-1.3: opened by key, a select's list starts on the current option, and typing picks
@@ -398,17 +399,17 @@ fn arrows_move_between_the_menus_of_a_bar() {
     });
     focus(&mut harness, "File");
     press(&mut harness, Key::ArrowDown);
-    assert_eq!(focused(&harness).as_deref(), Some("New"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("New"));
     press(&mut harness, Key::ArrowRight);
-    assert_eq!(focused(&harness).as_deref(), Some("Undo"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Undo"));
     assert!(!shown(&harness, "New"));
     press(&mut harness, Key::ArrowLeft);
-    assert_eq!(focused(&harness).as_deref(), Some("New"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("New"));
     press(&mut harness, Key::ArrowLeft);
-    assert_eq!(focused(&harness).as_deref(), Some("Zoom"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Zoom"));
     press(&mut harness, Key::ArrowDown);
     press(&mut harness, Key::ArrowRight);
-    assert_eq!(focused(&harness).as_deref(), Some("View inner"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("View inner"));
 }
 
 /// Whether the frame drew `text` as one piece.
@@ -458,7 +459,7 @@ fn a_menubar_is_one_tab_stop() {
         let mut seen = Vec::new();
         for (modifiers, key) in keys {
             harness.press_with(*modifiers, *key).run_steps(PASSES);
-            seen.push(focused(&harness).unwrap_or_default());
+            seen.push(focused_label(&harness).unwrap_or_default());
         }
         seen
     };
@@ -524,7 +525,7 @@ fn the_pointer_takes_the_highlight_along() {
     harness.get_by_label("Row 2").hover();
     harness.run_steps(PASSES);
     assert_eq!(lit(&harness), ["Row 2"]);
-    assert_eq!(focused(&harness).as_deref(), Some("Row 2"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Row 2"));
     press(&mut harness, Key::ArrowDown);
     assert_eq!(lit(&harness), ["Row 3"]);
 }
@@ -538,7 +539,7 @@ fn keys_go_on_from_the_row_under_the_pointer() {
     harness.get_by_label("Row 1").hover();
     harness.run_steps(PASSES);
     press(&mut harness, Key::ArrowDown);
-    assert_eq!(focused(&harness).as_deref(), Some("Row 2"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Row 2"));
     assert_eq!(lit(&harness), ["Row 2"]);
 }
 
@@ -569,7 +570,7 @@ fn a_closed_menu_gives_focus_back_to_its_trigger() {
             }
             assert!(!shown(&harness, "One"));
             assert_eq!(
-                focused(&harness).as_deref(),
+                focused_label(&harness).as_deref(),
                 Some("Pick"),
                 "{end}, by mouse: {by_mouse}"
             );
@@ -591,7 +592,7 @@ fn a_choice_that_moves_focus_keeps_it() {
     focus(&mut harness, "Pick");
     press(&mut harness, Key::Enter);
     press(&mut harness, Key::Enter);
-    assert_eq!(focused(&harness).as_deref(), Some("Name"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Name"));
 }
 
 // RC-SELECT-1.4, RC-MENU-4.3: the same for a select and a context menu.
@@ -612,7 +613,7 @@ fn a_closed_select_or_context_menu_gives_focus_back() {
     harness.run_steps(PASSES);
     assert!(shown(&harness, "Cut"));
     press(&mut harness, Key::Escape);
-    assert_eq!(focused(&harness).as_deref(), Some("Target"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Target"));
 }
 
 // --- Disabled triggers ---------------------------------------------------------------------------
@@ -704,10 +705,10 @@ fn keys_open_a_context_menu() {
         assert!(!shown(&harness, "Cut"), "an unfocused target keeps still");
         focus(&mut harness, "Target");
         harness.press_with(modifiers, key).run_steps(PASSES);
-        assert_eq!(focused(&harness).as_deref(), Some("Cut"), "{key:?}");
+        assert_eq!(focused_label(&harness).as_deref(), Some("Cut"), "{key:?}");
         press(&mut harness, Key::Escape);
         assert!(!shown(&harness, "Cut"));
-        assert_eq!(focused(&harness).as_deref(), Some("Target"));
+        assert_eq!(focused_label(&harness).as_deref(), Some("Target"));
     }
 }
 
@@ -780,7 +781,7 @@ fn a_space_in_a_search_picks_nothing() {
     press(&mut select, Key::ArrowDown);
     type_text(&mut select, "New Y");
     assert_eq!(*select.state(), "oslo");
-    assert_eq!(focused(&select).as_deref(), Some("New York"));
+    assert_eq!(focused_label(&select).as_deref(), Some("New York"));
     press(&mut select, Key::Enter);
     assert_eq!(*select.state(), "york");
 
@@ -797,7 +798,7 @@ fn a_space_in_a_search_picks_nothing() {
     press(&mut menu, Key::ArrowDown);
     type_text(&mut menu, "New w");
     assert_eq!(menu.state(), &Vec::<&str>::new());
-    assert_eq!(focused(&menu).as_deref(), Some("New window"));
+    assert_eq!(focused_label(&menu).as_deref(), Some("New window"));
     // Past the pause no search runs, so a space is the row's own key.
     menu.run_steps(100);
     press(&mut menu, Key::Space);
@@ -986,12 +987,12 @@ fn rc_menu_2_6_a_disabled_row_can_stay_reachable() {
     focus(&mut skipping, "Pick");
     press(&mut skipping, Key::ArrowDown);
     press(&mut skipping, Key::ArrowDown);
-    assert_eq!(focused(&skipping).as_deref(), Some("Three"));
+    assert_eq!(focused_label(&skipping).as_deref(), Some("Three"));
     let mut reachable = harness(Vec::new(), menu(true));
     focus(&mut reachable, "Pick");
     press(&mut reachable, Key::ArrowDown);
     press(&mut reachable, Key::ArrowDown);
-    assert_eq!(focused(&reachable).as_deref(), Some("Archive"));
+    assert_eq!(focused_label(&reachable).as_deref(), Some("Archive"));
     let archive = reachable.get_by_role_and_label(Role::MenuItem, "Archive");
     assert!(archive.accesskit_node().is_disabled());
     assert_eq!(

@@ -8,7 +8,7 @@ use egui_kittest::{
 };
 use rusty_components::{PeoplePicker, PickerPerson};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, names_of};
 
 fn directory() -> Vec<PickerPerson> {
     vec![
@@ -72,13 +72,6 @@ fn open(harness: &mut Harness<'_, State>) {
     harness.run();
 }
 
-fn options(harness: &Harness<'_, State>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::ListBoxOption)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
-}
-
 /// RC-PEOPLE-PICKER-3.2, RC-PEOPLE-PICKER-3.3: before a search the list starts with the current
 /// user, marked "(you)", then recent people once each under "Recent".
 #[test]
@@ -86,7 +79,7 @@ fn lists_you_and_recent_people_before_a_search() {
     let mut harness = picker(false, None, &[]);
     open(&mut harness);
     assert_eq!(
-        options(&harness),
+        names_of(&harness, Role::ListBoxOption),
         [
             "Ada Park (you) ada@example.com",
             "Chloe Ng Research",
@@ -106,7 +99,7 @@ fn searches_as_the_reader_types() {
     harness.run();
     assert_eq!(harness.state().asked.last().map(String::as_str), Some("ch"));
     assert_eq!(
-        options(&harness),
+        names_of(&harness, Role::ListBoxOption),
         ["Chloe Ng Research", "Chris Vale Account inactive"]
     );
     let disabled =

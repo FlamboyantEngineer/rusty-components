@@ -10,14 +10,8 @@ use rusty_components::{
     ChartCursor, ChartEvent, EventChart, LinkedChannel, LinkedLineChart, Reference,
 };
 
-use super::support::Drive as _;
-
-/// The label of the node with keyboard focus.
-fn focused(harness: &Harness<'_, impl Sized>) -> Option<String> {
-    harness
-        .query_by(|node| node.is_focused() && node.label().is_some())
-        .and_then(|node| node.accesskit_node().label())
-}
+use super::charts::expect_borders_inside_clip;
+use super::support::{Drive as _, focused_label};
 
 #[derive(Default)]
 struct View {
@@ -72,12 +66,15 @@ fn arrows_move_between_events() {
         .focus(Role::Image, "Warm-up, 0.0 s (0) – 2.0 s (2)")
         .run();
     harness.press(Key::ArrowRight).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Start, 2.0 s (2)"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Start, 2.0 s (2)"));
     harness.press(Key::ArrowRight).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Peak, 5.2 s (5.25)"));
+    assert_eq!(
+        focused_label(&harness).as_deref(),
+        Some("Peak, 5.2 s (5.25)")
+    );
     harness.press(Key::Home).run();
     assert_eq!(
-        focused(&harness).as_deref(),
+        focused_label(&harness).as_deref(),
         Some("Warm-up, 0.0 s (0) – 2.0 s (2)")
     );
 }
@@ -272,26 +269,6 @@ fn plot_menu_inserts_and_places_cursors() {
     assert!(cursor(&harness, "C").is_some());
 }
 
-/// Asserts every centred cell border is drawn whole inside its clip (RC-CHART-1.3, RC-CHART-15.3).
-fn expect_borders_inside_clip<State>(harness: &Harness<'_, State>) {
-    let mut strokes = 0;
-    for clipped in &harness.output().shapes {
-        if let egui::Shape::Rect(rect) = &clipped.shape
-            && rect.stroke.width > 0.0
-            && rect.stroke_kind == egui::StrokeKind::Middle
-        {
-            strokes += 1;
-            let outer = rect.rect.expand(rect.stroke.width / 2.0);
-            assert!(
-                clipped.clip_rect.contains_rect(outer),
-                "border {outer:?} reaches past the clip {:?}",
-                clipped.clip_rect
-            );
-        }
-    }
-    assert!(strokes > 0, "the table draws its cell borders");
-}
-
 // RC-CHART-4.7: the active event's index is its place in the host's list, also when the list is
 // not in order of start or holds an event that is not drawn.
 #[test]
@@ -317,7 +294,7 @@ fn an_events_active_index_is_the_hosts() {
     harness.focus(Role::Image, "Early, 1").run();
     assert_eq!(*harness.state(), Some(("early".to_owned(), 2)));
     harness.press(Key::ArrowRight).run();
-    assert_eq!(focused(&harness).as_deref(), Some("Late, 5"));
+    assert_eq!(focused_label(&harness).as_deref(), Some("Late, 5"));
     assert_eq!(*harness.state(), Some(("late".to_owned(), 0)));
 }
 

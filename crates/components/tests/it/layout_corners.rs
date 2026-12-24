@@ -39,16 +39,12 @@ fn shown_text(harness: &Harness<'_, impl Sized>, words: &str) -> Option<Rect> {
     })
 }
 
-fn button(pos: Pos2, pressed: bool) -> Event {
-    primary(pos, pressed)
-}
-
 fn click_at(harness: &mut Harness<'_, impl Sized>, at: Pos2) {
     harness.event(Event::PointerMoved(at));
     harness.run_steps(1);
-    harness.event(button(at, true));
+    harness.event(primary(at, true));
     harness.run_steps(1);
-    harness.event(button(at, false));
+    harness.event(primary(at, false));
     harness.run_steps(2);
 }
 
@@ -397,13 +393,13 @@ fn canvas<S: Default + 'static>(
 fn drag_over(harness: &mut Harness<'_, impl Sized>, from: Pos2, to: Pos2) {
     harness.event(Event::PointerMoved(from));
     harness.run_steps(1);
-    harness.event(button(from, true));
+    harness.event(primary(from, true));
     harness.run_steps(1);
     for step in 1..=6 {
         harness.event(Event::PointerMoved(from.lerp(to, step as f32 / 6.0)));
         harness.run_steps(1);
     }
-    harness.event(button(to, false));
+    harness.event(primary(to, false));
     harness.run_steps(2);
 }
 

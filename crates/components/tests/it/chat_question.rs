@@ -75,11 +75,7 @@ fn harness(data: ChatQuestionData, answerable: bool) -> Harness<'static, Host> {
 }
 
 fn chosen(harness: &Harness<'_, Host>, role: Role, label: &str) -> Option<Toggled> {
-    harness
-        .get_by_role_and_label(role, label)
-        .accesskit_node()
-        .data()
-        .toggled()
+    harness.toggled(role, label)
 }
 
 // RC-CHAT-QUESTION-1.1, 1.2, 2.1, 2.2, 3.1, 3.2, 3.4: the card is named by its first question;

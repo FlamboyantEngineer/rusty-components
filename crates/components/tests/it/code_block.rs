@@ -8,7 +8,7 @@ use egui_kittest::{
 
 use rusty_components::{CodeBlock, CodeBlockVariant};
 
-use super::support::Drive as _;
+use super::support::{Drive as _, copied_texts};
 
 #[derive(Default)]
 struct Host {
@@ -29,17 +29,7 @@ fn harness(build: fn(&str) -> CodeBlock<'_>, code: &'static str) -> Harness<'sta
 
 fn copied(harness: &mut Harness<'_, Host>, label: &str) -> Option<String> {
     harness.click(Role::Button, label).step();
-    harness
-        .output()
-        .platform_output
-        .commands
-        .iter()
-        .find_map(|command| match command {
-            egui::OutputCommand::CopyText(text) => Some(text.clone()),
-            egui::OutputCommand::TextSelectionSettled(_)
-            | egui::OutputCommand::CopyImage(_)
-            | egui::OutputCommand::OpenUrl(_) => None,
-        })
+    copied_texts(harness).into_iter().next()
 }
 
 // RC-CODE-BLOCK-1.1, 2.1, 2.2: a group named by its title, language or kind; Copy copies the

@@ -8,6 +8,8 @@ use egui::{
 };
 use egui_kittest::{Harness, kittest::Queryable as _};
 
+use super::support::DroppedPath;
+
 /// Where the layer lies: half as large again, moved right and down.
 fn layer() -> TSTransform {
     TSTransform::new(vec2(150.0, 75.0), 1.5)
@@ -124,20 +126,6 @@ fn the_wheel_zooms_a_scaled_chart() {
     assert!(after.1 - after.0 < before.1 - before.0, "{after:?}");
 }
 
-/// A file dropped on the window, known by its path alone.
-#[derive(Debug)]
-struct Dropped(std::path::PathBuf);
-
-impl egui::DroppedFile for Dropped {
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-
-    fn bytes(&self) -> Result<Vec<u8>, String> {
-        Ok(Vec::new())
-    }
-}
-
 // RC-FILE-UPLOAD-2.9: of two zones the one under the pointer takes the file.
 #[test]
 fn a_scaled_drop_zone_takes_the_file_over_it() {
@@ -161,7 +149,7 @@ fn a_scaled_drop_zone_takes_the_file_over_it() {
     harness
         .input_mut()
         .dropped_files
-        .push(Arc::new(Dropped("/tmp/a.png".into())));
+        .push(Arc::new(DroppedPath("/tmp/a.png".into())));
     harness.run_steps(3);
     assert_eq!(*harness.state(), [0, 1]);
 }

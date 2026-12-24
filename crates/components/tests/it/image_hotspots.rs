@@ -2,44 +2,12 @@
 
 use std::sync::Arc;
 
-use egui::{
-    ColorImage, Context, Key, Role,
-    accesskit::Toggled,
-    load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
-    vec2,
-};
+use egui::{Key, Role, accesskit::Toggled, vec2};
 use egui_kittest::{Harness, kittest::NodeT as _, kittest::Queryable as _};
 
 use rusty_components::{Hotspot, HotspotRect, ImageHotspots, ImageStatus, Tone};
 
-use super::support::{Drive as _, wheel_event};
-
-/// Serves `test://ok` as a 400 by 200 picture; every other `test://` address fails.
-struct TestImages;
-
-impl ImageLoader for TestImages {
-    fn id(&self) -> &'static str {
-        "hotspot-test-images"
-    }
-
-    fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
-        match uri {
-            "test://ok" => Ok(ImagePoll::Ready {
-                image: Arc::new(ColorImage::filled([400, 200], egui::Color32::BLUE)),
-            }),
-            other if other.starts_with("test://") => Err(LoadError::Loading("missing".to_owned())),
-            _ => Err(LoadError::NotSupported),
-        }
-    }
-
-    fn forget(&self, _uri: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
-    }
-}
+use super::support::{Drive as _, TestImages, wheel_event};
 
 struct Host {
     source: String,
@@ -98,7 +66,7 @@ fn sample() -> Vec<Hotspot> {
 // a press reports the hotspot's key and changes nothing itself.
 #[test]
 fn hotspots_report_presses() {
-    let mut harness = harness("test://ok", sample());
+    let mut harness = harness("test://400x200", sample());
     harness.run();
     assert_eq!(harness.state().status, ImageStatus::Loaded);
     harness.get_by_role_and_label(Role::Group, "Card");
@@ -115,7 +83,7 @@ fn hotspots_report_presses() {
 // by its message.
 #[test]
 fn disabled_hotspots_refuse_presses() {
-    let mut harness = harness("test://ok", sample());
+    let mut harness = harness("test://400x200", sample());
     harness.run();
     let locked = harness.get_by_role_and_label(Role::Button, "Bottom right");
     assert!(locked.accesskit_node().is_disabled());
@@ -134,7 +102,7 @@ fn disabled_hotspots_refuse_presses() {
 // share of the image.
 #[test]
 fn zoom_scales_hotspots_with_the_image() {
-    let mut harness = harness("test://ok", sample());
+    let mut harness = harness("test://400x200", sample());
     harness.run();
     let before = harness.rect_of(Role::Button, "Left half");
     harness.focus(Role::Group, "Card").run();
@@ -248,7 +216,7 @@ fn a_viewport_without_a_usable_height_keeps_its_own() {
 
 /// The zoom after `events` over the image, from 100%, with the wheel zooming.
 fn zoom_after(events: Vec<egui::Event>) -> f64 {
-    let mut harness = harness("test://ok", sample());
+    let mut harness = harness("test://400x200", sample());
     harness.state_mut().wheel = true;
     harness.run();
     let at = harness.rect_of(Role::Image, "A test card").center();
@@ -298,7 +266,7 @@ fn far_hotspots() -> Vec<Hotspot> {
 // hotspot larger than it already fills it.
 #[test]
 fn a_focused_hotspot_is_brought_into_view() {
-    let mut harness = harness("test://ok", far_hotspots());
+    let mut harness = harness("test://400x200", far_hotspots());
     harness.state_mut().zoom = 400.0;
     harness.run();
     let view = harness.rect_of(Role::Group, "Card");
@@ -323,7 +291,7 @@ fn a_focused_hotspot_is_brought_into_view() {
 // RC-IMAGE-HOTSPOTS-1.2: the zoom keys work from a focused hotspot too.
 #[test]
 fn zoom_keys_work_on_a_focused_hotspot() {
-    let mut harness = harness("test://ok", far_hotspots());
+    let mut harness = harness("test://400x200", far_hotspots());
     harness.run();
     harness.focus(Role::Button, "Last").run();
     harness.press(Key::Equals).run();
@@ -344,7 +312,7 @@ fn the_wheel_goes_on_to_the_page_at_the_edge_of_the_image() {
                 let mut zoom = 300.0;
                 let page = egui::ScrollArea::both().show(ui, |ui| {
                     ui.set_width(1200.0);
-                    ImageHotspots::new("test://ok", "A test card", vec2(400.0, 200.0), &[])
+                    ImageHotspots::new("test://400x200", "A test card", vec2(400.0, 200.0), &[])
                         .label("Card")
                         .zoom(&mut zoom)
                         .show(ui);
@@ -384,7 +352,7 @@ fn only_the_primary_button_pans_the_zoomed_image() {
         "zoomed image",
         || {
             let spot = Hotspot::new("a", "Pump", [40.0, 40.0, 20.0, 20.0]);
-            let mut harness = harness("test://ok", vec![spot]);
+            let mut harness = harness("test://400x200", vec![spot]);
             harness.state_mut().zoom = 400.0;
             harness.run_steps(4);
             harness

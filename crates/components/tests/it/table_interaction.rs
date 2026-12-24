@@ -905,13 +905,12 @@ fn a_row_held_at_the_edge_scrolls_the_page_around_the_table() {
     let from = harness.rect_of(Role::RowHeader, "row 1").center();
     harness.event(Event::PointerMoved(from));
     harness.step();
-    let button = |pos, pressed| primary(pos, pressed);
-    harness.event(button(from, true));
+    harness.event(primary(from, true));
     harness.step();
     let edge = pos2(from.x, 204.0);
     harness.event(Event::PointerMoved(edge));
     harness.run_steps(120);
     assert!(*harness.state() > 100.0, "scrolled {}", harness.state());
-    harness.event(button(edge, false));
+    harness.event(primary(edge, false));
     harness.run();
 }

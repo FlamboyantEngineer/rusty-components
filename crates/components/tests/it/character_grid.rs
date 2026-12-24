@@ -11,7 +11,7 @@ use rusty_components::{
     record_recent_character,
 };
 
-use super::support::Drive as _;
+use super::support::{Drive as _, names_of};
 
 fn categories() -> Vec<CharacterCategory> {
     let set = |id: &str, label: &str, chars: &[(&str, &str)]| {
@@ -75,17 +75,11 @@ fn harness(columns: usize, recent: &[&str]) -> Harness<'static, Lab> {
 
 /// The names of the shown cells, in order.
 fn cells(harness: &Harness<'_, Lab>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::Row)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
+    names_of(harness, Role::Row)
 }
 
 fn headings(harness: &Harness<'_, Lab>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::RowHeader)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
+    names_of(harness, Role::RowHeader)
 }
 
 // RC-CHARACTER-GRID-1.1: a named group with a search, a grid of headed sections and named cells.

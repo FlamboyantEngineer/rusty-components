@@ -2,14 +2,14 @@
 //! keys, pointer drags and menus as a user would. The harness state owns the layout, as an owner
 //! does.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role};
+use egui::{Event, Key, Modifiers, PointerButton, Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     Announcer, DashboardGrid, DashboardItem, DashboardSpaceAction, DashboardTile,
     DashboardTileAction, DashboardTileMenuEntry, MenuEntry, Politeness,
 };
 
-use super::support::{Drive as _, button_event, primary};
+use super::support::{Drive as _, button_event, drag, primary, right_click};
 
 const ANNOUNCER: &str = "dashboard test announcer";
 
@@ -122,34 +122,6 @@ fn messages(harness: &Harness<'_, Desk>) -> Vec<String> {
     Announcer::new(ANNOUNCER).messages(&harness.ctx, Politeness::Polite)
 }
 
-fn press(harness: &Harness<'_, Desk>, at: Pos2, button: PointerButton, pressed: bool) {
-    harness.event(button_event(at, button, pressed));
-}
-
-fn drag(harness: &mut Harness<'_, Desk>, from: Pos2, to: Pos2) {
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    press(harness, from, PointerButton::Primary, true);
-    harness.run();
-    for step in 1..=4 {
-        let t = step as f32 / 4.0;
-        harness.event(Event::PointerMoved(from + (to - from) * t));
-        harness.run();
-    }
-    press(harness, to, PointerButton::Primary, false);
-    harness.run();
-}
-
-fn right_click(harness: &mut Harness<'_, Desk>, at: Pos2) {
-    harness.event(Event::PointerMoved(at));
-    harness.run();
-    press(harness, at, PointerButton::Secondary, true);
-    harness.run();
-    press(harness, at, PointerButton::Secondary, false);
-    harness.run();
-    harness.run();
-}
-
 #[test]
 fn the_grid_tiles_and_handles_are_named() {
     // RC-DASHBOARD-GRID-1.1, 2.1
@@ -232,7 +204,7 @@ fn dragging_a_handle_moves_by_whole_cells_on_release() {
     let tile_a = harness.rect_of(Role::Group, "Tile A");
     let column = tile_b.left() - tile_a.left();
     let to = handle + egui::vec2(column, 0.0);
-    drag(&mut harness, handle, to);
+    drag(&mut harness, handle, to, 4);
     harness.run();
     assert_eq!(
         places(&harness),
@@ -253,7 +225,7 @@ fn a_layout_change_under_a_drag_cancels_it() {
     let handle = harness.rect_of(Role::Button, "Move Tile A").center();
     harness.event(Event::PointerMoved(handle));
     harness.run();
-    press(&harness, handle, PointerButton::Primary, true);
+    harness.event(button_event(handle, PointerButton::Primary, true));
     harness.run();
     harness.event(Event::PointerMoved(handle + egui::vec2(60.0, 0.0)));
     harness.run();
@@ -261,12 +233,11 @@ fn a_layout_change_under_a_drag_cancels_it() {
     harness.run();
     harness.event(Event::PointerMoved(handle + egui::vec2(120.0, 0.0)));
     harness.run();
-    press(
-        &harness,
+    harness.event(button_event(
         handle + egui::vec2(120.0, 0.0),
         PointerButton::Primary,
         false,
-    );
+    ));
     harness.run();
     assert_eq!(harness.state().changes, 0);
     assert_eq!(places(&harness)[0], place("a", 0, 3, 2, 1));
@@ -391,18 +362,17 @@ fn keys_work_after_a_tile_went_during_its_drag() {
     harness.run();
     let at = harness.rect_of(Role::Button, "Move Tile A").center();
     harness.event(Event::PointerMoved(at));
-    press(&harness, at, PointerButton::Primary, true);
+    harness.event(button_event(at, PointerButton::Primary, true));
     harness.run();
     harness.event(Event::PointerMoved(at + egui::vec2(30.0, 0.0)));
     harness.run();
     harness.state_mut().layout.remove(0);
     harness.run();
-    press(
-        &harness,
+    harness.event(button_event(
         at + egui::vec2(30.0, 0.0),
         PointerButton::Primary,
         false,
-    );
+    ));
     harness.run();
     harness.focus(Role::Button, "Move Tile B").run();
     let before = places(&harness);

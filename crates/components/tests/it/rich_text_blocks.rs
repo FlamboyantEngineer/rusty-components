@@ -1,7 +1,7 @@
 //! Block commands, the insert menus and the block handle of the rich text editor, driven through
 //! the accessibility tree by role and label, with typing, keys and the pointer as a user would.
 
-use egui::{Event, Key, Modifiers, Role};
+use egui::{Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -12,7 +12,8 @@ use rusty_components::{
 };
 use serde_json::{Value, json};
 
-use super::support::{Drive as _, primary};
+use super::rich_text_editor::{focus, press, type_text};
+use super::support::{Drive as _, drag};
 
 struct Page {
     doc: RichTextDocument,
@@ -88,20 +89,6 @@ fn texts(harness: &Harness<'_, Page>) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-fn focus(harness: &mut Harness<'_, Page>) {
-    harness.focus(Role::MultilineTextInput, "Notes").run();
-}
-
-fn type_text(harness: &mut Harness<'_, Page>, text: &str) {
-    harness
-        .type_in(Role::MultilineTextInput, "Notes", text)
-        .run();
-}
-
-fn press(harness: &mut Harness<'_, Page>, modifiers: Modifiers, key: Key) {
-    harness.press_with(modifiers, key).run();
 }
 
 /// Puts the caret at the end of the document.
@@ -303,20 +290,6 @@ fn turn_into_changes_the_block_type() {
     assert_eq!(content(&harness)[0]["type"], "bulletList");
 }
 
-fn drag(harness: &mut Harness<'_, Page>, from: egui::Pos2, to: egui::Pos2) {
-    harness.event(Event::PointerMoved(from));
-    harness.run();
-    harness.event(primary(from, true));
-    harness.run();
-    for step in 1..=6 {
-        let at = from + (to - from) * (step as f32 / 6.0);
-        harness.event(Event::PointerMoved(at));
-        harness.run();
-    }
-    harness.event(primary(to, false));
-    harness.run();
-}
-
 // RC-RICH-TEXT-EDITOR-9.2: the grip drags its block into the gap nearest the pointer, as one
 // undo step.
 #[test]
@@ -332,7 +305,7 @@ fn the_grip_drags_a_block() {
     let three = harness.rect_of(Role::MultilineTextInput, "Notes").bottom() - 4.0;
     // The grip stands before the menu button.
     let grip = egui::pos2(menu.left() - 7.0, menu.center().y);
-    drag(&mut harness, grip, egui::pos2(grip.x + 40.0, three));
+    drag(&mut harness, grip, egui::pos2(grip.x + 40.0, three), 6);
     assert_eq!(texts(&harness), ["Two", "Three", "One"]);
     press(&mut harness, Modifiers::COMMAND, Key::Z);
     assert_eq!(texts(&harness), ["One", "Two", "Three"]);
@@ -350,6 +323,7 @@ fn a_handle_without_its_grip_keeps_the_menu() {
         &mut harness,
         egui::pos2(menu.left() - 2.0, menu.center().y),
         egui::pos2(menu.left() + 40.0, below),
+        6,
     );
     assert_eq!(texts(&harness), ["One", "Two"]);
 }

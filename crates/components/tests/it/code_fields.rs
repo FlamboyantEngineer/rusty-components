@@ -12,6 +12,7 @@ use rusty_components::{
     MaskedTextField, PinInput, PinInputType, SwatchItem, SwatchSize, Textarea, ValidationStatus,
 };
 
+use super::drawing::painted_rects;
 use super::support::{Drive as _, key_event};
 
 #[derive(Default)]
@@ -910,24 +911,6 @@ fn masked_incomplete_value_is_a_pattern_mismatch() {
     assert_eq!(harness.state().commits, ["123456"]);
 }
 
-/// Every rectangle painted in the last frame, in painting order, inside shape lists too.
-fn painted_rects_in_order<S>(harness: &Harness<'_, S>) -> Vec<egui::epaint::RectShape> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
-        if let egui::Shape::Rect(rect) = shape {
-            found.push(rect.clone());
-        } else if let egui::Shape::Vec(shapes) = shape {
-            for shape in shapes {
-                walk(shape, found);
-            }
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &harness.output().shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
-}
-
 // RC-PIN-INPUT-1.9: `separators` puts a decorative dash between groups of cells. Reference: cells
 // a step taller than the field's controls, 6 apart, a 10 by 2 muted dash. Shadcn: square cells
 // sharing their borders, a focused cell drawn over its neighbours, a 9 by 1.5 dash in the text
@@ -977,7 +960,7 @@ fn pin_separators_draw_a_dash_between_groups() {
                 index + 1
             );
         }
-        let dashes: Vec<egui::Rect> = painted_rects_in_order(&harness)
+        let dashes: Vec<egui::Rect> = painted_rects(&harness.output().shapes)
             .into_iter()
             .filter(|rect| rect.fill == color && rect.rect.height() < 3.0)
             .map(|rect| rect.rect)
@@ -1003,7 +986,7 @@ fn pin_separators_draw_a_dash_between_groups() {
             }) else {
                 panic!("a cell takes focus");
             };
-            let last = painted_rects_in_order(&harness)
+            let last = painted_rects(&harness.output().shapes)
                 .into_iter()
                 .rfind(|rect| rect.stroke.width > 0.0 && rect.rect.intersects(focused.shrink(3.0)))
                 .map(|rect| rect.rect);

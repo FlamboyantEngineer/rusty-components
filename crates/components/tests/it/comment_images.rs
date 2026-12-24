@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use egui::{
-    ColorImage, Context, Role,
-    load::{ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
+    Context, Role,
+    load::{ImageLoadResult, ImageLoader, LoadError, SizeHint},
 };
 use egui_kittest::{
     Harness,
@@ -17,51 +17,7 @@ use rusty_components::{
     ImageUploadStatus, pending_image_source, serialize_comment_image,
 };
 
-use super::support::Drive as _;
-
-/// Serves `test://<w>x<h>` as a picture of that size; anything else under `test://` fails.
-struct TestImages;
-
-impl ImageLoader for TestImages {
-    fn id(&self) -> &'static str {
-        "comment-image-test-images"
-    }
-
-    fn load(&self, _ctx: &Context, uri: &str, _size_hint: SizeHint) -> ImageLoadResult {
-        let Some(size) = uri.strip_prefix("test://") else {
-            return Err(LoadError::NotSupported);
-        };
-        let mut parts = size.split('x').map(str::parse::<usize>);
-        match (parts.next(), parts.next()) {
-            (Some(Ok(w)), Some(Ok(h))) => Ok(ImagePoll::Ready {
-                image: Arc::new(ColorImage::filled([w, h], egui::Color32::BLUE)),
-            }),
-            _ => Err(LoadError::Loading("missing".to_owned())),
-        }
-    }
-
-    fn forget(&self, _uri: &str) {}
-
-    fn forget_all(&self) {}
-
-    fn byte_size(&self) -> usize {
-        0
-    }
-}
-
-/// A file dropped in a test: a path and no bytes.
-#[derive(Debug)]
-struct TestFile(std::path::PathBuf);
-
-impl egui::DroppedFile for TestFile {
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-
-    fn bytes(&self) -> Result<Vec<u8>, String> {
-        Ok(Vec::new())
-    }
-}
+use super::support::{Drive as _, DroppedPath, TestImages};
 
 fn install(ctx: &Context) {
     let id = egui::Id::unique("comment-image-test-loader");
@@ -230,11 +186,11 @@ fn dropped_images_go_in() {
     harness
         .input_mut()
         .dropped_files
-        .push(Arc::new(TestFile("/tmp/diagram.png".into())));
+        .push(Arc::new(DroppedPath("/tmp/diagram.png".into())));
     harness
         .input_mut()
         .dropped_files
-        .push(Arc::new(TestFile("/tmp/notes.txt".into())));
+        .push(Arc::new(DroppedPath("/tmp/notes.txt".into())));
     harness.run();
     assert_eq!(harness.state().dropped.len(), 1);
     let id = &harness.state().dropped[0];

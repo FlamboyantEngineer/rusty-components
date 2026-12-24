@@ -11,15 +11,7 @@ use rusty_components::{
     ValidationStatus, ValueDisplay,
 };
 
-use super::support::{Drive as _, primary, wheel_event};
-
-fn fruits() -> Vec<PickerOption> {
-    ["Apple", "Apricot", "Banana", "Cherry", "Mango", "Pear"]
-        .into_iter()
-        .map(|label| PickerOption::new(label.to_lowercase(), label))
-        .chain([PickerOption::new("quince", "Quince").disabled(true)])
-        .collect()
-}
+use super::support::{Drive as _, fruits, names_of, primary, wheel_event};
 
 #[derive(Default)]
 struct Picks {
@@ -64,13 +56,6 @@ fn multiple(
     )
 }
 
-fn options(harness: &Harness<'_, Picks>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::ListBoxOption)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
-}
-
 fn trigger_text(harness: &Harness<'_, Picks>) -> String {
     harness
         .value_of(Role::ComboBox, "Fruit")
@@ -96,11 +81,15 @@ fn the_trigger_shows_the_placeholder() {
 #[test]
 fn picking_an_option_sets_the_value() {
     let mut harness = single(|select| select);
-    assert_eq!(options(&harness), Vec::<String>::new(), "closed at first");
+    assert_eq!(
+        names_of(&harness, Role::ListBoxOption),
+        Vec::<String>::new(),
+        "closed at first"
+    );
     open(&mut harness);
     assert!(harness.state().open);
     assert_eq!(
-        options(&harness),
+        names_of(&harness, Role::ListBoxOption),
         [
             "Apple", "Apricot", "Banana", "Cherry", "Mango", "Pear", "Quince"
         ]
@@ -275,7 +264,10 @@ fn the_search_box_filters_the_options() {
     assert!(filter_focused(&harness));
     harness.event(egui::Event::Text("ap".into()));
     harness.run();
-    assert_eq!(options(&harness), ["Apple", "Apricot"]);
+    assert_eq!(
+        names_of(&harness, Role::ListBoxOption),
+        ["Apple", "Apricot"]
+    );
     let mut harness = single(|select| select);
     open(&mut harness);
     assert!(!harness.shows_label("Filter Fruit"));
@@ -301,7 +293,10 @@ fn typing_on_the_trigger_continues_in_the_filter() {
         harness.get_by_label("Filter Fruit").value().as_deref(),
         Some("ap")
     );
-    assert_eq!(options(&harness), ["Apple", "Apricot"]);
+    assert_eq!(
+        names_of(&harness, Role::ListBoxOption),
+        ["Apple", "Apricot"]
+    );
 }
 
 // RC-SELECT-FIELD-3.4, RC-SELECT-FIELD-4.1: a multiple select toggles options and keeps its list
@@ -434,7 +429,10 @@ fn read_only_and_disabled_do_not_open() {
         harness.run();
         open(&mut harness);
         assert!(!harness.state().open);
-        assert_eq!(options(&harness), Vec::<String>::new());
+        assert_eq!(
+            names_of(&harness, Role::ListBoxOption),
+            Vec::<String>::new()
+        );
     }
 }
 
@@ -465,7 +463,10 @@ fn groups_list_their_options() {
         Picks::default(),
     );
     open(&mut harness);
-    assert_eq!(options(&harness), ["Fig", "Plum", "Mint"]);
+    assert_eq!(
+        names_of(&harness, Role::ListBoxOption),
+        ["Fig", "Plum", "Mint"]
+    );
     assert!(harness.shows_label("Herbs"));
     harness.click(Role::ListBoxOption, "Mint").run();
     assert_eq!(harness.state().value.as_deref(), Some("mint"));
@@ -511,10 +512,7 @@ fn tree_multiple(
 }
 
 fn tree_rows(harness: &Harness<'_, Picks>) -> Vec<String> {
-    harness
-        .query_all_by_role(Role::TreeItem)
-        .filter_map(|node| node.accesskit_node().label())
-        .collect()
+    names_of(harness, Role::TreeItem)
 }
 
 fn press_row(harness: &mut Harness<'_, Picks>, label: &str) {

@@ -13,7 +13,7 @@ use rusty_components::{
     SearchField, SearchLabelLayout, Size, Textarea, ValidationStatus, rating_pick,
 };
 
-use super::support::{Drive as _, primary};
+use super::support::{Drive as _, names_of, primary};
 
 fn focus_and_type<S>(harness: &mut Harness<'_, S>, role: Role, label: &str, text: &str) {
     harness.focus(role, label).run();
@@ -767,10 +767,7 @@ fn rating_field_is_a_group_of_max_radios() {
     let mut harness = rated(None, |field| field.max_value(3.0));
     harness.run();
     harness.get_by_role_and_label(Role::RadioGroup, "Score");
-    let names: Vec<_> = harness
-        .query_all_by_role(Role::RadioButton)
-        .map(|radio| radio.accesskit_node().label().unwrap_or_default())
-        .collect();
+    let names: Vec<_> = names_of(&harness, Role::RadioButton);
     assert_eq!(names, ["1 out of 3", "2 out of 3", "3 out of 3"]);
     harness.click(Role::RadioButton, "2 out of 3").run();
     assert_eq!(harness.state().value, Some(2.0));
@@ -971,28 +968,19 @@ fn read_only_inline_field_changes_nothing() {
 fn boolean_variants_choose_the_control() {
     let checkbox = boolean_harness(None, |field| field);
     assert_eq!(
-        checkbox
-            .get_by_role_and_label(Role::CheckBox, "Notify")
-            .accesskit_node()
-            .toggled(),
+        checkbox.toggled(Role::CheckBox, "Notify"),
         Some(egui::accesskit::Toggled::Mixed)
     );
     let switch = boolean_harness(Some(true), |field| field.variant(BooleanVariant::Switch));
     assert_eq!(
-        switch
-            .get_by_role_and_label(Role::Switch, "Notify")
-            .accesskit_node()
-            .toggled(),
+        switch.toggled(Role::Switch, "Notify"),
         Some(egui::accesskit::Toggled::True)
     );
     let mut segmented = boolean_harness(Some(false), |field| {
         field.variant(BooleanVariant::Segmented)
     });
     segmented.run();
-    let segments: Vec<String> = segmented
-        .query_all_by_role(Role::RadioButton)
-        .filter_map(|segment| segment.accesskit_node().label())
-        .collect();
+    let segments: Vec<String> = names_of(&segmented, Role::RadioButton);
     assert_eq!(segments, ["False", "True"]);
     let mut dropdown = boolean_harness(Some(true), |field| field.variant(BooleanVariant::Dropdown));
     dropdown.run();

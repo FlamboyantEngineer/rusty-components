@@ -2,7 +2,7 @@
 //! keys, presses and menus as a user would. The harness state owns the items and relations and
 //! applies each action, as an owner does.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role};
+use egui::{Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -12,7 +12,7 @@ use rusty_components::{
     RelationAxisOperation, RelationKind, RelationMatrix, Tone, set_relation, toggle_relation,
 };
 
-use super::support::{Drive as _, button_event};
+use super::support::{Drive as _, right_click};
 
 struct Desk {
     rows: Vec<MatrixItem>,
@@ -82,16 +82,6 @@ fn value(harness: &Harness<'_, Desk>, label: &str) -> Option<String> {
 
 fn focused(harness: &Harness<'_, Desk>, label: &str) -> bool {
     harness.get_by_label(label).is_focused()
-}
-
-fn right_click(harness: &mut Harness<'_, Desk>, at: Pos2) {
-    harness.event(Event::PointerMoved(at));
-    harness.run();
-    for pressed in [true, false] {
-        harness.event(button_event(at, PointerButton::Secondary, pressed));
-        harness.run();
-    }
-    harness.run();
 }
 
 #[test]

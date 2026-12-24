@@ -132,14 +132,7 @@ fn a_section_counts_its_properties_and_collapses() {
     assert_eq!(trigger.accesskit_node().data().is_expanded(), Some(true));
     trigger.click();
     harness.run();
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Button, "Layout 2")
-            .accesskit_node()
-            .data()
-            .is_expanded(),
-        Some(false)
-    );
+    assert_eq!(harness.is_expanded(Role::Button, "Layout 2"), Some(false));
     assert!(!has(&harness, Role::TextInput, "Width"));
     // A card counts as one property of its section.
     assert!(has(&harness, Role::Button, "Typography 2"));
@@ -152,11 +145,7 @@ fn section_actions_do_not_toggle() {
     harness.click(Role::Button, "Reset typography").run();
     assert_eq!(harness.state().actions, 1);
     assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Button, "Typography 2")
-            .accesskit_node()
-            .data()
-            .is_expanded(),
+        harness.is_expanded(Role::Button, "Typography 2"),
         Some(true)
     );
 }
@@ -169,13 +158,8 @@ fn an_accordion_opens_one_section_at_a_time() {
         accordion: true,
         ..Host::default()
     });
-    let expanded = |harness: &Harness<'_, Host>, name: &str| {
-        harness
-            .get_by_role_and_label(Role::Button, name)
-            .accesskit_node()
-            .data()
-            .is_expanded()
-    };
+    let expanded =
+        |harness: &Harness<'_, Host>, name: &str| harness.is_expanded(Role::Button, name);
     assert_eq!(expanded(&harness, "Layout 2"), Some(true));
     assert_eq!(expanded(&harness, "Typography 2"), Some(false));
     harness.click(Role::Button, "Typography 2").run();
@@ -431,10 +415,7 @@ fn linked_sides_take_one_edit() {
     harness.run();
     assert_eq!(harness.state().linked, [true, false]);
     assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Button, "Link top and bottom")
-            .accesskit_node()
-            .toggled(),
+        harness.toggled(Role::Button, "Link top and bottom"),
         Some(Toggled::True)
     );
     harness.focus(Role::TextInput, "Margin top").run();

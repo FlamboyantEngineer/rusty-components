@@ -5,16 +5,13 @@ use std::sync::Arc;
 
 use egui::accesskit::Toggled;
 use egui::{Key, Role, vec2};
-use egui_kittest::{
-    Harness,
-    kittest::{NodeT as _, Queryable as _},
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     BusValue, ChannelState, ChannelStream, ChartCursor, LinkedChannel, LinkedLayout,
     LinkedLineChart, Tone,
 };
 
-use super::support::{Drive as _, button_event, primary};
+use super::support::{Drive as _, button_event, drag};
 
 struct Live {
     stream: Arc<ChannelStream>,
@@ -51,11 +48,7 @@ fn live_harness(layout: LinkedLayout) -> Harness<'static, Live> {
 }
 
 fn following(harness: &Harness<'_, Live>) -> bool {
-    harness
-        .get_by_role_and_label(Role::Button, "Live")
-        .accesskit_node()
-        .toggled()
-        == Some(Toggled::True)
+    harness.toggled(Role::Button, "Live") == Some(Toggled::True)
 }
 
 /// Streams one more second of samples.
@@ -114,33 +107,16 @@ fn live_view_follows_pauses_and_resumes() {
     );
 }
 
-fn drag(harness: &mut Harness<'_, Live>, from: egui::Pos2, to: egui::Pos2) {
-    let press = |harness: &mut Harness<'_, Live>, pos, pressed| {
-        harness.event(primary(pos, pressed));
-    };
-    harness.event(egui::Event::PointerMoved(from));
-    harness.run();
-    press(harness, from, true);
-    harness.run();
-    for step in 1..=6 {
-        let t = step as f32 / 6.0;
-        harness.event(egui::Event::PointerMoved(from + (to - from) * t));
-        harness.run();
-    }
-    press(harness, to, false);
-    harness.run();
-}
-
 // RC-CHART-18.2: dragging the view back to the newest sample follows the stream again.
 #[test]
 fn dragging_to_the_newest_sample_follows_again() {
     let mut harness = live_harness(LinkedLayout::Rows);
     let plot = harness.rect_of(Role::Pane, "Voltage plot");
     let middle = plot.center();
-    drag(&mut harness, middle, middle + vec2(150.0, 0.0));
+    drag(&mut harness, middle, middle + vec2(150.0, 0.0), 6);
     assert!(!following(&harness), "dragging back pauses");
     stream_on(&mut harness);
-    drag(&mut harness, middle, middle - vec2(400.0, 0.0));
+    drag(&mut harness, middle, middle - vec2(400.0, 0.0), 6);
     assert!(following(&harness), "dragging to the newest sample follows");
     stream_on(&mut harness);
     assert!(

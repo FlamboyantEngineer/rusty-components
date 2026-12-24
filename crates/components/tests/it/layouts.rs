@@ -11,6 +11,7 @@ use rusty_components::{
     ResizeHandle, SplitState, SplitView,
 };
 
+use super::drawing::fills_in;
 use super::support::Drive as _;
 
 /// Asserts two lengths match to a hundredth of a pixel.
@@ -686,24 +687,6 @@ fn a_stack_spaces_and_stretches_its_children() {
     expect_near(rect("Second").top() - rect("First").bottom(), 16.0);
     expect_near(rect("Fourth").top() - rect("Third").bottom(), 4.0);
     expect_near(rect("First").width(), 300.0);
-}
-
-/// The filled rects of the last pass in `color`.
-fn fills_in<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<egui::Rect> {
-    harness
-        .output()
-        .shapes
-        .iter()
-        .filter_map(|clipped| {
-            if let egui::Shape::Rect(rect) = &clipped.shape
-                && rect.fill == color
-            {
-                Some(rect.rect)
-            } else {
-                None
-            }
-        })
-        .collect()
 }
 
 // RC-SPLIT-1.1: a handle is a separator named by its label that reports its value; it is 6, 8,
