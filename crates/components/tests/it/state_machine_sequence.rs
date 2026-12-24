@@ -527,3 +527,26 @@ fn rc_state_machine_view_5_4_the_context_menu_key_asks_for_nothing_else() {
     harness.run();
     assert_eq!(take_log(&mut harness), ["menu background true"]);
 }
+
+// RC-STATE-MACHINE-VIEW-6.1: a pass asks for each state's adornment once, not to measure the
+// state and again to paint it.
+#[test]
+fn a_pass_asks_for_each_adornment_once() {
+    let asked = std::cell::Cell::new(0);
+    let owner = owner();
+    let mut harness = Harness::builder()
+        .with_size(vec2(800.0, 300.0))
+        .build_ui(|ui| {
+            let _ = StateMachineSequence::new(&owner.states, &owner.transitions)
+                .label("Flow")
+                .adornment(|_| {
+                    asked.set(asked.get() + 1);
+                    Some(rusty_components::Glyph::Check)
+                })
+                .show(ui);
+        });
+    harness.run();
+    asked.set(0);
+    harness.step();
+    assert_eq!(asked.get(), owner.states.len());
+}

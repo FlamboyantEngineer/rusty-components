@@ -150,7 +150,7 @@ own at `SequenceContextMenu::anchor`.
 
 ## RC-STATE-MACHINE-VIEW-6 Sequence content
 
-- **6.1** A state's `status` and `tone` are the owner's own; `adornment(state)` draws a glyph
+- **6.1** A state's `status` and `tone` are the owner's own; `adornment(state)`, asked once a pass, draws a glyph
   before the label in the tone's color, hidden from assistive technology, and the state's
   `description` is read after current, initial and final.
 - **6.2** A structural `count` shows its exact value, zero included, in a neutral subtle badge
