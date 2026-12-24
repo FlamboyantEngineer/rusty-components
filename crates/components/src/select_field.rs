@@ -459,7 +459,7 @@ impl SelectField<'_> {
         let trigger = crate::common::press::once(ui.interact(
             frame_rect,
             trigger_id,
-            crate::common::press_sense(!enabled),
+            crate::common::click_sense(enabled),
         ));
         let label = self.options.label.clone();
         trigger.widget_info(|| {

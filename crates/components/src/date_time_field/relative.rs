@@ -633,7 +633,7 @@ impl<'a> RelativeDateField<'a> {
         let top_left = ui.cursor().min;
         let trigger_rect = Rect::from_min_size(top_left, vec2(trigger_width, height));
         let frame_shape = ui.painter().add(Shape::Noop);
-        let sense = crate::common::press_sense(disabled);
+        let sense = crate::common::click_sense(!disabled);
         let trigger = crate::common::press::once(ui.interact(trigger_rect, trigger_id, sense));
         let label = self.options.label.clone();
         let named = format!("{shown} {label}");

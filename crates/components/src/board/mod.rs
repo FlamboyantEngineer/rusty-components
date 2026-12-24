@@ -1054,11 +1054,7 @@ impl<T> Board<'_, T> {
         let height = known.unwrap_or(CARD_ESTIMATE);
         let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         let card_id = id.with(("card", key));
-        let mut sense = if place.current {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let mut sense = crate::common::stop_sense(place.current);
         if self.reorder && !self.handle_drag {
             sense |= touch::drag_sense(ui);
         }

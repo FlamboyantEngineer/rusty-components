@@ -1741,11 +1741,7 @@ impl<T: PartialEq + Clone> Widget for Select<'_, T> {
         let height = self.size.control_height(tokens);
         let (rect, response) = ui.allocate_exact_size(
             vec2(width, height),
-            if ui.is_enabled() {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
+            crate::common::click_sense(ui.is_enabled()),
         );
         let mut response = crate::common::press::once(response);
         widget_info(&response, &|| {

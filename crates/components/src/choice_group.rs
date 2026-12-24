@@ -691,11 +691,7 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
             ui,
             all_id,
             &parent,
-            if box_enabled {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
+            crate::common::click_sense(box_enabled),
             Mark::Check(CheckMark {
                 checked: all,
                 indeterminate: some && !all,
@@ -754,11 +750,7 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
                 ui,
                 choice_id,
                 choice,
-                if enabled {
-                    Sense::click()
-                } else {
-                    Sense::hover()
-                },
+                crate::common::click_sense(enabled),
                 Mark::Check(CheckMark {
                     checked,
                     invalid: state.invalid,

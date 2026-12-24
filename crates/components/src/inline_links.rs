@@ -3,9 +3,7 @@
 
 use std::ops::Range;
 
-use egui::{
-    CornerRadius, CursorIcon, Galley, Id, Pos2, Response, Sense, Ui, WidgetInfo, accesskit::Role,
-};
+use egui::{CornerRadius, CursorIcon, Galley, Id, Pos2, Response, Ui, WidgetInfo, accesskit::Role};
 use rusty_theme::Theme;
 
 use crate::common::memory::{load, store};
@@ -81,11 +79,7 @@ pub(crate) fn interact_links_with(
         let rows = text_rects(galley, &link.chars);
         let mut whole: Option<Response> = None;
         for (row, rect) in rows.iter().enumerate() {
-            let sense = if row == 0 {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            };
+            let sense = crate::common::stop_sense(row == 0);
             let rect = rect.translate(origin.to_vec2());
             let response = press::once(ui.interact(rect, id.with(("link", index, row)), sense))
                 .on_hover_cursor(CursorIcon::PointingHand);

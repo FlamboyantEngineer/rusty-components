@@ -619,11 +619,7 @@ impl<'a> Outline<'a> {
                 }
                 let width = ui.available_width().max(toggle_size);
                 let (rect, _) = ui.allocate_exact_size(vec2(width, row_height), Sense::hover());
-                let sense = if index == stop {
-                    Sense::click()
-                } else {
-                    Sense::CLICK
-                };
+                let sense = crate::common::stop_sense(index == stop);
                 let response = crate::common::press::once(ui.interact(rect, link_id(index), sense));
                 let number = self
                     .numbers

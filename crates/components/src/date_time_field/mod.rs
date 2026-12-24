@@ -700,11 +700,7 @@ impl DateTimeField<'_> {
             pos2(x, row.center() - shown.size().y / 2.0 - 1.0),
             vec2(shown.size().x + 2.0, shown.size().y + 2.0),
         );
-        let sense = if pass.enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
+        let sense = crate::common::click_sense(pass.enabled);
         let response = ui.interact(rect, pass.segment_id((part, kind)), sense);
         let name = self.segment_name(pass.range, (part, kind));
         let value_text = if placeholder { String::new() } else { text };
@@ -1256,11 +1252,7 @@ impl Pass {
             } else {
                 Rect::from_min_max(pos2(steps.left(), steps.center().y), steps.max)
             };
-            let sense = if self.editable {
-                Sense::CLICK
-            } else {
-                Sense::hover()
-            };
+            let sense = crate::common::mark_sense(self.editable);
             let response = ui.interact(rect, self.id.with(("step", later)), sense);
             response.widget_info(|| WidgetInfo::labeled(Role::Button, self.editable, name));
             if response.clicked() {
@@ -1281,11 +1273,7 @@ impl Pass {
         let theme = Theme::of(ui);
         let side = row.height - 6.0;
         let rect = Rect::from_min_size(pos2(x, row.center() - side / 2.0), Vec2::splat(side));
-        let sense = if self.editable {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
+        let sense = crate::common::click_sense(self.editable);
         let response =
             crate::common::press::once(ui.interact(rect, self.id.with("calendar-button"), sense));
         response

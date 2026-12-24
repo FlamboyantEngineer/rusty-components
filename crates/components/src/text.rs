@@ -111,11 +111,7 @@ impl Widget for Link {
         let gap = if self.external { 2.0 } else { 0.0 };
         let (rect, response) = ui.allocate_exact_size(
             vec2(label.size().x + gap + arrow, label.size().y),
-            if enabled {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
+            crate::common::click_sense(enabled),
         );
         let response = crate::common::press::once(response);
         let opens_tab = self.external && enabled && self.url.is_some();

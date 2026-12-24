@@ -264,11 +264,7 @@ impl<'a> ProblemList<'a> {
         let response = crate::common::press::once(ui.interact(
             hit,
             item_id,
-            if pressable {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
+            crate::common::click_sense(pressable),
         ));
         let role = if pressable {
             egui::Role::Button

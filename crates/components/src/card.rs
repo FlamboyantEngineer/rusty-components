@@ -762,11 +762,7 @@ impl<'a> Card<'a> {
         let selection = self.selection.as_ref()?;
         let side = Size::Sm.mark_size(theme.tokens);
         let mark = Rect::from_min_size(pos2(at.x, at.y + (28.0 - side) / 2.0), Vec2::splat(side));
-        let sense = if selection.enabled {
-            Sense::CLICK
-        } else {
-            Sense::hover()
-        };
+        let sense = crate::common::mark_sense(selection.enabled);
         let check = ui.interact(mark.expand(2.0), selection.id, sense);
         let selected = selection.selected;
         crate::common::access::widget_info(&check, &|| {
@@ -876,11 +872,7 @@ impl<'a> Card<'a> {
             );
             let has_action = self.has_action();
             let title_id = id.with("title");
-            let sense = if has_action {
-                Sense::click()
-            } else {
-                Sense::hover()
-            };
+            let sense = crate::common::click_sense(has_action);
             let title = crate::common::press::once(ui.interact(title_rect, title_id, sense));
             let role = if self.url.is_some() {
                 Role::Link

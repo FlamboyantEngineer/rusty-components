@@ -481,11 +481,7 @@ fn task_boxes(
         let mark =
             Rect::from_center_size(slot.rect.center(), vec2(14.0, 14.0).min(slot.rect.size()));
         let id = options.id.with(("task", slot.block));
-        let sense = if options.disabled {
-            Sense::hover()
-        } else {
-            Sense::click()
-        };
+        let sense = crate::common::click_sense(!options.disabled);
         let response = ui.interact(mark.expand(2.0), id, sense);
         let enabled = !options.disabled;
         let checked = slot.checked;

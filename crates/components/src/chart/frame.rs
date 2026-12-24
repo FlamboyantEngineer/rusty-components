@@ -355,11 +355,7 @@ fn legend(ui: &mut Ui, id: Id, items: &[LegendItem], memory: &mut Memory, theme:
     }
     for (index, ((item, text), place)) in items.iter().zip(galleys).zip(places).enumerate() {
         let rect = place.translate(bar.min.to_vec2());
-        let sense = if index == memory.legend_focus {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let sense = crate::common::stop_sense(index == memory.legend_focus);
         let response = crate::common::press::once(ui.interact(rect, group_id.with(index), sense))
             .on_hover_cursor(CursorIcon::PointingHand);
         let shown = !memory.is_hidden(&item.id);

@@ -64,11 +64,7 @@ fn mark_row(
     let has_label = !label.is_empty();
     let width = mark.x + if has_label { gap + text.size().x } else { 0.0 };
     let height = size.control_height(tokens).max(text.size().y);
-    let sense = if ui.is_enabled() {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
+    let sense = crate::common::click_sense(ui.is_enabled());
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
     let response = crate::common::press::once(response);
     let mark_rect = Rect::from_min_size(pos2(rect.min.x, rect.center().y - mark.y / 2.0), mark);

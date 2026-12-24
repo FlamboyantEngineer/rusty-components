@@ -785,11 +785,7 @@ impl<'a> DockPanel<'a> {
             let response = crate::common::press::once(ui.interact(
                 rect,
                 id,
-                if usable {
-                    Sense::click()
-                } else {
-                    Sense::hover()
-                },
+                crate::common::click_sense(usable),
             ));
             crate::focus::watch(&response, self.id);
             let selected = state.selected.as_deref() == Some(pane.id.as_str());

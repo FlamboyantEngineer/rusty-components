@@ -335,11 +335,7 @@ impl<'a> InlineEdit<'a> {
             pad * 2.0 + text_galley.size().x + icon_width,
             (text_galley.size().y + 8.0).max(height),
         );
-        let sense = if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
+        let sense = crate::common::click_sense(enabled);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let response = ui.interact(rect, read_id, sense);
         let f2 = response.has_focus()

@@ -392,11 +392,7 @@ impl Breadcrumb {
         let (label, cut) = one_line(ui, &crumb.label, font, color, width + TOLERANCE);
         let size = vec2(label.size().x, line);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let sense = if active {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
+        let sense = crate::common::click_sense(active);
         let response = crate::common::press::once(ui.interact(rect, id, sense));
         let text = crumb.label.clone();
         crate::common::access::widget_info(&response, &|| {

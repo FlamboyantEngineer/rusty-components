@@ -8,7 +8,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use egui::{
     Align2, Color32, CornerRadius, Frame, Id, Key, Modifiers, Pos2, Rect, Response, ScrollArea,
-    Sense, Stroke, Ui, Vec2, WidgetInfo, accesskit, epaint::TextShape, pos2, vec2,
+    Stroke, Ui, Vec2, WidgetInfo, accesskit, epaint::TextShape, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
@@ -682,11 +682,7 @@ impl Run<'_, '_> {
         let id = self.cell_id(spot);
         let is_current = spot == self.current;
         // One tab stop: only the focused cell takes focus (RC-RELATION-MATRIX-2.1).
-        let sense = if is_current {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let sense = crate::common::stop_sense(is_current);
         let response = crate::common::press::once(ui.interact(rect, id, sense));
         let role = match part {
             Part::Corner | Part::Column(_) => accesskit::Role::ColumnHeader,

@@ -1,9 +1,7 @@
 //! The shown question: its title and text, its options, Other and free-text fields, and the
 //! preview of an option (RC-CHAT-QUESTION-1).
 
-use egui::{
-    Frame, Id, Margin, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, accesskit::Role, pos2, vec2,
-};
+use egui::{Frame, Id, Margin, Pos2, Rect, Shape, Stroke, Ui, Vec2, accesskit::Role, pos2, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{Kept, OTHER, model::QuestionDraft, split_question};
@@ -294,11 +292,7 @@ fn rows(
             // its end for the check or the box.
             let left = ui.cursor().min.x;
             let row_width = ui.available_width();
-            let sense = if tab_stop {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            };
+            let sense = crate::common::stop_sense(tab_stop);
             // Interact before the content, at last frame's size, so links in a description stay
             // pressable above the row.
             let guess = last_rect.unwrap_or_else(|| {

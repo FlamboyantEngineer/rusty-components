@@ -867,11 +867,7 @@ impl ResultList<'_> {
             let response = crate::common::press::once(ui.interact(
                 rect,
                 row_id,
-                if stop == index {
-                    Sense::click()
-                } else {
-                    Sense::CLICK
-                },
+                crate::common::stop_sense(stop == index),
             ));
             let snippet = || {
                 build_search_snippet(

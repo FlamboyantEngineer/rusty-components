@@ -332,11 +332,7 @@ impl PdfViewer<'_> {
         let selected = index == current;
         let moving_here = inner.sidebar.focus_thumb == Some(index);
         // The list is one Tab stop: the selected option, or the one the arrow keys moved to.
-        let sense = if selected || moving_here {
-            Sense::click()
-        } else {
-            Sense::CLICK
-        };
+        let sense = crate::common::stop_sense(selected || moving_here);
         let response = ui.interact(rect, id.with(("thumbnail", index)), sense);
         let name = strings::page_number(index + 1);
         info_chosen(&response, egui::Role::ListBoxOption, true, selected, &name);

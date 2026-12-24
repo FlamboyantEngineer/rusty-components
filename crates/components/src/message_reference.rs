@@ -626,11 +626,7 @@ pub(crate) fn chip_context_menus(
         {
             let rect = rect.translate(origin.to_vec2());
             // A link reference takes focus once, on its first row, and reads as a link there.
-            let sense = if menu.link.is_some() && row == 0 {
-                Sense::click()
-            } else {
-                Sense::CLICK
-            };
+            let sense = crate::common::stop_sense(menu.link.is_some() && row == 0);
             let mut area = ui.interact(rect, id.with(("reference-menu-area", index, row)), sense);
             if let Some(text) = &menu.link {
                 area = area.on_hover_cursor(CursorIcon::PointingHand);

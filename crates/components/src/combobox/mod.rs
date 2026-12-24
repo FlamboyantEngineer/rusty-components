@@ -724,11 +724,7 @@ impl Combobox<'_> {
         let toggle = ui.interact(
             toggle_rect,
             id.with("toggle"),
-            if editable {
-                Sense::CLICK
-            } else {
-                Sense::hover()
-            },
+            crate::common::mark_sense(editable),
         );
         toggle
             .widget_info(|| WidgetInfo::labeled(Role::Button, editable, strings::SHOW_SUGGESTIONS));
