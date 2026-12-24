@@ -6,12 +6,12 @@ use std::cell::RefCell;
 use egui::{Align, Key, Layout, Rect, Ui, UiBuilder, vec2};
 use rusty_theme::Size;
 
-use super::{Lane, Part, Run, Spot};
+use super::{Part, Run, Spot};
 use crate::common::layer::painter_over;
 use crate::{
     Input,
     table::{
-        CellValue, TableSlot,
+        CellValue, TableColumn, TableSlot,
         edit::{CellChange, CellEditor, EditEnd, editor_text, read_cell_text},
         tree::NodeKind,
     },
@@ -43,18 +43,14 @@ impl<T> Run<'_, '_, T> {
     /// Whether the cell of `key` in `lane` opens an editor: an editable column in an enabled row
     /// (RC-TABLE-11.1, RC-TABLE-11.4).
     pub(super) fn can_edit(&self, key: &str, lane: Option<usize>) -> bool {
-        matches!(
-            lane.and_then(|lane| self.lanes.get(lane)),
-            Some(Lane::Data(at)) if self.column(*at).is_some_and(|column| column.editable)
-        ) && !self.is_disabled(key)
+        lane.and_then(|lane| self.data_column(lane))
+            .is_some_and(|column| column.editable)
+            && !self.is_disabled(key)
     }
 
     /// Opens the editor of the cell of `key` in `lane`; one cell is edited at a time.
     pub(super) fn open_editor(&mut self, key: &str, lane: usize) {
-        let Some(column) = self.lane(lane).and_then(|lane| match lane {
-            Lane::Data(at) => self.column(at),
-            Lane::Select | Lane::Actions => None,
-        }) else {
+        let Some(column) = self.data_column(lane) else {
             return;
         };
         self.memory.editing = Some(Editing {
@@ -74,10 +70,9 @@ impl<T> Run<'_, '_, T> {
             return false;
         };
         editing.row == key
-            && matches!(
-                self.lane(lane),
-                Some(Lane::Data(at)) if self.column(at).is_some_and(|column| column.id == editing.column)
-            )
+            && self
+                .data_column(lane)
+                .is_some_and(|column| column.id == editing.column)
     }
 
     /// Closes an editor whose row left the page, became disabled, or whose column hid or stopped
@@ -91,10 +86,10 @@ impl<T> Run<'_, '_, T> {
             .page
             .iter()
             .any(|node| node.kind == NodeKind::Data && node.key == editing.row);
-        let column_editable = self.lanes.iter().any(|lane| {
-            matches!(lane, Lane::Data(at)
-                if self.column(*at).is_some_and(|column| column.id == editing.column && column.editable))
-        });
+        let column_editable = self
+            .lane_of(&editing.column)
+            .and_then(|lane| self.data_column(lane))
+            .is_some_and(|column| column.editable);
         if row_drawn && column_editable && !self.is_disabled(&editing.row) {
             return;
         }
@@ -122,7 +117,11 @@ impl<T> Run<'_, '_, T> {
         rect: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
-        let Some(Lane::Data(column_at)) = self.lane(lane) else {
+        let (Some(column), Some(row), Some(editing)) = (
+            self.data_column(lane),
+            self.node(at).map(|node| node.row),
+            self.memory.editing.clone(),
+        ) else {
             return;
         };
         let spot = Spot {
@@ -130,32 +129,22 @@ impl<T> Run<'_, '_, T> {
             lane: Some(lane),
             part: Part::Cell,
         };
-        if self
-            .column(column_at)
-            .is_some_and(|column| column.custom_editor)
-        {
-            self.custom_editor(ui, at, column_at, spot, rect, cell);
+        if column.custom_editor {
+            self.custom_editor(ui, (row, column), editing, spot, rect, cell);
         } else {
-            self.default_editor(ui, at, column_at, spot, rect);
+            self.default_editor(ui, (row, column), editing, spot, rect);
         }
     }
 
     fn custom_editor(
         &mut self,
         ui: &mut Ui,
-        at: usize,
-        column_at: usize,
+        (row, column): (&T, &TableColumn<'_, T>),
+        mut editing: Editing,
         spot: Spot,
         rect: Rect,
         cell: &mut impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) {
-        let Some(mut editing) = self.memory.editing.clone() else {
-            return;
-        };
-        let (Some(node), Some(column)) = (self.node(at), self.column(column_at)) else {
-            return;
-        };
-        let row = node.row;
         let check = |value: &CellValue| {
             column
                 .validate
@@ -205,19 +194,19 @@ impl<T> Run<'_, '_, T> {
         }
     }
 
-    fn default_editor(&mut self, ui: &mut Ui, at: usize, column_at: usize, spot: Spot, rect: Rect) {
-        let Some(mut editing) = self.memory.editing.clone() else {
-            return;
-        };
+    fn default_editor(
+        &mut self,
+        ui: &mut Ui,
+        (row, column): (&T, &TableColumn<'_, T>),
+        mut editing: Editing,
+        spot: Spot,
+        rect: Rect,
+    ) {
         // egui drops focus on Escape before the pass: the editor that held it cancels.
         if editing.had_focus && ui.input(|input| input.key_pressed(Key::Escape)) {
             self.close_editor(spot, true);
             return;
         }
-        let (Some(node), Some(column)) = (self.node(at), self.column(column_at)) else {
-            return;
-        };
-        let row = node.row;
         let held = (column.value)(row);
         let start = editor_text(&held);
         if !editing.edited {

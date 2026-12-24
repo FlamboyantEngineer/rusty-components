@@ -695,29 +695,30 @@ impl<'a> Tree<'a> {
                 Line::Heading(_) | Line::Loader { .. } => None,
             })
             .collect();
-        let usable = |visit: usize| visits.get(visit).is_some_and(|visit| !visit.node.disabled);
+        let usable =
+            |place: &usize| node_at(&visits, &rows, *place).is_some_and(|node| !node.disabled);
+        // The line of the row of `id`.
+        let line_of = |id: &str| {
+            lines.iter().position(|line| match line {
+                Line::Row { visit, .. } => {
+                    visits.get(*visit).is_some_and(|visit| visit.node.id == id)
+                }
+                Line::Heading(_) | Line::Loader { .. } => false,
+            })
+        };
         memory.settle_rows(ui, id, &visits, &rows);
         let stop_index = memory
             .stop
             .as_ref()
-            .and_then(|stop| {
-                rows.iter()
-                    .position(|row| visits.get(*row).is_some_and(|visit| &visit.node.id == stop))
-            })
+            .and_then(|stop| place_of(&visits, &rows, stop))
             .or_else(|| {
-                self.current.as_ref().and_then(|current| {
-                    rows.iter().position(|row| {
-                        visits
-                            .get(*row)
-                            .is_some_and(|visit| &visit.node.id == current)
-                    })
-                })
+                let current = self.current.as_ref()?;
+                place_of(&visits, &rows, current)
             })
-            .or_else(|| rows.iter().position(|row| usable(*row)));
+            .or_else(|| (0..rows.len()).find(usable));
         let stop = stop_index
-            .and_then(|index| rows.get(index))
-            .and_then(|row| visits.get(*row))
-            .map(|visit| visit.node.id.clone());
+            .and_then(|place| node_at(&visits, &rows, place))
+            .map(|node| node.id.clone());
         let mixed = if self.propagates() {
             indeterminate(&visits, &state.selected)
         } else {
@@ -730,10 +731,7 @@ impl<'a> Tree<'a> {
         // Reveal (RC-TREE-9).
         let mut reveal_index = None;
         if let Some((target, focus)) = &self.reveal {
-            response.reveal = Some(match lines
-                .iter()
-                .position(|line| matches!(line, Line::Row { visit, .. } if visits.get(*visit).is_some_and(|visit| &visit.node.id == target)))
-            {
+            response.reveal = Some(match line_of(target) {
                 Some(index) => {
                     reveal_index = Some(index);
                     if *focus {
@@ -746,11 +744,10 @@ impl<'a> Tree<'a> {
                 None => Err(miss(&visits, shown, target)),
             });
         }
-        let pending_index = memory.pending_focus.as_ref().and_then(|pending| {
-            lines
-                .iter()
-                .position(|line| matches!(line, Line::Row { visit, .. } if visits.get(*visit).is_some_and(|visit| &visit.node.id == pending)))
-        });
+        let pending_index = memory
+            .pending_focus
+            .as_ref()
+            .and_then(|pending| line_of(pending));
         if let Some(stop) = &memory.stop
             && ui.memory(|m| m.has_focus(id.with(("row", stop))))
         {
@@ -826,10 +823,7 @@ impl<'a> Tree<'a> {
         memory.focused = focused_row
             .and_then(|focused| visits.get(focused))
             .map(|visit| visit.node.id.clone());
-        let shown_row = |key: &String| {
-            rows.iter()
-                .any(|row| visits.get(*row).is_some_and(|visit| &visit.node.id == key))
-        };
+        let shown_row = |key: &String| place_of(&visits, &rows, key).is_some();
         if memory
             .pending_focus
             .as_ref()
@@ -1468,11 +1462,7 @@ impl<'a> Tree<'a> {
             |key| pressed(key) || ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, key));
         let expanded = pass.expanded_set().contains(&node.id);
         // Disabled rows are passed over.
-        let usable = |place: usize| {
-            rows.get(place)
-                .and_then(|row| visits.get(*row))
-                .is_some_and(|visit| !visit.node.disabled)
-        };
+        let usable = |place: usize| node_at(visits, rows, place).is_some_and(|node| !node.disabled);
         let to = |step| {
             step_target(step, place, rows.len(), usable).and_then(|place| rows.get(place).copied())
         };
@@ -1585,12 +1575,22 @@ impl<'a> Tree<'a> {
                 place,
                 rows.len(),
                 |index| {
-                    let node = visits.get(*rows.get(index)?)?.node;
+                    let node = node_at(visits, rows, index)?;
                     (!node.disabled).then(|| node.text())
                 },
             )
             .and_then(|index| rows.get(index).copied())
     }
+}
+
+/// The node of the row at `place` among the `rows` shown.
+fn node_at<'a>(visits: &[Visit<'a>], rows: &[usize], place: usize) -> Option<&'a TreeNode> {
+    visits.get(*rows.get(place)?).map(|visit| visit.node)
+}
+
+/// The place of the row of `id` among the `rows` shown.
+fn place_of(visits: &[Visit<'_>], rows: &[usize], id: &str) -> Option<usize> {
+    (0..rows.len()).find(|place| node_at(visits, rows, *place).is_some_and(|node| node.id == id))
 }
 
 /// Why `target` has no shown row (RC-TREE-9.2).
@@ -1691,11 +1691,8 @@ impl TreeMemory {
                 .map(|(place, id)| (id.as_str(), place))
                 .collect();
             let place = |id: &String| places.get(id.as_str()).copied();
-            let usable = |place: usize| {
-                rows.get(place)
-                    .and_then(|row| visits.get(*row))
-                    .is_some_and(|visit| !visit.node.disabled)
-            };
+            let usable =
+                |place: usize| node_at(visits, rows, place).is_some_and(|node| !node.disabled);
             let hidden = visits.iter().find(|visit| visit.node.id == lost);
             let parent = |at: usize| visits.get(at).and_then(|visit| visit.parent);
             let next = hidden

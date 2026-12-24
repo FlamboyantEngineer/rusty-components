@@ -116,7 +116,7 @@ impl<T> Run<'_, '_, T> {
                     Stroke::new(1.0, theme.border()),
                 );
             }
-            let Some(Lane::Data(column_at)) = self.lane(lane) else {
+            let Some(column) = self.data_column(lane) else {
                 continue;
             };
             if Some(lane) == label_lane {
@@ -138,9 +138,6 @@ impl<T> Run<'_, '_, T> {
                 );
                 continue;
             }
-            let Some(column) = self.column(column_at) else {
-                continue;
-            };
             let Some(aggregate) = &column.aggregate else {
                 continue;
             };

@@ -5,6 +5,8 @@
 
 use std::collections::BTreeSet;
 
+use crate::common::{flag, set_flag};
+
 /// The nested rows under a row (`getChildRows`).
 pub(super) type ChildRows<'a, T> = Box<dyn Fn(&'a T) -> &'a [T] + 'a>;
 
@@ -77,18 +79,15 @@ impl<'a, T> Forest<'a, T> {
             return;
         }
         let mut kept = vec![false; self.rows.len()];
-        let is_kept = |kept: &[bool], at: &usize| kept.get(*at).copied().unwrap_or(false);
         // Nested rows come after their row, so a reverse walk settles them first.
         for (at, (row, children)) in self.rows.iter().zip(&self.children).enumerate().rev() {
-            let keep = passes(row) || children.iter().any(|child| is_kept(&kept, child));
-            if let Some(slot) = kept.get_mut(at) {
-                *slot = keep;
-            }
+            let keep = passes(row) || children.iter().any(|child| flag(&kept, *child));
+            set_flag(&mut kept, at, keep);
         }
         for list in &mut self.children {
-            list.retain(|child| is_kept(&kept, child));
+            list.retain(|child| flag(&kept, *child));
         }
-        self.roots.retain(|root| is_kept(&kept, root));
+        self.roots.retain(|root| flag(&kept, *root));
     }
 
     /// Orders each row's siblings by `order`, which returns the new order of a list of rows as

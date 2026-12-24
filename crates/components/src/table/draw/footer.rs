@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use egui::{Align, Layout, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2};
 use rusty_theme::{Size, Weight};
 
-use super::{Lane, PADDING, Part, Run, Spot};
+use super::{PADDING, Part, Run, Spot};
 use crate::{EmptyState, EmptyVariant, strings};
 
 impl<T> Run<'_, '_, T> {
@@ -14,8 +14,8 @@ impl<T> Run<'_, '_, T> {
     pub(super) fn has_footer(&self) -> bool {
         self.notice.is_none()
             && self.lanes.iter().any(|lane| {
-                matches!(lane, Lane::Data(at)
-                        if self.column(*at).is_some_and(|column| column.footer.is_some()))
+                self.column_of(*lane)
+                    .is_some_and(|column| column.footer.is_some())
             })
     }
 
@@ -128,10 +128,7 @@ impl<T> Run<'_, '_, T> {
             _ => BTreeMap::new(),
         };
         for lane in self.draw_order() {
-            let Some(Lane::Data(at)) = self.lane(lane) else {
-                continue;
-            };
-            let Some(column) = self.column(at) else {
+            let Some(column) = self.data_column(lane) else {
                 continue;
             };
             let Some(footer) = &column.footer else {
