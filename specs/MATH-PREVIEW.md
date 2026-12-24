@@ -20,7 +20,9 @@ hook classes.
   the arrows, Home and End; only while it overflows it joins the tab order and shows the focus
   ring inset. MathML is laid out with TeX's rules in the theme's type: single letters italic
   (capital Greek upright), styled letters (`\mathbf`, `\mathbb`…) as bold or italic plain
-  letters, operators spaced by their form (relations, binary operators, large operators,
+  letters, a bold one the bold face lacks (most Greek ones) drawn 0.06 em thicker, script, Fraktur
+  and double-struck letters and the variants of Greek ones (`\epsilon`, `\phi`) as themselves where
+  a font of the host or, on the web, the browser has them, operators spaced by their form (relations, binary operators, large operators,
   punctuation; none in scripts or for a leading sign), fractions and scripts shrinking by 0.71 a
   level down to half size, large operators enlarged and centered on the math axis with limits
   over and under in display style, fences, radicals, bars, braces and arrows drawn as strokes
@@ -62,6 +64,10 @@ hook classes.
 - **1.6** A length the source sets draws at most 50 em across and 10 em up or down, a fraction
   rule at most 2 em thick, and `mathsize` at 0.1 to 5 times the size around the math. A negative
   space goes back to the start of its row at most, and inline math draws inside its text only.
+
+- **1.7** Text on a ground the source names (`\colorbox`) draws in the text color or, where that
+  contrasts more with the ground, in the canvas color, so it reads in light and dark. A color the
+  source names around the ground or inside it stays.
 
 ## RC-MATH-PREVIEW-2 Math field
 
