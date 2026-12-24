@@ -367,9 +367,14 @@ impl<'a> ChatTranscript<'a> {
             .is_some_and(|entry| entry.message_ref().is_none())
     }
 
+    /// Where the row with this key is, if there is one.
+    fn index_of(&self, key: &str) -> Option<usize> {
+        self.entries.iter().position(|entry| entry.key == key)
+    }
+
     /// Whether a row has this key.
     fn holds(&self, key: &str) -> bool {
-        self.entries.iter().any(|entry| entry.key == key)
+        self.index_of(key).is_some()
     }
 
     fn row_id(&self, key: &str) -> Id {
@@ -407,6 +412,7 @@ impl<'a> ChatTranscript<'a> {
             escaped: false,
         };
         let announcer = Announcer::new(self.id.with("announcer"));
+        let mut empty = self.empty.take();
 
         self.begin(&mut memory, &ctx, now);
 
@@ -430,8 +436,16 @@ impl<'a> ChatTranscript<'a> {
                 .copied()
                 .find(|&i| self.key_at(i).is_some_and(|key| self.row_id(key) == f))
         });
+        // Layout estimates.
+        let Estimates {
+            heights,
+            tops,
+            feed_bottom,
+            history,
+        } = self.estimates(&memory);
         if !self.inert {
-            self.keyboard(ui, &mut memory, &message_keys, focused_row, &mut out);
+            let focus = (message_keys.as_slice(), focused_row);
+            self.keyboard(ui, &mut memory, focus, &tops, &mut out);
         }
         self.follow_focus_key(&mut memory, ui, (focused, focused_row));
         self.restore_lost_focus(&mut memory, ui, focused);
@@ -441,16 +455,8 @@ impl<'a> ChatTranscript<'a> {
         let entry_key = memory
             .focus_key
             .clone()
-            .filter(|k| self.entries.iter().any(|e| &e.key == k))
+            .filter(|key| self.holds(key))
             .or(newest);
-
-        // Layout estimates.
-        let Estimates {
-            heights,
-            tops,
-            feed_bottom,
-            history,
-        } = self.estimates(&memory);
 
         let height = self
             .height
@@ -458,7 +464,7 @@ impl<'a> ChatTranscript<'a> {
             .max(80.0);
         let width = ui.available_width();
         let viewport = height - 2.0;
-        let index_of = |key: &str| self.entries.iter().position(|e| e.key == key);
+        let index_of = |key: &str| self.index_of(key);
 
         // The anchor's spacer keeps the scroll range (RC-CHAT-TRANSCRIPT-1.5).
         let anchor_index = memory.anchor.as_deref().and_then(index_of);
@@ -533,7 +539,6 @@ impl<'a> ChatTranscript<'a> {
             .unwrap_or_else(|| strings::CONVERSATION.to_owned());
         let embedded = !framed;
         let scroll_id = self.id.with("log");
-        let mut empty = self.empty.take();
         let shown_frame = frame.show(ui, |ui| {
             ui.set_width((width - 2.0).max(0.0));
             ui.set_height(viewport);
@@ -728,7 +733,9 @@ impl<'a> ChatTranscript<'a> {
 
         // The overlays over the log: the unread bar, the jump button, the host's overlay.
         if !self.inert {
-            self.unread_bar(ui, &mut memory, log_rect, &measured, next, &message_keys);
+            let estimated: &dyn Fn(usize) -> f32 = &top_at;
+            let rows = (measured.as_slice(), estimated);
+            self.unread_bar(ui, &mut memory, log_rect, rows, next, &message_keys);
             let at_bottom = next >= limit - 2.0;
             if !at_bottom && memory.glide.is_none() && !self.entries.is_empty() {
                 let unseen = memory.unseen.len();
@@ -856,9 +863,7 @@ impl<'a> ChatTranscript<'a> {
     /// the focus, in the middle of the view, or quietly while a search box steps through
     /// matches and keeps the focus.
     fn follow_highlight(&self, memory: &mut Memory, ctx: &egui::Context) -> Option<&'a str> {
-        let highlighted = self
-            .highlighted
-            .filter(|key| self.entries.iter().any(|e| e.key == *key));
+        let highlighted = self.highlighted.filter(|key| self.holds(key));
         if highlighted.map(str::to_owned) == memory.highlighted {
             return highlighted;
         }
@@ -999,7 +1004,7 @@ impl<'a> ChatTranscript<'a> {
             return max;
         }
         if let Some((key, delta)) = &memory.place
-            && let Some(index) = self.entries.iter().position(|e| e.key == key.as_str())
+            && let Some(index) = self.index_of(key)
         {
             return top_at(index) - delta;
         }
@@ -1021,7 +1026,7 @@ impl<'a> ChatTranscript<'a> {
         .into_iter()
         .flatten()
         {
-            if let Some(index) = self.entries.iter().position(|e| e.key == key) {
+            if let Some(index) = self.index_of(key) {
                 forced.insert(index);
                 if let Some(before) = index.checked_sub(1)
                     && self.is_part(before)
@@ -1272,8 +1277,8 @@ impl<'a> ChatTranscript<'a> {
         &self,
         ui: &Ui,
         memory: &mut Memory,
-        messages: &[usize],
-        focused_row: Option<usize>,
+        (messages, focused_row): (&[usize], Option<usize>),
+        tops: &[f32],
         out: &mut TranscriptResponse,
     ) {
         let ctx = ui.ctx();
@@ -1304,19 +1309,15 @@ impl<'a> ChatTranscript<'a> {
             } else if now - paging.at >= 0.15 {
                 memory.paging = None;
                 let view_top = memory.offset + PADDING;
-                let mut target = None;
-                for &index in messages {
-                    let Some(key) = self.key_at(index) else {
-                        continue;
+                let in_view = |&&index: &&usize| {
+                    let (Some(key), Some(top)) = (self.key_at(index), tops.get(index)) else {
+                        return false;
                     };
-                    let h = memory.heights.get(key).copied().unwrap_or(48.0);
-                    let top = self.top_of(memory, index);
-                    if top >= view_top - 0.5 || top + h > view_top {
-                        target = Some(key.to_owned());
-                        break;
-                    }
-                }
-                if let Some(target) = target {
+                    let height = memory.heights.get(key).copied().unwrap_or(48.0);
+                    *top >= view_top - 0.5 || top + height > view_top
+                };
+                let target = messages.iter().find(in_view);
+                if let Some(target) = target.and_then(|&index| self.key_owned(index)) {
                     let id = self.row_id(&target);
                     memory.focus_key = Some(target);
                     // The rows stay where the key scrolled them.
@@ -1375,32 +1376,6 @@ impl<'a> ChatTranscript<'a> {
         }
     }
 
-    /// A row's top from last frame's measurements.
-    fn top_of(&self, memory: &Memory, index: usize) -> f32 {
-        let average = memory.average_height();
-        let history = if self.has_older || self.loading_older {
-            HISTORY
-        } else {
-            0.0
-        };
-        PADDING
-            + history
-            + self
-                .entries
-                .get(..index)
-                .unwrap_or_default()
-                .iter()
-                .map(|e| {
-                    memory
-                        .heights
-                        .get(e.key.as_ref())
-                        .copied()
-                        .unwrap_or(average)
-                        + GAP
-                })
-                .sum::<f32>()
-    }
-
     /// The offset that brings a row being focused into view: its top at the top for Home, a
     /// highlight or a row taller than the view, the middle for a highlight, else just enough.
     fn focus_offset(
@@ -1423,7 +1398,7 @@ impl<'a> ChatTranscript<'a> {
             let before = memory
                 .pending_focus
                 .as_deref()
-                .and_then(|k| self.entries.iter().position(|e| e.key == k))
+                .and_then(|key| self.index_of(key))
                 .and_then(|i| i.checked_sub(1))
                 .filter(|&before| self.is_part(before))
                 .and_then(|before| self.key_at(before))
@@ -1447,20 +1422,18 @@ impl<'a> ChatTranscript<'a> {
         ui: &mut Ui,
         memory: &mut Memory,
         log: Rect,
-        measured: &[Option<(f32, f32)>],
+        (measured, top): (&[Option<(f32, f32)>], &dyn Fn(usize) -> f32),
         offset: f32,
         messages: &[usize],
     ) {
-        let Some(first) = self
-            .first_unread
-            .and_then(|key| self.entries.iter().position(|e| e.key == key))
-        else {
+        let Some(first) = self.first_unread.and_then(|key| self.index_of(key)) else {
             return;
         };
-        let bottom = measured.get(first).copied().flatten().map_or_else(
-            || self.top_of(memory, first) + 48.0,
-            |(top, height)| top + height,
-        );
+        let bottom = measured
+            .get(first)
+            .copied()
+            .flatten()
+            .map_or_else(|| top(first) + 48.0, |(top, height)| top + height);
         if bottom > offset {
             return;
         }
@@ -1551,11 +1524,11 @@ impl<'a> ChatTranscript<'a> {
         let reported = memory
             .reported
             .as_deref()
-            .and_then(|k| self.entries.iter().position(|e| e.key == k));
+            .and_then(|key| self.index_of(key));
         let focused = memory
             .focus_key
             .as_deref()
-            .and_then(|k| self.entries.iter().position(|e| e.key == k));
+            .and_then(|key| self.index_of(key));
         let newest = measured
             .iter()
             .enumerate()
