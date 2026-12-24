@@ -11,13 +11,17 @@ first.
 Run all build, lint, run and test commands through `tools/clean-build.py`. Each top-level
 invocation owns one clean workspace until its last stage exits. See [BUILDING.md](BUILDING.md)
 for PowerShell syntax, output ownership and troubleshooting. Keep new scratch work and reports
-in the OS temporary directory: every command deletes `.rc-build/` output whole, and `--clean` also
-what Cargo left in `target/`.
+in the OS temporary directory. Every build clears the private `.rc-build/target/` and
+`.rc-build/intermediate/` trees. Preserve other files such as `.rc-build/preview-inputs/`.
+`--clean` also removes recognized Cargo outputs from a tagged root `target/`.
 
 Use `python3 tools/clean-build.py smoke` for a single cold batch of reduced, workspace and
 WASM checks. Keep the full gates below. Inspect `--preview` before using `--clean` to release
 disk space without compiling. Respect the 8 GiB soft budget and low-space warnings. Never
 prune intermediate files between stages or share this workspace's private build directories.
+To measure reuse within that batch, run `smoke --repeat`. It repeats the workspace check
+under the same lease. The next top-level invocation always starts cold. Record logical bytes
+and the measured volume delta separately. Leave unexpected files and review evidence in place.
 
 Before every commit, run these checks and confirm that all pass. Use `py -3` in place of `python3` in PowerShell.
 

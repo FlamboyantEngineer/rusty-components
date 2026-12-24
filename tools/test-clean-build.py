@@ -37,7 +37,8 @@ class CleanBuild(unittest.TestCase):
     @staticmethod
     def seed(path, data="stale"):
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(data, encoding="utf-8")
+        # Cargo writes LF on every platform, including its cache signature.
+        path.write_text(data, encoding="utf-8", newline="\n")
         return path
 
     def build(self, *args):
@@ -87,6 +88,7 @@ class CleanBuild(unittest.TestCase):
         helper = self.seed(m.LEGACY / "wasm-bindgen.exe")
         reference = self.seed(m.LEGACY / "ui-components-glyph-reference/.git/config")
         stale = self.seed(m.LEGACY / "debug/old.exe")
+        self.seed(m.LEGACY / "debug/.cargo-lock", "")
         self.seed(m.LEGACY / "flycheck0/stderr")
         m.main(["--clean"])
         self.assertTrue(stale.exists(), "no tag, so not Cargo's")
@@ -96,6 +98,57 @@ class CleanBuild(unittest.TestCase):
         m.main(["--clean"])
         self.assertFalse(stale.exists() or tag.exists())
         self.assertEqual(sorted(m.LEGACY.iterdir()), sorted([helper, reference.parents[1]]))
+
+    def test_legacy_cache_tag_does_not_claim_unknown_files_or_reference_material(self):
+        m = self.m
+        tag = self.seed(m.LEGACY / "CACHEDIR.TAG", m.CARGO_TAG.decode())
+        keep = [self.seed(m.LEGACY / name) for name in
+                ("review.diff", "samples/expected.png", "flycheck0/timing.csv", "notes.md",
+                 "debug/notes.rs", "debug/.cargo-lock", "release/unverified.exe", ".rustc_info.json")]
+        keep.append(self.seed(m.STATE / "preview-inputs/example.rs"))
+        generated = self.seed(m.LEGACY / "web/.cargo-lock", "")
+        old = self.seed(m.OUT / "debug/stale.rlib")
+        m.main(["--preview"])
+        self.assertTrue(old.exists())
+        m.main(["--clean"])
+        self.assertFalse(old.exists())
+        self.assertFalse(generated.exists())
+        self.assertEqual(tag.read_bytes(), m.CARGO_TAG)
+        self.assertTrue(all(path.read_text() == "stale" for path in keep))
+
+    def test_patch_or_checkout_inside_output_stops_before_detach(self):
+        m = self.m
+        stale = self.seed(m.OUT / "release/a.rlib")
+        for name in ("debug/changes.patch", "web/experiment/.git", "debug/comparison.diff"):
+            evidence = self.seed(m.WORK / name)
+            with self.assertRaisesRegex(m.Unsafe, "review evidence"):
+                m.main(["--clean"])
+            self.assertTrue(stale.exists())
+            self.assertEqual(evidence.read_text(), "stale")
+            evidence.unlink()
+
+    def test_profile_breakdown_counts_each_byte_only_once_in_the_total(self):
+        m = self.m
+        files = [self.seed(m.OUT / "wasm32-unknown-unknown/web/examples/demo.wasm"),
+                 self.seed(m.WORK / "debug/incremental/demo.o"),
+                 self.seed(m.WORK / "release/examples/demo.pdb")]
+        self.assertEqual(m.working_size(), sum(path.stat().st_size for path in files))
+        m.main(["--preview"])
+        for category in ("target=5", "intermediate=10", "examples=10", "symbols=5",
+                         "incremental=5", "web=5", "release=5", "wasm32-unknown-unknown=5"):
+            self.assertEqual(self.console.getvalue().count(category), 2)
+
+    def test_smoke_repeat_measures_warm_workspace_with_one_cleanup(self):
+        m = self.m
+        reduced, workspace, wasm = m.batch("smoke")
+        with patch.object(m, "clean", wraps=m.clean) as cleanup, patch.object(m, "stage") as launch:
+            m.main(["smoke", "--repeat"])
+            cleanup.assert_called_once_with()
+            self.assertEqual([call.args[0] for call in launch.call_args_list],
+                             [reduced, workspace, workspace, wasm])
+            with self.assertRaises(m.Unsafe):
+                m.main(["verify", "--repeat"])
+            cleanup.assert_called_once_with()
 
     def test_budget_is_soft_cleanup_is_explicit_and_preview_only_reads(self):
         m = self.m
@@ -253,11 +306,26 @@ class CleanBuild(unittest.TestCase):
         guard = self.seed(m.STATE / "active", "")
         with m.exclusive():
             self.assertTrue(guard.read_bytes().startswith(b"managed-v1 "))
-        with patch.object(Path, "write_bytes", side_effect=OSError(28, "No space left")), \
+        with patch.object(os, "link", side_effect=OSError(28, "No space left")), \
                 self.assertRaises(OSError):
             with m.exclusive():
                 self.fail("started without a marker")
         self.assertFalse(guard.exists())
+        self.assertFalse(list(m.STATE.glob("marker-*")))
+
+    def test_preexisting_link_cannot_be_truncated_when_publishing_markers(self):
+        m = self.m
+        protected = self.seed(self.root / "private.txt", "preserved")
+        m.STATE.mkdir()
+        link = m.STATE / "marker-existing"
+        os.link(protected, link)
+        with patch.object(m.uuid, "uuid4") as new_id:
+            new_id.return_value.hex = "existing"
+            with self.assertRaises(FileExistsError):
+                m.publish(m.STATE / "active", b"managed")
+        self.assertEqual(protected.read_text(), "preserved")
+        self.assertTrue(link.is_file())
+        self.assertFalse((m.STATE / "active").exists())
 
     def test_native_lock(self):
         m = self.m
@@ -407,6 +475,26 @@ fn main() {
         self.assertEqual(result.returncode, 101, result.stderr)
         self.assertFalse(docs.exists())
         self.assertFalse((self.m.STATE / "active").exists())
+
+    def test_failed_or_interrupted_packaging_preserves_dist_and_releases_scratch(self):
+        m = self.m
+        dest = self.root / "dist/web"
+        base = m.OUT / "wasm32-unknown-unknown/web"
+        base.mkdir(parents=True)
+        old = [self.seed(dest / name, "old bundle") for name in m.WEB_FILES]
+        for error in (subprocess.CalledProcessError(42, "wasm-opt"), KeyboardInterrupt()):
+            with m.exclusive(), self.assertRaises(type(error)):
+                with m.web_bundle(base, dest) as bundle:
+                    self.seed(bundle / "rusty_labs.js", "partial")
+                    raise error
+            self.assertEqual(list(base.iterdir()), [])
+            self.assertFalse((m.STATE / "active").exists())
+            self.assertTrue(all(path.read_text() == "old bundle" for path in old))
+        with m.exclusive(), self.assertRaisesRegex(m.Unsafe, "three web bundle files"):
+            with m.web_bundle(base, dest) as bundle:
+                self.seed(bundle / "rusty_labs.js", "partial")
+        self.assertTrue(all(path.read_text() == "old bundle" for path in old))
+        self.assertEqual(list(base.iterdir()), [])
 
     def test_web_packaging_keeps_the_same_lock_and_profile_flags(self):
         m = self.m
