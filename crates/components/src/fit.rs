@@ -354,12 +354,45 @@ pub(crate) fn step_target(
     count: usize,
     usable: impl Fn(usize) -> bool,
 ) -> Option<usize> {
+    stride_target(step, from, 1, count, usable)
+}
+
+/// [`step_target`] in strides of `stride` items, which in a grid with that many columns stay in the
+/// column.
+fn stride_target(
+    step: Step,
+    from: usize,
+    stride: usize,
+    count: usize,
+    usable: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let usable = |&index: &usize| usable(index);
     match step {
-        Step::Next => (from + 1..count).find(|&index| usable(index)),
-        Step::Previous => (0..from).rev().find(|&index| usable(index)),
-        Step::First => (0..count).find(|&index| usable(index)),
-        Step::Last => (0..count).rev().find(|&index| usable(index)),
+        Step::Next => (from + stride..count).step_by(stride).find(usable),
+        Step::Previous => (0..from)
+            .rev()
+            .skip(stride - 1)
+            .step_by(stride)
+            .find(usable),
+        Step::First => (0..count).find(usable),
+        Step::Last => (0..count).rev().find(usable),
     }
+}
+
+/// The cell the key pressed this frame reaches from `from` in a grid of `count` cells in rows of
+/// `columns`, passing over those `usable` refuses: Left and Right go on into the row before or
+/// after, Up and Down stay in the column, Home and End reach the grid's first and last cell.
+pub(crate) fn grid_target(
+    ui: &Ui,
+    from: usize,
+    columns: usize,
+    count: usize,
+    usable: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let (step, stride) = step_pressed(ui, Arrows::Horizontal, false)
+        .map(|step| (step, 1))
+        .or_else(|| step_pressed(ui, Arrows::Vertical, false).map(|step| (step, columns)))?;
+    stride_target(step, from, stride.max(1), count, usable)
 }
 
 /// The position Page Down (or with `down` false Page Up) reaches among `count` items from `from`:
@@ -571,6 +604,20 @@ mod tests {
         assert_eq!(kept, vec![0, 3, 4]);
         let narrow = kept_items(&sizes, &priorities, 10.0, 0.0, 20.0, CollapseFrom::Start, 2);
         assert_eq!(narrow, vec![0, 4]);
+    }
+
+    // RC-CARD-5.1: across a grid a step passes over what cannot be used and stays in its column, also
+    // above a short last row.
+    #[test]
+    fn strides_stay_in_the_column() {
+        let usable = |index: usize| index != 4;
+        let to = |step, from, stride| stride_target(step, from, stride, 8, usable);
+        assert_eq!(to(Step::Next, 3, 1), Some(5));
+        assert_eq!(to(Step::Next, 1, 3), Some(7), "past the cell below");
+        assert_eq!(to(Step::Previous, 7, 3), Some(1));
+        assert_eq!(to(Step::Next, 5, 3), None, "nothing below in the column");
+        assert_eq!(to(Step::Previous, 2, 3), None);
+        assert_eq!(to(Step::Last, 0, 3), Some(7));
     }
 
     // RC-LIST-ROW-1.2: the nearest usable item, after its place first, then before it.

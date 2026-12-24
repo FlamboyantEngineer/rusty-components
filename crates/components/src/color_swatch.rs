@@ -3,11 +3,12 @@
 //! `ColorSwatchPicker` and `ColorSwatchButton`).
 
 use egui::{
-    Color32, CornerRadius, Key, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
-    Widget, WidgetInfo, accesskit, pos2, vec2,
+    Color32, CornerRadius, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Widget,
+    WidgetInfo, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme};
 
+use crate::fit::{Arrows, grid_target, hold_arrows_of, step_pressed, step_target};
 use crate::{Button, Glyph, Variant, common::focus_visible, strings, swatch_color::SwatchColor};
 
 /// A swatch's box size (`data-size`): 12, 16, 20, 24 or 32 pixels.
@@ -423,8 +424,12 @@ impl<'a> ColorSwatchPicker<'a> {
                 ui.memory_mut(|memory| memory.request_focus(item_id(index)));
             }
             if item_response.has_focus() {
-                crate::fit::hold_arrows_of(ui, item_id(index));
-                move_to = arrow_target(ui, index, items.len(), columns, self.layout, &usable);
+                hold_arrows_of(ui, item_id(index));
+                move_to = match self.layout {
+                    SwatchLayout::Grid => grid_target(ui, index, columns, items.len(), usable),
+                    SwatchLayout::Stack => step_pressed(ui, Arrows::Vertical, false)
+                        .and_then(|step| step_target(step, index, items.len(), usable)),
+                };
             }
             paint_item(
                 ui,
@@ -462,49 +467,6 @@ impl<'a> ColorSwatchPicker<'a> {
             picked: pick,
         }
     }
-}
-
-/// Where an arrow key, Home or End moves from swatch `index`, passing over disabled swatches: in
-/// two dimensions in a grid, up and down in a stack.
-fn arrow_target(
-    ui: &Ui,
-    index: usize,
-    count: usize,
-    columns: usize,
-    layout: SwatchLayout,
-    usable: &dyn Fn(usize) -> bool,
-) -> Option<usize> {
-    let step: Option<isize> = ui.input(|input| {
-        let grid = layout == SwatchLayout::Grid;
-        if input.key_pressed(Key::ArrowRight) && grid {
-            Some(1)
-        } else if input.key_pressed(Key::ArrowLeft) && grid {
-            Some(-1)
-        } else if input.key_pressed(Key::ArrowDown) {
-            Some(columns.cast_signed())
-        } else if input.key_pressed(Key::ArrowUp) {
-            Some(-columns.cast_signed())
-        } else {
-            None
-        }
-    });
-    if let Some(step) = step {
-        let mut at = index.cast_signed() + step;
-        while at >= 0 && at < count.cast_signed() {
-            if usable(at.cast_unsigned()) {
-                return Some(at.cast_unsigned());
-            }
-            at += step;
-        }
-        return None;
-    }
-    if ui.input(|input| input.key_pressed(Key::Home)) {
-        return (0..count).find(|at| usable(*at));
-    }
-    if ui.input(|input| input.key_pressed(Key::End)) {
-        return (0..count).rev().find(|at| usable(*at));
-    }
-    None
 }
 
 /// A swatch item's ring: the strong border on hover, the text color while picked, and the focus
