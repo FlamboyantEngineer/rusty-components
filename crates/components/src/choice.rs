@@ -1,8 +1,10 @@
 //! Checkbox, radio, switch and segmented choice: picking among values (`specs/CHOICE.md`).
 
+use std::sync::Arc;
+
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
-    Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Galley, Id, Key, Rect, Response, Role, Sense,
+    Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -44,13 +46,12 @@ fn note_sibling(ui: &Ui, kind: &'static str) {
     crate::common::memory::keep_drawn(ui.ctx(), id, at);
 }
 
-/// A mark-then-label row filling a list's width: its label ends in an ellipsis instead of
+/// What makes a mark-then-label row fill a list's width: its label ends in an ellipsis instead of
 /// wrapping, before `trailing` in the muted small text at the row's end.
 #[derive(Clone, Copy)]
 pub(crate) struct FullRow<'a> {
     pub width: f32,
     pub trailing: Option<&'a str>,
-    pub enabled: bool,
 }
 
 /// `.ui-facet-list__count { padding-inline-start: 8px }`.
@@ -58,69 +59,119 @@ const TRAILING_GAP: f32 = 8.0;
 /// `.ui-checkbox { gap: 6px }`.
 pub(crate) const MARK_GAP: f32 = 6.0;
 
-/// Allocates a mark-then-label row as tall as a control of `size` and paints the label, as wide
-/// as its parts or as `full` says.
-pub(crate) fn mark_row(
+/// A mark before its label, in a row as tall as a control of `size` or as its wrapped label.
+pub(crate) struct MarkRow<'l> {
+    /// The id the row is pressed by, or `None` for the next one of the `Ui`.
+    pub id: Option<Id>,
+    pub size: Size,
+    pub mark: Vec2,
+    pub gap: f32,
+    pub label: &'l WidgetText,
+    /// How the row fills a list's width, or `None` for one as wide as its parts.
+    pub full: Option<FullRow<'l>>,
+    pub sense: Sense,
+    pub enabled: bool,
+}
+
+impl MarkRow<'_> {
+    /// The text at the row's end, laid out.
+    fn trailing(&self, ui: &Ui, theme: &Theme) -> Option<Arc<Galley>> {
+        let text = self.full?.trailing?;
+        let font = theme.font(theme.tokens.font_size_sm, Weight::Regular);
+        Some(galley(ui, text, font))
+    }
+
+    /// Lays the label out in the room the row leaves beside the mark. `.ui-checkbox`: a label that
+    /// wraps makes the row taller (RC-CHECKBOX-1.4).
+    pub fn text(&self, ui: &Ui, theme: &Theme) -> Arc<Galley> {
+        let font = theme.control_font(self.size, Weight::Regular);
+        let beside = self.mark.x + self.gap;
+        let Some(full) = self.full else {
+            let room = ui.available_width() - beside;
+            return wrapping_galley(ui, self.label.clone(), font, room);
+        };
+        let end = self
+            .trailing(ui, theme)
+            .map_or(0.0, |text| text.size().x + TRAILING_GAP);
+        self.label.clone().into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            (full.width - beside - end).max(0.0),
+            egui::FontSelection::FontId(font),
+        )
+    }
+
+    /// Allocates the row and paints its label, `text`; returns the mark's place and the row's
+    /// response.
+    pub fn show(&self, ui: &mut Ui, text: Arc<Galley>, theme: &Theme) -> (Rect, Response) {
+        let has_label = !self.label.is_empty();
+        let room = if has_label {
+            self.gap + text.size().x
+        } else {
+            0.0
+        };
+        let height = self.size.control_height(theme.tokens).max(text.size().y);
+        let width = self.full.map_or(self.mark.x + room, |full| full.width);
+        let size = vec2(width, height);
+        let (rect, response) = match self.id {
+            Some(id) => {
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                (rect, ui.interact(rect, id, self.sense))
+            }
+            None => ui.allocate_exact_size(size, self.sense),
+        };
+        let response = crate::common::press::once(response);
+        let mark = Rect::from_min_size(
+            pos2(rect.min.x, rect.center().y - self.mark.y / 2.0),
+            self.mark,
+        );
+        if ui.is_rect_visible(rect) {
+            let fade = |color| {
+                if self.enabled {
+                    color
+                } else {
+                    theme.disabled(color)
+                }
+            };
+            if has_label {
+                let pos = Align2::LEFT_CENTER
+                    .anchor_size(pos2(mark.max.x + self.gap, rect.center().y), text.size())
+                    .min;
+                ui.painter().galley(pos, text, fade(theme.text()));
+            }
+            if let Some(text) = self.trailing(ui, theme) {
+                let pos = Align2::RIGHT_CENTER
+                    .anchor_size(rect.right_center(), text.size())
+                    .min;
+                ui.painter().galley(pos, text, fade(theme.muted()));
+            }
+        }
+        (mark, response)
+    }
+}
+
+/// The row of a checkbox, radio or switch on its own: its mark's place and its response.
+fn mark_row(
     ui: &mut Ui,
     size: Size,
     mark: Vec2,
     gap: f32,
     label: &WidgetText,
-    full: Option<FullRow<'_>>,
     theme: &Theme,
-) -> (Rect, Rect, Response) {
-    let tokens = theme.tokens;
-    let font = theme.control_font(size, Weight::Regular);
-    let trailing = full.and_then(|full| full.trailing).map(|text| {
-        let font = theme.font(tokens.font_size_sm, Weight::Regular);
-        galley(ui, text, font)
-    });
-    let text = match full {
-        Some(full) => {
-            let end = trailing
-                .as_ref()
-                .map_or(0.0, |text| text.size().x + TRAILING_GAP);
-            label.clone().into_galley(
-                ui,
-                Some(egui::TextWrapMode::Truncate),
-                (full.width - mark.x - gap - end).max(0.0),
-                egui::FontSelection::FontId(font),
-            )
-        }
-        // `.ui-checkbox`: a label that wraps makes the row taller (RC-CHECKBOX-1.4).
-        None => wrapping_galley(ui, label.clone(), font, ui.available_width() - mark.x - gap),
+) -> (Rect, Response) {
+    let enabled = ui.is_enabled();
+    let row = MarkRow {
+        id: None,
+        size,
+        mark,
+        gap,
+        label,
+        full: None,
+        sense: crate::common::click_sense(enabled),
+        enabled,
     };
-    let has_label = !label.is_empty();
-    let own = mark.x + if has_label { gap + text.size().x } else { 0.0 };
-    let width = full.map_or(own, |full| full.width);
-    let height = size.control_height(tokens).max(text.size().y);
-    let enabled = ui.is_enabled() && full.is_none_or(|full| full.enabled);
-    let sense = crate::common::click_sense(enabled);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
-    let response = crate::common::press::once(response);
-    let mark_rect = Rect::from_min_size(pos2(rect.min.x, rect.center().y - mark.y / 2.0), mark);
-    if ui.is_rect_visible(rect) {
-        let fade = |color| {
-            if enabled {
-                color
-            } else {
-                theme.disabled(color)
-            }
-        };
-        if has_label {
-            let pos = Align2::LEFT_CENTER
-                .anchor_size(pos2(mark_rect.max.x + gap, rect.center().y), text.size())
-                .min;
-            ui.painter().galley(pos, text, fade(theme.text()));
-        }
-        if let Some(text) = trailing {
-            let pos = Align2::RIGHT_CENTER
-                .anchor_size(rect.right_center(), text.size())
-                .min;
-            ui.painter().galley(pos, text, fade(theme.muted()));
-        }
-    }
-    (rect, mark_rect, response)
+    let text = row.text(ui, theme);
+    row.show(ui, text, theme)
 }
 
 /// Paints a checkbox's `mark` in `state` with its focus outline.
@@ -218,13 +269,12 @@ impl Checkbox<'_> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let side = self.size.mark_size(tokens);
-        let (_, mark, mut response) = mark_row(
+        let (mark, mut response) = mark_row(
             ui,
             self.size,
             Vec2::splat(side),
             MARK_GAP,
             &self.label,
-            None,
             &theme,
         );
         if crate::form::flips(ui, &response) {
@@ -331,6 +381,76 @@ pub(crate) fn paint_checkbox_mark(
     corner
 }
 
+/// What a radio's mark shows.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct RadioMark {
+    pub selected: bool,
+    pub invalid: bool,
+    pub hovered: bool,
+    pub enabled: bool,
+    pub read_only: bool,
+}
+
+/// Paints a radio's ring into `rect`, its transition named by the radio's `id`, and returns its
+/// corner for the focus outline.
+pub(crate) fn paint_radio_mark(
+    ui: &Ui,
+    id: Id,
+    rect: Rect,
+    look: RadioMark,
+    theme: &Theme,
+) -> CornerRadius {
+    let side = rect.width();
+    let fade = |color: Color32| {
+        if look.enabled {
+            color
+        } else {
+            theme.disabled(color)
+        }
+    };
+    let painter = ui.painter();
+    // `transition: border-width var(--ref-duration-fast)`: the ring thickens from 1 px to
+    // 30% of the mark as it is selected, and thins back; colors change at once
+    // (RC-CHOICE-1.2).
+    let thickness = crate::motion::toggle(
+        ui.ctx(),
+        id.with("ring"),
+        look.selected,
+        theme.tokens.duration_fast,
+        crate::motion::Ease::Smooth,
+    );
+    let width = 1.0 + thickness * (side * 0.3 - 1.0);
+    if look.selected {
+        // `border: calc(size * 0.3) solid var(--ref-accent); background: var(--ref-on-fill)`.
+        painter.circle_filled(rect.center(), side / 2.0, fade(theme.accent()));
+        painter.circle_filled(rect.center(), side / 2.0 - width, fade(theme.on_fill()));
+    } else {
+        let border = if look.invalid {
+            theme.tokens.danger.color()
+        } else if look.hovered {
+            theme.accent_ink()
+        } else {
+            theme.border_strong()
+        };
+        painter.circle_filled(rect.center(), side / 2.0, fade(theme.canvas()));
+        let stroke = Stroke::new(width, fade(border));
+        let radius = side / 2.0 - width / 2.0;
+        if look.read_only {
+            // `border-style: dashed` around the ring.
+            let points: Vec<_> = (0..=32)
+                .map(|step| {
+                    let angle = step as f32 / 32.0 * std::f32::consts::TAU;
+                    rect.center() + radius * vec2(angle.cos(), angle.sin())
+                })
+                .collect();
+            painter.extend(egui::Shape::dashed_line(&points, stroke, 2.0, 2.0));
+        } else {
+            painter.circle_stroke(rect.center(), radius, stroke);
+        }
+    }
+    CornerRadius::from((side / 2.0) as u8)
+}
+
 /// A radio button: picks `value` into `current` (RC-CHOICE-1). Lay several out in a row or a
 /// column for a choice group.
 #[must_use = "add it with `ui.add(radio)`"]
@@ -375,8 +495,7 @@ fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, current: bool) -> Res
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let mark_side = size.mark_size(tokens);
-    let (_, mark, mut response) =
-        mark_row(ui, size, Vec2::splat(mark_side), 6.0, label, None, &theme);
+    let (mark, mut response) = mark_row(ui, size, Vec2::splat(mark_side), MARK_GAP, label, &theme);
     let picked = crate::form::flips(ui, &response);
     if picked && !current {
         response.mark_changed();
@@ -387,44 +506,104 @@ fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, current: bool) -> Res
         WidgetInfo::selected(Role::RadioButton, enabled, selected, label.text())
     });
     if ui.is_rect_visible(mark) {
-        let painter = ui.painter();
-        let border = if selected {
-            theme.accent()
-        } else if response.hovered() {
-            theme.accent_ink()
-        } else {
-            theme.border_strong()
+        let look = RadioMark {
+            selected,
+            hovered: response.hovered(),
+            enabled,
+            ..RadioMark::default()
         };
-        let fade = |color: Color32| {
-            if enabled {
-                color
-            } else {
-                theme.disabled(color)
-            }
-        };
-        painter.circle(
-            mark.center(),
-            mark_side / 2.0 - 0.5,
-            fade(if selected {
-                theme.accent()
-            } else {
-                theme.canvas()
-            }),
-            Stroke::new(1.0, fade(border)),
-        );
-        if selected {
-            painter.circle_filled(mark.center(), mark_side / 5.0, fade(theme.on_fill()));
-        }
+        let corner = paint_radio_mark(ui, response.id, mark, look, &theme);
         if focus_visible(&response) {
-            paint_focus_outline(
-                ui,
-                mark,
-                CornerRadius::from((mark_side / 2.0) as u8),
-                &theme,
-            );
+            paint_focus_outline(ui, mark, corner, &theme);
         }
     }
     response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// A switch's track width, track height and thumb, in pixels (RC-SWITCH-1.1).
+pub(crate) fn switch_size(size: Size) -> (f32, f32, f32) {
+    match size {
+        Size::Xs => (22.0, 12.0, 6.0),
+        Size::Sm => (26.0, 14.0, 8.0),
+        Size::Md => (30.0, 18.0, 10.0),
+        Size::Lg => (34.0, 20.0, 12.0),
+    }
+}
+
+/// What a switch shows; `on` is `None` while its value is unset.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SwitchLook {
+    pub size: Size,
+    pub on: Option<bool>,
+    pub invalid: bool,
+    pub read_only: bool,
+    pub enabled: bool,
+}
+
+/// Paints a switch into `track`, with the ring of a press and the outline of keyboard focus on
+/// `response`, which also names the thumb's slide.
+pub(crate) fn paint_switch(
+    ui: &Ui,
+    track: Rect,
+    response: &Response,
+    look: SwitchLook,
+    theme: &Theme,
+) {
+    let (_, _, thumb) = switch_size(look.size);
+    let fade = |color: Color32| {
+        if look.enabled {
+            color
+        } else {
+            theme.disabled(color)
+        }
+    };
+    let on = look.on == Some(true);
+    let border = if look.invalid {
+        theme.tokens.danger.color()
+    } else if response.hovered() && !look.read_only {
+        theme.accent_ink()
+    } else if on {
+        theme.accent()
+    } else {
+        theme.border_strong()
+    };
+    let fill = if on { theme.accent() } else { theme.surface() };
+    let painter = ui.painter();
+    let corner = rusty_theme::radius(track.height() / 2.0);
+    painter.rect_filled(track, corner, fade(fill));
+    let stroke = Stroke::new(1.0, fade(border));
+    paint_border(painter, track, corner, stroke, look.read_only);
+    // `.ui-switch[data-pressed]`.
+    if response.is_pointer_button_down_on() && !look.read_only {
+        paint_focus_inset(painter, track, corner, theme);
+    }
+    let inset = (track.height() - 2.0 - thumb) / 2.0;
+    let target = match look.on {
+        Some(true) => 1.0,
+        Some(false) => 0.0,
+        None => 0.5,
+    };
+    // `.ui-switch__thumb { transition: inset-inline-start var(--ref-duration-fast) }`.
+    let travel = crate::motion::tween(
+        ui.ctx(),
+        response.id.with("thumb"),
+        target,
+        theme.tokens.duration_fast,
+        crate::motion::Ease::Smooth,
+    );
+    let left = track.min.x + 1.0 + inset + travel * (track.width() - 2.0 - thumb - 2.0 * inset);
+    painter.circle_filled(
+        pos2(left + thumb / 2.0, track.center().y),
+        thumb / 2.0,
+        fade(if on {
+            theme.on_fill()
+        } else {
+            theme.border_strong()
+        }),
+    );
+    if focus_visible(response) {
+        paint_focus_outline(ui, track, corner, theme);
+    }
 }
 
 /// A switch: a track with a sliding thumb before its label, flipping `on` (RC-SWITCH-1).
@@ -464,13 +643,8 @@ impl Widget for Switch<'_> {
 impl Switch<'_> {
     fn draw(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
-        let (track_width, track_height, thumb) = match self.size {
-            Size::Xs => (22.0, 12.0, 6.0),
-            Size::Sm => (26.0, 14.0, 8.0),
-            Size::Md => (30.0, 18.0, 10.0),
-            Size::Lg => (34.0, 20.0, 12.0),
-        };
-        let (_, track, mut response) = mark_row(
+        let (track_width, track_height, _) = switch_size(self.size);
+        let (track, mut response) = mark_row(
             ui,
             self.size,
             vec2(track_width, track_height),
@@ -489,57 +663,14 @@ impl Switch<'_> {
             WidgetInfo::selected(Role::Switch, enabled, on, self.label.text())
         });
         if ui.is_rect_visible(track) {
-            let fade = |color: Color32| {
-                if enabled {
-                    color
-                } else {
-                    theme.disabled(color)
-                }
+            let look = SwitchLook {
+                size: self.size,
+                on: Some(on),
+                invalid: false,
+                read_only: false,
+                enabled,
             };
-            let border = if response.hovered() {
-                theme.accent_ink()
-            } else if on {
-                theme.accent()
-            } else {
-                theme.border_strong()
-            };
-            let fill = if on { theme.accent() } else { theme.surface() };
-            let painter = ui.painter();
-            let corner = rusty_theme::radius(track_height / 2.0);
-            painter.rect(
-                track,
-                corner,
-                fade(fill),
-                Stroke::new(1.0, fade(border)),
-                StrokeKind::Inside,
-            );
-            if response.is_pointer_button_down_on() {
-                paint_focus_inset(painter, track, corner, &theme);
-            }
-            let inset = (track_height - 2.0 - thumb) / 2.0;
-            // `.ui-switch__thumb { transition: inset-inline-start var(--ref-duration-fast) }`.
-            let travel = crate::motion::toggle(
-                ui.ctx(),
-                response.id.with("thumb"),
-                on,
-                theme.tokens.duration_fast,
-                crate::motion::Ease::Smooth,
-            );
-            let left =
-                track.min.x + 1.0 + inset + travel * (track_width - 2.0 - thumb - 2.0 * inset);
-            let center = pos2(left + thumb / 2.0, track.center().y);
-            painter.circle_filled(
-                center,
-                thumb / 2.0,
-                fade(if on {
-                    theme.on_fill()
-                } else {
-                    theme.border_strong()
-                }),
-            );
-            if focus_visible(&response) {
-                paint_focus_outline(ui, track, corner, &theme);
-            }
+            paint_switch(ui, track, &response, look, &theme);
         }
         response.on_hover_cursor(CursorIcon::PointingHand)
     }

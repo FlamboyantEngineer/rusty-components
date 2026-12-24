@@ -5,11 +5,12 @@ use std::collections::BTreeSet;
 
 use egui::{
     Color32, CornerRadius, Event, FontId, Id, IdSalt, Key, Modifiers, Rect, Response, Sense,
-    Stroke, StrokeKind, TextEdit, Ui, accesskit, pos2, vec2,
+    Stroke, StrokeKind, Ui, accesskit, pos2, vec2,
 };
 use rusty_theme::{Theme, Weight};
 
 use crate::common::rove::Group;
+use crate::common::text_edit::{BareText, select_all};
 use crate::{
     Glyph, SelectionMode, Tone,
     common::{focus_visible, paint_focus_halo},
@@ -662,34 +663,19 @@ impl TagsLayout<'_, '_> {
             .rect_stroke(frame, corner, Stroke::new(1.0, border), StrokeKind::Inside);
         if edit.focus {
             ui.memory_mut(|memory| memory.request_focus(editor_id));
-            let mut state =
-                egui::text_edit::TextEditState::load(ui.ctx(), editor_id).unwrap_or_default();
-            state
-                .cursor
-                .set_char_range(Some(egui::text::CCursorRange::two(
-                    egui::text::CCursor::new(0),
-                    egui::text::CCursor::new(edit.draft.chars().count()),
-                )));
-            state.store(ui.ctx(), editor_id);
+            select_all(ui, editor_id, edit.draft);
         }
         let inner = frame.shrink2(vec2(5.0, 1.0));
         let line = crate::common::edit_line(ui, &self.look.font);
         let text_rect = Rect::from_center_size(inner.center(), vec2(inner.width(), line));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
-        crate::common::typing::before_edit(ui, editor_id, edit.draft);
-        let response = TextEdit::singleline(edit.draft)
-            .id(editor_id)
-            .interactive(ui.is_enabled())
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin::ZERO)
-            .font(self.look.font.clone())
-            .text_color(theme.text())
-            .desired_width(text_rect.width())
-            .return_key(None)
-            .show(&mut child)
-            .response
-            .response;
-        crate::common::reveal_focus_at(&response, frame);
+        let look = BareText {
+            color: Some(theme.text()),
+            enabled: ui.is_enabled(),
+            frame: Some(frame),
+            ..BareText::new(editor_id, &self.look.font, text_rect.width())
+        };
+        let response = look.show(&mut child, edit.draft).response.response;
         let tag = self
             .tags
             .get(edit.index)

@@ -36,7 +36,8 @@ input/content parts, native form reset and the typed-text value of `ComboboxFiel
   (an optional heading over options). A row is at least a control tall with `2px 8px` padding;
   the icon comes 8 px before the label, the description sits under the label in the small muted
   type. The highlighted row takes the hover fill; the selected row's label takes the accent ink;
-  a disabled row is faded and cannot be picked.
+  a disabled row is faded and cannot be picked. A list of more than 100 rows draws, and hands to
+  assistive technology, only those near the view and the highlighted one, as RC-SELECT-FIELD-3.7.
 - **2.2** `default_items` are filtered by the typed text (labels containing it, ignoring case and
   accents; sections left empty are dropped). `items` are shown as given, for a caller that filters them.
   `input_value` holds the text outside the combobox.

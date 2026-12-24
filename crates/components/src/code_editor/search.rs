@@ -89,6 +89,21 @@ mod tests {
         assert_eq!(find_matches("İx", "i̇x"), [0..3, 3..3][..1]);
     }
 
+    // RC-CODE-EDITOR-7.2: frames with the same source and query share one search.
+    #[test]
+    fn a_source_is_searched_once_per_query() {
+        let mut search = crate::code_editor::SearchMemory {
+            query: "a".to_owned(),
+            ..Default::default()
+        };
+        let first = search.matches("a b a");
+        assert_eq!(*first, [0..1, 4..5]);
+        assert!(std::sync::Arc::ptr_eq(&first, &search.matches("a b a")));
+        assert_eq!(*search.matches("b a"), vec![2..3; 1], "another source");
+        search.query = "b".to_owned();
+        assert_eq!(*search.matches("b a"), vec![0..1; 1], "another query");
+    }
+
     #[test]
     fn replace_all_is_one_edit() {
         let source = "a b a";

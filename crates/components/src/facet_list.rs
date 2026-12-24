@@ -5,7 +5,7 @@ use egui::{Align, CursorIcon, Layout, Response, Role, Sense, Ui, UiBuilder, Vec2
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::button::{Button, Variant};
-use crate::choice::{CheckMark, FullRow, MARK_GAP, mark_row, paint_focused_mark};
+use crate::choice::{CheckMark, FullRow, MARK_GAP, MarkRow, paint_focused_mark};
 use crate::common::access::{accesskit_node, widget_info};
 use crate::common::galley;
 use crate::heading::next_level;
@@ -362,14 +362,22 @@ fn facet_option(
 ) -> Response {
     let count = option.count.map(|count| format_count(count as f64));
     let enabled = ui.is_enabled() && !option.disabled;
-    let full = FullRow {
-        width,
-        trailing: count.as_deref(),
+    let label = option.label.as_str().into();
+    let row = MarkRow {
+        id: None,
+        size: Size::Sm,
+        mark: Vec2::splat(Size::Sm.mark_size(theme.tokens)),
+        gap: MARK_GAP,
+        label: &label,
+        full: Some(FullRow {
+            width,
+            trailing: count.as_deref(),
+        }),
+        sense: crate::common::click_sense(enabled),
         enabled,
     };
-    let side = Vec2::splat(Size::Sm.mark_size(theme.tokens));
-    let label = option.label.as_str().into();
-    let (_, mark, response) = mark_row(ui, Size::Sm, side, MARK_GAP, &label, Some(full), theme);
+    let text = row.text(ui, theme);
+    let (mark, response) = row.show(ui, text, theme);
     let checked = value.contains(&option.value);
     let name = match &count {
         // `labelWithCount`

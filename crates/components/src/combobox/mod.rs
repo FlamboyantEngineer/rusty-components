@@ -6,13 +6,14 @@ mod field;
 use std::borrow::Cow;
 
 use egui::{
-    Align, Event, Id, ImeEvent, Key, Layout, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui,
-    UiBuilder, Vec2, WidgetInfo, accesskit::Role, pos2, text::CCursor, text::CCursorRange, vec2,
+    Align, Event, Id, ImeEvent, Key, Layout, Modifiers, Rect, Response, Sense, Shape, Ui,
+    UiBuilder, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 pub use field::{ComboboxField, ComboboxFieldResponse};
 
+use crate::common::text_edit::{BareText, select_chars};
 use crate::{
     Glyph, PickerEntry, PickerOption, Spinner, TextMatchQuery,
     common::{focus_visible, press::pressed_on},
@@ -461,7 +462,7 @@ impl Run {
         &mut self,
         ui: &Ui,
         input_id: Id,
-        output: egui::text_edit::TextEditOutput,
+        output: &egui::text_edit::TextEditOutput,
         source: Option<&[PickerEntry]>,
     ) {
         let typed = self.text.chars().count();
@@ -475,12 +476,7 @@ impl Run {
         self.memory.highlight = Some(RowKey::Option(option.id.clone()));
         if !rest.is_empty() {
             self.text.push_str(rest);
-            let mut state = output.state;
-            state.cursor.set_char_range(Some(CCursorRange::two(
-                CCursor::new(typed),
-                CCursor::new(self.text.chars().count()),
-            )));
-            state.store(ui.ctx(), input_id);
+            select_chars(ui, input_id, typed..self.text.chars().count());
         }
     }
 
@@ -803,30 +799,17 @@ impl Combobox<'_> {
         };
         let text_color = self.text_color(&theme, editable);
         let before = run.text.clone();
-        crate::common::typing::before_edit(&entry, input_id, &before);
         // Read-only, the text takes focus to be read and copied, and no edit (RC-COMBOBOX-1.3).
-        let mut fixed = before.as_str();
-        let buffer: &mut dyn egui::TextBuffer = if editable { &mut run.text } else { &mut fixed };
-        let mut edit = TextEdit::singleline(buffer)
-            .id(input_id)
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin::ZERO)
-            .font(font.clone())
-            .text_color(text_color)
-            .desired_width(input_width)
-            .min_size(vec2(input_width, line_height.min(height)))
-            .align(egui::Align2::LEFT_CENTER)
-            .return_key(None)
-            .interactive(enabled);
-        if let Some(placeholder) = &self.placeholder {
-            edit = edit.hint_text(crate::common::placeholder(
-                &entry,
-                placeholder.as_str(),
-                &font,
-                theme.muted(),
-            ));
-        }
-        let output = edit.show(&mut entry);
+        let look = BareText {
+            color: Some(text_color),
+            placeholder: self.placeholder.as_deref(),
+            min_size: vec2(input_width, line_height.min(height)),
+            align: Some(egui::Align2::LEFT_CENTER),
+            enabled,
+            locked: !editable,
+            ..BareText::new(input_id, &font, input_width)
+        };
+        let output = look.show(&mut entry, &mut run.text);
         let response = output.response.response.clone();
         crate::common::reveal_focus(&response);
         let entry_height = entry.min_rect().height();
@@ -840,7 +823,7 @@ impl Combobox<'_> {
             let query = run.text.clone();
             run.memory.highlight = None;
             let completions = (self.completes_inline && inserts).then(|| shown_for(&query));
-            run.complete_inline(ui, input_id, output, completions.as_deref());
+            run.complete_inline(ui, input_id, &output, completions.as_deref());
             run.follow_typing(&mut self.value, query, &before, self.menu_trigger);
         }
         if response.gained_focus() && self.menu_trigger == MenuTrigger::Focus && editable {

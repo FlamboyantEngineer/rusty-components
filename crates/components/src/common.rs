@@ -12,6 +12,8 @@ pub(crate) mod chord;
 pub(crate) mod drag;
 pub(crate) mod drop_spot;
 pub(crate) mod file_drop;
+#[cfg(any(feature = "code", feature = "rich-text"))]
+pub(crate) mod hidden;
 pub(crate) mod keys;
 pub(crate) mod layer;
 pub(crate) mod memory;
@@ -19,6 +21,7 @@ pub(crate) mod press;
 pub(crate) mod reveal;
 pub(crate) mod rove;
 pub(crate) mod selection;
+pub(crate) mod text_edit;
 pub(crate) mod touch;
 pub(crate) mod typing;
 

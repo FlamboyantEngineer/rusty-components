@@ -1,12 +1,9 @@
 //! Masked text field: a text field with a fixed token mask (`specs/MASKED-TEXT-FIELD.md`, after
 //! ui-components' `MaskedTextField`).
 
-use egui::{
-    Event, Id, ImeEvent, Key, Modifiers, Ui,
-    text::{CCursor, CCursorRange},
-    text_edit::TextEditState,
-};
+use egui::{Event, Id, ImeEvent, Key, Modifiers, Ui, text_edit::TextEditState};
 
+use crate::common::text_edit::set_caret;
 use crate::{
     Issue, TextField, TextFieldResponse, Validity,
     common::typing::leave_text,
@@ -288,15 +285,6 @@ fn take_repeated_deletion(events: &mut Vec<Event>) -> Option<Key> {
     deletion(typing.next()?.1)?;
     events.remove(at);
     Some(key)
-}
-
-/// Puts the caret of the text edit `control` after `at` characters.
-pub(crate) fn set_caret(ui: &Ui, control: Id, at: usize) {
-    let mut state = TextEditState::load(ui.ctx(), control).unwrap_or_default();
-    state
-        .cursor
-        .set_char_range(Some(CCursorRange::one(CCursor::new(at))));
-    state.store(ui.ctx(), control);
 }
 
 /// The text control's caret, in characters, when nothing is selected.

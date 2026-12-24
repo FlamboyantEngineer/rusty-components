@@ -7,17 +7,15 @@ mod rules;
 mod text;
 
 use egui::{
-    CursorIcon, EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Stroke, TextEdit, Ui, Vec2,
-    WidgetInfo, pos2,
-    text::{CCursor, CCursorRange},
-    text_edit::TextEditState,
-    vec2,
+    CursorIcon, EventFilter, Id, Key, Modifiers, Rect, Response, Sense, Stroke, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 pub use decimal::{Decimal, DecimalError, Rounding};
 pub use rules::CommitBehavior;
 
+use crate::common::text_edit::{BareText, set_caret};
 use crate::{
     Glyph,
     field::{
@@ -465,42 +463,24 @@ impl<'a> NumberField<'a> {
             vec2((input_rect.width() - 16.0).max(0.0), row_height),
         );
         let before = draft.text.clone();
-        crate::common::typing::before_edit(ui, control_id, &draft.text);
         // Shown read-only, the text offers assistive technology no edit (RC-NUMBER-FIELD-4.4).
-        let mut shown_text = before.as_str();
-        let mut edit = if self.read_only {
-            TextEdit::singleline(&mut shown_text)
-        } else {
-            TextEdit::singleline(&mut draft.text)
-        };
-        edit = edit
-            .id(control_id)
-            .font(font.clone())
-            .text_color(text_color)
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin::ZERO)
-            .desired_width(text_rect.width())
-            .return_key(None)
-            .interactive(editable || self.read_only && ui.is_enabled())
-            .event_filter(EventFilter {
+        let look = BareText {
+            color: Some(text_color),
+            placeholder: self.placeholder.as_deref(),
+            keys: Some(EventFilter {
                 horizontal_arrows: true,
                 vertical_arrows: true,
                 escape: true,
                 tab: false,
-            });
-        if let Some(placeholder) = &self.placeholder {
-            edit = edit.hint_text(crate::common::placeholder(
-                ui,
-                placeholder,
-                &font,
-                theme.muted(),
-            ));
-        }
-        let mut response = ui.put(text_rect, edit);
-        crate::common::reveal_focus_at(&response, group);
-        if self.read_only {
-            response = crate::input_group::unchanged(response);
-        }
+            }),
+            enabled: editable || self.read_only && ui.is_enabled(),
+            locked: self.read_only,
+            frame: Some(group),
+            ..BareText::new(control_id, &font, text_rect.width())
+        };
+        let mut response = ui.put(text_rect, |ui: &mut Ui| {
+            look.show(ui, &mut draft.text).response.response
+        });
         let parsed = if draft.edited || draft.text != before {
             text::read(&draft.text)
         } else {
@@ -721,10 +701,7 @@ impl FieldKeys {
 /// Puts the caret after `text`, which the field wrote in place of what was typed, as a browser
 /// does when an input's value is set (RC-NUMBER-FIELD-2.6).
 fn caret_to_end(ui: &Ui, control_id: Id, text: &str) {
-    let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
-    let end = CCursor::new(text.chars().count());
-    state.cursor.set_char_range(Some(CCursorRange::one(end)));
-    state.store(ui.ctx(), control_id);
+    set_caret(ui, control_id, text.chars().count());
 }
 
 /// A step button: the surface fill, a border toward the input, hover and press fills, and the

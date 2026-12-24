@@ -8,7 +8,7 @@ use std::borrow::Cow;
 
 use egui::{
     Color32, Context, Frame, Id, Key, KeyboardShortcut, Margin, Modifiers, Order, Rect, Response,
-    Sense, Stroke, TextEdit, Ui, UiBuilder,
+    Sense, Stroke, Ui, UiBuilder,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -20,6 +20,7 @@ pub use entries::{Command, CommandEntry, CommandFilter, rank_commands};
 use entries::{commands_in, find_command, resolve_page};
 
 use crate::common::access::accesskit_node;
+use crate::common::text_edit::BareText;
 use crate::{
     Button, CloseReason, Glyph, Menu, MenuItem, Spinner, TextMatchQuery, Variant,
     overlay::{Focus, blocking_layer, fade, stack_touch, take_escape},
@@ -496,20 +497,15 @@ fn search_row(
         let font = theme.font(font_size, Weight::Regular);
         let line = crate::common::edit_line(ui, &font);
         let margin = ((height - line) / 2.0).max(0.0);
-        let hint = crate::common::placeholder(ui, placeholder, &font, theme.muted());
-        crate::common::typing::before_edit(ui, search_id, &state.query);
-        let edit = TextEdit::singleline(&mut state.query)
-            .id(search_id)
-            .interactive(ui.is_enabled())
-            .frame(Frame::NONE)
-            .font(font)
-            .text_color(theme.text())
-            .hint_text(hint)
-            .return_key(None)
-            .margin(Margin::symmetric(0, margin as i8))
-            .desired_width((row_width - 12.0 - 18.0 - 8.0 - 12.0).max(0.0))
-            .show(ui);
-        let response = edit.response;
+        let width = (row_width - 12.0 - 18.0 - 8.0 - 12.0).max(0.0);
+        let look = BareText {
+            color: Some(theme.text()),
+            placeholder: Some(placeholder),
+            margin: Margin::symmetric(0, margin as i8),
+            enabled: ui.is_enabled(),
+            ..BareText::new(search_id, &font, width)
+        };
+        let response = look.show(ui, &mut state.query).response;
         if state.focus_search > 0 {
             response.request_focus();
             state.focus_search -= 1;

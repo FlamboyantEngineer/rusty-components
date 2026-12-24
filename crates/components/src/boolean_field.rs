@@ -9,7 +9,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     SegmentedChoice, Select,
-    choice::{CheckMark, paint_checkbox_mark},
+    choice::{CheckMark, SwitchLook, paint_checkbox_mark, paint_switch, switch_size},
     common::{focus_visible, galley},
     field::Issue,
     field_value::{
@@ -288,13 +288,7 @@ impl Look {
     ) -> Control<Option<bool>> {
         let theme = Theme::of(ui);
         let size = self.size;
-        // The Switch's one size scale (RC-SWITCH-1).
-        let (track_width, track_height, thumb) = match size {
-            Size::Xs => (22.0, 12.0, 6.0),
-            Size::Sm => (26.0, 14.0, 8.0),
-            Size::Md => (30.0, 18.0, 10.0),
-            Size::Lg => (34.0, 20.0, 12.0),
-        };
+        let (track_width, track_height, _) = switch_size(size);
         // A switch shows its state by position; only unset gets a caption (RC-BOOLEAN-FIELD-1.3).
         let caption = value.is_none().then(|| {
             galley(
@@ -319,64 +313,28 @@ impl Look {
         response.widget_info(|| {
             WidgetInfo::selected(Role::Switch, enabled, value == Some(true), &label)
         });
-        let fade = |color: Color32| {
-            if enabled {
-                color
-            } else {
-                theme.disabled(color)
-            }
+        let look = SwitchLook {
+            size,
+            on: value,
+            invalid: state.invalid,
+            read_only: self.read_only,
+            enabled,
         };
-        let on = value == Some(true);
-        let border = if state.invalid {
-            theme.tokens.danger.color()
-        } else if response.hovered() && !self.read_only {
-            theme.accent_ink()
-        } else if on {
-            theme.accent()
-        } else {
-            theme.border_strong()
-        };
-        let painter = ui.painter();
-        let corner = rusty_theme::radius(track_height / 2.0);
-        let fill = if on { theme.accent() } else { theme.surface() };
-        painter.rect_filled(track, corner, fade(fill));
-        let stroke = Stroke::new(1.0, fade(border));
-        crate::choice::paint_border(painter, track, corner, stroke, self.read_only);
-        let inset = (track_height - 2.0 - thumb) / 2.0;
-        let target = match value {
-            Some(true) => 1.0,
-            Some(false) => 0.0,
-            None => 0.5,
-        };
-        let travel = crate::motion::tween(
-            ui.ctx(),
-            id.with("travel"),
-            target,
-            theme.tokens.duration_fast,
-            crate::motion::Ease::Smooth,
-        );
-        let left = track.min.x + 1.0 + inset + travel * (track_width - 2.0 - thumb - 2.0 * inset);
-        painter.circle_filled(
-            pos2(left + thumb / 2.0, track.center().y),
-            thumb / 2.0,
-            fade(if on {
-                theme.on_fill()
-            } else {
-                theme.border_strong()
-            }),
-        );
+        paint_switch(ui, track, &response, look, &theme);
         if let Some(caption) = caption {
             let pos = Align2::LEFT_CENTER
                 .anchor_size(pos2(track.max.x + 8.0, row.center().y), caption.size())
                 .min;
-            painter.galley(pos, caption, fade(theme.text()));
+            let color = if enabled {
+                theme.text()
+            } else {
+                theme.disabled(theme.text())
+            };
+            ui.painter().galley(pos, caption, color);
             // While unset, the caption describes the switch, which reports only on and off.
             let unset = self.unset_label.clone();
             ui.ctx()
                 .accesskit_node_builder(id, |node| node.set_description(unset));
-        }
-        if focus_visible(&response) {
-            crate::choice::paint_focus_outline(ui, track, corner, &theme);
         }
         let focus_within = response.has_focus();
         Control {

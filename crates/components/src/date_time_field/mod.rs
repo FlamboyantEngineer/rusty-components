@@ -1020,7 +1020,9 @@ impl DateTimeField<'_> {
         {
             correct_parts(ui, &mut run.memory, moments, pass.cycle);
         }
-        let did_commit = (run.enter || left || run.commit_now)
+        // Locking the field takes its focus, which commits nothing (RC-FIELD-6.7).
+        let did_commit = pass.editable
+            && (run.enter || left || run.commit_now)
             && own.is_none()
             && run.memory.committed.as_ref() != Some(&key);
         let empty = key.is_empty() && !filled.incomplete;

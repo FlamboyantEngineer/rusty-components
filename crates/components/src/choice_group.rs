@@ -5,15 +5,17 @@
 use std::hash::Hash;
 
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Id, Rect, Response, RichText, Role, Sense, Stroke,
-    StrokeKind, Ui, WidgetInfo, WidgetText, accesskit, pos2, vec2,
+    CursorIcon, Id, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+    WidgetText, accesskit, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::rove::{Group, focus_clicked};
 use crate::{
-    choice::{CheckMark, paint_checkbox_mark, paint_focus_outline},
-    common::{focus_visible, wrapping_galley},
+    choice::{
+        CheckMark, MarkRow, RadioMark, paint_checkbox_mark, paint_focus_outline, paint_radio_mark,
+    },
+    common::focus_visible,
     field::Issue,
     field_value::{
         Control, ControlState, FieldOptions, PickResponse, PickRules, Saved, field_option_setters,
@@ -294,12 +296,13 @@ fn radios<K: Clone + PartialEq + Hash>(
                 choice_id,
                 choice,
                 sense,
-                Mark::Radio {
+                Mark::Radio(RadioMark {
                     selected: is_selected,
                     invalid: state.invalid,
                     enabled,
                     read_only: look.read_only,
-                },
+                    ..RadioMark::default()
+                }),
                 RowLook {
                     size: look.size,
                     enabled,
@@ -343,22 +346,19 @@ fn radios<K: Clone + PartialEq + Hash>(
     }
 }
 
-/// The indicator a choice draws.
+/// A choice's indicator.
 #[derive(Clone, Copy, Debug)]
 enum Mark {
-    Radio {
-        selected: bool,
-        invalid: bool,
-        enabled: bool,
-        read_only: bool,
-    },
+    Radio(RadioMark),
     Check(CheckMark),
 }
 
 impl Mark {
     fn read_only(self) -> bool {
         match self {
-            Self::Radio { read_only, .. } | Self::Check(CheckMark { read_only, .. }) => read_only,
+            Self::Radio(RadioMark { read_only, .. }) | Self::Check(CheckMark { read_only, .. }) => {
+                read_only
+            }
         }
     }
 }
@@ -389,47 +389,31 @@ fn choice_row<K>(
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let mark_side = size.mark_size(tokens);
-    let font = theme.control_font(size, Weight::Regular);
-    let label = wrapping_galley(
-        ui,
-        choice.label.clone(),
-        font,
-        ui.available_width() - mark_side - 6.0,
-    );
-    let has_label = !choice.label.is_empty();
-    let width = mark_side + if has_label { 6.0 + label.size().x } else { 0.0 };
-    let height = size.control_height(tokens).max(label.size().y);
+    // A disabled choice dims its button only; its description stays readable.
+    let button = MarkRow {
+        id: Some(id),
+        size,
+        mark: vec2(mark_side, mark_side),
+        gap: 6.0,
+        label: &choice.label,
+        full: None,
+        sense,
+        enabled,
+    };
+    let text = button.text(ui, &theme);
     let response = ui
         .vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-            let response = crate::common::press::once(ui.interact(rect, id, sense));
-            let mark_rect = Rect::from_min_size(
-                pos2(rect.min.x, rect.center().y - mark_side / 2.0),
-                vec2(mark_side, mark_side),
-            );
-            // A disabled choice dims its button only; its description stays readable.
-            let fade = |color: Color32| {
-                if enabled {
-                    color
-                } else {
-                    theme.disabled(color)
+            let (mark_rect, response) = button.show(ui, text, &theme);
+            let hovered = response.hovered() && enabled;
+            let corner = match mark {
+                Mark::Check(state) => {
+                    paint_checkbox_mark(ui, mark_rect, CheckMark { hovered, ..state }, &theme)
+                }
+                Mark::Radio(state) => {
+                    paint_radio_mark(ui, id, mark_rect, RadioMark { hovered, ..state }, &theme)
                 }
             };
-            let corner = paint_mark(
-                ui,
-                response.id,
-                mark_rect,
-                mark,
-                response.hovered() && enabled,
-                &theme,
-            );
-            if has_label {
-                let pos = Align2::LEFT_CENTER
-                    .anchor_size(pos2(mark_rect.max.x + 6.0, rect.center().y), label.size())
-                    .min;
-                ui.painter().galley(pos, label, fade(theme.text()));
-            }
             if focus_visible(&response) {
                 paint_focus_outline(ui, mark_rect, corner, &theme);
             }
@@ -456,76 +440,6 @@ fn choice_row<K>(
         response.on_hover_cursor(CursorIcon::PointingHand)
     } else {
         response
-    }
-}
-
-/// Paints a choice's indicator and returns its corner for the focus outline.
-fn paint_mark(
-    ui: &Ui,
-    id: egui::Id,
-    rect: Rect,
-    mark: Mark,
-    hovered: bool,
-    theme: &Theme,
-) -> CornerRadius {
-    match mark {
-        Mark::Check(state) => paint_checkbox_mark(ui, rect, CheckMark { hovered, ..state }, theme),
-        Mark::Radio {
-            selected,
-            invalid,
-            enabled,
-            read_only,
-        } => {
-            let side = rect.width();
-            let fade = |color: Color32| {
-                if enabled {
-                    color
-                } else {
-                    theme.disabled(color)
-                }
-            };
-            let painter = ui.painter();
-            // `transition: border-width var(--ref-duration-fast)`: the ring thickens from 1 px to
-            // 30% of the mark as it is selected, and thins back; colors change at once
-            // (RC-CHOICE-GROUP-1.5).
-            let thickness = crate::motion::toggle(
-                ui.ctx(),
-                id.with("ring"),
-                selected,
-                theme.tokens.duration_fast,
-                crate::motion::Ease::Smooth,
-            );
-            let width = 1.0 + thickness * (side * 0.3 - 1.0);
-            if selected {
-                // `border: calc(size * 0.3) solid var(--ref-accent); background: var(--ref-on-fill)`.
-                painter.circle_filled(rect.center(), side / 2.0, fade(theme.accent()));
-                painter.circle_filled(rect.center(), side / 2.0 - width, fade(theme.on_fill()));
-            } else {
-                let border = if invalid {
-                    theme.tokens.danger.color()
-                } else if hovered {
-                    theme.accent_ink()
-                } else {
-                    theme.border_strong()
-                };
-                painter.circle_filled(rect.center(), side / 2.0, fade(theme.canvas()));
-                let stroke = Stroke::new(width, fade(border));
-                let radius = side / 2.0 - width / 2.0;
-                if read_only {
-                    // `border-style: dashed` around the ring.
-                    let points: Vec<_> = (0..=32)
-                        .map(|step| {
-                            let angle = step as f32 / 32.0 * std::f32::consts::TAU;
-                            rect.center() + radius * vec2(angle.cos(), angle.sin())
-                        })
-                        .collect();
-                    painter.extend(egui::Shape::dashed_line(&points, stroke, 2.0, 2.0));
-                } else {
-                    painter.circle_stroke(rect.center(), radius, stroke);
-                }
-            }
-            CornerRadius::from((side / 2.0) as u8)
-        }
     }
 }
 

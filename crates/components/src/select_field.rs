@@ -9,6 +9,7 @@ use std::{borrow::Cow, collections::HashMap};
 
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::text_edit::BareText;
 use crate::{
     FieldReport, Glyph, Issue, PickerEntry, PickerOption, TreeNode, Validation,
     common::{focus_visible, galley, paint_focus_halo},
@@ -1301,22 +1302,15 @@ fn search_box(ui: &mut Ui, id: Id, text: &mut String, label: &str) -> bool {
             .max_rect(rect.shrink2(vec2(8.0, 0.0)))
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    let hint = crate::common::placeholder(&child, strings::SEARCH, &font, theme.muted());
-    crate::common::typing::before_edit(ui, id, text);
-    let response = child.add(
-        TextEdit::singleline(text)
-            .id(id)
-            .interactive(ui.is_enabled())
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin::ZERO)
-            .font(font)
-            .desired_width(width - 16.0)
-            .min_size(vec2(width - 16.0, height))
-            .align(egui::Align2::LEFT_CENTER)
-            .return_key(None)
-            .hint_text(hint),
-    );
-    crate::common::reveal_focus_at(&response, rect);
+    let look = BareText {
+        placeholder: Some(strings::SEARCH),
+        min_size: vec2(width - 16.0, height),
+        align: Some(egui::Align2::LEFT_CENTER),
+        enabled: ui.is_enabled(),
+        frame: Some(rect),
+        ..BareText::new(id, &font, width - 16.0)
+    };
+    let response = look.show(&mut child, text).response.response;
     let label = label.to_owned();
     ui.ctx().accesskit_node_builder(id, |node| {
         node.set_label(label.clone());

@@ -11,6 +11,7 @@ use super::{CodeDiagnostic, CodeEditor, CodeHover, CodeWrap, edit::normalize_lin
 use crate::{
     Button, Completion, CompletionAnswer, CompletionRequest, Density, Field, FieldContext,
     FieldReport, Issue, JsonSchema, LabelLayout, Severity, Validation, ValidationMode, Variant,
+    common::memory,
     field_value::{Baseline, Settled, Step, TextCheck, restore_button, smaller},
     json, strings,
 };
@@ -121,13 +122,14 @@ struct JsonReading {
 
 impl JsonReading {
     fn new(text: &str, indent: usize, with_tree: bool) -> Self {
+        let read = json::Read::new(text);
         Self {
             text: text.to_owned(),
             indent,
             with_tree,
-            error: json::find_error(text),
-            tree: with_tree.then(|| json::tree::parse_tree(text)).flatten(),
-            formattable: json::can_format(text, indent),
+            error: read.error,
+            tree: with_tree.then(|| read.tree()).flatten(),
+            formattable: read.can_format(indent),
         }
     }
 
@@ -150,15 +152,13 @@ impl JsonReading {
     }
 }
 
-/// What a code field keeps between frames.
+/// What a JSON field works out from its text, kept while the field is drawn.
 #[derive(Clone, Debug, Default)]
-struct Memory {
-    /// The last reading of JSON text.
-    json: Option<Arc<JsonReading>>,
+struct JsonMemory {
+    /// The last reading of the text.
+    reading: Option<Arc<JsonReading>>,
     /// What checking it found.
     check: Option<KeptCheck>,
-    /// The committed value while the caller does not control it, and the focus of the edit.
-    baseline: Baseline<String>,
 }
 
 /// A labelled code editor holding a string field's value, as ui-components' `CodeEditor` in its
@@ -447,8 +447,12 @@ impl<'a> CodeField<'a> {
         if self.value.contains('\r') {
             *self.value = normalize_line_breaks(self.value);
         }
-        let mut memory: Memory = crate::form::kept(ui, memory_id).unwrap_or_default();
-        let committed = memory.baseline.begin(
+        // The committed value while the caller does not control it, and the focus of the edit.
+        let mut baseline: Baseline<String> = crate::form::kept(ui, memory_id).unwrap_or_default();
+        let json_id = context.id.with("json");
+        let mut json_memory: JsonMemory =
+            memory::recall_drawn(ui.ctx(), json_id).unwrap_or_default();
+        let committed = baseline.begin(
             self.value,
             self.committed.map(str::to_owned),
             ui.memory(|memory| memory.has_focus(context.control_id)),
@@ -456,10 +460,15 @@ impl<'a> CodeField<'a> {
         let is_json = self.language.as_deref() == Some("json");
         let schema = self.schema.filter(|_| is_json);
         let with_tree = schema.is_some();
-        let reading =
-            is_json.then(|| JsonReading::of(&mut memory.json, self.value, self.indent, with_tree));
+        let reading = is_json
+            .then(|| JsonReading::of(&mut json_memory.reading, self.value, self.indent, with_tree));
         let check = reading.as_ref().map(|reading| {
-            KeptCheck::of(&mut memory.check, reading, self.first_line_number, schema)
+            KeptCheck::of(
+                &mut json_memory.check,
+                reading,
+                self.first_line_number,
+                schema,
+            )
         });
         let diagnostics: Vec<CodeDiagnostic> = check
             .iter()
@@ -577,7 +586,7 @@ impl<'a> CodeField<'a> {
             || ui.memory(|memory| memory.has_focus(context.control_id));
         let Settled {
             committed, dirty, ..
-        } = memory.baseline.settle(
+        } = baseline.settle(
             self.value,
             Step {
                 differs: *self.value != committed,
@@ -602,8 +611,14 @@ impl<'a> CodeField<'a> {
                 Some(check)
             }
             _ => is_json.then(|| {
-                let reading = JsonReading::of(&mut memory.json, self.value, self.indent, with_tree);
-                KeptCheck::of(&mut memory.check, &reading, self.first_line_number, schema)
+                let reading =
+                    JsonReading::of(&mut json_memory.reading, self.value, self.indent, with_tree);
+                KeptCheck::of(
+                    &mut json_memory.check,
+                    &reading,
+                    self.first_line_number,
+                    schema,
+                )
             }),
         };
         let mut issues: Vec<Issue> = check
@@ -633,7 +648,11 @@ impl<'a> CodeField<'a> {
             Validation::decide(self.required, self.value.trim().is_empty(), issues, false),
         );
 
-        ui.data_mut(|data| data.insert_temp(memory_id, memory));
+        if is_json {
+            memory::keep_drawn(ui.ctx(), json_id, json_memory);
+        }
+        let settled = baseline.is_start(self.value);
+        memory::keep_settled(ui.ctx(), memory_id, baseline, settled);
         if changed {
             response.mark_changed();
             ui.ctx().request_repaint();

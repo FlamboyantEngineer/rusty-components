@@ -4,20 +4,20 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::fmt;
+use std::ops::Range;
 
 use egui::{
-    Event, Id, Key, Modifiers, Rect, Response, Sense, Shape, TextEdit, Ui, UiBuilder, accesskit,
-    pos2, text_edit::TextEditState, vec2,
+    Event, Id, Key, Modifiers, Rect, Response, Sense, Shape, Ui, UiBuilder, accesskit, pos2,
+    text_edit::TextEditState, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::text_edit::{BareText, selected_bytes, set_caret};
 use crate::{
     FieldContext, FieldReport, Issue, SelectionMode, Tone, Validation,
     common::keys::{CommitRule, commit_keys},
     field::{FrameState, frame_shapes},
     field_value::{Baseline, FieldOptions, field_option_setters, restore_button, validation_shown},
-    input_group::{BareText, bare_edit},
-    masked_text_field::set_caret,
     strings,
     tag_group::{GAP, Tag, TagEditing, TagLook, TagsLayout, flow},
     text_match::fold_base,
@@ -449,7 +449,7 @@ impl<'a> TagsInput<'a> {
                     ..
                 } if modifiers.is_none() && caret_at_start => keys.to_last_tag = true,
                 Event::Paste(pasted) if self.rules.splits(pasted) => {
-                    let (start, end) = selection_bytes(ui, input_id, text);
+                    let Range { start, end } = selected_bytes(ui, input_id, text);
                     keys.entered = Some(format!(
                         "{}{pasted}{}",
                         text.get(..start).unwrap_or_default(),
@@ -757,37 +757,19 @@ impl<'a> TagsInput<'a> {
         let font = theme.control_font(size, Weight::Regular);
         let line = crate::common::edit_line(ui, &font);
         let text_color = if enabled { theme.text() } else { theme.muted() };
-        let hint = self
-            .placeholder
-            .as_ref()
-            .map(|placeholder| crate::common::placeholder(ui, placeholder, &font, theme.muted()));
-        crate::common::typing::before_edit(ui, input_id, &text);
         let before = text.clone();
         let mut child = ui.new_child(UiBuilder::new().max_rect(Rect::from_center_size(
             input_rect.center(),
             vec2(input_rect.width(), line),
         )));
-        let look_text = BareText {
-            id: input_id,
-            font: &font,
-            color: text_color,
-            width: input_rect.width(),
-            hint: hint.as_ref(),
+        let look = BareText {
+            color: Some(text_color),
+            placeholder: self.placeholder.as_deref(),
             enabled,
+            locked,
+            ..BareText::new(input_id, &font, input_rect.width())
         };
-        let input = if locked {
-            bare_edit(TextEdit::singleline(&mut before.as_str()), &look_text)
-                .return_key(None)
-                .show(&mut child)
-                .response
-                .response
-        } else {
-            bare_edit(TextEdit::singleline(&mut text), &look_text)
-                .return_key(None)
-                .show(&mut child)
-                .response
-                .response
-        };
+        let input = look.show(&mut child, &mut text).response.response;
         let bottom = input_rect
             .max
             .y
@@ -810,7 +792,7 @@ impl<'a> TagsInput<'a> {
             let keep_last =
                 !set && entered == text && self.rules.splits(&entered) && entered != before;
             if keep_last {
-                let (_, caret) = selection_bytes(ui, input_id, &text);
+                let caret = selected_bytes(ui, input_id, &text).end;
                 tail = text.get(caret..).map(str::to_owned);
             }
             let (added, refused) = self.enter(&mut memory, &mut text, &entered, keep_last);
@@ -988,21 +970,6 @@ fn stay_before(ui: &Ui, id: Id, text: &str, tail: Option<&str>) {
         let before = text.strip_suffix(tail).unwrap_or(text);
         set_caret(ui, id, before.chars().count());
     }
-}
-
-/// The input's selection as byte offsets, or the end of the text.
-fn selection_bytes(ui: &Ui, id: Id, text: &str) -> (usize, usize) {
-    let byte = |chars: usize| {
-        text.char_indices()
-            .nth(chars)
-            .map_or(text.len(), |(at, _)| at)
-    };
-    TextEditState::load(ui.ctx(), id)
-        .and_then(|state| state.cursor.char_range())
-        .map_or((text.len(), text.len()), |range| {
-            let (a, b) = (range.primary.index.0, range.secondary.index.0);
-            (byte(a.min(b)), byte(a.max(b)))
-        })
 }
 
 /// The tag editor's keys (RC-TAGS-INPUT-2.2): Enter accepts the edit and Escape restores the

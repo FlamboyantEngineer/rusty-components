@@ -4,11 +4,12 @@
 use std::fmt;
 
 use egui::{
-    Align, Frame, Id, IdSalt, Layout, Margin, Rect, Response, RichText, Sense, Shape, TextEdit, Ui,
-    UiBuilder, Widget, WidgetText, accesskit, pos2, vec2,
+    Align, Id, IdSalt, Layout, Rect, Response, RichText, Sense, Shape, Ui, UiBuilder, Widget,
+    WidgetText, accesskit, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::text_edit::BareText;
 use crate::{
     Button, Glyph, Variant,
     field::{FrameState, ValidationStatus, frame_shapes},
@@ -291,70 +292,26 @@ impl InputGroup<'_> {
                 .max_rect(text_rect)
                 .layout(Layout::top_down(Align::Min)),
         );
-        let hint = self
-            .placeholder
-            .as_ref()
-            .map(|text| crate::common::placeholder(ui, text, &font, theme.muted()));
         let look = BareText {
-            id: control_id,
-            font: &font,
-            color,
-            width: inner.width(),
-            hint: hint.as_ref(),
+            color: Some(color),
+            placeholder: self.placeholder.as_deref(),
+            leaves_on_enter: true,
             enabled,
+            locked: self.read_only,
+            ..BareText::new(control_id, &font, inner.width())
         };
-        let rows = self.rows;
-        crate::common::typing::before_edit(ui, control_id, self.value);
-        let mut response = match (self.multiline, self.read_only) {
-            (true, true) => bare_edit(TextEdit::multiline(&mut self.value.as_str()), &look)
-                .desired_rows(rows)
-                .show(&mut child),
-            (true, false) => bare_edit(TextEdit::multiline(self.value), &look)
-                .desired_rows(rows)
-                .show(&mut child),
-            (false, true) => {
-                bare_edit(TextEdit::singleline(&mut self.value.as_str()), &look).show(&mut child)
-            }
-            (false, false) => bare_edit(TextEdit::singleline(self.value), &look).show(&mut child),
-        }
-        .response
-        .response;
-        if self.read_only {
-            response = unchanged(response);
-        }
+        let output = if self.multiline {
+            look.show_lines(&mut child, self.value, self.rows)
+        } else {
+            look.show(&mut child, self.value)
+        };
+        let mut response = output.response.response;
         let used = child.min_rect().height() + if self.multiline { 12.0 } else { 0.0 };
         response.rect = Rect::from_min_size(rect.min, vec2(rect.width(), used.max(rect.height())));
         crate::common::reveal_focus(&response);
         let label = self.label.clone();
         crate::text_field::describe_text(ui.ctx(), control_id, label, self.invalid, self.read_only);
         response
-    }
-}
-
-/// How a frameless text edit inside another control's frame looks.
-pub(crate) struct BareText<'f> {
-    pub id: Id,
-    pub font: &'f egui::FontId,
-    pub color: egui::Color32,
-    pub width: f32,
-    pub hint: Option<&'f RichText>,
-    pub enabled: bool,
-}
-
-/// Sets an egui text edit up without a frame or margin of its own, for a control that draws the
-/// frame around it.
-pub(crate) fn bare_edit<'t>(edit: TextEdit<'t>, look: &BareText<'_>) -> TextEdit<'t> {
-    let edit = edit
-        .id(look.id)
-        .frame(Frame::NONE)
-        .margin(Margin::ZERO)
-        .font(look.font.clone())
-        .text_color(look.color)
-        .desired_width(look.width)
-        .interactive(look.enabled);
-    match look.hint {
-        Some(hint) => edit.hint_text(hint.clone()),
-        None => edit,
     }
 }
 

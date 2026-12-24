@@ -1381,3 +1381,47 @@ fn rc_code_editor_4_7_kinds_and_documentation() {
         "toggle has none"
     );
 }
+
+// RC-CODE-EDITOR-3.6: the hover source is asked when the pointer reaches a character, not while it
+// rests there, and again after an edit.
+#[test]
+fn a_hover_source_is_asked_once_for_each_character() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    let asked = || ASKED.load(Ordering::Relaxed);
+    let mut harness = harness("", |editor| {
+        editor.hover(&|_, offset| {
+            ASKED.fetch_add(1, Ordering::Relaxed);
+            (offset != 1).then(|| format!("at {offset}"))
+        })
+    });
+    focus(&mut harness, Role::MultilineTextInput);
+    type_text(&mut harness, "abc");
+    let width = drawn(&harness, "abc").size().x / 3.0;
+    let start = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Source")
+        .rect()
+        .min;
+    let mut hover = |character: f32| {
+        harness.hover_at(start + egui::vec2(8.0 + width * (character + 0.5), 16.0));
+        for _ in 0..8 {
+            harness.step();
+        }
+        harness.query_by_label_contains("at ").is_some()
+    };
+    assert!(hover(0.0));
+    assert_eq!(asked(), 1);
+    assert!(hover(2.0));
+    assert_eq!(asked(), 2);
+    hover(1.0);
+    assert_eq!(
+        asked(),
+        3,
+        "a character without a tip is asked for once too"
+    );
+    harness.event(Event::Text("d".to_owned()));
+    for _ in 0..8 {
+        harness.step();
+    }
+    assert_eq!(asked(), 4, "an edit asks again");
+}

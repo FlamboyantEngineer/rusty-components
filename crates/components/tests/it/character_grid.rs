@@ -397,3 +397,65 @@ fn auto_focus_focuses_the_search_once() {
             .is_focused()
     );
 }
+
+// RC-CHARACTER-GRID-1.7: past 100 rows only the cells near the view exist, and keys and typed
+// letters still reach the others.
+#[test]
+fn a_long_grid_draws_the_cells_near_the_view() {
+    let set = |count: u32| {
+        let characters = (0..count).map(|index| {
+            let point = char::from_u32(0x4E00 + index).unwrap_or('?');
+            GridCharacter::new(
+                point,
+                format!("{} {index}", if index == 700 { "Zed" } else { "Sign" }),
+            )
+        });
+        [CharacterCategory::new("signs", "Signs", characters)]
+    };
+    let build = |count| {
+        let categories = set(count);
+        Harness::builder()
+            .with_size(egui::vec2(400.0, 600.0))
+            .build_ui_state(
+                move |ui, lab: &mut Lab| {
+                    // The bundled fonts have none of these signs.
+                    ui.ctx()
+                        .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+                    let grid = CharacterGrid::new("symbols", &categories).show(ui);
+                    lab.chosen.extend(grid.chosen.map(|c| c.char));
+                },
+                Lab::default(),
+            )
+    };
+    let mut short = build(800);
+    short.run();
+    assert_eq!(cells(&short).len(), 800, "100 rows are all drawn");
+    let mut long = build(808);
+    long.run();
+    assert!(cells(&long).len() < 200, "{} cells", cells(&long).len());
+    let focused = |harness: &Harness<'_, Lab>| {
+        harness
+            .get_all_by_role(Role::Row)
+            .find(|node| node.accesskit_node().is_focused())
+            .and_then(|node| node.accesskit_node().label())
+    };
+    long.get_by_role_and_label(Role::Row, "Sign 0").focus();
+    long.run();
+    long.key_press(Key::End);
+    long.run();
+    assert_eq!(focused(&long).as_deref(), Some("Sign 807"));
+    // The cells scroll in a view of six rows and a heading under the search box.
+    let search = long.get_by_role(Role::SearchInput).rect().bottom();
+    let view = search..=search + 300.0;
+    let last = long.get_by_role_and_label(Role::Row, "Sign 807").rect();
+    assert!(
+        view.contains(&last.top()) && view.contains(&last.bottom()),
+        "{last:?} outside {view:?}"
+    );
+    long.event(egui::Event::Text("z".to_owned()));
+    long.run();
+    assert_eq!(focused(&long).as_deref(), Some("Zed 700"));
+    long.key_press(Key::Enter);
+    long.run();
+    assert_eq!(long.state().chosen.len(), 1);
+}

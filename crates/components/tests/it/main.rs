@@ -110,6 +110,8 @@ mod form;
 mod form_layout;
 mod forms;
 mod glyphs;
+#[cfg(all(feature = "code", feature = "rich-text"))]
+mod hidden_editors;
 #[cfg(feature = "canvas")]
 mod image_hotspots;
 mod layout_corners;

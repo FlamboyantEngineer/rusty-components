@@ -3,8 +3,6 @@
 //! its active option, the text box's accessibility, and placing the caret.
 
 use egui::accesskit::HasPopup;
-use egui::text::{CCursor, CCursorRange};
-use egui::text_edit::TextEditState;
 use egui::{Context, Event, EventFilter, Id, ImeEvent, Key, Modifiers, Rect, Ui};
 use rusty_theme::Size;
 
@@ -237,10 +235,6 @@ pub(crate) fn set_caret(ui: &Ui, control_id: Id, text: &str, at: usize) {
 
 /// Selects bytes `from..to` of `text`, the text of the text box `control_id`.
 pub(crate) fn set_selection(ui: &Ui, control_id: Id, text: &str, from: usize, to: usize) {
-    let mut state = TextEditState::load(ui.ctx(), control_id).unwrap_or_default();
-    state.cursor.set_char_range(Some(CCursorRange::two(
-        CCursor::new(char_index(text, from)),
-        CCursor::new(char_index(text, to)),
-    )));
-    state.store(ui.ctx(), control_id);
+    let chars = char_index(text, from)..char_index(text, to);
+    crate::common::text_edit::select_chars(ui, control_id, chars);
 }
