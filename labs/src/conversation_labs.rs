@@ -1833,7 +1833,7 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
     section(
         ui,
         "Assistant chat",
-        "Enter sends and Shift+Enter breaks the line. Type @ or / for people and commands, which go in as pills; Backspace removes a pill whole, Ctrl+B and Ctrl+I wrap the selection in Markdown. While the reply runs (4 s), the button is Stop, Enter queues and Ctrl+Enter sends at once. The row holds the + menu, attach and emoji buttons, an approval select and a search toggle. Turn on sample files and paste text into the message box to attach two files while keeping your draft.",
+        "Enter sends and Shift+Enter breaks the line. Type @ or / for people and commands, which go in as pills; Backspace removes a pill whole, Ctrl+B and Ctrl+I wrap the selection in Markdown. While the reply runs (4 s), the button is Stop, Enter queues and Ctrl+Enter sends at once. The row holds the + menu, attach and emoji buttons, an approval select and a search toggle. Paste a screenshot or a copied picture to attach it: its thumbnail shows at once. Turn on sample files and paste text into the message box to attach two files while keeping your draft.",
         |ui| {
             let clipboard = sample_clipboard(ui, &mut samples.paste_samples);
             let options = approval_options();
@@ -1916,11 +1916,9 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
             }
             for file in out.pasted_files {
                 samples.files += 1;
-                samples.attachments.push(AttachmentData::new(
-                    format!("a{}", samples.files),
-                    file.name,
-                    file.media_type,
-                ));
+                samples
+                    .attachments
+                    .push(file.attachment(format!("a{}", samples.files)));
                 samples.event = Some("Pasted files into the draft.".to_owned());
             }
             match out.menu {

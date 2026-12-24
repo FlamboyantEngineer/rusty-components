@@ -197,7 +197,8 @@ tinted), storing the sending options through a storage adapter (the host keeps t
   and returns pasted images and files in `ChatResponse::pasted_files`
   (RC-MESSAGE-COMPOSER-3.11). A file paste leaves the text selection intact and bypasses
   `on_composer_paste`. A host without a controller can add the files to that conversation's
-  `attachments` (4.8).
+  `attachments` (4.8) with `ChatFile::attachment`, which keeps a pasted picture's thumbnail
+  (RC-MESSAGE-COMPOSER-3.12).
 
 ## RC-CHAT-5 Header
 

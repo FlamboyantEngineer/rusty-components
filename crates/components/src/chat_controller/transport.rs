@@ -330,6 +330,11 @@ pub struct ChatFile {
     pub dropped: Option<egui::DroppedFileHandle>,
     /// The host's own handle, such as the path its file chooser picked.
     pub data: Option<Arc<dyn Any + Send + Sync>>,
+    /// An image to show for the file while it uploads, such as the address the composer gives a
+    /// pasted picture (RC-MESSAGE-COMPOSER-3.12).
+    pub thumbnail_url: Option<String>,
+    /// An image's width and height in pixels.
+    pub dimensions: Option<egui::Vec2>,
 }
 
 impl fmt::Debug for ChatFile {
@@ -339,6 +344,8 @@ impl fmt::Debug for ChatFile {
             .field("media_type", &self.media_type)
             .field("size", &self.size)
             .field("dropped", &self.dropped)
+            .field("thumbnail_url", &self.thumbnail_url)
+            .field("dimensions", &self.dimensions)
             .finish_non_exhaustive()
     }
 }
@@ -371,6 +378,32 @@ impl ChatFile {
     pub fn data(mut self, data: Arc<dyn Any + Send + Sync>) -> Self {
         self.data = Some(data);
         self
+    }
+
+    /// An image to show for the file before the host stores it.
+    #[must_use]
+    pub fn thumbnail_url(mut self, url: impl Into<String>) -> Self {
+        self.thumbnail_url = Some(url.into());
+        self
+    }
+
+    /// An image's width and height in pixels.
+    #[must_use]
+    pub fn dimensions(mut self, dimensions: egui::Vec2) -> Self {
+        self.dimensions = Some(dimensions);
+        self
+    }
+
+    /// The attachment `id` for the file: its name, type, size, and the thumbnail and dimensions
+    /// it shows before the host stores it (RC-CHAT-CONTROLLER-3.6). Set its upload status while
+    /// the host uploads it.
+    pub fn attachment(&self, id: impl Into<String>) -> AttachmentData {
+        AttachmentData {
+            size: self.size,
+            thumbnail_url: self.thumbnail_url.clone(),
+            dimensions: self.dimensions,
+            ..AttachmentData::new(id, &self.name, &self.media_type)
+        }
     }
 
     /// A file dropped on the chat, named by its path's last part.

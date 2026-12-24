@@ -85,24 +85,28 @@ impl Shortcut {
                     } else {
                         None
                     };
-                    requests.push((index, image));
+                    requests.push((Some(index), image));
                 }
             }
         });
+        // The browser hands egui only a paste's text: its pictures come decoded from the page.
+        requests.extend(
+            super::web_paste::take(ui.ctx())
+                .into_iter()
+                .map(|pixels| (None, Some(pixels))),
+        );
         let mut files = Vec::new();
         let mut consumed = Vec::new();
         for (index, image) in requests {
             let before = files.len();
             if let Some(pixels) = image {
-                files.push(
-                    ChatFile::new("pasted.png")
-                        .media_type("image/png")
-                        .data(pixels),
-                );
+                files.push(pasted_file(ui.ctx(), pixels));
             } else if let Some(read) = reader.as_mut() {
                 files.extend(read());
             }
-            if files.len() != before {
+            if let Some(index) = index
+                && files.len() != before
+            {
                 consumed.push(index);
             }
         }
@@ -121,4 +125,15 @@ impl Shortcut {
         }
         files
     }
+}
+
+/// A pasted picture: `pasted.png` with its pixels, shown at once from a copy of them
+/// (RC-MESSAGE-COMPOSER-3.12).
+fn pasted_file(ctx: &egui::Context, pixels: Arc<egui::ColorImage>) -> ChatFile {
+    let (thumbnail, dimensions) = super::pasted_images::register(ctx, &pixels);
+    ChatFile::new("pasted.png")
+        .media_type("image/png")
+        .thumbnail_url(thumbnail)
+        .dimensions(dimensions)
+        .data(pixels)
 }

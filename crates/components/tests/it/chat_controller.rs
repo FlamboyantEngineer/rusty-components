@@ -736,6 +736,39 @@ fn rc_chat_controller_3_5_pasted_pixels_follow_the_upload_pipeline() {
     assert_eq!(files.attachments[0].name, "pasted.png");
 }
 
+// RC-CHAT-CONTROLLER-3.6: a pasted picture shows as its thumbnail at once, while it uploads, and
+// the sent message keeps showing it.
+#[test]
+fn rc_chat_controller_3_6_pasted_pictures_show_their_thumbnail_at_once() {
+    let mut harness = harness();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .click();
+    harness.run_steps(2);
+    let pixels = Arc::new(egui::ColorImage::filled([40, 30], egui::Color32::RED));
+    harness.event(egui::Event::PasteImage(pixels));
+    harness.run_steps(2);
+    let attachment = harness.state().fixture.controller.attachments()[0].clone();
+    assert_eq!(attachment.status, Some(AttachmentStatus::Uploading));
+    assert_eq!(attachment.dimensions, Some(egui::vec2(40.0, 30.0)));
+    assert!(
+        attachment
+            .thumbnail_url
+            .as_deref()
+            .is_some_and(|url| url.starts_with("pasted-image://")),
+        "{attachment:?}"
+    );
+    harness.get_by_role_and_label(Role::Button, "View pasted.png");
+    let upload = harness.state().fixture.uploads.borrow()[0].1.clone();
+    upload.complete(ChatUploadResult::default());
+    harness.run_steps(3);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert!(harness.state().fixture.controller.attachments().is_empty());
+    harness.get_by_role_and_label(Role::Button, "View pasted.png");
+}
+
 #[test]
 fn rc_chat_controller_3_4_a_chat_sends_through_the_controller() {
     let mut harness = harness();

@@ -8,6 +8,8 @@ mod hooks;
 mod insert;
 mod keys;
 mod message;
+mod pasted_images;
+mod web_paste;
 
 use std::hash::Hash;
 use std::sync::Arc;
@@ -712,6 +714,9 @@ impl<'a> MessageComposer<'a> {
         if !memory.text_focused {
             // Focus left in the middle of a composition, whose end then goes unseen.
             memory.composing = false;
+        }
+        if self.accepts_files {
+            web_paste::install(ui.ctx());
         }
         let pasted_files = if self.accepts_files
             && enabled

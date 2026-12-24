@@ -39,8 +39,8 @@ referrer policy (egui's loaders fetch), caller attributes and hook classes.
 - **1.7** With `removes(true)` the attachment ends with a small ghost remove button (`close`
   glyph) named `removeItem`, which reports `removed`. On a tile, Download and remove float over
   its top corners on the surface, shadowed.
-- **1.8** An address is used only when it is relative or uses `http`, `https`, `blob`, `data` or
-  `bytes`, or a scheme the host's loaders serve, given with `schemes`; any other is ignored, as if
+- **1.8** An address is used only when it is relative or uses `http`, `https`, `blob`, `data`,
+  `bytes` or `pasted-image` (a composer's pasted picture, RC-MESSAGE-COMPOSER-3.12), or a scheme the host's loaders serve, given with `schemes`; any other is ignored, as if
   the data had none. Download opens `http` and `https` addresses only, and in a web page relative
   ones (1.6): a browser would show `data` and `blob` content as a page, and `bytes` lives inside
   egui, so for these it is offered only with `host_downloads(true)`, which reports it.

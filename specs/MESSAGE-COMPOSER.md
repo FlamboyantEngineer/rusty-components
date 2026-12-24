@@ -100,6 +100,16 @@ compact row wrapping its controls, IME key code
   clipboard's text representation. An empty list leaves the text to `on_paste` (4.12) and
   normal text editing. On desktop a paste shortcut with no text or image event also asks the
   reader for files on key release. A shortcut that already delivered a paste never adds it twice.
+- **3.12** A pasted picture shows at once. Its `ChatFile` carries a `thumbnail_url` under the
+  `pasted-image` scheme, which an image loader the composer installs serves from a copy of the
+  pixels (shrunk by a whole factor to at most 1024 pixels a side, each pixel the average of its
+  block), and the picture's `dimensions`. `ChatFile::attachment(id)` gives the attachment with
+  both, so its tile draws before the host stores the file. The copy stays until the host calls
+  `egui::Context::forget_image` with the address; forgetting every image keeps it, since the
+  pixels have no other source. In a web page, where eframe hands egui only a paste's text, a
+  composer that accepts files listens to the page's pastes itself: a paste without text whose
+  files include images, made while an egui widget has the focus, is decoded by the browser and
+  reaches the focused draft as `Event::PasteImage` would, if it arrives within a second.
 
 ## RC-MESSAGE-COMPOSER-4 Rich mode
 

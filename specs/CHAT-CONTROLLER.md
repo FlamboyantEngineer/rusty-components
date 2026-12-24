@@ -137,3 +137,6 @@ and the stream adapter examples of UIC-CHAT-15.2.
   (RC-CHAT-4.12) through the same upload handler as a drop. Progress, failure, retry, removal
   and sending follow 3.1 and 3.2. The host can read pasted image pixels from `ChatFile::data`
   before encoding them. Without `upload` the controller accepts no pasted files.
+- **3.6** An attached file shows from its `thumbnail_url` and `dimensions` while it uploads
+  (`ChatFile::attachment`), so a pasted picture's tile appears at once (RC-MESSAGE-COMPOSER-3.12)
+  and the sent message keeps it. An upload result's own `thumbnail_url` replaces it.
