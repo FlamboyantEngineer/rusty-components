@@ -8,7 +8,7 @@ use rusty_theme::Size;
 use crate::{
     AvatarKind, Combobox, ComboboxField, ComboboxFieldResponse, ComboboxInputChangeReason,
     ComboboxValue, LabelLayout, PickerEntry, PickerOption, PickerSection, ValidationMode,
-    picker::PickerAvatar, strings,
+    common::setters, picker::PickerAvatar, strings,
 };
 
 /// A person or a group the picker lists (`PeoplePickerPerson`).
@@ -56,22 +56,13 @@ impl PickerPerson {
         }
     }
 
-    /// The avatar's initials.
-    pub fn initials(mut self, initials: impl Into<String>) -> Self {
-        self.initials = Some(initials.into());
-        self
-    }
-
-    /// What picks the avatar's color slot.
-    pub fn color_key(mut self, key: impl Into<String>) -> Self {
-        self.color_key = Some(key.into());
-        self
-    }
-
-    /// A secondary line.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
+    setters! {
+        /// The avatar's initials.
+        initials(initials: impl Into<String>) = Some(initials.into());
+        /// What picks the avatar's color slot.
+        color_key(key: impl Into<String>) = Some(key.into());
+        /// A secondary line.
+        description(description: impl Into<String>) = Some(description.into());
     }
 
     /// Disables the person, with an optional reason shown in place of the description.
@@ -215,22 +206,13 @@ impl<'a> PeoplePicker<'a> {
         self
     }
 
-    /// A search is running: the list shows its status.
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
-        self
-    }
-
-    /// Names what the results come from: a new key forgets the people learned from searches.
-    pub fn search_key(mut self, key: impl Into<String>) -> Self {
-        self.search_key = Some(key.into());
-        self
-    }
-
-    /// The person using the app, listed first before a search and marked "(you)".
-    pub fn current_user(mut self, person: PickerPerson) -> Self {
-        self.current_user = Some(person);
-        self
+    setters! {
+        /// A search is running: the list shows its status.
+        loading(loading: bool) = loading;
+        /// Names what the results come from: a new key forgets the people learned from searches.
+        search_key(key: impl Into<String>) = Some(key.into());
+        /// The person using the app, listed first before a search and marked "(you)".
+        current_user(person: PickerPerson) = Some(person);
     }
 
     /// People chosen recently, listed under "Recent" before a search.
@@ -245,58 +227,25 @@ impl<'a> PeoplePicker<'a> {
         self
     }
 
-    /// The input's hint while empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Help text under the control.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// How much room the field keeps for its message (`Compact` for dense rows).
-    pub fn density(mut self, density: crate::Density) -> Self {
-        self.density = density;
-        self
-    }
-
-    /// Where the label sits.
-    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Requires a person.
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// The control size: `sm`, `md` (the default) or `lg`.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The field's width; 280 px by default (`.ui-people-picker { width: 280px }`).
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// Disables the field.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Shows the value but changes nothing.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
+    setters! {
+        /// The input's hint while empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// Help text under the control.
+        description(description: impl Into<String>) = Some(description.into());
+        /// How much room the field keeps for its message (`Compact` for dense rows).
+        density(density: crate::Density) = density;
+        /// Where the label sits.
+        label_layout(layout: LabelLayout) => layout = layout;
+        /// Requires a person.
+        required(required: bool) = required;
+        /// The control size: `sm`, `md` (the default) or `lg`.
+        size(size: Size) = size;
+        /// The field's width; 280 px by default (`.ui-people-picker { width: 280px }`).
+        width(width: f32) = Some(width);
+        /// Disables the field.
+        enabled(enabled: bool) = enabled;
+        /// Shows the value but changes nothing.
+        read_only(read_only: bool) = read_only;
     }
 
     /// Adds a caller's error message.

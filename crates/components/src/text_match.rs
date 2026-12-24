@@ -5,7 +5,7 @@
 //! Ranges are byte offsets into the original text on whole characters: a range never ends inside
 //! a letter's combining marks.
 
-use crate::common::access::info_labeled;
+use crate::common::{access::info_labeled, setters};
 use std::ops::Range;
 
 use egui::text::{LayoutJob, TextFormat};
@@ -429,16 +429,11 @@ impl TextMatch {
         self
     }
 
-    /// The font; the body font by default.
-    pub fn font(mut self, font: FontId) -> Self {
-        self.font = Some(font);
-        self
-    }
-
-    /// The text color; the text color by default.
-    pub fn color(mut self, color: Color32) -> Self {
-        self.color = Some(color);
-        self
+    setters! {
+        /// The font; the body font by default.
+        font(font: FontId) = Some(font);
+        /// The text color; the text color by default.
+        color(color: Color32) = Some(color);
     }
 }
 

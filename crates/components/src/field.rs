@@ -9,7 +9,10 @@ use egui::{
 };
 use rusty_theme::{Flavor, Size, Theme, Weight};
 
-use crate::{common::column, strings};
+use crate::{
+    common::{column, setters},
+    strings,
+};
 
 /// How serious an issue is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -329,16 +332,11 @@ impl Field {
         self.help_button(help.button)
     }
 
-    /// Marks the field required: an asterisk after the label (RC-FIELD-1.3).
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// The control size, which also sets the field's type.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
+    setters! {
+        /// Marks the field required: an asterisk after the label (RC-FIELD-1.3).
+        required(required: bool) = required;
+        /// The control size, which also sets the field's type.
+        size(size: Size) = size;
     }
 
     /// `false` draws the whole field, its label and messages too, in a disabled `Ui` and keeps it

@@ -8,7 +8,7 @@ use rusty_theme::{Size, Theme};
 
 use crate::{
     Button, Glyph,
-    common::{focus_visible, paint_focus_halo, paint_focus_inset},
+    common::{focus_visible, paint_focus_halo, paint_focus_inset, setters},
     tooltip::tooltip,
 };
 
@@ -154,22 +154,13 @@ impl<'a> Carousel<'a> {
         }
     }
 
-    /// Controls the first shown slide (RC-CAROUSEL-1.2).
-    pub fn index(mut self, index: &'a mut usize) -> Self {
-        self.index = Some(index);
-        self
-    }
-
-    /// Previous on the first page shows the last, next on the last shows the first.
-    pub fn looping(mut self, looping: bool) -> Self {
-        self.looping = looping;
-        self
-    }
-
-    /// Dots (the default), thumbnails or no pickers (RC-CAROUSEL-1.3).
-    pub fn pagination(mut self, pagination: CarouselPagination) -> Self {
-        self.pagination = pagination;
-        self
+    setters! {
+        /// Controls the first shown slide (RC-CAROUSEL-1.2).
+        index(index: &'a mut usize) = Some(index);
+        /// Previous on the first page shows the last, next on the last shows the first.
+        looping(looping: bool) = looping;
+        /// Dots (the default), thumbnails or no pickers (RC-CAROUSEL-1.3).
+        pagination(pagination: CarouselPagination) = pagination;
     }
 
     /// Draws each slide's thumbnail in a 64 by 36 picker, and picks thumbnails.
@@ -207,23 +198,14 @@ impl<'a> Carousel<'a> {
         self
     }
 
-    /// The reader prefers reduced motion: rotation starts stopped (RC-CAROUSEL-3.4), as it does
-    /// when the egui style's `animation_time` is 0.
-    pub fn reduced_motion(mut self, reduced: bool) -> Self {
-        self.reduced_motion = reduced;
-        self
-    }
-
-    /// A drag across the viewport moves a step (RC-CAROUSEL-2.3).
-    pub fn swiping(mut self, swiping: bool) -> Self {
-        self.swiping = swiping;
-        self
-    }
-
-    /// Which slides render their content (RC-CAROUSEL-1.6).
-    pub fn mount_slides(mut self, mount: MountSlides) -> Self {
-        self.mount = mount;
-        self
+    setters! {
+        /// The reader prefers reduced motion: rotation starts stopped (RC-CAROUSEL-3.4), as it does
+        /// when the egui style's `animation_time` is 0.
+        reduced_motion(reduced: bool) = reduced;
+        /// A drag across the viewport moves a step (RC-CAROUSEL-2.3).
+        swiping(swiping: bool) = swiping;
+        /// Which slides render their content (RC-CAROUSEL-1.6).
+        mount_slides(mount: MountSlides) => mount = mount;
     }
 
     /// Shows the carousel; `slide` draws the content of the slide it is given.

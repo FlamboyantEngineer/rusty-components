@@ -19,7 +19,10 @@ use super::tree::{
     remove_form_layout_node, validate_form_layout,
 };
 use super::{FormLayoutMode, arrange};
-use crate::common::access::{accesskit_node, widget_info};
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    setters,
+};
 use crate::{
     Button, Glyph,
     common::{focus_visible, galley, paint_focus_halo},
@@ -241,40 +244,21 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         }
     }
 
-    /// The nodes the reader can add.
-    pub fn palette(mut self, palette: &'a [FormLayoutPaletteEntry<D>]) -> Self {
-        self.palette = palette;
-        self
-    }
-
-    /// Names the canvas; "Form layout" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Refuses every edit, drawing no palette, handles, Remove buttons or end slots; nodes stay
-    /// selectable (RC-FORM-LAYOUT-3.6).
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// A disabled designer refuses edits as a read-only one does and disables the previews.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Draws the selected node's properties under the canvas. It edits a copy of the node and
-    /// returns whether it changed it; the node keeps its id, and a change that breaks a rule the
-    /// layout kept changes nothing (RC-FORM-LAYOUT-3.5).
-    pub fn inspector(
-        mut self,
-        inspector: impl FnMut(&mut Ui, &mut FormLayoutNode<D>) -> bool + 'a,
-    ) -> Self {
-        self.inspector = Some(Box::new(inspector));
-        self
+    setters! {
+        /// The nodes the reader can add.
+        palette(palette: &'a [FormLayoutPaletteEntry<D>]) = palette;
+        /// Names the canvas; "Form layout" by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Refuses every edit, drawing no palette, handles, Remove buttons or end slots; nodes stay
+        /// selectable (RC-FORM-LAYOUT-3.6).
+        read_only(read_only: bool) = read_only;
+        /// A disabled designer refuses edits as a read-only one does and disables the previews.
+        enabled(enabled: bool) = enabled;
+        /// Draws the selected node's properties under the canvas. It edits a copy of the node and
+        /// returns whether it changed it; the node keeps its id, and a change that breaks a rule the
+        /// layout kept changes nothing (RC-FORM-LAYOUT-3.5).
+        inspector(inspector: impl FnMut(&mut Ui, &mut FormLayoutNode<D>) -> bool + 'a)
+            = Some(Box::new(inspector));
     }
 
     /// Names the designer's kept state, for several on one page.

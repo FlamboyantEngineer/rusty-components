@@ -6,7 +6,10 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::{
+    access::{accesskit_node, info_labeled},
+    setters,
+};
 use crate::{
     AnimatedGlyph, Glyph, Spinner, common::focus_visible, common::paint_focus_halo, fit::one_line,
 };
@@ -112,16 +115,11 @@ impl TraceLine {
         self
     }
 
-    /// The icon before the title.
-    pub fn icon(mut self, icon: TraceIcon) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    /// The step's progress.
-    pub fn status(mut self, status: TraceStatus) -> Self {
-        self.status = status;
-        self
+    setters! {
+        /// The icon before the title.
+        icon(icon: TraceIcon) = Some(icon);
+        /// The step's progress.
+        status(status: TraceStatus) = status;
     }
 
     /// The text a reader hears for the line: the title, then the description.

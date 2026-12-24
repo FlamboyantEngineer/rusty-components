@@ -8,8 +8,11 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
-use crate::fit::{Arrows, grid_target, hold_arrows_of, step_pressed, step_target};
 use crate::{Button, Glyph, Variant, common::focus_visible, strings, swatch_color::SwatchColor};
+use crate::{
+    common::setters,
+    fit::{Arrows, grid_target, hold_arrows_of, step_pressed, step_target},
+};
 
 /// A swatch's box size (`data-size`): 12, 16, 20, 24 or 32 pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -157,16 +160,11 @@ impl ColorSwatch {
         }
     }
 
-    /// Names the color instead of its English name.
-    pub fn color_name(mut self, name: impl Into<String>) -> Self {
-        self.color_name = Some(name.into());
-        self
-    }
-
-    /// The box size; `md` by default.
-    pub fn size(mut self, size: SwatchSize) -> Self {
-        self.size = size;
-        self
+    setters! {
+        /// Names the color instead of its English name.
+        color_name(name: impl Into<String>) = Some(name.into());
+        /// The box size; `md` by default.
+        size(size: SwatchSize) = size;
     }
 
     /// The name assistive technology reads.
@@ -234,16 +232,11 @@ impl SwatchItem {
         }
     }
 
-    /// Names the color instead of its English name.
-    pub fn color_name(mut self, name: impl Into<String>) -> Self {
-        self.color_name = Some(name.into());
-        self
-    }
-
-    /// Keeps the swatch listed but not pickable.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    setters! {
+        /// Names the color instead of its English name.
+        color_name(name: impl Into<String>) = Some(name.into());
+        /// Keeps the swatch listed but not pickable.
+        disabled(disabled: bool) = disabled;
     }
 }
 
@@ -293,28 +286,15 @@ impl<'a> ColorSwatchPicker<'a> {
         self
     }
 
-    /// Names the list; `Color swatches` by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// A wrapping grid (the default) or a stack.
-    pub fn layout(mut self, layout: SwatchLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// The size of every swatch in the list; `md` by default.
-    pub fn size(mut self, size: SwatchSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Disables every swatch.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// Names the list; `Color swatches` by default.
+        label(label: impl Into<String>) = label.into();
+        /// A wrapping grid (the default) or a stack.
+        layout(layout: SwatchLayout) = layout;
+        /// The size of every swatch in the list; `md` by default.
+        size(size: SwatchSize) = size;
+        /// Disables every swatch.
+        enabled(enabled: bool) = enabled;
     }
 
     /// Names the picker's kept state; its label by default.
@@ -546,34 +526,17 @@ impl ColorSwatchButton {
         self
     }
 
-    /// Names the color instead of its English name.
-    pub fn color_name(mut self, name: impl Into<String>) -> Self {
-        self.color_name = Some(name.into());
-        self
-    }
-
-    /// How the button draws; ghost by default.
-    pub fn variant(mut self, variant: Variant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Disables the button.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// A tooltip in place of the label.
-    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
-        self.tooltip = Some(text.into());
-        self
+    setters! {
+        /// Names the color instead of its English name.
+        color_name(name: impl Into<String>) = Some(name.into());
+        /// How the button draws; ghost by default.
+        variant(variant: Variant) = variant;
+        /// The control size.
+        size(size: Size) = size;
+        /// Disables the button.
+        enabled(enabled: bool) = enabled;
+        /// A tooltip in place of the label.
+        tooltip(text: impl Into<String>) = Some(text.into());
     }
 }
 

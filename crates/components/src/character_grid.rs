@@ -10,8 +10,11 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::common::access::{accesskit_node, widget_info};
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    setters,
+};
 use crate::common::{focus_visible, memory};
 use crate::fit::{TYPEAHEAD_PAUSE, Typeahead};
 use crate::symbol_grid::{self, Vertical};
@@ -297,24 +300,15 @@ impl<'a> CharacterGrid<'a> {
         }
     }
 
-    /// Names the grid instead of "Special characters" (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// The owner's recent characters, most recent first (`recentCharacters`); a choice updates
-    /// it. Without it the grid keeps its own list.
-    pub fn recent(mut self, recent: &'a mut Vec<String>) -> Self {
-        self.recent = Some(recent);
-        self
-    }
-
-    /// Keeps the grid's own recent list across runs in egui's persisted memory (`persistKey`;
-    /// needs the `persistence` feature, else the list lasts as long as the app).
-    pub fn persist(mut self, persist: bool) -> Self {
-        self.persist = persist;
-        self
+    setters! {
+        /// Names the grid instead of "Special characters" (`aria-label`).
+        label(label: impl Into<String>) = Some(label.into());
+        /// The owner's recent characters, most recent first (`recentCharacters`); a choice updates
+        /// it. Without it the grid keeps its own list.
+        recent(recent: &'a mut Vec<String>) = Some(recent);
+        /// Keeps the grid's own recent list across runs in egui's persisted memory (`persistKey`;
+        /// needs the `persistence` feature, else the list lasts as long as the app).
+        persist(persist: bool) = persist;
     }
 
     /// Cells to a row; 8 by default (`columns`).
@@ -323,29 +317,16 @@ impl<'a> CharacterGrid<'a> {
         self
     }
 
-    /// The family the cells and the preview show the characters in (`fontFamily`,
-    /// `fontWeight`), so they look as they will at the caret.
-    pub fn font_family(mut self, family: FontFamily) -> Self {
-        self.font_family = Some(family);
-        self
-    }
-
-    /// The characters' color (`color`).
-    pub fn color(mut self, color: Color32) -> Self {
-        self.color = Some(color);
-        self
-    }
-
-    /// Draws no border, padding or ground, for a grid inside a popover or menu panel.
-    pub fn framed(mut self, framed: bool) -> Self {
-        self.framed = framed;
-        self
-    }
-
-    /// Focuses the search field when the grid first shows (`autoFocus`).
-    pub fn auto_focus(mut self, auto_focus: bool) -> Self {
-        self.auto_focus = auto_focus;
-        self
+    setters! {
+        /// The family the cells and the preview show the characters in (`fontFamily`,
+        /// `fontWeight`), so they look as they will at the caret.
+        font_family(family: FontFamily) = Some(family);
+        /// The characters' color (`color`).
+        color(color: Color32) = Some(color);
+        /// Draws no border, padding or ground, for a grid inside a popover or menu panel.
+        framed(framed: bool) = framed;
+        /// Focuses the search field when the grid first shows (`autoFocus`).
+        auto_focus(auto_focus: bool) = auto_focus;
     }
 
     /// Draws the grid.

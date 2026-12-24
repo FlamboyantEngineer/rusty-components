@@ -14,7 +14,6 @@ use super::{
     clock_date,
     value::{date_bound, parse},
 };
-use crate::fit::{Arrows, hold_arrows_along};
 use crate::{
     Date, FieldReport, Glyph, Issue, PickerOption, Placement, PlacementAlign, Relation, Validation,
     Validity,
@@ -25,6 +24,10 @@ use crate::{
     overlay::left_popup,
     picker::{Row, RowKey, list, paint_trigger, step_key},
     strings,
+};
+use crate::{
+    common::setters,
+    fit::{Arrows, hold_arrows_along},
 };
 
 /// A unit a relative preset counts in.
@@ -324,30 +327,17 @@ impl<'a> RelativeDateField<'a> {
         self
     }
 
-    /// The trigger's text without a value; "Select an option" by default.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// The earliest date (`YYYY-MM-DD`, or a date and time, which bounds by its day).
-    pub fn min_value(mut self, min: impl Into<String>) -> Self {
-        self.min = Some(min.into());
-        self
-    }
-
-    /// The latest date (`YYYY-MM-DD`, or a date and time, which bounds by its day).
-    pub fn max_value(mut self, max: impl Into<String>) -> Self {
-        self.max = Some(max.into());
-        self
-    }
-
-    /// The clock, in seconds since 1970 on the local wall clock. The trigger reads the value
-    /// relative to it and the presets count from it; without one the trigger shows the date and
-    /// the presets are disabled.
-    pub fn now(mut self, now: f64) -> Self {
-        self.now = Some(now);
-        self
+    setters! {
+        /// The trigger's text without a value; "Select an option" by default.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// The earliest date (`YYYY-MM-DD`, or a date and time, which bounds by its day).
+        min_value(min: impl Into<String>) => min = Some(min.into());
+        /// The latest date (`YYYY-MM-DD`, or a date and time, which bounds by its day).
+        max_value(max: impl Into<String>) => max = Some(max.into());
+        /// The clock, in seconds since 1970 on the local wall clock. The trigger reads the value
+        /// relative to it and the presets count from it; without one the trigger shows the date and
+        /// the presets are disabled.
+        now(now: f64) = Some(now);
     }
 
     /// Adds a caller's error message.

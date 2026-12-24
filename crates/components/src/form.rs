@@ -11,7 +11,10 @@ use std::sync::Arc;
 
 use egui::{Id, IdSalt, Key, Rect, Response, Sense, Ui, UiBuilder, UiStackInfo};
 
-use crate::field::{Severity, Validation, ValidationMode, ValidationStatus};
+use crate::{
+    common::setters,
+    field::{Severity, Validation, ValidationMode, ValidationStatus},
+};
 
 /// The tag a form puts on its ui, which the fields inside read.
 const FORM_TAG: &str = "rusty-components/form";
@@ -215,25 +218,16 @@ impl Problem {
         }
     }
 
-    /// How serious it is; an error by default.
-    #[must_use]
-    pub fn severity(mut self, severity: Severity) -> Self {
-        self.severity = severity;
-        self
-    }
-
-    /// The label of the field it is about.
-    #[must_use]
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// The widget focus moves to when the problem is chosen (`targetId`).
-    #[must_use]
-    pub fn target(mut self, target: Id) -> Self {
-        self.target = Some(target);
-        self
+    setters! {
+        /// How serious it is; an error by default.
+        #[must_use]
+        severity(severity: Severity) = severity;
+        /// The label of the field it is about.
+        #[must_use]
+        label(label: impl Into<String>) = Some(label.into());
+        /// The widget focus moves to when the problem is chosen (`targetId`).
+        #[must_use]
+        target(target: Id) = Some(target);
     }
 
     /// The problem's key.

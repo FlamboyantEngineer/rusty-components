@@ -9,8 +9,8 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::common::rove::Group;
 use crate::common::text_edit::{BareText, select_all};
+use crate::common::{rove::Group, setters};
 use crate::{
     Glyph, SelectionMode, Tone,
     common::{focus_visible, paint_focus_halo},
@@ -51,16 +51,11 @@ impl Tag {
         }
     }
 
-    /// The tag's tone; the group's by default.
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = Some(tone);
-        self
-    }
-
-    /// Leaves the tag out of the keyboard path, of selection and of removal.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    setters! {
+        /// The tag's tone; the group's by default.
+        tone(tone: Tone) = Some(tone);
+        /// Leaves the tag out of the keyboard path, of selection and of removal.
+        disabled(disabled: bool) = disabled;
     }
 
     /// The tag's key.
@@ -126,41 +121,20 @@ impl TagGroup {
         }
     }
 
-    /// The scale; `Md` by default.
-    pub fn size(mut self, size: TagGroupSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The tone of every tag that sets none; neutral by default.
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// Lets the tags be removed (`onRemove`): a remove button on each enabled tag, and Delete or
-    /// Backspace on the focused one (RC-TAG-GROUP-1.3).
-    pub fn removable(mut self, removable: bool) -> Self {
-        self.removable = removable;
-        self
-    }
-
-    /// How many tags the reader may select; none by default (RC-TAG-GROUP-1.4).
-    pub fn selection_mode(mut self, mode: SelectionMode) -> Self {
-        self.selection_mode = mode;
-        self
-    }
-
-    /// Shown in place of the tags while there are none.
-    pub fn empty_state(mut self, text: impl Into<String>) -> Self {
-        self.empty_state = Some(text.into());
-        self
-    }
-
-    /// Disables every tag.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// The scale; `Md` by default.
+        size(size: TagGroupSize) = size;
+        /// The tone of every tag that sets none; neutral by default.
+        tone(tone: Tone) = tone;
+        /// Lets the tags be removed (`onRemove`): a remove button on each enabled tag, and Delete or
+        /// Backspace on the focused one (RC-TAG-GROUP-1.3).
+        removable(removable: bool) = removable;
+        /// How many tags the reader may select; none by default (RC-TAG-GROUP-1.4).
+        selection_mode(mode: SelectionMode) = mode;
+        /// Shown in place of the tags while there are none.
+        empty_state(text: impl Into<String>) = Some(text.into());
+        /// Disables every tag.
+        enabled(enabled: bool) = enabled;
     }
 
     /// Names the kept state; the label by default.

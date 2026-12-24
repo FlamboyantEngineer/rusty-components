@@ -3,8 +3,8 @@
 //! the keys, and zooms, turns and scrolls images (RC-MEDIA-VIEWER-1 to 4). Other files render
 //! through the caller's closure.
 
-use crate::common::access;
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::{access, setters};
 use std::cell::{Cell, RefCell};
 
 use egui::accesskit::{AriaCurrent, Live, Role as AkRole};
@@ -59,39 +59,22 @@ impl MediaItem {
         }
     }
 
-    /// The media type.
-    #[must_use]
-    pub fn media_type(mut self, media_type: impl Into<String>) -> Self {
-        self.media_type = Some(media_type.into());
-        self
-    }
-
-    /// The image's text alternative.
-    #[must_use]
-    pub fn alt(mut self, alt: impl Into<String>) -> Self {
-        self.alt = Some(alt.into());
-        self
-    }
-
-    /// The caption under the title.
-    #[must_use]
-    pub fn caption(mut self, caption: impl Into<String>) -> Self {
-        self.caption = Some(caption.into());
-        self
-    }
-
-    /// The thumbnail's address.
-    #[must_use]
-    pub fn thumbnail(mut self, url: impl Into<String>) -> Self {
-        self.thumbnail_url = Some(url.into());
-        self
-    }
-
-    /// Where the file downloads from.
-    #[must_use]
-    pub fn download(mut self, url: impl Into<String>) -> Self {
-        self.download_url = Some(url.into());
-        self
+    setters! {
+        /// The media type.
+        #[must_use]
+        media_type(media_type: impl Into<String>) = Some(media_type.into());
+        /// The image's text alternative.
+        #[must_use]
+        alt(alt: impl Into<String>) = Some(alt.into());
+        /// The caption under the title.
+        #[must_use]
+        caption(caption: impl Into<String>) = Some(caption.into());
+        /// The thumbnail's address.
+        #[must_use]
+        thumbnail(url: impl Into<String>) => thumbnail_url = Some(url.into());
+        /// Where the file downloads from.
+        #[must_use]
+        download(url: impl Into<String>) => download_url = Some(url.into());
     }
 
     /// Whether the viewer draws the item itself, as an image.
@@ -196,17 +179,12 @@ impl<'a> MediaViewer<'a> {
         }
     }
 
-    /// The shown item's key, held by the caller; moving writes the new key. Left out, the viewer
-    /// starts at the first item.
-    pub fn selected(mut self, key: &'a mut String) -> Self {
-        self.selected = Some(key);
-        self
-    }
-
-    /// The image's zoom in percent of its fit, held by the caller.
-    pub fn zoom(mut self, zoom: &'a mut f64) -> Self {
-        self.zoom = Some(zoom);
-        self
+    setters! {
+        /// The shown item's key, held by the caller; moving writes the new key. Left out, the viewer
+        /// starts at the first item.
+        selected(key: &'a mut String) = Some(key);
+        /// The image's zoom in percent of its fit, held by the caller.
+        zoom(zoom: &'a mut f64) = Some(zoom);
     }
 
     /// The zoom each image starts at (100 by default).
@@ -215,29 +193,16 @@ impl<'a> MediaViewer<'a> {
         self
     }
 
-    /// The wheel over the stage steps the zoom instead of scrolling.
-    pub fn zooms_on_wheel(mut self, wheel: bool) -> Self {
-        self.zooms_on_wheel = wheel;
-        self
-    }
-
-    /// Adds the zoom control's reset button, which returns to the default zoom.
-    pub fn show_zoom_reset(mut self, show: bool) -> Self {
-        self.show_zoom_reset = show;
-        self
-    }
-
-    /// Download reports `downloaded` instead of opening the address, and is offered
-    /// for addresses that only the host can save.
-    pub fn host_downloads(mut self, host: bool) -> Self {
-        self.host_downloads = host;
-        self
-    }
-
-    /// Renders files that are not images.
-    pub fn render_item(mut self, render: MediaRenderer<'a>) -> Self {
-        self.render_item = Some(render);
-        self
+    setters! {
+        /// The wheel over the stage steps the zoom instead of scrolling.
+        zooms_on_wheel(wheel: bool) = wheel;
+        /// Adds the zoom control's reset button, which returns to the default zoom.
+        show_zoom_reset(show: bool) = show;
+        /// Download reports `downloaded` instead of opening the address, and is offered
+        /// for addresses that only the host can save.
+        host_downloads(host: bool) = host;
+        /// Renders files that are not images.
+        render_item(render: MediaRenderer<'a>) = Some(render);
     }
 
     /// Shows the viewer while `open` is true; Escape and Close set it false. With no items it

@@ -26,7 +26,10 @@ pub use row::{
 };
 pub(crate) use row::{letter_size, paint_letter_at};
 
-use crate::common::access::{accesskit_node, widget_info};
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    setters,
+};
 use crate::{
     Button, EmptyState, SearchField, TextMatch, TextMatchQuery, Variant, common::live_region,
     strings, with_text_match,
@@ -555,17 +558,13 @@ impl<'q> PropertyScope<'q> {
         }
     }
 
-    /// Replaces the term matching (RC-PROPERTY-PANEL-5.2).
-    pub fn filter(mut self, filter: impl Fn(&str, &str) -> bool + Send + Sync + 'static) -> Self {
-        self.filter = Some(Arc::new(filter));
-        self
-    }
-
-    /// Offers "Clear filter" in the no-match message; [`PropertyScopeResponse::cleared`] reports
-    /// a press (`onClear`).
-    pub fn clearable(mut self, clearable: bool) -> Self {
-        self.clearable = clearable;
-        self
+    setters! {
+        /// Replaces the term matching (RC-PROPERTY-PANEL-5.2).
+        filter(filter: impl Fn(&str, &str) -> bool + Send + Sync + 'static)
+            = Some(Arc::new(filter));
+        /// Offers "Clear filter" in the no-match message; [`PropertyScopeResponse::cleared`] reports
+        /// a press (`onClear`).
+        clearable(clearable: bool) = clearable;
     }
 
     /// Draws the scope.
@@ -643,40 +642,20 @@ impl<'a> PropertyPanel<'a> {
         }
     }
 
-    /// Names the panel (`aria-label`), and its search box (`Filter <label>`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Where row labels sit (RC-PROPERTY-PANEL-4.4).
-    pub fn label_layout(mut self, layout: PropertyLabelLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Adds a search box that filters the panel (RC-PROPERTY-PANEL-5.1).
-    pub fn searchable(mut self, searchable: bool) -> Self {
-        self.searchable = searchable;
-        self
-    }
-
-    /// The query, held by the caller; it filters also without a search box.
-    pub fn query(mut self, query: &'a mut String) -> Self {
-        self.query = Some(query);
-        self
-    }
-
-    /// Replaces the term matching (RC-PROPERTY-PANEL-5.2).
-    pub fn filter(mut self, filter: impl Fn(&str, &str) -> bool + Send + Sync + 'static) -> Self {
-        self.filter = Some(Arc::new(filter));
-        self
-    }
-
-    /// The search box's placeholder.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
+    setters! {
+        /// Names the panel (`aria-label`), and its search box (`Filter <label>`).
+        label(label: impl Into<String>) = Some(label.into());
+        /// Where row labels sit (RC-PROPERTY-PANEL-4.4).
+        label_layout(layout: PropertyLabelLayout) => layout = layout;
+        /// Adds a search box that filters the panel (RC-PROPERTY-PANEL-5.1).
+        searchable(searchable: bool) = searchable;
+        /// The query, held by the caller; it filters also without a search box.
+        query(query: &'a mut String) = Some(query);
+        /// Replaces the term matching (RC-PROPERTY-PANEL-5.2).
+        filter(filter: impl Fn(&str, &str) -> bool + Send + Sync + 'static)
+            = Some(Arc::new(filter));
+        /// The search box's placeholder.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
     }
 
     /// Disables every row's controls; section and card triggers stay usable
@@ -686,24 +665,15 @@ impl<'a> PropertyPanel<'a> {
         self
     }
 
-    /// Opens one section at a time: opening one closes the one open before
-    /// (`allowsMultipleExpanded={false}`, RC-PROPERTY-PANEL-2.4).
-    pub fn accordion(mut self, accordion: bool) -> Self {
-        self.accordion = accordion;
-        self
-    }
-
-    /// The keys of the open sections, held by the caller: the panel opens and closes its
-    /// sections (RC-PROPERTY-PANEL-2.4).
-    pub fn expanded_keys(mut self, keys: &'a mut Vec<String>) -> Self {
-        self.expanded_keys = Some(keys);
-        self
-    }
-
-    /// Content drawn in the header, before the search box.
-    pub fn header(mut self, header: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.header = Some(Box::new(header));
-        self
+    setters! {
+        /// Opens one section at a time: opening one closes the one open before
+        /// (`allowsMultipleExpanded={false}`, RC-PROPERTY-PANEL-2.4).
+        accordion(accordion: bool) = accordion;
+        /// The keys of the open sections, held by the caller: the panel opens and closes its
+        /// sections (RC-PROPERTY-PANEL-2.4).
+        expanded_keys(keys: &'a mut Vec<String>) = Some(keys);
+        /// Content drawn in the header, before the search box.
+        header(header: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(header));
     }
 
     /// Draws the panel; `content` draws its sections, groups, cards and rows.

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::{Glyph, MatchOptions, split_match_terms, text_matches_terms};
+use crate::{Glyph, MatchOptions, common::setters, split_match_terms, text_matches_terms};
 
 /// One setting: the label and description of its row, the words it is found by, and the id the
 /// host's control callback tells it apart by (`SettingsItem`).
@@ -47,18 +47,13 @@ impl SettingsItem {
         self
     }
 
-    /// The group the setting sits in on its page.
-    #[must_use]
-    pub fn group(mut self, group: impl Into<String>) -> Self {
-        self.group = Some(group.into());
-        self
-    }
-
-    /// Puts the control under the label, across the row.
-    #[must_use]
-    pub fn wide(mut self, wide: bool) -> Self {
-        self.wide = wide;
-        self
+    setters! {
+        /// The group the setting sits in on its page.
+        #[must_use]
+        group(group: impl Into<String>) = Some(group.into());
+        /// Puts the control under the label, across the row.
+        #[must_use]
+        wide(wide: bool) = wide;
     }
 
     /// The words besides the label and path that a search matches: description and keywords.
@@ -103,46 +98,25 @@ impl SettingsSection {
         }
     }
 
-    /// A glyph before the label in the tree.
-    #[must_use]
-    pub fn icon(mut self, icon: Glyph) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    /// The category heading a top-level section sits under in the tree.
-    #[must_use]
-    pub fn category(mut self, category: impl Into<String>) -> Self {
-        self.category = Some(category.into());
-        self
-    }
-
-    /// Muted text under the page's title.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// The settings of the page.
-    #[must_use]
-    pub fn settings(mut self, settings: Vec<SettingsItem>) -> Self {
-        self.settings = settings;
-        self
-    }
-
-    /// Nested sections.
-    #[must_use]
-    pub fn children(mut self, children: Vec<SettingsSection>) -> Self {
-        self.children = children;
-        self
-    }
-
-    /// Lets the host draw the page through `SettingsView::show_with_pages`.
-    #[must_use]
-    pub fn custom_page(mut self, custom: bool) -> Self {
-        self.custom_page = custom;
-        self
+    setters! {
+        /// A glyph before the label in the tree.
+        #[must_use]
+        icon(icon: Glyph) = Some(icon);
+        /// The category heading a top-level section sits under in the tree.
+        #[must_use]
+        category(category: impl Into<String>) = Some(category.into());
+        /// Muted text under the page's title.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// The settings of the page.
+        #[must_use]
+        settings(settings: Vec<SettingsItem>) = settings;
+        /// Nested sections.
+        #[must_use]
+        children(children: Vec<SettingsSection>) = children;
+        /// Lets the host draw the page through `SettingsView::show_with_pages`.
+        #[must_use]
+        custom_page(custom: bool) = custom;
     }
 
     /// Whether the section shows a page of its own.

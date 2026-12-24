@@ -13,9 +13,12 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::common::access::{accesskit_node, widget_info};
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::Group;
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    setters,
+};
 use crate::fit::Arrows;
 use crate::{
     Button, FindBar, FindOption, Glyph, Variant,
@@ -51,23 +54,14 @@ impl SearchResult {
         }
     }
 
-    /// Where the match is, such as its section or page.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// More about the match, after its label.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// `false` when the match cannot be replaced (`isReplaceable`): Replace is disabled while it
-    /// is current.
-    pub fn replaceable(mut self, replaceable: bool) -> Self {
-        self.replaceable = replaceable;
-        self
+    setters! {
+        /// Where the match is, such as its section or page.
+        label(label: impl Into<String>) = Some(label.into());
+        /// More about the match, after its label.
+        description(description: impl Into<String>) = Some(description.into());
+        /// `false` when the match cannot be replaced (`isReplaceable`): Replace is disabled while it
+        /// is current.
+        replaceable(replaceable: bool) = replaceable;
     }
 
     /// The result's key.
@@ -288,16 +282,11 @@ impl<'a> SearchPane<'a> {
         }
     }
 
-    /// Names the query box; "Find" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// A hint shown in the empty query box.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
+    setters! {
+        /// Names the query box; "Find" by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// A hint shown in the empty query box.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
     }
 
     /// Ways of matching, offered in a menu; `selected` holds the keys of those on.
@@ -310,16 +299,11 @@ impl<'a> SearchPane<'a> {
         self
     }
 
-    /// Where the search stands; ready by default.
-    pub fn status(mut self, status: SearchStatus) -> Self {
-        self.status = status;
-        self
-    }
-
-    /// Says why the search failed or is unavailable, instead of the default text.
-    pub fn message(mut self, message: impl Into<String>) -> Self {
-        self.message = Some(message.into());
-        self
+    setters! {
+        /// Where the search stands; ready by default.
+        status(status: SearchStatus) = status;
+        /// Says why the search failed or is unavailable, instead of the default text.
+        message(message: impl Into<String>) = Some(message.into());
     }
 
     /// Lets the pane replace, behind a toggle or always, editing `replacement`
@@ -337,34 +321,17 @@ impl<'a> SearchPane<'a> {
         self
     }
 
-    /// Disables Replace, as when the reader may not change the current result.
-    pub fn replace_disabled(mut self, disabled: bool) -> Self {
-        self.replace_disabled = disabled;
-        self
-    }
-
-    /// Disables Replace all.
-    pub fn replace_all_disabled(mut self, disabled: bool) -> Self {
-        self.replace_all_disabled = disabled;
-        self
-    }
-
-    /// Holds whether a hidable pane shows its replace controls; the pane keeps it otherwise.
-    pub fn replace_expanded(mut self, expanded: &'a mut bool) -> Self {
-        self.expanded = Some(expanded);
-        self
-    }
-
-    /// What Previous and Next match do while there is no result.
-    pub fn empty_navigation(mut self, empty_navigation: EmptyNavigation) -> Self {
-        self.empty_navigation = empty_navigation;
-        self
-    }
-
-    /// Adds a Close button, which Escape anywhere in the pane also presses.
-    pub fn closable(mut self, closable: bool) -> Self {
-        self.closable = closable;
-        self
+    setters! {
+        /// Disables Replace, as when the reader may not change the current result.
+        replace_disabled(disabled: bool) = disabled;
+        /// Disables Replace all.
+        replace_all_disabled(disabled: bool) = disabled;
+        /// Holds whether a hidable pane shows its replace controls; the pane keeps it otherwise.
+        replace_expanded(expanded: &'a mut bool) => expanded = Some(expanded);
+        /// What Previous and Next match do while there is no result.
+        empty_navigation(empty_navigation: EmptyNavigation) = empty_navigation;
+        /// Adds a Close button, which Escape anywhere in the pane also presses.
+        closable(closable: bool) = closable;
     }
 
     /// Focuses the query and selects it this frame, as a host's Ctrl+F does (`focusQuery`).

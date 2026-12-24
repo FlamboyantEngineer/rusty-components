@@ -7,6 +7,7 @@ use egui::{IdSalt, Response, Ui, Widget};
 use rusty_theme::Size;
 
 use crate::{
+    common::setters,
     field::FrameState,
     text_field::{TextBox, plain_text_box},
 };
@@ -50,16 +51,11 @@ impl<'a> Textarea<'a> {
         }
     }
 
-    /// The name assistive technology reads for the textarea.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Muted text shown while the textarea is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
+    setters! {
+        /// The name assistive technology reads for the textarea.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Muted text shown while the textarea is empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
     }
 
     /// The rows it shows at least (`rows`), and the most it grows to before it scrolls.
@@ -81,28 +77,15 @@ impl<'a> Textarea<'a> {
         self
     }
 
-    /// Draws the border in the danger color and marks the textarea invalid.
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
-    }
-
-    /// Keeps the text selectable and copyable but refuses edits.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// Sets the text in the monospace face, as code.
-    pub fn monospace(mut self, mono: bool) -> Self {
-        self.mono = mono;
-        self
-    }
-
-    /// Disables the textarea. `ui.add_enabled` does the same.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// Draws the border in the danger color and marks the textarea invalid.
+        invalid(invalid: bool) = invalid;
+        /// Keeps the text selectable and copyable but refuses edits.
+        read_only(read_only: bool) = read_only;
+        /// Sets the text in the monospace face, as code.
+        monospace(mono: bool) => mono = mono;
+        /// Disables the textarea. `ui.add_enabled` does the same.
+        enabled(enabled: bool) = enabled;
     }
 
     /// Names the textarea's kept state (caret, selection, scroll); its label, else its place, by

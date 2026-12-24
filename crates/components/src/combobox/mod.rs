@@ -13,7 +13,10 @@ use rusty_theme::{Size, Theme, Weight};
 
 pub use field::{ComboboxField, ComboboxFieldResponse};
 
-use crate::common::text_edit::{BareText, select_chars};
+use crate::common::{
+    setters,
+    text_edit::{BareText, select_chars},
+};
 use crate::{
     Glyph, PickerEntry, PickerOption, Spinner, TextMatchQuery,
     common::{focus_visible, press::pressed_on},
@@ -233,58 +236,25 @@ impl<'a> Combobox<'a> {
         self
     }
 
-    /// Holds the typed text in `text` (`inputValue`); the combobox keeps it otherwise.
-    pub fn input_value(mut self, text: &'a mut String) -> Self {
-        self.input = Some(text);
-        self
-    }
-
-    /// Names the input (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Muted text while the input is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// The look (RC-COMBOBOX-1.2).
-    pub fn variant(mut self, variant: ComboboxVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// The size of the field and its list's rows.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The width; 240 pixels by default (`.ui-combobox { width: 240px }`).
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// `false` disables it.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Shows the value without letting it change.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// Marks it invalid.
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
+    setters! {
+        /// Holds the typed text in `text` (`inputValue`); the combobox keeps it otherwise.
+        input_value(text: &'a mut String) => input = Some(text);
+        /// Names the input (`aria-label`).
+        label(label: impl Into<String>) = label.into();
+        /// Muted text while the input is empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// The look (RC-COMBOBOX-1.2).
+        variant(variant: ComboboxVariant) = variant;
+        /// The size of the field and its list's rows.
+        size(size: Size) = size;
+        /// The width; 240 pixels by default (`.ui-combobox { width: 240px }`).
+        width(width: f32) = Some(width);
+        /// `false` disables it.
+        enabled(enabled: bool) = enabled;
+        /// Shows the value without letting it change.
+        read_only(read_only: bool) = read_only;
+        /// Marks it invalid.
+        invalid(invalid: bool) = invalid;
     }
 
     /// Marks the frame dirty, as a field whose value differs from its committed one.
@@ -293,59 +263,26 @@ impl<'a> Combobox<'a> {
         self
     }
 
-    /// The caller is still fetching suggestions: a busy indicator (`loadingState="loading"`).
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
-        self
-    }
-
-    /// When the list opens (RC-COMBOBOX-2.3).
-    pub fn menu_trigger(mut self, trigger: MenuTrigger) -> Self {
-        self.menu_trigger = trigger;
-        self
-    }
-
-    /// Keeps typed text that names no option (RC-COMBOBOX-2.5).
-    pub fn allows_custom_value(mut self, allows: bool) -> Self {
-        self.allows_custom_value = allows;
-        self
-    }
-
-    /// `false` keeps the list closed while nothing matches.
-    pub fn allows_empty_collection(mut self, allows: bool) -> Self {
-        self.allows_empty_collection = allows;
-        self
-    }
-
-    /// Ends the list with a row that adds the typed text as an option, reported in
-    /// [`ComboboxResponse::created`] (`onCreateOption`, RC-COMBOBOX-3.2).
-    pub fn allows_create(mut self, allows: bool) -> Self {
-        self.allows_create = allows;
-        self
-    }
-
-    /// Highlights the first match as the text changes (RC-COMBOBOX-3.3).
-    pub fn auto_highlight(mut self, auto: bool) -> Self {
-        self.auto_highlight = auto;
-        self
-    }
-
-    /// Completes the typed text with the first matching label (RC-COMBOBOX-3.4).
-    pub fn completes_inline(mut self, completes: bool) -> Self {
-        self.completes_inline = completes;
-        self
-    }
-
-    /// Marks the typed terms in the option labels (RC-COMBOBOX-4.3).
-    pub fn highlight_matches(mut self, highlight: bool) -> Self {
-        self.highlight_matches = highlight;
-        self
-    }
-
-    /// What an empty list says, instead of "No results" (RC-COMBOBOX-5.4).
-    pub fn empty_state(mut self, text: impl Into<String>) -> Self {
-        self.empty_state = Some(text.into());
-        self
+    setters! {
+        /// The caller is still fetching suggestions: a busy indicator (`loadingState="loading"`).
+        loading(loading: bool) = loading;
+        /// When the list opens (RC-COMBOBOX-2.3).
+        menu_trigger(trigger: MenuTrigger) = trigger;
+        /// Keeps typed text that names no option (RC-COMBOBOX-2.5).
+        allows_custom_value(allows: bool) = allows;
+        /// `false` keeps the list closed while nothing matches.
+        allows_empty_collection(allows: bool) = allows;
+        /// Ends the list with a row that adds the typed text as an option, reported in
+        /// [`ComboboxResponse::created`] (`onCreateOption`, RC-COMBOBOX-3.2).
+        allows_create(allows: bool) = allows;
+        /// Highlights the first match as the text changes (RC-COMBOBOX-3.3).
+        auto_highlight(auto: bool) = auto;
+        /// Completes the typed text with the first matching label (RC-COMBOBOX-3.4).
+        completes_inline(completes: bool) = completes;
+        /// Marks the typed terms in the option labels (RC-COMBOBOX-4.3).
+        highlight_matches(highlight: bool) = highlight;
+        /// What an empty list says, instead of "No results" (RC-COMBOBOX-5.4).
+        empty_state(text: impl Into<String>) = Some(text.into());
     }
 
     /// Options that name chosen ids the suggestions do not list now (RC-COMBOBOX-3.7).

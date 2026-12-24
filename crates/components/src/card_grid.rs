@@ -1,6 +1,9 @@
 //! Card grid: cards as a navigable, selectable collection (`specs/CARD.md`, RC-CARD-5).
 
-use crate::fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold};
+use crate::{
+    common::setters,
+    fit::{TYPEAHEAD_PAUSE, Typeahead, TypeaheadFold},
+};
 use std::collections::BTreeSet;
 
 use egui::{IdSalt, Key, Rect, Response, Role, Sense, Ui, UiBuilder, pos2, vec2};
@@ -94,16 +97,11 @@ impl CardGrid {
         }
     }
 
-    /// The grid's accessible name.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// How many cards the reader may select (RC-CARD-5.3).
-    pub fn selection_mode(mut self, mode: SelectionMode) -> Self {
-        self.selection_mode = mode;
-        self
+    setters! {
+        /// The grid's accessible name.
+        label(label: impl Into<String>) = label.into();
+        /// How many cards the reader may select (RC-CARD-5.3).
+        selection_mode(mode: SelectionMode) = mode;
     }
 
     /// The narrowest card; the grid fits as many columns as allow it.

@@ -9,7 +9,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::text_edit::BareText;
+use crate::common::{setters, text_edit::BareText};
 use crate::{
     Button, Glyph, Spinner, Variant,
     common::keys::{CommitKeys, CommitRule, commit_keys},
@@ -111,42 +111,21 @@ impl<'a> SearchField<'a> {
         }
     }
 
-    /// A hint shown while the box is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Where the label goes.
-    pub fn label_layout(mut self, layout: SearchLabelLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Help under the box, in the label-control layout.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
-    /// button's tooltip (RC-FIELD-1.7).
-    pub fn help(mut self, help: impl Into<String>) -> Self {
-        self.help.text = Some(help.into());
-        self
-    }
-
-    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
-    pub fn help_button(mut self, show: bool) -> Self {
-        self.help.button = show;
-        self
-    }
-
-    /// The box's size: `md` for toolbars and panels, `sm` and `xs` for dense chrome
-    /// (RC-SEARCH-FIELD-1.2).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
+    setters! {
+        /// A hint shown while the box is empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// Where the label goes.
+        label_layout(layout: SearchLabelLayout) => layout = layout;
+        /// Help under the box, in the label-control layout.
+        description(description: impl Into<String>) = Some(description.into());
+        /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
+        /// button's tooltip (RC-FIELD-1.7).
+        help(help: impl Into<String>) => help.text = Some(help.into());
+        /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
+        help_button(show: bool) => help.button = show;
+        /// The box's size: `md` for toolbars and panels, `sm` and `xs` for dense chrome
+        /// (RC-SEARCH-FIELD-1.2).
+        size(size: Size) = size;
     }
 
     /// The width; 240 pixels by default (`.ui-search-field { width: 240px }`).
@@ -155,41 +134,20 @@ impl<'a> SearchField<'a> {
         self
     }
 
-    /// Shows a busy indicator after the query while results load (RC-SEARCH-FIELD-2.3).
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
-    }
-
-    /// Shows the query without letting it change.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// Disables the box.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Names the clear button; "Clear search" by default.
-    pub fn clear_label(mut self, label: impl Into<String>) -> Self {
-        self.clear_label = Some(label.into());
-        self
-    }
-
-    /// Draws the clear button as this text instead of a cross.
-    pub fn clear_text(mut self, text: impl Into<String>) -> Self {
-        self.clear_text = Some(text.into());
-        self
-    }
-
-    /// Checks the query; an error marks it invalid, a warning only advises
-    /// (RC-SEARCH-FIELD-2.2).
-    pub fn validate(mut self, validate: impl Fn(&str) -> Vec<Issue> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
+    setters! {
+        /// Shows a busy indicator after the query while results load (RC-SEARCH-FIELD-2.3).
+        pending(pending: bool) = pending;
+        /// Shows the query without letting it change.
+        read_only(read_only: bool) = read_only;
+        /// Disables the box.
+        enabled(enabled: bool) = enabled;
+        /// Names the clear button; "Clear search" by default.
+        clear_label(label: impl Into<String>) = Some(label.into());
+        /// Draws the clear button as this text instead of a cross.
+        clear_text(text: impl Into<String>) = Some(text.into());
+        /// Checks the query; an error marks it invalid, a warning only advises
+        /// (RC-SEARCH-FIELD-2.2).
+        validate(validate: impl Fn(&str) -> Vec<Issue> + 'a) = Some(Box::new(validate));
     }
 
     /// Names the box's kept state; the label by default.

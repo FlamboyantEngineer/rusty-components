@@ -3,7 +3,7 @@
 
 mod model;
 
-use crate::common::reveal::RevealingScroll as _;
+use crate::common::{reveal::RevealingScroll as _, setters};
 use crate::fit::{Step, Typeahead, TypeaheadFold, nearest_remaining_by, page_target, step_target};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -78,60 +78,31 @@ impl TreeNode {
         }
     }
 
-    /// Its children.
-    #[must_use]
-    pub fn children(mut self, children: Vec<TreeNode>) -> Self {
-        self.children = children;
-        self
-    }
-
-    /// A decorative icon before the label.
-    #[must_use]
-    pub fn icon(mut self, icon: Glyph) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    /// Muted text after the label.
-    #[must_use]
-    pub fn meta(mut self, meta: impl Into<String>) -> Self {
-        self.meta = Some(meta.into());
-        self
-    }
-
-    /// Expandable before its children are loaded.
-    #[must_use]
-    pub fn has_children(mut self, has: bool) -> Self {
-        self.has_children = has;
-        self
-    }
-
-    /// Cannot be selected, activated or expanded.
-    #[must_use]
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// Marked new.
-    #[must_use]
-    pub fn new_mark(mut self, new: bool) -> Self {
-        self.new = new;
-        self
-    }
-
-    /// A link row.
-    #[must_use]
-    pub fn link(mut self, link: bool) -> Self {
-        self.link = link;
-        self
-    }
-
-    /// The text the row is named by and matched with.
-    #[must_use]
-    pub fn text_value(mut self, text: impl Into<String>) -> Self {
-        self.text_value = Some(text.into());
-        self
+    setters! {
+        /// Its children.
+        #[must_use]
+        children(children: Vec<TreeNode>) = children;
+        /// A decorative icon before the label.
+        #[must_use]
+        icon(icon: Glyph) = Some(icon);
+        /// Muted text after the label.
+        #[must_use]
+        meta(meta: impl Into<String>) = Some(meta.into());
+        /// Expandable before its children are loaded.
+        #[must_use]
+        has_children(has: bool) = has;
+        /// Cannot be selected, activated or expanded.
+        #[must_use]
+        disabled(disabled: bool) = disabled;
+        /// Marked new.
+        #[must_use]
+        new_mark(new: bool) => new = new;
+        /// A link row.
+        #[must_use]
+        link(link: bool) = link;
+        /// The text the row is named by and matched with.
+        #[must_use]
+        text_value(text: impl Into<String>) = Some(text.into());
     }
 
     /// Places a top-level row in a category section.
@@ -353,35 +324,18 @@ impl<'a> Tree<'a> {
         }
     }
 
-    /// None (the default), one row or many (RC-TREE-3.2).
-    pub fn selection_mode(mut self, mode: SelectionMode) -> Self {
-        self.selection_mode = mode;
-        self
-    }
-
-    /// Whether a press toggles a row (the default) or replaces the selection (RC-TREE-3.3).
-    pub fn selection_behavior(mut self, behavior: SelectionBehavior) -> Self {
-        self.selection_behavior = behavior;
-        self
-    }
-
-    /// Draws a selection checkbox in each row (RC-TREE-5.1).
-    pub fn checkbox_selection(mut self, checkboxes: bool) -> Self {
-        self.checkboxes = checkboxes;
-        self
-    }
-
-    /// Selecting a row selects its descendants, and branches follow their children
-    /// (RC-TREE-5.2).
-    pub fn selection_propagation(mut self, propagation: bool) -> Self {
-        self.propagation = propagation;
-        self
-    }
-
-    /// Rows report activation in `action` (RC-TREE-3.3); otherwise pressing a branch toggles it.
-    pub fn actions(mut self, actions: bool) -> Self {
-        self.actions = actions;
-        self
+    setters! {
+        /// None (the default), one row or many (RC-TREE-3.2).
+        selection_mode(mode: SelectionMode) = mode;
+        /// Whether a press toggles a row (the default) or replaces the selection (RC-TREE-3.3).
+        selection_behavior(behavior: SelectionBehavior) = behavior;
+        /// Draws a selection checkbox in each row (RC-TREE-5.1).
+        checkbox_selection(checkboxes: bool) => checkboxes = checkboxes;
+        /// Selecting a row selects its descendants, and branches follow their children
+        /// (RC-TREE-5.2).
+        selection_propagation(propagation: bool) => propagation = propagation;
+        /// Rows report activation in `action` (RC-TREE-3.3); otherwise pressing a branch toggles it.
+        actions(actions: bool) = actions;
     }
 
     /// Marks the current row (RC-TREE-3.5).
@@ -397,34 +351,17 @@ impl<'a> Tree<'a> {
         self
     }
 
-    /// Chevrons (the default) or plus and minus (RC-TREE-1.3).
-    pub fn expand_glyph(mut self, glyph: ExpandGlyph) -> Self {
-        self.expand_glyph = glyph;
-        self
-    }
-
-    /// `Sm` (the default, 28 px rows), `Md` (32) or `Lg` (40) (RC-TREE-4.3).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// A tree the reader picks one row from: unavailable rows grey out (RC-TREE-4.3).
-    pub fn picker(mut self, picker: bool) -> Self {
-        self.picker = picker;
-        self
-    }
-
-    /// Marks the tree busy, with a loading row while it has no items (RC-TREE-4.1).
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
-        self
-    }
-
-    /// The notice of a tree without items (RC-TREE-4.2).
-    pub fn empty_text(mut self, text: impl Into<String>) -> Self {
-        self.empty = Some(text.into());
-        self
+    setters! {
+        /// Chevrons (the default) or plus and minus (RC-TREE-1.3).
+        expand_glyph(glyph: ExpandGlyph) = glyph;
+        /// `Sm` (the default, 28 px rows), `Md` (32) or `Lg` (40) (RC-TREE-4.3).
+        size(size: Size) = size;
+        /// A tree the reader picks one row from: unavailable rows grey out (RC-TREE-4.3).
+        picker(picker: bool) = picker;
+        /// Marks the tree busy, with a loading row while it has no items (RC-TREE-4.1).
+        loading(loading: bool) = loading;
+        /// The notice of a tree without items (RC-TREE-4.2).
+        empty_text(text: impl Into<String>) => empty = Some(text.into());
     }
 
     /// Shows only the rows matching `text`, their ancestors and descendants (RC-TREE-6.1).
@@ -445,22 +382,13 @@ impl<'a> Tree<'a> {
         self
     }
 
-    /// F2 renames a row in place (RC-TREE-7.1).
-    pub fn renamable(mut self, renamable: bool) -> Self {
-        self.renamable = renamable;
-        self
-    }
-
-    /// Forces virtualizing on or off; by default past 100 items (RC-TREE-4.5).
-    pub fn virtualized(mut self, virtualized: Option<bool>) -> Self {
-        self.virtualized = virtualized;
-        self
-    }
-
-    /// Bounds the tree's height; it scrolls inside.
-    pub fn max_height(mut self, height: f32) -> Self {
-        self.max_height = Some(height);
-        self
+    setters! {
+        /// F2 renames a row in place (RC-TREE-7.1).
+        renamable(renamable: bool) = renamable;
+        /// Forces virtualizing on or off; by default past 100 items (RC-TREE-4.5).
+        virtualized(virtualized: Option<bool>) = virtualized;
+        /// Bounds the tree's height; it scrolls inside.
+        max_height(height: f32) = Some(height);
     }
 
     /// Scrolls the row `id` into view, and focuses it with `focus` (RC-TREE-9.1).
@@ -479,20 +407,16 @@ impl<'a> Tree<'a> {
         })
     }
 
-    /// A row's context menu with glyphs, disabled commands, groups and submenus.
-    /// Secondary click, Shift+F10 or the Menu key opens it. The chosen entry's id
-    /// and the row id are reported in [`TreeResponse::menu_action`] (RC-TREE-3.9).
-    pub fn item_menu_entries(mut self, menu: impl Fn(&TreeNode) -> Vec<MenuEntry> + 'a) -> Self {
-        self.menu = Some(Box::new(menu));
-        self
-    }
-
-    /// Whether every row's menu ends with Expand all and Collapse all while the tree has a
-    /// branch; on by default, `false` leaves the menu to [`Tree::item_menu_entries`]
-    /// (RC-TREE-3.10).
-    pub fn expansion_menu(mut self, on: bool) -> Self {
-        self.expansion_menu = on;
-        self
+    setters! {
+        /// A row's context menu with glyphs, disabled commands, groups and submenus.
+        /// Secondary click, Shift+F10 or the Menu key opens it. The chosen entry's id
+        /// and the row id are reported in [`TreeResponse::menu_action`] (RC-TREE-3.9).
+        item_menu_entries(menu: impl Fn(&TreeNode) -> Vec<MenuEntry> + 'a)
+            => menu = Some(Box::new(menu));
+        /// Whether every row's menu ends with Expand all and Collapse all while the tree has a
+        /// branch; on by default, `false` leaves the menu to [`Tree::item_menu_entries`]
+        /// (RC-TREE-3.10).
+        expansion_menu(on: bool) = on;
     }
 
     /// The indent of one level; the `indent` token by default, also for one that is negative or

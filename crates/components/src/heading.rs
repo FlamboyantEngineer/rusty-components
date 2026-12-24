@@ -1,7 +1,10 @@
 //! Headings with automatic levels: a section publishes its level to its content, and a heading
 //! without a level takes one below it (RC-SECTION-HEADER-2.1).
 
-use crate::common::access::{accesskit_node, info_labeled};
+use crate::common::{
+    access::{accesskit_node, info_labeled},
+    setters,
+};
 use egui::{Color32, FontId, Response, Role, Sense, Ui, Widget};
 
 fn level_id() -> egui::Id {
@@ -71,29 +74,16 @@ impl Heading {
         }
     }
 
-    /// Its font.
-    pub fn font(mut self, font: FontId) -> Self {
-        self.font = Some(font);
-        self
-    }
-
-    /// Its color.
-    pub fn color(mut self, color: Color32) -> Self {
-        self.color = Some(color);
-        self
-    }
-
-    /// Makes its lines this tall, as a container's `line-height` does; the font's own height
-    /// otherwise.
-    pub fn line_height(mut self, line_height: f32) -> Self {
-        self.line_height = Some(line_height);
-        self
-    }
-
-    /// Slants it, as a heading inside italic text (an empty state's title) is.
-    pub fn italics(mut self, italics: bool) -> Self {
-        self.italics = italics;
-        self
+    setters! {
+        /// Its font.
+        font(font: FontId) = Some(font);
+        /// Its color.
+        color(color: Color32) = Some(color);
+        /// Makes its lines this tall, as a container's `line-height` does; the font's own height
+        /// otherwise.
+        line_height(line_height: f32) = Some(line_height);
+        /// Slants it, as a heading inside italic text (an empty state's title) is.
+        italics(italics: bool) = italics;
     }
 
     /// Keeps the keyboard focus it was given, though it is no Tab stop without it, as

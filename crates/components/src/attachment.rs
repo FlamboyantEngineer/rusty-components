@@ -10,7 +10,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::reveal::RevealingScroll as _;
+use crate::common::{reveal::RevealingScroll as _, setters};
 use crate::{
     Button, Glyph, InlineError, ProgressBar, Variant,
     common::{
@@ -250,36 +250,19 @@ impl<'a> Attachment<'a> {
         }
     }
 
-    /// An image's thumbnail is a button that reports [`AttachmentEvents::previewed`].
-    pub fn previews(mut self, previews: bool) -> Self {
-        self.previews = previews;
-        self
-    }
-
-    /// A failed upload offers Retry.
-    pub fn retries(mut self, retries: bool) -> Self {
-        self.retries = retries;
-        self
-    }
-
-    /// Ends with a remove button.
-    pub fn removes(mut self, removes: bool) -> Self {
-        self.removes = removes;
-        self
-    }
-
-    /// Download reports [`AttachmentEvents::downloaded`] for the host to save the file, rather
-    /// than opening its address.
-    pub fn host_downloads(mut self, host_downloads: bool) -> Self {
-        self.host_downloads = host_downloads;
-        self
-    }
-
-    /// More address schemes the host's image loaders serve (such as `file`), besides `http`,
-    /// `https`, `blob`, `data`, `bytes` and relative addresses.
-    pub fn schemes(mut self, schemes: &'a [String]) -> Self {
-        self.schemes = schemes;
-        self
+    setters! {
+        /// An image's thumbnail is a button that reports [`AttachmentEvents::previewed`].
+        previews(previews: bool) = previews;
+        /// A failed upload offers Retry.
+        retries(retries: bool) = retries;
+        /// Ends with a remove button.
+        removes(removes: bool) = removes;
+        /// Download reports [`AttachmentEvents::downloaded`] for the host to save the file, rather
+        /// than opening its address.
+        host_downloads(host_downloads: bool) = host_downloads;
+        /// More address schemes the host's image loaders serve (such as `file`), besides `http`,
+        /// `https`, `blob`, `data`, `bytes` and relative addresses.
+        schemes(schemes: &'a [String]) = schemes;
     }
 
     fn safe(&self, url: Option<&'a String>) -> Option<&'a str> {
@@ -707,41 +690,20 @@ impl<'a> AttachmentList<'a> {
         }
     }
 
-    /// The list's name; `attachmentList` by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Every attachment ends with a remove button.
-    pub fn removes(mut self, removes: bool) -> Self {
-        self.removes = removes;
-        self
-    }
-
-    /// Every failed upload offers Retry.
-    pub fn retries(mut self, retries: bool) -> Self {
-        self.retries = retries;
-        self
-    }
-
-    /// Download reports the attachment for the host to save, rather than opening its address.
-    pub fn host_downloads(mut self, host_downloads: bool) -> Self {
-        self.host_downloads = host_downloads;
-        self
-    }
-
-    /// More address schemes the host's image loaders serve; see [`Attachment::schemes`].
-    pub fn schemes(mut self, schemes: &'a [String]) -> Self {
-        self.schemes = schemes;
-        self
-    }
-
-    /// Where focus goes when the last attachment is removed from its remove button, such as the
-    /// composer's input.
-    pub fn final_focus(mut self, id: Id) -> Self {
-        self.final_focus = Some(id);
-        self
+    setters! {
+        /// The list's name; `attachmentList` by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Every attachment ends with a remove button.
+        removes(removes: bool) = removes;
+        /// Every failed upload offers Retry.
+        retries(retries: bool) = retries;
+        /// Download reports the attachment for the host to save, rather than opening its address.
+        host_downloads(host_downloads: bool) = host_downloads;
+        /// More address schemes the host's image loaders serve; see [`Attachment::schemes`].
+        schemes(schemes: &'a [String]) = schemes;
+        /// Where focus goes when the last attachment is removed from its remove button, such as the
+        /// composer's input.
+        final_focus(id: Id) = Some(id);
     }
 
     /// Names the list's kept state; its place by default.
@@ -1040,22 +1002,13 @@ impl AttachmentParts {
         self
     }
 
-    /// The size: the media box and the padding.
-    pub fn size(mut self, size: AttachmentPartsSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Media above the content (140px wide) rather than beside it.
-    pub fn vertical(mut self, vertical: bool) -> Self {
-        self.vertical = vertical;
-        self
-    }
-
-    /// An error draws the border, media and description in the danger tone.
-    pub fn status(mut self, status: AttachmentStatus) -> Self {
-        self.status = status;
-        self
+    setters! {
+        /// The size: the media box and the padding.
+        size(size: AttachmentPartsSize) = size;
+        /// Media above the content (140px wide) rather than beside it.
+        vertical(vertical: bool) = vertical;
+        /// An error draws the border, media and description in the danger tone.
+        status(status: AttachmentStatus) = status;
     }
 
     /// Shows the attachment.
