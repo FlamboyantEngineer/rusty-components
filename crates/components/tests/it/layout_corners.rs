@@ -9,10 +9,10 @@ use egui::{
 };
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
-    ActionOverflow, ActionRow, ActionRowResponse, Button, Carousel, DragTrigger, Label, ListView,
-    ListViewEntry, ListViewItem, Marker, MarkerVariant, NavigationRail, Orientation, Pane,
-    RailItem, RowAction, Section, SectionHeader, SplitTabs, SplitTabsNode, SplitView, Tabs,
-    ToolbarRow,
+    ActionOverflow, ActionRow, ActionRowResponse, AddonAlign, Button, Carousel, DockPane,
+    DockPanel, DragTrigger, FileUpload, FileUploadItem, InputGroup, Label, ListView, ListViewEntry,
+    ListViewItem, Marker, MarkerVariant, NavigationRail, Orientation, Pane, RailItem, RowAction,
+    Section, SectionHeader, SplitTabs, SplitTabsNode, SplitView, Tabs, ToolbarRow,
 };
 
 /// Where the text `words` shows this frame, cut by its clip rectangle; `None` where it is not
@@ -530,4 +530,59 @@ fn a_tab_on_a_zoomed_canvas_changes_views_under_the_pointer() {
         groups.first().map(|group| group.tabs.as_slice()),
         Some(["One", "Three", "Two"].as_slice())
     );
+}
+
+/// Checks that a row whose trailing controls change width in each of ten frames lays each of those
+/// frames out once.
+fn assert_one_layout_a_frame(name: &str, mut show: impl FnMut(&mut Ui, &str) + 'static) {
+    let mut harness = Harness::builder()
+        .with_size(vec2(500.0, 200.0))
+        .build_ui_state(
+            move |ui, (words, layouts): &mut (String, usize)| {
+                *layouts += 1;
+                show(ui, words);
+            },
+            ("x".to_owned(), 0),
+        );
+    harness.run();
+    harness.state_mut().1 = 0;
+    for _ in 0..10 {
+        harness.state_mut().0.push_str("xxx");
+        harness.step();
+    }
+    assert_eq!(harness.state().1, 10, "{name}");
+}
+
+/// RC-LAYOUT-4.1: controls at a row's end that change width, as a counter does, do not have the whole
+/// window laid out twice.
+#[test]
+fn trailing_controls_that_change_width_take_one_layout_a_frame() {
+    assert_one_layout_a_frame("a toolbar row", |ui, words| {
+        ToolbarRow::new("bar").show(ui, |bar| {
+            bar.trailing(|ui| ui.label(words));
+        });
+    });
+    let mut value = String::new();
+    assert_one_layout_a_frame("an input group", move |ui, words| {
+        ui.add(
+            InputGroup::input(&mut value)
+                .label("Amount")
+                .addon(AddonAlign::InlineEnd, |ui| {
+                    ui.label(words);
+                }),
+        );
+    });
+    assert_one_layout_a_frame("a file's row", |ui, words| {
+        let size = 10_u64.pow(words.len() as u32 / 3);
+        let files = [FileUploadItem::new("a", "plan.pdf").size(size)];
+        let _ = FileUpload::new("Files").files(&files).show(ui);
+    });
+    assert_one_layout_a_frame("a dock pane's footer", |ui, words| {
+        let _ = DockPanel::new("dock", "Details")
+            .pane(DockPane::new("notes", "Notes"))
+            .show(ui, |mut pane| {
+                pane.footer(|ui| ui.add_space(20.0 + words.len() as f32));
+                pane.content(|_| {});
+            });
+    });
 }

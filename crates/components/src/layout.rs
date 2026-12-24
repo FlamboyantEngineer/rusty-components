@@ -853,10 +853,7 @@ impl BarUi<'_> {
     fn trailing_end(&mut self, child: &Ui, width: f32) {
         let id = self.id.with("trailing");
         let used = child.min_rect().width();
-        if (used - width).abs() > 0.5 {
-            self.ui.data_mut(|data| data.insert_temp(id, used));
-            self.ui.ctx().request_discard("toolbar row trailing width");
-        }
+        crate::common::keep_size(self.ui, id, width, used, "a toolbar row's trailing group");
         if self.overflow != ToolbarOverflow::Scroll {
             self.ui.allocate_rect(child.min_rect(), Sense::hover());
         }

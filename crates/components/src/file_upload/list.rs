@@ -254,10 +254,7 @@ fn row(ui: &mut Ui, file: &FileUploadItem, options: &ListOptions<'_>, memory: &m
                 keyed_widgets.push(button);
             }
             let used = (ui.min_rect().max.x - before).max(0.0);
-            if (used - trail).abs() > 0.5 {
-                ui.data_mut(|data| data.insert_temp(trail_id, used));
-                ui.ctx().request_discard("file row trailing width");
-            }
+            crate::common::keep_size(ui, trail_id, trail, used, "a file row's controls");
         });
         if status == FileStatus::Uploading {
             let progress = file.progress.unwrap_or_default() / 100.0;

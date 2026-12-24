@@ -571,10 +571,7 @@ fn toolbar(
             )
             .rect
             .width();
-        if (drawn - width).abs() > 0.5 {
-            ui.data_mut(|data| data.insert_temp(width_id, drawn));
-            ui.ctx().request_discard("diagram view switch width");
-        }
+        crate::common::keep_size(ui, width_id, width, drawn, "a diagram's view switch");
     });
 }
 

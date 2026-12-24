@@ -1068,10 +1068,7 @@ impl DockPaneUi<'_> {
         );
         footer(&mut child);
         let used = child.min_rect().height() + pad.y * 2.0;
-        if (used - height).abs() > 0.5 {
-            self.ui.data_mut(|data| data.insert_temp(id, used));
-            self.ui.ctx().request_discard("dock pane footer height");
-        }
+        crate::common::keep_size(self.ui, id, height, used, "a dock pane's footer");
         self.ui.painter().hline(
             rect.x_range(),
             rect.min.y + 0.5,
