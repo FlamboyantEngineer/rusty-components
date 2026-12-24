@@ -397,17 +397,8 @@ fn children_mut<'a, D>(
     let Some(parent) = parent else {
         return Some(layout);
     };
-    for node in layout.iter_mut() {
-        if node.id == parent {
-            return Some(node.children.get_or_insert_with(Vec::new));
-        }
-        if let Some(children) = node.children.as_mut()
-            && find_form_layout_node(children, parent).is_some()
-        {
-            return children_mut(children, Some(parent));
-        }
-    }
-    None
+    let node = node_mut(layout, parent)?;
+    Some(node.children.get_or_insert_with(Vec::new))
 }
 
 /// Removes the node `id` names, with its children, and returns it (`removeFormLayoutNode`).

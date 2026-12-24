@@ -61,9 +61,9 @@ The edits change the layout in place rather than returning a new one.
   its next sibling, else the one before, else its container, else the canvas. Keys pressed in a
   field of a preview stay with it. Every node is described by "Alt+Arrow keys move, Delete
   removes.". Each move, insert and removal is announced in a polite status ("<node> moved to
-  <container>, position <n>", "added to", "removed"; the top level reads "the form"), every
-  other one ending in an invisible mark so the same words are read again, and focus follows
-  the moved or added node.
+  <container>, position <n>", "added to", "removed"; the top level reads "the form")
+  by the designer's own announcer ([ANNOUNCER](ANNOUNCER.md)), which reads the same words again
+  and drops each message after seven seconds, and focus follows the moved or added node.
 - **3.4** A node drags only from its handle. Over a node, a drop lands before or after it by the
   pointer's half along its container's arrangement (vertical in a stack, horizontal in a row or
   grid), drawn as a 3 pixel accent line inside its top or bottom edge; over an end slot, at the

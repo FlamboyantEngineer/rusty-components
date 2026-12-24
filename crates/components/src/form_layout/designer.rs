@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use egui::{
     Align, CursorIcon, Frame, Id, IdSalt, Key, Margin, Modifiers, Pos2, Rect, Response, RichText,
-    Sense, Shape, Stroke, Ui, WidgetInfo, accesskit, text::LayoutJob, vec2,
+    Sense, Shape, Stroke, Ui, WidgetInfo, text::LayoutJob, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -22,9 +22,10 @@ use super::{FormLayoutMode, arrange};
 use crate::common::access::{accesskit_node, widget_info};
 use crate::{
     Button, Glyph,
-    common::{focus_visible, galley, live_region, paint_focus_halo},
+    common::{focus_visible, galley, paint_focus_halo},
     field::dashed_frame,
     layout::Space,
+    overlay::announcer::{Announcer, Politeness},
     strings,
 };
 
@@ -175,8 +176,8 @@ struct SlotRect {
 
 #[derive(Clone, Debug, Default)]
 struct Memory {
-    announced: String,
-    count: usize,
+    /// What the edits of this frame announce, read out once they are applied.
+    said: Vec<String>,
     focus: Option<FocusTarget>,
     drag: Option<DragItem>,
     nodes: Arc<Vec<NodeRect>>,
@@ -290,6 +291,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
     ) -> FormLayoutDesignerResponse {
         let id = ui.make_persistent_id(self.id_salt);
         let mut memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+        let announcer = Announcer::new(id.with("moves"));
         let editable = !self.read_only && self.enabled;
         // A drag let go while no designer drew is over (RC-FOCUS-3.3).
         if !editable || crate::common::drag::over(ui.ctx()) {
@@ -320,27 +322,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
             memory.slots = Arc::new(canvas.slots);
             memory.canvas = Some(canvas.rect);
             actions.extend(canvas.actions);
-            // The visually hidden status that reads the last edit.
-            let status = ui.interact(
-                Rect::from_min_size(canvas.rect.min, egui::Vec2::ZERO),
-                id.with("status"),
-                Sense::hover(),
-            );
-            let marked = memory.count > 0 && memory.count.is_multiple_of(2);
-            let text = if marked {
-                format!("{}{}", memory.announced, strings::REANNOUNCE_MARK)
-            } else {
-                memory.announced.clone()
-            };
-            accesskit_node(ui.ctx(), status.id, &mut |node| {
-                node.set_label(text.as_str());
-            });
-            live_region(
-                ui,
-                status.id,
-                accesskit::Role::Status,
-                accesskit::Live::Polite,
-            );
+            announcer.show(ui);
             if let Some(update) = self.draw_inspector(ui, editable) {
                 change = Some(update);
             }
@@ -379,6 +361,9 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         }
         if memory.focus.is_some() {
             ui.ctx().request_repaint();
+        }
+        for text in std::mem::take(&mut memory.said) {
+            announcer.announce(ui.ctx(), text, Politeness::Polite);
         }
         ui.data_mut(|data| data.insert_temp(id, memory));
         FormLayoutDesignerResponse {
@@ -715,11 +700,6 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
         places
     }
 
-    fn announce(memory: &mut Memory, text: String) {
-        memory.announced = text;
-        memory.count += 1;
-    }
-
     fn container_name(&self, parent: Option<&str>) -> String {
         parent
             .and_then(|parent| find_form_layout_node(self.layout, parent))
@@ -757,7 +737,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
             &self.container_name(place.parent.as_deref()),
             place.index + 1,
         );
-        Self::announce(memory, text);
+        memory.said.push(text);
         *self.selected = Some(id.to_owned());
         memory.focus = Some(FocusTarget::Node(id.to_owned()));
         Some(FormLayoutChange::Move {
@@ -804,7 +784,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
             &self.container_name(place.parent.as_deref()),
             place.index + 1,
         );
-        Self::announce(memory, text);
+        memory.said.push(text);
         *self.selected = Some(id.clone());
         memory.focus = Some(FocusTarget::Node(id.clone()));
         Some(FormLayoutChange::Insert { id, place })
@@ -840,7 +820,7 @@ impl<'a, D: Clone> FormLayoutDesigner<'a, D> {
             .or_else(|| found.parent.map(str::to_owned));
         let label = self.label_of(id);
         remove_form_layout_node(self.layout, id)?;
-        Self::announce(memory, strings::form_layout_removed(&label));
+        memory.said.push(strings::form_layout_removed(&label));
         self.selected.clone_from(&neighbour);
         memory.focus = Some(neighbour.map_or(FocusTarget::Canvas, FocusTarget::Node));
         Some(FormLayoutChange::Remove { id: id.to_owned() })

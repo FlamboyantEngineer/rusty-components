@@ -240,12 +240,10 @@ fn designer(layout: Vec<FormLayoutNode>, read_only: bool) -> Harness<'static, De
     )
 }
 
-fn status(harness: &Harness<'_, DesignerHost>) -> String {
-    harness
-        .get_all_by_role(Role::Status)
-        .next()
-        .and_then(|node| node.accesskit_node().label())
-        .unwrap_or_default()
+/// The designer's announcer reads out `message`, politely.
+fn assert_announced(harness: &Harness<'_, DesignerHost>, message: &str) {
+    let live = harness.get_by_label(message).accesskit_node().data().live();
+    assert_eq!(live, Some(egui::accesskit::Live::Polite), "{message}");
 }
 
 // RC-FORM-LAYOUT-3.1, RC-FORM-LAYOUT-3.5: the palette adds into the selected container, after
@@ -270,7 +268,7 @@ fn the_palette_adds_where_the_rules_allow() {
         }]
     );
     assert_eq!(harness.state().selected.as_deref(), Some("new-1"));
-    assert_eq!(status(&harness), "New field added to Names, position 3");
+    assert_announced(&harness, "New field added to Names, position 3");
 
     harness
         .get_by_role_and_label(Role::Button, "Repeat")
@@ -308,7 +306,7 @@ fn keys_select_move_and_remove() {
             place: FormLayoutPlace::new(Some("contact"), 1),
         }]
     );
-    assert_eq!(status(&harness), "Notes moved to Contact, position 2");
+    assert_announced(&harness, "Notes moved to Contact, position 2");
     harness.run();
     assert!(
         harness
@@ -323,8 +321,8 @@ fn keys_select_move_and_remove() {
         ids(&harness.state().layout),
         ["contact", "names", "first", "last"]
     );
-    // Every other announcement ends in an invisible mark, so the same words are read again.
-    assert_eq!(status(&harness), "Notes removed\u{200b}");
+    // The designer's announcer reads each edit as a message of its own.
+    assert_announced(&harness, "Notes removed");
     assert_eq!(harness.state().selected.as_deref(), Some("names"));
     assert!(
         harness
