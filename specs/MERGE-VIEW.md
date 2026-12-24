@@ -2,11 +2,11 @@
 
 Reference: ui-components `specs/MERGE-VIEW.md`, `labs/reference/merge-view.css`.
 
-Not ported: chunked drawing of long merges (rows outside the view are skipped while drawing,
-their nodes left out of the accessibility tree), the input panes' own vertical scrollers (they
-share one, so their rows stay level by construction, and the result pane follows it chunk by
-chunk), `dir="auto"`, the editor's undo history reset beyond a new editor id per pair of texts,
-caller attributes and hook classes.
+Not ported: chunked drawing of long merges (rows and, by RC-MERGE-VIEW-2.7, conflicts outside
+the view are skipped while drawing, their nodes left out of the accessibility tree), the input
+panes' own vertical scrollers (they share one, so their rows stay level by construction, and the
+result pane follows it chunk by chunk), `dir="auto"`, the editor's undo history reset beyond a
+new editor id per pair of texts, caller attributes and hook classes.
 
 ## RC-MERGE-VIEW-1 Panes
 
@@ -44,6 +44,12 @@ caller attributes and hook classes.
   change.
 - **2.6** `.resolutions(&mut list)` holds each conflict's resolution in order (a missing one is
   unresolved, an extra one ignored) and is written on each change.
+
+- **2.7** Only the conflicts in view of the result pane are drawn and in the accessibility tree,
+  with the current one, the one that holds focus, the ones beside any of these, the first and the
+  last; the others keep their height, so the pane scrolls as if all were drawn, and Tab and the
+  conflict navigation reach every one. All are drawn once to measure them: at first, and when the
+  pane's width changes. A conflict the host resolves is measured again.
 
 ## RC-MERGE-VIEW-3 Conflicts
 

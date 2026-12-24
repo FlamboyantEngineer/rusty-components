@@ -4,7 +4,7 @@
 
 mod blocks;
 
-use std::{hash::Hash, sync::Arc};
+use std::{collections::HashMap, hash::Hash, sync::Arc};
 
 use egui::{
     Align, CornerRadius, FontId, Id, IdSalt, Layout, Margin, Rect, Response, Sense, Stroke,
@@ -63,6 +63,13 @@ struct Memory {
     /// Where each chunk starts in the sides and in the result, last frame.
     side_tops: Vec<f32>,
     result_tops: Vec<f32>,
+    /// The result pane's width when `result_tops` was measured.
+    result_width: f32,
+    /// The conflicts whose resolution the host changed since last frame: they are drawn to
+    /// measure them again.
+    changed: Vec<usize>,
+    /// The buttons and editors of the conflicts drawn last frame, with their conflict.
+    controls: Vec<(Id, usize)>,
     /// The scroll offsets last frame, and one to apply this frame.
     offsets: [f32; 2],
     /// The offsets the panes had after the last sync.
@@ -160,9 +167,15 @@ impl<'a> MergeView<'a> {
             .filter(|block| block.conflict.is_some())
             .count();
         if let Some(held) = self.resolutions.as_deref() {
-            memory.resolutions = (0..conflicts)
+            let resolutions: Vec<MergeConflictResolution> = (0..conflicts)
                 .map(|at| held.get(at).cloned().unwrap_or_default())
                 .collect();
+            let changes = resolutions.iter().zip(&memory.resolutions).enumerate();
+            memory.changed = changes
+                .filter(|(_, (now, before))| now != before)
+                .map(|(at, _)| at)
+                .collect();
+            memory.resolutions = resolutions;
         }
         let mut changed = false;
         let root = egui::Frame::new()
@@ -500,15 +513,29 @@ impl<'a> MergeView<'a> {
             let top = ui.cursor().min.y;
             // `.ui-merge-view__blocks { padding: 4px 0 }`.
             ui.add_space(4.0);
+            let width = ui.available_width();
+            let left_out = conflicts_out_of_view(ui, blocks, memory, top, width);
             memory.result_tops.clear();
-            for block in blocks {
+            memory.result_width = width;
+            memory.changed.clear();
+            memory.controls.clear();
+            for (at, block) in blocks.iter().enumerate() {
                 memory.result_tops.push(ui.cursor().min.y - top);
-                match block.conflict {
-                    None => clean_block(ui, theme, &font, block),
-                    Some(conflict) => {
-                        changed |= self.conflict_block(
-                            ui, theme, block, conflict, conflicts, memory, &markers,
-                        );
+                match (block.conflict, left_out.get(&at)) {
+                    (None, _) => clean_block(ui, theme, &font, block),
+                    (Some(_), Some(height)) => {
+                        ui.allocate_exact_size(vec2(width, *height), Sense::hover());
+                    }
+                    (Some(conflict), None) => {
+                        // Its controls keep their ids, and so the focus, whatever is drawn before.
+                        let block_id = id.with(("conflict", conflict));
+                        let scope = egui::UiBuilder::new().scope_id(block_id);
+                        let shown = ui.scope_builder(scope, |ui| {
+                            self.conflict_block(
+                                ui, theme, block, conflict, conflicts, memory, &markers,
+                            )
+                        });
+                        changed |= shown.inner;
                     }
                 }
             }
@@ -606,14 +633,13 @@ impl<'a> MergeView<'a> {
                     ),
                 ];
                 for (label, take) in takes {
-                    if ui
-                        .add(
-                            Button::new(label)
-                                .variant(Variant::Secondary)
-                                .size(Size::Sm),
-                        )
-                        .clicked()
-                    {
+                    let button = ui.add(
+                        Button::new(label)
+                            .variant(Variant::Secondary)
+                            .size(Size::Sm),
+                    );
+                    memory.controls.push((button.id, conflict));
+                    if button.clicked() {
                         changed = Some(take);
                     }
                 }
@@ -628,6 +654,7 @@ impl<'a> MergeView<'a> {
                     .size(Size::Sm)
                     .id_salt(("rusty-merge-editor", memory.key, conflict)),
             );
+            memory.controls.push((editor.id, conflict));
             if editor.changed() {
                 changed = Some(MergeConflictResolution::Edited(text));
             }
@@ -690,6 +717,56 @@ impl<'a> MergeView<'a> {
     }
 }
 
+/// The conflicts of the result pane, by block, that this pass leaves out, with the height each
+/// keeps from the last one (RC-MERGE-VIEW-2.7). Drawn are those in view, the current one, one
+/// that holds or takes the focus, the ones beside any of these, so that Tab goes on to them, the
+/// first and the last; and all of them while their heights are not known at this width.
+fn conflicts_out_of_view(
+    ui: &Ui,
+    blocks: &[MergeBlock],
+    memory: &Memory,
+    top: f32,
+    width: f32,
+) -> HashMap<usize, f32> {
+    let known = memory.result_tops.len() == blocks.len() + 1
+        && (memory.result_width - width).abs() < f32::EPSILON;
+    if !known {
+        return HashMap::new();
+    }
+    let focused = ui.memory(egui::Memory::focused);
+    let holder = memory
+        .controls
+        .iter()
+        .find(|(id, _)| Some(*id) == focused)
+        .map(|(_, conflict)| *conflict);
+    let conflicts: Vec<(usize, f32, bool)> = blocks
+        .iter()
+        .zip(memory.result_tops.array_windows())
+        .enumerate()
+        .filter_map(|(at, (block, &[start, end]))| {
+            let conflict = block.conflict?;
+            let rect = Rect::from_x_y_ranges(ui.max_rect().x_range(), top + start..=top + end);
+            let wanted = ui.is_rect_visible(rect)
+                || [holder, memory.current, memory.focus].contains(&Some(conflict))
+                || memory.changed.contains(&conflict);
+            Some((at, end - start, wanted))
+        })
+        .collect();
+    conflicts
+        .array_windows()
+        .filter(|around| around.iter().all(|(_, _, wanted)| !wanted))
+        .map(|&[_, (at, height, _), _]| (at, height))
+        .collect()
+}
+
+/// The rows of a run of `rows` from `top` down that are in view: only these are laid out.
+fn rows_in_view(ui: &Ui, top: f32, rows: usize) -> std::ops::Range<usize> {
+    let clip = ui.clip_rect();
+    let first = ((clip.top() - top) / ROW).floor().max(0.0) as usize;
+    let end = (((clip.bottom() - top) / ROW).ceil().max(0.0) as usize).min(rows);
+    first.min(end)..end
+}
+
 /// An offset in one pane mapped to the other through the chunks' tops: the same chunk, the same
 /// share of it.
 fn map_offset(offset: f32, source: &[f32], target: &[f32]) -> f32 {
@@ -726,14 +803,11 @@ fn paint_chunk(
 ) -> f32 {
     let tokens = theme.tokens;
     let mut widest = 0.0_f32;
-    for row in 0..block.rows {
+    for row in rows_in_view(ui, rect.top(), block.rows) {
         let cell = Rect::from_min_size(
             pos2(column.rect.left(), rect.top() + row as f32 * ROW),
             vec2(column.rect.width(), ROW),
         );
-        if !ui.is_rect_visible(cell) {
-            continue;
-        }
         let Some(line) = block
             .lines
             .get(column.side)
@@ -832,11 +906,8 @@ fn clean_block(ui: &mut Ui, theme: &Theme, font: &FontId, block: &MergeBlock) {
             .layout(Layout::top_down(Align::Min)),
     );
     let painter = child.painter_at(rect);
-    // Only the lines in view are laid out.
-    let clip = ui.clip_rect();
-    let first = ((clip.top() - rect.top()) / ROW).floor().max(0.0) as usize;
-    let end = (((clip.bottom() - rect.top()) / ROW).ceil().max(0.0) as usize).min(lines.len());
-    for (at, line) in lines.iter().enumerate().take(end).skip(first) {
+    let seen = rows_in_view(ui, rect.top(), lines.len());
+    for (at, line) in lines.iter().enumerate().take(seen.end).skip(seen.start) {
         let galley = painter.layout_no_wrap(line.clone(), font.clone(), theme.text());
         let top = rect.top() + at as f32 * ROW + (ROW - galley.size().y) / 2.0;
         // `.ui-merge-view__text { padding: 0 12px }`.
