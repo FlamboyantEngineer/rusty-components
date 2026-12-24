@@ -22,7 +22,7 @@ correction made there can be carried over; the file's own comments repeat the li
 
 | Our code | What it does | Source | What was changed | License of the source |
 | --- | --- | --- | --- | --- |
-| `crates/components/src/code_editor/indent.rs` | The code editor's Enter, Tab, Shift+Tab, Backspace and closing-bracket edits | `alumina-code` 0.1.1, `src/indent.rs`: lines 1-396 (code), 398-583 (tests) | Rewritten after it: LF text, sorted ranges on char boundaries and spaces only (the tab unit, CRLF and the serde support left out), byte ranges read through `get`, `Edit::apply` leaves a text it does not fit untouched | MIT OR Apache-2.0 (its `Cargo.toml`; the published crate holds no license file and names no author). Repository: <https://github.com/sapphire-turtle/alumina> |
+| `crates/components/src/code_editor/indent.rs` | The code editor's Enter, Tab, Shift+Tab, Backspace and closing-bracket edits | `alumina-code` 0.1.1, `src/indent.rs`: lines 1-396 (code), 398-583 (tests) | Rewritten after it: LF text, sorted ranges on char boundaries and spaces only (the tab unit, CRLF and the serde support left out), byte ranges read through `get`, `Edit::apply` leaves a text it does not fit untouched | Offered as MIT OR Apache-2.0 (its `Cargo.toml`; the published crate holds no license file and names no author); used here under MIT, whose text is [below](#alumina-code). Repository: <https://github.com/sapphire-turtle/alumina> |
 
 To bring such code up to date: get the listed version and the newer one of the crate (crates.io
 keeps every version), compare the file and lines named above, carry over what changed, then move
@@ -54,6 +54,32 @@ The texts of these licenses are in the named crates.
 MIT License
 
 Copyright (c) 2017-2019 Miles Johnson
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## alumina-code
+
+```text
+MIT License
+
+Copyright (c) the alumina-code authors, https://github.com/sapphire-turtle/alumina
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

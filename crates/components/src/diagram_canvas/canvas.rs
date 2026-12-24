@@ -1,7 +1,6 @@
 //! The canvas view: the viewport with its edges, nodes, ports, marquee and minimap, and the
 //! palette above it (RC-DIAGRAM-CANVAS-1 to 5).
 
-use crate::common::access;
 use std::{
     cell::OnceCell,
     collections::{BTreeSet, HashMap},
@@ -26,8 +25,8 @@ use super::{
 use crate::{
     SelectionMode,
     common::{
-        drag, drag_abandoned, focus_visible,
-        layer::{in_layer, painter_over, pointer_over},
+        access, drag, drag_abandoned, focus_visible,
+        layer::{in_layer, latest_pos, painter_over, pointer_over},
         paint_focus_halo,
     },
     strings,
@@ -125,10 +124,9 @@ pub(super) fn palette(ui: &mut Ui, state: &mut Pass<'_>, items: &[DiagramPalette
                     state.memory.palette_drag = Some(item.kind.clone());
                 }
                 if state.memory.palette_drag.as_deref() == Some(item.kind.as_str())
-                    && let Some(pointer) = ui.ctx().pointer_latest_pos()
+                    && let Some(at) = latest_pos(ui)
                 {
                     // The item follows the pointer while dragged.
-                    let at = in_layer(ui.ctx(), ui.layer_id(), pointer);
                     let ghost = state.id.with("palette-ghost");
                     let painter = painter_over(ui, egui::Order::Tooltip, ghost);
                     let font = state
@@ -927,9 +925,7 @@ fn draw_port(
         if view.abandoned {
             cancel_connection(state.memory, &mut found.announce);
         } else {
-            found.port_release = response
-                .interact_pointer_pos()
-                .or_else(|| ui.ctx().pointer_latest_pos());
+            found.port_release = response.interact_pointer_pos().or_else(|| latest_pos(ui));
         }
     }
 }
@@ -1083,7 +1079,7 @@ fn palette_drop(ui: &Ui, state: &mut Pass<'_>, view: &View) {
         return;
     };
     let theme = state.theme;
-    let latest = ui.ctx().pointer_latest_pos();
+    let latest = latest_pos(ui);
     let over = latest.is_some_and(|at| view.rect.contains(at));
     if over {
         view.painter.rect_stroke(

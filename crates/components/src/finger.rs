@@ -5,7 +5,9 @@
 
 use egui::{Rect, Response, Ui, Vec2, style::ScrollAnimation};
 
-/// The travel after which a drag has a direction, in points.
+use crate::common::layer::{in_layer, interact_pos};
+
+/// The travel after which a drag has a direction, in points of the screen.
 const DECIDES: f32 = 6.0;
 
 /// The drag of `response` this pass, less what belongs to the page. `room` tells the axes, across
@@ -25,7 +27,9 @@ pub(crate) fn drag(ui: &Ui, response: &Response, room: [bool; 2]) -> Option<Vec2
         (response.drag_delta(), axis)
     } else {
         let travel = travel(ui);
-        if travel.length() < DECIDES {
+        let scale = ui.ctx().layer_transform_to_global(ui.layer_id());
+        let scale = scale.map_or(1.0, |transform| transform.scaling);
+        if travel.length() * scale < DECIDES {
             return Some(Vec2::ZERO);
         }
         let axis = main_axis(travel);
@@ -42,14 +46,13 @@ pub(crate) fn drag(ui: &Ui, response: &Response, room: [bool; 2]) -> Option<Vec2
     None
 }
 
-/// How far the pointer is from where its button went down.
-pub(crate) fn travel(ui: &Ui) -> Vec2 {
-    ui.input(|input| {
-        let pointer = &input.pointer;
-        let origin = pointer.press_origin();
-        origin.zip(pointer.interact_pos())
-    })
-    .map_or(Vec2::ZERO, |(origin, now)| now - origin)
+/// How far the pointer is from where its button went down, in the layer of `ui`.
+fn travel(ui: &Ui) -> Vec2 {
+    let origin = ui.input(|input| input.pointer.press_origin());
+    let origin = origin.map(|at| in_layer(ui.ctx(), ui.layer_id(), at));
+    origin
+        .zip(interact_pos(ui))
+        .map_or(Vec2::ZERO, |(origin, now)| now - origin)
 }
 
 /// The axis `travel` goes mostly along: 0 across, 1 down.
@@ -62,6 +65,7 @@ pub(crate) fn pressed_a_control(ui: &Ui, area: Rect, own: egui::Id) -> bool {
     let Some(origin) = ui.input(|input| input.pointer.press_origin()) else {
         return false;
     };
+    let origin = in_layer(ui.ctx(), ui.layer_id(), origin);
     ui.ctx().viewport(|viewport| {
         let widgets = &viewport.prev_pass.widgets;
         widgets.get_layer(ui.layer_id()).any(|widget| {

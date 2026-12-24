@@ -284,3 +284,104 @@ fn empty_view_shows_its_empty_state() {
     let harness = harness(layout);
     assert_eq!(harness.query_all_by_role(Role::TabList).count(), 1);
 }
+
+/// The name of what has the keyboard, or `None`.
+fn focused(harness: &Harness<'_, Surface>) -> Option<String> {
+    use egui_kittest::kittest::NodeT as _;
+    harness
+        .query_by(|node| node.is_focused() && node.label().is_some())
+        .and_then(|node| node.accesskit_node().label())
+}
+
+// RC-SPLIT-TABS-2.4: the focus of a view that closes goes to the view before it, after it for the
+// first, and to the body of the empty view that stays.
+#[test]
+fn closing_a_view_hands_its_focus_on() {
+    let mut harness = harness(SplitTabsNode::split(
+        "root",
+        Orientation::Horizontal,
+        vec![
+            SplitTabsNode::group("left", vec!["Notes"]),
+            SplitTabsNode::group("middle", vec!["Drafts", "Ideas"]),
+            SplitTabsNode::group("right", vec!["Later"]),
+        ],
+    ));
+    let mut close = |tab: &str| {
+        harness.get_by_role_and_label(Role::Tab, tab).focus();
+        harness.run();
+        harness.key_press(Key::Delete);
+        harness.run();
+        focused(&harness)
+    };
+    assert_eq!(close("Later").as_deref(), Some("Drafts"), "the view before");
+    assert_eq!(close("Notes").as_deref(), Some("Drafts"), "the view after");
+    assert_eq!(close("Drafts").as_deref(), Some("Ideas"), "its own row");
+    assert_eq!(close("Ideas").as_deref(), Some("Nothing here"), "the body");
+}
+
+// RC-SPLIT-TABS-2.4: a tab closed from its menu hands its focus on too, and one closed by its mark
+// leaves the keyboard in a view that stays.
+#[test]
+fn closing_a_view_from_the_menu_or_by_its_mark() {
+    let mut by_menu = harness(two_views());
+    by_menu.get_by_role_and_label(Role::Tab, "Later").focus();
+    by_menu.run();
+    by_menu.key_press_modifiers(Modifiers::SHIFT, Key::F10);
+    by_menu.run();
+    by_menu
+        .get_by_role_and_label(Role::MenuItem, "Close")
+        .click();
+    by_menu.run();
+    assert_eq!(by_menu.state().removed, vec!["Later"]);
+    assert_eq!(focused(&by_menu).as_deref(), Some("Notes"));
+
+    let mut elsewhere = harness(two_views());
+    elsewhere.get_by_role_and_label(Role::Tab, "Drafts").click();
+    elsewhere.run();
+    elsewhere.get_by_role_and_label(Role::Tab, "Drafts").focus();
+    elsewhere.run();
+    let later = tab_rect(&elsewhere, "Later");
+    let mark = later.right_center() - egui::vec2(14.0, 0.0);
+    // At once: a press held for long is no click.
+    elsewhere.event(Event::PointerMoved(mark));
+    for pressed in [true, false] {
+        elsewhere.event(Event::PointerButton {
+            pos: mark,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    elsewhere.run();
+    assert_eq!(elsewhere.state().removed, vec!["Later"]);
+    assert_eq!(focused(&elsewhere).as_deref(), Some("Drafts"));
+}
+
+// RC-SPLIT-TABS-1.1: twelve views each keep their share and can be resized.
+#[test]
+fn many_views_in_a_row_keep_their_room() {
+    let names = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
+    let views = names.map(|name| SplitTabsNode::group(name, vec![name]));
+    let layout = SplitTabsNode::split("root", Orientation::Horizontal, views.to_vec());
+    let mut harness = harness(layout);
+    harness.set_size(egui::vec2(1400.0, 300.0));
+    harness.run();
+    let lefts: Vec<f32> = names
+        .iter()
+        .map(|name| tab_rect(&harness, name).left())
+        .collect();
+    let steps: Vec<f32> = lefts.array_windows().map(|[a, b]| b - a).collect();
+    let equal = 1400.0 / 12.0;
+    assert!(
+        steps.iter().all(|step| (step - equal).abs() < 2.0),
+        "{lefts:?}"
+    );
+    let splitter = harness.get_all_by_role(Role::Splitter).next();
+    splitter.expect("a splitter between the views").focus();
+    harness.run();
+    harness.key_press(Key::ArrowRight);
+    harness.run();
+    let after = tab_rect(&harness, "B").left();
+    assert!(after > lefts[1] + 10.0, "{after} from {}", lefts[1]);
+    assert!((tab_rect(&harness, "C").left() - lefts[2]).abs() < 2.0);
+}

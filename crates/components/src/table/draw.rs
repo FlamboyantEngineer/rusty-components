@@ -2077,7 +2077,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
             })
             .collect();
         if let Some(keys) = self.memory.row_drag.clone() {
-            if let Some(pointer) = ui.ctx().pointer_latest_pos() {
+            if let Some(pointer) = crate::common::layer::latest_pos(ui) {
                 let spot = tops
                     .iter()
                     .position(|(top, bottom)| pointer.y < f32::midpoint(*top, *bottom))

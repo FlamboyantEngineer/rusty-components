@@ -899,6 +899,25 @@ fn rating_field_disabled_and_read_only() {
     read_only.run();
     assert_eq!(read_only.state().value, Some(2.0));
     assert_eq!(read_only.state().commits, []);
+    // The keys reach the radios and pick nothing.
+    let mut keyed = rated(Some(2.0), |field| field.read_only(true));
+    keyed.run();
+    keyed.key_press(Key::Tab);
+    keyed.run();
+    let focused = |harness: &Harness<'_, _>| {
+        harness
+            .query_by(|node| node.is_focused() && node.role() == Role::RadioButton)
+            .and_then(|node| node.accesskit_node().label())
+    };
+    assert_eq!(focused(&keyed).as_deref(), Some("2 out of 5"));
+    keyed.key_press(Key::ArrowRight);
+    keyed.run();
+    assert!(
+        focused(&keyed).is_some(),
+        "an arrow keeps the focus in the group"
+    );
+    assert_eq!(keyed.state().value, Some(2.0));
+    assert_eq!(keyed.state().commits, []);
 }
 
 // RC-RATING-FIELD-3.1: a required field with no rating is invalid; with `committed` it is dirty
@@ -1322,5 +1341,44 @@ fn escape_in_an_unchanged_inline_field_closes_its_dialog() {
         harness.key_press(Key::Escape);
         harness.run();
         assert_eq!(*harness.state(), (open, 1), "typed {typed:?}");
+    }
+}
+
+// RC-FIELD-1.1: the group of a disabled field says that it is disabled, as its controls do.
+#[test]
+fn a_disabled_fields_group_says_so() {
+    let mut harness = Harness::new_ui_state(
+        |ui, enabled: &mut bool| {
+            let enabled = *enabled;
+            let choices = || [Choice::new(1, "One"), Choice::new(2, "Two")];
+            ChoiceGroup::new("Plan", &mut None)
+                .choices(choices())
+                .enabled(enabled)
+                .show(ui);
+            MultiChoiceGroup::new("Extras", &mut Vec::new())
+                .choices(choices())
+                .enabled(enabled)
+                .show(ui);
+            RatingField::new("Score", &mut None)
+                .enabled(enabled)
+                .show(ui);
+            rusty_components::PinInput::new("Code", &mut String::new(), 4)
+                .enabled(enabled)
+                .show(ui);
+        },
+        true,
+    );
+    for enabled in [true, false] {
+        *harness.state_mut() = enabled;
+        harness.run();
+        for (role, name) in [
+            (Role::RadioGroup, "Plan"),
+            (Role::Group, "Extras"),
+            (Role::RadioGroup, "Score"),
+            (Role::Group, "Code"),
+        ] {
+            let group = harness.get_by_role_and_label(role, name);
+            assert_eq!(group.accesskit_node().is_disabled(), !enabled, "{name}");
+        }
     }
 }

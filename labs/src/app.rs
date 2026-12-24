@@ -150,16 +150,20 @@ pub struct Options {
     pub flavor: Flavor,
     /// A pixel parity case shown alone, without the lab bar (RC-LABS-1.5).
     pub parity: Option<&'static str>,
+    /// Whether a lab with sections shows its outline (RC-LABS-1.6).
+    pub outline: bool,
 }
 
 impl Options {
-    /// Reads `[lab] [--theme light|dark|system] [--flavor reference|shadcn] [--parity <case>]`.
+    /// Reads `[lab] [--theme light|dark|system] [--flavor reference|shadcn] [--parity <case>]
+    /// [--outline on|off]`.
     pub fn from_args(args: impl Iterator<Item = String>) -> Self {
         let mut options = Self {
             lab: Lab::default(),
             theme: ThemePreference::Light,
             flavor: Flavor::Reference,
             parity: None,
+            outline: true,
         };
         let mut args = args.peekable();
         while let Some(arg) = args.next() {
@@ -177,6 +181,7 @@ impl Options {
                         _ => Flavor::Reference,
                     };
                 }
+                "--outline" => options.outline = args.next().as_deref() != Some("off"),
                 "--parity" => {
                     options.parity = args.next().as_deref().and_then(crate::parity::find);
                 }
@@ -291,7 +296,7 @@ impl eframe::App for LabApp {
             )
             .show(ui, |ui| self.bar(ui));
         self.outline.open(self.options.lab);
-        if self.outline.shows(ui.ctx().content_rect().width()) {
+        if self.options.outline && self.outline.shows(ui.ctx().content_rect().width()) {
             Panel::left("lab-outline")
                 .resizable(false)
                 .exact_size(OUTLINE_WIDTH)
@@ -565,6 +570,14 @@ mod tests {
             }
         }
         assert!(scrolled.is_empty(), "{scrolled:#?}");
+    }
+
+    // RC-LABS-1.6: `--outline off` hides the outline, which shows without it.
+    #[test]
+    fn reads_whether_the_outline_shows() {
+        assert!(read(&["tabs"]).outline);
+        assert!(!read(&["tabs", "--outline", "off"]).outline);
+        assert!(read(&["tabs", "--outline", "on"]).outline);
     }
 
     // RC-LABS-1.5: `--parity` names a case of the pixel comparison; an unknown one is ignored.

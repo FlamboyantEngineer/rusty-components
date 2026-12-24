@@ -395,7 +395,7 @@ fn a_script_address_opens_nothing() {
         let opened = followed(Role::Row, "Guide", Modifiers::NONE, row(url));
         assert_eq!(opened, [(url.to_owned(), false)]);
         let opened = followed(Role::Link, "Guide", Modifiers::NONE, link(url));
-        assert_eq!(opened, [(url.to_owned(), true)]);
+        assert_eq!(opened, [(url.to_owned(), false)]);
     }
 }
 
@@ -511,4 +511,29 @@ fn a_held_space_turns_the_disclosures_of_a_chat_once() {
     harness.run();
     hold(&mut harness, Key::Space);
     assert_eq!(*harness.state(), 1);
+}
+
+// RC-LINK-1.1, RC-LINK-1.4: an external link says that it opens in a new tab and does; another one
+// opens in the same tab, or in a new one with Ctrl or Cmd.
+#[test]
+fn an_external_link_says_it_opens_a_new_tab() {
+    use rusty_components::Link;
+    let url = "https://example.com/a";
+    let plain = |ui: &mut Ui| {
+        ui.add(Link::new("Guide").url(url));
+    };
+    let external = |ui: &mut Ui| {
+        ui.add(Link::new("Guide").url(url).external(true));
+    };
+    let name = "Guide (opens in a new tab)";
+    for (modifiers, new_tab) in [(Modifiers::NONE, false), (Modifiers::COMMAND, true)] {
+        let opened = followed(Role::Link, "Guide", modifiers, plain);
+        assert_eq!(opened, [(url.to_owned(), new_tab)]);
+        let opened = followed(Role::Link, name, modifiers, external);
+        assert_eq!(opened, [(url.to_owned(), true)]);
+    }
+    let disabled = Harness::new_ui(|ui| {
+        ui.add_enabled(false, Link::new("Guide").url(url).external(true));
+    });
+    disabled.get_by_role_and_label(Role::Link, "Guide");
 }

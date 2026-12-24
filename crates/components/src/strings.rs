@@ -1565,6 +1565,11 @@ pub const SCROLL_BACKWARD: &str = "Scroll backward";
 /// `scrollForward`: names the button that pages a scrolling strip toward its end.
 pub const SCROLL_FORWARD: &str = "Scroll forward";
 
+/// `opensInNewTab`: ends the name of a link that opens in a new tab.
+pub fn opens_in_new_tab(text: &str) -> String {
+    format!("{text} (opens in a new tab)")
+}
+
 /// `moreItems`: names the menu of the tools that do not fit in a row.
 pub fn more_items(count: usize) -> String {
     counted(count, "more item", "more items")

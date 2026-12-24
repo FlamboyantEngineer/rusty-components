@@ -3,7 +3,8 @@
 ## RC-LINK-1 Link
 
 - **1.1** Accent-ink text (secondary: the text color) that reports clicks and, with a URL, opens
-  it through egui's `open_url` in a new tab.
+  it through egui's `open_url` as a browser does: in the same tab, or in a new one while Ctrl (Cmd
+  on a Mac) is held.
 - **1.2** Underline always (the default), on hover and keyboard focus, or never. A standalone link
   (`standalone(true)`, `isStandalone`) is medium weight and defaults to the hover underline; a
   link in text that is not always underlined is medium weight too. External links end in an
@@ -11,6 +12,8 @@
 - **1.3** An address that would run as script (`javascript:`, `vbscript:`) opens nothing, here and
   wherever a widget opens an address its owner gave (a row, a card, a menu row); the press is
   still reported.
+- **1.4** An external link opens in a new tab, and with a URL its name ends in "(opens in a new
+  tab)"; a disabled one opens nothing and does not say so (UIC-LINK-2.2).
 
 ## RC-BADGE-1 Badge
 

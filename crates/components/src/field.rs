@@ -729,7 +729,12 @@ impl Field {
         let label = self.label.clone();
         let invalid = validation.is_invalid();
         let read_only = report.read_only;
+        let enabled = ui.is_enabled();
         ui.ctx().accesskit_node_builder(control_id, |node| {
+            // A group of controls has no other place that says so.
+            if !enabled {
+                node.set_disabled();
+            }
             node.set_label(label);
             // What the control says of itself (a switch's unset caption) comes first.
             let own = node.description().map(str::to_owned);

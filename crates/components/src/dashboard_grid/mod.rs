@@ -689,7 +689,7 @@ impl Run<'_> {
         handle: &Response,
         kind: DashboardTileAction,
     ) {
-        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let pointer = crate::common::layer::interact_pos(ui);
         if handle.drag_started()
             && let Some(start) = pointer
         {

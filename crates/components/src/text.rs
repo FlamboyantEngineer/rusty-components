@@ -75,7 +75,8 @@ impl Link {
         self
     }
 
-    /// Marks a link that leaves the app with a trailing arrow.
+    /// Marks a link that leaves the app with a trailing arrow and opens it in a new tab, which its
+    /// name says (RC-LINK-1.4).
     pub fn external(mut self, external: bool) -> Self {
         self.external = external;
         self
@@ -117,8 +118,14 @@ impl Widget for Link {
             },
         );
         let response = crate::common::press::once(response);
+        let opens_tab = self.external && enabled && self.url.is_some();
         crate::common::access::widget_info(&response, &|| {
-            WidgetInfo::labeled(Role::Link, enabled, &self.text)
+            if opens_tab {
+                let name = crate::strings::opens_in_new_tab(&self.text);
+                WidgetInfo::labeled(Role::Link, enabled, name)
+            } else {
+                WidgetInfo::labeled(Role::Link, enabled, &self.text)
+            }
         });
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
@@ -165,7 +172,11 @@ impl Widget for Link {
         if response.clicked()
             && let Some(url) = &self.url
         {
-            crate::common::press::open_link(ui.ctx(), url, true);
+            if self.external {
+                crate::common::press::open_link(ui.ctx(), url, true);
+            } else {
+                crate::common::press::follow(ui, url);
+            }
         }
         if enabled {
             response.on_hover_cursor(CursorIcon::PointingHand)

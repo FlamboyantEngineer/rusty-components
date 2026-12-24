@@ -8,7 +8,9 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, Glyph, Space, Stack, Variant,
-    common::{focus_visible, galley, paint_focus_halo, remembered_trail, row_with_trail},
+    common::{
+        focus_visible, galley, paint_focus_halo, remember_trail, remembered_trail, row_with_trail,
+    },
     heading::{self, Heading},
 };
 
@@ -167,7 +169,8 @@ impl SectionHeader {
             .parts
             .heading_level
             .unwrap_or_else(|| heading::next_level(ui));
-        let id = ui.make_persistent_id(("section-header", &self.parts.title));
+        // By its place: two of one title keep apart, and a title may change.
+        let id = ui.next_auto_id().with("section-header");
         header(ui, id, &self.parts, level, None, actions)
     }
 }
@@ -226,7 +229,14 @@ fn header(
         ui.scope_builder(UiBuilder::new(), |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.scope_builder(UiBuilder::new(), text);
-            ui.horizontal_wrapped(actions);
+            ui.horizontal_wrapped(|ui| {
+                let top = ui.cursor().min.y;
+                actions(ui);
+                // A row that wrapped is narrower than the actions side by side.
+                if ui.cursor().min.y <= top + 0.5 {
+                    remember_trail(ui, id, ui.min_rect().width());
+                }
+            });
         })
         .response
     } else {
@@ -365,7 +375,8 @@ impl Section {
             .parts
             .heading_level
             .unwrap_or_else(|| heading::next_level(ui));
-        let id = ui.make_persistent_id(("section", &self.parts.title));
+        // By its place: two of one title keep apart, and a title may change.
+        let id = ui.next_auto_id().with("section");
         let state_id = id.with("expanded");
         let mut expanded = !self.collapsible
             || ui

@@ -1,7 +1,7 @@
 //! Places on the screen and places in a layer. egui gives the pointer's place on the screen; a
 //! widget's rectangles are in its layer, which a zoomed canvas (`egui::Scene`) scales and moves.
-//! Compare the two only through here. In a layer without a transform, every ordinary window, both
-//! are the same. And painting above everything else of a layer, in its own coordinates.
+//! Compare the two only through here (RC-LAYOUT-5.1). In a layer without a transform, every
+//! ordinary window, both are the same. And painting above everything else of a layer, in its own coordinates.
 
 use egui::{Context, Id, LayerId, Order, Painter, Pos2, Rect, Ui};
 
@@ -40,6 +40,19 @@ pub(crate) fn pointer_over(ui: &Ui, rect: Rect) -> bool {
                 && shown.contains(in_layer(ui.ctx(), ui.layer_id(), at))
                 && on_top(ui.ctx(), ui.layer_id(), at)
         })
+}
+
+/// Where the pointer last interacted, in the layer of `ui`: also where a finger lifted, in the
+/// frame that ends the pointer.
+pub(crate) fn interact_pos(ui: &Ui) -> Option<Pos2> {
+    let at = ui.input(|input| input.pointer.interact_pos())?;
+    Some(in_layer(ui.ctx(), ui.layer_id(), at))
+}
+
+/// Where the pointer is, in the layer of `ui`; `None` once it left the window or the finger lifted.
+pub(crate) fn latest_pos(ui: &Ui) -> Option<Pos2> {
+    let at = ui.ctx().pointer_latest_pos()?;
+    Some(in_layer(ui.ctx(), ui.layer_id(), at))
 }
 
 /// A painter on a layer of `order` above the one `ui` draws on, with the same coordinates: where

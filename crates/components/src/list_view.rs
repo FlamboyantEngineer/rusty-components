@@ -1158,11 +1158,11 @@ impl ListView {
             return;
         };
         keys.retain(|key| pass.order.contains(&key.as_str()));
-        let (down, released, pointer) = ui.input(|input| {
+        let pointer = crate::common::layer::interact_pos(ui);
+        let (down, released) = ui.input(|input| {
             (
                 input.pointer.primary_down(),
                 input.pointer.primary_released(),
-                input.pointer.interact_pos(),
             )
         });
         let abandoned = drag_abandoned(ui.ctx());
@@ -1394,8 +1394,7 @@ impl ListView {
         self.settle_pointer_drag(ui, pass);
         // Where a pointer drag would land, or the keyboard drag's spot.
         let spot = if pass.memory.pointer_drag.is_some() {
-            ui.input(|input| input.pointer.interact_pos())
-                .and_then(|pointer| pointer_spot(pass, pointer.y))
+            crate::common::layer::interact_pos(ui).and_then(|pointer| pointer_spot(pass, pointer.y))
         } else {
             pass.memory.key_drag.as_ref().map(|drag| drag.spot)
         };

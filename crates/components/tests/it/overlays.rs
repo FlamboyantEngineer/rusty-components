@@ -413,18 +413,35 @@ fn dialog_traps_tab() {
 // pending action refuses presses.
 #[test]
 fn dismiss_disabled_dialog_stays_open() {
-    let mut harness = spinning(true, |ui, open| {
-        Dialog::new("locked")
+    let mut harness = spinning((true, 0), |ui, (open, saved)| {
+        let out = Dialog::new("locked")
             .title("Saving")
             .dismiss_disabled(true)
             .primary_action(DialogAction::new("Save").pending(true))
             .show(ui.ctx(), open, |ui, _| {
                 ui.label("Please wait");
             });
+        *saved += usize::from(out.action.is_some());
     });
     harness.key_press(Key::Escape);
     harness.run_steps(PASSES);
-    assert!(*harness.state());
+    assert!(harness.state().0);
+    let save = harness.get_by(|node| {
+        let label = node.label().unwrap_or_default();
+        node.role() == Role::Button && label.starts_with("Save")
+    });
+    save.focus();
+    let at = save.rect().center();
+    harness.run_steps(PASSES);
+    harness.key_press(Key::Enter);
+    harness.run_steps(PASSES);
+    harness.hover_at(at);
+    harness.run_steps(PASSES);
+    harness.drag_at(at);
+    harness.run_steps(1);
+    harness.drop_at(at);
+    harness.run_steps(PASSES);
+    assert_eq!(*harness.state(), (true, 0), "a pending action ran");
     assert!(
         harness
             .get_by_role_and_label(Role::Button, "Cancel")

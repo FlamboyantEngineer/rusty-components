@@ -11,7 +11,7 @@ use super::{BlockDirection, RichTextCommand, RichTextController, block_items, wr
 use crate::button::Button;
 use crate::common::{
     drag,
-    layer::{in_layer, painter_over, pointer_over},
+    layer::{in_layer, latest_pos, painter_over, pointer_over},
 };
 use crate::glyph::Glyph;
 use crate::menu::{DropdownMenu, MenuItem};
@@ -294,7 +294,7 @@ fn grip(
         drag.cancelled = true;
     }
     let current = drag.version == controller.version() && !drag.cancelled;
-    let latest = ui.ctx().pointer_latest_pos();
+    let latest = latest_pos(ui);
     let gap = latest
         .filter(|at| surface.contains(*at) && current)
         .and_then(|at| gap_at(controller, blocks, at.y));

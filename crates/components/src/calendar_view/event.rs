@@ -512,7 +512,7 @@ fn follow_drag(
     }
     let ours = |drag: &Drag| drag.event == event.id && drag.part == part;
     if handle.dragged()
-        && let Some(now) = ui.input(|input| input.pointer.interact_pos())
+        && let Some(now) = crate::common::layer::interact_pos(ui)
         && let Some(drag) = run.memory.drag.as_ref().filter(|drag| ours(drag))
     {
         // From the grid as it stands now: a page scrolled under the pointer moves the event too.

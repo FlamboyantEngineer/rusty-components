@@ -72,8 +72,11 @@ pub fn begin_page_sections(ui: &Ui, lab: Lab) {
         || ctx.has_accesskit_node(egui::accesskit_root_id())
         || ui.input(|input| input.key_pressed(egui::Key::Tab));
     let active = [ctx.memory(egui::Memory::focused), ctx.dragged_id()].map(|id| {
-        id.and_then(|id| ctx.read_response(id))
-            .map(|r| r.rect.center())
+        // The place alone: reading the response here takes the focus on a click elsewhere, before
+        // the widgets drawn earlier than the focused one could see it, as they do in an application.
+        id.and_then(|id| {
+            ctx.viewport(|viewport| viewport.prev_pass.widgets.get(id).map(|w| w.rect.center()))
+        })
     });
     ctx.data_mut(|data| {
         let page = data.get_temp_mut_or_default::<PageSections>(page_sections_id());
@@ -270,6 +273,54 @@ mod tests {
         let (_, drawn) = page(&ctx, Lab::Chat, 600.0, sections[3].top);
         assert_eq!(drawn, [0, 2]);
         assert!(ctx.memory(|memory| memory.has_focus(first)));
+    }
+
+    // RC-LABS-1.7: a page keeps the focused sample live without taking its focus early: in the
+    // frame of a click elsewhere, a control drawn first still sees it focused, as in an application.
+    #[test]
+    fn a_click_elsewhere_ends_the_focus_when_the_focused_control_draws() {
+        let run = |begin: fn(&Ui)| {
+            let ctx = Context::default();
+            let (elsewhere, field) = (Id::unique("elsewhere"), Id::unique("field"));
+            let frame = |events: Vec<egui::Event>| {
+                let mut seen = false;
+                let input = RawInput {
+                    events,
+                    ..RawInput::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| {
+                    begin(ui);
+                    seen = ui.memory(|memory| memory.has_focus(field));
+                    let half = Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0));
+                    ui.interact(half, elsewhere, egui::Sense::click());
+                    let below = half.translate(vec2(0.0, 100.0));
+                    ui.interact(below, field, egui::Sense::click());
+                    take_page_sections(ui.ctx());
+                });
+                output.textures_delta.clear();
+                seen
+            };
+            frame(Vec::new());
+            ctx.memory_mut(|memory| memory.request_focus(field));
+            let pos = Pos2::new(50.0, 50.0);
+            frame(vec![egui::Event::PointerMoved(pos)]);
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let pressed = frame(vec![button(true)]);
+            let released = frame(vec![button(false)]);
+            let after = frame(Vec::new());
+            [pressed, released, after]
+        };
+        assert_eq!(run(|_| {}), [true, true, false], "an application");
+        assert_eq!(
+            run(|ui| begin_page_sections(ui, Lab::Chat)),
+            [true, true, false],
+            "a lab"
+        );
     }
 
     // RC-LABS-1.6, RC-LABS-1.7: the work follows the viewport, including a nested

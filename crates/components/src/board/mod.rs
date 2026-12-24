@@ -447,7 +447,7 @@ impl<T> Board<'_, T> {
             memory.drag = None;
             memory.column_drag = None;
         }
-        let pointer = ui.input(|input| input.pointer.interact_pos());
+        let pointer = crate::common::layer::interact_pos(ui);
         let released = ui.input(|input| input.pointer.primary_released());
         for drag in [&mut memory.drag, &mut memory.column_drag]
             .into_iter()

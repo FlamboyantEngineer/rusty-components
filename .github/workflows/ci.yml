@@ -35,7 +35,7 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
       - name: Tools parse
-        run: for file in tools/*.mjs tools/interactions/*.mjs; do node --check "$file"; done
+        run: for file in tools/*.mjs tools/interactions/*.mjs tools/pixel-parity/*.mjs; do node --check "$file"; done
       - name: No new duplicate crates
         run: python3 tools/check-duplicates.py
       - name: Clean-build safety fixtures

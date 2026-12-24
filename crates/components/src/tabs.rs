@@ -846,38 +846,17 @@ impl Strip<'_> {
                     });
                     // A lifted finger ends the pointer in the frame it drops the tab, which clears
                     // the latest position but not the one interacted at.
-                    let spot = ui
-                        .input(|input| input.pointer.interact_pos())
+                    let spot = crate::common::layer::interact_pos(ui)
                         .filter(|pointer| list.expand2(vec2(0.0, height / 2.0)).contains(*pointer))
-                        .and_then(|pointer| {
-                            let (target, hit) = rects
-                                .iter()
-                                .enumerate()
-                                .find(|(_, rect)| rect.x_range().contains(pointer.x))?;
-                            let position = if pointer.x < hit.center().x {
-                                DropPosition::Before
-                            } else {
-                                DropPosition::After
-                            };
-                            Some((target, position))
-                        });
-                    let drop = spot.and_then(|(target, position)| {
+                        .and_then(|pointer| beside(rects.iter().copied(), pointer.x));
+                    let drop = spot.and_then(|(target, position, bar)| {
                         self.tab_move(index, target, position)
-                            .map(|tab_move| (target, position, tab_move))
+                            .map(|tab_move| (tab_move, bar))
                     });
-                    if let Some((target, position, tab_move)) = drop {
+                    if let Some((tab_move, bar)) = drop {
                         if dropped {
                             moved = Some(tab_move);
-                        } else if let Some(&edge) = rects.get(target) {
-                            // .ui-tabs__tab[data-drop-position] { box-shadow: inset 2px 0 0 accent }
-                            let bar = match position {
-                                DropPosition::Before => {
-                                    Rect::from_min_max(edge.min, pos2(edge.min.x + 2.0, edge.max.y))
-                                }
-                                DropPosition::After => {
-                                    Rect::from_min_max(pos2(edge.max.x - 2.0, edge.min.y), edge.max)
-                                }
-                            };
+                        } else {
                             ui.painter()
                                 .rect_filled(bar, CornerRadius::ZERO, theme.accent());
                         }
@@ -910,6 +889,25 @@ impl Strip<'_> {
             ids,
         }
     }
+}
+
+/// The tab of a row under `x`: its place among `rects`, the side of its middle a dropped tab lands
+/// on and the accent bar on that edge (RC-TABS-2.1, RC-SPLIT-TABS-2.1).
+pub(crate) fn beside(
+    rects: impl Iterator<Item = Rect>,
+    x: f32,
+) -> Option<(usize, DropPosition, Rect)> {
+    let (index, rect) = rects
+        .enumerate()
+        .find(|(_, rect)| rect.width() > 0.0 && rect.x_range().contains(x))?;
+    // .ui-tabs__tab[data-drop-position] { box-shadow: inset 2px 0 0 accent }
+    let (position, left) = if x < rect.center().x {
+        (DropPosition::Before, rect.min.x)
+    } else {
+        (DropPosition::After, rect.max.x - 2.0)
+    };
+    let bar = Rect::from_min_size(pos2(left, rect.min.y), vec2(2.0, rect.height()));
+    Some((index, position, bar))
 }
 
 /// The standard entries of a tab's menu, then the caller's (RC-TABS-3.3).
