@@ -206,3 +206,106 @@ fn a_selection_across_a_chip_copies_the_whole_text() {
         .join(" ");
     assert_eq!(copied, "Packed per NOTE-4 Packing list , see you there.");
 }
+
+#[derive(Default)]
+struct Trip {
+    messages: Vec<rusty_components::ChatMessageData>,
+    sent: Vec<rusty_components::ChatOutgoingMessage>,
+}
+
+fn place(reference: &MessageReferenceData) -> Option<MessageReferencePresentation> {
+    (reference.id == "bonfim").then(|| MessageReferencePresentation {
+        links: vec![MessageReferenceLink::new(
+            "Open Bonfim",
+            Glyph::Star,
+            "#place/bonfim",
+        )],
+        ..MessageReferencePresentation::default()
+    })
+}
+
+// RC-MESSAGE-COMPOSER-4.14: a trigger whose entries are records inserts a reference pill with
+// the same text, which the transcript resolves once sent.
+#[test]
+fn a_record_trigger_sends_references_the_transcript_resolves() {
+    use rusty_components::{
+        Chat, ChatMessageData, ChatPart, ChatParticipant, ChatTextPart, ComposerSuggestion,
+        ComposerTrigger, TriggerAnswer,
+    };
+    const NOW: &str = "2026-03-02T10:00:00Z";
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(720.0, 640.0))
+        .build_ui_state(
+            |ui, trip: &mut Trip| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let participants = [
+                    ChatParticipant::new("me", "Sam Rivera"),
+                    ChatParticipant::new("ana", "Ana Lopez"),
+                ];
+                let places = ComposerTrigger::new("places", '%', |query| {
+                    let query = query.to_lowercase();
+                    TriggerAnswer::Ready(
+                        [("ribeira", "Ribeira"), ("bonfim", "Bonfim")]
+                            .into_iter()
+                            .filter(|(_, label)| label.to_lowercase().contains(&query))
+                            .map(|(id, label)| ComposerSuggestion::new(id, label))
+                            .collect(),
+                    )
+                })
+                .label("Neighbourhoods")
+                .inserts_references(true);
+                let resolve: &dyn Fn(
+                    &MessageReferenceData,
+                ) -> Option<MessageReferencePresentation> = &place;
+                let out = Chat::new("chat", &trip.messages, &participants, "me")
+                    .now(1_772_445_600.0)
+                    .composer(true)
+                    .composer_trigger(places)
+                    .references(resolve)
+                    .show(ui);
+                if let Some(sent) = out.sent {
+                    let part = ChatPart::Text(ChatTextPart {
+                        text: sent.text.clone(),
+                        tokens: sent.tokens.clone(),
+                        ..ChatTextPart::default()
+                    });
+                    let id = format!("m{}", trip.messages.len());
+                    trip.messages
+                        .push(ChatMessageData::new(id, Some("me"), NOW, vec![part]));
+                    trip.sent.push(sent);
+                }
+            },
+            Trip::default(),
+        );
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .focus();
+    harness.run_steps(2);
+    harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Message")
+        .type_text("Meet in %bon");
+    harness.run_steps(3);
+    harness.get_by_role_and_label(Role::ListBox, "Neighbourhoods");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(4);
+    let sent = harness.state().sent.first().cloned();
+    let Some(sent) = sent else {
+        panic!("the message is sent");
+    };
+    let token = sent.tokens.first().cloned();
+    let Some(token) = token else {
+        panic!("the message holds the pill");
+    };
+    assert_eq!(token.kind, TokenKind::Reference);
+    assert_eq!(token.id, "bonfim");
+    assert_eq!(token.label, "%Bonfim");
+    assert_eq!(sent.text.get(token.range.clone()), Some("%Bonfim"));
+    assert_eq!(
+        token.trigger.as_ref().map(|trigger| trigger.id.as_str()),
+        Some("places")
+    );
+    harness.get_by_role_and_label(Role::Link, "Open Bonfim");
+}

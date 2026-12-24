@@ -1731,6 +1731,7 @@ struct ComposerSamples {
     event: Option<String>,
     disabled_draft: ComposerMessage,
     narrow_mode: String,
+    follow_mode: String,
     wrapped_draft: ComposerMessage,
 }
 
@@ -1759,6 +1760,7 @@ impl ComposerSamples {
             event: None,
             disabled_draft: "Waiting for the room to open".into(),
             narrow_mode: "fast".to_owned(),
+            follow_mode: "deep".to_owned(),
             wrapped_draft: mention_draft(&[
                 "Review ",
                 "@first-board.layout",
@@ -2087,6 +2089,35 @@ pub fn message_composer(ui: &mut Ui, state: &mut ConversationState) {
             if let Some(ComposerMenuEvent::Toggled(_, on)) = out.menu {
                 samples.plan = on;
             }
+            caption(
+                ui,
+                if out.compact {
+                    "Compact: icons only."
+                } else {
+                    "Not compact."
+                },
+            );
+        },
+    );
+    section(
+        ui,
+        "Compact row that follows its controls",
+        "380 points wide: the long caption does not fit, so the row is compact; pick Quick and the row has room for its labels again, pick the long one and it turns compact again.",
+        |ui| {
+            let options = vec![
+                ComposerOption::new("deep", "Detailed reasoning with every source checked twice")
+                    .glyph(Glyph::BookOpen),
+                ComposerOption::new("quick", "Quick").glyph(Glyph::Sparkles),
+            ];
+            let mut mode = samples.follow_mode.clone();
+            let out = MessageComposer::new("lab-follow")
+                .placeholder("Pick a mode")
+                .width(380.0)
+                .end_controls(|ui, controls| {
+                    controls.select(ui, ComposerSelect::new("Mode", &options, &mut mode));
+                })
+                .show(ui);
+            samples.follow_mode = mode;
             caption(
                 ui,
                 if out.compact {
