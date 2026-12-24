@@ -9,29 +9,14 @@ use rusty_components::{
     SelectField, Size, Switch, TimeZoneField, TreeNode, ValidationMode, ValueDisplay,
 };
 
-use crate::section::{caption, log, section};
-
-/// A row of controls aligned at their tops, wrapping when narrow.
-fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
-    let layout = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(16.0, 12.0);
-        content(ui);
-    });
-}
+use crate::section::{caption, log, row_top as row, section};
 
 /// A captioned column of `width` inside a row.
 fn column(ui: &mut Ui, width: f32, title: &str, content: impl FnOnce(&mut Ui)) {
-    ui.allocate_ui_with_layout(
-        egui::vec2(width, 0.0),
-        egui::Layout::top_down(egui::Align::Min),
-        |ui| {
-            ui.set_width(width);
-            ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-            caption(ui, title);
-            content(ui);
-        },
-    );
+    crate::section::column(ui, width, |ui| {
+        caption(ui, title);
+        content(ui);
+    });
 }
 
 /// What the picker samples keep between frames.

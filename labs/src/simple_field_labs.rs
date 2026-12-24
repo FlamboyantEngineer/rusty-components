@@ -11,29 +11,7 @@ use rusty_components::{
     Variant,
 };
 
-use crate::section::{caption, log, section};
-
-/// A row of fields aligned at their tops, wrapping when narrow.
-fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
-    let layout = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(16.0, 12.0);
-        content(ui);
-    });
-}
-
-/// A column of `width` inside a row.
-fn column(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
-    ui.allocate_ui_with_layout(
-        egui::vec2(width, 0.0),
-        egui::Layout::top_down(egui::Align::Min),
-        |ui| {
-            ui.set_width(width);
-            ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-            content(ui);
-        },
-    );
-}
+use crate::section::{caption, column, log, row_top as row, section};
 
 /// What the simple field samples keep between frames.
 #[derive(Debug)]

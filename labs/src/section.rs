@@ -281,6 +281,30 @@ pub fn row(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// A row of samples aligned at their tops, so that their labels line up, wrapping when narrow.
+pub fn row_top(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    row_top_gap(ui, 16.0, content);
+}
+
+/// [`row_top`] with `gap` between the samples.
+pub fn row_top_gap(ui: &mut Ui, gap: f32, content: impl FnOnce(&mut Ui)) {
+    let layout = egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true);
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(gap, 12.0);
+        content(ui);
+    });
+}
+
+/// A column of `width` inside a row.
+pub fn column(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
+    let layout = egui::Layout::top_down(egui::Align::Min);
+    ui.allocate_ui_with_layout(egui::vec2(width, 0.0), layout, |ui| {
+        ui.set_width(width);
+        ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
+        content(ui);
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
