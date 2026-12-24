@@ -245,7 +245,7 @@ fn a_drop_zone_last_hovered_takes_a_drop_without_a_pointer() {
     harness.input_mut().hovered_files.clear();
     harness.run();
     assert_eq!(harness.state().taken, 0);
-    drop_file(&mut harness);
+    drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(harness.state().counts(), [0, 1, 0, 0]);
     assert_eq!(harness.state().taken, 1);
     assert!(!harness.state().archive_hovered);
@@ -267,7 +267,7 @@ fn drop_zones_share_the_registry_with_the_upload_and_the_composer() {
     for (index, place) in places.into_iter().enumerate() {
         harness.event(Event::PointerMoved(place));
         harness.run();
-        drop_file(&mut harness);
+        drop_file(&mut harness, "/tmp/a.png");
         if let Some(count) = expected.get_mut(index) {
             *count += 1;
         }
@@ -323,10 +323,10 @@ fn a_drop_zone_shows_a_drag_and_a_disabled_one_takes_nothing() {
     harness.input_mut().hovered_files.clear();
     harness.state_mut().0 = false;
     harness.run();
-    drop_file(&mut harness);
+    drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(harness.state().1, 0);
     harness.state_mut().0 = true;
     harness.run();
-    drop_file(&mut harness);
+    drop_file(&mut harness, "/tmp/a.png");
     assert_eq!(harness.state().1, 1);
 }
