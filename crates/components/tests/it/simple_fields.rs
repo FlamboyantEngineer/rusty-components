@@ -408,6 +408,50 @@ fn boolean_unset_cycle() {
     assert_eq!(harness.state().commits, [Some(true), Some(false), None]);
 }
 
+/// How many rings the switch "Notify" draws inside its track while the pointer holds it.
+fn pressed_rings<S>(harness: &mut Harness<'_, S>) -> usize {
+    harness.run();
+    let at = harness
+        .get_by_role_and_label(Role::Switch, "Notify")
+        .rect()
+        .left_center()
+        + egui::vec2(8.0, 0.0);
+    harness.event(egui::Event::PointerMoved(at));
+    harness.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run_steps(2);
+    let focus = rusty_components::Theme::of_ctx(&harness.ctx).focus();
+    let is_ring = |shape: &egui::Shape| {
+        matches!(shape, egui::Shape::Rect(rect)
+            if rect.stroke == egui::Stroke::new(2.0, focus) && rect.rect.contains(at))
+    };
+    let shapes = &harness.output().shapes;
+    shapes.iter().filter(|clip| is_ring(&clip.shape)).count()
+}
+
+// RC-SWITCH-1.1, RC-BOOLEAN-FIELD-1.2: a boolean field's switch is the bare switch: both draw the
+// ring inside the track while pressed; a read-only one draws none.
+#[test]
+fn a_pressed_switch_draws_its_ring_alone_and_in_a_field() {
+    let mut bare = Harness::new_ui_state(
+        |ui, on: &mut bool| {
+            ui.add(rusty_components::Switch::new(on, "Notify"));
+        },
+        false,
+    );
+    assert_eq!(pressed_rings(&mut bare), 1);
+    let mut field = boolean_harness(Some(false), |field| field.variant(BooleanVariant::Switch));
+    assert_eq!(pressed_rings(&mut field), 1);
+    let mut locked = boolean_harness(Some(false), |field| {
+        field.variant(BooleanVariant::Switch).read_only(true)
+    });
+    assert_eq!(pressed_rings(&mut locked), 0);
+}
+
 // RC-BOOLEAN-FIELD-1.1: a required two-state control asks for consent: false is invalid.
 #[test]
 fn boolean_required_checkbox_needs_true() {

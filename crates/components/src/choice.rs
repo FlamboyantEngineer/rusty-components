@@ -349,6 +349,92 @@ fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, current: bool) -> Res
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// A switch's track width, track height and thumb, in pixels (RC-SWITCH-1.1).
+pub(crate) fn switch_size(size: Size) -> (f32, f32, f32) {
+    match size {
+        Size::Xs => (22.0, 12.0, 6.0),
+        Size::Sm => (26.0, 14.0, 8.0),
+        Size::Md => (30.0, 18.0, 10.0),
+        Size::Lg => (34.0, 20.0, 12.0),
+    }
+}
+
+/// What a switch shows; `on` is `None` while its value is unset.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SwitchLook {
+    pub size: Size,
+    pub on: Option<bool>,
+    pub invalid: bool,
+    pub read_only: bool,
+    pub enabled: bool,
+}
+
+/// Paints a switch into `track`, with the ring of a press and the outline of keyboard focus on
+/// `response`, which also names the thumb's slide.
+pub(crate) fn paint_switch(
+    ui: &Ui,
+    track: Rect,
+    response: &Response,
+    look: SwitchLook,
+    theme: &Theme,
+) {
+    let (_, _, thumb) = switch_size(look.size);
+    let fade = |color: Color32| {
+        if look.enabled {
+            color
+        } else {
+            theme.disabled(color)
+        }
+    };
+    let on = look.on == Some(true);
+    let border = if look.invalid {
+        theme.tokens.danger.color()
+    } else if response.hovered() && !look.read_only {
+        theme.accent_ink()
+    } else if on {
+        theme.accent()
+    } else {
+        theme.border_strong()
+    };
+    let fill = if on { theme.accent() } else { theme.surface() };
+    let painter = ui.painter();
+    let corner = rusty_theme::radius(track.height() / 2.0);
+    painter.rect_filled(track, corner, fade(fill));
+    let stroke = Stroke::new(1.0, fade(border));
+    paint_border(painter, track, corner, stroke, look.read_only);
+    // `.ui-switch[data-pressed]`.
+    if response.is_pointer_button_down_on() && !look.read_only {
+        paint_focus_inset(painter, track, corner, theme);
+    }
+    let inset = (track.height() - 2.0 - thumb) / 2.0;
+    let target = match look.on {
+        Some(true) => 1.0,
+        Some(false) => 0.0,
+        None => 0.5,
+    };
+    // `.ui-switch__thumb { transition: inset-inline-start var(--ref-duration-fast) }`.
+    let travel = crate::motion::tween(
+        ui.ctx(),
+        response.id.with("thumb"),
+        target,
+        theme.tokens.duration_fast,
+        crate::motion::Ease::Smooth,
+    );
+    let left = track.min.x + 1.0 + inset + travel * (track.width() - 2.0 - thumb - 2.0 * inset);
+    painter.circle_filled(
+        pos2(left + thumb / 2.0, track.center().y),
+        thumb / 2.0,
+        fade(if on {
+            theme.on_fill()
+        } else {
+            theme.border_strong()
+        }),
+    );
+    if focus_visible(response) {
+        paint_focus_outline(ui, track, corner, theme);
+    }
+}
+
 /// A switch: a track with a sliding thumb before its label, flipping `on` (RC-SWITCH-1).
 #[must_use = "add it with `ui.add(switch)`"]
 pub struct Switch<'a> {
@@ -386,12 +472,7 @@ impl Widget for Switch<'_> {
 impl Switch<'_> {
     fn draw(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui);
-        let (track_width, track_height, thumb) = match self.size {
-            Size::Xs => (22.0, 12.0, 6.0),
-            Size::Sm => (26.0, 14.0, 8.0),
-            Size::Md => (30.0, 18.0, 10.0),
-            Size::Lg => (34.0, 20.0, 12.0),
-        };
+        let (track_width, track_height, _) = switch_size(self.size);
         let (_, track, mut response) = mark_row(
             ui,
             self.size,
@@ -410,57 +491,14 @@ impl Switch<'_> {
             WidgetInfo::selected(Role::Switch, enabled, on, self.label.text())
         });
         if ui.is_rect_visible(track) {
-            let fade = |color: Color32| {
-                if enabled {
-                    color
-                } else {
-                    theme.disabled(color)
-                }
+            let look = SwitchLook {
+                size: self.size,
+                on: Some(on),
+                invalid: false,
+                read_only: false,
+                enabled,
             };
-            let border = if response.hovered() {
-                theme.accent_ink()
-            } else if on {
-                theme.accent()
-            } else {
-                theme.border_strong()
-            };
-            let fill = if on { theme.accent() } else { theme.surface() };
-            let painter = ui.painter();
-            let corner = rusty_theme::radius(track_height / 2.0);
-            painter.rect(
-                track,
-                corner,
-                fade(fill),
-                Stroke::new(1.0, fade(border)),
-                StrokeKind::Inside,
-            );
-            if response.is_pointer_button_down_on() {
-                paint_focus_inset(painter, track, corner, &theme);
-            }
-            let inset = (track_height - 2.0 - thumb) / 2.0;
-            // `.ui-switch__thumb { transition: inset-inline-start var(--ref-duration-fast) }`.
-            let travel = crate::motion::toggle(
-                ui.ctx(),
-                response.id.with("thumb"),
-                on,
-                theme.tokens.duration_fast,
-                crate::motion::Ease::Smooth,
-            );
-            let left =
-                track.min.x + 1.0 + inset + travel * (track_width - 2.0 - thumb - 2.0 * inset);
-            let center = pos2(left + thumb / 2.0, track.center().y);
-            painter.circle_filled(
-                center,
-                thumb / 2.0,
-                fade(if on {
-                    theme.on_fill()
-                } else {
-                    theme.border_strong()
-                }),
-            );
-            if focus_visible(&response) {
-                paint_focus_outline(ui, track, corner, &theme);
-            }
+            paint_switch(ui, track, &response, look, &theme);
         }
         response.on_hover_cursor(CursorIcon::PointingHand)
     }

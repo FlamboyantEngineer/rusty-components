@@ -21,7 +21,7 @@
 - **1.1** A track with a sliding thumb flips its bound value on click and on Space; role switch. Enter
   submits the form around it, as on a checkbox. Tracks are
   22×12, 26×14, 30×18 and 34×20 px with 6, 8, 10 and 12 px thumbs; the thumb slides over
-  `--ref-duration-fast`.
+  `--ref-duration-fast`. While pressed the track draws the focus ring inside its edge.
 
 ## RC-SEGMENTED-1 Segmented choice
 
