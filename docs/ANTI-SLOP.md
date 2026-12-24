@@ -8,7 +8,7 @@ where and why.
 
 | Command | What it does | Where it runs |
 | --- | --- | --- |
-| `python3 tools/clean-build.py lint` | Clippy with the workspace lints, `-D warnings`, over the feature matrix; library code may not panic either | CI `lint` job |
+| `python3 tools/clean-build.py lint` | Clippy with the workspace lints, `-D warnings`, over the feature matrix; library code may not panic either. Its last stage is the API documentation, warnings denied too | CI `lint` job |
 | `python3 -B tools/anti-slop/check.py` | The source rules below against the baseline, without compiling (seconds) | CI `lint` job |
 | `cargo deny --locked check` | Licenses, advisories, yanked crates, sources, wildcard versions (`deny.toml`) | CI `lint` job |
 | `cargo machete` | Dependencies a manifest names and no code uses | CI `lint` job |

@@ -310,6 +310,7 @@ def cargo(args, target=OUT, work=WORK, *, compact=False, rustflags=(), **kwargs)
     if compact:
         # Each isolated feature combination is visited just once in lint.
         env.setdefault("CARGO_PROFILE_DEV_INCREMENTAL", "false")
+        env["RUSTDOCFLAGS"] = "-D warnings"
     if rustflags:
         # The encoded form, which wins over RUSTFLAGS, takes paths with spaces.
         given = env.get("CARGO_ENCODED_RUSTFLAGS")
@@ -540,11 +541,12 @@ def batch(name):
                   for f in features()],
                 # The web's own code: the canvas emoji and the labs' entry.
                 [*components, "-p", "rusty-labs", "--lib", *wasm, *library],
-                [*components, "--lib", "--no-default-features", *wasm, *library]]
+                [*components, "--lib", "--no-default-features", *wasm, *library],
+                # The API documentation, on what the first stage checked.
+                ["doc", "--locked", "--no-deps", "--workspace", "--all-features"]]
     if name == "verify":
+        # The first stage links the native labs too; `--web` adds the web ones.
         return [["test", "--locked", "--workspace", *full],
-                ["build", "--locked", "-p", "rusty-labs", "--bin", "rusty-labs"],
-                ["build", "--locked", "-p", "rusty-labs", "--lib", *wasm],
                 ["test", "--locked", "-p", "rusty-components", "-p", "rusty-theme",
                  "--no-default-features"]]
     return None
@@ -574,11 +576,9 @@ def main(args):
         require(not options or (args[0] == "verify" and options <= {"--web", "--reduced"}),
                 "unknown verification option")
         if "--reduced" in options:
-            # The reduced matrix runs the component tests without default features
-            # and keeps the full native and WASM lab build configuration.
             stages = stages[1:]
         if "--web" in options:
-            stages.insert(-1, ["web"])
+            stages.append(["web"])
     elif args[0] == "web":
         require(set(args[1:]) <= {"--debug", "--wasm-opt"}, "unknown web option")
     else:

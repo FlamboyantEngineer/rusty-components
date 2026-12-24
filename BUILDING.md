@@ -19,8 +19,8 @@ Run from the repository root. From a member, adjust the path to the script as ne
 | Native labs | `py -3 tools/clean-build.py run -p rusty-labs -- select --theme dark` | `python3 tools/clean-build.py run -p rusty-labs -- select --theme dark` |
 | Web labs | `py -3 tools/clean-build.py web` | `tools/build-web.sh` |
 | Web with function names | `py -3 tools/clean-build.py web --debug` | `tools/build-web.sh --debug` |
-| Clippy feature matrix | `py -3 tools/clean-build.py lint` | `python3 tools/clean-build.py lint` |
-| Test and lab matrix | `py -3 tools/clean-build.py verify` | `python3 tools/clean-build.py verify` |
+| Clippy feature matrix and API documentation | `py -3 tools/clean-build.py lint` | `python3 tools/clean-build.py lint` |
+| Test matrix | `py -3 tools/clean-build.py verify` | `python3 tools/clean-build.py verify` |
 | Cleanup fixtures | `py -3 -B tools/test-clean-build.py` | `python3 -B tools/test-clean-build.py` |
 
 `doc`, `rustdoc`, `rustc` and `clippy` take ordinary Cargo arguments too. Keep package, feature,
@@ -34,7 +34,7 @@ needs Binaryen. The `web` profile and `--debug` release build preserve their ori
 The web bundle size check in CI remains a distribution constraint. Use
 `verify --web` to include packaging in a verification batch without updating a published
 preview. Add `--reduced` to run only the no-default component
-and theme tests after building the same labs. Its bundle stays under `.rc-build/target/wasm32-unknown-unknown/web/bundle/`.
+and theme tests. Its bundle stays under `.rc-build/target/wasm32-unknown-unknown/web/bundle/`.
 
 ## Space and profiles
 

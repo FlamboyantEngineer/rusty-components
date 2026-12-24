@@ -165,6 +165,7 @@ class CleanBuild(unittest.TestCase):
             self.assertNotIn("CARGO_PROFILE_DEV_INCREMENTAL", run.call_args.kwargs["env"])
             m.cargo(["clippy"], compact=True)
             self.assertEqual(run.call_args.kwargs["env"]["CARGO_PROFILE_DEV_INCREMENTAL"], "false")
+            self.assertEqual(run.call_args.kwargs["env"]["RUSTDOCFLAGS"], "-D warnings")
             self.assertEqual(run.call_args.kwargs["env"]["CARGO_PROFILE_DEV_DEBUG"], "2")
             os.environ["CARGO_PROFILE_DEV_INCREMENTAL"] = "true"
             m.cargo(["clippy"], compact=True)
@@ -305,6 +306,7 @@ class CleanBuild(unittest.TestCase):
         for stage in self.m.batch("lint"):
             with self.subTest(stage=stage):
                 self.assertEqual("clippy::unwrap_used" in stage, "--lib" in stage)
+        self.assertEqual(self.m.batch("lint")[-1][0], "doc")
         with self.assertRaises(self.m.Unsafe):
             self.m.main(["lint", "--update"])
 
