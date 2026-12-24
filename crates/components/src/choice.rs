@@ -44,42 +44,122 @@ fn note_sibling(ui: &Ui, kind: &'static str) {
     crate::common::memory::keep_drawn(ui.ctx(), id, at);
 }
 
-/// Allocates a mark-then-label row as tall as a control of `size` and paints the label.
-fn mark_row(
+/// A mark-then-label row filling a list's width: its label ends in an ellipsis instead of
+/// wrapping, before `trailing` in the muted small text at the row's end.
+#[derive(Clone, Copy)]
+pub(crate) struct FullRow<'a> {
+    pub width: f32,
+    pub trailing: Option<&'a str>,
+    pub enabled: bool,
+}
+
+/// `.ui-facet-list__count { padding-inline-start: 8px }`.
+const TRAILING_GAP: f32 = 8.0;
+/// `.ui-checkbox { gap: 6px }`.
+pub(crate) const MARK_GAP: f32 = 6.0;
+
+/// Allocates a mark-then-label row as tall as a control of `size` and paints the label, as wide
+/// as its parts or as `full` says.
+pub(crate) fn mark_row(
     ui: &mut Ui,
     size: Size,
     mark: Vec2,
     gap: f32,
     label: &WidgetText,
+    full: Option<FullRow<'_>>,
     theme: &Theme,
 ) -> (Rect, Rect, Response) {
     let tokens = theme.tokens;
-    // `.ui-checkbox`: a label that wraps makes the row taller (RC-CHECKBOX-1.4).
-    let text = wrapping_galley(
-        ui,
-        label.clone(),
-        theme.control_font(size, Weight::Regular),
-        ui.available_width() - mark.x - gap,
-    );
+    let font = theme.control_font(size, Weight::Regular);
+    let trailing = full.and_then(|full| full.trailing).map(|text| {
+        let font = theme.font(tokens.font_size_sm, Weight::Regular);
+        galley(ui, text, font)
+    });
+    let text = match full {
+        Some(full) => {
+            let end = trailing
+                .as_ref()
+                .map_or(0.0, |text| text.size().x + TRAILING_GAP);
+            label.clone().into_galley(
+                ui,
+                Some(egui::TextWrapMode::Truncate),
+                (full.width - mark.x - gap - end).max(0.0),
+                egui::FontSelection::FontId(font),
+            )
+        }
+        // `.ui-checkbox`: a label that wraps makes the row taller (RC-CHECKBOX-1.4).
+        None => wrapping_galley(ui, label.clone(), font, ui.available_width() - mark.x - gap),
+    };
     let has_label = !label.is_empty();
-    let width = mark.x + if has_label { gap + text.size().x } else { 0.0 };
+    let own = mark.x + if has_label { gap + text.size().x } else { 0.0 };
+    let width = full.map_or(own, |full| full.width);
     let height = size.control_height(tokens).max(text.size().y);
-    let sense = crate::common::click_sense(ui.is_enabled());
+    let enabled = ui.is_enabled() && full.is_none_or(|full| full.enabled);
+    let sense = crate::common::click_sense(enabled);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
     let response = crate::common::press::once(response);
     let mark_rect = Rect::from_min_size(pos2(rect.min.x, rect.center().y - mark.y / 2.0), mark);
-    if has_label && ui.is_rect_visible(rect) {
-        let color = if ui.is_enabled() {
-            theme.text()
-        } else {
-            theme.disabled(theme.text())
+    if ui.is_rect_visible(rect) {
+        let fade = |color| {
+            if enabled {
+                color
+            } else {
+                theme.disabled(color)
+            }
         };
-        let pos = Align2::LEFT_CENTER
-            .anchor_size(pos2(mark_rect.max.x + gap, rect.center().y), text.size())
-            .min;
-        ui.painter().galley(pos, text, color);
+        if has_label {
+            let pos = Align2::LEFT_CENTER
+                .anchor_size(pos2(mark_rect.max.x + gap, rect.center().y), text.size())
+                .min;
+            ui.painter().galley(pos, text, fade(theme.text()));
+        }
+        if let Some(text) = trailing {
+            let pos = Align2::RIGHT_CENTER
+                .anchor_size(rect.right_center(), text.size())
+                .min;
+            ui.painter().galley(pos, text, fade(theme.muted()));
+        }
     }
     (rect, mark_rect, response)
+}
+
+/// Paints a checkbox's `mark` in `state` with its focus outline.
+pub(crate) fn paint_focused_mark(
+    ui: &Ui,
+    response: &Response,
+    mark: Rect,
+    state: CheckMark,
+    theme: &Theme,
+) {
+    let corner = paint_checkbox_mark(ui, mark, state, theme);
+    if focus_visible(response) {
+        paint_focus_outline(ui, mark, corner, theme);
+    }
+}
+
+/// The checkbox "Select `title`" of a list view's or a tree's row, drawn at `mark` in `state`.
+/// It takes no focus: the row's keys select it.
+pub(crate) fn row_check(
+    ui: &Ui,
+    id: egui::Id,
+    mark: Rect,
+    mut state: CheckMark,
+    title: &str,
+    theme: &Theme,
+) -> Response {
+    let sense = if state.enabled {
+        Sense::CLICK
+    } else {
+        Sense::hover()
+    };
+    let check = ui.interact(mark.expand(2.0), id, sense);
+    crate::common::access::widget_info(&check, &|| {
+        let name = format!("Select {title}");
+        WidgetInfo::selected(Role::CheckBox, state.enabled, state.checked, name)
+    });
+    state.hovered = check.hovered();
+    paint_checkbox_mark(ui, mark, state, theme);
+    check
 }
 
 /// A checkbox before its label, flipping `checked` on click or Space (RC-CHECKBOX-1).
@@ -138,8 +218,15 @@ impl Checkbox<'_> {
         let theme = Theme::of(ui);
         let tokens = theme.tokens;
         let side = self.size.mark_size(tokens);
-        let (_, mark, mut response) =
-            mark_row(ui, self.size, Vec2::splat(side), 6.0, &self.label, &theme);
+        let (_, mark, mut response) = mark_row(
+            ui,
+            self.size,
+            Vec2::splat(side),
+            MARK_GAP,
+            &self.label,
+            None,
+            &theme,
+        );
         if crate::form::flips(ui, &response) {
             *self.checked = !*self.checked;
             response.mark_changed();
@@ -160,22 +247,15 @@ impl Checkbox<'_> {
             });
         }
         if ui.is_rect_visible(mark) {
-            let corner = paint_checkbox_mark(
-                ui,
-                mark,
-                CheckMark {
-                    checked,
-                    indeterminate: self.indeterminate,
-                    invalid: self.invalid,
-                    hovered: response.hovered(),
-                    enabled,
-                    read_only: false,
-                },
-                &theme,
-            );
-            if focus_visible(&response) {
-                paint_focus_outline(ui, mark, corner, &theme);
-            }
+            let state = CheckMark {
+                checked,
+                indeterminate: self.indeterminate,
+                invalid: self.invalid,
+                hovered: response.hovered(),
+                enabled,
+                read_only: false,
+            };
+            paint_focused_mark(ui, &response, mark, state, &theme);
         }
         response.on_hover_cursor(CursorIcon::PointingHand)
     }
@@ -295,7 +375,8 @@ fn radio_core(ui: &mut Ui, size: Size, label: &WidgetText, current: bool) -> Res
     let theme = Theme::of(ui);
     let tokens = theme.tokens;
     let mark_side = size.mark_size(tokens);
-    let (_, mark, mut response) = mark_row(ui, size, Vec2::splat(mark_side), 6.0, label, &theme);
+    let (_, mark, mut response) =
+        mark_row(ui, size, Vec2::splat(mark_side), 6.0, label, None, &theme);
     let picked = crate::form::flips(ui, &response);
     if picked && !current {
         response.mark_changed();
@@ -395,6 +476,7 @@ impl Switch<'_> {
             vec2(track_width, track_height),
             8.0,
             &self.label,
+            None,
             &theme,
         );
         if crate::form::flips(ui, &response) {

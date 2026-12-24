@@ -25,7 +25,8 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 
 - **1.1** The table is a grid named by its label: a header row of column headers, then a row per
   presented row, keyed by `key`, with a cell per column. A cell shows its value's text (text, and
-  numbers as JavaScript writes them; booleans, dates and empty values show nothing) or, for a
+  numbers as JavaScript writes them, `Infinity` and `-Infinity` included; booleans, dates and
+  empty values, `NaN` among them, show nothing) or, for a
   `custom` column, what `show_with`'s closure draws. A column's `display` text replaces its
   value's text wherever the cell shows, is named or searched (a formatted number, say) while the
   value still sorts, and `strong` draws chosen rows' cells in the strong weight (totals). Rows are
@@ -84,9 +85,9 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **2.9** `column_filter_matches` matches a cell: `Text` keeps cells whose text contains it,
   ignoring case and accents; `Number` keeps number cells within its bounds, either open; `Date`
   keeps date cells, or text starting with a `YYYY-MM-DD` day, on or between its days, in years 1
-  to 9999; `Set` keeps cells whose value (`filter_set_text`: text, the number as shown, the
-  `YYYY-MM-DD` day, `true` or `false`) is one of its values. Empty text, an empty set and a range
-  with no bound filter nothing.
+  to 9999; `Set` keeps cells whose value (`filter_set_text`: text, the number as shown,
+  `Infinity` included, the `YYYY-MM-DD` day, `true` or `false`) is one of its values. Empty text,
+  an empty set and a range with no bound filter nothing.
 
 ## RC-TABLE-3 Selection and row actions
 
@@ -355,11 +356,20 @@ and the reuse of derivations across passes (the rows are searched and sorted eac
 - **17.3** An entry finds its cells by row key and column id among the table's rows, nested ones
   included, whatever their order, page or filter, and applies only the cells whose row is still
   there and enabled, whose column is still editable, and that still hold the value the entry left
-  (`value` to undo, `before` to redo), so a change made elsewhere since is never overwritten. The
+  (`value` to undo, `before` to redo), so a change made elsewhere since is never overwritten. While
+  the owner has yet to put a value the table reported into its rows, as when it saves first, the
+  cell counts as holding the last value reported, until the rows hold it or another value arrives:
+  undo asked before an edit lands reverts that edit, several undos in a row revert several entries,
+  and a further edit's `before` is that value. The
   applied part moves to the other side; an entry none of whose cells apply is dropped and the step
   moves on to the next one. `EditHistory::with_limit` (100 by default) keeps the latest entries,
   the oldest going first; `clear` forgets every entry, such as when the owner replaces its rows.
   `can_undo` counts entries, not whether they still apply.
+- **17.4** An owner that will not put a reported change into its rows says so with
+  `EditHistory::refuse(&changes)`, in the same pass or once its server answered. The change leaves
+  the history, whether it was an edit, an undo or a redo; the cell no longer counts as holding it,
+  and an edit made on top of it undoes to the value before it, so undo and redo never report a
+  refused value.
 
 ## RC-TABLE-18 Pinned rows
 

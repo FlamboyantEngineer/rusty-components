@@ -27,17 +27,11 @@ impl PivotKey {
         match value {
             CellValue::Empty => Self::Empty,
             CellValue::Text(text) if text.is_empty() => Self::Empty,
-            CellValue::Text(text) => Self::Text(text.clone()),
             CellValue::Number(number) if number.is_finite() => Self::Number(*number),
-            CellValue::Number(number) => Self::Text(if number.is_nan() {
-                "NaN".to_owned()
-            } else if *number > 0.0 {
-                "Infinity".to_owned()
-            } else {
-                "-Infinity".to_owned()
-            }),
             CellValue::Bool(value) => Self::Bool(*value),
-            CellValue::Date(date) => Self::Text(date.to_string()),
+            CellValue::Text(_) | CellValue::Number(_) | CellValue::Date(_) => {
+                Self::Text(value.plain())
+            }
         }
     }
 

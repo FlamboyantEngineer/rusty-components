@@ -1334,8 +1334,8 @@ fn a_reset_drops_the_refusal_of_a_masked_paste() {
     );
 }
 
-// RC-PROBLEM-LIST-1.1: a problem out of view keeps its room, its button and its name, and its text
-// is not laid out again.
+// RC-PROBLEM-LIST-1.5: past 100 problems, one out of view keeps its room only and is not laid out
+// again; up to 100, each keeps its button and its name.
 #[test]
 fn a_problem_list_lays_out_the_problems_in_view() {
     let ctx = egui::Context::default();
@@ -1385,7 +1385,7 @@ fn a_problem_list_lays_out_the_problems_in_view() {
         (height - first_height).abs() < 0.5,
         "{height} for {first_height}"
     );
-    assert_eq!(named, 200, "every problem is a button with a name");
+    assert!((8..20).contains(&named), "{named} problems are drawn");
     assert!(few < all / 4, "{few} of {all} texts were laid out");
     // A text that changes while it is out of view takes its new room at once.
     problems[150] = Problem::new(
@@ -1394,4 +1394,38 @@ fn a_problem_list_lays_out_the_problems_in_view() {
     );
     let (longer, _, _) = frame(&problems);
     assert!(longer > height + 30.0, "{longer} after {height}");
+    problems.truncate(100);
+    frame(&problems);
+    let (_, named, _) = frame(&problems);
+    assert_eq!(named, 100, "a list of 100 keeps every button");
+}
+
+// RC-PROBLEM-LIST-1.5: Tab walks past the end of the view, which follows.
+#[test]
+fn tab_walks_through_a_long_problem_list() {
+    let problems: Vec<Problem> = (0..150)
+        .map(|n| Problem::new(format!("p{n}"), format!("Row {n} has no amount")))
+        .collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(400.0, 200.0))
+        .build_ui(|ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                let _ = ProblemList::new()
+                    .problems(&problems)
+                    .actions(true)
+                    .show(ui);
+            });
+        });
+    for _ in 0..30 {
+        harness.key_press(egui::Key::Tab);
+        harness.run();
+    }
+    let last = harness.get_by_role_and_label(Role::Button, "Error: Row 29 has no amount");
+    assert!(last.is_focused());
+    assert!(last.rect().bottom() <= 200.0, "{:?}", last.rect());
+    assert!(
+        harness
+            .query_by_label("Error: Row 0 has no amount")
+            .is_none()
+    );
 }

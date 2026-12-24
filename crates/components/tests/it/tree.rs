@@ -1404,3 +1404,58 @@ fn rc_tree_8_1_sections() {
         "headings take no focus"
     );
 }
+
+// RC-TREE-3.2: with toggled selection too, Shift selects a range beside the other selected rows,
+// a deselected row leaves its start, and Escape clears the selection and leaves the row its focus.
+#[test]
+fn a_toggling_tree_selects_ranges_and_escape_clears() {
+    let rows = || ["a", "b", "c", "d", "e"].map(leaf).to_vec();
+    let mut harness = grove(rows(), |tree| tree.selection_mode(SelectionMode::Multiple));
+    let press = |harness: &mut Harness<'_, Grove>, id: &str, modifiers: Modifiers| {
+        harness
+            .get_by_role_and_label(Role::TreeItem, &format!("Node {id}"))
+            .click_modifiers(modifiers);
+        harness.run();
+    };
+    press(&mut harness, "a", Modifiers::NONE);
+    press(&mut harness, "c", Modifiers::NONE);
+    press(&mut harness, "e", Modifiers::SHIFT);
+    assert_eq!(selected(&harness), ["a", "c", "d", "e"]);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowUp);
+    harness.run();
+    assert_eq!(selected(&harness), ["a", "c", "d"]);
+    press(&mut harness, "a", Modifiers::NONE);
+    press(&mut harness, "b", Modifiers::SHIFT);
+    assert_eq!(selected(&harness), ["b", "c"], "from the same start");
+    let changes = harness.state().changes;
+    press(&mut harness, "b", Modifiers::SHIFT);
+    assert_eq!(harness.state().changes, changes, "nothing changed");
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(selected(&harness), Vec::<String>::new());
+    assert_eq!(focused(&harness).as_deref(), Some("Node b"));
+}
+
+// RC-TREE-3.2, RC-TREE-5.2: a range that shrinks in a propagating tree takes the descendants of
+// the rows it leaves with it.
+#[test]
+fn a_shrinking_range_leaves_no_descendants_selected() {
+    let nodes = vec![
+        leaf("a"),
+        leaf("b").children(vec![leaf("b1"), leaf("b2")]),
+        leaf("c"),
+    ];
+    let mut harness = grove(nodes, checks);
+    tick(&mut harness, "a");
+    focus(&mut harness, "a");
+    for expected in [&["a", "b", "b1", "b2"][..], &["a", "b", "b1", "b2", "c"]] {
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+        harness.run();
+        assert_eq!(selected(&harness), expected);
+    }
+    for expected in [&["a", "b", "b1", "b2"][..], &["a"]] {
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowUp);
+        harness.run();
+        assert_eq!(selected(&harness), expected);
+    }
+}

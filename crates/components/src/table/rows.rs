@@ -29,8 +29,20 @@ impl CellValue {
     pub fn text(&self) -> Option<String> {
         match self {
             Self::Text(text) => Some(text.clone()),
-            Self::Number(number) if number.is_finite() => Some(format_number(*number)),
+            Self::Number(number) if !number.is_nan() => Some(format_number(*number)),
             Self::Empty | Self::Number(_) | Self::Bool(_) | Self::Date(_) => None,
+        }
+    }
+
+    /// The value as plain text whatever the locale: a number as a cell shows it, yes or no as
+    /// `true` or `false`, a day in ISO 8601, nothing as empty text.
+    pub(crate) fn plain(&self) -> String {
+        match self {
+            Self::Empty => String::new(),
+            Self::Text(text) => text.clone(),
+            Self::Number(number) => format_number(*number),
+            Self::Bool(yes) => yes.to_string(),
+            Self::Date(date) => date.to_string(),
         }
     }
 
@@ -45,18 +57,16 @@ impl CellValue {
     }
 }
 
-/// The number with negative zero as zero, as JavaScript writes it (RC-TABLE-1.1).
-pub(super) fn unsigned_zero(number: f64) -> f64 {
-    number + 0.0
-}
-
-/// A number as JavaScript's `String(number)` writes it, for the usual values.
+/// A number as JavaScript's `String(number)` writes it, for the usual values: negative zero as
+/// zero.
 pub(super) fn format_number(number: f64) -> String {
-    let number = unsigned_zero(number);
-    if number.fract() == 0.0 && number.abs() < 1e15 {
-        format!("{number:.0}")
+    if number.is_nan() {
+        "NaN".to_owned()
+    } else if number.is_infinite() {
+        let sign = if number > 0.0 { "" } else { "-" };
+        format!("{sign}Infinity")
     } else {
-        number.to_string()
+        (number + 0.0).to_string()
     }
 }
 
@@ -448,5 +458,20 @@ mod tests {
             next_sort(&both, "b", false),
             vec![SortDescriptor::descending("b")]
         );
+    }
+
+    #[test]
+    fn values_are_plain_text() {
+        // RC-TABLE-16.2
+        assert_eq!(CellValue::Number(180.0).plain(), "180");
+        assert_eq!(CellValue::Number(-0.0).plain(), "0");
+        assert_eq!(CellValue::Number(-0.25).plain(), "-0.25");
+        assert_eq!(CellValue::Number(f64::INFINITY).plain(), "Infinity");
+        assert_eq!(CellValue::Bool(false).plain(), "false");
+        assert_eq!(
+            CellValue::Date(Date::new(2024, 9, 13).unwrap()).plain(),
+            "2024-09-13"
+        );
+        assert_eq!(CellValue::Empty.plain(), "");
     }
 }

@@ -2,6 +2,7 @@
 //! RC-BOARD-2.4).
 
 use super::BoardColumn;
+use crate::common::drop_spot::move_beside;
 
 /// Before or after a target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -71,26 +72,13 @@ pub fn apply_column_move(
     columns: &[BoardColumn],
     column_move: &BoardColumnMove,
 ) -> Vec<BoardColumn> {
-    let Some(from) = columns
-        .iter()
-        .position(|column| column.id == column_move.key)
-    else {
-        return columns.to_vec();
-    };
-    let mut rest = columns.to_vec();
-    let moved = rest.remove(from);
-    let Some(index) = rest
-        .iter()
-        .position(|column| column.id == column_move.target)
-    else {
-        return columns.to_vec();
-    };
-    let at = match column_move.position {
-        BoardPosition::Before => index,
-        BoardPosition::After => index + 1,
-    };
-    rest.insert(at, moved);
-    rest
+    move_beside(
+        columns,
+        |column| column.id == column_move.key,
+        |column| column.id == column_move.target,
+        column_move.position == BoardPosition::After,
+    )
+    .unwrap_or_else(|| columns.to_vec())
 }
 
 /// Where a card dropped among `cards` (the cell's cards, top to bottom, as `(key, top, bottom)`)

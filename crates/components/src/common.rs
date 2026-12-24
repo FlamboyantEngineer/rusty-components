@@ -4,7 +4,7 @@
 //! memory and a keyed memo ([`memory`]), the target of a file drop ([`file_drop`]), a field's
 //! Enter and Escape ([`keys`]), its keys and caret around egui's text edit ([`typing`]), presses
 //! ([`press`]), drags ([`drag`]), painting above a layer ([`layer`]), scrolling to what takes focus
-//! ([`reveal`]) and bars that are one Tab stop ([`rove`]).
+//! ([`reveal`]), bars that are one Tab stop ([`rove`]) and what presses select ([`selection`]).
 
 pub(crate) mod access;
 pub(crate) mod auto_scroll;
@@ -18,6 +18,7 @@ pub(crate) mod memory;
 pub(crate) mod press;
 pub(crate) mod reveal;
 pub(crate) mod rove;
+pub(crate) mod selection;
 pub(crate) mod touch;
 pub(crate) mod typing;
 
@@ -29,7 +30,7 @@ use std::sync::Arc;
 
 use egui::{
     Color32, CornerRadius, FocusDirection, FontId, Frame, Galley, Margin, Painter, Rect, Response,
-    RichText, Sense, Stroke, StrokeKind, Ui, WidgetText,
+    RichText, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetText,
 };
 use rusty_theme::Theme;
 
@@ -145,6 +146,14 @@ impl Tone {
             Self::Danger => "danger",
         }
     }
+}
+
+/// Whether a part of `size` at the cursor shows, or is within about three rows of the view: a
+/// windowed list whose rows differ in height draws only these, so Tab reaches the next row.
+pub(crate) fn near_view(ui: &Ui, size: Vec2) -> bool {
+    /// Three rows of a list.
+    const NEAR: f32 = 96.0;
+    ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, size).expand(NEAR))
 }
 
 /// Whether the widget has keyboard focus that the keyboard moved there, the egui reading of

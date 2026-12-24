@@ -181,6 +181,21 @@ pub(crate) fn hold_arrows_along(ui: &Ui, id: Id, arrows: Arrows) {
     });
 }
 
+/// [`hold_arrows_of`] for the focused row `id` of a selection that Escape clears (`clears`): egui
+/// would drop focus on it.
+pub(crate) fn hold_row_keys(ui: &Ui, id: Id, clears: bool) {
+    hold_arrows_of(ui, id);
+    if clears {
+        let filter = EventFilter {
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            escape: true,
+            ..EventFilter::default()
+        };
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(id, filter));
+    }
+}
+
 /// Asks for the on-screen keyboard and the input method at `rect`, for a focused control that reads
 /// typing itself: a phone opens its keyboard only while a control asks.
 pub(crate) fn ask_for_keyboard(ui: &Ui, rect: Rect, purpose: IMEPurpose) {

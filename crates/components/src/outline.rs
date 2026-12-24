@@ -176,7 +176,8 @@ pub struct OutlineResponse {
 }
 
 /// One heading placed in the tree.
-struct Node {
+struct Node<'a> {
+    heading: &'a OutlineHeading,
     parent: Option<usize>,
     depth: usize,
     path: Vec<usize>,
@@ -185,16 +186,16 @@ struct Node {
 
 /// Nests the headings: each under the nearest heading before it with a lower level
 /// (RC-OUTLINE-1.2).
-fn nest(headings: &[OutlineHeading]) -> Vec<Node> {
-    let mut nodes: Vec<Node> = Vec::with_capacity(headings.len());
+fn nest(headings: &[OutlineHeading]) -> Vec<Node<'_>> {
+    let mut nodes: Vec<Node<'_>> = Vec::with_capacity(headings.len());
     let mut stack: Vec<usize> = Vec::new();
     let mut top_count = 0;
     let mut child_counts: Vec<usize> = vec![0; headings.len()];
     for (index, heading) in headings.iter().enumerate() {
         while stack
             .last()
-            .and_then(|top| headings.get(*top))
-            .is_some_and(|top| top.level >= heading.level)
+            .and_then(|top| nodes.get(*top))
+            .is_some_and(|top| top.heading.level >= heading.level)
         {
             stack.pop();
         }
@@ -212,6 +213,7 @@ fn nest(headings: &[OutlineHeading]) -> Vec<Node> {
             (0, vec![top_count - 1])
         };
         nodes.push(Node {
+            heading,
             parent,
             depth,
             path,
@@ -324,10 +326,7 @@ impl<'a> Outline<'a> {
         self
     }
 
-    fn expanded(&self, state: &OutlineState, index: usize) -> bool {
-        let Some(heading) = self.headings.get(index) else {
-            return false;
-        };
+    fn expanded(&self, state: &OutlineState, heading: &OutlineHeading) -> bool {
         state.toggled.get(&heading.id).copied().unwrap_or_else(|| {
             self.collapse_below_level
                 .is_none_or(|level| heading.level < level)
@@ -445,13 +444,11 @@ impl<'a> Outline<'a> {
         current: Option<&str>,
         theme: &Theme,
     ) -> (Option<String>, Option<Vec<String>>) {
-        let headings = self.headings;
-        let nodes = nest(headings);
+        let nodes = nest(self.headings);
         let nested = nodes.iter().any(|node| node.has_children);
         let mut expanded: Vec<bool> = nodes
             .iter()
-            .enumerate()
-            .map(|(index, node)| node.has_children && self.expanded(state, index))
+            .map(|node| node.has_children && self.expanded(state, node.heading))
             .collect();
         // An entry shows when its parent shows and is expanded; parents come first, so one pass
         // fills the mask.
@@ -469,9 +466,10 @@ impl<'a> Outline<'a> {
             (list, mask)
         };
         let (visible, visible_mask) = shown(&expanded);
-        let current_index = current.and_then(|key| headings.iter().position(|h| h.id == key));
+        let index_of = |key: &str| nodes.iter().position(|node| node.heading.id == key);
+        let current_index = current.and_then(index_of);
         let within: Vec<bool> = {
-            let mut within = vec![false; headings.len()];
+            let mut within = vec![false; nodes.len()];
             let parent_of = |at: usize| nodes.get(at).and_then(|node| node.parent);
             let mut parent = current_index.and_then(parent_of);
             while let Some(at) = parent {
@@ -490,30 +488,19 @@ impl<'a> Outline<'a> {
             }
             None
         };
-        let link_id = |index: usize| match headings.get(index) {
-            Some(heading) => id.with(("link", &heading.id)),
-            None => id.with(("link", index)),
-        };
+        let link_id = |heading: &OutlineHeading| id.with(("link", &heading.id));
         // The tab stop (RC-OUTLINE-5.1).
-        let focus_index = state
-            .focus
-            .as_deref()
-            .and_then(|key| headings.iter().position(|h| h.id == key));
-        let mut stop = focus_index
-            .and_then(|index| {
-                if flag(&visible_mask, index) {
-                    Some(index)
-                } else {
-                    // Focus hidden under a collapsed section moves to its shown ancestor (4.1).
-                    let moved = closest_shown(index);
-                    if let Some(moved) = moved
-                        && ui.memory(|m| m.has_focus(link_id(index)))
-                    {
-                        ui.memory_mut(|m| m.request_focus(link_id(moved)));
-                    }
-                    moved
-                }
-            })
+        let focus_index = state.focus.as_deref().and_then(index_of);
+        // Focus hidden under a collapsed section moves to its shown ancestor (4.1).
+        let focus_stop = focus_index.and_then(closest_shown);
+        if focus_stop != focus_index
+            && let [Some(hidden), Some(moved)] =
+                [focus_index, focus_stop].map(|index| nodes.get(index?))
+            && ui.memory(|m| m.has_focus(link_id(hidden.heading)))
+        {
+            ui.memory_mut(|m| m.request_focus(link_id(moved.heading)));
+        }
+        let mut stop = focus_stop
             .or_else(|| current_index.and_then(closest_shown))
             .or_else(|| visible.first().copied())
             .unwrap_or(0);
@@ -522,20 +509,16 @@ impl<'a> Outline<'a> {
         // Keys on the focused link.
         let focus_id = ui.memory(egui::Memory::focused);
         let focused = focus_id.and_then(|focus_id| {
-            visible
-                .iter()
-                .copied()
-                .find(|index| link_id(*index) == focus_id)
+            visible.iter().enumerate().find_map(|(place, index)| {
+                let node = nodes.get(*index)?;
+                (link_id(node.heading) == focus_id).then_some((place, *index, node))
+            })
         });
-        if let Some(focused) = focused {
-            crate::fit::hold_arrows_of(ui, link_id(focused));
+        if let Some((place, focused, node)) = focused {
+            crate::fit::hold_arrows_of(ui, link_id(node.heading));
             state.typeahead.hold_space(ui, TYPEAHEAD_SECONDS);
-            let place = visible
-                .iter()
-                .position(|index| *index == focused)
-                .unwrap_or(0);
             let pressed = |key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
-            let has_children = nodes.get(focused).is_some_and(|node| node.has_children);
+            let has_children = node.has_children;
             let mut target = None;
             let onward = step_pressed(ui, Arrows::Vertical, false)
                 .and_then(|step| step_target(step, place, visible.len(), |_| true))
@@ -545,9 +528,7 @@ impl<'a> Outline<'a> {
             } else if pressed(Key::ArrowRight) {
                 if has_children && !flag(&expanded, focused) {
                     set_flag(&mut expanded, focused, true);
-                    if let Some(heading) = headings.get(focused) {
-                        state.toggled.insert(heading.id.clone(), true);
-                    }
+                    state.toggled.insert(node.heading.id.clone(), true);
                     expanded_change = Some(());
                 } else if has_children {
                     target = Some(focused + 1);
@@ -555,26 +536,26 @@ impl<'a> Outline<'a> {
             } else if pressed(Key::ArrowLeft) {
                 if has_children && flag(&expanded, focused) {
                     set_flag(&mut expanded, focused, false);
-                    if let Some(heading) = headings.get(focused) {
-                        state.toggled.insert(heading.id.clone(), false);
-                    }
+                    state.toggled.insert(node.heading.id.clone(), false);
                     expanded_change = Some(());
                 } else {
-                    target = nodes.get(focused).and_then(|node| node.parent);
+                    target = node.parent;
                 }
             } else if ui.input_mut(|input| {
                 crate::common::press::take(input, egui::Modifiers::NONE, Key::Enter)
             }) {
-                followed = Some(focused);
-            } else if let Some(found) = self.type_ahead(ui, state, &visible, place) {
+                followed = Some(node.heading);
+            } else if let Some(found) = Self::type_ahead(ui, state, &nodes, &visible, place) {
                 target = Some(found);
             }
             if let Some(target) = target {
                 stop = target;
-                ui.memory_mut(|m| m.request_focus(link_id(target)));
+                if let Some(node) = nodes.get(target) {
+                    ui.memory_mut(|m| m.request_focus(link_id(node.heading)));
+                }
             }
         }
-        let (visible, _) = shown(&expanded);
+        let (_, visible_mask) = shown(&expanded);
         let toggle_size = Size::Xs.control_height(theme.tokens);
         let font = theme.font(theme.tokens.font_size_md, Weight::Regular);
         // line-height: 1.4, padding-block: 3px
@@ -590,10 +571,9 @@ impl<'a> Outline<'a> {
             .ctx()
             .accesskit_node_builder(ui.unique_id(), |_| ())
             .is_some();
-        for index in visible.iter().copied() {
-            let (Some(heading), Some(node)) = (headings.get(index), nodes.get(index)) else {
-                continue;
-            };
+        let shown = nodes.iter().zip(&visible_mask).enumerate();
+        for (index, (node, _)) in shown.filter(|(_, (_, shown))| **shown) {
+            let heading = node.heading;
             if !heard && index != stop && !node.has_children {
                 let room = vec2(ui.available_width(), room_height);
                 if !ui.is_rect_visible(egui::Rect::from_min_size(ui.cursor().min, room)) {
@@ -620,7 +600,8 @@ impl<'a> Outline<'a> {
                 let width = ui.available_width().max(toggle_size);
                 let (rect, _) = ui.allocate_exact_size(vec2(width, row_height), Sense::hover());
                 let sense = crate::common::stop_sense(index == stop);
-                let response = crate::common::press::once(ui.interact(rect, link_id(index), sense));
+                let response =
+                    crate::common::press::once(ui.interact(rect, link_id(heading), sense));
                 let number = self
                     .numbers
                     .as_ref()
@@ -645,8 +626,8 @@ impl<'a> Outline<'a> {
                     builder.set_level(node.depth + 1);
                 });
                 if response.clicked() {
-                    followed = Some(index);
-                    ui.memory_mut(|m| m.request_focus(link_id(index)));
+                    followed = Some(heading);
+                    ui.memory_mut(|m| m.request_focus(link_id(heading)));
                 }
                 if response.has_focus() {
                     state.focus = Some(heading.id.clone());
@@ -693,16 +674,12 @@ impl<'a> Outline<'a> {
                 }
             });
         }
-        let followed = followed
-            .and_then(|index| headings.get(index))
-            .map(|heading| heading.id.clone());
+        let followed = followed.map(|heading| heading.id.clone());
         let expanded_change = expanded_change.map(|()| {
-            headings
+            nodes
                 .iter()
-                .zip(&nodes)
-                .enumerate()
-                .filter(|(index, (_, node))| node.has_children && self.expanded(state, *index))
-                .map(|(_, (heading, _))| heading.id.clone())
+                .filter(|node| node.has_children && self.expanded(state, node.heading))
+                .map(|node| node.heading.id.clone())
                 .collect()
         });
         (followed, expanded_change)
@@ -711,9 +688,9 @@ impl<'a> Outline<'a> {
     /// A typed letter moves to the next shown entry whose label starts with it; letters typed
     /// within half a second search for the whole text (RC-OUTLINE-5.1).
     fn type_ahead(
-        &self,
         ui: &Ui,
         state: &mut OutlineState,
+        nodes: &[Node<'_>],
         visible: &[usize],
         place: usize,
     ) -> Option<usize> {
@@ -726,8 +703,8 @@ impl<'a> Outline<'a> {
                 place,
                 visible.len(),
                 |index| {
-                    let at = visible.get(index)?;
-                    self.headings.get(*at).map(|heading| heading.label.as_str())
+                    let node = nodes.get(*visible.get(index)?)?;
+                    Some(node.heading.label.as_str())
                 },
             )
             .and_then(|index| visible.get(index).copied())

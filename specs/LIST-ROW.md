@@ -76,11 +76,16 @@ acts on, reorders, searches by typing or scrolls through at length.
   selected (`aria-selected`, not a pressed toggle). With `Toggle` (the default) each row draws a checkbox named `Select <title>` before
   its text, a press or Space toggles the row, and with `actions(true)` a press acts while the
   checkbox selects. With `Replace` a press selects only that row, Ctrl adds or removes a row,
-  Shift selects the range from the last pressed row, the arrow keys move the selection with
-  focus (with Shift they extend the range, with Ctrl they move focus alone), and a double press or Enter acts. Enter on a row with no
-  action and no `url` selects as a press does. A range asked for before any row was pressed starts
-  at the first row it reached. With `Multiple`, Ctrl+A or Cmd+A on a row selects
-  every enabled row, drawn or not. `disabled_keys` rows cannot be focused, selected,
+  the arrow keys and typing move the selection with
+  focus (with Ctrl the arrows move focus alone), and a double press or Enter acts. Enter on a row with no
+  action and no `url` selects as a press does. With `Multiple` and either behavior, Shift with a
+  press or the keys that move between rows selects the range from the row last selected, in place
+  of the last such range and beside the other selected rows; deselecting a row leaves the range's
+  start. A range asked for before any row was selected starts
+  at the first row it reached. Ctrl+A or Cmd+A on a row adds
+  every enabled row, drawn or not. Escape on a row clears the selection, unless
+  `disallow_empty_selection`, before it closes a dialog around the list. `selection_changed`
+  reports only a selection that differs. `disabled_keys` rows cannot be focused, selected,
   acted on or moved; `disallow_empty_selection` keeps one row selected.
 - **3.4** `ListViewSection` draws its title as an uppercase muted header row before its rows;
   the arrow keys and typeahead pass over headers. `sticky_headers` keeps the header of the section

@@ -4,6 +4,7 @@
 mod csv;
 mod draw;
 mod edit;
+mod erase;
 mod filter;
 mod group;
 mod history;
@@ -808,9 +809,10 @@ impl<'a, T> Table<'a, T> {
         self,
         ui: &mut Ui,
         state: &mut TableState,
-        cell: impl FnMut(&mut Ui, &T, TableSlot<'_>),
+        mut cell: impl FnMut(&mut Ui, &T, TableSlot<'_>),
     ) -> TableResponse {
-        draw::show(self, ui, state, cell)
+        // Drawn by row number, so one compiled table serves every row type.
+        erase::show(self, ui, state, &mut cell)
     }
 }
 
