@@ -1,7 +1,6 @@
 //! Color field: a swatch-and-text trigger that opens a color picker, or a swatch button beside a
 //! text input to type a color into (`specs/COLOR-FIELD.md`, after ui-components' `ColorField`).
 
-mod names;
 mod picker;
 mod value;
 
@@ -369,7 +368,7 @@ impl<'a> ColorField<'a> {
             .value
             .as_deref()
             .and_then(parse_color)
-            .map(value::Rgba::color32);
+            .map(crate::color::Rgba::color32);
         let text = match (&*self.value, readable) {
             (Some(text), Some(_)) => display_text(text, format, self.allows_transparency),
             _ => String::new(),

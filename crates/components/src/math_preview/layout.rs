@@ -12,6 +12,7 @@ use egui::{
 };
 
 use super::markup::MathElement;
+use crate::color::Rgba;
 
 /// Script sizes shrink by MathML's `scriptsizemultiplier`.
 const SCRIPT_SCALE: f32 = 0.71;
@@ -1830,39 +1831,23 @@ fn list_words(value: Option<&str>, count: usize) -> Vec<String> {
         .collect()
 }
 
+/// The CSS color words a formula knows.
+const COLOR_WORDS: [&str; 25] = [
+    "aqua", "black", "blue", "brown", "cyan", "fuchsia", "gold", "gray", "green", "grey", "indigo",
+    "lime", "magenta", "maroon", "navy", "olive", "orange", "pink", "purple", "red", "silver",
+    "teal", "violet", "white", "yellow",
+];
+
 /// A `mathcolor` or `mathbackground`: a hex value or a CSS color word.
 fn parse_color(value: &str) -> Option<Color32> {
-    if let Some(hex) = value.strip_prefix('#') {
-        // `from_hex` takes a sign before a digit.
-        let digits = hex.bytes().all(|b| b.is_ascii_hexdigit());
-        return digits.then(|| Color32::from_hex(value).ok()).flatten();
-    }
-    let rgb = match value.to_ascii_lowercase().as_str() {
-        "black" => (0, 0, 0),
-        "white" => (255, 255, 255),
-        "red" => (255, 0, 0),
-        "green" => (0, 128, 0),
-        "lime" => (0, 255, 0),
-        "blue" => (0, 0, 255),
-        "yellow" => (255, 255, 0),
-        "cyan" | "aqua" => (0, 255, 255),
-        "magenta" | "fuchsia" => (255, 0, 255),
-        "gray" | "grey" => (128, 128, 128),
-        "silver" => (192, 192, 192),
-        "maroon" => (128, 0, 0),
-        "olive" => (128, 128, 0),
-        "teal" => (0, 128, 128),
-        "navy" => (0, 0, 128),
-        "purple" => (128, 0, 128),
-        "orange" => (255, 165, 0),
-        "brown" => (165, 42, 42),
-        "pink" => (255, 192, 203),
-        "gold" => (255, 215, 0),
-        "indigo" => (75, 0, 130),
-        "violet" => (238, 130, 238),
-        _ => return None,
+    let color = if let Some(digits) = value.strip_prefix('#') {
+        Rgba::from_hex(digits)
+    } else {
+        let word = value.to_ascii_lowercase();
+        let known = COLOR_WORDS.contains(&word.as_str());
+        known.then(|| Rgba::named(&word)).flatten()
     };
-    Some(Color32::from_rgb(rgb.0, rgb.1, rgb.2))
+    color.map(Rgba::color32)
 }
 
 #[cfg(test)]

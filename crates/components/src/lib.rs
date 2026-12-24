@@ -123,6 +123,7 @@ mod code_block;
 mod code_editor;
 #[cfg(feature = "code")]
 mod code_syntax;
+mod color;
 mod color_field;
 mod color_swatch;
 mod combobox;

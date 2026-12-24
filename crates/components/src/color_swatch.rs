@@ -11,7 +11,13 @@ use rusty_theme::{Size, Theme};
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::fit::{Arrows, grid_target, hold_arrows_of, step_pressed, step_target};
-use crate::{Button, Glyph, Variant, common::focus_visible, strings, swatch_color::SwatchColor};
+use crate::{
+    Button, Glyph, Variant,
+    color::Rgba,
+    common::focus_visible,
+    strings,
+    swatch_color::{english_name, parse_swatch},
+};
 
 /// A swatch's box size (`data-size`): 12, 16, 20, 24 or 32 pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -51,15 +57,15 @@ impl SwatchSize {
 /// The name a swatch of `color` gets: `color_name` when given, else the color's English name, or
 /// `No color` when there is nothing to draw (RC-COLOR-SWATCH-1.1, 1.2).
 pub fn swatch_name(color: Option<&str>, color_name: Option<&str>) -> String {
-    match color.and_then(SwatchColor::parse) {
-        Some(color) => color_name.map_or_else(|| color.name(), str::to_owned),
+    match color.and_then(parse_swatch) {
+        Some(color) => color_name.map_or_else(|| english_name(color), str::to_owned),
         None => strings::NO_COLOR.to_owned(),
     }
 }
 
 /// Whether a swatch can draw `color`: a hex, `rgb()`, `hsl()` or `hsb()` string (`isSwatchColor`).
 pub fn is_swatch_color(color: &str) -> bool {
-    SwatchColor::parse(color).is_some()
+    parse_swatch(color).is_some()
 }
 
 /// The ui's painter, at the disabled opacity when `disabled`.
@@ -185,8 +191,8 @@ impl Widget for ColorSwatch {
         let fill = self
             .color
             .as_deref()
-            .and_then(SwatchColor::parse)
-            .map(SwatchColor::color32);
+            .and_then(parse_swatch)
+            .map(Rgba::color32);
         if ui.is_rect_visible(rect) {
             paint_swatch(
                 ui.painter(),
@@ -333,16 +339,12 @@ impl<'a> ColorSwatchPicker<'a> {
             self.id_salt
                 .unwrap_or_else(|| egui::IdSalt::new(&self.label)),
         );
-        let items: Vec<(SwatchItem, SwatchColor)> = self
+        let items: Vec<(SwatchItem, Rgba)> = self
             .items
             .into_iter()
-            .filter_map(|item| SwatchColor::parse(&item.color).map(|color| (item, color)))
+            .filter_map(|item| parse_swatch(&item.color).map(|color| (item, color)))
             .collect();
-        let picked_key = self
-            .value
-            .as_deref()
-            .and_then(SwatchColor::parse)
-            .map(SwatchColor::key);
+        let picked_key = self.value.as_deref().and_then(parse_swatch).map(Rgba::key);
         let selected = |index: usize| {
             picked_key.is_some_and(|key| {
                 items
@@ -408,7 +410,10 @@ impl<'a> ColorSwatchPicker<'a> {
                     Sense::CLICK
                 },
             );
-            let name = item.color_name.clone().unwrap_or_else(|| color.name());
+            let name = item
+                .color_name
+                .clone()
+                .unwrap_or_else(|| english_name(*color));
             let is_selected = selected(index);
             item_response
                 .describe(&|| WidgetInfo::labeled(Role::ListBoxOption, usable(index), &name));
@@ -600,8 +605,8 @@ impl Widget for ColorSwatchButton {
         let fill = self
             .color
             .as_deref()
-            .and_then(SwatchColor::parse)
-            .map(SwatchColor::color32);
+            .and_then(parse_swatch)
+            .map(Rgba::color32);
         let painter = faded(ui, !(self.enabled && ui.is_enabled()), &theme);
         paint_swatch(
             &painter,
