@@ -10,6 +10,7 @@ Run from the repository root. From a member, adjust the path to the script as ne
 | Inspect without changes | `py -3 tools/clean-build.py --preview` | `python3 tools/clean-build.py --preview` |
 | Reclaim generated output only | `py -3 tools/clean-build.py --clean` | `python3 tools/clean-build.py --clean` |
 | Reduced, workspace and WASM checks | `py -3 tools/clean-build.py smoke` | `python3 tools/clean-build.py smoke` |
+| Also time a repeat workspace check | `py -3 tools/clean-build.py smoke --repeat` | `python3 tools/clean-build.py smoke --repeat` |
 | Check | `py -3 tools/clean-build.py check --workspace` | `python3 tools/clean-build.py check --workspace` |
 | Release | `py -3 tools/clean-build.py build --release --workspace` | `python3 tools/clean-build.py build --release --workspace` |
 | Test | `py -3 tools/clean-build.py test --workspace --features rusty-components/full` | `python3 tools/clean-build.py test --workspace --features rusty-components/full` |
@@ -35,6 +36,10 @@ The web bundle size check in CI remains a distribution constraint. Use
 `verify --web` to include packaging in a verification batch without updating a published
 preview. Add `--reduced` to run only the no-default component
 and theme tests. Its bundle stays under `.rc-build/target/wasm32-unknown-unknown/web/bundle/`.
+Packaging runs inside the private profile directory under the same lease. The wrapper
+checks all three outputs before replacing each destination file. If wasm-bindgen or
+wasm-opt fails, the published bundle stays intact. Interrupted private staging directories
+are part of the next cold cleanup.
 
 ## Space and profiles
 
@@ -50,6 +55,16 @@ current operation still needs. To reduce peak use, choose `smoke` for fast feedb
 building unnecessary features and use `--clean` after the last consumer has exited.
 `smoke` checks the theme and components without default features, then the workspace,
 then the WASM labs under one lease. It leaves the published web bundle alone.
+`smoke --repeat` inserts one identical workspace check before switching to WASM. Compare
+the two workspace stage times to measure warm reuse. The first workspace check can already
+reuse compatible dependencies from the reduced stage. A new invocation always starts cold.
+
+Preview and stage reports split the private total into `target` (final artifacts) and
+`intermediate` (dependency builds and working files). They also show logical bytes for
+incremental data, examples, symbol files, release, web and WASM when present. These
+categories overlap. A web example for WASM belongs to three categories. Changes in total
+between stages show how much an extra feature combination or target adds to the batch.
+For temporary examples, use `build --example <name>` to link only the one being tested.
 
 Free space below 20 GiB triggers a warning. After cleanup and before each Cargo stage,
 the wrapper requires at least 2 GiB free for checks and lint or 4 GiB for other stages.
@@ -76,13 +91,18 @@ The release, web and wasm-bindgen settings are unchanged.
 * The private artifact and intermediate roots are `.rc-build/target` and
   `.rc-build/intermediate`. The wrapper overrides shared Cargo output settings for its child
   processes and checks the effective directories. Both are private to the wrapper: every
-  command deletes them whole, whatever the files in them are called, so **keep nothing of your
-  own under `.rc-build/`**. They are detached into a private staging tree. A full workspace `cargo clean` removes that tree across every profile and triple. Failed
-  cleanup stops the build. The reported bytes sum file lengths. Disk usage can differ due
+  build deletes them whole, so **keep nothing of your own inside these roots**. Other directories
+  like `.rc-build/preview-inputs/` are left alone. The wrapper detaches both roots into a
+  private staging tree. A full workspace `cargo clean` removes that tree across every profile
+  and triple. Failed cleanup stops the build. The reported bytes sum file lengths. Disk usage can differ due
   to hard links and filesystem compression. Newly compiled outputs remain until the next run.
-* Builds leave `target/` at the root alone: rust-analyzer and direct Cargo commands write there.
-  `--clean` empties it too when its `CACHEDIR.TAG` is Cargo's, except for the reference checkout
-  (`ui-components-glyph-reference/`) and an installed `wasm-bindgen.exe`. `--preview` includes it.
+* Builds leave `target/` at the root to rust-analyzer and direct Cargo commands.
+  `--clean` checks Cargo's `CACHEDIR.TAG` there and considers only recognized profile and
+  target directories with Cargo locks, compiler metadata and flycheck output. Ambiguous
+  directories retain the tag and metadata for later inspection. The reference checkout
+  (`ui-components-glyph-reference/`), installed `wasm-bindgen.exe` and unknown siblings stay.
+  `--preview` reports the same selection. A nested `.git`, patch or diff in a candidate
+  stops cleanup before any output moves. Inspect and preserve the work before retrying.
 * A symbolic link, junction, mount, special file, file in use, held Cargo lock or file tracked by
   Git inside an output directory stops the command before anything is moved. Nothing outside
   `.rc-build/`, `target/` and `dist/web/` is ever touched.
