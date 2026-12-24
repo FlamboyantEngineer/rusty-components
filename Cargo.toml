@@ -146,3 +146,11 @@ panic = "abort"
 # `strip = true` would also drop the target_features section wasm-bindgen reads; the function
 # names go in wasm-bindgen instead.
 strip = "debuginfo"
+
+# Laying out and tessellating a frame happens here: at `z` a page takes half as long again, for
+# about 0.2 MB of wasm.
+[profile.web.package]
+ecolor.opt-level = "s"
+egui.opt-level = "s"
+emath.opt-level = "s"
+epaint.opt-level = "s"
