@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Ui, vec2};
+use egui::{Event, Key, Modifiers, Pos2, Rect, Ui, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -15,13 +15,10 @@ use rusty_components::{
     TimelineScale,
 };
 
+use super::support::{Drive as _, primary};
+
 fn button(pos: Pos2, pressed: bool) -> Event {
-    Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    }
+    primary(pos, pressed)
 }
 
 /// How often `show` reports a move (it returns whether it did) when what `ends` finds first is
@@ -48,8 +45,7 @@ fn moves(
         harness.run_steps(2);
     }
     if escape {
-        harness.key_press(Key::Escape);
-        harness.run_steps(2);
+        harness.press(Key::Escape).run_steps(2);
         // The button is still down: the drag does not come back.
         harness.event(Event::PointerMoved(to + vec2(1.0, 1.0)));
         harness.run_steps(2);
@@ -70,7 +66,7 @@ fn assert_escape_abandons(
 }
 
 fn labelled(harness: &Harness<'_, usize>, label: &str) -> Rect {
-    harness.get_by_label(label).rect()
+    harness.rect_of_label(label)
 }
 
 /// The far corner of `rect`, inside it.

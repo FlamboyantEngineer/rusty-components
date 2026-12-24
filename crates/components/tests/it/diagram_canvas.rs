@@ -16,6 +16,8 @@ use rusty_components::{
     node_links, port_point, route_diagram_edge, spread_parallel_edges,
 };
 
+use super::support::{Drive as _, primary};
+
 fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(width, height))
 }
@@ -359,13 +361,11 @@ fn canvas(editing: bool) -> Harness<'static, Owner> {
 }
 
 fn focus_node(harness: &mut Harness<'_, Owner>, label: &str) {
-    harness.get_by_role_and_label(Role::Group, label).focus();
-    harness.run();
+    harness.focus(Role::Group, label).run();
 }
 
 fn press_key(harness: &mut Harness<'_, Owner>, key: Key, modifiers: Modifiers) {
-    harness.key_press_modifiers(modifiers, key);
-    harness.run();
+    harness.press_with(modifiers, key).run();
 }
 
 fn click(harness: &mut Harness<'_, Owner>, at: Pos2, modifiers: Modifiers) {
@@ -404,14 +404,8 @@ fn rc_diagram_canvas_6_1_nodes_are_named_groups_described_by_their_links() {
 fn rc_diagram_canvas_4_1_a_press_selects_a_node_and_shift_adds() {
     let mut harness = canvas(false);
     harness.run();
-    let inlet = harness
-        .get_by_role_and_label(Role::Group, "Inlet")
-        .rect()
-        .center();
-    let outlet = harness
-        .get_by_role_and_label(Role::Group, "Outlet")
-        .rect()
-        .center();
+    let inlet = harness.rect_of(Role::Group, "Inlet").center();
+    let outlet = harness.rect_of(Role::Group, "Outlet").center();
     click(&mut harness, inlet, Modifiers::NONE);
     assert_eq!(harness.state().selection, BTreeSet::from(["a".to_owned()]));
     click(&mut harness, outlet, Modifiers::SHIFT);
@@ -419,11 +413,7 @@ fn rc_diagram_canvas_4_1_a_press_selects_a_node_and_shift_adds() {
         harness.state().selection,
         BTreeSet::from(["a".to_owned(), "c".to_owned()])
     );
-    let empty = harness
-        .get_by_role_and_label(Role::Group, "Inlet")
-        .rect()
-        .left_bottom()
-        + vec2(-30.0, 60.0);
+    let empty = harness.rect_of(Role::Group, "Inlet").left_bottom() + vec2(-30.0, 60.0);
     click(&mut harness, empty, Modifiers::NONE);
     assert!(
         harness.state().selection.is_empty(),
@@ -440,11 +430,7 @@ fn rc_diagram_canvas_4_4_arrow_keys_move_a_node_one_grid_step_in_edit_mode() {
     press_key(&mut harness, Key::ArrowDown, Modifiers::SHIFT);
     let filter = &harness.state().nodes[1];
     assert_eq!(pos2(filter.x, filter.y), pos2(210.0, 130.0));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Group, "Filter")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Group, "Filter"));
 }
 
 #[test]
@@ -453,22 +439,12 @@ fn rc_diagram_canvas_6_3_arrow_keys_move_focus_to_connected_nodes_outside_edit_m
     harness.run();
     focus_node(&mut harness, "Filter");
     press_key(&mut harness, Key::ArrowLeft, Modifiers::NONE);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Group, "Inlet")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Group, "Inlet"));
     press_key(&mut harness, Key::ArrowRight, Modifiers::NONE);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Group, "Outlet")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Group, "Outlet"));
     press_key(&mut harness, Key::ArrowUp, Modifiers::NONE);
     assert!(
-        harness
-            .get_by_role_and_label(Role::Group, "Outlet")
-            .is_focused(),
+        harness.has_focus(Role::Group, "Outlet"),
         "no connected node lies above the outlet"
     );
     let inlet = &harness.state().nodes[0];
@@ -492,19 +468,14 @@ fn rc_diagram_canvas_4_5_delete_removes_a_node_with_its_edges_and_moves_focus() 
     );
     assert!(owner.edges.is_empty(), "both edges touched the inlet");
     harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Group, "Filter")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Group, "Filter"));
 }
 
 #[test]
 fn rc_diagram_canvas_5_2_a_pressed_port_connects_to_the_node_enter_ends_on() {
     let mut harness = canvas(true);
     harness.run();
-    harness.get_by_label("Inlet, out").click();
-    harness.run();
+    harness.click_label("Inlet, out").run();
     focus_node(&mut harness, "Outlet");
     press_key(&mut harness, Key::Enter, Modifiers::NONE);
     assert_eq!(
@@ -522,8 +493,7 @@ fn rc_diagram_canvas_5_2_a_pressed_port_connects_to_the_node_enter_ends_on() {
 fn rc_diagram_canvas_5_2_escape_gives_up_a_started_connection() {
     let mut harness = canvas(true);
     harness.run();
-    harness.get_by_label("Inlet, out").click();
-    harness.run();
+    harness.click_label("Inlet, out").run();
     focus_node(&mut harness, "Outlet");
     press_key(&mut harness, Key::Escape, Modifiers::NONE);
     focus_node(&mut harness, "Outlet");
@@ -536,16 +506,14 @@ fn rc_diagram_canvas_3_2_the_zoom_stays_between_its_limits() {
     let mut harness = canvas(false);
     harness.run();
     for _ in 0..12 {
-        harness.get_by_label("Zoom in").click();
-        harness.run();
+        harness.click_label("Zoom in").run();
     }
     let zoom = harness.state().viewport.zoom;
     assert!(
         (zoom - 400.0).abs() < 1e-3,
         "the zoom stops at 400%: {zoom}"
     );
-    harness.get_by_label("Fit to view").click();
-    harness.run();
+    harness.click_label("Fit to view").run();
     let zoom = harness.state().viewport.zoom;
     assert!(
         (25.0..=100.0).contains(&zoom),
@@ -557,21 +525,14 @@ fn rc_diagram_canvas_3_2_the_zoom_stays_between_its_limits() {
 fn rc_diagram_canvas_6_4_the_outline_lists_nodes_with_links_that_focus_entries() {
     let mut harness = canvas(true);
     harness.run();
-    harness.get_by_label("Outline").click();
-    harness.run();
+    harness.click_label("Outline").run();
     assert_eq!(harness.state().view, DiagramView::Outline);
     harness.get_by_role_and_label(Role::List, "Outline");
-    harness.get_by_label("Filter (feed)").click();
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::ListItem, "Filter")
-            .is_focused()
-    );
+    harness.click_label("Filter (feed)").run();
+    assert!(harness.has_focus(Role::ListItem, "Filter"));
     harness
-        .get_by_label("Remove connection from Inlet to Outlet")
-        .click();
-    harness.run();
+        .click_label("Remove connection from Inlet to Outlet")
+        .run();
     assert_eq!(
         harness
             .state()
@@ -587,29 +548,16 @@ fn rc_diagram_canvas_6_4_the_outline_lists_nodes_with_links_that_focus_entries()
 fn rc_diagram_canvas_4_3_dragging_a_node_moves_it_snapped_to_the_grid() {
     let mut harness = canvas(true);
     harness.run();
-    let from = harness
-        .get_by_role_and_label(Role::Group, "Outlet")
-        .rect()
-        .center();
+    let from = harness.rect_of(Role::Group, "Outlet").center();
     harness.event(Event::PointerMoved(from));
     harness.run();
-    harness.event(Event::PointerButton {
-        pos: from,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(from, true));
     harness.run();
     for step in 1..=3 {
         harness.event(Event::PointerMoved(from + vec2(11.0, 6.0) * step as f32));
         harness.run();
     }
-    harness.event(Event::PointerButton {
-        pos: from + vec2(33.0, 18.0),
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(from + vec2(33.0, 18.0), false));
     harness.run();
     let outlet = &harness.state().nodes[2];
     assert_eq!(pos2(outlet.x, outlet.y), pos2(230.0, -40.0));
@@ -619,13 +567,11 @@ fn rc_diagram_canvas_4_3_dragging_a_node_moves_it_snapped_to_the_grid() {
 fn rc_diagram_canvas_5_3_a_pressed_palette_item_asks_for_a_node_mid_view() {
     let mut harness = canvas(false);
     harness.run();
-    harness.get_by_label("Tank").click();
-    harness.run();
+    harness.click_label("Tank").run();
     assert_eq!(harness.state().added, None, "only in edit mode");
     harness.state_mut().editing = true;
     harness.run();
-    harness.get_by_label("Tank").click();
-    harness.run();
+    harness.click_label("Tank").run();
     let added = harness.state().added.clone().expect("a node was asked for");
     assert_eq!(added.kind, "tank");
     assert_eq!(
@@ -637,12 +583,7 @@ fn rc_diagram_canvas_5_3_a_pressed_palette_item_asks_for_a_node_mid_view() {
 
 /// Presses at `from`, moves through `steps` (from there) and releases at the last.
 fn drag(harness: &mut Harness<'_, Owner>, from: Pos2, steps: &[egui::Vec2]) {
-    let button = |pos, pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
+    let button = |pos, pressed| primary(pos, pressed);
     harness.event(Event::PointerMoved(from));
     harness.event(button(from, true));
     harness.run();
@@ -680,7 +621,7 @@ fn off_grid() -> Harness<'static, Owner> {
 #[test]
 fn rc_diagram_canvas_4_3_nodes_moved_together_keep_their_distances() {
     let mut harness = off_grid();
-    let inlet = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
+    let inlet = harness.rect_of(Role::Group, "Inlet");
     drag(
         &mut harness,
         inlet.center(),
@@ -697,11 +638,11 @@ fn rc_diagram_canvas_4_3_nodes_moved_together_keep_their_distances() {
 fn rc_diagram_canvas_3_4_a_node_dragged_partly_out_of_view_comes_back_in() {
     let mut harness = canvas(true);
     harness.run();
-    let inlet = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
+    let inlet = harness.rect_of(Role::Group, "Inlet");
     // The node's middle ends just inside the canvas' right edge.
     let across = 690.0 - inlet.center().x;
     drag(&mut harness, inlet.center(), &[vec2(across, 0.0)]);
-    let moved = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
+    let moved = harness.rect_of(Role::Group, "Inlet");
     assert!(harness.state().nodes[0].x > 400.0);
     assert!(moved.right() <= 700.0 - 15.0, "{moved:?}");
 }
@@ -709,7 +650,7 @@ fn rc_diagram_canvas_3_4_a_node_dragged_partly_out_of_view_comes_back_in() {
 #[test]
 fn rc_diagram_canvas_4_3_a_drag_that_snaps_back_changes_nothing() {
     let mut harness = off_grid();
-    let inlet = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
+    let inlet = harness.rect_of(Role::Group, "Inlet");
     drag(
         &mut harness,
         inlet.center(),
@@ -719,7 +660,7 @@ fn rc_diagram_canvas_4_3_a_drag_that_snaps_back_changes_nothing() {
         origins(&harness),
         [pos2(0.0, 0.0), pos2(153.0, 47.0), pos2(306.0, 94.0)]
     );
-    assert!(harness.query_by_label("3 nodes moved").is_none());
+    assert!(!harness.shows_label("3 nodes moved"));
 }
 
 #[test]
@@ -738,7 +679,7 @@ fn rc_diagram_canvas_4_4_the_selection_moves_by_the_focused_nodes_step() {
 fn rc_diagram_canvas_5_1_a_connection_dropped_on_its_own_port_is_given_up() {
     let mut harness = canvas(true);
     harness.run();
-    let port = harness.get_by_label("Inlet, out").rect().center();
+    let port = harness.rect_of_label("Inlet, out").center();
     drag(&mut harness, port, &[vec2(60.0, 0.0), vec2(1.0, 1.0)]);
     assert_eq!(harness.state().connected, None);
     // No connection is left under way: Enter on a node connects nothing.
@@ -776,8 +717,8 @@ fn rc_diagram_canvas_1_2_a_node_without_usable_numbers_is_drawn_and_can_be_moved
     assert_eq!(node.rect(), rect(0.0, 0.0, 160.0, 48.0));
     focus_node(&mut harness, "Inlet");
     harness.run();
-    let drawn = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
-    let port = harness.get_by_label("Inlet, out").rect();
+    let drawn = harness.rect_of(Role::Group, "Inlet");
+    let port = harness.rect_of_label("Inlet, out");
     assert!(
         port.center().distance(drawn.right_center()) < 1.0,
         "{port:?} on {drawn:?}"
@@ -804,7 +745,7 @@ fn rc_diagram_canvas_3_4_a_node_moved_from_the_keyboard_stays_in_view() {
     focus_node(&mut harness, "Filter");
     for _ in 0..14 {
         press_key(&mut harness, Key::ArrowRight, Modifiers::SHIFT);
-        let node = harness.get_by_role_and_label(Role::Group, "Filter").rect();
+        let node = harness.rect_of(Role::Group, "Filter");
         // The harness is 700 wide with a margin of 8, and the view keeps 16 more free.
         assert!(node.right() < 676.5, "the node ends at {}", node.right());
     }
@@ -816,11 +757,8 @@ fn rc_diagram_canvas_3_4_a_node_moved_from_the_keyboard_stays_in_view() {
 fn rc_diagram_canvas_6_4_an_outline_entry_says_where_it_is() {
     let mut harness = canvas(true);
     harness.run();
-    harness.get_by_label("Outline").click();
-    harness.run();
-    let rect = harness
-        .get_by_role_and_label(Role::ListItem, "Filter")
-        .rect();
+    harness.click_label("Outline").run();
+    let rect = harness.rect_of(Role::ListItem, "Filter");
     assert!(rect.is_finite() && rect.is_positive(), "{rect:?}");
     // The corner is the entry's own: its links lie further in.
     click(
@@ -888,7 +826,7 @@ fn rc_diagram_canvas_1_1_draws_only_the_dots_that_show() {
 #[test]
 fn only_the_primary_button_drags_on_the_canvas() {
     let center = |harness: &Harness<'static, Owner>, role, label: &str| {
-        harness.get_by_role_and_label(role, label).rect().center()
+        harness.rect_of(role, label).center()
     };
     let drags =
         |name: &str, editing: bool, spots: &dyn Fn(&Harness<'static, Owner>) -> (Pos2, Pos2)| {
@@ -978,8 +916,7 @@ fn rc_diagram_canvas_6_2_moves_removals_and_connections_are_announced() {
     focus_node(&mut harness, "Filter");
     press_key(&mut harness, Key::ArrowRight, Modifiers::NONE);
     assert!(said(&harness, "Filter moved"));
-    harness.get_by_label("Inlet, out").click();
-    harness.run();
+    harness.click_label("Inlet, out").run();
     focus_node(&mut harness, "Outlet");
     press_key(&mut harness, Key::Enter, Modifiers::NONE);
     assert!(said(&harness, "Connected Inlet to Outlet"));
@@ -1010,10 +947,8 @@ fn rc_diagram_canvas_6_2_a_given_announcer_reads_the_canvas() {
             (nodes, edges),
         );
     harness.run();
-    harness.get_by_role_and_label(Role::Group, "Filter").focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Group, "Filter").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(
         announcer.messages(&harness.ctx, rusty_components::Politeness::Polite),
         ["Filter moved"]
@@ -1051,13 +986,12 @@ fn rc_diagram_canvas_3_3_fit_centres_the_nodes_in_whole_percents() {
 
     let mut harness = canvas(false);
     harness.run();
-    harness.get_by_label("Fit to view").click();
-    harness.run();
+    harness.click_label("Fit to view").run();
     let zoom = harness.state().viewport.zoom;
     assert!(zoom.fract() == 0.0 && zoom <= 100.0, "{zoom}");
     let screen = harness.ctx.content_rect();
     for label in ["Inlet", "Filter", "Outlet"] {
-        let node = harness.get_by_role_and_label(Role::Group, label).rect();
+        let node = harness.rect_of(Role::Group, label);
         assert!(
             screen.contains_rect(node),
             "{label} {node:?} is out of view"
@@ -1083,8 +1017,8 @@ fn rc_diagram_canvas_3_3_fit_centres_the_nodes_in_whole_percents() {
 fn rc_diagram_canvas_4_2_a_shift_drag_on_the_background_selects_what_it_touches() {
     let mut harness = canvas(false);
     harness.run();
-    let inlet = harness.get_by_role_and_label(Role::Group, "Inlet").rect();
-    let outlet = harness.get_by_role_and_label(Role::Group, "Outlet").rect();
+    let inlet = harness.rect_of(Role::Group, "Inlet");
+    let outlet = harness.rect_of(Role::Group, "Outlet");
     let from = pos2(inlet.left() - 10.0, outlet.top() - 10.0);
     let to = pos2(outlet.left() + 10.0, inlet.bottom() + 5.0);
     let button = |pos, pressed| Event::PointerButton {
@@ -1197,7 +1131,7 @@ fn rc_diagram_canvas_1_3_bare_nodes_leave_the_box_to_the_content() {
     let states = &bare.state().states;
     assert_eq!(states.len(), 3);
     for (label, rect, viewport) in states {
-        let node = bare.get_by_role_and_label(Role::Group, label).rect();
+        let node = bare.rect_of(Role::Group, label);
         assert!(
             (rect.min - node.min).length() < 0.5
                 && (rect.size() - vec2(120.0, 40.0)).length() < 0.5,
@@ -1209,12 +1143,7 @@ fn rc_diagram_canvas_1_3_bare_nodes_leave_the_box_to_the_content() {
         );
     }
     let outline = held(false, false, DiagramView::Outline);
-    assert!(
-        outline
-            .query_by_role_and_label(Role::List, "Outline")
-            .is_some(),
-        "the outline first"
-    );
+    assert!(outline.shows(Role::List, "Outline"), "the outline first");
     assert_eq!(outline.state().states.len(), 0, "no canvas drawn");
 }
 
@@ -1283,16 +1212,11 @@ fn rc_diagram_canvas_3_5_the_minimap_shows_and_moves_the_view() {
     harness.event(Event::PointerMoved(outlet.center()));
     harness.run();
     for pressed in [true, false] {
-        harness.event(Event::PointerButton {
-            pos: outlet.center(),
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
+        harness.event(primary(outlet.center(), pressed));
         harness.run();
     }
     harness.run();
-    let node = harness.get_by_role_and_label(Role::Group, "Outlet").rect();
+    let node = harness.rect_of(Role::Group, "Outlet");
     assert!(
         (node.center() - viewport.center()).length() < 4.0,
         "{node:?} {viewport:?}"
@@ -1304,7 +1228,7 @@ fn rc_diagram_canvas_3_5_the_minimap_shows_and_moves_the_view() {
 #[test]
 fn a_drag_let_go_unseen_changes_no_diagram() {
     let center = |harness: &Harness<'static, Owner>, role, label: &str| {
-        harness.get_by_role_and_label(role, label).rect().center()
+        harness.rect_of(role, label).center()
     };
     let over = |name: &str, spots: &dyn Fn(&Harness<'static, Owner>) -> (Pos2, Pos2)| {
         super::drags::assert_a_drag_let_go_unseen_is_over(

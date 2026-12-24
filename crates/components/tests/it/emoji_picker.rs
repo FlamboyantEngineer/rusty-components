@@ -15,6 +15,8 @@ use rusty_components::{
     to_emoji_selection, to_hexcode,
 };
 
+use super::support::Drive as _;
+
 const SAMPLE: &str = "smileys\n\
 😀||grinning face|grinning,grinning_face|happy,smile|1\n\
 😃||grinning face with big eyes|smiley|happy,mouth|0.6\n\
@@ -278,18 +280,12 @@ fn picker_shows_tabs_and_a_grid() {
 fn click_chooses_and_adds_the_recent_tab() {
     let mut harness = harness(&[], false);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Row, "grinning face")
-        .click();
-    harness.run();
+    harness.click(Role::Row, "grinning face").run();
     assert_eq!(chosen_text(&harness), ["😀"]);
     assert_eq!(harness.state().recent, ["😀"]);
     assert_eq!(tabs(&harness)[0], "Recently used");
     assert_eq!(selected_tab(&harness).as_deref(), Some("Smileys & Emotion"));
-    harness
-        .get_by_role_and_label(Role::Tab, "Recently used")
-        .click();
-    harness.run();
+    harness.click(Role::Tab, "Recently used").run();
     harness.get_by_role_and_label(Role::Grid, "Recently used");
 }
 
@@ -300,30 +296,19 @@ fn click_chooses_and_adds_the_recent_tab() {
 fn keys_move_the_active_emoji() {
     let mut harness = harness(&[], false);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::SearchInput, "Search emoji")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.focus(Role::SearchInput, "Search emoji").run();
+    harness.press(Key::ArrowDown).run();
     // The grid holds focus and names its active cell, which assistive technology reads as
     // focused.
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Row, "grinning face")
-            .accesskit_node()
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Row, "grinning face"));
     let active = |harness: &Harness<'_, Lab>| match &harness.state().active {
         Some(EmojiSelection::Native { emoji, .. }) => emoji.label.clone(),
         _ => String::new(),
     };
     assert_eq!(active(&harness), "grinning face");
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(active(&harness), "grinning face with big eyes");
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     let ninth = harness
         .query_all_by_role(Role::Row)
         .nth(9)
@@ -332,21 +317,15 @@ fn keys_move_the_active_emoji() {
     assert_eq!(active(&harness), ninth);
     let rows_before = harness.query_all_by_role(Role::Row).count();
     assert!(rows_before < 100, "only the rows in view are drawn");
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     let last = active(&harness);
     assert!(
-        harness
-            .get_by_role_and_label(Role::Row, &last)
-            .accesskit_node()
-            .is_focused(),
+        harness.has_focus(Role::Row, &last),
         "the last emoji is scrolled into view"
     );
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert_eq!(active(&harness), "grinning face");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(chosen_text(&harness), ["😀"]);
 }
 
@@ -356,28 +335,23 @@ fn keys_move_the_active_emoji() {
 fn search_shows_results_and_enter_chooses() {
     let mut harness = harness(&[], false);
     harness.run();
-    let search = |harness: &Harness<'_, Lab>| {
-        harness
-            .get_by_role_and_label(Role::SearchInput, "Search emoji")
-            .focus();
+    let search = |harness: &mut Harness<'_, Lab>| {
+        harness.focus(Role::SearchInput, "Search emoji");
     };
-    search(&harness);
+    search(&mut harness);
     harness.run();
     harness
-        .get_by_role_and_label(Role::SearchInput, "Search emoji")
-        .type_text(":coffee:");
-    harness.run();
+        .type_in(Role::SearchInput, "Search emoji", ":coffee:")
+        .run();
     assert_eq!(harness.query_all_by_role(Role::Tab).count(), 0);
     harness.get_by_role_and_label(Role::Grid, "Search results");
     harness.get_by_role_and_label(Role::Row, "hot beverage");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(chosen_text(&harness), ["☕"]);
-    search(&harness);
+    search(&mut harness);
     harness
-        .get_by_role_and_label(Role::SearchInput, "Search emoji")
-        .type_text("zzzz");
-    harness.run();
+        .type_in(Role::SearchInput, "Search emoji", "zzzz")
+        .run();
     harness.get_by_role_and_label(Role::Status, "No results");
 }
 
@@ -389,8 +363,7 @@ fn custom_emoji_have_a_tab() {
     harness.run();
     assert_eq!(tabs(&harness)[0], "Custom");
     harness.get_by_role_and_label(Role::Grid, "Custom");
-    harness.get_by_role_and_label(Role::Row, "Orbit").click();
-    harness.run();
+    harness.click(Role::Row, "Orbit").run();
     assert_eq!(chosen_text(&harness), [":orbit:"]);
     assert_eq!(harness.state().recent, [":orbit:"]);
 }
@@ -400,23 +373,14 @@ fn custom_emoji_have_a_tab() {
 fn choose_toned_hand_and_find_a_sequence(mut harness: Harness<'_, Lab>) {
     harness.run();
     harness.get_by_role_and_label(Role::RadioGroup, "Skin tone");
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Dark")
-        .click();
-    harness.run();
+    harness.click(Role::RadioButton, "Dark").run();
     assert_eq!(
         harness.state().tone,
         SkinTone::Dark,
         "the chosen tone is kept"
     );
-    harness
-        .get_by_role_and_label(Role::Tab, "People & Body")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Row, "waving hand")
-        .click();
-    harness.run();
+    harness.click(Role::Tab, "People & Body").run();
+    harness.click(Role::Row, "waving hand").run();
     assert_eq!(
         chosen_text(&harness),
         ["\u{1F44B}\u{1F3FF}"],
@@ -428,14 +392,10 @@ fn choose_toned_hand_and_find_a_sequence(mut harness: Harness<'_, Lab>) {
         ["\u{1F44B}"],
         "recents keep the plain glyph"
     );
+    harness.focus(Role::SearchInput, "Search emoji").run();
     harness
-        .get_by_role_and_label(Role::SearchInput, "Search emoji")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::SearchInput, "Search emoji")
-        .type_text("man student");
-    harness.run();
+        .type_in(Role::SearchInput, "Search emoji", "man student")
+        .run();
     harness.get_by_role_and_label(Role::Row, "man student");
 }
 
@@ -480,16 +440,9 @@ fn monochrome_leaves_out_undrawable_emoji_and_tones() {
         });
     harness.run();
     assert_eq!(harness.query_all_by_role(Role::RadioGroup).count(), 0);
-    harness
-        .get_by_role_and_label(Role::Tab, "People & Body")
-        .click();
-    harness.run();
+    harness.click(Role::Tab, "People & Body").run();
     // A sequence joined by a zero-width joiner draws as two glyphs here.
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Row, "man student")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Row, "man student"));
     harness.get_by_role_and_label(Role::Row, "waving hand");
 }
 
@@ -508,22 +461,14 @@ fn popover_opens_searches_and_closes_on_choice() {
             Lab::default(),
         );
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "React").click();
-    harness.run();
+    harness.click(Role::Button, "React").run();
     harness.run();
     harness.get_by_role_and_label(Role::Dialog, "Emoji picker");
-    assert!(
-        harness
-            .get_by_role_and_label(Role::SearchInput, "Search emoji")
-            .accesskit_node()
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::SearchInput, "Search emoji"));
     harness
-        .get_by_role_and_label(Role::SearchInput, "Search emoji")
-        .type_text("wave");
-    harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+        .type_in(Role::SearchInput, "Search emoji", "wave")
+        .run();
+    harness.press(Key::Enter).run();
     harness.run();
     assert_eq!(chosen_text(&harness), ["👋"]);
     assert!(harness.query_by_role(Role::Dialog).is_none());
@@ -538,12 +483,7 @@ fn auto_focus_focuses_the_search() {
             let _ = EmojiPicker::new("focus").auto_focus(true).show(ui);
         });
     harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::SearchInput, "Search emoji")
-            .accesskit_node()
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::SearchInput, "Search emoji"));
 }
 
 /// The width `text` lays out at 20 points in `ctx`.
@@ -665,21 +605,17 @@ fn tabs_and_results_follow_a_changed_set_and_filter() {
     harness.run();
     assert_eq!(tabs(&harness), ["Recently used", "Food & Drink"]);
 
+    harness.focus(Role::SearchInput, "Search emoji").run();
     harness
-        .get_by_role_and_label(Role::SearchInput, "Search emoji")
-        .focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::SearchInput, "Search emoji")
-        .type_text("coffee");
-    harness.run();
+        .type_in(Role::SearchInput, "Search emoji", "coffee")
+        .run();
     harness.get_by_role_and_label(Role::Row, "hot beverage");
     harness.state_mut().set = sample()
         .into_iter()
         .filter(|emoji| emoji.category == EmojiCategory::Smileys)
         .collect();
     harness.run();
-    assert!(harness.query_by_label("hot beverage").is_none());
+    assert!(!harness.shows_label("hot beverage"));
     harness.get_by_role_and_label(Role::Status, "No results");
 }
 
@@ -689,12 +625,8 @@ fn tabs_and_results_follow_a_changed_set_and_filter() {
 fn typed_letters_move_the_active_emoji() {
     let mut harness = harness(&[], false);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::SearchInput, "Search emoji")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.focus(Role::SearchInput, "Search emoji").run();
+    harness.press(Key::ArrowDown).run();
     let active = |harness: &Harness<'_, Lab>| match &harness.state().active {
         Some(EmojiSelection::Native { emoji, .. }) => emoji.label.clone(),
         _ => String::new(),
@@ -734,10 +666,7 @@ fn draws_at_any_width() {
 fn keys_on_the_tabs_keep_the_focus() {
     let mut harness = harness(&[], false);
     let names = tabs(&harness);
-    harness
-        .get_by_role_and_label(Role::Tab, "Smileys & Emotion")
-        .focus();
-    harness.run();
+    harness.focus(Role::Tab, "Smileys & Emotion").run();
     for (key, at) in [
         (Key::ArrowRight, 1),
         (Key::ArrowRight, 2),
@@ -747,13 +676,10 @@ fn keys_on_the_tabs_keep_the_focus() {
         (Key::ArrowLeft, names.len() - 1),
         (Key::Home, 0),
     ] {
-        harness.key_press(key);
-        harness.run();
+        harness.press(key).run();
         assert_eq!(selected_tab(&harness).as_deref(), Some(names[at].as_str()));
         assert!(
-            harness
-                .get_by_role_and_label(Role::Tab, &names[at])
-                .is_focused(),
+            harness.has_focus(Role::Tab, &names[at]),
             "{key:?} to {}",
             names[at]
         );
@@ -776,9 +702,8 @@ fn a_picker_starts_afresh_when_shown_again() {
         );
     harness.run();
     harness
-        .get_by_role_and_label(Role::SearchInput, "Search emoji")
-        .type_text("cat");
-    harness.run();
+        .type_in(Role::SearchInput, "Search emoji", "cat")
+        .run();
     assert!(harness.query_all_by_role(Role::Tab).next().is_none());
     *harness.state_mut() = false;
     harness.run_steps(4);

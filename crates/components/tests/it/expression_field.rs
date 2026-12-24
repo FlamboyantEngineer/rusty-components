@@ -12,6 +12,8 @@ use rusty_components::{
     Button, CodeDiagnostic, Completion, ExpressionField, ExpressionResult, Input, ValidationMode,
 };
 
+use super::support::Drive as _;
+
 const EXACT: &str = "9007199254740993.0000000000000001";
 
 #[derive(Default)]
@@ -70,12 +72,8 @@ fn type_text(harness: &mut Harness<'_, Sheet>, text: &str) {
 }
 
 fn focus_end(harness: &mut Harness<'_, Sheet>) {
-    harness
-        .get_by_role_and_label(Role::TextInput, "Area")
-        .focus();
-    harness.run();
-    harness.key_press(Key::End);
-    harness.run();
+    harness.focus(Role::TextInput, "Area").run();
+    harness.press(Key::End).run();
 }
 
 // RC-EXPRESSION-FIELD-1.1, 1.2: one line named by the label; the source comes back exactly as
@@ -85,8 +83,7 @@ fn the_source_stays_as_typed() {
     let mut harness = harness(EXACT, plain());
     focus_end(&mut harness);
     type_text(&mut harness, "7");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     let typed = format!("{EXACT}7");
     assert_eq!(harness.state().source, typed);
     assert_eq!(harness.state().committed, [typed]);
@@ -101,19 +98,12 @@ fn escape_restores_and_leaving_commits() {
     focus_end(&mut harness);
     type_text(&mut harness, "0");
     assert!(harness.state().dirty);
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().source, "1e-100");
     assert_eq!(harness.state().reverted, 1);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TextInput, "Area")
-            .accesskit_node()
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::TextInput, "Area"));
     type_text(&mut harness, " + 1");
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     harness.run();
     assert_eq!(harness.state().committed, ["1e-100 + 1"]);
 }
@@ -124,8 +114,7 @@ fn read_only_refuses_edits() {
     let mut harness = harness("width", Box::new(|field| field.read_only(true)));
     focus_end(&mut harness);
     type_text(&mut harness, "2");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().source, "width");
     assert_eq!(harness.state().committed, Vec::<String>::new());
     assert!(!harness.state().dirty);
@@ -140,7 +129,7 @@ fn results_show_their_state() {
         value: "25".to_owned(),
     };
     let mut harness = harness_with("2 * width", Some(ready), plain());
-    assert!(harness.query_by_label("Result 25").is_some());
+    assert!(harness.shows_label("Result 25"));
     let described = |harness: &Harness<'_, Sheet>| {
         harness
             .get_by_role_and_label(Role::TextInput, "Area")
@@ -153,7 +142,7 @@ fn results_show_their_state() {
     assert_eq!(described(&harness), described(&without) + 1);
     focus_end(&mut harness);
     type_text(&mut harness, "2");
-    assert!(harness.query_by_label("Result 25 (Out of date)").is_some());
+    assert!(harness.shows_label("Result 25 (Out of date)"));
 
     let cases = [
         (
@@ -176,7 +165,7 @@ fn results_show_their_state() {
     ];
     for (result, name) in cases {
         let harness = harness_with("", Some(result), plain());
-        assert!(harness.query_by_label(name).is_some(), "{name}");
+        assert!(harness.shows_label(name), "{name}");
     }
     assert_eq!(
         ExpressionResult::Pending {
@@ -219,8 +208,7 @@ fn the_host_language_passes_through() {
         .map(|node| node.accesskit_node().label().unwrap_or_default())
         .collect();
     assert_eq!(options, ["height"]);
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().source, "width * depth + height");
     assert_eq!(harness.state().committed, Vec::<String>::new());
 
@@ -259,15 +247,10 @@ fn unit_and_actions_follow_the_source() {
             ..Sheet::default()
         },
     );
-    let editor = harness
-        .get_by_role_and_label(Role::TextInput, "Area")
-        .rect();
-    let unit = harness.get_by_label("m2").rect();
+    let editor = harness.rect_of(Role::TextInput, "Area");
+    let unit = harness.rect_of_label("m2");
     assert!(unit.left() >= editor.right());
-    harness
-        .get_by_role_and_label(Role::Button, "Apply rate")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Apply rate").run();
     assert_eq!(harness.state().source, "width * rate");
 }
 
@@ -287,14 +270,10 @@ fn fields_are_independent() {
             ..Sheet::default()
         },
     );
-    harness
-        .get_by_role_and_label(Role::TextInput, "Depth")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Depth").run();
     harness.key_press(Key::End);
     type_text(&mut harness, "0");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().committed, ["20"]);
     assert_eq!(harness.state().source, "1");
     assert!(!harness.state().dirty);
@@ -319,12 +298,8 @@ fn another_records_source_is_the_committed_one() {
     harness.run();
     assert!(!harness.state().dirty);
     focus_end(&mut harness);
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(harness.state().source, "beta");
-    harness
-        .get_by_role_and_label(Role::TextInput, "Other")
-        .focus();
-    harness.run();
+    harness.focus(Role::TextInput, "Other").run();
     assert_eq!(harness.state().committed, Vec::<String>::new());
 }

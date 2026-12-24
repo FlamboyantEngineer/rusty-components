@@ -2,12 +2,14 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Event, Modifiers, PointerButton, Pos2, Role, Ui, pos2, vec2};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui::{Event, PointerButton, Pos2, Role, Ui, pos2, vec2};
+use egui_kittest::Harness;
 use rusty_components::{
     Carousel, ColorField, DockPane, DockPanel, DragTrigger, ListView, ListViewItem, Orientation,
     Pane, ResizeHandle, SplitView, Tabs, ZoomControl,
 };
+
+use super::support::{Drive as _, button_event, primary};
 
 /// Which buttons drag.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,12 +25,7 @@ fn send<S>(harness: &mut Harness<'_, S>, event: Event) {
 }
 
 fn button<S>(harness: &mut Harness<'_, S>, pos: Pos2, button: PointerButton, pressed: bool) {
-    let event = Event::PointerButton {
-        pos,
-        button,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
+    let event = button_event(pos, button, pressed);
     send(harness, event);
 }
 
@@ -102,12 +99,7 @@ pub(super) fn assert_a_drag_let_go_unseen_is_over<S>(
     spots: impl Fn(&Harness<'static, S>) -> (Pos2, Pos2),
     read: impl Fn(&Harness<'static, S>) -> String,
 ) {
-    let primary = |pos, pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
+    let primary = |pos, pressed| primary(pos, pressed);
     let reads = |dragged: bool| {
         let mut harness = make();
         harness.run_steps(4);
@@ -143,7 +135,7 @@ fn page<S: 'static>(state: S, show: fn(&mut Ui, &mut S)) -> Harness<'static, S> 
 }
 
 fn center<S>(harness: &Harness<'_, S>, role: Role, label: &str) -> Pos2 {
-    harness.get_by_role_and_label(role, label).rect().center()
+    harness.rect_of(role, label).center()
 }
 
 // RC-FOCUS-3.1, 3.2
@@ -162,7 +154,7 @@ fn only_the_primary_button_moves_a_tab() {
             })
         },
         |harness| {
-            let to = harness.get_by_role_and_label(Role::Tab, "Third").rect();
+            let to = harness.rect_of(Role::Tab, "Third");
             let to = pos2(to.right() - 4.0, to.center().y);
             (center(harness, Role::Tab, "First"), to)
         },
@@ -189,7 +181,7 @@ fn only_the_primary_button_moves_a_row() {
             })
         },
         |harness| {
-            let to = harness.get_by_role_and_label(Role::Row, "First").rect();
+            let to = harness.rect_of(Role::Row, "First");
             let to = pos2(to.center().x, to.top() + 2.0);
             (center(harness, Role::Row, "Third"), to)
         },
@@ -262,9 +254,7 @@ fn only_the_primary_button_sets_a_slider() {
             })
         },
         |harness| {
-            let slider = harness
-                .get_by_role_and_label(Role::Slider, "Zoom level")
-                .rect();
+            let slider = harness.rect_of(Role::Slider, "Zoom level");
             let to = pos2(slider.right() - 2.0, slider.center().y);
             (slider.center(), to)
         },
@@ -277,10 +267,7 @@ fn only_the_primary_button_sets_a_slider() {
                 ColorField::new("Accent", color).show(ui);
             });
             harness.run();
-            harness
-                .get_by_role_and_label(Role::Button, "Accent")
-                .click();
-            harness.run();
+            harness.click(Role::Button, "Accent").run();
             harness
         },
         |harness| {
@@ -308,7 +295,7 @@ fn only_the_primary_button_turns_a_carousel() {
             })
         },
         |harness| {
-            let slide = harness.get_by_label("Slide 0").rect();
+            let slide = harness.rect_of_label("Slide 0");
             let from = slide.left_top() + vec2(300.0, 60.0);
             (from, from - vec2(120.0, 0.0))
         },
@@ -330,8 +317,8 @@ fn a_swipe_let_go_outside_the_window_turns_the_page() {
             });
     });
     harness.run_steps(4);
-    let at_rest = harness.get_by_label("Slide 0").rect().left();
-    let from = harness.get_by_label("Slide 0").rect().left_top() + vec2(300.0, 60.0);
+    let at_rest = harness.rect_of_label("Slide 0").left();
+    let from = harness.rect_of_label("Slide 0").left_top() + vec2(300.0, 60.0);
     send(&mut harness, Event::PointerMoved(from));
     button(&mut harness, from, PointerButton::Primary, true);
     let to = from - vec2(200.0, 0.0);
@@ -340,7 +327,7 @@ fn a_swipe_let_go_outside_the_window_turns_the_page() {
     }
     send(&mut harness, Event::PointerGone);
     harness.run_steps(2);
-    let held = harness.get_by_label("Slide 0").rect().left();
+    let held = harness.rect_of_label("Slide 0").left();
     assert!((held - (at_rest - 200.0)).abs() < 1.0, "held at {held}");
     button(&mut harness, to, PointerButton::Primary, false);
     harness.run_steps(2);
