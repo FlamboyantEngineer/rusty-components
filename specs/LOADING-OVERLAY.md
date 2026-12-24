@@ -21,7 +21,8 @@
 - **2.3** A fullscreen overlay covers the whole window above every modal.
 - **2.4** What the overlay covers shows blurred beneath the scrim, a Gaussian blur of the scrim
   blur token's deviation (`--ref-scrim-blur`) that grows and fades with the cover. egui paints
-  shapes, not pixels, so each covered shape is drawn as faint copies spread about its place;
+  shapes, not pixels, so each covered shape is drawn as faint copies spread about its place, 64 of
+  them up to 200 covered shapes and 16 above;
   shapes reaching past the covered area (a panel fill behind it) stay sharp, and the copies stay
   inside it. A fullscreen overlay blurs every layer beneath it, including what is painted after
   it is shown; the card stays sharp.
