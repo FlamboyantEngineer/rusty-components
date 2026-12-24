@@ -4,6 +4,7 @@
 
 mod list;
 mod rules;
+mod zone;
 
 use egui::{
     Align, Color32, CornerRadius, Id, IdSalt, Layout, Margin, Rect, Response, Sense, Stroke,
@@ -23,6 +24,7 @@ pub use rules::{
     file_glyph, format_bytes, is_file_type_accepted,
 };
 use rules::{FileRules, rejection_message};
+pub use zone::{FileDropResponse, FileDropZone, file_drop_taken};
 
 /// The command: a button, or a drop zone that also offers Browse (RC-FILE-UPLOAD-1.1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
