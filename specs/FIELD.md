@@ -92,3 +92,7 @@ form errors, asynchronous validators (a caller shows a running check with `pendi
   the value, a message that showed, a revealed password, an open editor. Anything else goes some
   passes after the field was last drawn, so rows under ever new ids leave nothing behind but the
   caret egui keeps for every text edit.
+- **6.7** No field commits in the frame it becomes disabled or read-only, though its focus or its
+  popup goes then, as in ui-components: an application that locks its form while it saves gets no
+  second save. The value keeps the edit, which `changed` reported. A field whose caller gives
+  `committed` is dirty against it once open again, and commits when focus next leaves it.

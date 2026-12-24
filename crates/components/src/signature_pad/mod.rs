@@ -428,7 +428,9 @@ impl<'a> SignaturePad<'a> {
                         SignaturePadResponse {
                             response,
                             changed: outcome.changed,
-                            committed: outcome.committed,
+                            // Locking the pad takes its focus, which commits nothing
+                            // (RC-FIELD-6.7).
+                            committed: outcome.committed && !locked,
                             dirty,
                             validation,
                             mode: chosen,

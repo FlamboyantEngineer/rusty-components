@@ -134,10 +134,12 @@ impl<'a> InlineTextField<'a> {
             self.value.clone_into(&mut draft.base);
         }
 
+        // Locking the field takes its focus, which commits nothing (RC-FIELD-6.7).
+        let editable = !self.read_only && ui.is_enabled();
         // Enter and Escape, read before the text edit; an input method's own Enter is left alone.
         let CommitKeys { enter, escape } = commit_keys(
             ui,
-            draft.focused && !self.read_only,
+            draft.focused && editable,
             &mut draft.composing,
             CommitRule::default(),
         );
@@ -195,7 +197,7 @@ impl<'a> InlineTextField<'a> {
         // sets has no focus to leave later: it commits at once.
         let focused = response.has_focus() || enter || reverts;
         let set = draft.text != before && !focused && !draft.focused;
-        if (draft.focused && !focused || set) && !self.read_only {
+        if (draft.focused && !focused || set) && editable {
             let settled = match &draft.settled {
                 Settled::Discarded => true,
                 Settled::Committed(text) => *text == draft.text,

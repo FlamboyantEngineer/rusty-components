@@ -507,6 +507,8 @@ impl<'a> ColorField<'a> {
             // Closing commits what the picker set (RC-COLOR-FIELD-2.1).
             outcome.committed |= memory.closed();
         }
+        // Locking the field closes it, which commits nothing (RC-FIELD-6.7).
+        outcome.committed &= editable;
         if focus_trigger {
             ui.memory_mut(|m| m.request_focus(opener.id));
         }
