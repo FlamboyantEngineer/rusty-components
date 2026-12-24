@@ -23,8 +23,7 @@ jobs:
           git fetch --depth=1 origin "${{ github.ref }}"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$SHA"
-      # A fixed version in every job, bumped on purpose: a new Rust brings new lints, and
-      # clean-build.py has to know the output layout of its Cargo.
+      # A fixed version in every job, bumped on purpose: a new Rust brings new lints.
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1

@@ -68,26 +68,25 @@ The release, web and wasm-bindgen settings are unchanged.
 * The wrapper holds a host-specific OS lease and an atomic checkout-wide marker at
   `.rc-build/active` through compilation, tests, execution and packaging. Windows and WSL share
   the marker even when OS locks differ. A second build fails immediately. Close running labs
-  and unmanaged Cargo or editor tasks before retrying. A normal exit releases both guards.
+  before retrying. A normal exit releases both guards.
   After a hard interruption the same host and platform can reclaim its stale marker under an
-  exclusive lease. An unknown or foreign marker blocks the build. Inspect it and verify the
-  owning platform has no remaining jobs before removing it. The next invocation revalidates
-  all interrupted staging and probes the Cargo locks. A nonempty `.rc-build/pending/` must
-  carry the wrapper's exact staging tag. Leave untagged or unfamiliar content for review.
+  exclusive lease, and an empty one, which names nobody. A foreign marker blocks the build.
+  Inspect it and verify the owning platform has no remaining jobs before removing it. The next
+  invocation finishes an interrupted cleanup and probes the Cargo locks. A nonempty
+  `.rc-build/pending/` must carry the wrapper's exact staging tag.
 * The private artifact and intermediate roots are `.rc-build/target` and
   `.rc-build/intermediate`. The wrapper overrides shared Cargo output settings for its child
-  processes and checks the effective directories. The private roots and recognized old
-  Cargo profiles under `target/` are validated and detached into a private staging tree.
-  A full workspace `cargo clean` removes that tree across every profile and triple. Failed
+  processes and checks the effective directories. Both are private to the wrapper: every
+  command deletes them whole, whatever the files in them are called, so **keep nothing of your
+  own under `.rc-build/`**. They are detached into a private staging tree. A full workspace `cargo clean` removes that tree across every profile and triple. Failed
   cleanup stops the build. The reported bytes sum file lengths. Disk usage can differ due
   to hard links and filesystem compression. Newly compiled outputs remain until the next run.
-* The reference checkout and installed helper under `target/` stay in place. Recognized legacy
-  preview scripts, PNG evidence, arguments and reports move to `.rc-build/preview-inputs/`.
-  Temporary binaries and linker leftovers are disposable. Keep sources and future
-  reports out of build directories. Unknown contents, redirects, protected files and active
-  locks require review before a build can proceed. Inspect `--preview` before relocating
-  personal files. Only known generators' hashed Cargo output directories may contain
-  generated Rust source. Preserve `dist/`, baselines and the reference checkout.
+* Builds leave `target/` at the root alone: rust-analyzer and direct Cargo commands write there.
+  `--clean` empties it too when its `CACHEDIR.TAG` is Cargo's, except for the reference checkout
+  (`ui-components-glyph-reference/`) and an installed `wasm-bindgen.exe`. `--preview` includes it.
+* A symbolic link, junction, mount, special file, file in use, held Cargo lock or file tracked by
+  Git inside an output directory stops the command before anything is moved. Nothing outside
+  `.rc-build/`, `target/` and `dist/web/` is ever touched.
 * The `smoke`, `lint` and `verify` operations each run a fixed sequence under a single cleanup and
   lock. A top-level invocation cannot opt out. Direct Cargo commands, rust-analyzer defaults,
   editor extensions and builds of this library from a different workspace bypass this script.

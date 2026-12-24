@@ -11,7 +11,8 @@ first.
 Run all build, lint, run and test commands through `tools/clean-build.py`. Each top-level
 invocation owns one clean workspace until its last stage exits. See [BUILDING.md](BUILDING.md)
 for PowerShell syntax, output ownership and troubleshooting. Keep new scratch work and reports
-in the OS temporary directory. Never place sources, baselines, checkouts or tools in Cargo output.
+in the OS temporary directory: every command deletes `.rc-build/` output whole, and `--clean` also
+what Cargo left in `target/`.
 
 Use `python3 tools/clean-build.py smoke` for a single cold batch of reduced, workspace and
 WASM checks. Keep the full gates below. Inspect `--preview` before using `--clean` to release
