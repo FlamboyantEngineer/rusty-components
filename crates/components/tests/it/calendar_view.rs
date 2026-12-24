@@ -2,7 +2,7 @@
 //! keys and pointer drags as a user would. The harness state owns the events and applies each
 //! change, as an owner does.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role};
+use egui::{Event, Key, Modifiers, Pos2, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -12,6 +12,8 @@ use rusty_components::{
     CalendarMenuEntry, CalendarTime, CalendarView, CalendarViewKind, CalendarViewState,
     CalendarWhen, Date, MenuEntry,
 };
+
+use super::support::{Drive as _, primary, wheel_event};
 
 fn day(text: &str) -> Date {
     Date::parse(text).expect("a date")
@@ -135,12 +137,7 @@ fn when(harness: &Harness<'_, Book>, id: &str) -> CalendarWhen {
 }
 
 fn press(harness: &Harness<'_, Book>, at: Pos2, pressed: bool) {
-    harness.event(Event::PointerButton {
-        pos: at,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(at, pressed));
 }
 
 fn drag(harness: &mut Harness<'_, Book>, from: Pos2, to: Pos2) {
@@ -171,14 +168,10 @@ fn the_month_grid_names_its_period_days_and_events() {
     harness.get_by_role_and_label(Role::ColumnHeader, "Sunday");
     harness.get_by_role_and_label(Role::RadioGroup, "View");
 
-    harness
-        .get_by_role_and_label(Role::Button, "Next month")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Next month").run();
     harness.get_by_role_and_label(Role::Grid, "April 2026");
     assert_eq!(harness.state().state.date, day("2026-04-11"));
-    harness.get_by_role_and_label(Role::Button, "Today").click();
-    harness.run();
+    harness.click(Role::Button, "Today").run();
     assert_eq!(harness.state().state.date, day("2026-03-11"));
     assert_eq!(harness.state().date_changes, 2);
 }
@@ -189,37 +182,23 @@ fn day_keys_move_the_focused_day_and_focus_follows() {
     let mut harness = calendar(book(CalendarViewKind::Month));
     harness.run();
     harness
-        .get_by_role_and_label(Role::GridCell, "Wednesday, March 11, 2026, Today")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+        .focus(Role::GridCell, "Wednesday, March 11, 2026, Today")
+        .run();
+    harness.press(Key::ArrowRight).run();
     harness.run();
     assert_eq!(harness.state().state.date, day("2026-03-12"));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::GridCell, "Thursday, March 12, 2026")
-            .is_focused()
-    );
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    assert!(harness.has_focus(Role::GridCell, "Thursday, March 12, 2026"));
+    harness.press(Key::ArrowDown).run();
     assert_eq!(harness.state().state.date, day("2026-03-19"));
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert_eq!(harness.state().state.date, day("2026-03-15"));
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     assert_eq!(harness.state().state.date, day("2026-03-21"));
-    harness.key_press(Key::PageDown);
-    harness.run();
+    harness.press(Key::PageDown).run();
     harness.run();
     assert_eq!(harness.state().state.date, day("2026-04-21"));
     harness.get_by_role_and_label(Role::Grid, "April 2026");
-    assert!(
-        harness
-            .get_by_role_and_label(Role::GridCell, "Tuesday, April 21, 2026")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::GridCell, "Tuesday, April 21, 2026"));
 }
 
 #[test]
@@ -228,15 +207,11 @@ fn a_crowded_day_lists_every_event_behind_its_more_button() {
     let mut harness = calendar(book(CalendarViewKind::Month));
     harness.run();
     // Five events cover Mar 11: two rows show, the third is the button.
-    harness
-        .get_by_role_and_label(Role::Button, "+3 more")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "+3 more").run();
     harness.get_by_role_and_label(Role::Button, "Lunch, 12:00 – 1:00 PM");
     harness
-        .get_by_role_and_label(Role::Button, "Review, 10:00 – 11:00 AM")
-        .click();
-    harness.run();
+        .click(Role::Button, "Review, 10:00 – 11:00 AM")
+        .run();
     assert_eq!(harness.state().actions, vec!["review".to_owned()]);
 }
 
@@ -245,18 +220,11 @@ fn presses_and_keys_report_and_step_events() {
     // RC-CALENDAR-VIEW-2.2, 6.3
     let mut harness = calendar(book(CalendarViewKind::Month));
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Offsite, March 2 – 4")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Offsite, March 2 – 4").run();
     assert_eq!(harness.state().actions, vec!["offsite".to_owned()]);
 
-    harness
-        .get_by_role_and_label(Role::Button, "Sprint, March 9 – 13")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Button, "Sprint, March 9 – 13").run();
+    harness.press(Key::ArrowRight).run();
     harness.run();
     assert_eq!(
         when(&harness, "sprint"),
@@ -266,14 +234,9 @@ fn presses_and_keys_report_and_step_events() {
         }
     );
     // Focus stays on the event, and its new start day is the focused day.
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Sprint, March 10 – 14")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::Button, "Sprint, March 10 – 14"));
     assert_eq!(harness.state().state.date, day("2026-03-10"));
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(
         when(&harness, "sprint"),
         CalendarWhen::AllDay {
@@ -291,22 +254,14 @@ fn read_only_and_refused_events_stay_put() {
         ..book(CalendarViewKind::Month)
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Sprint, March 9 – 13")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Button, "Sprint, March 9 – 13").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(harness.state().changes.len(), 0);
     // A refused move leaves the day keys to the grid.
     assert_eq!(harness.state().state.date, day("2026-03-12"));
     // The end edge still resizes.
     harness.get_by_role_and_label(Role::Button, "Change end of Sprint");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Change end of Holiday")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Change end of Holiday"));
 }
 
 #[test]
@@ -314,12 +269,8 @@ fn dragging_a_bar_moves_it_by_days_and_reports_once() {
     // RC-CALENDAR-VIEW-6.2
     let mut harness = calendar(book(CalendarViewKind::Month));
     harness.run();
-    let cell = harness
-        .get_by_role_and_label(Role::GridCell, "Monday, March 2, 2026")
-        .rect();
-    let bar = harness
-        .get_by_role_and_label(Role::Button, "Offsite, March 2 – 4")
-        .rect();
+    let cell = harness.rect_of(Role::GridCell, "Monday, March 2, 2026");
+    let bar = harness.rect_of(Role::Button, "Offsite, March 2 – 4");
     let from = bar.center();
     drag(&mut harness, from, from + egui::vec2(cell.width(), 0.0));
     assert_eq!(harness.state().changes.len(), 1);
@@ -343,9 +294,7 @@ fn the_week_time_grid_moves_events_by_quarter_hours() {
     let mut harness = calendar(book(CalendarViewKind::Week));
     harness.run();
     harness.get_by_role_and_label(Role::Grid, "Mar 8 – 14, 2026");
-    let block = harness
-        .get_by_role_and_label(Role::Button, "Review, 10:00 – 11:00 AM")
-        .rect();
+    let block = harness.rect_of(Role::Button, "Review, 10:00 – 11:00 AM");
     // 40 pixels an hour.
     assert!((block.height() - 40.0).abs() < 1.0);
     let from = block.center();
@@ -358,9 +307,7 @@ fn the_week_time_grid_moves_events_by_quarter_hours() {
         }
     );
     // The end edge changes the end only.
-    let block = harness
-        .get_by_role_and_label(Role::Button, "Change end of Review")
-        .rect();
+    let block = harness.rect_of(Role::Button, "Change end of Review");
     drag(
         &mut harness,
         block.center(),
@@ -374,12 +321,8 @@ fn the_week_time_grid_moves_events_by_quarter_hours() {
         }
     );
     // Keys step 15 minutes up and down on the grid.
-    harness
-        .get_by_role_and_label(Role::Button, "Lunch, 12:00 – 1:00 PM")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowUp);
-    harness.run();
+    harness.focus(Role::Button, "Lunch, 12:00 – 1:00 PM").run();
+    harness.press(Key::ArrowUp).run();
     assert_eq!(
         when(&harness, "lunch"),
         CalendarWhen::Timed {
@@ -398,9 +341,7 @@ fn resize_mode_drags_edges_and_never_the_event() {
     });
     harness.run();
     harness.get_by_role_and_label(Role::Button, "Change start of Review");
-    let block = harness
-        .get_by_role_and_label(Role::Button, "Review, 10:00 – 11:00 AM")
-        .rect();
+    let block = harness.rect_of(Role::Button, "Review, 10:00 – 11:00 AM");
     drag(
         &mut harness,
         block.center(),
@@ -419,27 +360,13 @@ fn the_agenda_lists_days_with_events_and_says_when_none() {
     harness.run();
     harness.get_by_role_and_label(Role::Group, "Mar 8 – 14, 2026");
     harness.get_by_role_and_label(Role::Heading, "Wednesday, March 11, 2026");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Heading, "Sunday, March 8, 2026")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Heading, "Sunday, March 8, 2026"));
     harness.get_by_role_and_label(Role::Button, "Holiday, March 11");
     // One allowed view shows no choice.
-    assert!(
-        harness
-            .query_by_role_and_label(Role::RadioGroup, "View")
-            .is_none()
-    );
-    harness
-        .get_by_role_and_label(Role::Button, "Next week")
-        .click();
-    harness.run();
+    assert!(!harness.shows(Role::RadioGroup, "View"));
+    harness.click(Role::Button, "Next week").run();
     harness.get_by_role_and_label(Role::Heading, "Thursday, March 19, 2026");
-    harness
-        .get_by_role_and_label(Role::Button, "Next week")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Next week").run();
     harness.get_by_label("No events");
 }
 
@@ -453,10 +380,7 @@ fn a_view_that_is_not_allowed_draws_the_default() {
     harness.run();
     harness.get_by_role_and_label(Role::Grid, "Mar 8 – 14, 2026");
     assert_eq!(harness.state().state.view, CalendarViewKind::Agenda);
-    harness
-        .get_by_role_and_label(Role::RadioButton, "Day")
-        .click();
-    harness.run();
+    harness.click(Role::RadioButton, "Day").run();
     harness.run();
     harness.get_by_role_and_label(Role::Grid, "Wednesday, March 11, 2026");
     harness.get_by_role_and_label(Role::Button, "Next day");
@@ -468,13 +392,10 @@ fn event_menus_offer_edit_only_while_the_event_may_change() {
     let mut harness = calendar(book(CalendarViewKind::Week));
     harness.run();
     harness
-        .get_by_role_and_label(Role::Button, "Review, 10:00 – 11:00 AM")
-        .focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run();
-    harness.get_by_label("Edit").click();
-    harness.run();
+        .focus(Role::Button, "Review, 10:00 – 11:00 AM")
+        .run();
+    harness.press_with(Modifiers::SHIFT, Key::F10).run();
+    harness.click_label("Edit").run();
     assert_eq!(
         harness.state().menu,
         vec![CalendarMenuAction {
@@ -482,14 +403,10 @@ fn event_menus_offer_edit_only_while_the_event_may_change() {
             action: "edit".to_owned()
         }]
     );
-    harness
-        .get_by_role_and_label(Role::Button, "Holiday, March 11")
-        .focus();
-    harness.run();
+    harness.focus(Role::Button, "Holiday, March 11").run();
     // The Context Menu key opens it as Shift+F10 does.
-    harness.key_press(Key::Menu);
-    harness.run();
-    assert!(harness.query_by_label("Edit").is_none());
+    harness.press(Key::Menu).run();
+    assert!(!harness.shows_label("Edit"));
     harness.get_by_label("Copy");
 }
 
@@ -500,7 +417,7 @@ fn only_the_primary_button_moves_an_event() {
         "calendar view",
         || calendar(book(CalendarViewKind::Month)),
         |harness| {
-            let rect = |role, label| harness.get_by_role_and_label(role, label).rect();
+            let rect = |role, label| harness.rect_of(role, label);
             let cell = rect(Role::GridCell, "Monday, March 2, 2026");
             let from = rect(Role::Button, "Offsite, March 2 – 4").center();
             (from, from + egui::vec2(cell.width(), 0.0))
@@ -519,12 +436,7 @@ fn today_is_off_without_a_today() {
         book(CalendarViewKind::Month),
     );
     harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Today")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Today"));
 }
 
 #[test]
@@ -538,22 +450,14 @@ fn a_click_on_any_day_takes_focus_and_the_keys_go_on_from_it() {
         ("Tuesday, March 3, 2026", "2026-03-04"),
     ] {
         // Below the day's events.
-        let cell = harness
-            .get_by_role_and_label(Role::GridCell, clicked)
-            .rect();
+        let cell = harness.rect_of(Role::GridCell, clicked);
         let at = egui::pos2(cell.center().x, cell.max.y - 3.0);
         harness.event(Event::PointerMoved(at));
         press(&harness, at, true);
         press(&harness, at, false);
         harness.run();
-        assert!(
-            harness
-                .get_by_role_and_label(Role::GridCell, clicked)
-                .is_focused(),
-            "{clicked}"
-        );
-        harness.key_press(Key::ArrowRight);
-        harness.run();
+        assert!(harness.has_focus(Role::GridCell, clicked), "{clicked}");
+        harness.press(Key::ArrowRight).run();
         assert_eq!(harness.state().state.date, day(reached));
     }
 }
@@ -571,13 +475,9 @@ fn dragging_a_long_events_end_stays_in_the_period_on_show() {
     let mut harness = calendar(trip);
     harness.run();
     let width = harness
-        .get_by_role_and_label(Role::GridCell, "Monday, March 2, 2026")
-        .rect()
+        .rect_of(Role::GridCell, "Monday, March 2, 2026")
         .width();
-    let edge = harness
-        .get_by_role_and_label(Role::Button, "Change end of Trip")
-        .rect()
-        .center();
+    let edge = harness.rect_of(Role::Button, "Change end of Trip").center();
     drag(&mut harness, edge, edge + egui::vec2(2.0 * width, 0.0));
     harness.run();
     assert_eq!(
@@ -603,10 +503,7 @@ fn dragging_a_short_events_edge_out_and_back_changes_nothing() {
     )];
     let mut harness = calendar(short);
     harness.run();
-    let edge = harness
-        .get_by_role_and_label(Role::Button, "Change end of Call")
-        .rect()
-        .center();
+    let edge = harness.rect_of(Role::Button, "Change end of Call").center();
     drag(&mut harness, edge, edge + egui::vec2(30.0, 0.0));
     assert_eq!(harness.state().changes, Vec::new());
     drag(&mut harness, edge, edge + egui::vec2(0.0, 20.0));
@@ -618,9 +515,7 @@ fn dragging_a_short_events_edge_out_and_back_changes_nothing() {
 }
 
 fn event_focused(harness: &Harness<'_, Book>, label: &str) -> bool {
-    harness
-        .get_by_role_and_label(Role::Button, label)
-        .is_focused()
+    harness.has_focus(Role::Button, label)
 }
 
 #[test]
@@ -628,15 +523,11 @@ fn a_press_gives_an_event_focus_and_makes_its_day_the_focused_day() {
     // RC-CALENDAR-VIEW-4.2, 2.2
     let mut harness = calendar(book(CalendarViewKind::Month));
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Offsite, March 2 – 4")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Offsite, March 2 – 4").run();
     assert_eq!(harness.state().actions, vec!["offsite".to_owned()]);
     assert_eq!(harness.state().state.date, day("2026-03-02"));
     assert!(event_focused(&harness, "Offsite, March 2 – 4"));
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(
         when(&harness, "offsite"),
         CalendarWhen::AllDay {
@@ -657,10 +548,7 @@ fn a_focused_event_keeps_focus_when_its_owner_changes_it() {
     for view in [CalendarViewKind::Month, CalendarViewKind::Week] {
         let mut harness = calendar(book(view));
         harness.run();
-        harness
-            .get_by_role_and_label(Role::Button, "Sprint, March 9 – 13")
-            .focus();
-        harness.run();
+        harness.focus(Role::Button, "Sprint, March 9 – 13").run();
         harness.state_mut().events[1].when = CalendarWhen::AllDay {
             first: day("2026-03-12"),
             last: day("2026-03-13"),
@@ -668,8 +556,7 @@ fn a_focused_event_keeps_focus_when_its_owner_changes_it() {
         harness.run();
         assert!(event_focused(&harness, "Sprint, March 12 – 13"), "{view:?}");
         assert_eq!(harness.state().state.date, day("2026-03-12"));
-        harness.key_press(Key::ArrowRight);
-        harness.run();
+        harness.press(Key::ArrowRight).run();
         assert_eq!(harness.state().changes.len(), 1, "{view:?}");
     }
 }
@@ -680,23 +567,17 @@ fn a_focused_event_that_goes_hands_focus_to_its_day() {
     for view in [CalendarViewKind::Month, CalendarViewKind::Week] {
         let mut harness = calendar(book(view));
         harness.run();
-        harness
-            .get_by_role_and_label(Role::Button, "Sprint, March 9 – 13")
-            .focus();
-        harness.run();
+        harness.focus(Role::Button, "Sprint, March 9 – 13").run();
         harness
             .state_mut()
             .events
             .retain(|event| event.id != "sprint");
         harness.run();
         assert!(
-            harness
-                .get_by_role_and_label(Role::GridCell, "Wednesday, March 11, 2026, Today")
-                .is_focused(),
+            harness.has_focus(Role::GridCell, "Wednesday, March 11, 2026, Today"),
             "{view:?}"
         );
-        harness.key_press(Key::ArrowRight);
-        harness.run();
+        harness.press(Key::ArrowRight).run();
         assert_eq!(harness.state().state.date, day("2026-03-12"));
     }
 }
@@ -709,9 +590,8 @@ fn a_focused_agenda_event_that_goes_hands_focus_to_the_nearest() {
     let mut harness = calendar(agenda);
     harness.run();
     harness
-        .get_by_role_and_label(Role::Button, "Review, 10:00 – 11:00 AM")
-        .focus();
-    harness.run();
+        .focus(Role::Button, "Review, 10:00 – 11:00 AM")
+        .run();
     harness
         .state_mut()
         .events
@@ -735,16 +615,13 @@ fn a_step_the_owner_refuses_leaves_the_focused_day_and_focus() {
     });
     harness.run();
     let name = "Review, 10:00 – 11:00 AM";
-    harness.get_by_role_and_label(Role::Button, name).focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Button, name).run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(harness.state().changes.len(), 1);
     assert_eq!(harness.state().state.date, day("2026-03-11"));
     assert!(event_focused(&harness, name));
     // Nothing waits for the event: focus elsewhere stays there.
-    harness.get_by_role_and_label(Role::Button, "Today").focus();
-    harness.run();
+    harness.focus(Role::Button, "Today").run();
     harness.state_mut().events[3].when = CalendarWhen::Timed {
         start: at("2026-03-12", 10, 0),
         end: at("2026-03-12", 11, 0),
@@ -789,19 +666,13 @@ fn the_focused_day_stops_at_the_ends() {
     late.state.date = day("9998-12-20");
     let mut harness = calendar(late);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Next month")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Next month").run();
     assert_eq!(harness.state().state.date, day("9998-12-31"));
     let mut early = book(CalendarViewKind::Month);
     early.state.date = day("0002-01-10");
     let mut harness = calendar(early);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Previous month")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Previous month").run();
     assert_eq!(harness.state().state.date, day("0002-01-01"));
 }
 
@@ -834,9 +705,7 @@ fn day_notes_draw_in_their_cells() {
             book(CalendarViewKind::Month),
         );
     harness.run();
-    let cell = harness
-        .get_by_role_and_label(Role::GridCell, "Wednesday, March 11, 2026, Today")
-        .rect();
+    let cell = harness.rect_of(Role::GridCell, "Wednesday, March 11, 2026, Today");
     let notes: Vec<egui::Pos2> = harness
         .output()
         .shapes
@@ -864,13 +733,10 @@ fn edit_opens_no_editor() {
     let mut harness = calendar(book(CalendarViewKind::Week));
     harness.run();
     harness
-        .get_by_role_and_label(Role::Button, "Review, 10:00 – 11:00 AM")
-        .focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run();
-    harness.get_by_label("Edit").click();
-    harness.run();
+        .focus(Role::Button, "Review, 10:00 – 11:00 AM")
+        .run();
+    harness.press_with(Modifiers::SHIFT, Key::F10).run();
+    harness.click_label("Edit").run();
     harness.run();
     assert_eq!(harness.state().menu.len(), 1);
     assert_eq!(harness.query_all_by_role(Role::TextInput).count(), 0);
@@ -884,7 +750,7 @@ fn an_event_let_go_unseen_stays_on_its_days() {
         "calendar view",
         || calendar(book(CalendarViewKind::Month)),
         |harness| {
-            let rect = |role, label| harness.get_by_role_and_label(role, label).rect();
+            let rect = |role, label| harness.rect_of(role, label);
             let cell = rect(Role::GridCell, "Monday, March 2, 2026");
             let from = rect(Role::Button, "Offsite, March 2 – 4").center();
             (from, from + egui::vec2(cell.width(), 5.0 * cell.height()))
@@ -945,12 +811,7 @@ fn an_event_dragged_over_a_scrolling_grid_takes_the_time_under_the_pointer() {
     };
     let before = event(&harness);
     let grab = before.center();
-    let button = |pos, pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
+    let button = |pos, pressed| primary(pos, pressed);
     harness.event(Event::PointerMoved(grab));
     harness.run();
     harness.event(button(grab, true));
@@ -959,13 +820,7 @@ fn an_event_dragged_over_a_scrolling_grid_takes_the_time_under_the_pointer() {
         harness.event(Event::PointerMoved(grab + egui::vec2(0.0, by)));
         harness.run();
     }
-    harness.event(Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -200.0),
-        phase: egui::TouchPhase::Move,
-        modifiers: Modifiers::NONE,
-        source: egui::MouseWheelSource::Wheel,
-    });
+    harness.event(wheel_event(egui::vec2(0.0, -200.0)));
     harness.run_steps(30);
     let to = grab + egui::vec2(0.0, 10.0);
     harness.event(button(to, false));

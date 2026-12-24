@@ -12,6 +12,8 @@ use rusty_components::{
     LinkedLayout, LinkedLineChart, ScatterChart, ScatterSeries, Sparkline,
 };
 
+use super::support::Drive as _;
+
 /// Draws `ui` for two frames.
 fn drawn(size: Vec2, ui: impl FnMut(&mut egui::Ui) + 'static) -> Harness<'static> {
     let mut harness = Harness::builder().with_size(size).build_ui(ui);
@@ -106,10 +108,7 @@ fn nanosecond_stamps_zoom_to_a_readable_axis() {
             (0.0, 0.0),
         );
     harness.run_steps(2);
-    let at = harness
-        .get_by_role_and_label(Role::Pane, "Alpha plot")
-        .rect()
-        .center();
+    let at = harness.rect_of(Role::Pane, "Alpha plot").center();
     harness.event(Event::PointerMoved(at));
     for _ in 0..40 {
         harness.event(Event::Zoom(2.0));
@@ -147,9 +146,7 @@ fn zooming_a_y_axis_stops_at_a_millionth_of_its_range() {
             Vec::new(),
         );
     harness.run_steps(2);
-    let plot = harness
-        .get_by_role_and_label(Role::Pane, "Alpha plot")
-        .rect();
+    let plot = harness.rect_of(Role::Pane, "Alpha plot");
     harness.event(Event::PointerMoved(pos2(
         plot.min.x - 10.0,
         plot.center().y + 7.0,
@@ -303,7 +300,7 @@ fn heights_that_are_not_finite_keep_the_default() {
                 grid.cell(|ui| sized_charts(ui, length));
             });
         });
-        let height = |label: &str| harness.get_by_label(label).rect().height();
+        let height = |label: &str| harness.rect_of_label(label).height();
         for label in ["Line", "Scatter", "Bars"] {
             assert!(
                 (240.0..300.0).contains(&height(label)),
@@ -421,14 +418,12 @@ fn a_span_the_host_asks_for_draws_whole() {
         );
         let drawn = harness.query_all_by_role(Role::Image).count();
         assert!((500..1200).contains(&drawn), "{drawn} squares");
-        harness.key_press(egui::Key::Tab);
-        harness.run_steps(2);
+        harness.press(egui::Key::Tab).run_steps(2);
         for _ in 0..4 {
             if focused_day(&harness).is_some() {
                 break;
             }
-            harness.key_press(egui::Key::Tab);
-            harness.run_steps(2);
+            harness.press(egui::Key::Tab).run_steps(2);
         }
         assert_eq!(focused_day(&harness), Some(start));
         for (key, by) in [
@@ -440,8 +435,7 @@ fn a_span_the_host_asks_for_draws_whole() {
             (egui::Key::End, (days - 2) / 7 * 7 + 1),
             (egui::Key::ArrowLeft, (days - 2) / 7 * 7 - 6),
         ] {
-            harness.key_press(key);
-            harness.run_steps(3);
+            harness.press(key).run_steps(3);
             assert_eq!(focused_day(&harness), Some(start.add_days(by)), "{key:?}");
         }
     }

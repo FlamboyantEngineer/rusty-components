@@ -16,6 +16,8 @@ use rusty_components::{
     Step, Steps, Tabs, ZoomControl,
 };
 
+use super::support::Drive as _;
+
 /// Asks `action` of the named control as assistive technology does, and shows the frames after.
 pub(super) fn ask<S>(
     harness: &mut Harness<'_, S>,
@@ -172,10 +174,7 @@ fn moves_a_color() {
     let mut harness = page(Some("#4d79ff".to_owned()), |ui, color| {
         ColorField::new("Accent", color).show(ui);
     });
-    harness
-        .get_by_role_and_label(Role::Button, "Accent")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Accent").run_steps(3);
     assert_adjusts(&mut harness, Role::Slider, "Hue", [225.0, 1.0, 120.0]);
     let area = harness
         .get_all_by_role(Role::Slider)
@@ -223,8 +222,7 @@ fn a_tab_list_is_named_and_holds_its_tabs() {
         })
     };
     assert_eq!(states(&harness), [Some(false), Some(true)]);
-    harness.get_by_label("Overview").click();
-    harness.run();
+    harness.click_label("Overview").run();
     assert_eq!(states(&harness), [Some(true), Some(false)]);
 }
 

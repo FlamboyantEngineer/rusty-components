@@ -13,6 +13,8 @@ use rusty_components::{
     SelectionMode,
 };
 
+use super::support::{Drive as _, primary};
+
 fn focused_label(harness: &Harness<'_, impl Sized>) -> Option<String> {
     harness
         .query_by(|node| node.is_focused() && node.label().is_some())
@@ -38,21 +40,13 @@ fn a_card_is_a_region_named_by_its_title() {
                 ui.label("Body text");
             });
     });
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Region, "Orchard row")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Region, "Orchard row"));
     let heading = harness.get_by_role_and_label(Role::Heading, "Orchard row");
     assert_eq!(heading.accesskit_node().level(), Some(2));
     for text in ["Twelve trees", "Body text", "Updated Monday"] {
-        assert!(harness.query_by_label(text).is_some(), "{text}");
+        assert!(harness.shows_label(text), "{text}");
     }
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Water")
-            .is_some()
-    );
+    assert!(harness.shows(Role::Button, "Water"));
 }
 
 // RC-CARD-3.1, RC-CARD-3.2: an action card's title is a button, and a press anywhere on the card
@@ -74,27 +68,18 @@ fn a_press_on_an_action_card_activates_it() {
         },
         0,
     );
-    harness
-        .get_by_role_and_label(Role::Button, "Catalogue")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Catalogue").run();
     assert_eq!(*harness.state(), 1);
     // A pointer press on plain text in the body reaches the card.
-    let at = harness.get_by_label("Body text").rect().center();
+    let at = harness.rect_of_label("Body text").center();
     let pos = egui::pos2(at.x, at.y);
     harness.event(egui::Event::PointerMoved(pos));
     for pressed in [true, false] {
-        harness.event(egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(primary(pos, pressed));
         harness.run();
     }
     assert_eq!(*harness.state(), 2);
-    harness.get_by_role_and_label(Role::Button, "Inner").click();
-    harness.run();
+    harness.click(Role::Button, "Inner").run();
     assert_eq!(*harness.state(), 2);
 }
 
@@ -122,12 +107,12 @@ fn the_toggle_collapses_the_card() {
     );
     let toggle = harness.get_by_role_and_label(Role::Button, "Details Harvest");
     assert_eq!(toggle.accesskit_node().data().is_expanded(), Some(true));
-    assert!(harness.query_by_label("Forty percent").is_none());
+    assert!(!harness.shows_label("Forty percent"));
     toggle.click();
     harness.run();
     assert!(!*harness.state());
-    assert!(harness.query_by_label("Body text").is_none());
-    assert!(harness.query_by_label("Forty percent").is_some());
+    assert!(!harness.shows_label("Body text"));
+    assert!(harness.shows_label("Forty percent"));
 }
 
 // RC-CARD-4.2: a loading card draws placeholders in place of its body and is busy.
@@ -141,7 +126,7 @@ fn a_loading_card_hides_its_body() {
                 ui.label("Body text");
             });
     });
-    assert!(harness.query_by_label("Body text").is_none());
+    assert!(!harness.shows_label("Body text"));
     assert!(
         harness
             .get_by_role_and_label(Role::Region, "Weather")
@@ -174,12 +159,9 @@ fn a_narrow_card_moves_regions_behind_more() {
         );
     harness.run();
     assert_eq!(*harness.state(), Some(Presentation::Compact));
-    assert!(harness.query_by_label("Twelve trees").is_none());
-    harness
-        .get_by_role_and_label(Role::Button, "Show more Orchard row")
-        .click();
-    harness.run();
-    assert!(harness.query_by_label("Twelve trees").is_some());
+    assert!(!harness.shows_label("Twelve trees"));
+    harness.click(Role::Button, "Show more Orchard row").run();
+    assert!(harness.shows_label("Twelve trees"));
 }
 
 /// The card grid sample's state.
@@ -215,16 +197,12 @@ fn arrows_move_through_the_grid() {
         .with_size(egui::vec2(340.0, 400.0))
         .build_ui_state(bed_grid, Grid::default());
     harness.run();
-    harness.get_by_role_and_label(Role::Row, "North").focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Row, "North").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("South"));
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("West"));
-    harness.key_press(Key::Home);
-    harness.run();
+    harness.press(Key::Home).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("North"));
 }
 
@@ -235,10 +213,8 @@ fn up_in_the_first_row_stays() {
         .with_size(egui::vec2(340.0, 400.0))
         .build_ui_state(bed_grid, Grid::default());
     harness.run();
-    harness.get_by_role_and_label(Role::Row, "South").focus();
-    harness.run();
-    harness.key_press(Key::ArrowUp);
-    harness.run();
+    harness.focus(Role::Row, "South").run();
+    harness.press(Key::ArrowUp).run();
     assert_eq!(focused_label(&harness).as_deref(), Some("South"));
 }
 
@@ -249,12 +225,8 @@ fn typed_letters_move_through_the_grid() {
         .with_size(egui::vec2(340.0, 400.0))
         .build_ui_state(bed_grid, Grid::default());
     harness.run();
-    harness.get_by_role_and_label(Role::Row, "North").focus();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Row, "North")
-        .type_text("w");
-    harness.run();
+    harness.focus(Role::Row, "North").run();
+    harness.type_in(Role::Row, "North", "w").run();
     assert_eq!(focused_label(&harness).as_deref(), Some("West"));
 }
 
@@ -264,17 +236,10 @@ fn typed_letters_move_through_the_grid() {
 fn cards_open_until_some_are_selected() {
     let mut harness = Harness::new_ui_state(bed_grid, Grid::default());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Heading, "north")
-        .click();
-    harness.run();
+    harness.click(Role::Heading, "north").run();
     assert_eq!(harness.state().actions, vec!["north".to_owned()]);
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Select south")
-        .click();
-    harness.run();
-    harness.get_by_role_and_label(Role::Heading, "east").click();
-    harness.run();
+    harness.click(Role::CheckBox, "Select south").run();
+    harness.click(Role::Heading, "east").run();
     let selected: Vec<&str> = harness
         .state()
         .selection
@@ -469,9 +434,7 @@ fn media_spans_the_card_edge_to_edge() {
         (media.width() - (frame.width() - 2.0)).abs() < 0.01,
         "{media:?}"
     );
-    let title = harness
-        .get_by_role_and_label(Role::Heading, "Orchard row")
-        .rect();
+    let title = harness.rect_of(Role::Heading, "Orchard row");
     assert!(
         title.top() > media.top() && body.top() > title.top(),
         "media is not first"
@@ -518,7 +481,7 @@ fn the_header_row_keeps_its_order() {
         BTreeSet::new(),
     );
     harness.run();
-    let rect = |role: Role, label: &str| harness.get_by_role_and_label(role, label).rect();
+    let rect = |role: Role, label: &str| harness.rect_of(role, label);
     let row = [
         rect(Role::CheckBox, "Select North bed"),
         rect(Role::Button, "Pin"),
@@ -542,12 +505,8 @@ fn the_header_row_keeps_its_order() {
         BTreeSet::new(),
     );
     compact.run();
-    let toggle = compact
-        .get_by_role_and_label(Role::Button, "Details North bed")
-        .rect();
-    let more = compact
-        .get_by_role_and_label(Role::Button, "Show more North bed")
-        .rect();
+    let toggle = compact.rect_of(Role::Button, "Details North bed");
+    let more = compact.rect_of(Role::Button, "Show more North bed");
     assert!(toggle.right() <= more.left() + 0.5, "More ends the row");
     assert!(toggle.y_range().intersects(more.y_range()));
 }
@@ -567,9 +526,7 @@ fn the_toggle_chevron_turns_while_expanded() {
         });
         harness.run();
         let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-        let toggle = harness
-            .get_by_role_and_label(Role::Button, "Details Harvest")
-            .rect();
+        let toggle = harness.rect_of(Role::Button, "Details Harvest");
         let inside: Vec<egui::epaint::ClippedShape> = harness
             .output()
             .shapes

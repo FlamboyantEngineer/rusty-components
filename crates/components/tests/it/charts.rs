@@ -12,6 +12,8 @@ use rusty_components::{
     ScatterSeries, Sparkline,
 };
 
+use super::support::{Drive as _, primary};
+
 /// What a test keeps of the chart's last response.
 #[derive(Default)]
 struct Seen {
@@ -83,23 +85,16 @@ fn bar_values_are_named_images() {
 #[test]
 fn arrow_keys_move_between_values() {
     let mut harness = bar_harness(BarOrientation::Vertical);
-    harness
-        .get_by_role_and_label(Role::Image, "Apples, Q1: 42")
-        .focus();
-    harness.run();
+    harness.focus(Role::Image, "Apples, Q1: 42").run();
     assert_eq!(focused(&harness).as_deref(), Some("Apples, Q1: 42"));
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(focused(&harness).as_deref(), Some("Apples, Q2: 55"));
     // Pears has no Q2: down lands on the nearest of Q1 and Q3, the first of them.
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(focused(&harness).as_deref(), Some("Pears, Q1: 24"));
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     assert_eq!(focused(&harness).as_deref(), Some("Pears, Q3: 28"));
-    harness.key_press(Key::ArrowUp);
-    harness.run();
+    harness.press(Key::ArrowUp).run();
     assert_eq!(focused(&harness).as_deref(), Some("Apples, Q3: 61"));
     assert_eq!(harness.state().active, Some(("apples".to_owned(), 2)));
 }
@@ -108,15 +103,10 @@ fn arrow_keys_move_between_values() {
 #[test]
 fn horizontal_bars_turn_the_arrow_keys() {
     let mut harness = bar_harness(BarOrientation::Horizontal);
-    harness
-        .get_by_role_and_label(Role::Image, "Apples, Q1: 42")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.focus(Role::Image, "Apples, Q1: 42").run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(focused(&harness).as_deref(), Some("Apples, Q2: 55"));
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(focused(&harness).as_deref(), Some("Pears, Q1: 24"));
 }
 
@@ -124,33 +114,21 @@ fn horizontal_bars_turn_the_arrow_keys() {
 #[test]
 fn focused_value_shows_a_tooltip_until_escape() {
     let mut harness = bar_harness(BarOrientation::Vertical);
-    harness
-        .get_by_role_and_label(Role::Image, "Apples, Q1: 42")
-        .focus();
-    harness.run();
-    assert!(
-        harness.query_by_label("42").is_some(),
-        "the tooltip shows the value"
-    );
-    harness.key_press(Key::Escape);
-    harness.run();
-    assert!(
-        harness.query_by_label("42").is_none(),
-        "Escape closes the tooltip"
-    );
+    harness.focus(Role::Image, "Apples, Q1: 42").run();
+    assert!(harness.shows_label("42"), "the tooltip shows the value");
+    harness.press(Key::Escape).run();
+    assert!(!harness.shows_label("42"), "Escape closes the tooltip");
 }
 
 // RC-CHART-4.4: hovering a value makes it active and opens its tooltip.
 #[test]
 fn hovered_value_is_active() {
     let mut harness = bar_harness(BarOrientation::Vertical);
-    let bar = harness
-        .get_by_role_and_label(Role::Image, "Pears, Q3: 28")
-        .rect();
+    let bar = harness.rect_of(Role::Image, "Pears, Q3: 28");
     harness.hover_at(bar.center());
     harness.run();
     assert_eq!(harness.state().active, Some(("pears".to_owned(), 2)));
-    let value = harness.get_by_label("28").rect();
+    let value = harness.rect_of_label("28");
     assert!(
         value.max.y <= bar.min.y - 8.0,
         "the tooltip sits 8 px above the value, as the Tooltip places it"
@@ -207,20 +185,11 @@ fn legend_highlight_draws_the_series_last() {
 #[test]
 fn table_view_is_a_named_prose_table() {
     let mut harness = bar_harness(BarOrientation::Vertical);
-    harness
-        .get_by_role_and_label(Role::Button, "Show as table")
-        .click();
-    harness.run();
-    let figure = harness
-        .get_by_role_and_label(Role::Figure, "Crates sold")
-        .rect();
+    harness.click(Role::Button, "Show as table").run();
+    let figure = harness.rect_of(Role::Figure, "Crates sold");
     let _ = harness.get_by_role_and_label(Role::Table, "Crates sold");
-    let first = harness
-        .get_by_role_and_label(Role::ColumnHeader, "Category")
-        .rect();
-    let last = harness
-        .get_by_role_and_label(Role::ColumnHeader, "Pears")
-        .rect();
+    let first = harness.rect_of(Role::ColumnHeader, "Category");
+    let last = harness.rect_of(Role::ColumnHeader, "Pears");
     assert!(
         (last.max.x - first.min.x - figure.width()).abs() <= 1.0,
         "the columns span the chart's {figure:?}"
@@ -231,21 +200,16 @@ fn table_view_is_a_named_prose_table() {
 #[test]
 fn legend_hides_series_but_keeps_one() {
     let mut harness = bar_harness(BarOrientation::Vertical);
-    harness.get_by_role_and_label(Role::Button, "Pears").click();
-    harness.run();
+    harness.click(Role::Button, "Pears").run();
     assert_eq!(harness.state().hidden, vec!["pears".to_owned()]);
-    assert!(harness.query_by_label("Pears, Q1: 24").is_none());
-    harness
-        .get_by_role_and_label(Role::Button, "Apples")
-        .click();
-    harness.run();
+    assert!(!harness.shows_label("Pears, Q1: 24"));
+    harness.click(Role::Button, "Apples").run();
     assert_eq!(
         harness.state().hidden,
         vec!["pears".to_owned()],
         "Apples stays shown"
     );
-    harness.get_by_role_and_label(Role::Button, "Pears").click();
-    harness.run();
+    harness.click(Role::Button, "Pears").run();
     assert_eq!(
         harness.state().hidden,
         Vec::<String>::new(),
@@ -257,12 +221,8 @@ fn legend_hides_series_but_keeps_one() {
 #[test]
 fn legend_arrows_move_between_items() {
     let mut harness = bar_harness(BarOrientation::Vertical);
-    harness
-        .get_by_role_and_label(Role::Button, "Apples")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Button, "Apples").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(focused(&harness).as_deref(), Some("Pears"));
 }
 
@@ -271,10 +231,7 @@ fn legend_arrows_move_between_items() {
 #[test]
 fn table_view_lists_the_values() {
     let mut harness = bar_harness(BarOrientation::Vertical);
-    harness
-        .get_by_role_and_label(Role::Button, "Show as table")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Show as table").run();
     assert!(harness.state().table);
     let _ = harness.get_by_role_and_label(Role::Table, "Crates sold");
     let _ = harness.get_by_role_and_label(Role::ColumnHeader, "Pears");
@@ -331,11 +288,9 @@ fn line_chart_names_dated_points_and_skips_missing_ones() {
         Some("1 series, 2 values, from 31 to 40")
     );
     harness
-        .get_by_role_and_label(Role::Image, "Remaining, Mar 2, 2026: 40")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+        .focus(Role::Image, "Remaining, Mar 2, 2026: 40")
+        .run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(
         focused(&harness).as_deref(),
         Some("Remaining, Mar 4, 2026: 31")
@@ -384,12 +339,8 @@ fn points_can_be_left_out() {
     assert_eq!(circles(&chart(true)), 6);
     let mut harness = chart(false);
     assert_eq!(circles(&harness), 1, "only the value between two gaps");
-    harness
-        .get_by_role_and_label(Role::Image, "Level, 1: 3")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Image, "Level, 1: 3").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(focused(&harness).as_deref(), Some("Level, 2: 4"));
     assert_eq!(circles(&harness), 2, "the focused value shows its point");
 }
@@ -434,9 +385,7 @@ fn donut_slices_are_named_with_their_share() {
     );
     let _ = harness.get_by_role_and_label(Role::Image, "Pears: 45, 38%");
     // Apples, the first half of the ring, spans from the centre to the right edge.
-    let apples = harness
-        .get_by_role_and_label(Role::Image, "Apples: 60, 50%")
-        .rect();
+    let apples = harness.rect_of(Role::Image, "Apples: 60, 50%");
     let (centre, radius) = (egui::pos2(apples.min.x, apples.center().y), apples.width());
     // Pears runs from half a turn to seven eighths: hover the middle of its ring.
     let turn = std::f32::consts::TAU * 0.6875;
@@ -517,20 +466,13 @@ fn heatmap_days_are_named_and_moved_by_weeks() {
     let _ = harness.get_by_role_and_label(Role::Image, "Mar 9, 2026: No data");
     let _ = harness.get_by_role_and_label(Role::ListItem, "Not recorded");
     // RC-CHART-11.2: the scale shows above the days, as a legend does.
-    let scale = harness.get_by_role_and_label(Role::List, "Scale").rect();
-    let day = harness
-        .get_by_role_and_label(Role::Image, "Mar 1, 2026: 0")
-        .rect();
+    let scale = harness.rect_of(Role::List, "Scale");
+    let day = harness.rect_of(Role::Image, "Mar 1, 2026: 0");
     assert!(scale.max.y < day.min.y, "{scale:?} above {day:?}");
-    harness
-        .get_by_role_and_label(Role::Image, "Mar 1, 2026: 0")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Image, "Mar 1, 2026: 0").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(focused(&harness).as_deref(), Some("Mar 8, 2026: 7"));
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(focused(&harness).as_deref(), Some("Mar 9, 2026: No data"));
 }
 
@@ -605,9 +547,8 @@ fn an_empty_chart_keeps_its_legend() {
             .build_ui(chart);
         harness.run();
         for shown in [false, true] {
-            harness.get_by_role_and_label(Role::Button, "Alpha").click();
-            harness.run();
-            assert_eq!(harness.query_by_label("No data").is_none(), shown);
+            harness.click(Role::Button, "Alpha").run();
+            assert_eq!(!harness.shows_label("No data"), shown);
         }
     }
 }
@@ -644,20 +585,17 @@ fn a_wide_heatmap_scrolls_to_the_focused_day() {
     harness.run();
     let last = "Dec 31, 2025: 5";
     let room = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(260.0, 400.0));
-    let scale = harness.get_by_role_and_label(Role::List, "Scale").rect();
-    harness
-        .get_by_role_and_label(Role::Image, "Jan 1, 2025: 4")
-        .focus();
-    harness.run();
+    let scale = harness.rect_of(Role::List, "Scale");
+    harness.focus(Role::Image, "Jan 1, 2025: 4").run();
     harness.key_press(Key::End);
     for _ in 0..60 {
         harness.step();
     }
     assert_eq!(focused(&harness).as_deref(), Some(last));
-    let day = harness.get_by_role_and_label(Role::Image, last).rect();
+    let day = harness.rect_of(Role::Image, last);
     assert!(room.contains_rect(day), "{day:?}");
     assert_eq!(
-        harness.get_by_role_and_label(Role::List, "Scale").rect(),
+        harness.rect_of(Role::List, "Scale"),
         scale,
         "the scale does not scroll"
     );
@@ -685,18 +623,14 @@ fn escape_closes_the_tooltip_before_the_dialog() {
     for _ in 0..5 {
         harness.run();
     }
-    let bar = harness
-        .get_by_role_and_label(Role::Image, "Alpha, Q2: 42")
-        .rect();
+    let bar = harness.rect_of(Role::Image, "Alpha, Q2: 42");
     harness.event(egui::Event::PointerMoved(bar.center()));
     harness.run();
-    assert!(harness.query_by_label("42").is_some(), "the tooltip shows");
-    harness.key_press(Key::Escape);
-    harness.run();
-    assert!(harness.query_by_label("42").is_none(), "the tooltip closed");
+    assert!(harness.shows_label("42"), "the tooltip shows");
+    harness.press(Key::Escape).run();
+    assert!(!harness.shows_label("42"), "the tooltip closed");
     assert!(*harness.state(), "the dialog stays");
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert!(!*harness.state(), "the next Escape closes the dialog");
 }
 
@@ -714,8 +648,7 @@ fn focus_while_moving_on(chart: fn(&mut egui::Ui, i32)) -> [Option<String>; 2] {
         .focus();
     harness.run();
     for _ in 0..2 {
-        harness.key_press(Key::ArrowRight);
-        harness.run();
+        harness.press(Key::ArrowRight).run();
     }
     let before = focused(&harness);
     *harness.state_mut() = 1;
@@ -777,13 +710,9 @@ fn values_at_one_place_each_take_focus() {
                 .show(ui);
         });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Image, "Alpha, 1: 10")
-        .focus();
-    harness.run();
+    harness.focus(Role::Image, "Alpha, 1: 10").run();
     for name in ["Alpha, 1: 20", "Alpha, 1: 30", "Alpha, 2: 40"] {
-        harness.key_press(Key::ArrowRight);
-        harness.run();
+        harness.press(Key::ArrowRight).run();
         assert_eq!(focused(&harness).as_deref(), Some(name));
     }
 }
@@ -900,10 +829,7 @@ fn donut(table: bool) -> Harness<'static> {
         });
     harness.run();
     if table {
-        harness
-            .get_by_role_and_label(Role::Button, "Show as table")
-            .click();
-        harness.run();
+        harness.click(Role::Button, "Show as table").run();
     }
     harness
 }
@@ -934,7 +860,7 @@ fn chart_drawing_adds_no_nodes() {
     let bars = bar_harness(BarOrientation::Vertical);
     for label in ["Q1", "Q2", "Q3", "Goal", "0", "50"] {
         assert!(
-            bars.query_by_label(label).is_none(),
+            !bars.shows_label(label),
             "{label} is in the accessibility tree"
         );
     }
@@ -957,7 +883,7 @@ fn chart_drawing_adds_no_nodes() {
 
     let donut = donut(false);
     assert!(donut.query_by_label_contains("total").is_none());
-    assert!(donut.query_by_label("120").is_none());
+    assert!(!donut.shows_label("120"));
     assert_eq!(donut.get_all_by_role(Role::Image).count(), 3);
 }
 
@@ -1149,17 +1075,12 @@ fn only_the_keyboard_scrolls_to_a_value() {
             0.0,
         );
     harness.run_steps(4);
-    let bar = harness.get_by_label("Alpha, Q1: 50").rect();
+    let bar = harness.rect_of_label("Alpha, Q1: 50");
     assert!(bar.top() < 250.0 && bar.bottom() > 270.0, "{bar:?}");
     let at = egui::pos2(bar.center().x, bar.top() + 4.0);
     harness.event(egui::Event::PointerMoved(at));
     for pressed in [true, false] {
-        harness.event(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(primary(at, pressed));
         harness.run_steps(20);
     }
     assert!(
@@ -1168,8 +1089,7 @@ fn only_the_keyboard_scrolls_to_a_value() {
         harness.state()
     );
     assert_eq!(focused(&harness).as_deref(), Some("Alpha, Q1: 50"));
-    harness.key_press(Key::ArrowRight);
-    harness.run_steps(60);
+    harness.press(Key::ArrowRight).run_steps(60);
     assert_eq!(focused(&harness).as_deref(), Some("Alpha, Q2: 48"));
     assert!(*harness.state() > 1.0, "the arrow brings it into view");
 }
@@ -1242,9 +1162,7 @@ fn rc_chart_12_1_a_sparkline_draws_runs_dots_and_gaps() {
     );
     harness.run();
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
-    let image = harness
-        .get_by_role_and_label(Role::Image, "Sign-ins")
-        .rect();
+    let image = harness.rect_of(Role::Image, "Sign-ins");
     assert_eq!(image.size(), vec2(80.0, 24.0));
     let drawn = marks(&harness.output().shapes);
     let runs: Vec<usize> = drawn.lines.iter().map(|line| line.0.len()).collect();
@@ -1470,8 +1388,7 @@ fn rc_chart_4_1_series_colors_follow_their_place_and_tone() {
             .any(|(_, stroke)| stroke.color == theme.border_strong()),
         "the neutral tone takes the strong border"
     );
-    harness.get_by_role_and_label(Role::Button, "First").click();
-    harness.run();
+    harness.click(Role::Button, "First").run();
     assert_eq!(
         colors(&harness),
         [category(1), Tone::Success.color(&theme)],
@@ -1588,7 +1505,7 @@ fn a_lines_active_index_is_the_hosts() {
         (Key::ArrowRight, "Alpha, 3: 30", 0),
     ] {
         if key == Key::Home {
-            harness.get_by_label(name).focus();
+            harness.focus_label(name);
         } else {
             harness.key_press(key);
         }
