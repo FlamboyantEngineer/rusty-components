@@ -1087,14 +1087,30 @@ fn show_menu_placed_dyn(
         ui.set_min_width(min_width);
         // The popup's first pass is capped at egui's default area height (400).
         ui.set_max_height(room);
-        egui::ScrollArea::vertical()
-            .max_height(room)
-            .auto_shrink([true, true])
-            .show(ui, |ui| {
-                ui.set_min_width(min_width);
-                Level::new(close, &trigger).show(ui, size, content);
-            });
+        let level = Level::new(close, &trigger);
+        scrolling_rows(ui, (room, min_width), Some(level), size, content);
     })
+}
+
+/// The rows of a menu, at least `min_width` wide, scrolling past `room`: those of a popup's
+/// `level`, or without one those of a menu drawn in place.
+fn scrolling_rows(
+    ui: &mut Ui,
+    (room, min_width): (f32, f32),
+    level: Option<Level>,
+    size: Size,
+    content: &mut dyn FnMut(&mut Menu<'_>),
+) {
+    egui::ScrollArea::vertical()
+        .max_height(room)
+        .auto_shrink([true, true])
+        .show(ui, |ui| {
+            ui.set_min_width(min_width);
+            match level {
+                Some(level) => level.show(ui, size, content),
+                None => content(&mut Menu::new(ui, size)),
+            }
+        });
 }
 
 /// Where a menu that grows its anchor's band draws: ui-components' dock user menu over a panel
@@ -1175,16 +1191,8 @@ fn band_body(
         .show(ui, |ui| {
             ui.set_min_width(min_width);
             ui.set_max_width(min_width);
-            egui::ScrollArea::vertical()
-                .max_height(band.room.max(ui.spacing().interact_size.y))
-                .auto_shrink([true, true])
-                .show(ui, |ui| {
-                    ui.set_min_width(min_width);
-                    match level {
-                        Some(level) => level.show(ui, size, content),
-                        None => content(&mut Menu::new(ui, size)),
-                    }
-                });
+            let room = band.room.max(ui.spacing().interact_size.y);
+            scrolling_rows(ui, (room, min_width), level, size, content);
         })
         .response
         .rect;
@@ -1321,13 +1329,7 @@ fn show_context_dyn(
     show_popup(trigger, true, popup, &mut |ui| {
         ui.set_min_width(180.0);
         ui.set_max_height(room);
-        egui::ScrollArea::vertical()
-            .max_height(room)
-            .auto_shrink([true, true])
-            .show(ui, |ui| {
-                ui.set_min_width(180.0);
-                level.show(ui, Size::Md, content);
-            });
+        scrolling_rows(ui, (room, 180.0), Some(level), Size::Md, content);
     })
 }
 
@@ -1419,22 +1421,25 @@ impl DropdownMenu {
 /// Opens a menu when `response` is right-clicked, at the pointer, or, while it has focus, by
 /// Shift+F10 or the Context Menu key, below it (RC-MENU-4).
 pub fn context_menu<R>(response: &Response, content: impl FnOnce(&mut Menu<'_>) -> R) -> Option<R> {
-    let open_keys = context_menu_shortcut(&response.ctx, response.has_focus());
-    let keyed = Popup::is_id_open(&response.ctx, keyed_context_menu_id(response));
-    if open_keys || (keyed && !response.secondary_clicked()) {
-        keyed_context_menu(response, open_keys, content)
-    } else {
-        pointer_context_menu(response, content)
-    }
+    context_menu_keyed(response, response.has_focus(), content)
 }
 
 /// The context menu of `response` by the pointer alone, for a widget that reads the keys itself.
+/// With `on_first_row` the focus starts on its first row, as in one the keys open.
 pub(crate) fn pointer_context_menu<R>(
     response: &Response,
+    on_first_row: bool,
     content: impl FnOnce(&mut Menu<'_>) -> R,
 ) -> Option<R> {
     let mut content = Some(content);
     let mut inner = None;
+    if on_first_row && response.secondary_clicked() {
+        Opening::change(
+            &response.ctx,
+            Popup::default_response_id(response),
+            |opening| opening.start = Some(Start::First),
+        );
+    }
     show_context_dyn(response, Popup::context_menu(response), &mut |menu| {
         inner = content.take().map(|content| content(menu));
     })?;
@@ -1490,14 +1495,12 @@ pub(crate) fn keyed_context_menu<R>(
 
 /// The context menu of `response`, opened by the pointer (a secondary click, at the pointer) or,
 /// while `focused`, by Shift+F10 or the Context Menu key (below it), which it consumes
-/// (RC-MENU-4). While neither menu is open and nothing opens one it returns at once, so `content`
-/// (and the entries it builds) runs only while a menu is shown. Returns what `content` returned
-/// while a menu is open.
-#[cfg(any(feature = "data-views", feature = "conversation"))]
+/// (RC-MENU-4). While neither menu is open and nothing opens one it returns at once. Returns what
+/// `content` returned while a menu is open.
 pub(crate) fn context_menu_keyed<R>(
     response: &Response,
     focused: bool,
-    content: impl FnMut(&mut Menu<'_>) -> R,
+    content: impl FnOnce(&mut Menu<'_>) -> R,
 ) -> Option<R> {
     let open_keys = context_menu_shortcut(&response.ctx, focused);
     context_menu_opened(response, open_keys, content)
@@ -1509,20 +1512,18 @@ pub(crate) fn context_menu_keyed<R>(
 pub(crate) fn context_menu_opened<R>(
     response: &Response,
     open_keys: bool,
-    mut content: impl FnMut(&mut Menu<'_>) -> R,
+    content: impl FnOnce(&mut Menu<'_>) -> R,
 ) -> Option<R> {
     let ctx = &response.ctx;
-    let keyed_id = keyed_context_menu_id(response);
-    let pointer_open = Popup::is_id_open(ctx, Popup::default_response_id(response));
-    let keyed_open = Popup::is_id_open(ctx, keyed_id);
-    if !(response.secondary_clicked() || open_keys || pointer_open || keyed_open) {
-        return None;
-    }
-    let by_pointer = pointer_context_menu(response, &mut content);
-    let by_keys = keyed_context_menu(response, open_keys, &mut content);
-    match (by_pointer, by_keys) {
-        (Some(chosen), _) | (None, Some(chosen)) => Some(chosen),
-        (None, None) => None,
+    // One that closed since it last drew still has its focus to give back.
+    let open = |popup| Popup::is_id_open(ctx, popup) || Opening::get(ctx, popup).is_some();
+    let by_pointer = response.secondary_clicked();
+    if open_keys || (!by_pointer && open(keyed_context_menu_id(response))) {
+        keyed_context_menu(response, open_keys, content)
+    } else if by_pointer || open(Popup::default_response_id(response)) {
+        pointer_context_menu(response, false, content)
+    } else {
+        None
     }
 }
 
@@ -1846,6 +1847,27 @@ mod tests {
     use egui_kittest::{Harness, kittest::Queryable as _};
 
     use super::*;
+
+    // RC-MENU-4.1: a closed context menu makes no popup, however many widgets hang one on
+    // themselves, and one its host closed gives the focus back.
+    #[test]
+    fn a_closed_context_menu_keeps_nothing() {
+        let mut harness = Harness::new_ui(|ui| {
+            for index in 0..3 {
+                let row = ui.button(format!("Row {index}"));
+                context_menu(&row, |menu| menu.item("Rename"));
+            }
+        });
+        harness.run();
+        harness.get_by_label("Row 1").focus();
+        harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::F10);
+        harness.run();
+        assert!(harness.get_by_label("Rename").is_focused());
+        Popup::close_all(&harness.ctx);
+        harness.run();
+        assert!(harness.query_by_label("Rename").is_none());
+        assert!(harness.get_by_label("Row 1").is_focused());
+    }
 
     // RC-MENU-4: Shift+F10 on the focused widget opens its menu; while no menu is open the
     // entries are never built.
