@@ -10,6 +10,8 @@ use rusty_components::{
     TreeState,
 };
 
+use super::support::Drive as _;
+
 fn nodes() -> Vec<TreeNode> {
     vec![
         TreeNode::new("fruit", "Fruit").children(vec![
@@ -72,10 +74,7 @@ fn branches_expand_and_collapse() {
     let fruit = harness.get_by_role_and_label(Role::TreeItem, "Fruit");
     assert_eq!(fruit.accesskit_node().data().is_expanded(), Some(false));
     assert_eq!(fruit.accesskit_node().data().level(), Some(1));
-    harness
-        .get_by_role_and_label(Role::Button, "Expand Fruit")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Expand Fruit").run();
     assert!(harness.state().state.expanded.contains("fruit"));
     assert_eq!(
         harness
@@ -85,20 +84,10 @@ fn branches_expand_and_collapse() {
             .level(),
         Some(2)
     );
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Roots")
-        .click();
-    harness.run();
+    harness.click(Role::TreeItem, "Roots").run();
     harness.get_by_role_and_label(Role::TreeItem, "Beet");
-    harness
-        .get_by_role_and_label(Role::Button, "Collapse Fruit")
-        .click();
-    harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::TreeItem, "Apple")
-            .is_none()
-    );
+    harness.click(Role::Button, "Collapse Fruit").run();
+    assert!(!harness.shows(Role::TreeItem, "Apple"));
 }
 
 // RC-TREE-3.1: one tab stop; arrows, Right and Left, End and typeahead move between rows.
@@ -106,50 +95,19 @@ fn branches_expand_and_collapse() {
 fn keys_move_and_expand() {
     let mut harness = harness(|tree| tree);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Fruit")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::TreeItem, "Fruit").run();
+    harness.press(Key::ArrowRight).run();
     assert!(harness.state().state.expanded.contains("fruit"));
-    harness.key_press(Key::ArrowRight);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TreeItem, "Apple")
-            .is_focused()
-    );
-    harness.key_press(Key::ArrowDown);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TreeItem, "Pear")
-            .is_focused()
-    );
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TreeItem, "Fruit")
-            .is_focused()
-    );
-    harness.key_press(Key::End);
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TreeItem, "Remote")
-            .is_focused()
-    );
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Remote")
-        .type_text("r");
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TreeItem, "Roots")
-            .is_focused()
-    );
+    harness.press(Key::ArrowRight).run();
+    assert!(harness.has_focus(Role::TreeItem, "Apple"));
+    harness.press(Key::ArrowDown).run();
+    assert!(harness.has_focus(Role::TreeItem, "Pear"));
+    harness.press(Key::ArrowLeft).run();
+    assert!(harness.has_focus(Role::TreeItem, "Fruit"));
+    harness.press(Key::End).run();
+    assert!(harness.has_focus(Role::TreeItem, "Remote"));
+    harness.type_in(Role::TreeItem, "Remote", "r").run();
+    assert!(harness.has_focus(Role::TreeItem, "Roots"));
 }
 
 // RC-TREE-3.2, RC-TREE-3.3: presses select (replace) and Enter activates.
@@ -161,10 +119,7 @@ fn rows_select_and_activate() {
             .actions(true)
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Roots")
-        .click();
-    harness.run();
+    harness.click(Role::TreeItem, "Roots").run();
     assert!(harness.state().state.selected.contains("roots"));
     assert_eq!(
         harness
@@ -173,8 +128,7 @@ fn rows_select_and_activate() {
             .is_selected(),
         Some(true)
     );
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().actions, ["roots"]);
 }
 
@@ -193,17 +147,11 @@ fn checkboxes_propagate() {
         .expanded
         .insert("fruit".to_owned());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Select Fruit")
-        .click();
-    harness.run();
+    harness.click(Role::CheckBox, "Select Fruit").run();
     let selected = &harness.state().state.selected;
     assert!(selected.contains("apple") && selected.contains("pear") && selected.contains("fruit"));
     assert!(!selected.contains("plum"), "disabled rows stay out");
-    harness
-        .get_by_role_and_label(Role::CheckBox, "Select Pear")
-        .click();
-    harness.run();
+    harness.click(Role::CheckBox, "Select Pear").run();
     let selected = &harness.state().state.selected;
     assert!(!selected.contains("fruit"), "a branch follows its children");
     assert!(selected.contains("apple"));
@@ -217,22 +165,12 @@ fn filter_shows_matches_and_ancestors() {
     harness.run();
     harness.get_by_role_and_label(Role::TreeItem, "Roots");
     harness.get_by_role_and_label(Role::TreeItem, "Café root");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::TreeItem, "Fruit")
-            .is_none()
-    );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::TreeItem, "Beet")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::TreeItem, "Fruit"));
+    assert!(!harness.shows(Role::TreeItem, "Beet"));
     harness.state_mut().filter.clear();
     harness.run();
     assert!(
-        harness
-            .query_by_role_and_label(Role::TreeItem, "Beet")
-            .is_none(),
+        !harness.shows(Role::TreeItem, "Beet"),
         "the reader's expansion returns once the filter clears"
     );
 }
@@ -243,18 +181,14 @@ fn filter_shows_matches_and_ancestors() {
 fn branches_load_children() {
     let mut harness = harness(|tree| tree);
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Expand Remote")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Expand Remote").run_steps(3);
     assert_eq!(
         harness.state().loads,
         [("remote".to_owned(), LoadReason::Initial)]
     );
     harness.state_mut().error = Some("Could not read".to_owned());
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Retry").click();
-    harness.run();
+    harness.click(Role::Button, "Retry").run();
     assert_eq!(
         harness.state().loads.last(),
         Some(&("remote".to_owned(), LoadReason::Retry))
@@ -266,17 +200,12 @@ fn branches_load_children() {
 fn rows_rename_in_place() {
     let mut harness = harness(|tree| tree.renamable(true));
     harness.run();
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Roots")
-        .focus();
-    harness.run();
-    harness.key_press(Key::F2);
-    harness.run_steps(3);
+    harness.focus(Role::TreeItem, "Roots").run();
+    harness.press(Key::F2).run_steps(3);
     let field = harness.get_by_role_and_label(Role::TextInput, "Rename");
     field.type_text(" cellar ");
     harness.run();
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(
         harness.state().renamed,
         [("roots".to_owned(), "cellar".to_owned())]
@@ -297,11 +226,7 @@ fn reveal_reports_found_or_why_not() {
     harness.state_mut().reveal = Some(("roots".to_owned(), true));
     harness.run();
     assert_eq!(harness.state().revealed, Some(Ok(())));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TreeItem, "Roots")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::TreeItem, "Roots"));
 }
 
 // RC-TREE-4.1, RC-TREE-4.2: loading and empty trees show their notices.
@@ -331,10 +256,7 @@ fn row_menu_reports_the_entry() {
         .get_by_role_and_label(Role::TreeItem, "Roots")
         .click_secondary();
     harness.run();
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Rename Roots")
-        .click();
-    harness.run();
+    harness.click(Role::MenuItem, "Rename Roots").run();
     assert_eq!(
         harness.state().menu,
         [("roots".to_owned(), "rename".to_owned())]
@@ -439,36 +361,19 @@ fn pointer_and_keyboard_menus_preserve_selection_and_return_row_focus() {
             })
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Fruit")
-        .click();
-    harness.run();
+    harness.click(Role::TreeItem, "Fruit").run();
     harness
         .get_by_role_and_label(Role::TreeItem, "Roots")
         .click_secondary();
     harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MenuItem, "Unavailable")
-            .accesskit_node()
-            .is_disabled()
-    );
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MenuItem, "Details for Roots")
-            .is_focused()
-    );
-    harness.key_press(Key::Enter);
-    harness.run();
+    assert!(harness.is_disabled(Role::MenuItem, "Unavailable"));
+    assert!(harness.has_focus(Role::MenuItem, "Details for Roots"));
+    harness.press(Key::Enter).run();
     assert_eq!(
         harness.state().menu,
         [("roots".to_owned(), "info".to_owned())]
     );
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TreeItem, "Roots")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::TreeItem, "Roots"));
     assert_eq!(
         harness.state().state.selected,
         std::collections::BTreeSet::from(["fruit".to_owned()])
@@ -478,25 +383,11 @@ fn pointer_and_keyboard_menus_preserve_selection_and_return_row_focus() {
         (egui::Modifiers::SHIFT, Key::F10),
         (egui::Modifiers::NONE, Key::Menu),
     ] {
-        harness.key_press_modifiers(modifiers, key);
-        harness.run();
-        assert!(
-            harness
-                .get_by_role_and_label(Role::MenuItem, "Details for Roots")
-                .is_focused()
-        );
-        harness.key_press(Key::Escape);
-        harness.run();
-        assert!(
-            harness
-                .query_by_role_and_label(Role::MenuItem, "Details for Roots")
-                .is_none()
-        );
-        assert!(
-            harness
-                .get_by_role_and_label(Role::TreeItem, "Roots")
-                .is_focused()
-        );
+        harness.press_with(modifiers, key).run();
+        assert!(harness.has_focus(Role::MenuItem, "Details for Roots"));
+        harness.press(Key::Escape).run();
+        assert!(!harness.shows(Role::MenuItem, "Details for Roots"));
+        assert!(harness.has_focus(Role::TreeItem, "Roots"));
     }
     assert_eq!(harness.state().menu.len(), 1);
 }
@@ -508,26 +399,15 @@ fn keyboard_menu_chooses_a_command_without_expanding_a_branch() {
         tree.item_menu(|node| vec![("inspect".into(), format!("Inspect {}", node.text()))])
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Fruit")
-        .focus();
-    harness.run();
-    harness.key_press_modifiers(egui::Modifiers::SHIFT, Key::F10);
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Inspect Fruit")
-        .click();
-    harness.run();
+    harness.focus(Role::TreeItem, "Fruit").run();
+    harness.press_with(egui::Modifiers::SHIFT, Key::F10).run();
+    harness.click(Role::MenuItem, "Inspect Fruit").run();
     assert_eq!(
         harness.state().menu,
         [("fruit".to_owned(), "inspect".to_owned())]
     );
     assert!(!harness.state().state.expanded.contains("fruit"));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TreeItem, "Fruit")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::TreeItem, "Fruit"));
 }
 
 // RC-TREE-3.9: disabled and empty rows and nested buttons have no row menu.
@@ -543,10 +423,7 @@ fn menus_skip_empty_disabled_and_nested_controls() {
         })
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Expand Fruit")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Expand Fruit").run();
     for (role, name) in [
         (Role::TreeItem, "Roots"),
         (Role::TreeItem, "Plum"),
@@ -554,12 +431,7 @@ fn menus_skip_empty_disabled_and_nested_controls() {
     ] {
         harness.get_by_role_and_label(role, name).click_secondary();
         harness.run();
-        assert!(
-            harness
-                .query_by_role_and_label(Role::MenuItem, "Inspect")
-                .is_none(),
-            "{name}"
-        );
+        assert!(!harness.shows(Role::MenuItem, "Inspect"), "{name}");
     }
 }
 
@@ -569,10 +441,7 @@ fn a_space_in_a_search_does_not_select() {
     let mut harness = harness(|tree| tree.selection_mode(SelectionMode::Multiple));
     harness.state_mut().state.expanded.insert("roots".into());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Fruit")
-        .focus();
-    harness.run();
+    harness.focus(Role::TreeItem, "Fruit").run();
     for c in "cafe r".chars() {
         if c == ' ' {
             harness.key_down(Key::Space);
@@ -580,11 +449,7 @@ fn a_space_in_a_search_does_not_select() {
         harness.event(egui::Event::Text(c.to_string()));
         harness.run_steps(2);
     }
-    assert!(
-        harness
-            .get_by_role_and_label(Role::TreeItem, "Café root")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::TreeItem, "Café root"));
     assert!(harness.state().state.selected.is_empty());
 }
 
@@ -655,17 +520,13 @@ fn focused(harness: &Harness<'_, Grove>) -> Option<String> {
 }
 
 fn focus(harness: &mut Harness<'_, Grove>, id: &str) {
-    harness
-        .get_by_role_and_label(Role::TreeItem, &format!("Node {id}"))
-        .focus();
-    harness.run();
+    harness.focus(Role::TreeItem, &format!("Node {id}")).run();
 }
 
 fn tick(harness: &mut Harness<'_, Grove>, id: &str) {
     harness
-        .get_by_role_and_label(Role::CheckBox, &format!("Select Node {id}"))
-        .click();
-    harness.run();
+        .click(Role::CheckBox, &format!("Select Node {id}"))
+        .run();
 }
 
 fn checks(tree: Tree<'_>) -> Tree<'_> {
@@ -693,10 +554,7 @@ fn a_filter_opens_the_way_to_later_matches() {
     harness.state_mut().filter = "zed".to_owned();
     harness.run();
     assert_eq!(shown(&harness), ["a", "zed-1"]);
-    harness
-        .get_by_role_and_label(Role::Button, "Collapse Node a")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Collapse Node a").run();
     assert_eq!(shown(&harness), ["a"]);
     harness.state_mut().nodes[0].children.push(leaf("zed-2"));
     harness.state_mut().nodes[1].children.push(leaf("zed-3"));
@@ -726,10 +584,7 @@ fn a_disabled_branch_shows_the_children_it_is_opened_for() {
     harness.state_mut().state.expanded.insert("a".to_owned());
     harness.run();
     assert_eq!(shown(&harness), ["a", "zed", "e", "b"]);
-    harness
-        .get_by_role_and_label(Role::Button, "Collapse Node a")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Collapse Node a").run();
     assert_eq!(shown(&harness), ["a", "zed", "e", "b"]);
 }
 
@@ -763,14 +618,12 @@ fn selecting_all_never_claims_hidden_rows() {
     harness.state_mut().filter = "a1".to_owned();
     harness.run();
     focus(&mut harness, "a1");
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    harness.run();
+    harness.press_with(Modifiers::COMMAND, Key::A).run();
     assert_eq!(selected(&harness), ["a1"]);
 
     let mut harness = grove(nodes(), checks);
     focus(&mut harness, "a");
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    harness.run();
+    harness.press_with(Modifiers::COMMAND, Key::A).run();
     assert_eq!(selected(&harness), ["a", "a1", "a2", "a3", "b"]);
 }
 
@@ -809,10 +662,7 @@ fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
     harness.state_mut().state.expanded.insert("c".to_owned());
     harness.run();
     focus(&mut harness, "c2");
-    harness
-        .get_by_role_and_label(Role::Button, "Collapse Node c")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Collapse Node c").run();
     assert_eq!(focused(&harness).as_deref(), Some("Node c"));
     harness.state_mut().nodes.remove(2);
     harness.run();
@@ -820,8 +670,7 @@ fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
     harness.state_mut().nodes.pop();
     harness.run();
     assert_eq!(focused(&harness).as_deref(), Some("Node b"));
-    harness.key_press(Key::ArrowUp);
-    harness.run();
+    harness.press(Key::ArrowUp).run();
     assert_eq!(focused(&harness).as_deref(), Some("Node a"));
     harness.ctx.memory_mut(|memory| {
         memory.surrender_focus(memory.focused().expect("the row has focus"));
@@ -830,8 +679,7 @@ fn focus_moves_to_the_nearest_row_when_the_focused_one_goes() {
     harness.state_mut().nodes = vec![leaf("x"), leaf("b")];
     harness.run();
     assert_eq!(focused(&harness), None);
-    harness.key_press(Key::Tab);
-    harness.run();
+    harness.press(Key::Tab).run();
     assert_eq!(focused(&harness).as_deref(), Some("Node b"));
 }
 
@@ -856,14 +704,11 @@ fn a_replacing_tree_selects_ranges() {
         harness.run();
     };
     press(&mut harness, "a", Modifiers::NONE);
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(selected(&harness), ["b"]);
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
-    harness.run();
+    harness.press_with(Modifiers::SHIFT, Key::ArrowDown).run();
     assert_eq!(selected(&harness), ["b", "d"], "past the disabled row");
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowUp);
-    harness.run();
+    harness.press_with(Modifiers::SHIFT, Key::ArrowUp).run();
     assert_eq!(selected(&harness), ["b"]);
     press(&mut harness, "e", Modifiers::SHIFT);
     assert_eq!(selected(&harness), ["b", "d", "e"]);
@@ -879,14 +724,10 @@ fn a_press_acts_without_selecting() {
             .checkbox_selection(true)
             .actions(true)
     });
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Node b")
-        .click();
-    harness.run();
+    harness.click(Role::TreeItem, "Node b").run();
     assert_eq!(harness.state().actions, ["b"]);
     assert_eq!(selected(&harness), Vec::<&str>::new());
-    harness.key_press(Key::Space);
-    harness.run();
+    harness.press(Key::Space).run();
     assert_eq!(selected(&harness), ["b"]);
     tick(&mut harness, "a");
     assert_eq!(selected(&harness), ["a", "b"]);
@@ -901,30 +742,19 @@ fn a_rename_ends_when_its_row_goes() {
         tree.renamable(true)
     });
     focus(&mut harness, "b");
-    harness.key_press(Key::F2);
-    harness.run_steps(3);
-    harness
-        .get_by_role_and_label(Role::TextInput, "Rename")
-        .type_text("zz");
-    harness.run();
+    harness.press(Key::F2).run_steps(3);
+    harness.type_in(Role::TextInput, "Rename", "zz").run();
     let gone = harness.state_mut().nodes.remove(1);
     harness.run_steps(3);
     assert_eq!(focused(&harness).as_deref(), Some("Node c"));
     harness.state_mut().nodes.insert(1, gone);
     harness.run_steps(3);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::TextInput, "Rename")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::TextInput, "Rename"));
     assert_eq!(harness.state().renamed, []);
 }
 
 fn expansion_entry_disabled(harness: &Harness<'_, Lab>, label: &str) -> bool {
-    harness
-        .get_by_role_and_label(Role::MenuItem, label)
-        .accesskit_node()
-        .is_disabled()
+    harness.is_disabled(Role::MenuItem, label)
 }
 
 fn open_row_menu(harness: &mut Harness<'_, Lab>, row: &str) {
@@ -947,25 +777,15 @@ fn row_menus_expand_and_collapse_every_branch_by_default() {
     open_row_menu(&mut harness, "Remote");
     assert!(!expansion_entry_disabled(&harness, "Expand all"));
     assert!(expansion_entry_disabled(&harness, "Collapse all"));
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Expand all")
-        .click();
-    harness.run();
+    harness.click(Role::MenuItem, "Expand all").run();
     assert_eq!(expanded(&harness), ["fruit", "roots"]);
     harness.get_by_role_and_label(Role::TreeItem, "Beet");
     assert_eq!(harness.state().menu, []);
     open_row_menu(&mut harness, "Roots");
     assert!(expansion_entry_disabled(&harness, "Expand all"));
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Collapse all")
-        .click();
-    harness.run();
+    harness.click(Role::MenuItem, "Collapse all").run();
     assert_eq!(expanded(&harness), Vec::<String>::new());
-    assert!(
-        harness
-            .query_by_role_and_label(Role::TreeItem, "Beet")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::TreeItem, "Beet"));
 }
 
 // RC-TREE-3.10: the tree's entries follow the owner's after a separator and never reach
@@ -982,16 +802,10 @@ fn expansion_entries_follow_the_owner_entries() {
         .filter_map(|item| item.accesskit_node().label())
         .collect();
     assert_eq!(labels, ["Open Fruit", "Expand all", "Collapse all"]);
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Expand all")
-        .click();
-    harness.run();
+    harness.click(Role::MenuItem, "Expand all").run();
     assert_eq!(harness.state().menu, []);
     open_row_menu(&mut harness, "Fruit");
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Open Fruit")
-        .click();
-    harness.run();
+    harness.click(Role::MenuItem, "Open Fruit").run();
     assert_eq!(
         harness.state().menu,
         [("fruit".to_owned(), "open".to_owned())]
@@ -1004,11 +818,7 @@ fn expansion_menu_can_be_turned_off() {
     let mut harness = harness(|tree| tree.expansion_menu(false));
     harness.run();
     open_row_menu(&mut harness, "Fruit");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::MenuItem, "Expand all")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::MenuItem, "Expand all"));
 }
 
 // RC-TREE-3.10: while a filter shows its matches, Collapse all closes the ways it opened.
@@ -1018,15 +828,8 @@ fn collapse_all_closes_the_branches_a_filter_opened() {
     harness.state_mut().filter = "beet".to_owned();
     harness.run();
     open_row_menu(&mut harness, "Beet");
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Collapse all")
-        .click();
-    harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::TreeItem, "Beet")
-            .is_none()
-    );
+    harness.click(Role::MenuItem, "Collapse all").run();
+    assert!(!harness.shows(Role::TreeItem, "Beet"));
 }
 
 fn sized_small(tree: Tree<'_>) -> Tree<'_> {
@@ -1084,9 +887,7 @@ fn tree_sizes_and_picker_rows() {
     for (configure, height) in sizes {
         let mut harness = harness(configure);
         harness.run();
-        let row = harness
-            .get_by_role_and_label(Role::TreeItem, "Fruit")
-            .rect();
+        let row = harness.rect_of(Role::TreeItem, "Fruit");
         assert!((row.height() - height).abs() < 0.5, "{row:?} for {height}");
     }
     let theme = |harness: &Harness<'_, Lab>| rusty_components::Theme::of_ctx(&harness.ctx);
@@ -1153,7 +954,7 @@ fn long_trees_draw_only_the_rows_in_view() {
 
 /// The muted points drawn inside the expand button named `name`, and the glyph's side.
 fn expand_mark(harness: &Harness<'_, Lab>, name: &str) -> (Vec<egui::Pos2>, f32) {
-    let rect = harness.get_by_role_and_label(Role::Button, name).rect();
+    let rect = harness.rect_of(Role::Button, name);
     let inside: Vec<egui::epaint::ClippedShape> = harness
         .output()
         .shapes
@@ -1184,10 +985,7 @@ fn expand_buttons_draw_their_glyph() {
         let muted = rusty_components::Theme::of_ctx(&harness.ctx).muted();
         let (drawn, side) = expand_mark(&harness, "Expand Fruit");
         crate::drawing::assert_draws_glyph(&drawn, closed, side, muted, "collapsed");
-        harness
-            .get_by_role_and_label(Role::Button, "Expand Fruit")
-            .click();
-        harness.run();
+        harness.click(Role::Button, "Expand Fruit").run();
         harness.remove_cursor();
         harness.run();
         let (drawn, side) = expand_mark(&harness, "Collapse Fruit");
@@ -1212,10 +1010,7 @@ fn long_tree(count: usize, replace: bool) -> Harness<'static, TreeState> {
             TreeState::default(),
         );
     harness.run();
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Row 0")
-        .focus();
-    harness.run();
+    harness.focus(Role::TreeItem, "Row 0").run();
     harness
 }
 
@@ -1230,8 +1025,7 @@ fn tree_focus(harness: &Harness<'_, TreeState>) -> Option<(String, egui::Rect)> 
 fn a_tree_keeps_to_the_height_of_its_container() {
     for count in [50, 150] {
         let mut harness = long_tree(count, false);
-        harness.key_press(Key::End);
-        harness.run_steps(30);
+        harness.press(Key::End).run_steps(30);
         let (label, rect) = tree_focus(&harness).expect("a focused row");
         assert_eq!(label, format!("Row {}", count - 1));
         assert!(rect.bottom() <= 200.5, "{label} is at {rect:?}");
@@ -1244,8 +1038,7 @@ fn page_keys_move_by_a_view_of_tree_rows() {
     let mut harness = long_tree(50, false);
     let mut stops = Vec::new();
     for key in [Key::PageDown, Key::PageDown, Key::PageUp, Key::PageUp] {
-        harness.key_press(key);
-        harness.run_steps(30);
+        harness.press(key).run_steps(30);
         let (label, _) = tree_focus(&harness).expect("a focused row");
         stops.push(label);
     }
@@ -1265,8 +1058,7 @@ fn page_keys_move_by_a_view_of_tree_rows() {
 #[test]
 fn control_moves_the_focus_of_a_replacing_tree_alone() {
     let mut harness = long_tree(5, true);
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert!(harness.state().selected.contains("n1"));
     for (key, row) in [
         (Key::ArrowDown, "Row 2"),
@@ -1274,8 +1066,7 @@ fn control_moves_the_focus_of_a_replacing_tree_alone() {
         (Key::End, "Row 4"),
         (Key::Home, "Row 0"),
     ] {
-        harness.key_press_modifiers(Modifiers::COMMAND, key);
-        harness.run();
+        harness.press_with(Modifiers::COMMAND, key).run();
         assert_eq!(
             tree_focus(&harness).map(|(label, _)| label).as_deref(),
             Some(row)
@@ -1288,14 +1079,10 @@ fn control_moves_the_focus_of_a_replacing_tree_alone() {
 #[test]
 fn rc_tree_3_4_link_rows_act() {
     let mut harness = grove(vec![leaf("a").link(true), leaf("b")], |tree| tree);
-    harness
-        .get_by_role_and_label(Role::TreeItem, "Node a")
-        .click();
-    harness.run();
+    harness.click(Role::TreeItem, "Node a").run();
     assert_eq!(harness.state().actions, ["a"], "a press");
     focus(&mut harness, "a");
-    harness.key_press(Key::Enter);
-    harness.run();
+    harness.press(Key::Enter).run();
     assert_eq!(harness.state().actions, ["a", "a"], "and Enter");
 }
 
@@ -1387,17 +1174,14 @@ fn rc_tree_8_1_sections() {
         "extra small and strong"
     );
     focus(&mut harness, "z");
-    harness.key_press(Key::ArrowDown);
-    harness.run();
+    harness.press(Key::ArrowDown).run();
     assert_eq!(
         focused(&harness).as_deref(),
         Some("Node y"),
         "keys run across sections"
     );
-    harness.key_press(Key::ArrowUp);
-    harness.run();
-    harness.key_press(Key::ArrowUp);
-    harness.run();
+    harness.press(Key::ArrowUp).run();
+    harness.press(Key::ArrowUp).run();
     assert_eq!(
         focused(&harness).as_deref(),
         Some("Node x"),
@@ -1421,8 +1205,7 @@ fn a_toggling_tree_selects_ranges_and_escape_clears() {
     press(&mut harness, "c", Modifiers::NONE);
     press(&mut harness, "e", Modifiers::SHIFT);
     assert_eq!(selected(&harness), ["a", "c", "d", "e"]);
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowUp);
-    harness.run();
+    harness.press_with(Modifiers::SHIFT, Key::ArrowUp).run();
     assert_eq!(selected(&harness), ["a", "c", "d"]);
     press(&mut harness, "a", Modifiers::NONE);
     press(&mut harness, "b", Modifiers::SHIFT);
@@ -1430,8 +1213,7 @@ fn a_toggling_tree_selects_ranges_and_escape_clears() {
     let changes = harness.state().changes;
     press(&mut harness, "b", Modifiers::SHIFT);
     assert_eq!(harness.state().changes, changes, "nothing changed");
-    harness.key_press(Key::Escape);
-    harness.run();
+    harness.press(Key::Escape).run();
     assert_eq!(selected(&harness), Vec::<String>::new());
     assert_eq!(focused(&harness).as_deref(), Some("Node b"));
 }
@@ -1449,13 +1231,11 @@ fn a_shrinking_range_leaves_no_descendants_selected() {
     tick(&mut harness, "a");
     focus(&mut harness, "a");
     for expected in [&["a", "b", "b1", "b2"][..], &["a", "b", "b1", "b2", "c"]] {
-        harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
-        harness.run();
+        harness.press_with(Modifiers::SHIFT, Key::ArrowDown).run();
         assert_eq!(selected(&harness), expected);
     }
     for expected in [&["a", "b", "b1", "b2"][..], &["a"]] {
-        harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowUp);
-        harness.run();
+        harness.press_with(Modifiers::SHIFT, Key::ArrowUp).run();
         assert_eq!(selected(&harness), expected);
     }
 }

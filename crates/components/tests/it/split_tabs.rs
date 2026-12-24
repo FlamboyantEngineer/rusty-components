@@ -1,10 +1,12 @@
 //! Split tabs: views side by side or stacked, tabs moved between them (`specs/SPLIT-TABS.md`).
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, pos2};
+use egui::{Event, Key, Modifiers, Pos2, Rect, Role, pos2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use rusty_components::{
     DropPosition, Orientation, SplitTabs, SplitTabsDrop, SplitTabsMove, SplitTabsNode,
 };
+
+use super::support::{Drive as _, primary};
 
 type Layout = SplitTabsNode<&'static str>;
 
@@ -64,28 +66,18 @@ fn harness(layout: Layout) -> Harness<'static, Surface> {
 fn drag(harness: &mut Harness<'_, Surface>, from: Pos2, to: Pos2) {
     harness.event(Event::PointerMoved(from));
     harness.run();
-    harness.event(Event::PointerButton {
-        pos: from,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(from, true));
     harness.run();
     for step in 1..=8 {
         harness.event(Event::PointerMoved(from.lerp(to, step as f32 / 8.0)));
         harness.run();
     }
-    harness.event(Event::PointerButton {
-        pos: to,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(to, false));
     harness.run();
 }
 
 fn tab_rect(harness: &Harness<'_, Surface>, tab: &str) -> Rect {
-    harness.get_by_role_and_label(Role::Tab, tab).rect()
+    harness.rect_of(Role::Tab, tab)
 }
 
 // RC-SPLIT-TABS-1.2, 1.4: a tab moves beside a tab of another view; the emptied view closes and its
@@ -229,26 +221,16 @@ fn dragging_a_tab_to_an_edge_splits_the_view() {
 #[test]
 fn menu_splits_and_moves() {
     let mut harness = harness(two_views());
-    harness.get_by_role_and_label(Role::Tab, "Drafts").focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Split right")
-        .click();
-    harness.run();
+    harness.focus(Role::Tab, "Drafts").run();
+    harness.press_with(Modifiers::SHIFT, Key::F10).run();
+    harness.click(Role::MenuItem, "Split right").run();
     assert_eq!(
         tabs_of(&harness.state().layout),
         vec![vec!["Notes", "Ideas"], vec!["Drafts"], vec!["Later"]]
     );
-    harness.get_by_role_and_label(Role::Tab, "Notes").focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Move to next view")
-        .click();
-    harness.run();
+    harness.focus(Role::Tab, "Notes").run();
+    harness.press_with(Modifiers::SHIFT, Key::F10).run();
+    harness.click(Role::MenuItem, "Move to next view").run();
     assert_eq!(
         tabs_of(&harness.state().layout),
         vec![vec!["Ideas"], vec!["Drafts", "Notes"], vec!["Later"]]
@@ -259,10 +241,8 @@ fn menu_splits_and_moves() {
 #[test]
 fn closing_the_last_tab_closes_the_view() {
     let mut harness = harness(two_views());
-    harness.get_by_role_and_label(Role::Tab, "Later").focus();
-    harness.run();
-    harness.key_press(Key::Delete);
-    harness.run();
+    harness.focus(Role::Tab, "Later").run();
+    harness.press(Key::Delete).run();
     assert_eq!(harness.state().removed, vec!["Later"]);
     assert_eq!(
         tabs_of(&harness.state().layout),
@@ -307,10 +287,8 @@ fn closing_a_view_hands_its_focus_on() {
         ],
     ));
     let mut close = |tab: &str| {
-        harness.get_by_role_and_label(Role::Tab, tab).focus();
-        harness.run();
-        harness.key_press(Key::Delete);
-        harness.run();
+        harness.focus(Role::Tab, tab).run();
+        harness.press(Key::Delete).run();
         focused(&harness)
     };
     assert_eq!(close("Later").as_deref(), Some("Drafts"), "the view before");
@@ -324,33 +302,21 @@ fn closing_a_view_hands_its_focus_on() {
 #[test]
 fn closing_a_view_from_the_menu_or_by_its_mark() {
     let mut by_menu = harness(two_views());
-    by_menu.get_by_role_and_label(Role::Tab, "Later").focus();
-    by_menu.run();
-    by_menu.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    by_menu.run();
-    by_menu
-        .get_by_role_and_label(Role::MenuItem, "Close")
-        .click();
-    by_menu.run();
+    by_menu.focus(Role::Tab, "Later").run();
+    by_menu.press_with(Modifiers::SHIFT, Key::F10).run();
+    by_menu.click(Role::MenuItem, "Close").run();
     assert_eq!(by_menu.state().removed, vec!["Later"]);
     assert_eq!(focused(&by_menu).as_deref(), Some("Notes"));
 
     let mut elsewhere = harness(two_views());
-    elsewhere.get_by_role_and_label(Role::Tab, "Drafts").click();
-    elsewhere.run();
-    elsewhere.get_by_role_and_label(Role::Tab, "Drafts").focus();
-    elsewhere.run();
+    elsewhere.click(Role::Tab, "Drafts").run();
+    elsewhere.focus(Role::Tab, "Drafts").run();
     let later = tab_rect(&elsewhere, "Later");
     let mark = later.right_center() - egui::vec2(14.0, 0.0);
     // At once: a press held for long is no click.
     elsewhere.event(Event::PointerMoved(mark));
     for pressed in [true, false] {
-        elsewhere.event(Event::PointerButton {
-            pos: mark,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
+        elsewhere.event(primary(mark, pressed));
     }
     elsewhere.run();
     assert_eq!(elsewhere.state().removed, vec!["Later"]);
@@ -379,8 +345,7 @@ fn many_views_in_a_row_keep_their_room() {
     let splitter = harness.get_all_by_role(Role::Splitter).next();
     splitter.expect("a splitter between the views").focus();
     harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     let after = tab_rect(&harness, "B").left();
     assert!(after > lefts[1] + 10.0, "{after} from {}", lefts[1]);
     assert!((tab_rect(&harness, "C").left() - lefts[2]).abs() < 2.0);

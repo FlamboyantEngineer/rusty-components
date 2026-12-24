@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, Shape, pos2};
+use egui::{Event, Key, Modifiers, Pos2, Role, Shape, pos2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -13,6 +13,8 @@ use rusty_components::{
     Date, SelectionMode, Timeline, TimelineChange, TimelineChangeKind, TimelineDependency,
     TimelineItem, TimelineRow, TimelineScale, TimelineView,
 };
+
+use super::support::{Drive as _, primary};
 
 fn day(text: &str) -> Date {
     Date::parse(text).expect("a date")
@@ -162,20 +164,10 @@ fn collapsing_a_group_hides_its_rows_and_items() {
     // RC-TIMELINE-1.4
     let mut harness = timeline(plan());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Design")
-        .click();
-    harness.run();
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Interviews")
-            .is_none()
-    );
+    harness.click(Role::Button, "Design").run();
+    assert!(!harness.shows(Role::Button, "Interviews"));
     harness.get_by_role_and_label(Role::Button, "Release");
-    harness
-        .get_by_role_and_label(Role::Button, "Design")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Design").run();
     harness.get_by_role_and_label(Role::Button, "Interviews");
 }
 
@@ -187,37 +179,26 @@ fn arrows_move_items_by_a_unit_and_shift_moves_a_bars_end() {
         ..plan()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Interviews")
-        .focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Button, "Interviews").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(
         days(&harness, "interviews"),
         (day("2026-03-09"), day("2026-03-13"))
     );
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowLeft);
-    harness.run();
+    harness.press_with(Modifiers::SHIFT, Key::ArrowLeft).run();
     assert_eq!(
         days(&harness, "interviews"),
         (day("2026-03-09"), day("2026-03-09"))
     );
     // The end never goes before the start.
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowLeft);
-    harness.run();
+    harness.press_with(Modifiers::SHIFT, Key::ArrowLeft).run();
     assert_eq!(harness.state().changes.len(), 2);
 
     // A milestone moves but has no end to change.
-    harness
-        .get_by_role_and_label(Role::Button, "Release")
-        .focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Button, "Release").run();
+    harness.press_with(Modifiers::SHIFT, Key::ArrowRight).run();
     assert_eq!(harness.state().changes.len(), 2);
-    harness.key_press(Key::ArrowLeft);
-    harness.run();
+    harness.press(Key::ArrowLeft).run();
     assert_eq!(
         days(&harness, "release"),
         (day("2026-03-09"), day("2026-03-09"))
@@ -232,20 +213,13 @@ fn read_only_items_and_refused_resizes_stay_put() {
         ..plan()
     });
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Notes").focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Button, "Notes").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(harness.state().changes, Vec::<TimelineChange>::new());
-    harness
-        .get_by_role_and_label(Role::Button, "Interviews")
-        .focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Button, "Interviews").run();
+    harness.press_with(Modifiers::SHIFT, Key::ArrowRight).run();
     assert_eq!(harness.state().changes, Vec::<TimelineChange>::new());
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(
         days(&harness, "interviews"),
         (day("2026-03-03"), day("2026-03-07"))
@@ -253,12 +227,7 @@ fn read_only_items_and_refused_resizes_stay_put() {
 }
 
 fn press(harness: &Harness<'_, Plan>, at: Pos2, pressed: bool) {
-    harness.event(Event::PointerButton {
-        pos: at,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(at, pressed));
 }
 
 fn drag(harness: &mut Harness<'_, Plan>, from: Pos2, to: Pos2) {
@@ -280,9 +249,7 @@ fn dragging_moves_by_whole_days_and_reports_once() {
     // RC-TIMELINE-2.1
     let mut harness = timeline(plan());
     harness.run();
-    let rect = harness
-        .get_by_role_and_label(Role::Button, "Sketches")
-        .rect();
+    let rect = harness.rect_of(Role::Button, "Sketches");
     let from = rect.center();
     drag(&mut harness, from, from + egui::vec2(64.0, 0.0));
     assert_eq!(harness.state().changes.len(), 1);
@@ -297,9 +264,7 @@ fn dragging_moves_by_whole_days_and_reports_once() {
     );
 
     // The end handle moves the last day only.
-    let rect = harness
-        .get_by_role_and_label(Role::Button, "Sketches")
-        .rect();
+    let rect = harness.rect_of(Role::Button, "Sketches");
     let end = pos2(rect.max.x - 2.0, rect.center().y);
     drag(&mut harness, end, end + egui::vec2(32.0, 0.0));
     assert_eq!(
@@ -308,10 +273,7 @@ fn dragging_moves_by_whole_days_and_reports_once() {
     );
 
     // A quick press that barely moves is a press.
-    let from = harness
-        .get_by_role_and_label(Role::Button, "Sketches")
-        .rect()
-        .center();
+    let from = harness.rect_of(Role::Button, "Sketches").center();
     harness.event(Event::PointerMoved(from));
     harness.run();
     press(&harness, from, true);
@@ -330,33 +292,18 @@ fn presses_select_one_item_or_several() {
     // RC-TIMELINE-2.4
     let mut harness = timeline(plan());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Interviews")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Release")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Interviews").run();
+    harness.click(Role::Button, "Release").run();
     assert_eq!(
         harness.state().selection,
         BTreeSet::from(["release".to_owned()])
     );
-    harness
-        .get_by_role_and_label(Role::Button, "Release")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Release").run();
     assert_eq!(harness.state().selection, BTreeSet::new());
 
     harness.state_mut().mode = SelectionMode::Multiple;
-    harness
-        .get_by_role_and_label(Role::Button, "Interviews")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Release")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Interviews").run();
+    harness.click(Role::Button, "Release").run();
     assert_eq!(
         harness.state().selection,
         BTreeSet::from(["interviews".to_owned(), "release".to_owned()])
@@ -407,10 +354,7 @@ fn the_table_view_lists_items_in_row_order_with_their_days() {
     harness.get_by_role_and_label(Role::Cell, "50%");
     harness.get_by_role_and_label(Role::Cell, "Research");
     // Item sorts.
-    harness
-        .get_by_role_and_label(Role::ColumnHeader, "Item")
-        .click();
-    harness.run();
+    harness.click(Role::ColumnHeader, "Item").run();
     harness.run();
     assert_eq!(
         row_headers(&harness),
@@ -432,10 +376,7 @@ fn the_table_view_shares_the_selection() {
             .is_selected()
     };
     assert_eq!(selected(&harness, "Sketches"), Some(true));
-    harness
-        .get_by_role_and_label(Role::RowHeader, "Release")
-        .click();
-    harness.run();
+    harness.click(Role::RowHeader, "Release").run();
     harness.run();
     let only: BTreeSet<String> = ["release".to_owned()].into();
     assert_eq!(harness.state().selection, only, "single selection replaces");
@@ -496,13 +437,9 @@ fn items_on_days_out_of_range_are_left_out() {
     let mut harness = timeline(plan);
     harness.step();
     for label in ["Interviews", "Sketches", "Release"] {
-        assert!(
-            harness
-                .query_by_role_and_label(Role::Button, label)
-                .is_none()
-        );
+        assert!(!harness.shows(Role::Button, label));
     }
-    let notes = harness.get_by_role_and_label(Role::Button, "Notes").rect();
+    let notes = harness.rect_of(Role::Button, "Notes");
     assert!(notes.left() < 1200.0, "the axis fits the items that show");
 }
 
@@ -519,10 +456,7 @@ fn an_unreadable_range_shows_the_items() {
             ..plan()
         });
         harness.run();
-        let from = harness
-            .get_by_role_and_label(Role::Button, "Interviews")
-            .rect()
-            .center();
+        let from = harness.rect_of(Role::Button, "Interviews").center();
         drag(&mut harness, from, from + egui::vec2(64.0, 0.0));
         assert_eq!(
             days(&harness, "interviews"),
@@ -533,10 +467,7 @@ fn an_unreadable_range_shows_the_items() {
 
 /// Presses the middle of `label` and moves it 96 px on, leaving the button down.
 fn hold_drag(harness: &mut Harness<'_, Plan>, label: &str) -> Pos2 {
-    let from = harness
-        .get_by_role_and_label(Role::Button, label)
-        .rect()
-        .center();
+    let from = harness.rect_of(Role::Button, label).center();
     let to = from + egui::vec2(96.0, 0.0);
     harness.event(Event::PointerMoved(from));
     harness.run();
@@ -591,9 +522,7 @@ fn a_drag_ends_with_the_chart() {
     // RC-TIMELINE-2.1: let go while the table shows, the drag leaves nothing behind.
     let mut harness = timeline(plan());
     harness.run();
-    let before = harness
-        .get_by_role_and_label(Role::Button, "Sketches")
-        .rect();
+    let before = harness.rect_of(Role::Button, "Sketches");
     let at = hold_drag(&mut harness, "Sketches");
     harness.state_mut().view = TimelineView::Table;
     harness.run();
@@ -602,12 +531,7 @@ fn a_drag_ends_with_the_chart() {
     harness.state_mut().view = TimelineView::Chart;
     harness.run();
     harness.run();
-    assert_eq!(
-        harness
-            .get_by_role_and_label(Role::Button, "Sketches")
-            .rect(),
-        before
-    );
+    assert_eq!(harness.rect_of(Role::Button, "Sketches"), before);
     assert_eq!(harness.state().changes, []);
 }
 
@@ -629,17 +553,9 @@ fn a_press_gives_an_item_focus_for_its_keys() {
     // RC-TIMELINE-2.4
     let mut harness = timeline(plan());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Interviews")
-        .click();
-    harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Interviews")
-            .is_focused()
-    );
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.click(Role::Button, "Interviews").run();
+    assert!(harness.has_focus(Role::Button, "Interviews"));
+    harness.press(Key::ArrowRight).run();
     assert_eq!(
         days(&harness, "interviews"),
         (day("2026-03-03"), day("2026-03-07"))
@@ -690,15 +606,8 @@ fn a_placeholder_date_does_not_stretch_the_axis() {
         }
         let mut harness = timeline(plan);
         harness.run();
-        assert!(
-            harness
-                .query_by_role_and_label(Role::Button, "Far")
-                .is_none()
-        );
-        harness
-            .get_by_role_and_label(Role::Button, "Interviews")
-            .rect()
-            .left()
+        assert!(!harness.shows(Role::Button, "Far"));
+        harness.rect_of(Role::Button, "Interviews").left()
     };
     let near = left(None);
     for far in ["0002-02-01", "9998-11-30"] {
@@ -725,16 +634,8 @@ fn a_drag_in_a_timeline_disabled_under_it_reports_nothing() {
             (plan(), true),
         );
     harness.run();
-    let from = harness
-        .get_by_role_and_label(Role::Button, "Sketches")
-        .rect()
-        .center();
-    let button = |pos, pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
+    let from = harness.rect_of(Role::Button, "Sketches").center();
+    let button = |pos, pressed| primary(pos, pressed);
     harness.event(Event::PointerMoved(from));
     harness.run();
     harness.event(button(from, true));
@@ -751,9 +652,7 @@ fn a_drag_in_a_timeline_disabled_under_it_reports_nothing() {
     assert_eq!(harness.state().0.changes, []);
     harness.state_mut().1 = true;
     harness.run();
-    let after = harness
-        .get_by_role_and_label(Role::Button, "Sketches")
-        .rect();
+    let after = harness.rect_of(Role::Button, "Sketches");
     assert!((after.center().x - from.x).abs() < 0.5);
 }
 
@@ -858,9 +757,7 @@ fn rc_timeline_1_8_today_is_a_line_in_the_middle_of_its_day() {
         .tokens
         .danger
         .color();
-    let interviews = harness
-        .get_by_role_and_label(Role::Button, "Interviews")
-        .rect();
+    let interviews = harness.rect_of(Role::Button, "Interviews");
     // Interviews runs over the five days from Mar 2; today is Mar 4, its third.
     let day_width = interviews.width() / 5.0;
     // A connector into an item that starts too early is drawn in the danger tone too, thinner.
@@ -912,12 +809,7 @@ fn rc_timeline_3_2_the_table_view_builds_no_chart() {
         Vec::new(),
         "no connectors"
     );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Interviews")
-            .is_none(),
-        "no bars"
-    );
+    assert!(!harness.shows(Role::Button, "Interviews"), "no bars");
 }
 
 #[test]

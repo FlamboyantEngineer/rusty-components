@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, Ui, Vec2, pos2, vec2};
+use egui::{Event, Key, Modifiers, Pos2, Rect, Role, Ui, Vec2, pos2, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
@@ -20,6 +20,8 @@ use rusty_components::{
     ToolbarRow, ZoomControl, build_search_snippet, describe_relative_time, fixed_split,
     move_grid_size, overview_segments, pagination_items,
 };
+
+use super::support::{Drive as _, primary, wheel_event};
 
 /// A window of `width` by `height` around `draw`.
 fn app<S: 'static>(
@@ -58,20 +60,14 @@ fn tab_walk<S>(harness: &mut Harness<'_, S>, presses: usize, back: bool) -> Vec<
             } else {
                 Modifiers::NONE
             };
-            harness.key_press_modifiers(modifiers, Key::Tab);
-            harness.run_steps(3);
+            harness.press_with(modifiers, Key::Tab).run_steps(3);
             focused(harness).unwrap_or_else(|| "nothing".to_owned())
         })
         .collect()
 }
 
 fn button(at: Pos2, pressed: bool) -> Event {
-    Event::PointerButton {
-        pos: at,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    }
+    primary(at, pressed)
 }
 
 /// Presses at the first point and moves through the others, still holding.
@@ -137,8 +133,8 @@ fn a_finger_drops_a_tab() {
             }
         },
     );
-    let from = harness.get_by_role_and_label(Role::Tab, "One").rect();
-    let onto = harness.get_by_role_and_label(Role::Tab, "Three").rect();
+    let from = harness.rect_of(Role::Tab, "One");
+    let onto = harness.rect_of(Role::Tab, "Three");
     let end = pos2(onto.right() - 4.0, onto.center().y);
     hold_along(&mut harness, &[from.center(), end]);
     lift_finger(&mut harness, end);
@@ -172,8 +168,8 @@ fn a_finger_drops_a_tab_in_another_view() {
             },
         );
     });
-    let from = harness.get_by_role_and_label(Role::Tab, "A").rect();
-    let end = harness.get_by_label("panel C").rect().center() + vec2(100.0, 80.0);
+    let from = harness.rect_of(Role::Tab, "A");
+    let end = harness.rect_of_label("panel C").center() + vec2(100.0, 80.0);
     hold_along(&mut harness, &[from.center(), end]);
     lift_finger(&mut harness, end);
     let view = harness.state().group_of(&"A").map(|group| group.id.clone());
@@ -188,8 +184,8 @@ fn a_finger_drops_a_step() {
     let mut harness = app(700.0, 600.0, steps, move |ui, steps| {
         StepListEditor::new("steps", &columns).show(ui, steps);
     });
-    let from = harness.get_by_label("Move step 1").rect().center();
-    let end = harness.get_by_label("Move step 3").rect().center();
+    let from = harness.rect_of_label("Move step 1").center();
+    let end = harness.rect_of_label("Move step 3").center();
     hold_along(&mut harness, &[from, end]);
     lift_finger(&mut harness, end);
     let ids: Vec<&str> = harness
@@ -219,8 +215,8 @@ fn a_finger_drops_a_file() {
             moves.extend(shown.moved);
         },
     );
-    let from = harness.get_by_label("Move one").rect().center();
-    let end = harness.get_by_label("Move three").rect().center();
+    let from = harness.rect_of_label("Move one").center();
+    let end = harness.rect_of_label("Move three").center();
     hold_along(&mut harness, &[from, end]);
     lift_finger(&mut harness, end);
     let moves = &harness.state().1;
@@ -241,8 +237,7 @@ fn two_zoom_controls_are_apart() {
     sliders[0].focus();
     drop(sliders);
     harness.run_steps(3);
-    harness.key_press(Key::ArrowRight);
-    harness.run_steps(3);
+    harness.press(Key::ArrowRight).run_steps(3);
     assert_eq!(*harness.state(), (125.0, 100.0));
 }
 
@@ -366,13 +361,11 @@ fn a_region_that_sticks_lets_its_bar_leave_the_bottom() {
     thumb.focus();
     harness.run_steps(2);
     for pages in 1..=3_u8 {
-        harness.key_press(Key::PageUp);
-        harness.run_steps(4);
+        harness.press(Key::PageUp).run_steps(4);
         let expected = bottom - f32::from(pages) * 300.0;
         assert!((harness.state().offset - expected).abs() < 1.0);
     }
-    harness.key_press(Key::End);
-    harness.run_steps(4);
+    harness.press(Key::End).run_steps(4);
     assert!((harness.state().offset - bottom).abs() < 1.0);
     // Back at the bottom it sticks again.
     harness.state_mut().lines = 90;
@@ -444,9 +437,9 @@ fn a_long_list_holds_still_after_a_jump() {
     harness.run_steps(30);
     *harness.state_mut() = Some("r100");
     harness.run_steps(3);
-    let place = harness.get_by_label("row 100").rect().center().y;
+    let place = harness.rect_of_label("row 100").center().y;
     harness.run_steps(60);
-    let later = harness.get_by_label("row 100").rect().center().y;
+    let later = harness.rect_of_label("row 100").center().y;
     assert!((place - later).abs() < 1.0, "{place} -> {later}");
 }
 
@@ -461,7 +454,7 @@ fn below_a_cell(mut draw: impl FnMut(&mut Ui) + 'static) -> Rect {
             ui.add(Button::new("after"));
         });
     });
-    harness.get_by_label("after").rect()
+    harness.rect_of_label("after")
 }
 
 /// The same in the body of an open disclosure.
@@ -475,7 +468,7 @@ fn below_a_disclosure(mut draw: impl FnMut(&mut Ui) + 'static) -> Rect {
         });
     });
     harness.run_steps(40);
-    harness.get_by_label("after").rect()
+    harness.rect_of_label("after")
 }
 
 // RC-LAYOUT-1.5: a widget that fills its space takes the window's height where the
@@ -855,12 +848,10 @@ fn home_collapses_a_collapsible_pane() {
     assert_eq!(range(&harness), (Some(4.0), Some(75.0)));
     harness.get_by_role(Role::Splitter).focus();
     harness.run_steps(2);
-    harness.key_press(Key::Home);
-    harness.run_steps(2);
+    harness.press(Key::Home).run_steps(2);
     expect_sizes(&harness, "Home", &[4.0, 96.0]);
     assert!(harness.state().state.is_collapsed("side"));
-    harness.key_press(Key::End);
-    harness.run_steps(2);
+    harness.press(Key::End).run_steps(2);
     expect_sizes(&harness, "End", &[75.0, 25.0]);
     assert!(!harness.state().state.is_collapsed("side"));
 }
@@ -877,8 +868,7 @@ fn the_ends_collapse_the_pane_they_shut() {
     );
     harness.get_by_role(Role::Splitter).focus();
     harness.run_steps(2);
-    harness.key_press(Key::End);
-    harness.run_steps(2);
+    harness.press(Key::End).run_steps(2);
     expect_sizes(&harness, "End", &[100.0, 0.0]);
     let mut harness = split(
         600.0,
@@ -893,8 +883,7 @@ fn the_ends_collapse_the_pane_they_shut() {
     );
     harness.get_by_role(Role::Splitter).focus();
     harness.run_steps(2);
-    harness.key_press(Key::Home);
-    harness.run_steps(2);
+    harness.press(Key::Home).run_steps(2);
     expect_sizes(&harness, "Home", &[32.0, 100.0]);
 }
 
@@ -942,8 +931,7 @@ fn a_splitter_between_views_keeps_focus() {
     harness.get_by_role(Role::Splitter).focus();
     harness.run_steps(3);
     for share in [55.0, 60.0, 65.0] {
-        harness.key_press(Key::ArrowRight);
-        harness.run_steps(3);
+        harness.press(Key::ArrowRight).run_steps(3);
         assert_eq!(shares(&harness), [share, 100.0 - share]);
         assert!(harness.get_by_role(Role::Splitter).is_focused());
     }
@@ -968,10 +956,8 @@ fn a_splitter_between_views_keeps_focus() {
 
 /// Focuses the button `name`, presses Enter, and returns what has focus once all settled.
 fn focus_after_enter<S>(harness: &mut Harness<'_, S>, name: &str) -> Option<String> {
-    harness.get_by_role_and_label(Role::Button, name).focus();
-    harness.run_steps(2);
-    harness.key_press(Key::Enter);
-    harness.run_steps(20);
+    harness.focus(Role::Button, name).run_steps(2);
+    harness.press(Key::Enter).run_steps(20);
     focused(harness)
 }
 
@@ -988,10 +974,7 @@ fn a_dock_hands_the_focus_on() {
     let after = focus_after_enter(&mut harness, "Beta");
     assert_eq!(after.as_deref(), Some("Beta"));
     harness.get_by_role_and_label(Role::Tab, "Beta");
-    harness
-        .get_by_role_and_label(Role::Button, "inside")
-        .focus();
-    harness.run_steps(2);
+    harness.focus(Role::Button, "inside").run_steps(2);
     DockPanel::close(&harness.ctx, DockPanel::id_of("dock"));
     harness.run_steps(4);
     assert_eq!(focused(&harness).as_deref(), Some("Beta"));
@@ -1114,12 +1097,7 @@ fn next_keeps_focus_on_the_last_slide() {
     });
     let after = focus_after_enter(&mut harness, "Next slide");
     assert_eq!(after.as_deref(), Some("Next slide"));
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Next slide")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(harness.is_disabled(Role::Button, "Next slide"));
 }
 
 // RC-COMMENT-THREAD-1.3: Resolve keeps focus as it turns into Reopen, and Retry gives it to a
@@ -1327,7 +1305,7 @@ fn only_a_drag_across_the_slides_swipes() {
     ] {
         let mut harness = slides();
         let start = if from_button {
-            harness.get_by_label("Open 2").rect().center()
+            harness.rect_of_label("Open 2").center()
         } else {
             middle
         };
@@ -1355,7 +1333,7 @@ fn a_scroll_thumb_stays_with_the_pointer() {
         });
         let thumb = |harness: &Harness<'_, f32>| {
             let name = "Scroll vertically";
-            harness.get_by_role_and_label(Role::ScrollBar, name).rect()
+            harness.rect_of(Role::ScrollBar, name)
         };
         let before = thumb(&harness);
         let grab = before.center();
@@ -1415,7 +1393,7 @@ fn resting_widgets_ask_for_no_frames() {
         .all_styles_mut(|style| style.animation_time = 0.1);
     let next = next_frame(&mut harness);
     assert!((55.0..60.0).contains(&next), "carousel {next}");
-    let start = harness.get_by_label("Next slide").rect().center();
+    let start = harness.rect_of_label("Next slide").center();
     harness.hover_at(start);
     let next = next_frame(&mut harness);
     assert!(next > 1e6, "paused carousel {next}");
@@ -1480,7 +1458,7 @@ fn rotation_turns_pages_when_they_are_due() {
         .as_secs_f64();
     assert!(delay < 1.0, "the next page is awaited: {delay}");
     harness.run_steps(40);
-    harness.hover_at(harness.get_by_label("Next slide").rect().center());
+    harness.hover_at(harness.rect_of_label("Next slide").center());
     harness.run_steps(120);
     assert_eq!(*harness.state(), 1, "paused");
     harness.event(Event::PointerGone);
@@ -1519,10 +1497,8 @@ fn sizes_that_are_no_numbers_fall_back() {
                 .width_range(bad..=bad)
                 .show(ui, |_| ());
         });
-        harness.get_by_label("Handle").focus();
-        harness.run_steps(2);
-        harness.key_press(Key::ArrowRight);
-        harness.run_steps(2);
+        harness.focus_label("Handle").run_steps(2);
+        harness.press(Key::ArrowRight).run_steps(2);
         assert!(
             (harness.state().0 - 12.0).abs() < 0.01,
             "{bad}: the range of a handle by default"
@@ -1638,13 +1614,11 @@ fn strip() -> Harness<'static, Strip> {
 #[test]
 fn a_new_tab_leaves_the_focus_on_its_tab() {
     let mut harness = strip();
-    harness.get_by_role_and_label(Role::Tab, "Beta").focus();
-    harness.run_steps(2);
+    harness.focus(Role::Tab, "Beta").run_steps(2);
     harness.state_mut().tabs.insert(0, "New");
     harness.run_steps(3);
     assert_eq!(focused(&harness).as_deref(), Some("Beta"));
-    harness.key_press(Key::Delete);
-    harness.run_steps(2);
+    harness.press(Key::Delete).run_steps(2);
     assert_eq!(harness.state().removed, ["Beta"]);
 }
 
@@ -1652,17 +1626,14 @@ fn a_new_tab_leaves_the_focus_on_its_tab() {
 #[test]
 fn a_new_tab_leaves_the_drag_with_its_tab() {
     let mut harness = strip();
-    let from = harness
-        .get_by_role_and_label(Role::Tab, "Beta")
-        .rect()
-        .center();
+    let from = harness.rect_of(Role::Tab, "Beta").center();
     harness.drag_at(from);
     harness.run_steps(2);
     harness.hover_at(from + vec2(10.0, 0.0));
     harness.run_steps(2);
     harness.state_mut().tabs.insert(0, "New");
     harness.run_steps(2);
-    let to = harness.get_by_role_and_label(Role::Tab, "Delta").rect();
+    let to = harness.rect_of(Role::Tab, "Delta");
     let to = to.right_center() - vec2(4.0, 0.0);
     harness.hover_at(to);
     harness.run_steps(2);
@@ -1688,8 +1659,7 @@ fn a_strip_of_tabs_is_one_tab_stop() {
         ["before", "Gamma", "after"]
     );
     assert_eq!(tab_walk(&mut harness, 1, true), ["Gamma"]);
-    harness.key_press(Key::ArrowRight);
-    harness.run_steps(2);
+    harness.press(Key::ArrowRight).run_steps(2);
     assert_eq!(focused(&harness).as_deref(), Some("Delta"));
     assert_eq!(harness.state().current, "Delta");
 }
@@ -1713,24 +1683,17 @@ fn each_split_tab_keeps_its_own_scroll() {
         );
     });
     let top = |harness: &Harness<'_, SplitTabsNode<&'static str>>, label: &str| {
-        harness.get_by_label(label).rect().min.y
+        harness.rect_of_label(label).min.y
     };
     let start = top(&harness, "Alpha 0");
     harness.hover_at(pos2(30.0, 200.0));
     harness.run_steps(2);
-    harness.event(Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: vec2(0.0, -300.0),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(wheel_event(vec2(0.0, -300.0)));
     harness.run_steps(40);
     let scrolled = top(&harness, "Alpha 0");
     assert!(scrolled < start - 200.0, "{scrolled}");
     let select = |harness: &mut Harness<'_, SplitTabsNode<&'static str>>, tab: &str| {
-        harness.get_by_role_and_label(Role::Tab, tab).click();
-        harness.run_steps(4);
+        harness.click(Role::Tab, tab).run_steps(4);
     };
     select(&mut harness, "Beta");
     assert!((top(&harness, "Beta 0") - start).abs() < 1.0);
@@ -1828,7 +1791,7 @@ fn toolbar_rows_with_one_salt_are_apart_under_push_id() {
             });
         }
     });
-    let top = |name: &str| harness.get_by_label(name).rect().min.y;
+    let top = |name: &str| harness.rect_of_label(name).min.y;
     assert!(
         top("Tool 02") > top("Tool 00"),
         "the long group wraps its row"
@@ -1938,8 +1901,7 @@ fn controls_that_use_the_arrows_keep_them_on_a_slide() {
             .expect("a control on the slide");
         control.focus();
         harness.run_steps(3);
-        harness.key_press(Key::ArrowRight);
-        harness.run_steps(3);
+        harness.press(Key::ArrowRight).run_steps(3);
         assert_eq!(harness.state().0, page, "{role:?}");
         if role == Role::Slider {
             assert!(harness.state().2 > 5.0, "the slider steps");

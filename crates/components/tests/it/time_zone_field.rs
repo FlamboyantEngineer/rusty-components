@@ -8,6 +8,8 @@ use egui_kittest::{
 };
 use rusty_components::{TimeZoneField, ValidationStatus};
 
+use super::support::Drive as _;
+
 #[derive(Default)]
 struct State {
     value: Option<String>,
@@ -38,10 +40,7 @@ fn field(
 }
 
 fn open(harness: &mut Harness<'_, State>) {
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Zone")
-        .click();
-    harness.run();
+    harness.click(Role::ComboBox, "Zone").run();
     harness.run();
 }
 
@@ -53,11 +52,7 @@ fn options(harness: &Harness<'_, State>) -> Vec<String> {
 }
 
 fn trigger_text(harness: &Harness<'_, State>) -> String {
-    harness
-        .get_by_role_and_label(Role::ComboBox, "Zone")
-        .accesskit_node()
-        .value()
-        .unwrap_or_default()
+    harness.value_of(Role::ComboBox, "Zone").unwrap_or_default()
 }
 
 // RC-TIME-ZONE-FIELD-1.2: the zones are ordered by their offset at the reference instant, west to
@@ -83,9 +78,8 @@ fn zones_in_offset_order() {
         ]
     );
     harness
-        .get_by_role_and_label(Role::ListBoxOption, "Europe/Paris GMT+02:00")
-        .click();
-    harness.run();
+        .click(Role::ListBoxOption, "Europe/Paris GMT+02:00")
+        .run();
     assert_eq!(harness.state().value.as_deref(), Some("Europe/Paris"));
     assert_eq!(harness.state().changes, 1);
 }

@@ -1,8 +1,10 @@
 //! Tabs that reorder and close (`specs/CHOICE.md`, RC-TABS-2 and RC-TABS-3).
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role, pos2};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui::{Event, Key, Modifiers, Pos2, Role, pos2};
+use egui_kittest::Harness;
 use rusty_components::{DropPosition, TabMove, TabRemoval, TabRemovalKind, Tabs};
+
+use super::support::{Drive as _, primary, wheel_event};
 
 struct Strip {
     tabs: Vec<&'static str>,
@@ -73,12 +75,7 @@ fn harness(strip: Strip) -> Harness<'static, Strip> {
 }
 
 fn press(harness: &mut Harness<'_, Strip>, at: Pos2, pressed: bool) {
-    harness.event(Event::PointerButton {
-        pos: at,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(primary(at, pressed));
     harness.run();
 }
 
@@ -90,7 +87,7 @@ fn move_to(harness: &mut Harness<'_, Strip>, at: Pos2) {
 /// The centre of a tab's close mark: 16 px wide, 8 px from the tab's end (medium padding 12
 /// less the mark's -4 margin).
 fn close_mark(harness: &Harness<'_, Strip>, tab: &str) -> Pos2 {
-    let rect = harness.get_by_role_and_label(Role::Tab, tab).rect();
+    let rect = harness.rect_of(Role::Tab, tab);
     pos2(rect.right() - 16.0, rect.center().y)
 }
 
@@ -119,19 +116,15 @@ fn close_mark_requests_close() {
 #[test]
 fn delete_closes_focused_tab_and_selects_the_next() {
     let mut harness = harness(Strip::new(false, true));
-    harness.get_by_role_and_label(Role::Tab, "Notes").focus();
-    harness.run();
-    harness.key_press(Key::Delete);
-    harness.run();
+    harness.focus(Role::Tab, "Notes").run();
+    harness.press(Key::Delete).run();
     assert_eq!(harness.state().tabs, vec!["Drafts", "Ideas", "Later"]);
     assert_eq!(harness.state().current, "Drafts");
     // The last tab closes toward the one before it.
     harness.state_mut().current = "Later";
     harness.run();
-    harness.get_by_role_and_label(Role::Tab, "Later").focus();
-    harness.run();
-    harness.key_press(Key::Backspace);
-    harness.run();
+    harness.focus(Role::Tab, "Later").run();
+    harness.press(Key::Backspace).run();
     assert_eq!(harness.state().current, "Ideas");
 }
 
@@ -139,10 +132,8 @@ fn delete_closes_focused_tab_and_selects_the_next() {
 #[test]
 fn tabs_do_not_close_by_default() {
     let mut harness = harness(Strip::new(false, false));
-    harness.get_by_role_and_label(Role::Tab, "Notes").focus();
-    harness.run();
-    harness.key_press(Key::Delete);
-    harness.run();
+    harness.focus(Role::Tab, "Notes").run();
+    harness.press(Key::Delete).run();
     assert_eq!(harness.state().removals, []);
     assert_eq!(harness.state().tabs.len(), 4);
 }
@@ -151,14 +142,9 @@ fn tabs_do_not_close_by_default() {
 #[test]
 fn menu_closes_other_tabs() {
     let mut harness = harness(Strip::new(false, true));
-    harness.get_by_role_and_label(Role::Tab, "Drafts").focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Close others")
-        .click();
-    harness.run();
+    harness.focus(Role::Tab, "Drafts").run();
+    harness.press_with(Modifiers::SHIFT, Key::F10).run();
+    harness.click(Role::MenuItem, "Close others").run();
     let strip = harness.state();
     assert_eq!(strip.removals[0].kind, TabRemovalKind::CloseOthers);
     assert_eq!(strip.removals[0].keys, vec!["Notes", "Ideas", "Later"]);
@@ -172,15 +158,10 @@ fn menu_close_all_keeps_pinned_tabs() {
     let mut strip = Strip::new(false, true);
     strip.pinned = vec![true];
     let mut harness = harness(strip);
-    harness.get_by_role_and_label(Role::Tab, "Ideas").focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run();
-    assert!(harness.query_by_label("Pin").is_some());
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Close all")
-        .click();
-    harness.run();
+    harness.focus(Role::Tab, "Ideas").run();
+    harness.press_with(Modifiers::SHIFT, Key::F10).run();
+    assert!(harness.shows_label("Pin"));
+    harness.click(Role::MenuItem, "Close all").run();
     assert_eq!(harness.state().tabs, vec!["Notes"]);
     assert_eq!(harness.state().current, "Notes");
 }
@@ -191,10 +172,8 @@ fn pinned_tab_does_not_close() {
     let mut strip = Strip::new(false, true);
     strip.pinned = vec![true];
     let mut harness = harness(strip);
-    harness.get_by_role_and_label(Role::Tab, "Notes").focus();
-    harness.run();
-    harness.key_press(Key::Delete);
-    harness.run();
+    harness.focus(Role::Tab, "Notes").run();
+    harness.press(Key::Delete).run();
     assert_eq!(harness.state().removals, []);
 }
 
@@ -202,13 +181,10 @@ fn pinned_tab_does_not_close() {
 #[test]
 fn alt_arrows_move_the_focused_tab() {
     let mut harness = harness(Strip::new(true, false));
-    harness.get_by_role_and_label(Role::Tab, "Notes").focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowLeft);
-    harness.run();
+    harness.focus(Role::Tab, "Notes").run();
+    harness.press_with(Modifiers::ALT, Key::ArrowLeft).run();
     assert_eq!(harness.state().moves, []);
-    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowRight);
-    harness.run();
+    harness.press_with(Modifiers::ALT, Key::ArrowRight).run();
     assert_eq!(
         harness.state().moves,
         vec![TabMove {
@@ -222,8 +198,7 @@ fn alt_arrows_move_the_focused_tab() {
         vec!["Drafts", "Notes", "Ideas", "Later"]
     );
     // Focus followed the tab, and the selection did not change.
-    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowRight);
-    harness.run();
+    harness.press_with(Modifiers::ALT, Key::ArrowRight).run();
     assert_eq!(
         harness.state().tabs,
         vec!["Drafts", "Ideas", "Notes", "Later"]
@@ -235,8 +210,8 @@ fn alt_arrows_move_the_focused_tab() {
 #[test]
 fn dragging_a_tab_moves_it() {
     let mut harness = harness(Strip::new(true, false));
-    let from = harness.get_by_role_and_label(Role::Tab, "Notes").rect();
-    let onto = harness.get_by_role_and_label(Role::Tab, "Ideas").rect();
+    let from = harness.rect_of(Role::Tab, "Notes");
+    let onto = harness.rect_of(Role::Tab, "Ideas");
     move_to(&mut harness, from.center());
     press(&mut harness, from.center(), true);
     for step in 1..=6 {
@@ -263,8 +238,8 @@ fn dragging_a_tab_moves_it() {
 #[test]
 fn drop_in_place_is_refused() {
     let mut harness = harness(Strip::new(true, false));
-    let from = harness.get_by_role_and_label(Role::Tab, "Drafts").rect();
-    let onto = harness.get_by_role_and_label(Role::Tab, "Ideas").rect();
+    let from = harness.rect_of(Role::Tab, "Drafts");
+    let onto = harness.rect_of(Role::Tab, "Ideas");
     move_to(&mut harness, from.center());
     press(&mut harness, from.center(), true);
     let end = pos2(onto.left() + 4.0, onto.center().y);
@@ -279,14 +254,9 @@ fn drop_in_place_is_refused() {
 #[test]
 fn menu_moves_a_tab() {
     let mut harness = harness(Strip::new(true, true));
-    harness.get_by_role_and_label(Role::Tab, "Ideas").focus();
-    harness.run();
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Move left")
-        .click();
-    harness.run();
+    harness.focus(Role::Tab, "Ideas").run();
+    harness.press_with(Modifiers::SHIFT, Key::F10).run();
+    harness.click(Role::MenuItem, "Move left").run();
     assert_eq!(
         harness.state().tabs,
         vec!["Notes", "Ideas", "Drafts", "Later"]
@@ -308,21 +278,11 @@ fn overflowing_tabs_reveal_the_selected_tab() {
             0,
         );
     harness.run();
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Tab, "Section 7")
-            .rect()
-            .left()
-            > 260.0
-    );
-    harness
-        .get_by_role_and_label(Role::Tab, "Section 0")
-        .focus();
-    harness.run();
-    harness.key_press(Key::End);
-    harness.run_steps(30);
+    assert!(harness.rect_of(Role::Tab, "Section 7").left() > 260.0);
+    harness.focus(Role::Tab, "Section 0").run();
+    harness.press(Key::End).run_steps(30);
     assert_eq!(*harness.state(), 7);
-    let last = harness.get_by_role_and_label(Role::Tab, "Section 7").rect();
+    let last = harness.rect_of(Role::Tab, "Section 7");
     assert!(last.right() <= 260.0 && last.left() >= 0.0, "{last:?}");
 }
 
@@ -341,21 +301,15 @@ fn vertical_wheel_scrolls_overflowing_tabs() {
             0,
         );
     harness.run();
-    let before = harness.get_by_role_and_label(Role::Tab, "Section 3").rect();
+    let before = harness.rect_of(Role::Tab, "Section 3");
     harness.event(Event::PointerMoved(pos2(130.0, before.center().y)));
     harness.run();
     for _ in 0..4 {
-        harness.event(Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, -60.0),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-            modifiers: Modifiers::NONE,
-        });
+        harness.event(wheel_event(egui::vec2(0.0, -60.0)));
         harness.run();
     }
     harness.run_steps(30);
-    let after = harness.get_by_role_and_label(Role::Tab, "Section 3").rect();
+    let after = harness.rect_of(Role::Tab, "Section 3");
     assert!(
         after.left() < before.left() - 100.0,
         "{before:?} -> {after:?}"
@@ -384,13 +338,7 @@ fn wheel_down(harness: &mut Harness<'_, usize>, at: Pos2, turns: usize) {
     harness.event(Event::PointerMoved(at));
     harness.run();
     for _ in 0..turns {
-        harness.event(Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, -80.0),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Wheel,
-            modifiers: Modifiers::NONE,
-        });
+        harness.event(wheel_event(egui::vec2(0.0, -80.0)));
         harness.run();
     }
     harness.run_steps(30);
@@ -402,12 +350,9 @@ fn wheel_down(harness: &mut Harness<'_, usize>, at: Pos2, turns: usize) {
 fn overflowing_strip_holds_the_wheel_at_its_end() {
     let mut harness = page_with_tabs(8);
     harness.run();
-    let top = harness
-        .get_by_role_and_label(Role::Tab, "Section 0")
-        .rect()
-        .top();
+    let top = harness.rect_of(Role::Tab, "Section 0").top();
     wheel_down(&mut harness, pos2(130.0, top + 10.0), 30);
-    let last = harness.get_by_role_and_label(Role::Tab, "Section 7").rect();
+    let last = harness.rect_of(Role::Tab, "Section 7");
     assert!(last.right() <= 260.0, "the strip reached its end: {last:?}");
     assert!((last.top() - top).abs() < 0.5, "the page did not scroll");
 }
@@ -417,15 +362,9 @@ fn overflowing_strip_holds_the_wheel_at_its_end() {
 fn fitting_tabs_leave_the_wheel_to_the_page() {
     let mut harness = page_with_tabs(2);
     harness.run();
-    let top = harness
-        .get_by_role_and_label(Role::Tab, "Section 0")
-        .rect()
-        .top();
+    let top = harness.rect_of(Role::Tab, "Section 0").top();
     wheel_down(&mut harness, pos2(60.0, top + 10.0), 4);
-    let moved = harness
-        .get_by_role_and_label(Role::Tab, "Section 0")
-        .rect()
-        .top();
+    let moved = harness.rect_of(Role::Tab, "Section 0").top();
     assert!(moved < top - 50.0, "the page scrolled: {top} -> {moved}");
 }
 
@@ -447,18 +386,13 @@ fn disabled_tabs_are_skipped_and_refused() {
             "Notes",
         );
     harness.run();
-    harness.get_by_role_and_label(Role::Tab, "Drafts").click();
-    harness.run();
+    harness.click(Role::Tab, "Drafts").run();
     assert_eq!(*harness.state(), "Notes");
-    harness.get_by_role_and_label(Role::Tab, "Notes").focus();
-    harness.run();
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.focus(Role::Tab, "Notes").run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(*harness.state(), "Ideas");
-    harness.key_press(Key::ArrowRight);
-    harness.run();
+    harness.press(Key::ArrowRight).run();
     assert_eq!(*harness.state(), "Notes");
-    harness.key_press(Key::End);
-    harness.run();
+    harness.press(Key::End).run();
     assert_eq!(*harness.state(), "Ideas");
 }
