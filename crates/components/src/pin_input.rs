@@ -16,6 +16,7 @@ use crate::common::sort::OrderOnce as _;
 use crate::{
     Issue, Validation, Validity,
     ascii_digits::to_ascii_digits,
+    common::setters,
     field::{FieldContext, FieldReport, FrameState, frame_parts},
     field_value::{
         Baseline, FieldOptions, Settled, Step, TextCheck, field_option_setters, restore_button,
@@ -141,30 +142,17 @@ impl<'a> PinInput<'a> {
 
     field_option_setters!();
 
-    /// The committed value, which the caller controls: the field is dirty while the value
-    /// differs from it, and restore puts it back. Without it, the first value is the committed
-    /// one and each commit becomes the next.
-    pub fn committed(mut self, committed: &'a str) -> Self {
-        self.committed = Some(committed);
-        self
-    }
-
-    /// The characters a cell takes; digits by default.
-    pub fn kind(mut self, kind: PinInputType) -> Self {
-        self.kind = kind;
-        self
-    }
-
-    /// Hides the characters, as a password input does (RC-PIN-INPUT-1.4).
-    pub fn concealed(mut self, concealed: bool) -> Self {
-        self.concealed = concealed;
-        self
-    }
-
-    /// The hint in each empty cell.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
+    setters! {
+        /// The committed value, which the caller controls: the field is dirty while the value
+        /// differs from it, and restore puts it back. Without it, the first value is the committed
+        /// one and each commit becomes the next.
+        committed(committed: &'a str) = Some(committed);
+        /// The characters a cell takes; digits by default.
+        kind(kind: PinInputType) = kind;
+        /// Hides the characters, as a password input does (RC-PIN-INPUT-1.4).
+        concealed(concealed: bool) = concealed;
+        /// The hint in each empty cell.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
     }
 
     /// Cell counts after which a decorative dash sits between the cells, such as `[3]` for a code

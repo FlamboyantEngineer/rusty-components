@@ -14,7 +14,7 @@ use crate::common::memory;
 use crate::common::part::str_part;
 use crate::{
     Date, FieldReport, Issue, Placement, PlacementAlign, Validation, Validity,
-    common::{focus_visible, galley, paint_focus_halo, press::pressed_within},
+    common::{focus_visible, galley, paint_focus_halo, press::pressed_within, setters},
     date_time_field::page_header,
     field::FrameState,
     field_value::{self, FieldOptions, field_option_setters},
@@ -221,35 +221,18 @@ impl<'a> PeriodField<'a> {
         Self::new(label, value, PeriodGranularity::Year)
     }
 
-    /// The trigger's text without a value; "Select an option" by default.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Lets Delete or Backspace on the trigger clear the value.
-    pub fn clearable(mut self, clearable: bool) -> Self {
-        self.clearable = clearable;
-        self
-    }
-
-    /// The earliest period: in the value's form, or a longer date naming its month or year.
-    pub fn min_value(mut self, min: impl Into<String>) -> Self {
-        self.min = Some(min.into());
-        self
-    }
-
-    /// The latest period: in the value's form, or a longer date naming its month or year.
-    pub fn max_value(mut self, max: impl Into<String>) -> Self {
-        self.max = Some(max.into());
-        self
-    }
-
-    /// The clock, in seconds since 1970 on the local wall clock: an empty field's grid opens on
-    /// the current period.
-    pub fn now(mut self, now: f64) -> Self {
-        self.now = Some(now);
-        self
+    setters! {
+        /// The trigger's text without a value; "Select an option" by default.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// Lets Delete or Backspace on the trigger clear the value.
+        clearable(clearable: bool) = clearable;
+        /// The earliest period: in the value's form, or a longer date naming its month or year.
+        min_value(min: impl Into<String>) => min = Some(min.into());
+        /// The latest period: in the value's form, or a longer date naming its month or year.
+        max_value(max: impl Into<String>) => max = Some(max.into());
+        /// The clock, in seconds since 1970 on the local wall clock: an empty field's grid opens on
+        /// the current period.
+        now(now: f64) = Some(now);
     }
 
     /// Adds a caller's error message.

@@ -19,9 +19,9 @@ use geometry::{
     supports,
 };
 
-use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::{access::Describe as _, setters};
 use crate::{
     Date, ExpandToggle, SelectionMode, Tone,
     common::{dashed_line, drag_dropped, paint_focus_halo},
@@ -128,25 +128,16 @@ impl TimelineItem {
         }
     }
 
-    /// The share done, 0 to 1.
-    #[must_use]
-    pub fn progress(mut self, progress: f32) -> Self {
-        self.progress = Some(progress);
-        self
-    }
-
-    /// The item's tone.
-    #[must_use]
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// Never moves or resizes.
-    #[must_use]
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
+    setters! {
+        /// The share done, 0 to 1.
+        #[must_use]
+        progress(progress: f32) = Some(progress);
+        /// The item's tone.
+        #[must_use]
+        tone(tone: Tone) = tone;
+        /// Never moves or resizes.
+        #[must_use]
+        read_only(read_only: bool) = read_only;
     }
 
     /// The first and last days as drawn: a milestone's single day, a bar's end never before its
@@ -334,16 +325,11 @@ impl<'a> Timeline<'a> {
         }
     }
 
-    /// The dependencies between items.
-    pub fn dependencies(mut self, dependencies: &'a [TimelineDependency]) -> Self {
-        self.dependencies = dependencies;
-        self
-    }
-
-    /// The zoom level; weeks by default.
-    pub fn scale(mut self, scale: TimelineScale) -> Self {
-        self.scale = scale;
-        self
+    setters! {
+        /// The dependencies between items.
+        dependencies(dependencies: &'a [TimelineDependency]) = dependencies;
+        /// The zoom level; weeks by default.
+        scale(scale: TimelineScale) = scale;
     }
 
     /// The days shown, both included; the items' days widened by default.
@@ -383,25 +369,14 @@ impl<'a> Timeline<'a> {
         self
     }
 
-    /// Items move and resize by pointer and keyboard (`onItemChange`, RC-TIMELINE-2.1).
-    pub fn editable(mut self, editable: bool) -> Self {
-        self.editable = editable;
-        self
-    }
-
-    /// Decides which items may move and which bars may resize (RC-TIMELINE-2.3).
-    pub fn can_change(
-        mut self,
-        check: impl Fn(&TimelineItem, TimelineChangeKind) -> bool + 'a,
-    ) -> Self {
-        self.can_change = Some(Box::new(check));
-        self
-    }
-
-    /// Shows the chart (the default) or the items as a table (`view`, RC-TIMELINE-3.1).
-    pub fn view(mut self, view: TimelineView) -> Self {
-        self.view = view;
-        self
+    setters! {
+        /// Items move and resize by pointer and keyboard (`onItemChange`, RC-TIMELINE-2.1).
+        editable(editable: bool) = editable;
+        /// Decides which items may move and which bars may resize (RC-TIMELINE-2.3).
+        can_change(check: impl Fn(&TimelineItem, TimelineChangeKind) -> bool + 'a)
+            = Some(Box::new(check));
+        /// Shows the chart (the default) or the items as a table (`view`, RC-TIMELINE-3.1).
+        view(view: TimelineView) = view;
     }
 
     /// The days an arrow key moves a focused item to, a unit each, or with Shift its end

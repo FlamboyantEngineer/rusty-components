@@ -27,9 +27,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
-use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::part::slice_part;
+use crate::common::{access::Describe as _, setters};
 use crate::common::{focus_visible, overlay_frame, paint_focus_inset, rove};
 use crate::feedback::{Banner, InlineError};
 use crate::number_field::{Decimal, NumberField};
@@ -537,118 +537,56 @@ impl<'a> PdfViewer<'a> {
         }
     }
 
-    /// The document's name: the page scroller's name and the toolbar's ("{label} controls").
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// The zoom, held by the caller: requests write it and report in
-    /// [`PdfViewerResponse::zoom_changed`] (RC-PDF-VIEWER-3.1).
-    pub fn zoom(mut self, zoom: &'a mut PdfZoom) -> Self {
-        self.zoom = Some(zoom);
-        self
-    }
-
-    /// The zoom the viewer opens at when the caller does not hold it (fit page width by
-    /// default, RC-PDF-VIEWER-3.2).
-    pub fn default_zoom(mut self, zoom: PdfZoom) -> Self {
-        self.default_zoom = zoom;
-        self
-    }
-
-    /// The zoom ladder: at least two finite, positive, strictly increasing percentages, else the
-    /// default 25% grid from 25% to 1000% (RC-PDF-VIEWER-3.7).
-    pub fn zoom_levels(mut self, levels: impl Into<Vec<f64>>) -> Self {
-        self.zoom_levels = Some(levels.into());
-        self
-    }
-
-    /// The page the reader is on, zero-based, held by the caller: a new value goes there, and
-    /// the reader's moves write it (RC-PDF-VIEWER-4.3).
-    pub fn page(mut self, page: &'a mut usize) -> Self {
-        self.page = Some(page);
-        self
-    }
-
-    /// The page a document opens at without [`Self::page`] (RC-PDF-VIEWER-4.4).
-    pub fn default_page(mut self, page: usize) -> Self {
-        self.default_page = page;
-        self
-    }
-
-    /// The find's query, held by the caller: the find runs on it and the find box shows it
-    /// (RC-PDF-VIEWER-5.4).
-    pub fn search_query(mut self, query: &'a mut String) -> Self {
-        self.search_query = Some(query);
-        self
-    }
-
-    /// The find's options, held by the caller (RC-PDF-VIEWER-5.7).
-    pub fn search_options(mut self, options: &'a mut PdfSearchOptions) -> Self {
-        self.search_options = Some(options);
-        self
-    }
-
-    /// The current match, held by the caller: a new value, taken modulo the number of matches,
-    /// becomes current and is brought into view; the find's steps write it
-    /// (RC-PDF-VIEWER-5.5).
-    pub fn match_index(mut self, index: &'a mut usize) -> Self {
-        self.match_index = Some(index);
-        self
-    }
-
-    /// Whether the toolbar draws the find row (on by default). Off, the caller drives the find
-    /// with [`Self::search_query`] and [`Self::match_index`] and reads
-    /// [`PdfViewerResponse::search`], results included (RC-PDF-VIEWER-5.6, 5.9).
-    pub fn find_controls(mut self, shown: bool) -> Self {
-        self.find_controls = shown;
-        self
-    }
-
-    /// Entries after Copy in the context menu over a selection, keyed for
-    /// [`PdfViewerResponse::menu_action`] (`getSelectionMenuItems`, RC-PDF-VIEWER-8.3).
-    pub fn selection_menu(
-        mut self,
-        entries: impl FnMut(&PdfSelection) -> PdfMenuEntries + 'a,
-    ) -> Self {
-        self.selection_menu = Some(Box::new(entries));
-        self
-    }
-
-    /// Entries of the context menu over a page without a selection; none opens no menu
-    /// (`getPageMenuItems`, RC-PDF-VIEWER-8.4).
-    pub fn page_menu(mut self, entries: impl FnMut(&PdfPageSpot) -> PdfMenuEntries + 'a) -> Self {
-        self.page_menu = Some(Box::new(entries));
-        self
-    }
-
-    /// A named destination of the document to go to: each new name goes there once, also when
-    /// a document opens with it; a name the document does not define does nothing
-    /// (RC-PDF-VIEWER-4.5).
-    pub fn destination(mut self, name: Option<&'a str>) -> Self {
-        self.destination = name;
-        self
-    }
-
-    /// A rectangle of a page to bring into view, each time it changes value; a new document
-    /// reveals it again (RC-PDF-VIEWER-7.3).
-    pub fn reveal_rect(mut self, reveal: Option<PdfRevealRect>) -> Self {
-        self.reveal_rect = reveal;
-        self
-    }
-
-    /// Opens the sidebar with the viewer (`defaultSidebarOpen`, RC-PDF-VIEWER-10.1).
-    pub fn default_sidebar_open(mut self, open: bool) -> Self {
-        self.default_sidebar_open = open;
-        self
-    }
-
-    /// The caller's content over each page drawn, laid out in the page's rectangle on screen
-    /// (`renderPageOverlay`, RC-PDF-VIEWER-7.1).
-    pub fn page_overlay(mut self, overlay: impl FnMut(&mut Ui, PdfPageViewport) + 'a) -> Self {
-        self.page_overlay = Some(Box::new(overlay));
-        self
+    setters! {
+        /// The document's name: the page scroller's name and the toolbar's ("{label} controls").
+        label(label: impl Into<String>) = label.into();
+        /// The zoom, held by the caller: requests write it and report in
+        /// [`PdfViewerResponse::zoom_changed`] (RC-PDF-VIEWER-3.1).
+        zoom(zoom: &'a mut PdfZoom) = Some(zoom);
+        /// The zoom the viewer opens at when the caller does not hold it (fit page width by
+        /// default, RC-PDF-VIEWER-3.2).
+        default_zoom(zoom: PdfZoom) = zoom;
+        /// The zoom ladder: at least two finite, positive, strictly increasing percentages, else the
+        /// default 25% grid from 25% to 1000% (RC-PDF-VIEWER-3.7).
+        zoom_levels(levels: impl Into<Vec<f64>>) = Some(levels.into());
+        /// The page the reader is on, zero-based, held by the caller: a new value goes there, and
+        /// the reader's moves write it (RC-PDF-VIEWER-4.3).
+        page(page: &'a mut usize) = Some(page);
+        /// The page a document opens at without [`Self::page`] (RC-PDF-VIEWER-4.4).
+        default_page(page: usize) = page;
+        /// The find's query, held by the caller: the find runs on it and the find box shows it
+        /// (RC-PDF-VIEWER-5.4).
+        search_query(query: &'a mut String) = Some(query);
+        /// The find's options, held by the caller (RC-PDF-VIEWER-5.7).
+        search_options(options: &'a mut PdfSearchOptions) = Some(options);
+        /// The current match, held by the caller: a new value, taken modulo the number of matches,
+        /// becomes current and is brought into view; the find's steps write it
+        /// (RC-PDF-VIEWER-5.5).
+        match_index(index: &'a mut usize) = Some(index);
+        /// Whether the toolbar draws the find row (on by default). Off, the caller drives the find
+        /// with [`Self::search_query`] and [`Self::match_index`] and reads
+        /// [`PdfViewerResponse::search`], results included (RC-PDF-VIEWER-5.6, 5.9).
+        find_controls(shown: bool) = shown;
+        /// Entries after Copy in the context menu over a selection, keyed for
+        /// [`PdfViewerResponse::menu_action`] (`getSelectionMenuItems`, RC-PDF-VIEWER-8.3).
+        selection_menu(entries: impl FnMut(&PdfSelection) -> PdfMenuEntries + 'a)
+            = Some(Box::new(entries));
+        /// Entries of the context menu over a page without a selection; none opens no menu
+        /// (`getPageMenuItems`, RC-PDF-VIEWER-8.4).
+        page_menu(entries: impl FnMut(&PdfPageSpot) -> PdfMenuEntries + 'a)
+            = Some(Box::new(entries));
+        /// A named destination of the document to go to: each new name goes there once, also when
+        /// a document opens with it; a name the document does not define does nothing
+        /// (RC-PDF-VIEWER-4.5).
+        destination(name: Option<&'a str>) = name;
+        /// A rectangle of a page to bring into view, each time it changes value; a new document
+        /// reveals it again (RC-PDF-VIEWER-7.3).
+        reveal_rect(reveal: Option<PdfRevealRect>) = reveal;
+        /// Opens the sidebar with the viewer (`defaultSidebarOpen`, RC-PDF-VIEWER-10.1).
+        default_sidebar_open(open: bool) = open;
+        /// The caller's content over each page drawn, laid out in the page's rectangle on screen
+        /// (`renderPageOverlay`, RC-PDF-VIEWER-7.1).
+        page_overlay(overlay: impl FnMut(&mut Ui, PdfPageViewport) + 'a) = Some(Box::new(overlay));
     }
 
     /// Draws the viewer in the space it is given.

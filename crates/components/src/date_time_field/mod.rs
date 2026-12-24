@@ -34,7 +34,7 @@ use crate::common::memory;
 use crate::{
     Date, FieldReport, Glyph, Issue, Validation, Validity,
     ascii_digits::to_ascii_digit,
-    common::{focus_visible, galley, paint_focus_halo},
+    common::{focus_visible, galley, paint_focus_halo, setters},
     field::{FrameState, control_frame_shapes},
     field_value::{self, FieldOptions, field_option_setters},
     overlay::left_popup,
@@ -210,36 +210,19 @@ impl<'a> DateTimeField<'a> {
         Self::new(label, Value::Range(value), DateTimeMode::DateRange)
     }
 
-    /// Sets the smallest time segment (RC-DATE-TIME-FIELD-4.1).
-    pub fn granularity(mut self, granularity: Granularity) -> Self {
-        self.granularity = granularity;
-        self
-    }
-
-    /// Sets how the hours read (RC-DATE-TIME-FIELD-4.1).
-    pub fn hour_cycle(mut self, cycle: HourCycle) -> Self {
-        self.hour_cycle = cycle;
-        self
-    }
-
-    /// Sets the earliest value, read by its meaning (RC-DATE-TIME-FIELD-1.4).
-    pub fn min_value(mut self, min: impl Into<String>) -> Self {
-        self.min = Some(min.into());
-        self
-    }
-
-    /// Sets the latest value, read by its meaning (RC-DATE-TIME-FIELD-1.4).
-    pub fn max_value(mut self, max: impl Into<String>) -> Self {
-        self.max = Some(max.into());
-        self
-    }
-
-    /// Refuses the dates `unavailable` reports, such as weekends (RC-DATE-TIME-FIELD-3.1). It is
-    /// asked for a range's two ends and for the days between them, up to 200 years from the
-    /// start, on every pass, so keep it cheap.
-    pub fn unavailable(mut self, unavailable: impl Fn(Date) -> bool + 'a) -> Self {
-        self.unavailable = Some(Box::new(unavailable));
-        self
+    setters! {
+        /// Sets the smallest time segment (RC-DATE-TIME-FIELD-4.1).
+        granularity(granularity: Granularity) = granularity;
+        /// Sets how the hours read (RC-DATE-TIME-FIELD-4.1).
+        hour_cycle(cycle: HourCycle) = cycle;
+        /// Sets the earliest value, read by its meaning (RC-DATE-TIME-FIELD-1.4).
+        min_value(min: impl Into<String>) => min = Some(min.into());
+        /// Sets the latest value, read by its meaning (RC-DATE-TIME-FIELD-1.4).
+        max_value(max: impl Into<String>) => max = Some(max.into());
+        /// Refuses the dates `unavailable` reports, such as weekends (RC-DATE-TIME-FIELD-3.1). It is
+        /// asked for a range's two ends and for the days between them, up to 200 years from the
+        /// start, on every pass, so keep it cheap.
+        unavailable(unavailable: impl Fn(Date) -> bool + 'a) = Some(Box::new(unavailable));
     }
 
     /// Offers `presets` before the calendar (RC-DATE-TIME-FIELD-3.2).

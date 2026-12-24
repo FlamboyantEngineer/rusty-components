@@ -9,7 +9,10 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::common::access::{accesskit_node, widget_info};
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    setters,
+};
 use crate::{
     Glyph, Heading, Problem, Severity,
     common::{
@@ -67,23 +70,14 @@ impl<'a> ProblemList<'a> {
         }
     }
 
-    /// The heading; "Problems" by default.
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-
-    /// Lists these problems instead of the form's, such as a document's checks.
-    pub fn problems(mut self, problems: &'a [Problem]) -> Self {
-        self.problems = Some(problems);
-        self
-    }
-
-    /// Makes every problem a button that reports its id, also one without a target
-    /// (`onAction`).
-    pub fn actions(mut self, actions: bool) -> Self {
-        self.actions = actions;
-        self
+    setters! {
+        /// The heading; "Problems" by default.
+        title(title: impl Into<String>) = Some(title.into());
+        /// Lists these problems instead of the form's, such as a document's checks.
+        problems(problems: &'a [Problem]) = Some(problems);
+        /// Makes every problem a button that reports its id, also one without a target
+        /// (`onAction`).
+        actions(actions: bool) = actions;
     }
 
     /// Names the list's kept state.

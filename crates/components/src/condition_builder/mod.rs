@@ -16,8 +16,8 @@ pub use tree::{
 };
 use tree::{IdSource, copy_node};
 
-use crate::common::access::accesskit_node;
 use crate::common::memory;
+use crate::common::{access::accesskit_node, setters};
 use crate::{
     Button, Density, DropdownMenu, FilterCondition, FilterField, Glyph, LabelLayout, MenuItem,
     PickerOption, SegmentedChoice, SelectField, Variant,
@@ -131,23 +131,15 @@ impl<'a> ConditionBuilder<'a> {
         self
     }
 
-    /// Names the builder's group; "Conditions" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Checks each rule; a message shows under it and marks it invalid (RC-CONDITION-BUILDER-1.6).
-    pub fn validate(mut self, validate: impl Fn(&ConditionRule) -> Option<String> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
-    }
-
-    /// The clock, in seconds since 1970 on the local wall clock, for the date editors: their
-    /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
-    pub fn now(mut self, now: f64) -> Self {
-        self.now = Some(now);
-        self
+    setters! {
+        /// Names the builder's group; "Conditions" by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Checks each rule; a message shows under it and marks it invalid (RC-CONDITION-BUILDER-1.6).
+        validate(validate: impl Fn(&ConditionRule) -> Option<String> + 'a)
+            = Some(Box::new(validate));
+        /// The clock, in seconds since 1970 on the local wall clock, for the date editors: their
+        /// calendars open on today's month, mark today and offer it ([`crate::DateTimeField::now`]).
+        now(now: f64) = Some(now);
     }
 
     /// Draws the builder.

@@ -11,7 +11,7 @@ use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
 use crate::{
     Button, DropdownMenu, Glyph, MenuItem, Variant,
-    common::{focus_visible, paint_focus_halo},
+    common::{focus_visible, paint_focus_halo, setters},
 };
 
 /// The zoom levels, in percent, a control steps through when the caller gives none.
@@ -170,46 +170,21 @@ impl<'a> ZoomControl<'a> {
         }
     }
 
-    /// The zoom levels in percent; sorted, deduplicated and finite ones only.
-    pub fn levels(mut self, levels: impl Into<Vec<f64>>) -> Self {
-        self.levels = levels.into();
-        self
-    }
-
-    /// Sizes the buttons and the slider; small by default (RC-ZOOM-CONTROL-1.9).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// A reset button after the value that requests `value` (RC-ZOOM-CONTROL-1.6).
-    pub fn reset(mut self, value: f64) -> Self {
-        self.reset = Some(value);
-        self
-    }
-
-    /// A preset menu after the value (RC-ZOOM-CONTROL-1.10).
-    pub fn presets(mut self, presets: Vec<ZoomPreset>) -> Self {
-        self.presets = presets;
-        self
-    }
-
-    /// Disables every part (RC-ZOOM-CONTROL-1.7).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Whether the wheel over the control steps the zoom; on by default (RC-ZOOM-CONTROL-1.11).
-    pub fn zooms_on_wheel(mut self, wheel: bool) -> Self {
-        self.wheel = wheel;
-        self
-    }
-
-    /// Names the group; "Zoom" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
+    setters! {
+        /// The zoom levels in percent; sorted, deduplicated and finite ones only.
+        levels(levels: impl Into<Vec<f64>>) = levels.into();
+        /// Sizes the buttons and the slider; small by default (RC-ZOOM-CONTROL-1.9).
+        size(size: Size) = size;
+        /// A reset button after the value that requests `value` (RC-ZOOM-CONTROL-1.6).
+        reset(value: f64) = Some(value);
+        /// A preset menu after the value (RC-ZOOM-CONTROL-1.10).
+        presets(presets: Vec<ZoomPreset>) = presets;
+        /// Disables every part (RC-ZOOM-CONTROL-1.7).
+        enabled(enabled: bool) = enabled;
+        /// Whether the wheel over the control steps the zoom; on by default (RC-ZOOM-CONTROL-1.11).
+        zooms_on_wheel(wheel: bool) => wheel = wheel;
+        /// Names the group; "Zoom" by default.
+        label(label: impl Into<String>) = label.into();
     }
 
     /// Draws the control.

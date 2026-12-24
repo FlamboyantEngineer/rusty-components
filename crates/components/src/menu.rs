@@ -1,7 +1,10 @@
 //! Menu items, dropdown menu, context menu, menubar and select (`specs/MENU.md`).
 
-use crate::common::access::{accesskit_node, info_labeled, widget_info};
 use crate::common::memory;
+use crate::common::{
+    access::{accesskit_node, info_labeled, widget_info},
+    setters,
+};
 use egui::{
     Align2, FocusDirection, Id, InnerResponse, Key, LayerId, Modifiers, Popup, PopupCloseBehavior,
     Rect, Response, Role, Sense, Ui, UiKind, UiStackInfo, Vec2, Widget, WidgetInfo, WidgetText,
@@ -80,18 +83,13 @@ impl MenuItem {
         self
     }
 
-    /// Draws the check at the row's end instead of before the label, so a menu mixing checkable
-    /// rows and plain ones starts every label at the same place (RC-MENU-2.8).
-    pub fn check_at_end(mut self, at_end: bool) -> Self {
-        self.check_at_end = at_end;
-        self
-    }
-
-    /// Keeps a disabled row reachable by keyboard, so its description can be read
-    /// (`focusableWhenDisabled`, RC-MENU-2.6); it still refuses presses.
-    pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
-        self.focusable_disabled = focusable;
-        self
+    setters! {
+        /// Draws the check at the row's end instead of before the label, so a menu mixing checkable
+        /// rows and plain ones starts every label at the same place (RC-MENU-2.8).
+        check_at_end(at_end: bool) = at_end;
+        /// Keeps a disabled row reachable by keyboard, so its description can be read
+        /// (`focusableWhenDisabled`, RC-MENU-2.6); it still refuses presses.
+        focusable_when_disabled(focusable: bool) => focusable_disabled = focusable;
     }
 
     /// Draws the row highlighted whatever the pointer and focus, for a list whose focus stays
@@ -101,64 +99,27 @@ impl MenuItem {
         self
     }
 
-    /// A muted second line under the label.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// A glyph before the label.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// The keys that run the command, shown muted at the row's end, such as `"Ctrl+C"`.
-    pub fn shortcut(mut self, shortcut: impl Into<String>) -> Self {
-        self.shortcut = Some(shortcut.into());
-        self
-    }
-
-    /// Makes the row checkable: an accent check before the label while `checked`.
-    pub fn checked(mut self, checked: bool) -> Self {
-        self.checked = Some(checked);
-        self
-    }
-
-    /// Danger draws the row in the danger color, for destructive commands.
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// Starts the label where a glyph row's label starts, in a menu where other rows have one.
-    pub fn inset(mut self, inset: bool) -> Self {
-        self.inset = inset;
-        self
-    }
-
-    /// Disables the row: dimmed, skipped by clicks.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// The row height: a control of `size`.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// A badge at the row's end, such as a solid count (`trailing={<Badge …/>}`, RC-MENU-2.5).
-    pub fn trailing_badge(mut self, badge: crate::Badge) -> Self {
-        self.end_badge = Some(badge);
-        self
-    }
-
-    /// Muted trailing text at the row's end, such as a count.
-    pub fn trailing(mut self, trailing: impl Into<String>) -> Self {
-        self.trailing = Some(trailing.into());
-        self
+    setters! {
+        /// A muted second line under the label.
+        description(description: impl Into<String>) = Some(description.into());
+        /// A glyph before the label.
+        glyph(glyph: Glyph) = Some(glyph);
+        /// The keys that run the command, shown muted at the row's end, such as `"Ctrl+C"`.
+        shortcut(shortcut: impl Into<String>) = Some(shortcut.into());
+        /// Makes the row checkable: an accent check before the label while `checked`.
+        checked(checked: bool) = Some(checked);
+        /// Danger draws the row in the danger color, for destructive commands.
+        tone(tone: Tone) = tone;
+        /// Starts the label where a glyph row's label starts, in a menu where other rows have one.
+        inset(inset: bool) = inset;
+        /// Disables the row: dimmed, skipped by clicks.
+        enabled(enabled: bool) = enabled;
+        /// The row height: a control of `size`.
+        size(size: Size) = size;
+        /// A badge at the row's end, such as a solid count (`trailing={<Badge …/>}`, RC-MENU-2.5).
+        trailing_badge(badge: crate::Badge) => end_badge = Some(badge);
+        /// Muted trailing text at the row's end, such as a count.
+        trailing(trailing: impl Into<String>) = Some(trailing.into());
     }
 
     fn submenu(mut self) -> Self {
@@ -1352,23 +1313,14 @@ impl DropdownMenu {
         }
     }
 
-    /// The size of the menu's rows.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Whether a labelled trigger ends in a chevron; on by default.
-    pub fn chevron(mut self, chevron: bool) -> Self {
-        self.chevron = chevron;
-        self
-    }
-
-    /// Whether choosing a row closes the menu (`shouldCloseOnSelect`); on by default. Turn it
-    /// off for a menu of options the reader turns on and off one after another (RC-MENU-3.4).
-    pub fn close_on_select(mut self, close_on_select: bool) -> Self {
-        self.close_on_select = close_on_select;
-        self
+    setters! {
+        /// The size of the menu's rows.
+        size(size: Size) = size;
+        /// Whether a labelled trigger ends in a chevron; on by default.
+        chevron(chevron: bool) = chevron;
+        /// Whether choosing a row closes the menu (`shouldCloseOnSelect`); on by default. Turn it
+        /// off for a menu of options the reader turns on and off one after another (RC-MENU-3.4).
+        close_on_select(close_on_select: bool) = close_on_select;
     }
 
     /// Shows the trigger, and the menu while open. Returns the trigger's response and, while the
@@ -1674,29 +1626,16 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
         }
     }
 
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The button's width; the widest option's by default, so picking never resizes it.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// Names the dropdown for assistive technology, which reads the current option as its value; by
-    /// default the option is the name too (RC-SELECT-1.5).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// What the button shows when `current` is none of the options.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = placeholder.into();
-        self
+    setters! {
+        /// The control size.
+        size(size: Size) = size;
+        /// The button's width; the widest option's by default, so picking never resizes it.
+        width(width: f32) = Some(width);
+        /// Names the dropdown for assistive technology, which reads the current option as its value; by
+        /// default the option is the name too (RC-SELECT-1.5).
+        label(label: impl Into<String>) = Some(label.into());
+        /// What the button shows when `current` is none of the options.
+        placeholder(placeholder: impl Into<String>) = placeholder.into();
     }
 
     /// Borders the button in danger, as the field around it shows an error.

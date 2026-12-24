@@ -12,8 +12,9 @@ use crate::common::memory;
 use crate::common::part::{slice_part, str_part};
 use crate::{
     Button, CommentImageData, CommentImageSegment, CommentImageSize, DropdownMenu, Glyph,
-    ImageResolver, InlineError, Input, ProgressBar, Variant, parse_comment_images,
-    pending_image_id, serialize_comment_image, strings,
+    ImageResolver, InlineError, Input, ProgressBar, Variant,
+    common::setters,
+    parse_comment_images, pending_image_id, serialize_comment_image, strings,
     token_text::{Token, paint_contained, unquoted_runs},
 };
 
@@ -56,18 +57,13 @@ impl ImageUpload {
         }
     }
 
-    /// Where it stands.
-    #[must_use]
-    pub fn status(mut self, status: ImageUploadStatus) -> Self {
-        self.status = status;
-        self
-    }
-
-    /// An address the file loads from while it uploads.
-    #[must_use]
-    pub fn preview(mut self, preview: impl Into<String>) -> Self {
-        self.preview = Some(preview.into());
-        self
+    setters! {
+        /// Where it stands.
+        #[must_use]
+        status(status: ImageUploadStatus) = status;
+        /// An address the file loads from while it uploads.
+        #[must_use]
+        preview(preview: impl Into<String>) = Some(preview.into());
     }
 }
 

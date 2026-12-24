@@ -4,8 +4,8 @@
 use egui::{CursorIcon, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::memory;
 use crate::common::part::slice_part;
+use crate::common::{memory, setters};
 use crate::{
     Button, EmojiPicker, Glyph, Placement, PlacementAlign, Variant,
     common::{focus_visible, galley, paint_focus_halo},
@@ -169,36 +169,19 @@ impl<'a> ReactionBar<'a> {
         }
     }
 
-    /// How many names a chip's name lists before it counts the others; 3 by default.
-    pub fn max_names(mut self, max_names: usize) -> Self {
-        self.max_names = max_names;
-        self
-    }
-
-    /// How the bar draws its reactions.
-    pub fn presentation(mut self, presentation: ReactionPresentation) -> Self {
-        self.presentation = presentation;
-        self
-    }
-
-    /// Whether the reader can toggle reactions; without, the bar is read-only: no add button,
-    /// and the chips stay focusable but refuse presses (RC-REACTION-BAR-1.5).
-    pub fn toggles(mut self, toggles: bool) -> Self {
-        self.toggles = toggles;
-        self
-    }
-
-    /// The picker's recently used emoji, held by the owner (`recentEmoji`); the picker keeps its
-    /// own by default.
-    pub fn recent_emoji(mut self, recent: &'a mut Vec<String>) -> Self {
-        self.recent = Some(recent);
-        self
-    }
-
-    /// Names the group; "Reactions" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
+    setters! {
+        /// How many names a chip's name lists before it counts the others; 3 by default.
+        max_names(max_names: usize) = max_names;
+        /// How the bar draws its reactions.
+        presentation(presentation: ReactionPresentation) = presentation;
+        /// Whether the reader can toggle reactions; without, the bar is read-only: no add button,
+        /// and the chips stay focusable but refuse presses (RC-REACTION-BAR-1.5).
+        toggles(toggles: bool) = toggles;
+        /// The picker's recently used emoji, held by the owner (`recentEmoji`); the picker keeps its
+        /// own by default.
+        recent_emoji(recent: &'a mut Vec<String>) => recent = Some(recent);
+        /// Names the group; "Reactions" by default.
+        label(label: impl Into<String>) = label.into();
     }
 
     /// Draws the bar. A read-only bar or a summary without reactions draws nothing.

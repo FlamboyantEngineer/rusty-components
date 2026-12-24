@@ -31,10 +31,10 @@ pub use parse::{
     MarkdownTable, parse_markdown,
 };
 
-use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::part::{slice_part, str_part};
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::{access::Describe as _, setters};
 use crate::prose_table::{CellAt, Part, TableCells};
 use crate::{
     ChatSource, Checkbox, ColumnAlign, Image, MessageReferenceResolver, MessageToken, ProseColumn,
@@ -214,46 +214,25 @@ impl<'a> Markdown<'a> {
         self
     }
 
-    /// Draws the reference tokens among [`Markdown::tokens`] as record chips with what `resolve`
-    /// returns, in the flow of the text (RC-MARKDOWN-2.15, RC-CHAT-PARTS-2.4).
-    pub fn references(mut self, resolve: MessageReferenceResolver<'a>) -> Self {
-        self.references = Some(resolve);
-        self
-    }
-
-    /// Draws `tokens`, byte ranges of a text source, as pills (RC-MARKDOWN-2.15,
-    /// RC-CHAT-PARTS-2.3).
-    pub fn tokens(mut self, tokens: &'a [MessageToken]) -> Self {
-        self.tokens = tokens;
-        self
-    }
-
-    /// Prefixes the headings' ids in [`MarkdownResponse::document`], so two documents of a page
-    /// keep theirs apart. A link of the document scrolls to a heading by `#slug` or by its
-    /// prefixed id (RC-MARKDOWN-2.2).
-    pub fn heading_id_prefix(mut self, prefix: impl Into<String>) -> Self {
-        self.heading_id_prefix = prefix.into();
-        self
-    }
-
-    /// How images show (RC-MARKDOWN-2.14).
-    pub fn images(mut self, images: MarkupImagePolicy) -> Self {
-        self.images = images;
-        self
-    }
-
-    /// Draws the `[n]` markers in its text as citations of `sources`, the first source being
-    /// `[1]`, as ui-components' `createCitationOverride` (RC-CHAT-SOURCES-3). Markers of unknown
-    /// numbers, in code or in a link stay text.
-    pub fn citations(mut self, sources: &'a [ChatSource]) -> Self {
-        self.citations = sources;
-        self
-    }
-
-    /// Draws blocks in place of the widget's own drawing (RC-MARKDOWN-2.8).
-    pub fn render_block(mut self, render: MarkdownRenderBlock<'a>) -> Self {
-        self.render_block = Some(render);
-        self
+    setters! {
+        /// Draws the reference tokens among [`Markdown::tokens`] as record chips with what `resolve`
+        /// returns, in the flow of the text (RC-MARKDOWN-2.15, RC-CHAT-PARTS-2.4).
+        references(resolve: MessageReferenceResolver<'a>) = Some(resolve);
+        /// Draws `tokens`, byte ranges of a text source, as pills (RC-MARKDOWN-2.15,
+        /// RC-CHAT-PARTS-2.3).
+        tokens(tokens: &'a [MessageToken]) = tokens;
+        /// Prefixes the headings' ids in [`MarkdownResponse::document`], so two documents of a page
+        /// keep theirs apart. A link of the document scrolls to a heading by `#slug` or by its
+        /// prefixed id (RC-MARKDOWN-2.2).
+        heading_id_prefix(prefix: impl Into<String>) = prefix.into();
+        /// How images show (RC-MARKDOWN-2.14).
+        images(images: MarkupImagePolicy) = images;
+        /// Draws the `[n]` markers in its text as citations of `sources`, the first source being
+        /// `[1]`, as ui-components' `createCitationOverride` (RC-CHAT-SOURCES-3). Markers of unknown
+        /// numbers, in code or in a link stay text.
+        citations(sources: &'a [ChatSource]) = sources;
+        /// Draws blocks in place of the widget's own drawing (RC-MARKDOWN-2.8).
+        render_block(render: MarkdownRenderBlock<'a>) = Some(render);
     }
 
     /// Draws the document.

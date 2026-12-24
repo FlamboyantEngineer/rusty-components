@@ -10,9 +10,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::rove::{Group, focus_clicked};
+use crate::common::{access::Describe as _, setters};
 use crate::{
     choice::{
         CheckMark, MarkRow, RadioMark, paint_checkbox_mark, paint_focus_outline, paint_radio_mark,
@@ -488,16 +488,11 @@ impl<'a, K: Clone + PartialEq + Hash> MultiChoiceGroup<'a, K> {
         self
     }
 
-    /// Lays the choices out in a column or a row.
-    pub fn orientation(mut self, orientation: ChoiceOrientation) -> Self {
-        self.orientation = orientation;
-        self
-    }
-
-    /// Draws a select-all box first, named by `label` (RC-CHOICE-GROUP-4.4).
-    pub fn select_all(mut self, label: impl Into<String>) -> Self {
-        self.select_all_label = Some(label.into());
-        self
+    setters! {
+        /// Lays the choices out in a column or a row.
+        orientation(orientation: ChoiceOrientation) = orientation;
+        /// Draws a select-all box first, named by `label` (RC-CHOICE-GROUP-4.4).
+        select_all(label: impl Into<String>) => select_all_label = Some(label.into());
     }
 
     /// The saved list, which the group shows dirty against and restores.

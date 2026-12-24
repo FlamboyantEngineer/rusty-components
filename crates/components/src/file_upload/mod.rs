@@ -17,7 +17,7 @@ use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
 use crate::{
     Button, DropPosition, Glyph, InlineError,
-    common::{file_drop::is_file_target, galley},
+    common::{file_drop::is_file_target, galley, setters},
     overlay::announcer::Announcer,
     strings,
 };
@@ -84,40 +84,19 @@ impl FileUploadItem {
         }
     }
 
-    /// The size in bytes.
-    pub fn size(mut self, size: u64) -> Self {
-        self.size = Some(size);
-        self
-    }
-
-    /// The MIME type.
-    pub fn mime(mut self, mime: impl Into<String>) -> Self {
-        self.mime = Some(mime.into());
-        self
-    }
-
-    /// The thumbnail's image source.
-    pub fn preview(mut self, uri: impl Into<String>) -> Self {
-        self.preview = Some(uri.into());
-        self
-    }
-
-    /// The upload's progress, from 0 to 100.
-    pub fn progress(mut self, progress: f32) -> Self {
-        self.progress = Some(progress);
-        self
-    }
-
-    /// The upload's error.
-    pub fn error(mut self, error: impl Into<String>) -> Self {
-        self.error = Some(error.into());
-        self
-    }
-
-    /// Marks the file added by an edit.
-    pub fn added(mut self, added: bool) -> Self {
-        self.added = added;
-        self
+    setters! {
+        /// The size in bytes.
+        size(size: u64) = Some(size);
+        /// The MIME type.
+        mime(mime: impl Into<String>) = Some(mime.into());
+        /// The thumbnail's image source.
+        preview(uri: impl Into<String>) = Some(uri.into());
+        /// The upload's progress, from 0 to 100.
+        progress(progress: f32) = Some(progress);
+        /// The upload's error.
+        error(error: impl Into<String>) = Some(error.into());
+        /// Marks the file added by an edit.
+        added(added: bool) = added;
     }
 
     /// Where its upload stands.
@@ -253,16 +232,11 @@ impl<'a> FileUpload<'a> {
         }
     }
 
-    /// The command: a button (the default) or a drop zone.
-    pub fn variant(mut self, variant: FileUploadVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// Help below the command; by default the accepted kinds and the size and count limits.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
+    setters! {
+        /// The command: a button (the default) or a drop zone.
+        variant(variant: FileUploadVariant) = variant;
+        /// Help below the command; by default the accepted kinds and the size and count limits.
+        description(description: impl Into<String>) = Some(description.into());
     }
 
     /// Extensions (`.pdf`), MIME types (`image/png`) or families (`image/*`); any file without.
@@ -271,22 +245,13 @@ impl<'a> FileUpload<'a> {
         self
     }
 
-    /// The largest accepted file, in bytes.
-    pub fn max_size(mut self, bytes: u64) -> Self {
-        self.rules.max_size = Some(bytes);
-        self
-    }
-
-    /// The smallest accepted file, in bytes.
-    pub fn min_size(mut self, bytes: u64) -> Self {
-        self.rules.min_size = Some(bytes);
-        self
-    }
-
-    /// The most files the upload holds, counting the listed ones.
-    pub fn max_files(mut self, count: usize) -> Self {
-        self.rules.max_files = Some(count);
-        self
+    setters! {
+        /// The largest accepted file, in bytes.
+        max_size(bytes: u64) => rules.max_size = Some(bytes);
+        /// The smallest accepted file, in bytes.
+        min_size(bytes: u64) => rules.min_size = Some(bytes);
+        /// The most files the upload holds, counting the listed ones.
+        max_files(count: usize) => rules.max_files = Some(count);
     }
 
     /// Takes several files from one offer.
@@ -309,68 +274,29 @@ impl<'a> FileUpload<'a> {
         self
     }
 
-    /// The owner's check of each file that passes the type and size checks.
-    pub fn validate_file(
-        mut self,
-        validate: impl Fn(&OfferedFile, &[OfferedFile]) -> FileVerdict + 'a,
-    ) -> Self {
-        self.rules.validate = Some(Box::new(validate));
-        self
-    }
-
-    /// The files to list below the command.
-    pub fn files(mut self, files: &'a [FileUploadItem]) -> Self {
-        self.files = files;
-        self
-    }
-
-    /// Names the list of files; `Attachments` by default.
-    pub fn files_label(mut self, label: impl Into<String>) -> Self {
-        self.files_label = Some(label.into());
-        self
-    }
-
-    /// The files the owner's chooser returned this frame, checked like dropped files.
-    pub fn offer(mut self, files: Vec<OfferedFile>) -> Self {
-        self.offer = files;
-        self
-    }
-
-    /// Shows a remove button on each listed file; [`FileUploadResponse::removed`] reports it.
-    pub fn removable(mut self, removable: bool) -> Self {
-        self.removable = removable;
-        self
-    }
-
-    /// Lets the reader reorder the listed files by their drag handles or Alt+ArrowUp and
-    /// Alt+ArrowDown; [`FileUploadResponse::moved`] reports each move.
-    pub fn reorderable(mut self, reorderable: bool) -> Self {
-        self.reorderable = reorderable;
-        self
-    }
-
-    /// Disables the command, the drop zone and the listed files' buttons.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Lists the files without the command, the refusals and the remove buttons.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// Marks the upload invalid with this message (`isInvalid` and `errorMessage`).
-    pub fn error(mut self, message: impl Into<String>) -> Self {
-        self.error = Some(message.into());
-        self
-    }
-
-    /// The upload's width; 360 pixels by default (`.ui-file-upload { width: 360px }`).
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
+    setters! {
+        /// The owner's check of each file that passes the type and size checks.
+        validate_file(validate: impl Fn(&OfferedFile, &[OfferedFile]) -> FileVerdict + 'a)
+            => rules.validate = Some(Box::new(validate));
+        /// The files to list below the command.
+        files(files: &'a [FileUploadItem]) = files;
+        /// Names the list of files; `Attachments` by default.
+        files_label(label: impl Into<String>) = Some(label.into());
+        /// The files the owner's chooser returned this frame, checked like dropped files.
+        offer(files: Vec<OfferedFile>) = files;
+        /// Shows a remove button on each listed file; [`FileUploadResponse::removed`] reports it.
+        removable(removable: bool) = removable;
+        /// Lets the reader reorder the listed files by their drag handles or Alt+ArrowUp and
+        /// Alt+ArrowDown; [`FileUploadResponse::moved`] reports each move.
+        reorderable(reorderable: bool) = reorderable;
+        /// Disables the command, the drop zone and the listed files' buttons.
+        enabled(enabled: bool) = enabled;
+        /// Lists the files without the command, the refusals and the remove buttons.
+        read_only(read_only: bool) = read_only;
+        /// Marks the upload invalid with this message (`isInvalid` and `errorMessage`).
+        error(message: impl Into<String>) = Some(message.into());
+        /// The upload's width; 360 pixels by default (`.ui-file-upload { width: 360px }`).
+        width(width: f32) = Some(width);
     }
 
     /// Names the upload's kept state; its label by default.
@@ -379,18 +305,15 @@ impl<'a> FileUpload<'a> {
         self
     }
 
-    /// Draws a listed file's trailing actions, such as an open link (`renderFileActions`);
-    /// return whether it drew any.
-    pub fn file_actions(mut self, actions: impl Fn(&mut Ui, &FileUploadItem) -> bool + 'a) -> Self {
-        self.actions = Some(Box::new(actions));
-        self
-    }
-
-    /// Draws a listed file's preview in place of its thumbnail or glyph, such as a player
-    /// (`renderFilePreview`); return `false` to keep the built-in one.
-    pub fn file_preview(mut self, preview: impl Fn(&mut Ui, &FileUploadItem) -> bool + 'a) -> Self {
-        self.preview = Some(Box::new(preview));
-        self
+    setters! {
+        /// Draws a listed file's trailing actions, such as an open link (`renderFileActions`);
+        /// return whether it drew any.
+        file_actions(actions: impl Fn(&mut Ui, &FileUploadItem) -> bool + 'a)
+            => actions = Some(Box::new(actions));
+        /// Draws a listed file's preview in place of its thumbnail or glyph, such as a player
+        /// (`renderFilePreview`); return `false` to keep the built-in one.
+        file_preview(preview: impl Fn(&mut Ui, &FileUploadItem) -> bool + 'a)
+            => preview = Some(Box::new(preview));
     }
 
     /// Draws the upload.

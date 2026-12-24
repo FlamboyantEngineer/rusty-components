@@ -15,8 +15,8 @@ use rusty_theme::{Size, Theme, Weight};
 pub use decimal::{Decimal, DecimalError, Rounding};
 pub use rules::CommitBehavior;
 
-use crate::common::access::Describe as _;
 use crate::common::text_edit::{BareText, set_caret};
+use crate::common::{access::Describe as _, setters};
 use crate::{
     Glyph,
     field::{
@@ -161,100 +161,43 @@ impl<'a> NumberField<'a> {
         self
     }
 
-    /// The smallest value (`minValue`), also the origin of the step grid.
-    pub fn min(mut self, min: impl Into<Decimal>) -> Self {
-        self.rules.min = Some(min.into());
-        self
-    }
-
-    /// The largest value (`maxValue`).
-    pub fn max(mut self, max: impl Into<Decimal>) -> Self {
-        self.rules.max = Some(max.into());
-        self
-    }
-
-    /// The step of the arrow keys and buttons, and the grid values lie on, counted from the
-    /// minimum or 0. Without one, values only keep within the bounds and the arrows add 1.
-    pub fn step(mut self, step: impl Into<Decimal>) -> Self {
-        self.rules.step = Some(step.into());
-        self
-    }
-
-    /// The fraction digits the value keeps at most (`scale`); typed and stepped values round to
-    /// it by the [`Rounding`].
-    pub fn scale(mut self, scale: u32) -> Self {
-        self.rules.scale = Some(scale);
-        self
-    }
-
-    /// How a value with more fraction digits than the scale rounds (`roundingMode`).
-    pub fn rounding(mut self, rounding: Rounding) -> Self {
-        self.rules.rounding = rounding;
-        self
-    }
-
-    /// What reading the draft does with a value outside the rules (`commitBehavior`).
-    pub fn commit_behavior(mut self, behavior: CommitBehavior) -> Self {
-        self.behavior = behavior;
-        self
-    }
-
-    /// Groups the whole part by threes (`formatOptions.useGrouping`, on by default).
-    pub fn grouping(mut self, grouping: bool) -> Self {
-        self.format.grouping = grouping;
-        self
-    }
-
-    /// The fraction digits shown at least, padded with zeros
-    /// (`formatOptions.minimumFractionDigits`).
-    pub fn min_fraction_digits(mut self, digits: u32) -> Self {
-        self.format.min_fraction_digits = digits;
-        self
-    }
-
-    /// Draws the decrement and increment buttons (`showStepper`); the arrow keys step without
-    /// them.
-    pub fn show_stepper(mut self, show: bool) -> Self {
-        self.show_stepper = show;
-        self
-    }
-
-    /// Literal text before the number, inside the frame (`startAdornment`).
-    pub fn start_adornment(mut self, text: impl Into<String>) -> Self {
-        self.start_adornment = Some(text.into());
-        self
-    }
-
-    /// Literal text after the number at the frame's edge, such as a unit (`endAdornment`). The
-    /// field reads it as nothing: units stay the caller's.
-    pub fn end_adornment(mut self, text: impl Into<String>) -> Self {
-        self.end_adornment = Some(text.into());
-        self
-    }
-
-    /// Text shown while the input is empty.
-    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
-        self.placeholder = Some(text.into());
-        self
-    }
-
-    /// Help under the control.
-    pub fn description(mut self, text: impl Into<String>) -> Self {
-        self.description = Some(text.into());
-        self
-    }
-
-    /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
-    /// button's tooltip (RC-FIELD-1.7).
-    pub fn help(mut self, help: impl Into<String>) -> Self {
-        self.help.text = Some(help.into());
-        self
-    }
-
-    /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
-    pub fn help_button(mut self, show: bool) -> Self {
-        self.help.button = show;
-        self
+    setters! {
+        /// The smallest value (`minValue`), also the origin of the step grid.
+        min(min: impl Into<Decimal>) => rules.min = Some(min.into());
+        /// The largest value (`maxValue`).
+        max(max: impl Into<Decimal>) => rules.max = Some(max.into());
+        /// The step of the arrow keys and buttons, and the grid values lie on, counted from the
+        /// minimum or 0. Without one, values only keep within the bounds and the arrows add 1.
+        step(step: impl Into<Decimal>) => rules.step = Some(step.into());
+        /// The fraction digits the value keeps at most (`scale`); typed and stepped values round to
+        /// it by the [`Rounding`].
+        scale(scale: u32) => rules.scale = Some(scale);
+        /// How a value with more fraction digits than the scale rounds (`roundingMode`).
+        rounding(rounding: Rounding) => rules.rounding = rounding;
+        /// What reading the draft does with a value outside the rules (`commitBehavior`).
+        commit_behavior(behavior: CommitBehavior) => behavior = behavior;
+        /// Groups the whole part by threes (`formatOptions.useGrouping`, on by default).
+        grouping(grouping: bool) => format.grouping = grouping;
+        /// The fraction digits shown at least, padded with zeros
+        /// (`formatOptions.minimumFractionDigits`).
+        min_fraction_digits(digits: u32) => format.min_fraction_digits = digits;
+        /// Draws the decrement and increment buttons (`showStepper`); the arrow keys step without
+        /// them.
+        show_stepper(show: bool) = show;
+        /// Literal text before the number, inside the frame (`startAdornment`).
+        start_adornment(text: impl Into<String>) = Some(text.into());
+        /// Literal text after the number at the frame's edge, such as a unit (`endAdornment`). The
+        /// field reads it as nothing: units stay the caller's.
+        end_adornment(text: impl Into<String>) = Some(text.into());
+        /// Text shown while the input is empty.
+        placeholder(text: impl Into<String>) = Some(text.into());
+        /// Help under the control.
+        description(text: impl Into<String>) = Some(text.into());
+        /// Help for the control, inline under it unless [`Self::help_button`] puts it in a help
+        /// button's tooltip (RC-FIELD-1.7).
+        help(help: impl Into<String>) => help.text = Some(help.into());
+        /// Shows the help from a help button after the control; off by default (RC-FIELD-1.7).
+        help_button(show: bool) => help.button = show;
     }
 
     /// An issue of the caller's (its `validate` or an external error), shown after the field's
@@ -272,40 +215,19 @@ impl<'a> NumberField<'a> {
         }
     }
 
-    /// Requires a value: an empty field reports `valueRequired`.
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// Keeps the value readable and selectable but refuses edits and steps.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// Disables the field: dimmed, unfocusable, refusing edits and steps. The draft is kept.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Where the label sits.
-    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// How much room the field keeps for its message.
-    pub fn density(mut self, density: Density) -> Self {
-        self.density = density;
-        self
+    setters! {
+        /// Requires a value: an empty field reports `valueRequired`.
+        required(required: bool) = required;
+        /// Keeps the value readable and selectable but refuses edits and steps.
+        read_only(read_only: bool) = read_only;
+        /// Disables the field: dimmed, unfocusable, refusing edits and steps. The draft is kept.
+        enabled(enabled: bool) = enabled;
+        /// The control size.
+        size(size: Size) = size;
+        /// Where the label sits.
+        label_layout(layout: LabelLayout) => layout = layout;
+        /// How much room the field keeps for its message.
+        density(density: Density) = density;
     }
 
     /// The field's width; 280 by default, as ui-components' `.ui-field`.

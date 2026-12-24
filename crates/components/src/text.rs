@@ -8,7 +8,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Glyph, Tone,
-    common::{focus_visible, galley, paint_focus_halo},
+    common::{focus_visible, galley, paint_focus_halo, setters},
 };
 
 /// When a link is underlined.
@@ -50,36 +50,19 @@ impl Link {
         }
     }
 
-    /// Opens `url` when clicked, through egui's `open_url`.
-    pub fn url(mut self, url: impl Into<String>) -> Self {
-        self.url = Some(url.into());
-        self
-    }
-
-    /// When the link is underlined: always by default, on hover for a standalone link.
-    pub fn underline(mut self, underline: Underline) -> Self {
-        self.underline = Some(underline);
-        self
-    }
-
-    /// A link on its own rather than in running text (`isStandalone`): medium weight and
-    /// underlined on hover unless [`Link::underline`] says otherwise.
-    pub fn standalone(mut self, standalone: bool) -> Self {
-        self.standalone = standalone;
-        self
-    }
-
-    /// Takes the surrounding text color instead of the accent.
-    pub fn secondary(mut self, secondary: bool) -> Self {
-        self.secondary = secondary;
-        self
-    }
-
-    /// Marks a link that leaves the app with a trailing arrow and opens it in a new tab, which its
-    /// name says (RC-LINK-1.4).
-    pub fn external(mut self, external: bool) -> Self {
-        self.external = external;
-        self
+    setters! {
+        /// Opens `url` when clicked, through egui's `open_url`.
+        url(url: impl Into<String>) = Some(url.into());
+        /// When the link is underlined: always by default, on hover for a standalone link.
+        underline(underline: Underline) = Some(underline);
+        /// A link on its own rather than in running text (`isStandalone`): medium weight and
+        /// underlined on hover unless [`Link::underline`] says otherwise.
+        standalone(standalone: bool) = standalone;
+        /// Takes the surrounding text color instead of the accent.
+        secondary(secondary: bool) = secondary;
+        /// Marks a link that leaves the app with a trailing arrow and opens it in a new tab, which its
+        /// name says (RC-LINK-1.4).
+        external(external: bool) = external;
     }
 
     /// The type size; the body size by default.
@@ -312,28 +295,15 @@ impl Badge {
         self
     }
 
-    /// Its tone.
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// How it draws.
-    pub fn variant(mut self, variant: BadgeVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// Small (18 px), medium (22 px) or large (26 px).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// A glyph before the text.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
+    setters! {
+        /// Its tone.
+        tone(tone: Tone) = tone;
+        /// How it draws.
+        variant(variant: BadgeVariant) = variant;
+        /// Small (18 px), medium (22 px) or large (26 px).
+        size(size: Size) = size;
+        /// A glyph before the text.
+        glyph(glyph: Glyph) = Some(glyph);
     }
 }
 
@@ -622,16 +592,11 @@ impl Separator {
         }
     }
 
-    /// A muted label in the middle of a horizontal rule.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// The space on each side of the rule.
-    pub fn spacing(mut self, spacing: f32) -> Self {
-        self.spacing = spacing;
-        self
+    setters! {
+        /// A muted label in the middle of a horizontal rule.
+        label(label: impl Into<String>) = Some(label.into());
+        /// The space on each side of the rule.
+        spacing(spacing: f32) = spacing;
     }
 }
 

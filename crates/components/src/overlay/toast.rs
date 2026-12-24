@@ -1,8 +1,11 @@
 //! Toast queue, region and list (`specs/TOAST.md`).
 
-use crate::common::access::{accesskit_node, info_labeled};
 use crate::common::memory;
 use crate::common::repaint_after_seconds;
+use crate::common::{
+    access::{accesskit_node, info_labeled},
+    setters,
+};
 use crate::strings;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -52,39 +55,22 @@ impl ToastContent {
         }
     }
 
-    /// Adds a description.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Sets the tone.
-    #[must_use]
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// Marks it pending.
-    #[must_use]
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
-    }
-
-    /// Adds an action.
-    #[must_use]
-    pub fn action(mut self, label: impl Into<String>) -> Self {
-        self.action = Some(label.into());
-        self
-    }
-
-    /// Replaces the tone's glyph.
-    #[must_use]
-    pub fn icon(mut self, icon: Glyph) -> Self {
-        self.icon = Some(icon);
-        self
+    setters! {
+        /// Adds a description.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// Sets the tone.
+        #[must_use]
+        tone(tone: Tone) = tone;
+        /// Marks it pending.
+        #[must_use]
+        pending(pending: bool) = pending;
+        /// Adds an action.
+        #[must_use]
+        action(label: impl Into<String>) = Some(label.into());
+        /// Replaces the tone's glyph.
+        #[must_use]
+        icon(icon: Glyph) = Some(icon);
     }
 
     fn glyph(&self) -> Glyph {
@@ -109,18 +95,13 @@ pub struct ToastOptions {
 }
 
 impl ToastOptions {
-    /// Lives `timeout` milliseconds (`0`: until dismissed).
-    #[must_use]
-    pub fn timeout(mut self, timeout: u64) -> Self {
-        self.timeout = Some(timeout);
-        self
-    }
-
-    /// Replaces an open toast with the same id.
-    #[must_use]
-    pub fn id(mut self, id: impl Into<String>) -> Self {
-        self.id = Some(id.into());
-        self
+    setters! {
+        /// Lives `timeout` milliseconds (`0`: until dismissed).
+        #[must_use]
+        timeout(timeout: u64) = Some(timeout);
+        /// Replaces an open toast with the same id.
+        #[must_use]
+        id(id: impl Into<String>) = Some(id.into());
     }
 }
 

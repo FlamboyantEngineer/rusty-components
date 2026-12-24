@@ -1,6 +1,6 @@
 //! What several widgets share: tones, focus rings, overlay frames and text layout, and the
-//! helpers in its modules: accessibility information compiled once ([`access`]), chords in the
-//! platform's notation ([`chord`]), typed temporary
+//! helpers in its modules: accessibility information compiled once ([`access`]), a builder's setters
+//! ([`builder`]), chords in the platform's notation ([`chord`]), typed temporary
 //! memory and a keyed memo ([`memory`]), the target of a file drop ([`file_drop`]), a field's
 //! Enter and Escape ([`keys`]), its keys and caret around egui's text edit ([`typing`]), presses
 //! ([`press`]), drags ([`drag`]), rows that move ([`reorder`]), painting above a layer ([`layer`]),
@@ -9,6 +9,7 @@
 
 pub(crate) mod access;
 pub(crate) mod auto_scroll;
+pub(crate) mod builder;
 pub(crate) mod chord;
 pub(crate) mod drag;
 pub(crate) mod drop_spot;
@@ -31,6 +32,7 @@ pub(crate) mod touch;
 pub(crate) mod typing;
 
 use self::access::accesskit_node;
+pub(crate) use self::builder::{set_field, setters};
 pub(crate) use self::reveal::{
     focus_by_key, focus_in_place, focused_in_place, reveal_focus, reveal_focus_at,
 };

@@ -13,8 +13,11 @@ use super::{
     Actions, Columns, DynOnce, Level, Part, Sections, Tally, after_section, panel_info,
     space_before,
 };
-use crate::common::access::{accesskit_node, widget_info};
 use crate::common::memory;
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    setters,
+};
 use crate::{
     Badge, BadgeVariant, Glyph, TextMatch,
     common::{focus_visible, paint_focus_inset},
@@ -287,60 +290,27 @@ impl<'a> PropertySection<'a> {
         }
     }
 
-    /// The section's key among the panel's expanded keys; its title by default.
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = Some(key.into());
-        self
-    }
-
-    /// Whether it starts open; open by default.
-    pub fn default_expanded(mut self, expanded: bool) -> Self {
-        self.default_expanded = expanded;
-        self
-    }
-
-    /// Whether it is open, held by the caller, unless the panel opens its sections.
-    pub fn expanded(mut self, expanded: &'a mut bool) -> Self {
-        self.expanded = Some(expanded);
-        self
-    }
-
-    /// The count to show, zero included; the number of properties inside, when any, by default
-    /// (RC-PROPERTY-PANEL-2.2).
-    pub fn count(mut self, count: usize) -> Self {
-        self.count = Some(count);
-        self
-    }
-
-    /// The count badge's variant; subtle by default.
-    pub fn count_variant(mut self, variant: BadgeVariant) -> Self {
-        self.count_variant = variant;
-        self
-    }
-
-    /// Passive text after the count, inside the trigger.
-    pub fn meta(mut self, meta: impl Into<String>) -> Self {
-        self.meta = Some(meta.into());
-        self
-    }
-
-    /// Supporting text at the top of the open section.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Removes the section from layout and navigation, keeping its rows' state; its rows then
-    /// match no query (RC-PROPERTY-PANEL-2.5).
-    pub fn hidden(mut self, hidden: bool) -> Self {
-        self.hidden = hidden;
-        self
-    }
-
-    /// Enables or disables the trigger.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// The section's key among the panel's expanded keys; its title by default.
+        key(key: impl Into<String>) = Some(key.into());
+        /// Whether it starts open; open by default.
+        default_expanded(expanded: bool) = expanded;
+        /// Whether it is open, held by the caller, unless the panel opens its sections.
+        expanded(expanded: &'a mut bool) = Some(expanded);
+        /// The count to show, zero included; the number of properties inside, when any, by default
+        /// (RC-PROPERTY-PANEL-2.2).
+        count(count: usize) = Some(count);
+        /// The count badge's variant; subtle by default.
+        count_variant(variant: BadgeVariant) = variant;
+        /// Passive text after the count, inside the trigger.
+        meta(meta: impl Into<String>) = Some(meta.into());
+        /// Supporting text at the top of the open section.
+        description(description: impl Into<String>) = Some(description.into());
+        /// Removes the section from layout and navigation, keeping its rows' state; its rows then
+        /// match no query (RC-PROPERTY-PANEL-2.5).
+        hidden(hidden: bool) = hidden;
+        /// Enables or disables the trigger.
+        enabled(enabled: bool) = enabled;
     }
 
     /// The trigger's heading level; one below the enclosing section's, or 3 outside any, by
@@ -529,34 +499,17 @@ impl<'a> PropertyCard<'a> {
         }
     }
 
-    /// A short summary of the values inside, after the title.
-    pub fn summary(mut self, summary: impl Into<String>) -> Self {
-        self.summary = Some(summary.into());
-        self
-    }
-
-    /// A value inside overrides an inherited one; the rows inside also report it.
-    pub fn overridden(mut self, overridden: bool) -> Self {
-        self.overridden = overridden;
-        self
-    }
-
-    /// Whether it starts open; closed by default.
-    pub fn default_expanded(mut self, expanded: bool) -> Self {
-        self.default_expanded = expanded;
-        self
-    }
-
-    /// Whether it is open, held by the caller.
-    pub fn expanded(mut self, expanded: &'a mut bool) -> Self {
-        self.expanded = Some(expanded);
-        self
-    }
-
-    /// Buttons after the trigger; pressing them does not toggle the card.
-    pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.actions = Some(Box::new(actions));
-        self
+    setters! {
+        /// A short summary of the values inside, after the title.
+        summary(summary: impl Into<String>) = Some(summary.into());
+        /// A value inside overrides an inherited one; the rows inside also report it.
+        overridden(overridden: bool) = overridden;
+        /// Whether it starts open; closed by default.
+        default_expanded(expanded: bool) = expanded;
+        /// Whether it is open, held by the caller.
+        expanded(expanded: &'a mut bool) = Some(expanded);
+        /// Buttons after the trigger; pressing them does not toggle the card.
+        actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
     }
 
     /// Draws the card; `content` draws its rows.

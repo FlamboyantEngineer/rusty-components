@@ -10,8 +10,8 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{Actions, DynOnce, Part, Tally, panel_info, raise_grid, report, scope, space_before};
-use crate::common::access::accesskit_node;
 use crate::common::memory;
+use crate::common::{access::accesskit_node, setters};
 use crate::{
     Button, Glyph, TextMatch, Variant,
     common::{galley, row_with_trail},
@@ -126,60 +126,27 @@ impl<'a> PropertyRow<'a> {
         self
     }
 
-    /// The unit after the control, such as `px`.
-    pub fn unit(mut self, unit: impl Into<String>) -> Self {
-        self.unit = Some(unit.into());
-        self
-    }
-
-    /// A short caption under the control.
-    pub fn hint(mut self, hint: impl Into<String>) -> Self {
-        self.hint = Some(hint.into());
-        self
-    }
-
-    /// Supporting text for the whole row.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Buttons at the end of the row.
-    pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.actions = Some(Box::new(actions));
-        self
-    }
-
-    /// The value is set here rather than inherited: the sections and cards around show a mark
-    /// (RC-PROPERTY-PANEL-4.2).
-    pub fn overridden(mut self, overridden: bool) -> Self {
-        self.overridden = overridden;
-        self
-    }
-
-    /// The value the row inherits, shown under the control (RC-PROPERTY-PANEL-4.2).
-    pub fn inherited(mut self, inherited: PropertyInheritance) -> Self {
-        self.inherited = Some(inherited);
-        self
-    }
-
-    /// Offers a reset button while the row is overridden; [`PropertyRowResponse::reset`] reports
-    /// a press (`onReset`).
-    pub fn resettable(mut self, resettable: bool) -> Self {
-        self.resettable = resettable;
-        self
-    }
-
-    /// Shows an asterisk after the label; the control announces the requirement itself.
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// Puts the label above a large control that spans the row.
-    pub fn wide(mut self, wide: bool) -> Self {
-        self.wide = wide;
-        self
+    setters! {
+        /// The unit after the control, such as `px`.
+        unit(unit: impl Into<String>) = Some(unit.into());
+        /// A short caption under the control.
+        hint(hint: impl Into<String>) = Some(hint.into());
+        /// Supporting text for the whole row.
+        description(description: impl Into<String>) = Some(description.into());
+        /// Buttons at the end of the row.
+        actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
+        /// The value is set here rather than inherited: the sections and cards around show a mark
+        /// (RC-PROPERTY-PANEL-4.2).
+        overridden(overridden: bool) = overridden;
+        /// The value the row inherits, shown under the control (RC-PROPERTY-PANEL-4.2).
+        inherited(inherited: PropertyInheritance) = Some(inherited);
+        /// Offers a reset button while the row is overridden; [`PropertyRowResponse::reset`] reports
+        /// a press (`onReset`).
+        resettable(resettable: bool) = resettable;
+        /// Shows an asterisk after the label; the control announces the requirement itself.
+        required(required: bool) = required;
+        /// Puts the label above a large control that spans the row.
+        wide(wide: bool) = wide;
     }
 
     /// Draws the row; `control` draws its value or editable field.

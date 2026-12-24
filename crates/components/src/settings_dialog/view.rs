@@ -13,7 +13,7 @@ use super::model::{
     SettingsItem, SettingsSection, branch_ids, first_page_section, group_page_settings,
     prune_sections, search_settings, section_path,
 };
-use crate::common::access::accesskit_node;
+use crate::common::{access::accesskit_node, setters};
 use crate::common::{focus_by_key, focus_visible, live_region, paint_focus_halo, row_with_trail};
 use crate::heading::Heading;
 use crate::text_match::match_job;
@@ -322,22 +322,13 @@ impl<'a> SettingsView<'a> {
         }
     }
 
-    /// The view's accessible name; "Settings" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// What a query nothing matches shows, in place of "No settings match …".
-    pub fn empty_text(mut self, text: impl Into<String>) -> Self {
-        self.empty_text = Some(text.into());
-        self
-    }
-
-    /// The view's height; the ui's available height by default (480 pixels when unbounded).
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = Some(height);
-        self
+    setters! {
+        /// The view's accessible name; "Settings" by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// What a query nothing matches shows, in place of "No settings match …".
+        empty_text(text: impl Into<String>) = Some(text.into());
+        /// The view's height; the ui's available height by default (480 pixels when unbounded).
+        height(height: f32) = Some(height);
     }
 
     /// Shows the view, `control` drawing each setting's control from `values` and returning

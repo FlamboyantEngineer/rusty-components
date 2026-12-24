@@ -11,7 +11,7 @@ use crate::common::memory;
 use crate::fit::one_line;
 use crate::{
     Button, CardGrid, CardGridItem, EmptyState, EmptyVariant, Image, SearchField, SelectionMode,
-    Variant, strings,
+    Variant, common::setters, strings,
 };
 
 /// The default pause after the last keystroke before a search, in seconds (`searchDelay`, 240
@@ -167,41 +167,20 @@ impl<'a> AssetPicker<'a> {
         self
     }
 
-    /// The assets the running search found so far, its pages in order.
-    pub fn results(mut self, results: &'a [AssetPickerItem]) -> Self {
-        self.results = results;
-        self
-    }
-
-    /// Where the search stands.
-    pub fn state(mut self, state: AssetSearchState) -> Self {
-        self.state = state;
-        self
-    }
-
-    /// Another page follows the results.
-    pub fn has_more(mut self, has_more: bool) -> Self {
-        self.has_more = has_more;
-        self
-    }
-
-    /// The next page is loading.
-    pub fn loading_more(mut self, loading: bool) -> Self {
-        self.loading_more = loading;
-        self
-    }
-
-    /// The next page failed: a status and Retry below the grid (RC-ASSET-PICKER-1.1).
-    pub fn more_failed(mut self, failed: bool) -> Self {
-        self.more_failed = failed;
-        self
-    }
-
-    /// Names what the owner searches, such as a folder: a new key searches the shown query again
-    /// and clears the choice (RC-ASSET-PICKER-1.3, 1.4).
-    pub fn search_key(mut self, key: impl Into<String>) -> Self {
-        self.search_key = Some(key.into());
-        self
+    setters! {
+        /// The assets the running search found so far, its pages in order.
+        results(results: &'a [AssetPickerItem]) = results;
+        /// Where the search stands.
+        state(state: AssetSearchState) = state;
+        /// Another page follows the results.
+        has_more(has_more: bool) = has_more;
+        /// The next page is loading.
+        loading_more(loading: bool) = loading;
+        /// The next page failed: a status and Retry below the grid (RC-ASSET-PICKER-1.1).
+        more_failed(failed: bool) = failed;
+        /// Names what the owner searches, such as a folder: a new key searches the shown query again
+        /// and clears the choice (RC-ASSET-PICKER-1.3, 1.4).
+        search_key(key: impl Into<String>) = Some(key.into());
     }
 
     /// The pause after the last keystroke before a search, in seconds; 0.24 by default. Infinity

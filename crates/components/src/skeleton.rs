@@ -6,7 +6,7 @@ use std::f32::consts::TAU;
 use egui::{Color32, CornerRadius, Rect, Response, Sense, Ui, UiBuilder, Vec2, vec2};
 use rusty_theme::Theme;
 
-use crate::common::column;
+use crate::common::{column, setters};
 
 /// What a placeholder stands for (`data-shape`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -60,16 +60,11 @@ impl Skeleton {
         self
     }
 
-    /// Whether it pulses; `false` is the reduced-motion drawing (RC-SKELETON-1.3).
-    pub fn animated(mut self, animated: bool) -> Self {
-        self.animated = animated;
-        self
-    }
-
-    /// Whether the content is still loading, for [`Skeleton::show`]; `true` by default.
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
-        self
+    setters! {
+        /// Whether it pulses; `false` is the reduced-motion drawing (RC-SKELETON-1.3).
+        animated(animated: bool) = animated;
+        /// Whether the content is still loading, for [`Skeleton::show`]; `true` by default.
+        loading(loading: bool) = loading;
     }
 
     fn corner(self, theme: &Theme, rect: Rect) -> CornerRadius {

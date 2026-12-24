@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
+use crate::common::setters;
+
 /// One node of a form layout: a container of other nodes, or a leaf such as a field
 /// (`FormLayoutNode`).
 #[derive(Clone, Debug, PartialEq)]
@@ -57,25 +59,16 @@ impl<D> FormLayoutNode<D> {
         self
     }
 
-    /// A grid's column count.
-    #[must_use]
-    pub fn columns(mut self, columns: usize) -> Self {
-        self.columns = Some(columns);
-        self
-    }
-
-    /// Locks the node.
-    #[must_use]
-    pub fn locked(mut self, locked: bool) -> Self {
-        self.locked = locked;
-        self
-    }
-
-    /// The host's metadata.
-    #[must_use]
-    pub fn data(mut self, data: D) -> Self {
-        self.data = Some(data);
-        self
+    setters! {
+        /// A grid's column count.
+        #[must_use]
+        columns(columns: usize) = Some(columns);
+        /// Locks the node.
+        #[must_use]
+        locked(locked: bool) = locked;
+        /// The host's metadata.
+        #[must_use]
+        data(data: D) = Some(data);
     }
 }
 

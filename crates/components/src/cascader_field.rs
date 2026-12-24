@@ -21,6 +21,7 @@ use crate::{
         memory::{keep_drawn, recall_drawn},
         near_view,
         press::pressed_within,
+        setters,
     },
     field::{FrameState, control_frame_shapes},
     field_value::{self, FieldOptions, field_option_setters},
@@ -69,22 +70,13 @@ impl CascaderOption {
         }
     }
 
-    /// Muted text under the label.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// A decorative icon before the label.
-    pub fn icon(mut self, icon: Glyph) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    /// Disables the option.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    setters! {
+        /// Muted text under the label.
+        description(description: impl Into<String>) = Some(description.into());
+        /// A decorative icon before the label.
+        icon(icon: Glyph) = Some(icon);
+        /// Disables the option.
+        disabled(disabled: bool) = disabled;
     }
 
     /// Makes the option a branch holding `children`.
@@ -93,16 +85,11 @@ impl CascaderOption {
         self
     }
 
-    /// Makes the option a branch whose children load when it first opens.
-    pub fn has_children(mut self, has_children: bool) -> Self {
-        self.has_children = has_children;
-        self
-    }
-
-    /// Marks the children's load as failed.
-    pub fn load_failed(mut self, failed: bool) -> Self {
-        self.load_failed = failed;
-        self
+    setters! {
+        /// Makes the option a branch whose children load when it first opens.
+        has_children(has_children: bool) = has_children;
+        /// Marks the children's load as failed.
+        load_failed(failed: bool) = failed;
     }
 
     /// Whether the option opens a level.
@@ -228,16 +215,11 @@ impl<'a> CascaderField<'a> {
 
     field_option_setters!(no_restore);
 
-    /// The top-level options.
-    pub fn options(mut self, options: &'a [CascaderOption]) -> Self {
-        self.items = options;
-        self
-    }
-
-    /// The trigger's text without a value; "Select an option" by default.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
+    setters! {
+        /// The top-level options.
+        options(options: &'a [CascaderOption]) => items = options;
+        /// The trigger's text without a value; "Select an option" by default.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
     }
 
     /// Adds a caller's error message.

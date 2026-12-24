@@ -14,8 +14,8 @@ use crate::common::access::accesskit_node;
 use crate::common::part::str_part;
 use crate::{
     Button, Glyph, Variant,
-    common::focus_visible,
     common::keys::{CommitKeys, CommitRule, commit_keys},
+    common::{focus_visible, setters},
     field::{
         FieldContext, FieldReport, FrameState, Issue, Validation, ValidationStatus, Validity,
         control_frame_shapes,
@@ -541,22 +541,13 @@ impl<'a> Input<'a> {
         }
     }
 
-    /// The name assistive technology reads for the input.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Muted text shown while the input is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
+    setters! {
+        /// The name assistive technology reads for the input.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Muted text shown while the input is empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// The control size.
+        size(size: Size) = size;
     }
 
     /// The width; the space available by default.
@@ -565,28 +556,15 @@ impl<'a> Input<'a> {
         self
     }
 
-    /// Draws the border in the danger color and marks the input invalid.
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
-    }
-
-    /// Masks the text, as a password input does.
-    pub fn masked(mut self, masked: bool) -> Self {
-        self.masked = masked;
-        self
-    }
-
-    /// Keeps the text selectable and copyable but refuses edits.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// Disables the input. `ui.add_enabled` does the same.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// Draws the border in the danger color and marks the input invalid.
+        invalid(invalid: bool) = invalid;
+        /// Masks the text, as a password input does.
+        masked(masked: bool) = masked;
+        /// Keeps the text selectable and copyable but refuses edits.
+        read_only(read_only: bool) = read_only;
+        /// Disables the input. `ui.add_enabled` does the same.
+        enabled(enabled: bool) = enabled;
     }
 
     /// Names the input's kept state (its caret and selection); its label, else its place, by
@@ -731,24 +709,15 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// The committed value, which the caller controls: the field is dirty while the value
-    /// differs from it, Escape and restore put it back, and the field stays dirty after a commit
-    /// until the caller passes the new one (RC-TEXT-FIELD-2.1).
-    pub fn committed(mut self, committed: &'a str) -> Self {
-        self.committed = Some(committed);
-        self
-    }
-
-    /// The kind of text on a single line: email and URL check their format, password masks it.
-    pub fn kind(mut self, kind: TextFieldType) -> Self {
-        self.kind = kind;
-        self
-    }
-
-    /// Edits several lines: Enter inserts a line break, and only leaving the field commits.
-    pub fn multiline(mut self, multiline: bool) -> Self {
-        self.multiline = multiline;
-        self
+    setters! {
+        /// The committed value, which the caller controls: the field is dirty while the value
+        /// differs from it, Escape and restore put it back, and the field stays dirty after a commit
+        /// until the caller passes the new one (RC-TEXT-FIELD-2.1).
+        committed(committed: &'a str) = Some(committed);
+        /// The kind of text on a single line: email and URL check their format, password masks it.
+        kind(kind: TextFieldType) = kind;
+        /// Edits several lines: Enter inserts a line break, and only leaving the field commits.
+        multiline(multiline: bool) = multiline;
     }
 
     /// With [`Self::multiline`], the rows the text area shows at least (3 by default) and at most
@@ -761,42 +730,21 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// Muted text shown while the field is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Shows the field as validating: pending, with the `validating` message.
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
-    }
-
-    /// The fewest characters a non-empty text may have (`tooShort`).
-    pub fn min_length(mut self, min_length: usize) -> Self {
-        self.min_length = Some(min_length);
-        self
-    }
-
-    /// The most characters the text may have (`tooLong`). Longer text can still be typed or
-    /// pasted; the field reports it instead of cutting it (RC-TEXT-FIELD-2.3).
-    pub fn max_length(mut self, max_length: usize) -> Self {
-        self.max_length = Some(max_length);
-        self
-    }
-
-    /// Checks and counts the text without its leading and trailing whitespace.
-    pub fn trim(mut self, trim: bool) -> Self {
-        self.trim = trim;
-        self
-    }
-
-    /// The caller's check, run after the length and format rules: the issues it returns show as
-    /// the field's validation.
-    pub fn validate(mut self, validate: impl Fn(&str) -> Vec<Issue> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
+    setters! {
+        /// Muted text shown while the field is empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// Shows the field as validating: pending, with the `validating` message.
+        pending(pending: bool) = pending;
+        /// The fewest characters a non-empty text may have (`tooShort`).
+        min_length(min_length: usize) = Some(min_length);
+        /// The most characters the text may have (`tooLong`). Longer text can still be typed or
+        /// pasted; the field reports it instead of cutting it (RC-TEXT-FIELD-2.3).
+        max_length(max_length: usize) = Some(max_length);
+        /// Checks and counts the text without its leading and trailing whitespace.
+        trim(trim: bool) = trim;
+        /// The caller's check, run after the length and format rules: the issues it returns show as
+        /// the field's validation.
+        validate(validate: impl Fn(&str) -> Vec<Issue> + 'a) = Some(Box::new(validate));
     }
 
     /// An error from the caller, such as a name already taken: shorthand for a validator that
@@ -813,35 +761,18 @@ impl<'a> TextField<'a> {
         }
     }
 
-    /// Shows the text's length after the description, against the maximum length when set.
-    pub fn show_count(mut self, show_count: bool) -> Self {
-        self.show_count = show_count;
-        self
-    }
-
-    /// With [`TextFieldType::Password`], draws a button that shows the text while pressed.
-    pub fn allows_reveal(mut self, allows_reveal: bool) -> Self {
-        self.allows_reveal = allows_reveal;
-        self
-    }
-
-    /// With [`TextFieldType::Password`], whether the text shows, which the caller controls; the
-    /// reveal button flips it.
-    pub fn revealed(mut self, revealed: &'a mut bool) -> Self {
-        self.revealed = Some(revealed);
-        self
-    }
-
-    /// Content inside the frame before the text: an icon, a unit or a button.
-    pub fn start_adornment(mut self, add: impl FnMut(&mut Ui) + 'a) -> Self {
-        self.start_adornment = Some(Box::new(add));
-        self
-    }
-
-    /// Content inside the frame after the text.
-    pub fn end_adornment(mut self, add: impl FnMut(&mut Ui) + 'a) -> Self {
-        self.end_adornment = Some(Box::new(add));
-        self
+    setters! {
+        /// Shows the text's length after the description, against the maximum length when set.
+        show_count(show_count: bool) = show_count;
+        /// With [`TextFieldType::Password`], draws a button that shows the text while pressed.
+        allows_reveal(allows_reveal: bool) = allows_reveal;
+        /// With [`TextFieldType::Password`], whether the text shows, which the caller controls; the
+        /// reveal button flips it.
+        revealed(revealed: &'a mut bool) = Some(revealed);
+        /// Content inside the frame before the text: an icon, a unit or a button.
+        start_adornment(add: impl FnMut(&mut Ui) + 'a) = Some(Box::new(add));
+        /// Content inside the frame after the text.
+        end_adornment(add: impl FnMut(&mut Ui) + 'a) = Some(Box::new(add));
     }
 
     /// Draws the field and reports what happened.

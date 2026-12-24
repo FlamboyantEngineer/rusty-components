@@ -12,7 +12,7 @@ use crate::common::part::str_part;
 use crate::{
     Button, Completion, CompletionAnswer, CompletionRequest, Density, Field, FieldContext,
     FieldReport, Issue, JsonSchema, LabelLayout, Severity, Validation, ValidationMode, Variant,
-    common::memory,
+    common::{memory, setters},
     field_value::{Baseline, Settled, Step, TextCheck, restore_button, smaller},
     json, strings,
 };
@@ -255,67 +255,30 @@ impl<'a> CodeField<'a> {
         }
     }
 
-    /// The committed value, which the caller controls: the field is dirty while the text differs
-    /// from it. Without it the field keeps the value it last committed.
-    pub fn committed(mut self, committed: &'a str) -> Self {
-        self.committed = Some(committed);
-        self
-    }
-
-    /// The language that colours the text; `json` also checks and formats it.
-    pub fn language(mut self, language: impl Into<String>) -> Self {
-        self.language = Some(language.into());
-        self
-    }
-
-    /// The JSON schema a `json` field's text follows (RC-CODE-EDITOR-13): its problems are marked
-    /// and reported, and it completes keys and values and documents them in hover tips, unless
-    /// the caller gives completions or hover content of its own.
-    pub fn schema(mut self, schema: &'a JsonSchema) -> Self {
-        self.schema = Some(schema);
-        self
-    }
-
-    /// Text under the label.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Where the label goes.
-    pub fn label_layout(mut self, layout: LabelLayout) -> Self {
-        self.layout = layout;
-        self
-    }
-
-    /// Blank text is invalid.
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// Keeps the text visible and selectable and refuses edits; shows no Format button.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// Disables the field.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// The field's size and the editor's starting height (`sm`, `md` by default, `lg`).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The field's spacing.
-    pub fn density(mut self, density: Density) -> Self {
-        self.density = density;
-        self
+    setters! {
+        /// The committed value, which the caller controls: the field is dirty while the text differs
+        /// from it. Without it the field keeps the value it last committed.
+        committed(committed: &'a str) = Some(committed);
+        /// The language that colours the text; `json` also checks and formats it.
+        language(language: impl Into<String>) = Some(language.into());
+        /// The JSON schema a `json` field's text follows (RC-CODE-EDITOR-13): its problems are marked
+        /// and reported, and it completes keys and values and documents them in hover tips, unless
+        /// the caller gives completions or hover content of its own.
+        schema(schema: &'a JsonSchema) = Some(schema);
+        /// Text under the label.
+        description(description: impl Into<String>) = Some(description.into());
+        /// Where the label goes.
+        label_layout(layout: LabelLayout) => layout = layout;
+        /// Blank text is invalid.
+        required(required: bool) = required;
+        /// Keeps the text visible and selectable and refuses edits; shows no Format button.
+        read_only(read_only: bool) = read_only;
+        /// Disables the field.
+        enabled(enabled: bool) = enabled;
+        /// The field's size and the editor's starting height (`sm`, `md` by default, `lg`).
+        size(size: Size) = size;
+        /// The field's spacing.
+        density(density: Density) = density;
     }
 
     /// The field's width; the room available by default.
@@ -324,16 +287,11 @@ impl<'a> CodeField<'a> {
         self
     }
 
-    /// Spaces a level, for Enter and for formatting (2 by default, at most 10 when formatting).
-    pub fn indent(mut self, indent: usize) -> Self {
-        self.indent = indent;
-        self
-    }
-
-    /// `false` drops the gutter.
-    pub fn line_numbers(mut self, on: bool) -> Self {
-        self.line_numbers = on;
-        self
+    setters! {
+        /// Spaces a level, for Enter and for formatting (2 by default, at most 10 when formatting).
+        indent(indent: usize) = indent;
+        /// `false` drops the gutter.
+        line_numbers(on: bool) = on;
     }
 
     /// The number of the first line, for an excerpt.
@@ -342,64 +300,27 @@ impl<'a> CodeField<'a> {
         self
     }
 
-    /// How long lines show; they scroll sideways by default.
-    pub fn wrap(mut self, wrap: CodeWrap) -> Self {
-        self.wrap = wrap;
-        self
-    }
-
-    /// Brackets and quotes close themselves.
-    pub fn auto_close_brackets(mut self, on: bool) -> Self {
-        self.auto_close_brackets = on;
-        self
-    }
-
-    /// Muted text while the field is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// The caller's problems, marked in the editor; the first error makes the field invalid.
-    pub fn diagnostics(mut self, diagnostics: &'a [CodeDiagnostic]) -> Self {
-        self.diagnostics = diagnostics;
-        self
-    }
-
-    /// Lists the problems below the source too (off by default: the field shows its message).
-    pub fn list_diagnostics(mut self, on: bool) -> Self {
-        self.list_diagnostics = on;
-        self
-    }
-
-    /// Completes the word before the caret from `completions`.
-    pub fn completions(mut self, completions: &'a [Completion]) -> Self {
-        self.completions = Some(completions);
-        self
-    }
-
-    /// The caller's hover content at a byte offset.
-    pub fn hover(mut self, hover: CodeHover<'a>) -> Self {
-        self.hover = Some(hover);
-        self
-    }
-
-    /// Offers a button that puts the committed value back while the text differs from it.
-    pub fn show_restore_button(mut self, show: bool) -> Self {
-        self.show_restore_button = show;
-        self
-    }
-
-    /// The caller's check, run after the field's own JSON check.
-    pub fn validate(mut self, validate: impl Fn(&str) -> Vec<Issue> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
-    }
-
-    /// When the validation shows.
-    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
-        self.validation_mode = Some(mode);
-        self
+    setters! {
+        /// How long lines show; they scroll sideways by default.
+        wrap(wrap: CodeWrap) = wrap;
+        /// Brackets and quotes close themselves.
+        auto_close_brackets(on: bool) = on;
+        /// Muted text while the field is empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// The caller's problems, marked in the editor; the first error makes the field invalid.
+        diagnostics(diagnostics: &'a [CodeDiagnostic]) = diagnostics;
+        /// Lists the problems below the source too (off by default: the field shows its message).
+        list_diagnostics(on: bool) = on;
+        /// Completes the word before the caret from `completions`.
+        completions(completions: &'a [Completion]) = Some(completions);
+        /// The caller's hover content at a byte offset.
+        hover(hover: CodeHover<'a>) = Some(hover);
+        /// Offers a button that puts the committed value back while the text differs from it.
+        show_restore_button(show: bool) = show;
+        /// The caller's check, run after the field's own JSON check.
+        validate(validate: impl Fn(&str) -> Vec<Issue> + 'a) = Some(Box::new(validate));
+        /// When the validation shows.
+        validation_mode(mode: ValidationMode) = Some(mode);
     }
 
     /// Names the field's kept state; its label by default.

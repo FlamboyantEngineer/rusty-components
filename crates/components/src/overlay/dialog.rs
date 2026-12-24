@@ -1,7 +1,10 @@
 //! Dialog, sheet and confirmation dialog (`specs/DIALOG.md`).
 
-use crate::common::access::{accesskit_node, info_labeled};
 use crate::common::memory;
+use crate::common::{
+    access::{accesskit_node, info_labeled},
+    setters,
+};
 use crate::common::{live_region, muted_text};
 use crate::heading::{Heading, with_section_level};
 use crate::strings;
@@ -87,26 +90,17 @@ impl DialogAction {
         }
     }
 
-    /// Overrides the default variant (primary, destructive for danger; secondary).
-    #[must_use]
-    pub fn variant(mut self, variant: Variant) -> Self {
-        self.variant = Some(variant);
-        self
-    }
-
-    /// Disables the action: it never runs (`isDisabled`).
-    #[must_use]
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Holds the action pending while its work runs: a spinner, presses refused, the other
-    /// action disabled meanwhile (RC-DIALOG-5.2).
-    #[must_use]
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
+    setters! {
+        /// Overrides the default variant (primary, destructive for danger; secondary).
+        #[must_use]
+        variant(variant: Variant) = Some(variant);
+        /// Disables the action: it never runs (`isDisabled`).
+        #[must_use]
+        enabled(enabled: bool) = enabled;
+        /// Holds the action pending while its work runs: a spinner, presses refused, the other
+        /// action disabled meanwhile (RC-DIALOG-5.2).
+        #[must_use]
+        pending(pending: bool) = pending;
     }
 }
 
@@ -254,71 +248,30 @@ impl<'a> Dialog<'a> {
         self
     }
 
-    /// The title: a heading that names the dialog (RC-DIALOG-4.1).
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-
-    /// Muted text under the title that describes the dialog.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Names a dialog without a title (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// The width (RC-DIALOG-1.4).
-    pub fn size(mut self, size: DialogSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The tone: danger for a destructive decision, info, success or warning for news. Every
-    /// tone but neutral tints the border; danger makes the primary action destructive.
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// How the body lays out its content.
-    pub fn body_layout(mut self, layout: BodyLayout) -> Self {
-        self.body_layout = layout;
-        self
-    }
-
-    /// Adds a close button at the end of the header (RC-DIALOG-4.2).
-    pub fn show_close_button(mut self, show: bool) -> Self {
-        self.close_button = show;
-        self
-    }
-
-    /// Controls at the end of the header row, after the title.
-    pub fn header_actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.header_actions = Some(Box::new(actions));
-        self
-    }
-
-    /// Content at the start of the footer, before the actions.
-    pub fn footer_content(mut self, content: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.footer_content = Some(Box::new(content));
-        self
-    }
-
-    /// The primary action, rightmost in the footer (RC-DIALOG-5.1).
-    pub fn primary_action(mut self, action: DialogAction) -> Self {
-        self.primary = Some(action);
-        self
-    }
-
-    /// The secondary action, between Cancel and the primary action.
-    pub fn secondary_action(mut self, action: DialogAction) -> Self {
-        self.secondary = Some(action);
-        self
+    setters! {
+        /// The title: a heading that names the dialog (RC-DIALOG-4.1).
+        title(title: impl Into<String>) = Some(title.into());
+        /// Muted text under the title that describes the dialog.
+        description(description: impl Into<String>) = Some(description.into());
+        /// Names a dialog without a title (`aria-label`).
+        label(label: impl Into<String>) = Some(label.into());
+        /// The width (RC-DIALOG-1.4).
+        size(size: DialogSize) = size;
+        /// The tone: danger for a destructive decision, info, success or warning for news. Every
+        /// tone but neutral tints the border; danger makes the primary action destructive.
+        tone(tone: Tone) = tone;
+        /// How the body lays out its content.
+        body_layout(layout: BodyLayout) = layout;
+        /// Adds a close button at the end of the header (RC-DIALOG-4.2).
+        show_close_button(show: bool) => close_button = show;
+        /// Controls at the end of the header row, after the title.
+        header_actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
+        /// Content at the start of the footer, before the actions.
+        footer_content(content: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(content));
+        /// The primary action, rightmost in the footer (RC-DIALOG-5.1).
+        primary_action(action: DialogAction) => primary = Some(action);
+        /// The secondary action, between Cancel and the primary action.
+        secondary_action(action: DialogAction) => secondary = Some(action);
     }
 
     /// Cancel: `Some(action)` shows it (alone too), `None` hides it. By default it shows with a
@@ -359,22 +312,13 @@ impl<'a> Dialog<'a> {
         self
     }
 
-    /// Floats at the end corner over a page it does not block (RC-DIALOG-8.1).
-    pub fn non_modal(mut self, non_modal: bool) -> Self {
-        self.non_modal = non_modal;
-        self
-    }
-
-    /// Places it flush against a viewport edge, as a sheet (RC-DIALOG-8.3).
-    pub fn sheet(mut self, side: Edge) -> Self {
-        self.side = Some(side);
-        self
-    }
-
-    /// Where focus starts (RC-DIALOG-3.1).
-    pub fn initial_focus(mut self, focus: DialogFocus) -> Self {
-        self.focus = focus;
-        self
+    setters! {
+        /// Floats at the end corner over a page it does not block (RC-DIALOG-8.1).
+        non_modal(non_modal: bool) = non_modal;
+        /// Places it flush against a viewport edge, as a sheet (RC-DIALOG-8.3).
+        sheet(side: Edge) => side = Some(side);
+        /// Where focus starts (RC-DIALOG-3.1).
+        initial_focus(focus: DialogFocus) => focus = focus;
     }
 
     /// Marks a decision that interrupts the reader (`role="alertdialog"`); outside presses then
@@ -1066,22 +1010,13 @@ impl<'a> ConfirmDialog<'a> {
         }
     }
 
-    /// The message under the title, shown as text.
-    pub fn message(mut self, message: impl Into<String>) -> Self {
-        self.message = Some(message.into());
-        self
-    }
-
-    /// `Danger` marks a destructive decision: the confirm action is destructive.
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// The confirm action's label ("Confirm" by default).
-    pub fn confirm_label(mut self, label: impl Into<String>) -> Self {
-        self.confirm_label = label.into();
-        self
+    setters! {
+        /// The message under the title, shown as text.
+        message(message: impl Into<String>) = Some(message.into());
+        /// `Danger` marks a destructive decision: the confirm action is destructive.
+        tone(tone: Tone) = tone;
+        /// The confirm action's label ("Confirm" by default).
+        confirm_label(label: impl Into<String>) = label.into();
     }
 
     /// Cancel's label; `None` leaves Cancel out, for a dialog that only needs acknowledging
@@ -1091,22 +1026,13 @@ impl<'a> ConfirmDialog<'a> {
         self
     }
 
-    /// Adds a third action between Cancel and confirm (RC-DIALOG-21.6).
-    pub fn secondary_action_label(mut self, label: impl Into<String>) -> Self {
-        self.secondary_label = Some(label.into());
-        self
-    }
-
-    /// Holds the confirm action pending while its work runs.
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
-    }
-
-    /// Holds the third action pending while its work runs.
-    pub fn secondary_pending(mut self, pending: bool) -> Self {
-        self.secondary_pending = pending;
-        self
+    setters! {
+        /// Adds a third action between Cancel and confirm (RC-DIALOG-21.6).
+        secondary_action_label(label: impl Into<String>) => secondary_label = Some(label.into());
+        /// Holds the confirm action pending while its work runs.
+        pending(pending: bool) = pending;
+        /// Holds the third action pending while its work runs.
+        secondary_pending(pending: bool) = pending;
     }
 
     /// The error of a confirm action that failed, in the footer.
@@ -1115,16 +1041,11 @@ impl<'a> ConfirmDialog<'a> {
         self
     }
 
-    /// Focuses the confirm action on open instead of Cancel (RC-DIALOG-21.3).
-    pub fn auto_focus_confirm(mut self, confirm: bool) -> Self {
-        self.auto_focus_confirm = confirm;
-        self
-    }
-
-    /// Lets an outside press cancel it (off by default).
-    pub fn outside_dismiss(mut self, dismiss: bool) -> Self {
-        self.outside_dismiss = dismiss;
-        self
+    setters! {
+        /// Focuses the confirm action on open instead of Cancel (RC-DIALOG-21.3).
+        auto_focus_confirm(confirm: bool) = confirm;
+        /// Lets an outside press cancel it (off by default).
+        outside_dismiss(dismiss: bool) = dismiss;
     }
 
     /// Replaces the tone's glyph before the title; `None` leaves it out.

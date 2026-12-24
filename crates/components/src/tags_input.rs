@@ -12,10 +12,10 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::common::part::str_part;
 use crate::common::text_edit::{BareText, selected_bytes, set_caret};
+use crate::common::{access::accesskit_node, setters};
 use crate::{
     FieldContext, FieldReport, Issue, SelectionMode, Tone, Validation,
     common::keys::{CommitRule, commit_keys},
@@ -327,22 +327,13 @@ impl<'a> TagsInput<'a> {
 
     field_option_setters!();
 
-    /// The committed tags, which the caller controls: the field is dirty while the tags differ.
-    pub fn committed(mut self, committed: &'a [String]) -> Self {
-        self.committed = Some(committed);
-        self
-    }
-
-    /// The text typed in the input and not yet added, controlled (`inputValue`).
-    pub fn text(mut self, text: &'a mut String) -> Self {
-        self.text = Some(text);
-        self
-    }
-
-    /// A hint in the empty input.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
+    setters! {
+        /// The committed tags, which the caller controls: the field is dirty while the tags differ.
+        committed(committed: &'a [String]) = Some(committed);
+        /// The text typed in the input and not yet added, controlled (`inputValue`).
+        text(text: &'a mut String) = Some(text);
+        /// A hint in the empty input.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
     }
 
     /// The text that ends a tag besides Enter and a pasted line break; a comma by default.
@@ -351,41 +342,21 @@ impl<'a> TagsInput<'a> {
         self
     }
 
-    /// The most tags the field takes; a tag past it is refused.
-    pub fn max_values(mut self, max_values: usize) -> Self {
-        self.rules.max_values = Some(max_values);
-        self
-    }
-
-    /// Accepts a tag equal to one the field already holds.
-    pub fn allows_duplicates(mut self, allows: bool) -> Self {
-        self.rules.allows_duplicates = allows;
-        self
-    }
-
-    /// When two tags are duplicates; similar (case and accents aside) by default.
-    pub fn duplicate_match(mut self, duplicate_match: DuplicateMatch) -> Self {
-        self.rules.duplicate_match = duplicate_match;
-        self
-    }
-
-    /// Checks a tag before it is added: a returned message refuses it.
-    pub fn validate_tag(mut self, validate: impl Fn(&str) -> Option<String> + 'a) -> Self {
-        self.rules.validate = Some(Box::new(validate));
-        self
-    }
-
-    /// Adds the typed text as tags when focus leaves the field.
-    pub fn add_on_blur(mut self, add_on_blur: bool) -> Self {
-        self.add_on_blur = add_on_blur;
-        self
-    }
-
-    /// Lets the reader edit a tag in place: Enter or F2 on a focused tag, or a double click
-    /// (RC-TAGS-INPUT-2).
-    pub fn allows_editing(mut self, allows: bool) -> Self {
-        self.allows_editing = allows;
-        self
+    setters! {
+        /// The most tags the field takes; a tag past it is refused.
+        max_values(max_values: usize) => rules.max_values = Some(max_values);
+        /// Accepts a tag equal to one the field already holds.
+        allows_duplicates(allows: bool) => rules.allows_duplicates = allows;
+        /// When two tags are duplicates; similar (case and accents aside) by default.
+        duplicate_match(duplicate_match: DuplicateMatch) => rules.duplicate_match = duplicate_match;
+        /// Checks a tag before it is added: a returned message refuses it.
+        validate_tag(validate: impl Fn(&str) -> Option<String> + 'a)
+            => rules.validate = Some(Box::new(validate));
+        /// Adds the typed text as tags when focus leaves the field.
+        add_on_blur(add_on_blur: bool) = add_on_blur;
+        /// Lets the reader edit a tag in place: Enter or F2 on a focused tag, or a double click
+        /// (RC-TAGS-INPUT-2).
+        allows_editing(allows: bool) = allows;
     }
 
     /// Draws the field and reports what happened.

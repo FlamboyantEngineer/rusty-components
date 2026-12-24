@@ -6,7 +6,7 @@ use rusty_theme::Theme;
 
 use crate::{
     Glyph,
-    common::{focus_visible, paint_focus_halo},
+    common::{focus_visible, paint_focus_halo, setters},
 };
 
 /// The drag button of a row in a collection that reorders by drag and drop (RC-DRAG-HANDLE-1).
@@ -31,17 +31,12 @@ impl DragHandle {
         }
     }
 
-    /// Disables the handle, for a row that cannot move (RC-DRAG-HANDLE-1.3).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Puts the handle in the tab sequence. It stays out by default, since a collection reaches
-    /// it with the arrow keys from its row (RC-DRAG-HANDLE-1.2).
-    pub fn tab_stop(mut self, tab_stop: bool) -> Self {
-        self.tab_stop = tab_stop;
-        self
+    setters! {
+        /// Disables the handle, for a row that cannot move (RC-DRAG-HANDLE-1.3).
+        enabled(enabled: bool) = enabled;
+        /// Puts the handle in the tab sequence. It stays out by default, since a collection reaches
+        /// it with the arrow keys from its row (RC-DRAG-HANDLE-1.2).
+        tab_stop(tab_stop: bool) = tab_stop;
     }
 
     /// Whether Enter on the focused handle asked to start the row's keyboard drag

@@ -10,9 +10,9 @@ use super::{
     edit::{edit, normalize_line_breaks, selection},
     tools::select,
 };
-use crate::common::access::accesskit_node;
 use crate::common::part::str_part;
 use crate::common::text_edit::byte_to_char;
+use crate::common::{access::accesskit_node, setters};
 use crate::{Completion, CompletionList, completion_list::ListKeys, match_completions};
 
 /// What a completion source is asked (`completions` as a function).
@@ -53,25 +53,16 @@ impl CompletionAnswer {
         }
     }
 
-    /// The options replace the text from byte `from`.
-    #[must_use]
-    pub fn from(mut self, from: usize) -> Self {
-        self.from = Some(from);
-        self
-    }
-
-    /// The options replace the text up to byte `to`.
-    #[must_use]
-    pub fn to(mut self, to: usize) -> Self {
-        self.to = Some(to);
-        self
-    }
-
-    /// `false` shows the options as given, unmatched.
-    #[must_use]
-    pub fn filter(mut self, filter: bool) -> Self {
-        self.filter = filter;
-        self
+    setters! {
+        /// The options replace the text from byte `from`.
+        #[must_use]
+        from(from: usize) = Some(from);
+        /// The options replace the text up to byte `to`.
+        #[must_use]
+        to(to: usize) = Some(to);
+        /// `false` shows the options as given, unmatched.
+        #[must_use]
+        filter(filter: bool) = filter;
     }
 }
 

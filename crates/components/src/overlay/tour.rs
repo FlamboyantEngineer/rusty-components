@@ -1,6 +1,6 @@
 //! Tour (`specs/TOUR.md`).
 
-use crate::common::{memory, muted_text};
+use crate::common::{memory, muted_text, setters};
 use crate::heading::Heading;
 use crate::strings;
 use egui::{Color32, Context, CornerRadius, Id, Margin, Order, Rect, Stroke, Ui, accesskit::Role};
@@ -47,18 +47,13 @@ impl TourStep {
         }
     }
 
-    /// Points the step at `target`.
-    #[must_use]
-    pub fn target(mut self, target: TourTarget) -> Self {
-        self.target = target;
-        self
-    }
-
-    /// Places the step against its target.
-    #[must_use]
-    pub fn placement(mut self, placement: Placement) -> Self {
-        self.placement = placement;
-        self
+    setters! {
+        /// Points the step at `target`.
+        #[must_use]
+        target(target: TourTarget) = target;
+        /// Places the step against its target.
+        #[must_use]
+        placement(placement: Placement) = placement;
     }
 }
 
@@ -94,18 +89,13 @@ impl<'a> Tour<'a> {
         }
     }
 
-    /// Leaves the page usable while the tour runs, so the reader can try the target
-    /// (RC-TOUR-3.2).
-    pub fn non_modal(mut self, non_modal: bool) -> Self {
-        self.non_modal = non_modal;
-        self
-    }
-
-    /// Remembers in egui's memory that the tour was finished or skipped (persisted with the
-    /// `persistence` feature), for [`Tour::completed`] (RC-TOUR-3.1).
-    pub fn persist_key(mut self, key: impl Into<String>) -> Self {
-        self.persist_key = Some(key.into());
-        self
+    setters! {
+        /// Leaves the page usable while the tour runs, so the reader can try the target
+        /// (RC-TOUR-3.2).
+        non_modal(non_modal: bool) = non_modal;
+        /// Remembers in egui's memory that the tour was finished or skipped (persisted with the
+        /// `persistence` feature), for [`Tour::completed`] (RC-TOUR-3.1).
+        persist_key(key: impl Into<String>) = Some(key.into());
     }
 
     /// Whether the tour stored under `key` was finished or skipped.

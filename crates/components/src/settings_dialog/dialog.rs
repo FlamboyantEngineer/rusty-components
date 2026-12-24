@@ -4,11 +4,11 @@ use egui::{Context, Id, Response, Ui};
 
 use super::model::{SettingsItem, SettingsSection};
 use super::view::{PageFn, SettingsPage, SettingsView, SettingsViewState};
-use crate::overlay::take_escape;
 use crate::{
     BodyLayout, ConfirmDialog, ConfirmOutcome, Dialog, DialogAction, DialogActionKind, DialogSize,
     Tone, strings,
 };
+use crate::{common::setters, overlay::take_escape};
 
 /// `.ui-settings-dialog .ui-dialog__panel { height: min(40rem, 85vh) }`.
 const PANEL_HEIGHT: f32 = 640.0;
@@ -96,22 +96,13 @@ impl<'a> SettingsDialog<'a> {
         }
     }
 
-    /// The title; "Settings" by default.
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-
-    /// The dialog's width; `Xl` by default.
-    pub fn size(mut self, size: DialogSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// When changes reach the values; at once by default.
-    pub fn apply_mode(mut self, mode: SettingsApplyMode) -> Self {
-        self.apply_mode = mode;
-        self
+    setters! {
+        /// The title; "Settings" by default.
+        title(title: impl Into<String>) = Some(title.into());
+        /// The dialog's width; `Xl` by default.
+        size(size: DialogSize) = size;
+        /// When changes reach the values; at once by default.
+        apply_mode(mode: SettingsApplyMode) = mode;
     }
 
     /// Shows the dialog while `state.open`, `control` drawing each setting's control.

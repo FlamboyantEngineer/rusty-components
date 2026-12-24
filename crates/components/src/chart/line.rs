@@ -13,10 +13,10 @@ use super::scale::{Linear, tick_count, time_ticks};
 use super::{
     Options, Reference, Spread, XValue, format, frame_options, series, series_color, values_summary,
 };
-use crate::Date;
 use crate::Tone;
 use crate::common::sort::OrderOnce as _;
 use crate::layout::length_or;
+use crate::{Date, common::setters};
 
 /// One series of a line chart: points of an x (a number or a day) and a y; a y that is not a
 /// finite number is missing and breaks the line.
@@ -199,16 +199,11 @@ impl LineChart {
         self
     }
 
-    /// Fixes the value axis's low end.
-    pub fn min_value(mut self, value: f64) -> Self {
-        self.min_value = Some(value);
-        self
-    }
-
-    /// Fixes the value axis's high end.
-    pub fn max_value(mut self, value: f64) -> Self {
-        self.max_value = Some(value);
-        self
+    setters! {
+        /// Fixes the value axis's low end.
+        min_value(value: f64) = Some(value);
+        /// Fixes the value axis's high end.
+        max_value(value: f64) = Some(value);
     }
 
     /// Adds a reference along the value axis.
@@ -223,31 +218,18 @@ impl LineChart {
         self
     }
 
-    /// Draws lines straight across missing values instead of breaking them.
-    pub fn connects_missing(mut self, connects: bool) -> Self {
-        self.connects_missing = connects;
-        self
-    }
-
-    /// Keeps only each pixel column's first, lowest, highest and last value (`true`), or every
-    /// value (`false`). By default a run longer than twice the plot's width is downsampled.
-    pub fn downsample(mut self, downsample: bool) -> Self {
-        self.downsample = Some(downsample);
-        self
-    }
-
-    /// Draws a point on every value (`true`, the default), or only the line (`false`) for a series
-    /// too dense for points. Values stay focusable and named; the active one, and one with no
-    /// neighbour to draw a line to, still show their point.
-    pub fn points(mut self, points: bool) -> Self {
-        self.points = points;
-        self
-    }
-
-    /// Heads the table's x column, `Category` by default.
-    pub fn category_label(mut self, label: impl Into<String>) -> Self {
-        self.category_label = label.into();
-        self
+    setters! {
+        /// Draws lines straight across missing values instead of breaking them.
+        connects_missing(connects: bool) = connects;
+        /// Keeps only each pixel column's first, lowest, highest and last value (`true`), or every
+        /// value (`false`). By default a run longer than twice the plot's width is downsampled.
+        downsample(downsample: bool) = Some(downsample);
+        /// Draws a point on every value (`true`, the default), or only the line (`false`) for a series
+        /// too dense for points. Values stay focusable and named; the active one, and one with no
+        /// neighbour to draw a line to, still show their point.
+        points(points: bool) = points;
+        /// Heads the table's x column, `Category` by default.
+        category_label(label: impl Into<String>) = label.into();
     }
 
     frame_options!();

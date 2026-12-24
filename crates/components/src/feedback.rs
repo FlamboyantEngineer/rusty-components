@@ -12,7 +12,7 @@ use rusty_theme::{Size, Theme, Weight};
 use crate::common::memory;
 use crate::{
     Button, Glyph, Spinner, Tone, Variant,
-    common::{live_region, row_scope, row_with_trail},
+    common::{live_region, row_scope, row_with_trail, setters},
     heading::{self, Heading},
 };
 
@@ -52,22 +52,13 @@ impl FeedbackAction {
         }
     }
 
-    /// A glyph before the label.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// Draws the spinner and refuses activation while the action runs.
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
-    }
-
-    /// Whether activation does anything.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// A glyph before the label.
+        glyph(glyph: Glyph) = Some(glyph);
+        /// Draws the spinner and refuses activation while the action runs.
+        pending(pending: bool) = pending;
+        /// Whether activation does anything.
+        enabled(enabled: bool) = enabled;
     }
 
     fn button(&self, size: Size) -> Button {
@@ -120,18 +111,13 @@ impl InlineError {
         }
     }
 
-    /// `Danger` (the default, an assertive alert), `Warning` or `Success` (polite statuses)
-    /// (RC-INLINE-ERROR-2.1).
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// A check still running: a spinner in place of the glyph, muted, a polite status
-    /// (RC-INLINE-ERROR-2.2).
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
+    setters! {
+        /// `Danger` (the default, an assertive alert), `Warning` or `Success` (polite statuses)
+        /// (RC-INLINE-ERROR-2.1).
+        tone(tone: Tone) = tone;
+        /// A check still running: a spinner in place of the glyph, muted, a polite status
+        /// (RC-INLINE-ERROR-2.2).
+        pending(pending: bool) = pending;
     }
 
     /// Draws a Retry link; [`FeedbackResponse::retry`] reports it.
@@ -263,28 +249,15 @@ impl Banner {
         }
     }
 
-    /// The title, strong; empty draws none.
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = title.into();
-        self
-    }
-
-    /// The description; empty draws none.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = description.into();
-        self
-    }
-
-    /// The tone: its glyph and how urgently the message is read (RC-BANNER-1.2, RC-BANNER-2.1).
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// A glyph in place of the tone's own.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
+    setters! {
+        /// The title, strong; empty draws none.
+        title(title: impl Into<String>) = title.into();
+        /// The description; empty draws none.
+        description(description: impl Into<String>) = description.into();
+        /// The tone: its glyph and how urgently the message is read (RC-BANNER-1.2, RC-BANNER-2.1).
+        tone(tone: Tone) = tone;
+        /// A glyph in place of the tone's own.
+        glyph(glyph: Glyph) = Some(glyph);
     }
 
     /// Draws no glyph, not even the tone's.
@@ -294,28 +267,15 @@ impl Banner {
         self
     }
 
-    /// Draws a dismiss button named "Dismiss" (RC-BANNER-1.3).
-    pub fn dismissible(mut self, dismissible: bool) -> Self {
-        self.dismissible = dismissible;
-        self
-    }
-
-    /// The dismiss button's name.
-    pub fn dismiss_label(mut self, label: impl Into<String>) -> Self {
-        self.dismiss_label = label.into();
-        self
-    }
-
-    /// A spinner in place of the glyph, and the banner marked busy (RC-BANNER-3.1).
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
-    }
-
-    /// No chrome: the glyph and the text flow inline (RC-BANNER-1.4).
-    pub fn inline(mut self, inline: bool) -> Self {
-        self.inline = inline;
-        self
+    setters! {
+        /// Draws a dismiss button named "Dismiss" (RC-BANNER-1.3).
+        dismissible(dismissible: bool) = dismissible;
+        /// The dismiss button's name.
+        dismiss_label(label: impl Into<String>) = label.into();
+        /// A spinner in place of the glyph, and the banner marked busy (RC-BANNER-3.1).
+        pending(pending: bool) = pending;
+        /// No chrome: the glyph and the text flow inline (RC-BANNER-1.4).
+        inline(inline: bool) = inline;
     }
 
     /// An action after the content, drawn as a small secondary button.
@@ -579,17 +539,12 @@ impl SaveStatus {
         self
     }
 
-    /// Draws a Retry link in the `error` phase (RC-SAVE-STATUS-1.3).
-    pub fn retry(mut self, retry: bool) -> Self {
-        self.retry = retry;
-        self
-    }
-
-    /// Fades the `saved` label away `seconds` after the phase becomes `saved`
-    /// (RC-SAVE-STATUS-1.4).
-    pub fn hide_saved_after(mut self, seconds: f32) -> Self {
-        self.hide_saved_after = Some(seconds);
-        self
+    setters! {
+        /// Draws a Retry link in the `error` phase (RC-SAVE-STATUS-1.3).
+        retry(retry: bool) = retry;
+        /// Fades the `saved` label away `seconds` after the phase becomes `saved`
+        /// (RC-SAVE-STATUS-1.4).
+        hide_saved_after(seconds: f32) = Some(seconds);
     }
 
     /// Shows the status; [`FeedbackResponse::retry`] reports the Retry link.
@@ -739,16 +694,11 @@ impl EmptyState {
         }
     }
 
-    /// The one-line description under the title.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = description.into();
-        self
-    }
-
-    /// Absent, loading or failed.
-    pub fn variant(mut self, variant: EmptyVariant) -> Self {
-        self.variant = variant;
-        self
+    setters! {
+        /// The one-line description under the title.
+        description(description: impl Into<String>) = description.into();
+        /// Absent, loading or failed.
+        variant(variant: EmptyVariant) = variant;
     }
 
     /// `Sm`: start-aligned with 4 pixel vertical padding for dense panels; `Md` (the default):
@@ -924,22 +874,13 @@ impl<'a> CopyButton<'a> {
         }
     }
 
-    /// The button's name; "Copy" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// The button's variant; ghost by default.
-    pub fn variant(mut self, variant: Variant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// The button's size; `Md` by default.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
+    setters! {
+        /// The button's name; "Copy" by default.
+        label(label: impl Into<String>) = label.into();
+        /// The button's variant; ghost by default.
+        variant(variant: Variant) = variant;
+        /// The button's size; `Md` by default.
+        size(size: Size) = size;
     }
 
     /// Keys the "Copied" state by `id_salt` instead of the button's place in its parent, for a

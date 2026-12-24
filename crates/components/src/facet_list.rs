@@ -4,7 +4,6 @@
 use egui::{Align, CursorIcon, Layout, Response, Role, Sense, Ui, UiBuilder, Vec2, WidgetInfo};
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::button::{Button, Variant};
 use crate::choice::{CheckMark, FullRow, MARK_GAP, MarkRow, paint_focused_mark};
 use crate::common::access::{accesskit_node, widget_info};
 use crate::common::galley;
@@ -13,6 +12,10 @@ use crate::heading::next_level;
 use crate::search_field::SearchField;
 use crate::segmented_bar::format_count;
 use crate::text_match::{MatchOptions, normalize_match_text};
+use crate::{
+    button::{Button, Variant},
+    common::setters,
+};
 
 /// How many more options each "Show more" reveals, and how many matches a query shows at first
 /// (`facetPageSize`).
@@ -46,16 +49,11 @@ impl FacetOption {
         }
     }
 
-    /// How many records hold the value.
-    pub fn count(mut self, count: u64) -> Self {
-        self.count = Some(count);
-        self
-    }
-
-    /// Whether the value cannot be ticked.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    setters! {
+        /// How many records hold the value.
+        count(count: u64) = Some(count);
+        /// Whether the value cannot be ticked.
+        disabled(disabled: bool) = disabled;
     }
 }
 
@@ -191,22 +189,13 @@ impl<'a> FacetList<'a> {
         }
     }
 
-    /// How many values show before "Show more"; 5 by default.
-    pub fn limit(mut self, limit: usize) -> Self {
-        self.limit = limit;
-        self
-    }
-
-    /// Draws the search field; unset, a list of more than 10 values has one.
-    pub fn filterable(mut self, filterable: bool) -> Self {
-        self.filterable = Some(filterable);
-        self
-    }
-
-    /// Lists the ticked values first; the order holds while focus is in the list.
-    pub fn selected_first(mut self, selected_first: bool) -> Self {
-        self.selected_first = selected_first;
-        self
+    setters! {
+        /// How many values show before "Show more"; 5 by default.
+        limit(limit: usize) = limit;
+        /// Draws the search field; unset, a list of more than 10 values has one.
+        filterable(filterable: bool) = Some(filterable);
+        /// Lists the ticked values first; the order holds while focus is in the list.
+        selected_first(selected_first: bool) = selected_first;
     }
 
     /// Shows the list; `value` holds the ticked values.

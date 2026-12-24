@@ -9,7 +9,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::{
     Button, DropdownMenu, Glyph, MenuEntry, Variant,
-    common::{focus_visible, paint_focus_halo},
+    common::{focus_visible, paint_focus_halo, setters},
     fit::{Arrows, TOLERANCE, hold_arrows, kept_items, one_line, step_pressed, step_target},
     menu_entries::show_entries,
     overflow_list::{CollapseFrom, more_menu},
@@ -36,25 +36,16 @@ impl Crumb {
         }
     }
 
-    /// What activating it reports; its position in the trail without one.
-    #[must_use]
-    pub fn id(mut self, id: impl Into<String>) -> Self {
-        self.id = Some(id.into());
-        self
-    }
-
-    /// The link it opens (RC-BREADCRUMB-1.3).
-    #[must_use]
-    pub fn url(mut self, url: impl Into<String>) -> Self {
-        self.url = Some(url.into());
-        self
-    }
-
-    /// A menu of the places beside it, after its link (RC-BREADCRUMB-1.8).
-    #[must_use]
-    pub fn places(mut self, places: Vec<MenuEntry>) -> Self {
-        self.places = places;
-        self
+    setters! {
+        /// What activating it reports; its position in the trail without one.
+        #[must_use]
+        id(id: impl Into<String>) = Some(id.into());
+        /// The link it opens (RC-BREADCRUMB-1.3).
+        #[must_use]
+        url(url: impl Into<String>) = Some(url.into());
+        /// A menu of the places beside it, after its link (RC-BREADCRUMB-1.8).
+        #[must_use]
+        places(places: Vec<MenuEntry>) = places;
     }
 
     fn key(&self, index: usize) -> String {
@@ -128,34 +119,17 @@ impl Breadcrumb {
         }
     }
 
-    /// The type size: 11, 12, 13 and 14 px on 16, 20, 24 and 28 px lines (RC-BREADCRUMB-1.5).
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// What the trail does when it runs out of room.
-    pub fn overflow(mut self, overflow: BreadcrumbOverflow) -> Self {
-        self.overflow = overflow;
-        self
-    }
-
-    /// The separator glyph between crumbs, or none (RC-BREADCRUMB-1.4).
-    pub fn separator(mut self, separator: Option<Glyph>) -> Self {
-        self.separator = separator;
-        self
-    }
-
-    /// Disables every crumb and menu (RC-BREADCRUMB-2.3).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Names the landmark; "Breadcrumbs" by default (RC-BREADCRUMB-2.1).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
+    setters! {
+        /// The type size: 11, 12, 13 and 14 px on 16, 20, 24 and 28 px lines (RC-BREADCRUMB-1.5).
+        size(size: Size) = size;
+        /// What the trail does when it runs out of room.
+        overflow(overflow: BreadcrumbOverflow) = overflow;
+        /// The separator glyph between crumbs, or none (RC-BREADCRUMB-1.4).
+        separator(separator: Option<Glyph>) = separator;
+        /// Disables every crumb and menu (RC-BREADCRUMB-2.3).
+        enabled(enabled: bool) = enabled;
+        /// Names the landmark; "Breadcrumbs" by default (RC-BREADCRUMB-2.1).
+        label(label: impl Into<String>) = label.into();
     }
 
     fn metrics(&self, theme: &Theme) -> (f32, f32) {

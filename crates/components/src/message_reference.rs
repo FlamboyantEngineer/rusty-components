@@ -21,7 +21,7 @@ use crate::common::access::Describe as _;
 use crate::common::memory;
 use crate::{
     Button, Glyph, Size,
-    common::{focus_visible, paint_focus_inset},
+    common::{focus_visible, paint_focus_inset, setters},
     inline_links::InlineLink,
 };
 
@@ -160,16 +160,11 @@ impl<'a> MessageReference<'a> {
         }
     }
 
-    /// The host's content and navigation.
-    pub fn presentation(mut self, presentation: MessageReferencePresentation) -> Self {
-        self.presentation = presentation;
-        self
-    }
-
-    /// Shows a remove button, which [`MessageReferenceResponse::removed`] reports.
-    pub fn removable(mut self, removable: bool) -> Self {
-        self.removable = removable;
-        self
+    setters! {
+        /// The host's content and navigation.
+        presentation(presentation: MessageReferencePresentation) = presentation;
+        /// Shows a remove button, which [`MessageReferenceResponse::removed`] reports.
+        removable(removable: bool) = removable;
     }
 
     /// Draws the reference.

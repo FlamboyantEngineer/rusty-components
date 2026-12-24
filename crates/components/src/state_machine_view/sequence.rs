@@ -2,9 +2,9 @@
 //! inert routes in lanes above and below it with focusable labels (`StateMachineSequence`,
 //! RC-STATE-MACHINE-VIEW-4 to 6).
 
-use crate::common::access;
 use crate::common::memory;
 use crate::common::sort::OrderOnce as _;
+use crate::common::{access, setters};
 use std::collections::HashMap;
 
 use egui::accesskit::{AriaCurrent, Toggled};
@@ -173,16 +173,11 @@ impl<'a> StateMachineSequence<'a> {
         }
     }
 
-    /// Names the sequence (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// The state the machine starts in (`initialKey`); the first state by default.
-    pub fn initial(mut self, key: impl Into<String>) -> Self {
-        self.initial = Some(key.into());
-        self
+    setters! {
+        /// Names the sequence (`aria-label`).
+        label(label: impl Into<String>) = label.into();
+        /// The state the machine starts in (`initialKey`); the first state by default.
+        initial(key: impl Into<String>) = Some(key.into());
     }
 
     /// The state the machine is in (`currentKey`).
@@ -191,71 +186,32 @@ impl<'a> StateMachineSequence<'a> {
         self
     }
 
-    /// The state size, `xs` to `xl` (`size`, medium by default).
-    pub fn size(mut self, size: SequenceSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The density (`density`).
-    pub fn density(mut self, density: SequenceDensity) -> Self {
-        self.density = density;
-        self
-    }
-
-    /// The lane pitch, state gap, row spacer and corner radius (`sequenceGeometry`).
-    pub fn geometry(mut self, geometry: SequenceGeometry) -> Self {
-        self.geometry = geometry;
-        self
-    }
-
-    /// The selected state, owned by the caller (`selectedKey`); `None` selects nothing.
-    pub fn selection(mut self, selected: &'a mut Option<String>) -> Self {
-        self.selected = Some(selected);
-        self
-    }
-
-    /// The state selected at first while the sequence holds the selection (`defaultSelectedKey`).
-    pub fn default_selection(mut self, key: impl Into<String>) -> Self {
-        self.default_selected = Some(key.into());
-        self
-    }
-
-    /// The selected transition, owned by the caller (`selectedTransitionKey`).
-    pub fn transition_selection(mut self, selected: &'a mut Option<String>) -> Self {
-        self.selected_transition = Some(selected);
-        self
-    }
-
-    /// The transition selected at first while the sequence holds it
-    /// (`defaultSelectedTransitionKey`).
-    pub fn default_transition_selection(mut self, key: impl Into<String>) -> Self {
-        self.default_selected_transition = Some(key.into());
-        self
-    }
-
-    /// A decorative glyph before a state's label (`renderStateAdornment`), in its tone's color.
-    pub fn adornment(
-        mut self,
-        adornment: impl Fn(&StateMachineState) -> Option<Glyph> + 'a,
-    ) -> Self {
-        self.adornment = Some(Box::new(adornment));
-        self
-    }
-
-    /// A hint on a state (`getStateTooltip`): shown on hover, always read in its description.
-    pub fn state_hint(mut self, hint: impl Fn(&StateMachineState) -> Option<String> + 'a) -> Self {
-        self.state_hint = Some(Box::new(hint));
-        self
-    }
-
-    /// A hint on a transition label (`getTransitionTooltip`).
-    pub fn transition_hint(
-        mut self,
-        hint: impl Fn(&StateMachineTransition) -> Option<String> + 'a,
-    ) -> Self {
-        self.transition_hint = Some(Box::new(hint));
-        self
+    setters! {
+        /// The state size, `xs` to `xl` (`size`, medium by default).
+        size(size: SequenceSize) = size;
+        /// The density (`density`).
+        density(density: SequenceDensity) = density;
+        /// The lane pitch, state gap, row spacer and corner radius (`sequenceGeometry`).
+        geometry(geometry: SequenceGeometry) = geometry;
+        /// The selected state, owned by the caller (`selectedKey`); `None` selects nothing.
+        selection(selected: &'a mut Option<String>) => selected = Some(selected);
+        /// The state selected at first while the sequence holds the selection (`defaultSelectedKey`).
+        default_selection(key: impl Into<String>) => default_selected = Some(key.into());
+        /// The selected transition, owned by the caller (`selectedTransitionKey`).
+        transition_selection(selected: &'a mut Option<String>)
+            => selected_transition = Some(selected);
+        /// The transition selected at first while the sequence holds it
+        /// (`defaultSelectedTransitionKey`).
+        default_transition_selection(key: impl Into<String>)
+            => default_selected_transition = Some(key.into());
+        /// A decorative glyph before a state's label (`renderStateAdornment`), in its tone's color.
+        adornment(adornment: impl Fn(&StateMachineState) -> Option<Glyph> + 'a)
+            = Some(Box::new(adornment));
+        /// A hint on a state (`getStateTooltip`): shown on hover, always read in its description.
+        state_hint(hint: impl Fn(&StateMachineState) -> Option<String> + 'a) = Some(Box::new(hint));
+        /// A hint on a transition label (`getTransitionTooltip`).
+        transition_hint(hint: impl Fn(&StateMachineTransition) -> Option<String> + 'a)
+            = Some(Box::new(hint));
     }
 
     /// The empty note's name (`emptyLabel`, "No states" by default) and its text (`emptyState`).

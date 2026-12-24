@@ -9,10 +9,13 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::{accesskit_node, widget_info};
 use crate::common::memory;
 use crate::common::part::{slice_part, str_part};
 use crate::common::text_edit::BareText;
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    setters,
+};
 use crate::{
     Glyph, PropertyRow,
     common::{focus_visible, galley, live_region, paint_focus_halo},
@@ -199,50 +202,25 @@ impl<'a> FourSidePropertyStrip<'a> {
         }
     }
 
-    /// Which sides it edits; physical by default.
-    pub fn sides(mut self, sides: FourSides) -> Self {
-        self.sides = sides;
-        self
-    }
-
-    /// Offers toggles that link the sides: one for all four, or one for each opposite pair
-    /// (RC-FOUR-SIDE-2).
-    pub fn link(mut self, link: FourSideLink) -> Self {
-        self.link = Some(link);
-        self
-    }
-
-    /// The linked pairs, held by the caller: the first two sides, then the last two. With
-    /// [`FourSideLink::All`] the four sides are linked while both pairs are.
-    pub fn linked(mut self, linked: &'a mut [bool; 2]) -> Self {
-        self.linked = Some(linked);
-        self
-    }
-
-    /// A message for each side whose value is wrong, in the strip's order: those cells take the
-    /// danger border and the messages show once each, on a line across the strip
-    /// (RC-FOUR-SIDE-3).
-    pub fn errors(mut self, errors: [Option<String>; 4]) -> Self {
-        self.errors = errors;
-        self
-    }
-
-    /// Where each side box's value sits.
-    pub fn value_align(mut self, align: FourSideValueAlign) -> Self {
-        self.value_align = Some(align);
-        self
-    }
-
-    /// The unit after the boxes, level with them, such as `px`.
-    pub fn unit(mut self, unit: impl Into<String>) -> Self {
-        self.unit = Some(unit.into());
-        self
-    }
-
-    /// Sets the row's other options: a hint, a description, inheritance, actions.
-    pub fn row(mut self, row: impl FnOnce(PropertyRow<'a>) -> PropertyRow<'a> + 'a) -> Self {
-        self.row = Some(Box::new(row));
-        self
+    setters! {
+        /// Which sides it edits; physical by default.
+        sides(sides: FourSides) = sides;
+        /// Offers toggles that link the sides: one for all four, or one for each opposite pair
+        /// (RC-FOUR-SIDE-2).
+        link(link: FourSideLink) = Some(link);
+        /// The linked pairs, held by the caller: the first two sides, then the last two. With
+        /// [`FourSideLink::All`] the four sides are linked while both pairs are.
+        linked(linked: &'a mut [bool; 2]) = Some(linked);
+        /// A message for each side whose value is wrong, in the strip's order: those cells take the
+        /// danger border and the messages show once each, on a line across the strip
+        /// (RC-FOUR-SIDE-3).
+        errors(errors: [Option<String>; 4]) = errors;
+        /// Where each side box's value sits.
+        value_align(align: FourSideValueAlign) = Some(align);
+        /// The unit after the boxes, level with them, such as `px`.
+        unit(unit: impl Into<String>) = Some(unit.into());
+        /// Sets the row's other options: a hint, a description, inheritance, actions.
+        row(row: impl FnOnce(PropertyRow<'a>) -> PropertyRow<'a> + 'a) = Some(Box::new(row));
     }
 
     /// Draws the strip as a property row.

@@ -16,9 +16,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
+use crate::common::{access::accesskit_node, setters};
 use crate::{
     Button, Glyph, Variant,
     common::{focus_visible, memory::memo, paint_focus_inset},
@@ -159,23 +159,14 @@ impl<'a> RedlineCompare<'a> {
         self
     }
 
-    /// Names the compare; by default "Document comparison".
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Scrolls the rows past this height.
-    pub fn max_height(mut self, height: f32) -> Self {
-        self.max_height = height;
-        self
-    }
-
-    /// The decisions taken so far, which the accept and reject buttons change; without them no
-    /// buttons draw (RC-REDLINE-COMPARE-3.2).
-    pub fn decisions(mut self, decisions: &'a mut RedlineDecisions) -> Self {
-        self.decisions = Some(decisions);
-        self
+    setters! {
+        /// Names the compare; by default "Document comparison".
+        label(label: impl Into<String>) = Some(label.into());
+        /// Scrolls the rows past this height.
+        max_height(height: f32) = height;
+        /// The decisions taken so far, which the accept and reject buttons change; without them no
+        /// buttons draw (RC-REDLINE-COMPARE-3.2).
+        decisions(decisions: &'a mut RedlineDecisions) = Some(decisions);
     }
 
     /// Draws the compare.

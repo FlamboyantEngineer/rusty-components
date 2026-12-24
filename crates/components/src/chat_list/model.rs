@@ -1,6 +1,6 @@
 //! What a chat list shows: its conversations and their parts.
 
-use crate::{Avatar, Glyph, PresenceStatus};
+use crate::{Avatar, Glyph, PresenceStatus, common::setters};
 
 /// One person in a conversation (`ChatListParticipant`).
 #[derive(Clone, Debug)]
@@ -27,22 +27,13 @@ impl ChatListParticipant {
         }
     }
 
-    /// Their presence.
-    pub fn presence(mut self, presence: PresenceStatus) -> Self {
-        self.presence = Some(presence);
-        self
-    }
-
-    /// Their presence in words, in place of the status's own.
-    pub fn presence_label(mut self, label: impl Into<String>) -> Self {
-        self.presence_label = Some(label.into());
-        self
-    }
-
-    /// Their avatar, such as one with a picture.
-    pub fn avatar(mut self, avatar: Avatar) -> Self {
-        self.avatar = avatar;
-        self
+    setters! {
+        /// Their presence.
+        presence(presence: PresenceStatus) = Some(presence);
+        /// Their presence in words, in place of the status's own.
+        presence_label(label: impl Into<String>) = Some(label.into());
+        /// Their avatar, such as one with a picture.
+        avatar(avatar: Avatar) = avatar;
     }
 }
 
@@ -94,22 +85,13 @@ impl ChatConversation {
         }
     }
 
-    /// Its last message.
-    pub fn last_message(mut self, text: impl Into<String>) -> Self {
-        self.last_message = Some(text.into());
-        self
-    }
-
-    /// When its last message arrived (ISO 8601).
-    pub fn time(mut self, time: impl Into<String>) -> Self {
-        self.time = Some(time.into());
-        self
-    }
-
-    /// How many messages the reader has not read.
-    pub fn unread(mut self, count: u32) -> Self {
-        self.unread_count = count;
-        self
+    setters! {
+        /// Its last message.
+        last_message(text: impl Into<String>) = Some(text.into());
+        /// When its last message arrived (ISO 8601).
+        time(time: impl Into<String>) = Some(time.into());
+        /// How many messages the reader has not read.
+        unread(count: u32) => unread_count = count;
     }
 
     /// Who takes part.
@@ -118,22 +100,13 @@ impl ChatConversation {
         self
     }
 
-    /// Its own avatar.
-    pub fn avatar(mut self, avatar: Avatar) -> Self {
-        self.avatar = Some(avatar);
-        self
-    }
-
-    /// A glyph at its start.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// Whether its notifications are off.
-    pub fn muted(mut self, muted: bool) -> Self {
-        self.muted = muted;
-        self
+    setters! {
+        /// Its own avatar.
+        avatar(avatar: Avatar) = Some(avatar);
+        /// A glyph at its start.
+        glyph(glyph: Glyph) = Some(glyph);
+        /// Whether its notifications are off.
+        muted(muted: bool) = muted;
     }
 
     /// The host's mark: `glyph`, read as `label`.

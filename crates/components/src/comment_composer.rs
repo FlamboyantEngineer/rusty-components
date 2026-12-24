@@ -19,6 +19,7 @@ use crate::{
         CommentComposerImagesResponse, DroppedImage, ImageUpload, Pictures, image_list,
         image_tokens, insert_image_line, pending_ids, rewrite_image, takes_file,
     },
+    common::setters,
     completion::{Answer, composing_key, set_caret, spaced},
     composer_drafts::{load_draft, store_draft},
     field::FrameState,
@@ -189,74 +190,33 @@ impl<'a> CommentComposer<'a> {
         }
     }
 
-    /// The draft, controlled: the composer edits `value` and never keeps or stores its own.
-    pub fn value(mut self, value: &'a mut String) -> Self {
-        self.value = Some(value);
-        self
-    }
-
-    /// The draft a new composer starts with, uncontrolled. Empty by default.
-    pub fn default_value(mut self, value: impl Into<String>) -> Self {
-        self.default_value = value.into();
-        self
-    }
-
-    /// Names the text box; "Add a comment" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// A hint shown while the draft is empty; the label by default.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// The submit button's label; "Comment" by default.
-    pub fn submit_label(mut self, label: impl Into<String>) -> Self {
-        self.submit_label = Some(label.into());
-        self
-    }
-
-    /// Keeps an uncontrolled draft in egui's persisted memory under the composer's id, across
-    /// runs (`persistKey`; needs the `persistence` feature, else the draft lasts as long as the
-    /// app).
-    pub fn persist(mut self, persist: bool) -> Self {
-        self.persist = persist;
-        self
-    }
-
-    /// Where the last submitted comment stands (RC-COMMENT-COMPOSER-1.3).
-    pub fn submission(mut self, submission: Submission) -> Self {
-        self.submission = submission;
-        self
-    }
-
-    /// Whether a failed submit shows the built-in "could not be completed" alert; turn it off
-    /// when the host reports the cause itself (`onSubmitError`). On by default.
-    pub fn failure_alert(mut self, alert: bool) -> Self {
-        self.failure_alert = alert;
-        self
-    }
-
-    /// Shows Cancel even while the draft is empty, for a composer the host closes on cancel
-    /// (`onCancel`).
-    pub fn cancellable(mut self, cancellable: bool) -> Self {
-        self.cancellable = cancellable;
-        self
-    }
-
-    /// Refuses typing, submitting and cancelling (`isDisabled`).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Focuses the text box when the composer first shows.
-    pub fn auto_focus(mut self, auto_focus: bool) -> Self {
-        self.auto_focus = auto_focus;
-        self
+    setters! {
+        /// The draft, controlled: the composer edits `value` and never keeps or stores its own.
+        value(value: &'a mut String) = Some(value);
+        /// The draft a new composer starts with, uncontrolled. Empty by default.
+        default_value(value: impl Into<String>) = value.into();
+        /// Names the text box; "Add a comment" by default.
+        label(label: impl Into<String>) = Some(label.into());
+        /// A hint shown while the draft is empty; the label by default.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// The submit button's label; "Comment" by default.
+        submit_label(label: impl Into<String>) = Some(label.into());
+        /// Keeps an uncontrolled draft in egui's persisted memory under the composer's id, across
+        /// runs (`persistKey`; needs the `persistence` feature, else the draft lasts as long as the
+        /// app).
+        persist(persist: bool) = persist;
+        /// Where the last submitted comment stands (RC-COMMENT-COMPOSER-1.3).
+        submission(submission: Submission) = submission;
+        /// Whether a failed submit shows the built-in "could not be completed" alert; turn it off
+        /// when the host reports the cause itself (`onSubmitError`). On by default.
+        failure_alert(alert: bool) = alert;
+        /// Shows Cancel even while the draft is empty, for a composer the host closes on cancel
+        /// (`onCancel`).
+        cancellable(cancellable: bool) = cancellable;
+        /// Refuses typing, submitting and cancelling (`isDisabled`).
+        enabled(enabled: bool) = enabled;
+        /// Focuses the text box when the composer first shows.
+        auto_focus(auto_focus: bool) = auto_focus;
     }
 
     /// The rows the text box shows at least; it grows with its text from there. 2 by default.
@@ -265,48 +225,27 @@ impl<'a> CommentComposer<'a> {
         self
     }
 
-    /// Shows the buttons only while focus is in the composer, the draft is not blank or a submit
-    /// is pending (RC-COMMENT-COMPOSER-1.8).
-    pub fn actions_on_focus(mut self, on_focus: bool) -> Self {
-        self.actions_on_focus = on_focus;
-        self
-    }
-
-    /// Lets `@` mention people from the host's `search` (RC-COMMENT-COMPOSER-2.1).
-    pub fn mentions(mut self, search: MentionSource<'a>) -> Self {
-        self.mentions = Some(search);
-        self
-    }
-
-    /// Lets the reader add images (RC-COMMENT-COMPOSER-3.2): an add-image button, image files
-    /// dropped on the composer, and each image of the draft shown and edited in a list below the
-    /// text box. `resolve` gives the address a stored image's source loads from (`resolve`,
-    /// RC-COMMENT-COMPOSER-3.5); the host stores files and reports their uploads with
-    /// [`CommentComposer::uploads`].
-    pub fn images(mut self, resolve: ImageResolver<'a>) -> Self {
-        self.images = Some(resolve);
-        self
-    }
-
-    /// Where the uploads of the draft's pending images stand, by the ids their sources name
-    /// (RC-COMMENT-COMPOSER-3.3). A stored upload's source replaces its pending one in the draft.
-    pub fn uploads(mut self, uploads: &'a [ImageUpload]) -> Self {
-        self.uploads = uploads;
-        self
-    }
-
-    /// Puts `images` into the draft this frame, on a line of their own at the caret: the files
-    /// the host's chooser answered [`CommentComposerImagesResponse::add_image`] with, each under
-    /// a [`crate::pending_image_source`] until stored, or images the host already keeps.
-    pub fn insert_images(mut self, images: Vec<CommentImageData>) -> Self {
-        self.insert = images;
-        self
-    }
-
-    /// The width; the space available by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
+    setters! {
+        /// Shows the buttons only while focus is in the composer, the draft is not blank or a submit
+        /// is pending (RC-COMMENT-COMPOSER-1.8).
+        actions_on_focus(on_focus: bool) = on_focus;
+        /// Lets `@` mention people from the host's `search` (RC-COMMENT-COMPOSER-2.1).
+        mentions(search: MentionSource<'a>) = Some(search);
+        /// Lets the reader add images (RC-COMMENT-COMPOSER-3.2): an add-image button, image files
+        /// dropped on the composer, and each image of the draft shown and edited in a list below the
+        /// text box. `resolve` gives the address a stored image's source loads from (`resolve`,
+        /// RC-COMMENT-COMPOSER-3.5); the host stores files and reports their uploads with
+        /// [`CommentComposer::uploads`].
+        images(resolve: ImageResolver<'a>) = Some(resolve);
+        /// Where the uploads of the draft's pending images stand, by the ids their sources name
+        /// (RC-COMMENT-COMPOSER-3.3). A stored upload's source replaces its pending one in the draft.
+        uploads(uploads: &'a [ImageUpload]) = uploads;
+        /// Puts `images` into the draft this frame, on a line of their own at the caret: the files
+        /// the host's chooser answered [`CommentComposerImagesResponse::add_image`] with, each under
+        /// a [`crate::pending_image_source`] until stored, or images the host already keeps.
+        insert_images(images: Vec<CommentImageData>) => insert = images;
+        /// The width; the space available by default.
+        width(width: f32) = Some(width);
     }
 
     /// Draws the composer.

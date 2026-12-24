@@ -9,9 +9,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::common::text_edit::BareText;
+use crate::common::{access::accesskit_node, setters};
 use crate::{
     Button, Glyph, Variant,
     field::{FrameState, ValidationStatus, frame_shapes},
@@ -101,16 +101,11 @@ impl<'a> InputGroup<'a> {
         self
     }
 
-    /// The name assistive technology reads for the control.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Muted text shown while the control is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
+    setters! {
+        /// The name assistive technology reads for the control.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Muted text shown while the control is empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
     }
 
     /// The rows a textarea shows at least.
@@ -131,22 +126,13 @@ impl<'a> InputGroup<'a> {
         self
     }
 
-    /// Draws the frame in the danger color and marks the control invalid.
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
-    }
-
-    /// Keeps the text selectable but refuses edits.
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// Disables the control (the group's addons stay as the caller draws them).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// Draws the frame in the danger color and marks the control invalid.
+        invalid(invalid: bool) = invalid;
+        /// Keeps the text selectable but refuses edits.
+        read_only(read_only: bool) = read_only;
+        /// Disables the control (the group's addons stay as the caller draws them).
+        enabled(enabled: bool) = enabled;
     }
 
     /// Names the group's kept state; its label, else its place, by default.

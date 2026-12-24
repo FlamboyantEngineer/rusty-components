@@ -9,9 +9,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::text_edit::select_all;
+use crate::common::{access::Describe as _, setters};
 use crate::{
     Button, Glyph, InlineError, Variant,
     common::focus_visible,
@@ -136,23 +136,14 @@ impl<'a> InlineEdit<'a> {
         }
     }
 
-    /// Shown in the read view while the value is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Draws save and cancel buttons after the editor (RC-INLINE-EDIT-1.5).
-    pub fn show_actions(mut self, show_actions: bool) -> Self {
-        self.show_actions = show_actions;
-        self
-    }
-
-    /// A save is running: the editor stays open and editable, cancels are ignored, and a save
-    /// asked for meanwhile waits for it (RC-INLINE-EDIT-1.4).
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
+    setters! {
+        /// Shown in the read view while the value is empty.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// Draws save and cancel buttons after the editor (RC-INLINE-EDIT-1.5).
+        show_actions(show_actions: bool) = show_actions;
+        /// A save is running: the editor stays open and editable, cancels are ignored, and a save
+        /// asked for meanwhile waits for it (RC-INLINE-EDIT-1.4).
+        pending(pending: bool) = pending;
     }
 
     /// Why the last save failed, shown after the open editor, which stays open; `None` once the
@@ -162,24 +153,15 @@ impl<'a> InlineEdit<'a> {
         self
     }
 
-    /// Keeps the value read only: the read view does not open the editor, and an open editor
-    /// keeps its draft but saves nothing until enabled (RC-INLINE-EDIT-1.6).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Whether the editor is open, controlled by the caller (`isEditing`): the inline edit sets
-    /// it as it opens and closes.
-    pub fn editing(mut self, editing: &'a mut bool) -> Self {
-        self.editing = Some(editing);
-        self
-    }
-
-    /// Whether the editor is open at first, while the caller does not control it.
-    pub fn default_editing(mut self, editing: bool) -> Self {
-        self.default_editing = editing;
-        self
+    setters! {
+        /// Keeps the value read only: the read view does not open the editor, and an open editor
+        /// keeps its draft but saves nothing until enabled (RC-INLINE-EDIT-1.6).
+        enabled(enabled: bool) = enabled;
+        /// Whether the editor is open, controlled by the caller (`isEditing`): the inline edit sets
+        /// it as it opens and closes.
+        editing(editing: &'a mut bool) = Some(editing);
+        /// Whether the editor is open at first, while the caller does not control it.
+        default_editing(editing: bool) = editing;
     }
 
     /// The width of the editor; the space available by default.

@@ -11,7 +11,7 @@ use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::{
-    common::{focus_visible, rove::focus_clicked},
+    common::{focus_visible, rove::focus_clicked, setters},
     strings,
 };
 
@@ -152,16 +152,11 @@ impl GridSizePicker {
         self
     }
 
-    /// Leaves the grid out of the tab order and ignores presses and keys.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Focuses the first cell each time the picker comes to show.
-    pub fn auto_focus(mut self, auto_focus: bool) -> Self {
-        self.auto_focus = auto_focus;
-        self
+    setters! {
+        /// Leaves the grid out of the tab order and ignores presses and keys.
+        enabled(enabled: bool) = enabled;
+        /// Focuses the first cell each time the picker comes to show.
+        auto_focus(auto_focus: bool) = auto_focus;
     }
 
     /// Names the picker's kept state; its label by default.

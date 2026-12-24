@@ -10,9 +10,9 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::common::memory;
 use crate::common::part::slice_part;
 use crate::common::{Tone, galley};
+use crate::common::{memory, setters};
 use crate::motion::cubic_bezier;
 
 /// One part of the whole.
@@ -210,52 +210,23 @@ impl SegmentedBar {
         self
     }
 
-    /// The whole, when larger than the sum, leaving the rest of the track empty.
-    pub fn total(mut self, total: f64) -> Self {
-        self.total = Some(total);
-        self
-    }
-
-    /// Shows "N total" (the default) or hides it (RC-SEGMENTED-BAR-1.5).
-    pub fn show_total(mut self, show: bool) -> Self {
-        self.show_total = show;
-        self
-    }
-
-    /// Shows the legend; by default only assistive technology reads it (RC-SEGMENTED-BAR-1.4).
-    pub fn show_legend(mut self, show: bool) -> Self {
-        self.show_legend = show;
-        self
-    }
-
-    /// The size (RC-SEGMENTED-BAR-1.6).
-    pub fn size(mut self, size: BarSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Linear, donut or pie (RC-SEGMENTED-BAR-3.1).
-    pub fn shape(mut self, shape: SegmentShape) -> Self {
-        self.shape = shape;
-        self
-    }
-
-    /// Fills the segments in order, once, the first time the bar is seen (RC-SEGMENTED-BAR-4).
-    pub fn animated(mut self, animated: bool) -> Self {
-        self.animated = animated;
-        self
-    }
-
-    /// The bar's width; the available width by default.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// Formats counts and the total, such as with a unit.
-    pub fn format(mut self, format: impl Fn(f64) -> String + 'static) -> Self {
-        self.format = Some(Box::new(format));
-        self
+    setters! {
+        /// The whole, when larger than the sum, leaving the rest of the track empty.
+        total(total: f64) = Some(total);
+        /// Shows "N total" (the default) or hides it (RC-SEGMENTED-BAR-1.5).
+        show_total(show: bool) = show;
+        /// Shows the legend; by default only assistive technology reads it (RC-SEGMENTED-BAR-1.4).
+        show_legend(show: bool) = show;
+        /// The size (RC-SEGMENTED-BAR-1.6).
+        size(size: BarSize) = size;
+        /// Linear, donut or pie (RC-SEGMENTED-BAR-3.1).
+        shape(shape: SegmentShape) = shape;
+        /// Fills the segments in order, once, the first time the bar is seen (RC-SEGMENTED-BAR-4).
+        animated(animated: bool) = animated;
+        /// The bar's width; the available width by default.
+        width(width: f32) = Some(width);
+        /// Formats counts and the total, such as with a unit.
+        format(format: impl Fn(f64) -> String + 'static) = Some(Box::new(format));
     }
 }
 

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::common::sort::OrderOnce as _;
+use crate::common::{setters, sort::OrderOnce as _};
 use crate::{Glyph, MatchOptions, Tone, normalize_match_text};
 
 /// One entry of a command palette.
@@ -87,46 +87,21 @@ impl Command {
         self
     }
 
-    /// A glyph before the label.
-    pub fn glyph(mut self, glyph: Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// A second, muted line.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// The keys that run it elsewhere, such as `"Ctrl+S"`.
-    pub fn shortcut(mut self, shortcut: impl Into<String>) -> Self {
-        self.shortcut = Some(shortcut.into());
-        self
-    }
-
-    /// Danger for destructive commands.
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// Enables or disables it.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Keeps the palette open after it runs.
-    pub fn keep_open(mut self, keep_open: bool) -> Self {
-        self.keep_open = keep_open;
-        self
-    }
-
-    /// Makes it open a page of `commands` instead of running.
-    pub fn page(mut self, commands: Vec<CommandEntry>) -> Self {
-        self.commands = Some(commands);
-        self
+    setters! {
+        /// A glyph before the label.
+        glyph(glyph: Glyph) = Some(glyph);
+        /// A second, muted line.
+        description(description: impl Into<String>) = Some(description.into());
+        /// The keys that run it elsewhere, such as `"Ctrl+S"`.
+        shortcut(shortcut: impl Into<String>) = Some(shortcut.into());
+        /// Danger for destructive commands.
+        tone(tone: Tone) = tone;
+        /// Enables or disables it.
+        enabled(enabled: bool) = enabled;
+        /// Keeps the palette open after it runs.
+        keep_open(keep_open: bool) = keep_open;
+        /// Makes it open a page of `commands` instead of running.
+        page(commands: Vec<CommandEntry>) => commands = Some(commands);
     }
 }
 

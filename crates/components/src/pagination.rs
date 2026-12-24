@@ -4,9 +4,12 @@
 use egui::{Response, Role, Ui, UiBuilder};
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::button::{Button, Variant};
 use crate::common::{galley, row_scope};
 use crate::glyph::Glyph;
+use crate::{
+    button::{Button, Variant},
+    common::setters,
+};
 
 /// One entry of a pagination's list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -72,16 +75,11 @@ impl<'a> Pagination<'a> {
         }
     }
 
-    /// Names the navigation; "Pagination" by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Disables every button (RC-PAGINATION-1.5).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
+    setters! {
+        /// Names the navigation; "Pagination" by default.
+        label(label: impl Into<String>) = label.into();
+        /// Disables every button (RC-PAGINATION-1.5).
+        enabled(enabled: bool) = enabled;
     }
 
     /// Draws the pagination; the response is changed when the page changed.

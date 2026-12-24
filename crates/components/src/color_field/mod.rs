@@ -10,11 +10,11 @@ use egui::{
 };
 use rusty_theme::{Theme, Weight};
 
-use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::keys::removal_pressed;
 use crate::common::memory;
 use crate::common::text_edit::BareText;
+use crate::common::{access::Describe as _, setters};
 use crate::{
     FieldReport, Issue, Placement, PlacementAlign, Validation, Validity,
     color_swatch::paint_swatch,
@@ -177,35 +177,18 @@ impl<'a> ColorField<'a> {
         self
     }
 
-    /// The format the trigger and the picker's inputs use, owned by the caller: a pick on the
-    /// format choice reports `format_changed` and changes nothing until the caller passes it.
-    pub fn format(mut self, format: ColorFormat) -> Self {
-        self.format = Some(format);
-        self
-    }
-
-    /// The format the field starts with while the caller does not own it; hex by default.
-    pub fn default_format(mut self, format: ColorFormat) -> Self {
-        self.default_format = format;
-        self
-    }
-
-    /// The format the value is stored in; lowercase hex by default (RC-COLOR-FIELD-2.5).
-    pub fn value_format(mut self, format: ColorFormat) -> Self {
-        self.value_format = format;
-        self
-    }
-
-    /// Always offers opacity, and writes and stores the alpha even of an opaque color.
-    pub fn allows_transparency(mut self, allows: bool) -> Self {
-        self.allows_transparency = allows;
-        self
-    }
-
-    /// Draws a swatch button and a text input to type a color into (RC-COLOR-FIELD-4.1).
-    pub fn allows_typing(mut self, allows: bool) -> Self {
-        self.allows_typing = allows;
-        self
+    setters! {
+        /// The format the trigger and the picker's inputs use, owned by the caller: a pick on the
+        /// format choice reports `format_changed` and changes nothing until the caller passes it.
+        format(format: ColorFormat) = Some(format);
+        /// The format the field starts with while the caller does not own it; hex by default.
+        default_format(format: ColorFormat) = format;
+        /// The format the value is stored in; lowercase hex by default (RC-COLOR-FIELD-2.5).
+        value_format(format: ColorFormat) = format;
+        /// Always offers opacity, and writes and stores the alpha even of an opaque color.
+        allows_transparency(allows: bool) = allows;
+        /// Draws a swatch button and a text input to type a color into (RC-COLOR-FIELD-4.1).
+        allows_typing(allows: bool) = allows;
     }
 
     /// Preset colors the picker offers as swatches (RC-COLOR-FIELD-3.1).

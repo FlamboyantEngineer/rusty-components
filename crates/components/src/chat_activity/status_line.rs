@@ -5,7 +5,7 @@ use egui::{Rect, Response, Sense, Ui, Vec2, vec2};
 use rusty_theme::{Theme, Weight};
 
 use super::{show_announcements, throttled_announce};
-use crate::{Glyph, Spinner, fit::one_line, strings, trace::shimmer};
+use crate::{Glyph, Spinner, common::setters, fit::one_line, strings, trace::shimmer};
 
 /// What the assistant does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -61,22 +61,13 @@ impl<'a> ChatStatusLine<'a> {
         self
     }
 
-    /// The line shows while running (the default); it draws nothing otherwise.
-    pub fn running(mut self, running: bool) -> Self {
-        self.running = running;
-        self
-    }
-
-    /// Thinking (the default) or writing.
-    pub fn activity(mut self, activity: StatusLineActivity) -> Self {
-        self.activity = activity;
-        self
-    }
-
-    /// The decorative indicator.
-    pub fn icon(mut self, icon: StatusLineIcon) -> Self {
-        self.icon = icon;
-        self
+    setters! {
+        /// The line shows while running (the default); it draws nothing otherwise.
+        running(running: bool) = running;
+        /// Thinking (the default) or writing.
+        activity(activity: StatusLineActivity) = activity;
+        /// The decorative indicator.
+        icon(icon: StatusLineIcon) = icon;
     }
 
     /// Draws the line; `None` once it no longer runs.

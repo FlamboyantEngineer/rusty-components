@@ -1,6 +1,8 @@
 //! The data of an agent's questions, the reader's drafts and the answers they send, as
 //! ui-components' `chat-question-model.ts`.
 
+use crate::common::setters;
+
 /// How the reader answers a question.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
@@ -59,25 +61,16 @@ impl ChatQuestionOption {
         }
     }
 
-    /// A line under the label, as Markdown.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Marks it recommended.
-    #[must_use]
-    pub fn recommended(mut self, recommended: bool) -> Self {
-        self.recommended = recommended;
-        self
-    }
-
-    /// Markdown shown beside the options while it has focus or is chosen.
-    #[must_use]
-    pub fn preview(mut self, preview: impl Into<String>) -> Self {
-        self.preview = Some(preview.into());
-        self
+    setters! {
+        /// A line under the label, as Markdown.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// Marks it recommended.
+        #[must_use]
+        recommended(recommended: bool) = recommended;
+        /// Markdown shown beside the options while it has focus or is chosen.
+        #[must_use]
+        preview(preview: impl Into<String>) = Some(preview.into());
     }
 
     /// It has a preview with visible text.

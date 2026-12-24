@@ -8,7 +8,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, radius};
 
-use crate::common::{access::Adjustable, focus_visible, memory, paint_focus_inset};
+use crate::common::{access::Adjustable, focus_visible, memory, paint_focus_inset, setters};
 use crate::fit::{Arrows, hold_arrows_along};
 use crate::layout::{finite_area, length_or};
 
@@ -201,41 +201,20 @@ impl<'a> ResizeHandle<'a> {
         self
     }
 
-    /// The whole the keyboard steps are a share of: 5 % per arrow, 1 % with Shift (100 by
-    /// default).
-    pub fn extent(mut self, extent: f32) -> Self {
-        self.extent = extent;
-        self
-    }
-
-    /// How much the value changes per pixel of drag (1 by default).
-    pub fn units_per_pixel(mut self, units: f32) -> Self {
-        self.units_per_pixel = units;
-        self
-    }
-
-    /// The value sizes the pane after the bar, so moving toward the end shrinks it.
-    pub fn reversed(mut self, reversed: bool) -> Self {
-        self.reversed = reversed;
-        self
-    }
-
-    /// The bar's thickness: `xs` 6, `sm` 8, `md` 10 (the default), `lg` 14 pixels.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The accessible name ("Resize" by default).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// The bar's length; it fills the available cross size by default.
-    pub fn length(mut self, length: f32) -> Self {
-        self.length = Some(length);
-        self
+    setters! {
+        /// The whole the keyboard steps are a share of: 5 % per arrow, 1 % with Shift (100 by
+        /// default).
+        extent(extent: f32) = extent;
+        /// How much the value changes per pixel of drag (1 by default).
+        units_per_pixel(units: f32) = units;
+        /// The value sizes the pane after the bar, so moving toward the end shrinks it.
+        reversed(reversed: bool) = reversed;
+        /// The bar's thickness: `xs` 6, `sm` 8, `md` 10 (the default), `lg` 14 pixels.
+        size(size: Size) = size;
+        /// The accessible name ("Resize" by default).
+        label(label: impl Into<String>) = label.into();
+        /// The bar's length; it fills the available cross size by default.
+        length(length: f32) = Some(length);
     }
 }
 
@@ -572,17 +551,12 @@ impl SplitView {
         self
     }
 
-    /// The separators' size (`md` by default).
-    pub fn handle_size(mut self, size: Size) -> Self {
-        self.handle_size = size;
-        self
-    }
-
-    /// Keeps the sizes across runs in egui's persisted memory (needs the `persistence` feature;
-    /// without it the sizes last as long as the app).
-    pub fn persist(mut self, persist: bool) -> Self {
-        self.persist = persist;
-        self
+    setters! {
+        /// The separators' size (`md` by default).
+        handle_size(size: Size) = size;
+        /// Keeps the sizes across runs in egui's persisted memory (needs the `persistence` feature;
+        /// without it the sizes last as long as the app).
+        persist(persist: bool) = persist;
     }
 
     /// The panes' sizes, held by the caller, who takes them over once `changed_end` reports new

@@ -11,7 +11,7 @@ use unicode_segmentation::UnicodeSegmentation as _;
 use crate::common::part::slice_part;
 use crate::{
     Glyph,
-    common::{galley, row_scope},
+    common::{galley, row_scope, setters},
 };
 
 /// The initials an avatar shows for `name`: the first character (as a reader sees one, so a flag
@@ -212,35 +212,18 @@ impl Avatar {
         }
     }
 
-    /// Its accessible name, in place of the person's name.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Initials in place of those derived from the name.
-    pub fn initials(mut self, initials: impl Into<String>) -> Self {
-        self.initials = Some(initials.into());
-        self
-    }
-
-    /// A picture, such as `egui::include_image!` or a URL an installed image loader reads; the
-    /// initials show until it loads and when it fails (RC-AVATAR-1.1).
-    pub fn image(mut self, image: impl Into<ImageSource<'static>>) -> Self {
-        self.image = Some(image.into());
-        self
-    }
-
-    /// The key whose hash picks the color slot, such as an id; the name by default.
-    pub fn color_key(mut self, key: impl Into<String>) -> Self {
-        self.color_key = Some(key.into());
-        self
-    }
-
-    /// An explicit color slot, wrapped into the palette.
-    pub fn color_slot(mut self, slot: usize) -> Self {
-        self.color_slot = Some(slot);
-        self
+    setters! {
+        /// Its accessible name, in place of the person's name.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Initials in place of those derived from the name.
+        initials(initials: impl Into<String>) = Some(initials.into());
+        /// A picture, such as `egui::include_image!` or a URL an installed image loader reads; the
+        /// initials show until it loads and when it fails (RC-AVATAR-1.1).
+        image(image: impl Into<ImageSource<'static>>) = Some(image.into());
+        /// The key whose hash picks the color slot, such as an id; the name by default.
+        color_key(key: impl Into<String>) = Some(key.into());
+        /// An explicit color slot, wrapped into the palette.
+        color_slot(slot: usize) = Some(slot);
     }
 
     /// How many color slots the hash spreads over; 8 by default, at most 12.
@@ -249,40 +232,19 @@ impl Avatar {
         self
     }
 
-    /// `Xs` 20, `Sm` 24, `Md` 32 (the default) or `Lg` 40 pixels.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Filled or outlined.
-    pub fn variant(mut self, variant: AvatarVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// A circle, rounded or square.
-    pub fn shape(mut self, shape: AvatarShape) -> Self {
-        self.shape = shape;
-        self
-    }
-
-    /// A person or a group.
-    pub fn kind(mut self, kind: AvatarKind) -> Self {
-        self.kind = kind;
-        self
-    }
-
-    /// A presence dot on the bottom-end corner, named with the status (RC-AVATAR-11.2).
-    pub fn status(mut self, status: PresenceStatus) -> Self {
-        self.status = Some(status);
-        self
-    }
-
-    /// Hidden from assistive technology, where visible text beside it names the person.
-    pub fn decorative(mut self, decorative: bool) -> Self {
-        self.decorative = decorative;
-        self
+    setters! {
+        /// `Xs` 20, `Sm` 24, `Md` 32 (the default) or `Lg` 40 pixels.
+        size(size: Size) = size;
+        /// Filled or outlined.
+        variant(variant: AvatarVariant) = variant;
+        /// A circle, rounded or square.
+        shape(shape: AvatarShape) = shape;
+        /// A person or a group.
+        kind(kind: AvatarKind) = kind;
+        /// A presence dot on the bottom-end corner, named with the status (RC-AVATAR-11.2).
+        status(status: PresenceStatus) = Some(status);
+        /// Hidden from assistive technology, where visible text beside it names the person.
+        decorative(decorative: bool) = decorative;
     }
 
     /// The person's name, as given.
@@ -460,28 +422,15 @@ impl AvatarGroup {
         }
     }
 
-    /// Shows at most `count` people; a `+N` count stands for the rest.
-    pub fn max_visible(mut self, count: usize) -> Self {
-        self.max_visible = Some(count);
-        self
-    }
-
-    /// The size of every avatar.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The group's name, in place of everyone's names.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Spaced avatars, 4 pixels apart, instead of the overlapping stack.
-    pub fn strip(mut self, strip: bool) -> Self {
-        self.strip = strip;
-        self
+    setters! {
+        /// Shows at most `count` people; a `+N` count stands for the rest.
+        max_visible(count: usize) = Some(count);
+        /// The size of every avatar.
+        size(size: Size) = size;
+        /// The group's name, in place of everyone's names.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Spaced avatars, 4 pixels apart, instead of the overlapping stack.
+        strip(strip: bool) = strip;
     }
 }
 
@@ -598,22 +547,13 @@ impl UserIdentity {
         }
     }
 
-    /// The secondary line, such as a role or an email address; empty draws none.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = description.into();
-        self
-    }
-
-    /// The avatar's size; the gap is 6 (xs), 8 or 12 (lg) pixels.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// A presence dot on the avatar's corner, read after the name (RC-USER-IDENTITY-1.7).
-    pub fn status(mut self, status: PresenceStatus) -> Self {
-        self.status = Some(status);
-        self
+    setters! {
+        /// The secondary line, such as a role or an email address; empty draws none.
+        description(description: impl Into<String>) = description.into();
+        /// The avatar's size; the gap is 6 (xs), 8 or 12 (lg) pixels.
+        size(size: Size) = size;
+        /// A presence dot on the avatar's corner, read after the name (RC-USER-IDENTITY-1.7).
+        status(status: PresenceStatus) = Some(status);
     }
 }
 

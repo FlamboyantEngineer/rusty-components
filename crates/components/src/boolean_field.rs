@@ -10,7 +10,7 @@ use crate::common::access::accesskit_node;
 use crate::{
     SegmentedChoice, Select,
     choice::{CheckMark, SwitchLook, paint_checkbox_mark, paint_switch, switch_size},
-    common::{focus_visible, galley},
+    common::{focus_visible, galley, setters},
     field::Issue,
     field_value::{
         Check, Control, ControlState, FieldOptions, PickResponse, PickRules, Saved,
@@ -81,35 +81,18 @@ impl<'a> BooleanField<'a> {
 
     field_option_setters!();
 
-    /// The control that draws the value.
-    pub fn variant(mut self, variant: BooleanVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// Offers the unset value too: presses cycle unset, true, false; the segments and the
-    /// dropdown list it (RC-BOOLEAN-FIELD-2.2).
-    pub fn allows_unset(mut self, allows_unset: bool) -> Self {
-        self.allows_unset = allows_unset;
-        self
-    }
-
-    /// Names the true value; "True" by default.
-    pub fn true_label(mut self, label: impl Into<String>) -> Self {
-        self.true_label = label.into();
-        self
-    }
-
-    /// Names the false value; "False" by default.
-    pub fn false_label(mut self, label: impl Into<String>) -> Self {
-        self.false_label = label.into();
-        self
-    }
-
-    /// Names the unset value; "Unset" by default.
-    pub fn unset_label(mut self, label: impl Into<String>) -> Self {
-        self.unset_label = label.into();
-        self
+    setters! {
+        /// The control that draws the value.
+        variant(variant: BooleanVariant) = variant;
+        /// Offers the unset value too: presses cycle unset, true, false; the segments and the
+        /// dropdown list it (RC-BOOLEAN-FIELD-2.2).
+        allows_unset(allows_unset: bool) = allows_unset;
+        /// Names the true value; "True" by default.
+        true_label(label: impl Into<String>) = label.into();
+        /// Names the false value; "False" by default.
+        false_label(label: impl Into<String>) = label.into();
+        /// Names the unset value; "Unset" by default.
+        unset_label(label: impl Into<String>) = label.into();
     }
 
     /// The saved value, which the field shows dirty against and restores.

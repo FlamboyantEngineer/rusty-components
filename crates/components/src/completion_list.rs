@@ -18,7 +18,7 @@ use crate::common::part::slice_part;
 use crate::common::sort::OrderOnce as _;
 use crate::{
     Placement, PlacementAlign,
-    common::press::pressed_within,
+    common::{press::pressed_within, setters},
     overlay::{Float, height_left},
     picker::popup_frame,
     strings,
@@ -50,39 +50,22 @@ impl Completion {
         }
     }
 
-    /// A short explanation beside the label.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// What the completion is, shown as a tag tinted by it.
-    #[must_use]
-    pub fn kind(mut self, kind: impl Into<String>) -> Self {
-        self.kind = Some(kind.into());
-        self
-    }
-
-    /// Documentation shown while the completion is active.
-    #[must_use]
-    pub fn documentation(mut self, documentation: impl Into<String>) -> Self {
-        self.documentation = Some(documentation.into());
-        self
-    }
-
-    /// The text inserted instead of the label.
-    #[must_use]
-    pub fn insert_text(mut self, text: impl Into<String>) -> Self {
-        self.insert_text = Some(text.into());
-        self
-    }
-
-    /// The group the completion shows under.
-    #[must_use]
-    pub fn group(mut self, group: impl Into<String>) -> Self {
-        self.group = Some(group.into());
-        self
+    setters! {
+        /// A short explanation beside the label.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// What the completion is, shown as a tag tinted by it.
+        #[must_use]
+        kind(kind: impl Into<String>) = Some(kind.into());
+        /// Documentation shown while the completion is active.
+        #[must_use]
+        documentation(documentation: impl Into<String>) = Some(documentation.into());
+        /// The text inserted instead of the label.
+        #[must_use]
+        insert_text(text: impl Into<String>) = Some(text.into());
+        /// The group the completion shows under.
+        #[must_use]
+        group(group: impl Into<String>) = Some(group.into());
     }
 
     /// What the completion inserts: its `insert_text`, or else its label.
@@ -302,40 +285,19 @@ impl<'a> CompletionList<'a> {
         }
     }
 
-    /// The active option, drawn on the selected fill.
-    pub fn active(mut self, active: Option<usize>) -> Self {
-        self.active = active;
-        self
-    }
-
-    /// Names the listbox; "Suggestions" by default.
-    pub fn label(mut self, label: &'a str) -> Self {
-        self.label = Some(label);
-        self
-    }
-
-    /// `false` keeps the list below the anchor even when there is more room above it.
-    pub fn flip(mut self, flip: bool) -> Self {
-        self.flip = flip;
-        self
-    }
-
-    /// What shows instead of the options while there are none; without it the list stays closed.
-    pub fn empty_state(mut self, text: &'a str) -> Self {
-        self.empty_state = Some(text);
-        self
-    }
-
-    /// A line after the options, such as a match count and key hints.
-    pub fn footer(mut self, text: &'a str) -> Self {
-        self.footer = Some(text);
-        self
-    }
-
-    /// Scrolls the active option into view within the list, as after an arrow key.
-    pub fn scroll_to_active(mut self, scroll: bool) -> Self {
-        self.scroll_to_active = scroll;
-        self
+    setters! {
+        /// The active option, drawn on the selected fill.
+        active(active: Option<usize>) = active;
+        /// Names the listbox; "Suggestions" by default.
+        label(label: &'a str) = Some(label);
+        /// `false` keeps the list below the anchor even when there is more room above it.
+        flip(flip: bool) = flip;
+        /// What shows instead of the options while there are none; without it the list stays closed.
+        empty_state(text: &'a str) = Some(text);
+        /// A line after the options, such as a match count and key hints.
+        footer(text: &'a str) = Some(text);
+        /// Scrolls the active option into view within the list, as after an arrow key.
+        scroll_to_active(scroll: bool) = scroll;
     }
 
     /// Draws the list for the text `text_id`, which keeps focus and has option `active` as its

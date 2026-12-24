@@ -9,7 +9,7 @@ use rusty_theme::{Theme, Weight};
 use crate::common::memory;
 use crate::common::{
     access::{accesskit_node, widget_info},
-    column,
+    column, setters,
 };
 use crate::{
     Button, Form, InlineError, Step, StepStatus, Steps, Variant, common::galley, heading, strings,
@@ -40,18 +40,13 @@ impl WizardStep {
         }
     }
 
-    /// A line under the label in the list of steps.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Lets the reader pass over the step with Skip.
-    #[must_use]
-    pub fn optional(mut self, optional: bool) -> Self {
-        self.optional = optional;
-        self
+    setters! {
+        /// A line under the label in the list of steps.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// Lets the reader pass over the step with Skip.
+        #[must_use]
+        optional(optional: bool) = optional;
     }
 }
 
@@ -165,28 +160,15 @@ impl<'a> Wizard<'a> {
         }
     }
 
-    /// The shown step's id, held by the caller (`currentKey`); a moves sets it.
-    pub fn current(mut self, current: &'a mut String) -> Self {
-        self.current = Some(current);
-        self
-    }
-
-    /// Lays the list of steps beside the panel instead of above it (RC-WIZARD-1.4).
-    pub fn vertical(mut self, vertical: bool) -> Self {
-        self.vertical = vertical;
-        self
-    }
-
-    /// The last step's button; "Finish" by default.
-    pub fn finish_label(mut self, label: impl Into<String>) -> Self {
-        self.finish_label = Some(label.into());
-        self
-    }
-
-    /// Draws a Cancel button; [`WizardResponse::cancelled`] reports a press.
-    pub fn cancellable(mut self, cancel: bool) -> Self {
-        self.cancel = cancel;
-        self
+    setters! {
+        /// The shown step's id, held by the caller (`currentKey`); a moves sets it.
+        current(current: &'a mut String) = Some(current);
+        /// Lays the list of steps beside the panel instead of above it (RC-WIZARD-1.4).
+        vertical(vertical: bool) = vertical;
+        /// The last step's button; "Finish" by default.
+        finish_label(label: impl Into<String>) = Some(label.into());
+        /// Draws a Cancel button; [`WizardResponse::cancelled`] reports a press.
+        cancellable(cancel: bool) => cancel = cancel;
     }
 
     /// The level of each panel's heading; one below the enclosing section's, else 3.
@@ -195,22 +177,14 @@ impl<'a> Wizard<'a> {
         self
     }
 
-    /// Names the wizard's group.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Checks a step once its fields pass, before the wizard moves on (RC-WIZARD-2.2).
-    pub fn validate(mut self, validate: impl FnMut(&WizardStep, bool) -> WizardCheck + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
-    }
-
-    /// Runs when the last step passes (`onFinish`); passing finishes the workflow (RC-WIZARD-2.7).
-    pub fn on_finish(mut self, finish: impl FnMut(bool) -> WizardCheck + 'a) -> Self {
-        self.finish = Some(Box::new(finish));
-        self
+    setters! {
+        /// Names the wizard's group.
+        label(label: impl Into<String>) = Some(label.into());
+        /// Checks a step once its fields pass, before the wizard moves on (RC-WIZARD-2.2).
+        validate(validate: impl FnMut(&WizardStep, bool) -> WizardCheck + 'a)
+            = Some(Box::new(validate));
+        /// Runs when the last step passes (`onFinish`); passing finishes the workflow (RC-WIZARD-2.7).
+        on_finish(finish: impl FnMut(bool) -> WizardCheck + 'a) => finish = Some(Box::new(finish));
     }
 
     /// Draws the wizard; `content` draws the shown step's panel.

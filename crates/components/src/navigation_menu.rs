@@ -15,6 +15,7 @@ use crate::{
         layer::{in_layer, on_screen},
         paint_focus_halo,
         press::{pressed_on, pressed_within},
+        setters,
     },
     overlay::{stack_touch, take_escape, within},
 };
@@ -45,22 +46,13 @@ impl NavigationLink {
         }
     }
 
-    /// The page it opens.
-    pub fn url(mut self, url: impl Into<String>) -> Self {
-        self.url = Some(url.into());
-        self
-    }
-
-    /// A short muted description under the label, in a panel.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Marks the current page's link (`aria-current="page"`).
-    pub fn current(mut self, current: bool) -> Self {
-        self.current = current;
-        self
+    setters! {
+        /// The page it opens.
+        url(url: impl Into<String>) = Some(url.into());
+        /// A short muted description under the label, in a panel.
+        description(description: impl Into<String>) = Some(description.into());
+        /// Marks the current page's link (`aria-current="page"`).
+        current(current: bool) = current;
     }
 }
 

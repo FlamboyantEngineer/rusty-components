@@ -1,6 +1,6 @@
 //! Drawer (`specs/DRAWER.md`).
 
-use crate::common::memory;
+use crate::common::{memory, setters};
 use crate::heading::{Heading, with_section_level};
 use egui::{
     Context, CornerRadius, Id, Margin, Order, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder,
@@ -81,34 +81,17 @@ impl<'a> Drawer<'a> {
         }
     }
 
-    /// The title: a heading that names the drawer (RC-DRAWER-4.1).
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-
-    /// The edge it rests against and slides in from (RC-DRAWER-1.2).
-    pub fn side(mut self, side: Edge) -> Self {
-        self.side = side;
-        self
-    }
-
-    /// Its width beside a side edge or its height against the top or bottom (RC-DRAWER-1.3).
-    pub fn size(mut self, size: DrawerSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Adds a close button at the end of the header.
-    pub fn show_close_button(mut self, show: bool) -> Self {
-        self.close_button = show;
-        self
-    }
-
-    /// The footer, after the body (RC-DRAWER-4.2).
-    pub fn footer(mut self, footer: impl FnOnce(&mut Ui, &mut Close) + 'a) -> Self {
-        self.footer = Some(Box::new(footer));
-        self
+    setters! {
+        /// The title: a heading that names the drawer (RC-DRAWER-4.1).
+        title(title: impl Into<String>) = Some(title.into());
+        /// The edge it rests against and slides in from (RC-DRAWER-1.2).
+        side(side: Edge) = side;
+        /// Its width beside a side edge or its height against the top or bottom (RC-DRAWER-1.3).
+        size(size: DrawerSize) = size;
+        /// Adds a close button at the end of the header.
+        show_close_button(show: bool) => close_button = show;
+        /// The footer, after the body (RC-DRAWER-4.2).
+        footer(footer: impl FnOnce(&mut Ui, &mut Close) + 'a) = Some(Box::new(footer));
     }
 
     /// Refuses Escape, outside presses and swiping, and disables the close button; the content

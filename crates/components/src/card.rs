@@ -11,7 +11,7 @@ use crate::common::memory;
 use crate::{
     Button, Glyph, SkeletonText, Variant,
     choice::{CheckMark, paint_checkbox_mark},
-    common::{focus_visible, paint_focus_halo},
+    common::{focus_visible, paint_focus_halo, setters},
     heading::{next_level, with_section_level},
 };
 
@@ -206,28 +206,15 @@ impl<'a> Card<'a> {
         }
     }
 
-    /// The title, a heading that names the card (RC-CARD-1.2, RC-CARD-1.3).
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = title.into();
-        self
-    }
-
-    /// Supporting text under the title.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = description.into();
-        self
-    }
-
-    /// Metadata after the description, such as an owner or a date (RC-CARD-6.1).
-    pub fn meta(mut self, meta: impl Into<String>) -> Self {
-        self.meta = meta.into();
-        self
-    }
-
-    /// The minimal presentation's short title (RC-CARD-7.2).
-    pub fn abbreviation(mut self, abbreviation: impl Into<String>) -> Self {
-        self.abbreviation = abbreviation.into();
-        self
+    setters! {
+        /// The title, a heading that names the card (RC-CARD-1.2, RC-CARD-1.3).
+        title(title: impl Into<String>) = title.into();
+        /// Supporting text under the title.
+        description(description: impl Into<String>) = description.into();
+        /// Metadata after the description, such as an owner or a date (RC-CARD-6.1).
+        meta(meta: impl Into<String>) = meta.into();
+        /// The minimal presentation's short title (RC-CARD-7.2).
+        abbreviation(abbreviation: impl Into<String>) = abbreviation.into();
     }
 
     /// The title's heading level, 1 to 6; one below the enclosing section's by default.
@@ -236,16 +223,11 @@ impl<'a> Card<'a> {
         self
     }
 
-    /// The surface (RC-CARD-2.1).
-    pub fn variant(mut self, variant: CardVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// The interior padding (RC-CARD-2.2).
-    pub fn density(mut self, density: CardDensity) -> Self {
-        self.density = density;
-        self
+    setters! {
+        /// The surface (RC-CARD-2.1).
+        variant(variant: CardVariant) = variant;
+        /// The interior padding (RC-CARD-2.2).
+        density(density: CardDensity) = density;
     }
 
     /// `Sm` draws smaller insets and title; `Md` is the default (RC-CARD-2.6).
@@ -254,34 +236,17 @@ impl<'a> Card<'a> {
         self
     }
 
-    /// Draws a selection edge for the current card (RC-CARD-2.3).
-    pub fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
-        self
-    }
-
-    /// A hover affordance for a card that answers to a pointer (RC-CARD-2.4).
-    pub fn interactive(mut self, interactive: bool) -> Self {
-        self.interactive = interactive;
-        self
-    }
-
-    /// Square corners and no side borders, set into a surrounding frame.
-    pub fn flush(mut self, flush: bool) -> Self {
-        self.flush = flush;
-        self
-    }
-
-    /// The body grows to the card's height and owns its interior.
-    pub fn fill(mut self, fill: bool) -> Self {
-        self.fill = fill;
-        self
-    }
-
-    /// Makes the title a link to `url`, and the card a press target (RC-CARD-3.1).
-    pub fn url(mut self, url: impl Into<String>) -> Self {
-        self.url = Some(url.into());
-        self
+    setters! {
+        /// Draws a selection edge for the current card (RC-CARD-2.3).
+        selected(selected: bool) = selected;
+        /// A hover affordance for a card that answers to a pointer (RC-CARD-2.4).
+        interactive(interactive: bool) = interactive;
+        /// Square corners and no side borders, set into a surrounding frame.
+        flush(flush: bool) = flush;
+        /// The body grows to the card's height and owns its interior.
+        fill(fill: bool) = fill;
+        /// Makes the title a link to `url`, and the card a press target (RC-CARD-3.1).
+        url(url: impl Into<String>) = Some(url.into());
     }
 
     /// Makes the title a button, and the card a press target, reported as
@@ -291,72 +256,31 @@ impl<'a> Card<'a> {
         self
     }
 
-    /// Replaces the body with placeholder lines and marks the card busy (RC-CARD-4.2).
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
-        self
-    }
-
-    /// Draws an expand and collapse control that shows and hides the media, body and footer
-    /// (RC-CARD-6.2).
-    pub fn collapsible(mut self, collapsible: bool) -> Self {
-        self.collapsible = collapsible;
-        self
-    }
-
-    /// Controls the expanded state: the card follows this value only, and reports requests in
-    /// [`CardResponse::expand_requested`].
-    pub fn expanded(mut self, expanded: bool) -> Self {
-        self.expanded = Some(expanded);
-        self
-    }
-
-    /// The expanded state a card that holds its own starts with; `true` by default.
-    pub fn default_expanded(mut self, expanded: bool) -> Self {
-        self.default_expanded = expanded;
-        self
-    }
-
-    /// Breakpoints for the compact and minimal presentations (RC-CARD-7.1).
-    pub fn presentation_steps(mut self, steps: PresentationSteps) -> Self {
-        self.steps = steps;
-        self
-    }
-
-    /// The selection checkbox a card grid hands its item's card (RC-CARD-5.3).
-    pub fn grid_selection(mut self, selection: CardSelection) -> Self {
-        self.selection = Some(selection);
-        self
-    }
-
-    /// A cover drawn edge to edge before the header (RC-CARD-4.1).
-    pub fn media(mut self, media: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.media = Some(Box::new(media));
-        self
-    }
-
-    /// Content before the title block, such as a status badge (RC-CARD-6.1).
-    pub fn leading(mut self, leading: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.leading = Some(Box::new(leading));
-        self
-    }
-
-    /// Header controls, on a line of their own after the header row (RC-CARD-6.3).
-    pub fn actions(mut self, actions: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.actions = Some(Box::new(actions));
-        self
-    }
-
-    /// The preview a collapsed card shows after its header (RC-CARD-6.1).
-    pub fn summary(mut self, summary: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.summary = Some(Box::new(summary));
-        self
-    }
-
-    /// The footer, muted and small.
-    pub fn footer(mut self, footer: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.footer = Some(Box::new(footer));
-        self
+    setters! {
+        /// Replaces the body with placeholder lines and marks the card busy (RC-CARD-4.2).
+        loading(loading: bool) = loading;
+        /// Draws an expand and collapse control that shows and hides the media, body and footer
+        /// (RC-CARD-6.2).
+        collapsible(collapsible: bool) = collapsible;
+        /// Controls the expanded state: the card follows this value only, and reports requests in
+        /// [`CardResponse::expand_requested`].
+        expanded(expanded: bool) = Some(expanded);
+        /// The expanded state a card that holds its own starts with; `true` by default.
+        default_expanded(expanded: bool) = expanded;
+        /// Breakpoints for the compact and minimal presentations (RC-CARD-7.1).
+        presentation_steps(steps: PresentationSteps) => steps = steps;
+        /// The selection checkbox a card grid hands its item's card (RC-CARD-5.3).
+        grid_selection(selection: CardSelection) => selection = Some(selection);
+        /// A cover drawn edge to edge before the header (RC-CARD-4.1).
+        media(media: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(media));
+        /// Content before the title block, such as a status badge (RC-CARD-6.1).
+        leading(leading: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(leading));
+        /// Header controls, on a line of their own after the header row (RC-CARD-6.3).
+        actions(actions: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(actions));
+        /// The preview a collapsed card shows after its header (RC-CARD-6.1).
+        summary(summary: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(summary));
+        /// The footer, muted and small.
+        footer(footer: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(footer));
     }
 
     fn has_action(&self) -> bool {

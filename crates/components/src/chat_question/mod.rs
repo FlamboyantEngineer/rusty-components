@@ -19,7 +19,10 @@ pub use model::{
     QuestionSelection,
 };
 
-use crate::common::memory::{self, memo};
+use crate::common::{
+    memory::{self, memo},
+    setters,
+};
 use crate::{
     Announcer, Button, Glyph, InlineError, MarkdownBlock, MarkdownDocument, Politeness, Tabs,
     Variant, markdown_plain_text, parse_markdown, strings,
@@ -167,37 +170,20 @@ impl<'a> ChatQuestion<'a> {
         }
     }
 
-    /// What Markdown images in the questions, options and answers draw
-    /// (RC-CHAT-PARTS-2.6): the picture, fetched from its address once it comes near the view (the
-    /// default), or, for writers the reader does not trust, a link, which fetches nothing until
-    /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
-    pub fn images(mut self, images: crate::MarkupImagePolicy) -> Self {
-        self.images = images;
-        self
-    }
-
-    /// Offers Submit (`onSubmit`); without it the card is read-only.
-    pub fn answerable(mut self, answerable: bool) -> Self {
-        self.answerable = answerable;
-        self
-    }
-
-    /// Offers Dismiss (`onDismiss`).
-    pub fn dismissible(mut self, dismissible: bool) -> Self {
-        self.dismissible = dismissible;
-        self
-    }
-
-    /// What marks an answered question's tab.
-    pub fn answered_mark(mut self, mark: AnsweredMark) -> Self {
-        self.mark = mark;
-        self
-    }
-
-    /// Where the host's handling of the last Submit or Dismiss stands.
-    pub fn request(mut self, request: QuestionRequest) -> Self {
-        self.request = request;
-        self
+    setters! {
+        /// What Markdown images in the questions, options and answers draw
+        /// (RC-CHAT-PARTS-2.6): the picture, fetched from its address once it comes near the view (the
+        /// default), or, for writers the reader does not trust, a link, which fetches nothing until
+        /// the reader follows it ([`crate::MarkupImagePolicy::Link`]).
+        images(images: crate::MarkupImagePolicy) = images;
+        /// Offers Submit (`onSubmit`); without it the card is read-only.
+        answerable(answerable: bool) = answerable;
+        /// Offers Dismiss (`onDismiss`).
+        dismissible(dismissible: bool) = dismissible;
+        /// What marks an answered question's tab.
+        answered_mark(mark: AnsweredMark) => mark = mark;
+        /// Where the host's handling of the last Submit or Dismiss stands.
+        request(request: QuestionRequest) = request;
     }
 
     /// Draws the card.

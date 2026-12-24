@@ -19,7 +19,7 @@ use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::{
     Glyph, Placement, TextMatch, TextMatchQuery,
-    common::{focus_visible, galley},
+    common::{focus_visible, galley, setters},
     field::{FrameState, control_frame_shapes},
     overlay::Float,
     strings,
@@ -84,25 +84,16 @@ impl PickerOption {
         }
     }
 
-    /// Secondary text under the label.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// A glyph before the label.
-    #[must_use]
-    pub fn icon(mut self, icon: Glyph) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    /// Whether the option cannot be picked.
-    #[must_use]
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    setters! {
+        /// Secondary text under the label.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// A glyph before the label.
+        #[must_use]
+        icon(icon: Glyph) = Some(icon);
+        /// Whether the option cannot be picked.
+        #[must_use]
+        disabled(disabled: bool) = disabled;
     }
 }
 

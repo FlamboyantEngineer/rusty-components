@@ -9,6 +9,8 @@ use egui::{Pos2, Rect, Vec2, pos2, vec2};
 use super::route::{DiagramPortSide, PortPlace};
 use super::{MAX_ZOOM, MIN_ZOOM};
 
+use crate::common::setters;
+
 /// The default node width (`defaultNodeWidth`).
 pub const DEFAULT_NODE_WIDTH: f32 = 160.0;
 /// The default node height (`defaultNodeHeight`).
@@ -110,18 +112,13 @@ impl DiagramNode {
         self
     }
 
-    /// Text read after its name.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Its ports.
-    #[must_use]
-    pub fn ports(mut self, ports: Vec<DiagramPort>) -> Self {
-        self.ports = ports;
-        self
+    setters! {
+        /// Text read after its name.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// Its ports.
+        #[must_use]
+        ports(ports: Vec<DiagramPort>) = ports;
     }
 
     /// The node's box, with the default size where it has none (`resolveNodeRect`). A position

@@ -16,7 +16,8 @@ use crate::common::sort::OrderOnce as _;
 use crate::fit::one_line_job;
 use crate::{
     DiagramCanvas, DiagramEdge, DiagramNode, DiagramNodeState, DiagramPort, DiagramPortSide,
-    DiagramView, LayeredEdge, LayeredNode, Orientation, layout_layered_graph, strings,
+    DiagramView, LayeredEdge, LayeredNode, Orientation, common::setters, layout_layered_graph,
+    strings,
 };
 
 /// `stateWidth`, `stateHeight`: every state's box.
@@ -99,16 +100,11 @@ impl<'a> StateMachineGraph<'a> {
         }
     }
 
-    /// Names the graph (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// The state the machine starts in (`initialKey`); the first state by default.
-    pub fn initial(mut self, key: impl Into<String>) -> Self {
-        self.initial = Some(key.into());
-        self
+    setters! {
+        /// Names the graph (`aria-label`).
+        label(label: impl Into<String>) = label.into();
+        /// The state the machine starts in (`initialKey`); the first state by default.
+        initial(key: impl Into<String>) = Some(key.into());
     }
 
     /// The state the machine is in, highlighted (`currentKey`).
@@ -117,34 +113,17 @@ impl<'a> StateMachineGraph<'a> {
         self
     }
 
-    /// Lays the layers out left to right (the default) or top to bottom (`orientation`).
-    pub fn orientation(mut self, orientation: Orientation) -> Self {
-        self.orientation = orientation;
-        self
-    }
-
-    /// Lets the reader move and remove states and add and remove transitions (`isEditing`).
-    pub fn editing(mut self, editing: bool) -> Self {
-        self.editing = editing;
-        self
-    }
-
-    /// The view, owned by the caller (`view`).
-    pub fn view(mut self, view: &'a mut DiagramView) -> Self {
-        self.view = Some(view);
-        self
-    }
-
-    /// The view shown at first while the graph holds it (`defaultView`).
-    pub fn default_view(mut self, view: DiagramView) -> Self {
-        self.default_view = view;
-        self
-    }
-
-    /// The viewport's height (360 points by default).
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = Some(height);
-        self
+    setters! {
+        /// Lays the layers out left to right (the default) or top to bottom (`orientation`).
+        orientation(orientation: Orientation) = orientation;
+        /// Lets the reader move and remove states and add and remove transitions (`isEditing`).
+        editing(editing: bool) = editing;
+        /// The view, owned by the caller (`view`).
+        view(view: &'a mut DiagramView) = Some(view);
+        /// The view shown at first while the graph holds it (`defaultView`).
+        default_view(view: DiagramView) = view;
+        /// The viewport's height (360 points by default).
+        height(height: f32) = Some(height);
     }
 
     /// Shows the graph.

@@ -7,9 +7,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme};
 
-use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::rove::Group;
+use crate::common::{access::Describe as _, setters};
 use crate::fit::Arrows;
 use crate::{
     Glyph,
@@ -149,22 +149,13 @@ impl<'a> RatingField<'a> {
         self
     }
 
-    /// Whole or half steps.
-    pub fn step(mut self, step: RatingStep) -> Self {
-        self.step = step;
-        self
-    }
-
-    /// The glyph every position draws; a star by default.
-    pub fn icon(mut self, icon: Glyph) -> Self {
-        self.icon = icon;
-        self
-    }
-
-    /// A different glyph for the empty layer.
-    pub fn empty_icon(mut self, icon: Glyph) -> Self {
-        self.empty_icon = Some(icon);
-        self
+    setters! {
+        /// Whole or half steps.
+        step(step: RatingStep) = step;
+        /// The glyph every position draws; a star by default.
+        icon(icon: Glyph) = icon;
+        /// A different glyph for the empty layer.
+        empty_icon(icon: Glyph) = Some(icon);
     }
 
     /// The saved rating, which the field shows dirty against and restores.
@@ -408,28 +399,15 @@ impl Rating {
         self
     }
 
-    /// `sm`, `md` (the default) or `lg`.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// The glyph every position draws; a star by default.
-    pub fn icon(mut self, icon: Glyph) -> Self {
-        self.icon = icon;
-        self
-    }
-
-    /// A different glyph for the empty layer.
-    pub fn empty_icon(mut self, icon: Glyph) -> Self {
-        self.empty_icon = Some(icon);
-        self
-    }
-
-    /// Replaces the spoken score (`4.3 out of 5, 120 reviews`).
-    pub fn value_label(mut self, label: impl Into<String>) -> Self {
-        self.value_label = Some(label.into());
-        self
+    setters! {
+        /// `sm`, `md` (the default) or `lg`.
+        size(size: Size) = size;
+        /// The glyph every position draws; a star by default.
+        icon(icon: Glyph) = icon;
+        /// A different glyph for the empty layer.
+        empty_icon(icon: Glyph) = Some(icon);
+        /// Replaces the spoken score (`4.3 out of 5, 120 reviews`).
+        value_label(label: impl Into<String>) = Some(label.into());
     }
 
     /// The spoken name: the value label, the score, or "No rating".

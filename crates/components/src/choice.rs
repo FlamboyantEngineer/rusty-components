@@ -8,8 +8,8 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::part::slice_part;
 use crate::common::rove::{Group, focus_clicked};
+use crate::common::{part::slice_part, setters};
 use crate::{
     Glyph,
     common::{access::accesskit_node, focus_visible, galley, paint_focus_inset, wrapping_galley},
@@ -230,23 +230,14 @@ impl<'a> Checkbox<'a> {
         }
     }
 
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Shows a dash for a mixed state, such as a parent of checked and unchecked children. A
-    /// click still flips `checked`.
-    pub fn indeterminate(mut self, indeterminate: bool) -> Self {
-        self.indeterminate = indeterminate;
-        self
-    }
-
-    /// Draws the box in the danger color.
-    pub fn invalid(mut self, invalid: bool) -> Self {
-        self.invalid = invalid;
-        self
+    setters! {
+        /// The control size.
+        size(size: Size) = size;
+        /// Shows a dash for a mixed state, such as a parent of checked and unchecked children. A
+        /// click still flips `checked`.
+        indeterminate(indeterminate: bool) = indeterminate;
+        /// Draws the box in the danger color.
+        invalid(invalid: bool) = invalid;
     }
 }
 
@@ -684,31 +675,18 @@ impl<'a, T: PartialEq + Clone> SegmentedChoice<'a, T> {
         }
     }
 
-    /// Names the group for assistive technology (`aria-label`, RC-SEGMENTED-1.8).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Draws each segment as a square holding `icons[i]`, named by its label, which shows as a
-    /// tooltip on hover and keyboard focus (`iconOnly`, RC-SEGMENTED-1.5).
-    pub fn icon_only(mut self, icons: Vec<Glyph>) -> Self {
-        self.icons = Some(icons);
-        self
-    }
-
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Gives every segment one width (`sizing="equal"`, the default): in a column, an even
-    /// share of the whole width, as the ui-components grid fills its block; in a row, the widest
-    /// label's. `false` sizes each segment to its label (`sizing="content"`).
-    pub fn equal(mut self, equal: bool) -> Self {
-        self.equal = equal;
-        self
+    setters! {
+        /// Names the group for assistive technology (`aria-label`, RC-SEGMENTED-1.8).
+        label(label: impl Into<String>) = label.into();
+        /// Draws each segment as a square holding `icons[i]`, named by its label, which shows as a
+        /// tooltip on hover and keyboard focus (`iconOnly`, RC-SEGMENTED-1.5).
+        icon_only(icons: Vec<Glyph>) => icons = Some(icons);
+        /// The control size.
+        size(size: Size) = size;
+        /// Gives every segment one width (`sizing="equal"`, the default): in a column, an even
+        /// share of the whole width, as the ui-components grid fills its block; in a row, the widest
+        /// label's. `false` sizes each segment to its label (`sizing="content"`).
+        equal(equal: bool) = equal;
     }
 
     /// Borders the control in danger, as the field around it shows an error.

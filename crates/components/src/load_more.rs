@@ -4,8 +4,11 @@
 use egui::{Rect, Response, Ui};
 use rusty_theme::Size;
 
-use crate::button::{Button, Variant};
 use crate::common::memory;
+use crate::{
+    button::{Button, Variant},
+    common::setters,
+};
 
 /// What [`LoadMore::show`] reports.
 #[derive(Debug)]
@@ -69,16 +72,11 @@ impl LoadMore {
         }
     }
 
-    /// The visible text in place of "Load more".
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// How many items remain, shown after the label, zero included (RC-LOAD-MORE-1.2).
-    pub fn remaining(mut self, count: u64) -> Self {
-        self.remaining = Some(count);
-        self
+    setters! {
+        /// The visible text in place of "Load more".
+        label(label: impl Into<String>) = label.into();
+        /// How many items remain, shown after the label, zero included (RC-LOAD-MORE-1.2).
+        remaining(count: u64) = Some(count);
     }
 
     /// The collection's name, added to the accessible name: "Load more (12 remaining) messages"
@@ -89,36 +87,19 @@ impl LoadMore {
         self
     }
 
-    /// Pending while the request runs: keeps focus and text, refuses presses, shows the spinner
-    /// (RC-LOAD-MORE-1.4).
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
-    }
-
-    /// Disables the control, independently of pending (RC-LOAD-MORE-1.5).
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// The button variant; secondary by default.
-    pub fn variant(mut self, variant: Variant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// The button size; small by default.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// Also requests a page each time the control comes into reach, and again after a page
-    /// that moved it while it stays in reach (RC-LOAD-MORE-1.7).
-    pub fn auto_load(mut self, auto_load: bool) -> Self {
-        self.auto_load = auto_load;
-        self
+    setters! {
+        /// Pending while the request runs: keeps focus and text, refuses presses, shows the spinner
+        /// (RC-LOAD-MORE-1.4).
+        pending(pending: bool) = pending;
+        /// Disables the control, independently of pending (RC-LOAD-MORE-1.5).
+        enabled(enabled: bool) = enabled;
+        /// The button variant; secondary by default.
+        variant(variant: Variant) = variant;
+        /// The button size; small by default.
+        size(size: Size) = size;
+        /// Also requests a page each time the control comes into reach, and again after a page
+        /// that moved it while it stays in reach (RC-LOAD-MORE-1.7).
+        auto_load(auto_load: bool) = auto_load;
     }
 
     /// Counts the control as in reach while it is within this many heights of the visible area

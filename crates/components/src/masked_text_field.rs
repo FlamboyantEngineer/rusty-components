@@ -3,7 +3,7 @@
 
 use egui::{Event, Id, ImeEvent, Key, Modifiers, Ui, text_edit::TextEditState};
 
-use crate::common::text_edit::set_caret;
+use crate::common::{setters, text_edit::set_caret};
 use crate::{
     Issue, TextField, TextFieldResponse, Validity,
     common::typing::leave_text,
@@ -82,16 +82,11 @@ impl<'a> MaskedTextField<'a> {
         self
     }
 
-    /// The hint while empty; the mask with `_` in each slot by default.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// The caller's check of the raw value, after the mask's own.
-    pub fn validate(mut self, validate: impl Fn(&str) -> Vec<Issue> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
+    setters! {
+        /// The hint while empty; the mask with `_` in each slot by default.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// The caller's check of the raw value, after the mask's own.
+        validate(validate: impl Fn(&str) -> Vec<Issue> + 'a) = Some(Box::new(validate));
     }
 
     /// Draws the field.

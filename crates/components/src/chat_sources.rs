@@ -12,7 +12,7 @@ use crate::common::memory;
 use crate::common::part::str_part;
 use crate::{
     Glyph, HoverCard, Link,
-    common::{focus_visible, paint_focus_halo},
+    common::{focus_visible, paint_focus_halo, setters},
     safe_url::{DEFAULT_URL_SCHEMES, is_openable_url, leaves_page},
     strings,
 };
@@ -42,32 +42,19 @@ impl ChatSource {
         }
     }
 
-    /// Its id, so a streamed source with the same id replaces it.
-    #[must_use]
-    pub fn id(mut self, id: impl Into<String>) -> Self {
-        self.id = Some(id.into());
-        self
-    }
-
-    /// The source at `url`.
-    #[must_use]
-    pub fn url(mut self, url: impl Into<String>) -> Self {
-        self.url = Some(url.into());
-        self
-    }
-
-    /// The site's name.
-    #[must_use]
-    pub fn site_name(mut self, name: impl Into<String>) -> Self {
-        self.site_name = Some(name.into());
-        self
-    }
-
-    /// A passage from the source.
-    #[must_use]
-    pub fn snippet(mut self, snippet: impl Into<String>) -> Self {
-        self.snippet = Some(snippet.into());
-        self
+    setters! {
+        /// Its id, so a streamed source with the same id replaces it.
+        #[must_use]
+        id(id: impl Into<String>) = Some(id.into());
+        /// The source at `url`.
+        #[must_use]
+        url(url: impl Into<String>) = Some(url.into());
+        /// The site's name.
+        #[must_use]
+        site_name(name: impl Into<String>) = Some(name.into());
+        /// A passage from the source.
+        #[must_use]
+        snippet(snippet: impl Into<String>) = Some(snippet.into());
     }
 
     /// The URL when it is safe to open (RC-CHAT-SOURCES-1.2).
@@ -184,16 +171,11 @@ impl<'a> ChatSources<'a> {
         self
     }
 
-    /// Starts open.
-    pub fn default_expanded(mut self, expanded: bool) -> Self {
-        self.default_expanded = expanded;
-        self
-    }
-
-    /// Holds whether it is open with the caller.
-    pub fn expanded(mut self, expanded: &'a mut bool) -> Self {
-        self.choice = Some(expanded);
-        self
+    setters! {
+        /// Starts open.
+        default_expanded(expanded: bool) = expanded;
+        /// Holds whether it is open with the caller.
+        expanded(expanded: &'a mut bool) => choice = Some(expanded);
     }
 
     /// Draws the trigger and, while open, the list.

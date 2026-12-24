@@ -7,9 +7,9 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, radius};
 
-use crate::common::memory;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove;
+use crate::common::{memory, setters};
 use crate::overflow_list::{more_entry, more_menu};
 
 /// The space `ui` has left, for a widget that fills it. A grid cell, a disclosure's body and the
@@ -154,22 +154,13 @@ impl Stack {
         }
     }
 
-    /// The gap between children.
-    pub fn space(mut self, space: Space) -> Self {
-        self.space = space;
-        self
-    }
-
-    /// The padding around the children.
-    pub fn gutter(mut self, gutter: Space) -> Self {
-        self.gutter = gutter;
-        self
-    }
-
-    /// The cross-axis alignment: `Min` (the default) stretches, `Center` and `Max` align.
-    pub fn align(mut self, align: Align) -> Self {
-        self.align = align;
-        self
+    setters! {
+        /// The gap between children.
+        space(space: Space) = space;
+        /// The padding around the children.
+        gutter(gutter: Space) = gutter;
+        /// The cross-axis alignment: `Min` (the default) stretches, `Center` and `Max` align.
+        align(align: Align) = align;
     }
 
     /// Lays out `content` in the stack.
@@ -216,22 +207,13 @@ impl Cluster {
         }
     }
 
-    /// The gap between children, along and across rows.
-    pub fn space(mut self, space: Space) -> Self {
-        self.space = space;
-        self
-    }
-
-    /// The padding around the children.
-    pub fn gutter(mut self, gutter: Space) -> Self {
-        self.gutter = gutter;
-        self
-    }
-
-    /// Whether children wrap onto new rows (the default) or overflow one row.
-    pub fn wrap(mut self, wrap: bool) -> Self {
-        self.wrap = wrap;
-        self
+    setters! {
+        /// The gap between children, along and across rows.
+        space(space: Space) = space;
+        /// The padding around the children.
+        gutter(gutter: Space) = gutter;
+        /// Whether children wrap onto new rows (the default) or overflow one row.
+        wrap(wrap: bool) = wrap;
     }
 
     /// Lays out `content` in the cluster.
@@ -432,28 +414,15 @@ impl ToolbarItem {
         }
     }
 
-    /// The glyph its menu entry shows.
-    pub fn glyph(mut self, glyph: crate::Glyph) -> Self {
-        self.glyph = Some(glyph);
-        self
-    }
-
-    /// Whether it can be used.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// A toggle tool's state.
-    pub fn selected(mut self, selected: bool) -> Self {
-        self.selected = Some(selected);
-        self
-    }
-
-    /// How long it stays in the row as room runs out; higher stays longer.
-    pub fn priority(mut self, priority: i32) -> Self {
-        self.priority = priority;
-        self
+    setters! {
+        /// The glyph its menu entry shows.
+        glyph(glyph: crate::Glyph) = Some(glyph);
+        /// Whether it can be used.
+        enabled(enabled: bool) = enabled;
+        /// A toggle tool's state.
+        selected(selected: bool) = Some(selected);
+        /// How long it stays in the row as room runs out; higher stays longer.
+        priority(priority: i32) = priority;
     }
 }
 
@@ -485,36 +454,19 @@ impl ToolbarRow {
         }
     }
 
-    /// The gap between controls.
-    pub fn space(mut self, space: Space) -> Self {
-        self.space = space;
-        self
-    }
-
-    /// The toolbar's name for assistive technology (`aria-label`, RC-LAYOUT-2.6).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Draws the row on the surface color with a border, as `variant="surface"` does.
-    pub fn surface(mut self, surface: bool) -> Self {
-        self.surface = surface;
-        self
-    }
-
-    /// What happens to controls that do not fit; [`ToolbarOverflow::Wrap`] by default
-    /// (RC-LAYOUT-2.3 to 2.5).
-    pub fn overflow(mut self, overflow: ToolbarOverflow) -> Self {
-        self.overflow = overflow;
-        self
-    }
-
-    /// Whether a scrolling row draws paging buttons at the edges that hide controls; on by
-    /// default (`showScrollButtons`, RC-LAYOUT-2.4).
-    pub fn show_scroll_buttons(mut self, show: bool) -> Self {
-        self.scroll_buttons = show;
-        self
+    setters! {
+        /// The gap between controls.
+        space(space: Space) = space;
+        /// The toolbar's name for assistive technology (`aria-label`, RC-LAYOUT-2.6).
+        label(label: impl Into<String>) = Some(label.into());
+        /// Draws the row on the surface color with a border, as `variant="surface"` does.
+        surface(surface: bool) = surface;
+        /// What happens to controls that do not fit; [`ToolbarOverflow::Wrap`] by default
+        /// (RC-LAYOUT-2.3 to 2.5).
+        overflow(overflow: ToolbarOverflow) = overflow;
+        /// Whether a scrolling row draws paging buttons at the edges that hide controls; on by
+        /// default (`showScrollButtons`, RC-LAYOUT-2.4).
+        show_scroll_buttons(show: bool) => scroll_buttons = show;
     }
 
     /// Lays out the groups `content` adds with [`BarUi::leading`] and [`BarUi::trailing`].

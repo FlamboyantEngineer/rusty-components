@@ -36,7 +36,7 @@ pub use rows::{
 };
 pub use sizing::ColumnWidth;
 
-use crate::{ColumnAlign, DragTrigger, SelectionBehavior, SelectionMode, Tone};
+use crate::{ColumnAlign, DragTrigger, SelectionBehavior, SelectionMode, Tone, common::setters};
 
 /// How a column's cells wrap their text (`cellWrap`, RC-TABLE-1.6).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -121,144 +121,64 @@ impl<'a, T> TableColumn<'a, T> {
         }
     }
 
-    /// Where the header and cells place their content (`align`, RC-TABLE-1.2).
-    pub fn align(mut self, align: ColumnAlign) -> Self {
-        self.align = align;
-        self
-    }
-
-    /// How wide the column is (`width`, RC-TABLE-4.1); a share of 1 by default.
-    pub fn width(mut self, width: ColumnWidth) -> Self {
-        self.width = width;
-        self
-    }
-
-    /// The narrowest the column gets (`minWidth`).
-    pub fn min_width(mut self, width: f32) -> Self {
-        self.min_width = Some(width);
-        self
-    }
-
-    /// The widest the column gets (`maxWidth`).
-    pub fn max_width(mut self, width: f32) -> Self {
-        self.max_width = Some(width);
-        self
-    }
-
-    /// Lets a press on the header sort by the column (`allowsSorting`, RC-TABLE-2.1).
-    pub fn sortable(mut self, sortable: bool) -> Self {
-        self.sortable = sortable;
-        self
-    }
-
-    /// Draws a resizer at the header's end (`allowsResizing`, RC-TABLE-4.2).
-    pub fn resizable(mut self, resizable: bool) -> Self {
-        self.resizable = resizable;
-        self
-    }
-
-    /// Names each row by this column's text (`isRowHeader`, RC-TABLE-1.1); the first column
-    /// does when none is marked.
-    pub fn row_header(mut self, row_header: bool) -> Self {
-        self.row_header = row_header;
-        self
-    }
-
-    /// How the column's cells wrap, over the table's own setting (`cellWrap`, RC-TABLE-1.6).
-    pub fn wrap(mut self, wrap: CellWrap) -> Self {
-        self.wrap = Some(wrap);
-        self
-    }
-
-    /// Draws the column's cells with the closure of [`Table::show_with`] (`renderCell`); its
-    /// value still sorts and searches.
-    pub fn custom(mut self, custom: bool) -> Self {
-        self.custom = custom;
-        self
-    }
-
-    /// Lists the column in the toolbar's columns menu, which hides and shows it
-    /// (`allowsHiding`, RC-TABLE-8.1).
-    pub fn hideable(mut self, hideable: bool) -> Self {
-        self.hideable = hideable;
-        self
-    }
-
-    /// Lets the reader move the column by dragging its header or with Alt and the arrows
-    /// (`allowsReordering`, RC-TABLE-8.4, RC-TABLE-8.5).
-    pub fn reorderable(mut self, reorderable: bool) -> Self {
-        self.reorderable = reorderable;
-        self
-    }
-
-    /// Holds the column at an edge while the table scrolls sideways (`pin`, RC-TABLE-8.6).
-    pub fn pin(mut self, pin: ColumnPin) -> Self {
-        self.pin = Some(pin);
-        self
-    }
-
-    /// Draws a filter button in the header that opens the field of this filter's type
-    /// (`filter`, RC-TABLE-2.8).
-    pub fn filter(mut self, filter: ColumnFilter) -> Self {
-        self.filter = Some(filter);
-        self
-    }
-
-    /// Lets the reader edit the column's cells: F2, Enter or a double click opens an editor
-    /// (`allowsEditing`, RC-TABLE-11.1). A commit is reported in
-    /// [`TableResponse::cells_changed`].
-    pub fn editable(mut self, editable: bool) -> Self {
-        self.editable = editable;
-        self
-    }
-
-    /// Draws the cell's editor in [`Table::show_with`] as [`TableSlot::Editor`], instead of the
-    /// default text input (`renderEditor`, RC-TABLE-11.3).
-    pub fn custom_editor(mut self, custom: bool) -> Self {
-        self.custom_editor = custom;
-        self
-    }
-
-    /// Reads the default editor's text as the cell's value, instead of [`read_cell_text`]
-    /// (`parseValue`, RC-TABLE-11.2).
-    pub fn parse(mut self, parse: impl Fn(&str, &T) -> CellValue + 'a) -> Self {
-        self.parse = Some(Box::new(parse));
-        self
-    }
-
-    /// Checks a cell's new value: a message refuses it and editing stays open showing it
-    /// (`validateValue`, RC-TABLE-11.2, RC-TABLE-11.3).
-    pub fn validate(mut self, validate: impl Fn(&CellValue, &T) -> Option<String> + 'a) -> Self {
-        self.validate = Some(Box::new(validate));
-        self
-    }
-
-    /// The column's cell in a summary row under the rows, from every top-level row the table
-    /// presents across pages (`renderFooter`, RC-TABLE-12.1).
-    pub fn footer(mut self, footer: impl Fn(&[&T]) -> String + 'a) -> Self {
-        self.footer = Some(Box::new(footer));
-        self
-    }
-
-    /// The column's cell in group header rows, from the group's rows (`aggregate`,
-    /// RC-TABLE-13.3); the first data column holds the group's heading instead.
-    pub fn aggregate(mut self, aggregate: Aggregate<'a, T>) -> Self {
-        self.aggregate = Some(aggregate);
-        self
-    }
-
-    /// The text a cell shows, is named by and searched by, in place of its value's text, which
-    /// still sorts: a formatted number or a day, say (`renderCell` with plain text).
-    pub fn display(mut self, display: impl Fn(&T) -> String + 'a) -> Self {
-        self.display = Some(Box::new(display));
-        self
-    }
-
-    /// Draws the cells of the rows it holds for in strong text, as totals stand out
-    /// (`renderCell` with strong text).
-    pub fn strong(mut self, strong: impl Fn(&T) -> bool + 'a) -> Self {
-        self.strong = Some(Box::new(strong));
-        self
+    setters! {
+        /// Where the header and cells place their content (`align`, RC-TABLE-1.2).
+        align(align: ColumnAlign) = align;
+        /// How wide the column is (`width`, RC-TABLE-4.1); a share of 1 by default.
+        width(width: ColumnWidth) = width;
+        /// The narrowest the column gets (`minWidth`).
+        min_width(width: f32) = Some(width);
+        /// The widest the column gets (`maxWidth`).
+        max_width(width: f32) = Some(width);
+        /// Lets a press on the header sort by the column (`allowsSorting`, RC-TABLE-2.1).
+        sortable(sortable: bool) = sortable;
+        /// Draws a resizer at the header's end (`allowsResizing`, RC-TABLE-4.2).
+        resizable(resizable: bool) = resizable;
+        /// Names each row by this column's text (`isRowHeader`, RC-TABLE-1.1); the first column
+        /// does when none is marked.
+        row_header(row_header: bool) = row_header;
+        /// How the column's cells wrap, over the table's own setting (`cellWrap`, RC-TABLE-1.6).
+        wrap(wrap: CellWrap) = Some(wrap);
+        /// Draws the column's cells with the closure of [`Table::show_with`] (`renderCell`); its
+        /// value still sorts and searches.
+        custom(custom: bool) = custom;
+        /// Lists the column in the toolbar's columns menu, which hides and shows it
+        /// (`allowsHiding`, RC-TABLE-8.1).
+        hideable(hideable: bool) = hideable;
+        /// Lets the reader move the column by dragging its header or with Alt and the arrows
+        /// (`allowsReordering`, RC-TABLE-8.4, RC-TABLE-8.5).
+        reorderable(reorderable: bool) = reorderable;
+        /// Holds the column at an edge while the table scrolls sideways (`pin`, RC-TABLE-8.6).
+        pin(pin: ColumnPin) = Some(pin);
+        /// Draws a filter button in the header that opens the field of this filter's type
+        /// (`filter`, RC-TABLE-2.8).
+        filter(filter: ColumnFilter) = Some(filter);
+        /// Lets the reader edit the column's cells: F2, Enter or a double click opens an editor
+        /// (`allowsEditing`, RC-TABLE-11.1). A commit is reported in
+        /// [`TableResponse::cells_changed`].
+        editable(editable: bool) = editable;
+        /// Draws the cell's editor in [`Table::show_with`] as [`TableSlot::Editor`], instead of the
+        /// default text input (`renderEditor`, RC-TABLE-11.3).
+        custom_editor(custom: bool) = custom;
+        /// Reads the default editor's text as the cell's value, instead of [`read_cell_text`]
+        /// (`parseValue`, RC-TABLE-11.2).
+        parse(parse: impl Fn(&str, &T) -> CellValue + 'a) = Some(Box::new(parse));
+        /// Checks a cell's new value: a message refuses it and editing stays open showing it
+        /// (`validateValue`, RC-TABLE-11.2, RC-TABLE-11.3).
+        validate(validate: impl Fn(&CellValue, &T) -> Option<String> + 'a)
+            = Some(Box::new(validate));
+        /// The column's cell in a summary row under the rows, from every top-level row the table
+        /// presents across pages (`renderFooter`, RC-TABLE-12.1).
+        footer(footer: impl Fn(&[&T]) -> String + 'a) = Some(Box::new(footer));
+        /// The column's cell in group header rows, from the group's rows (`aggregate`,
+        /// RC-TABLE-13.3); the first data column holds the group's heading instead.
+        aggregate(aggregate: Aggregate<'a, T>) = Some(aggregate);
+        /// The text a cell shows, is named by and searched by, in place of its value's text, which
+        /// still sorts: a formatted number or a day, say (`renderCell` with plain text).
+        display(display: impl Fn(&T) -> String + 'a) = Some(Box::new(display));
+        /// Draws the cells of the rows it holds for in strong text, as totals stand out
+        /// (`renderCell` with strong text).
+        strong(strong: impl Fn(&T) -> bool + 'a) = Some(Box::new(strong));
     }
 
     /// Whether the row's cell draws strong.
@@ -540,23 +460,14 @@ impl<'a, T> Table<'a, T> {
         self
     }
 
-    /// How every column's cells wrap unless the column says otherwise (`cellWrap`).
-    pub fn wrap(mut self, wrap: CellWrap) -> Self {
-        self.wrap = wrap;
-        self
-    }
-
-    /// How many rows the reader may select (`selectionMode`, RC-TABLE-3.1); multiple selection
-    /// adds a checkbox column.
-    pub fn selection_mode(mut self, mode: SelectionMode) -> Self {
-        self.selection_mode = mode;
-        self
-    }
-
-    /// How presses select (`selectionBehavior`).
-    pub fn selection_behavior(mut self, behavior: SelectionBehavior) -> Self {
-        self.selection_behavior = behavior;
-        self
+    setters! {
+        /// How every column's cells wrap unless the column says otherwise (`cellWrap`).
+        wrap(wrap: CellWrap) = wrap;
+        /// How many rows the reader may select (`selectionMode`, RC-TABLE-3.1); multiple selection
+        /// adds a checkbox column.
+        selection_mode(mode: SelectionMode) = mode;
+        /// How presses select (`selectionBehavior`).
+        selection_behavior(behavior: SelectionBehavior) = behavior;
     }
 
     /// Rows that cannot be selected or activated (`disabledKeys`).
@@ -565,16 +476,11 @@ impl<'a, T> Table<'a, T> {
         self
     }
 
-    /// Keeps at least one row selected (`disallowEmptySelection`).
-    pub fn disallow_empty_selection(mut self, disallow: bool) -> Self {
-        self.disallow_empty = disallow;
-        self
-    }
-
-    /// Reports activated rows in [`TableResponse::row_action`] (`onRowAction`, RC-TABLE-3.2).
-    pub fn row_actions(mut self, actions: bool) -> Self {
-        self.actions = actions;
-        self
+    setters! {
+        /// Keeps at least one row selected (`disallowEmptySelection`).
+        disallow_empty_selection(disallow: bool) => disallow_empty = disallow;
+        /// Reports activated rows in [`TableResponse::row_action`] (`onRowAction`, RC-TABLE-3.2).
+        row_actions(actions: bool) => actions = actions;
     }
 
     /// Adds a trailing actions cell to each row, drawn by [`Table::show_with`] with
@@ -588,58 +494,29 @@ impl<'a, T> Table<'a, T> {
         self
     }
 
-    /// Lets Shift add columns to the sort (`sortDescriptors`, RC-TABLE-2.6).
-    pub fn multiple_sort(mut self, multiple: bool) -> Self {
-        self.multiple_sort = multiple;
-        self
-    }
-
-    /// The owner orders `rows` itself; the table only shows the sort on its headers
-    /// (`sortDescriptor` given, RC-TABLE-2.3).
-    pub fn sorted_by_owner(mut self, owner: bool) -> Self {
-        self.owner_sorts = owner;
-        self
-    }
-
-    /// The owner filters `rows` itself; the search box and the column filters only edit
-    /// [`TableState`] (`filter` given, RC-TABLE-2.7).
-    pub fn filtered_by_owner(mut self, owner: bool) -> Self {
-        self.owner_filters = owner;
-        self
-    }
-
-    /// Draws a search box over the grid that keeps the rows holding every term
-    /// (`isFilterable`, RC-TABLE-2.5).
-    pub fn filterable(mut self, filterable: bool) -> Self {
-        self.filterable = filterable;
-        self
-    }
-
-    /// Names the search box (`filterLabel`); `Filter rows` by default.
-    pub fn filter_label(mut self, label: impl Into<String>) -> Self {
-        self.filter_label = Some(label.into());
-        self
-    }
-
-    /// Replaces the rows with a loading notice (`loadingState="loading"`, RC-TABLE-6.2).
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
-        self
-    }
-
-    /// Draws the current page's rows under group header rows, one per value of the first
-    /// grouping, holding the groups of the next, and so on (`groupBy`, RC-TABLE-13.1).
-    pub fn group_by(mut self, groupings: Vec<GroupBy<'a, T>>) -> Self {
-        self.group_by = groupings;
-        self
-    }
-
-    /// Records each commit's [`TableResponse::cells_changed`] as one entry of `history`, and
-    /// reports its undo and redo there too: Control or Command with Z undoes, and with Shift+Z or
-    /// Y redoes, on a focused row or cell (`editHistory`, RC-TABLE-17).
-    pub fn edit_history(mut self, history: &'a mut EditHistory) -> Self {
-        self.history = Some(history);
-        self
+    setters! {
+        /// Lets Shift add columns to the sort (`sortDescriptors`, RC-TABLE-2.6).
+        multiple_sort(multiple: bool) = multiple;
+        /// The owner orders `rows` itself; the table only shows the sort on its headers
+        /// (`sortDescriptor` given, RC-TABLE-2.3).
+        sorted_by_owner(owner: bool) => owner_sorts = owner;
+        /// The owner filters `rows` itself; the search box and the column filters only edit
+        /// [`TableState`] (`filter` given, RC-TABLE-2.7).
+        filtered_by_owner(owner: bool) => owner_filters = owner;
+        /// Draws a search box over the grid that keeps the rows holding every term
+        /// (`isFilterable`, RC-TABLE-2.5).
+        filterable(filterable: bool) = filterable;
+        /// Names the search box (`filterLabel`); `Filter rows` by default.
+        filter_label(label: impl Into<String>) = Some(label.into());
+        /// Replaces the rows with a loading notice (`loadingState="loading"`, RC-TABLE-6.2).
+        loading(loading: bool) = loading;
+        /// Draws the current page's rows under group header rows, one per value of the first
+        /// grouping, holding the groups of the next, and so on (`groupBy`, RC-TABLE-13.1).
+        group_by(groupings: Vec<GroupBy<'a, T>>) = groupings;
+        /// Records each commit's [`TableResponse::cells_changed`] as one entry of `history`, and
+        /// reports its undo and redo there too: Control or Command with Z undoes, and with Shift+Z or
+        /// Y redoes, on a focused row or cell (`editHistory`, RC-TABLE-17).
+        edit_history(history: &'a mut EditHistory) => history = Some(history);
     }
 
     /// Scrolls the row keyed `key` into view, or its cell in `column` when given and shown, and
@@ -661,30 +538,17 @@ impl<'a, T> Table<'a, T> {
         self
     }
 
-    /// Asks for more rows when the end of the rows scrolls into view, in
-    /// [`TableResponse::load_more`] (`onLoadMore`, RC-TABLE-12.2).
-    pub fn load_more(mut self, load_more: bool) -> Self {
-        self.load_more = load_more;
-        self
-    }
-
-    /// Shows a loader row reading the loading message after the rows while more rows load
-    /// (`loadingState="loadingMore"`, RC-TABLE-12.2).
-    pub fn loading_more(mut self, loading: bool) -> Self {
-        self.loading_more = loading;
-        self
-    }
-
-    /// What the loading notice reads (`loadingMessage`); `Loading` by default.
-    pub fn loading_message(mut self, message: impl Into<String>) -> Self {
-        self.loading_message = Some(message.into());
-        self
-    }
-
-    /// What the empty notice reads (`emptyState`); `No results` by default (RC-TABLE-6.3).
-    pub fn empty_text(mut self, text: impl Into<String>) -> Self {
-        self.empty_text = Some(text.into());
-        self
+    setters! {
+        /// Asks for more rows when the end of the rows scrolls into view, in
+        /// [`TableResponse::load_more`] (`onLoadMore`, RC-TABLE-12.2).
+        load_more(load_more: bool) = load_more;
+        /// Shows a loader row reading the loading message after the rows while more rows load
+        /// (`loadingState="loadingMore"`, RC-TABLE-12.2).
+        loading_more(loading: bool) = loading;
+        /// What the loading notice reads (`loadingMessage`); `Loading` by default.
+        loading_message(message: impl Into<String>) = Some(message.into());
+        /// What the empty notice reads (`emptyState`); `No results` by default (RC-TABLE-6.3).
+        empty_text(text: impl Into<String>) = Some(text.into());
     }
 
     /// Replaces the rows with an error notice reading `message` (`errorMessage`,
@@ -695,25 +559,16 @@ impl<'a, T> Table<'a, T> {
         self
     }
 
-    /// Keeps the header in view while the rows scroll (`stickyHeader`, RC-TABLE-7.2).
-    pub fn sticky_header(mut self, sticky: bool) -> Self {
-        self.sticky_header = sticky;
-        self
-    }
-
-    /// Bounds the scroll area's height; the table grows to its rows without it.
-    pub fn max_height(mut self, height: f32) -> Self {
-        self.max_height = Some(height);
-        self
-    }
-
-    /// The owner's revision of the rows: a number that changes whenever the rows, or what the
-    /// columns' closures return for them, change. While it holds, the table keeps the rows'
-    /// filtered and sorted order between passes instead of working it out on every frame;
-    /// without it the table works it out on every frame.
-    pub fn revision(mut self, revision: u64) -> Self {
-        self.revision = Some(revision);
-        self
+    setters! {
+        /// Keeps the header in view while the rows scroll (`stickyHeader`, RC-TABLE-7.2).
+        sticky_header(sticky: bool) = sticky;
+        /// Bounds the scroll area's height; the table grows to its rows without it.
+        max_height(height: f32) = Some(height);
+        /// The owner's revision of the rows: a number that changes whenever the rows, or what the
+        /// columns' closures return for them, change. While it holds, the table keeps the rows'
+        /// filtered and sorted order between passes instead of working it out on every frame;
+        /// without it the table works it out on every frame.
+        revision(revision: u64) = Some(revision);
     }
 
     /// Asks each column's `footer` in every pass, also while the revision holds: for footers that
@@ -737,66 +592,33 @@ impl<'a, T> Table<'a, T> {
         self
     }
 
-    /// `rows` is the current page of `count` rows in all (`pagination.rowCount`,
-    /// RC-TABLE-10.2).
-    pub fn row_count(mut self, count: usize) -> Self {
-        self.row_count = Some(count);
-        self
-    }
-
-    /// Ordinary controls in one full-width final row (`trailingContent`, RC-TABLE-1.7).
-    pub fn trailing(mut self, trailing: impl FnMut(&mut Ui) + 'a) -> Self {
-        self.trailing = Some(Box::new(trailing));
-        self
-    }
-
-    /// Draws a row of group headers over the column headers, one over each run of neighbouring
-    /// columns of a group (`columnGroups`, RC-TABLE-8.7).
-    pub fn column_groups(mut self, groups: &'a [ColumnGroup]) -> Self {
-        self.groups = groups;
-        self
-    }
-
-    /// Nests the rows `children` returns under each row, drawn under it while it is expanded
-    /// (`getChildRows`, RC-TABLE-9.1).
-    pub fn child_rows(mut self, children: impl Fn(&'a T) -> &'a [T] + 'a) -> Self {
-        self.child_rows = Some(Box::new(children));
-        self
-    }
-
-    /// Makes the rows `has` accepts expandable, drawing a full-width detail row under each while
-    /// it is expanded, filled by [`TableSlot::Detail`] in [`Table::show_with`]
-    /// (`renderRowDetail`, RC-TABLE-9.2).
-    pub fn row_details(mut self, has: impl Fn(&T) -> bool + 'a) -> Self {
-        self.has_detail = Some(Box::new(has));
-        self
-    }
-
-    /// The column that holds the expand buttons and the nesting indent; the first drawn data
-    /// column by default (`treeColumn`, RC-TABLE-9.1).
-    pub fn tree_column(mut self, column: impl Into<String>) -> Self {
-        self.tree_column = Some(column.into());
-        self
-    }
-
-    /// Lets the reader reorder the top-level rows of the page by drag and drop or Alt and the up
-    /// and down arrows, a pointer drag started by `trigger`; reported in
-    /// [`TableResponse::row_move`]. `None`, the default, turns it off (`reorder`, RC-TABLE-5.1).
-    pub fn reorder(mut self, trigger: Option<DragTrigger>) -> Self {
-        self.reorder = trigger;
-        self
-    }
-
-    /// Which rows may move; the others keep their place (`reorder.canMove`, RC-TABLE-5.2).
-    pub fn can_move(mut self, can: impl Fn(&T) -> bool + 'a) -> Self {
-        self.can_move = Some(Box::new(can));
-        self
-    }
-
-    /// How each row stands out (`getRowAttributes`, RC-TABLE-1.5).
-    pub fn row_mark(mut self, mark: impl Fn(&T) -> RowMark + 'a) -> Self {
-        self.row_mark = Some(Box::new(mark));
-        self
+    setters! {
+        /// `rows` is the current page of `count` rows in all (`pagination.rowCount`,
+        /// RC-TABLE-10.2).
+        row_count(count: usize) = Some(count);
+        /// Ordinary controls in one full-width final row (`trailingContent`, RC-TABLE-1.7).
+        trailing(trailing: impl FnMut(&mut Ui) + 'a) = Some(Box::new(trailing));
+        /// Draws a row of group headers over the column headers, one over each run of neighbouring
+        /// columns of a group (`columnGroups`, RC-TABLE-8.7).
+        column_groups(groups: &'a [ColumnGroup]) => groups = groups;
+        /// Nests the rows `children` returns under each row, drawn under it while it is expanded
+        /// (`getChildRows`, RC-TABLE-9.1).
+        child_rows(children: impl Fn(&'a T) -> &'a [T] + 'a) = Some(Box::new(children));
+        /// Makes the rows `has` accepts expandable, drawing a full-width detail row under each while
+        /// it is expanded, filled by [`TableSlot::Detail`] in [`Table::show_with`]
+        /// (`renderRowDetail`, RC-TABLE-9.2).
+        row_details(has: impl Fn(&T) -> bool + 'a) => has_detail = Some(Box::new(has));
+        /// The column that holds the expand buttons and the nesting indent; the first drawn data
+        /// column by default (`treeColumn`, RC-TABLE-9.1).
+        tree_column(column: impl Into<String>) = Some(column.into());
+        /// Lets the reader reorder the top-level rows of the page by drag and drop or Alt and the up
+        /// and down arrows, a pointer drag started by `trigger`; reported in
+        /// [`TableResponse::row_move`]. `None`, the default, turns it off (`reorder`, RC-TABLE-5.1).
+        reorder(trigger: Option<DragTrigger>) = trigger;
+        /// Which rows may move; the others keep their place (`reorder.canMove`, RC-TABLE-5.2).
+        can_move(can: impl Fn(&T) -> bool + 'a) = Some(Box::new(can));
+        /// How each row stands out (`getRowAttributes`, RC-TABLE-1.5).
+        row_mark(mark: impl Fn(&T) -> RowMark + 'a) = Some(Box::new(mark));
     }
 
     /// Shows the table; columns marked [`TableColumn::custom`] draw their value as text.

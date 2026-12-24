@@ -1,6 +1,6 @@
 //! Sparkline (RC-CHART-12, RC-CHART-13): a word-sized line with no axes.
 
-use crate::common::access;
+use crate::common::{access, setters};
 use egui::{Pos2, Response, Role, Sense, Shape, Stroke, Ui, Vec2, Widget, WidgetInfo, pos2};
 use rusty_theme::Theme;
 
@@ -93,16 +93,11 @@ impl Sparkline {
         self
     }
 
-    /// The value at the bottom edge, by default the lowest.
-    pub fn min_value(mut self, value: f64) -> Self {
-        self.min_value = Some(value);
-        self
-    }
-
-    /// The value at the top edge, by default the highest.
-    pub fn max_value(mut self, value: f64) -> Self {
-        self.max_value = Some(value);
-        self
+    setters! {
+        /// The value at the bottom edge, by default the lowest.
+        min_value(value: f64) = Some(value);
+        /// The value at the top edge, by default the highest.
+        max_value(value: f64) = Some(value);
     }
 
     /// `Low 4, high 18, last 15`, or `No data` (RC-CHART-13.2).

@@ -9,10 +9,10 @@ use std::{borrow::Cow, collections::HashMap};
 
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::memory;
 use crate::common::text_edit::BareText;
+use crate::common::{access::Describe as _, setters};
 use crate::{
     FieldReport, Glyph, Issue, PickerEntry, PickerOption, TreeNode, Validation,
     common::{focus_visible, galley, paint_focus_halo},
@@ -156,40 +156,19 @@ impl<'a> SelectField<'a> {
         self
     }
 
-    /// What the trigger shows without a choice; "Select an option" by default.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Leads the list with a search box; on by default past 10 options (RC-SELECT-FIELD-3.5).
-    pub fn filterable(mut self, filterable: bool) -> Self {
-        self.filterable = Some(filterable);
-        self
-    }
-
-    /// Ends the frame with a clear button while there is a value to clear (RC-SELECT-FIELD-8.1).
-    pub fn clearable(mut self, clearable: bool) -> Self {
-        self.clearable = clearable;
-        self
-    }
-
-    /// Caps a multiple select's values (RC-SELECT-FIELD-8.2).
-    pub fn max_values(mut self, max: usize) -> Self {
-        self.max_values = Some(max);
-        self
-    }
-
-    /// Lists a first option of this label that stands for no value, in a single select.
-    pub fn empty_label(mut self, label: impl Into<String>) -> Self {
-        self.empty_label = Some(label.into());
-        self
-    }
-
-    /// Where a multiple select draws its chips (RC-SELECT-FIELD-4.4).
-    pub fn chip_placement(mut self, placement: ChipPlacement) -> Self {
-        self.chip_placement = placement;
-        self
+    setters! {
+        /// What the trigger shows without a choice; "Select an option" by default.
+        placeholder(placeholder: impl Into<String>) = Some(placeholder.into());
+        /// Leads the list with a search box; on by default past 10 options (RC-SELECT-FIELD-3.5).
+        filterable(filterable: bool) = Some(filterable);
+        /// Ends the frame with a clear button while there is a value to clear (RC-SELECT-FIELD-8.1).
+        clearable(clearable: bool) = clearable;
+        /// Caps a multiple select's values (RC-SELECT-FIELD-8.2).
+        max_values(max: usize) = Some(max);
+        /// Lists a first option of this label that stands for no value, in a single select.
+        empty_label(label: impl Into<String>) = Some(label.into());
+        /// Where a multiple select draws its chips (RC-SELECT-FIELD-4.4).
+        chip_placement(placement: ChipPlacement) = placement;
     }
 
     /// The committed value, which marks the field dirty while the value differs; the value it
@@ -212,17 +191,12 @@ impl<'a> SelectField<'a> {
         self
     }
 
-    /// In a multiple tree choice, whether choosing a node chooses its descendants and a branch
-    /// is chosen exactly when all its children are; on by default (RC-SELECT-FIELD-10.2).
-    pub fn selection_propagation(mut self, propagation: bool) -> Self {
-        self.propagation = propagation;
-        self
-    }
-
-    /// Lets a tree choice hold branches, not only leaves (RC-SELECT-FIELD-9.6).
-    pub fn selectable_branches(mut self, selectable: bool) -> Self {
-        self.selectable_branches = selectable;
-        self
+    setters! {
+        /// In a multiple tree choice, whether choosing a node chooses its descendants and a branch
+        /// is chosen exactly when all its children are; on by default (RC-SELECT-FIELD-10.2).
+        selection_propagation(propagation: bool) => propagation = propagation;
+        /// Lets a tree choice hold branches, not only leaves (RC-SELECT-FIELD-9.6).
+        selectable_branches(selectable: bool) = selectable;
     }
 
     /// Other names the filter finds options by: pairs of a name and an option's id.

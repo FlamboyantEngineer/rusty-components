@@ -5,7 +5,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::part::str_part;
+use crate::common::{part::str_part, setters};
 use crate::relative_time::Clock;
 use crate::{
     HoverCard, Person, Popover, RelativeTime,
@@ -119,36 +119,19 @@ impl<'a> Attribution<'a> {
         }
     }
 
-    /// Who did it: their name and avatar fields.
-    pub fn person(mut self, person: Person) -> Self {
-        self.person = Some(person);
-        self
-    }
-
-    /// The sentence, with `{time}` and `{person}` tokens (`Edited {time} by {person}`); by default
-    /// `{time} by {person}` with a person and `{time}` without one.
-    pub fn template(mut self, template: impl Into<String>) -> Self {
-        self.template = Some(template.into());
-        self
-    }
-
-    /// Draws the person's extra-small avatar before their name (RC-ATTRIBUTION-1.3).
-    pub fn show_avatar(mut self, show: bool) -> Self {
-        self.show_avatar = show;
-        self
-    }
-
-    /// A card about the person, such as their details, that their name opens
-    /// (RC-ATTRIBUTION-1.4).
-    pub fn card(mut self, card: impl FnOnce(&mut Ui) + 'a) -> Self {
-        self.card = Some(Box::new(card));
-        self
-    }
-
-    /// How the card opens: on press (the default), or on hover and keyboard focus.
-    pub fn card_trigger(mut self, trigger: CardTrigger) -> Self {
-        self.card_trigger = trigger;
-        self
+    setters! {
+        /// Who did it: their name and avatar fields.
+        person(person: Person) = Some(person);
+        /// The sentence, with `{time}` and `{person}` tokens (`Edited {time} by {person}`); by default
+        /// `{time} by {person}` with a person and `{time}` without one.
+        template(template: impl Into<String>) = Some(template.into());
+        /// Draws the person's extra-small avatar before their name (RC-ATTRIBUTION-1.3).
+        show_avatar(show: bool) = show;
+        /// A card about the person, such as their details, that their name opens
+        /// (RC-ATTRIBUTION-1.4).
+        card(card: impl FnOnce(&mut Ui) + 'a) = Some(Box::new(card));
+        /// How the card opens: on press (the default), or on hover and keyboard focus.
+        card_trigger(trigger: CardTrigger) = trigger;
     }
 
     /// The local clock's offset east of UTC, in minutes; UTC by default. It is one offset for
@@ -166,17 +149,12 @@ impl<'a> Attribution<'a> {
         self
     }
 
-    /// Calendar days within which the time reads in days; 7 by default.
-    pub fn fallback_after_days(mut self, days: u32) -> Self {
-        self.fallback_after_days = days;
-        self
-    }
-
-    /// `false` drops the time's absolute-date tooltip, where a surrounding control already
-    /// shows the time.
-    pub fn show_tooltip(mut self, show: bool) -> Self {
-        self.show_tooltip = show;
-        self
+    setters! {
+        /// Calendar days within which the time reads in days; 7 by default.
+        fallback_after_days(days: u32) = days;
+        /// `false` drops the time's absolute-date tooltip, where a surrounding control already
+        /// shows the time.
+        show_tooltip(show: bool) = show;
     }
 
     /// Lays the sentence out, wrapping with the available width.

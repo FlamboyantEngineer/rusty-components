@@ -1,6 +1,9 @@
 //! Button, icon button, toggle button and button group (`specs/BUTTON.md`).
 
-use crate::motion::{self, Ease};
+use crate::{
+    common::setters,
+    motion::{self, Ease},
+};
 use egui::{
     Align2, Color32, CornerRadius, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget,
     WidgetInfo, WidgetText, pos2, vec2,
@@ -156,40 +159,19 @@ impl Button {
         self
     }
 
-    /// How the button draws.
-    pub fn variant(mut self, variant: Variant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// The control size.
-    pub fn size(mut self, size: Size) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// A glyph before the label.
-    pub fn start_glyph(mut self, glyph: Glyph) -> Self {
-        self.start_glyph = Some(glyph);
-        self
-    }
-
-    /// A glyph after the label.
-    pub fn end_glyph(mut self, glyph: Glyph) -> Self {
-        self.end_glyph = Some(glyph);
-        self
-    }
-
-    /// Shows a spinner over the content, which keeps its place, and ignores clicks (RC-BUTTON-1.5).
-    pub fn pending(mut self, pending: bool) -> Self {
-        self.pending = pending;
-        self
-    }
-
-    /// Draws the button as selected: a toggle that is on, or the open trigger of a menu.
-    pub fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
-        self
+    setters! {
+        /// How the button draws.
+        variant(variant: Variant) = variant;
+        /// The control size.
+        size(size: Size) = size;
+        /// A glyph before the label.
+        start_glyph(glyph: Glyph) = Some(glyph);
+        /// A glyph after the label.
+        end_glyph(glyph: Glyph) = Some(glyph);
+        /// Shows a spinner over the content, which keeps its place, and ignores clicks (RC-BUTTON-1.5).
+        pending(pending: bool) = pending;
+        /// Draws the button as selected: a toggle that is on, or the open trigger of a menu.
+        selected(selected: bool) = selected;
     }
 
     /// Fully rounded, as a chat composer's buttons are (`border-radius: var(--ref-radius-full)`).
@@ -210,24 +192,15 @@ impl Button {
         self.enabled
     }
 
-    /// Disables the button: dimmed and not clickable. `ui.add_enabled` does the same.
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
-
-    /// Keeps a disabled button focusable, so focus is not lost when it turns disabled and a
-    /// tooltip explaining it can be read (`aria-disabled`, RC-BUTTON-1.8).
-    pub fn focusable_when_disabled(mut self, focusable: bool) -> Self {
-        self.focusable_when_disabled = focusable;
-        self
-    }
-
-    /// Shows `text` in a tooltip on hover and keyboard focus, in place of an icon button's label;
-    /// the label still names the button.
-    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
-        self.tooltip = Some(text.into());
-        self
+    setters! {
+        /// Disables the button: dimmed and not clickable. `ui.add_enabled` does the same.
+        enabled(enabled: bool) = enabled;
+        /// Keeps a disabled button focusable, so focus is not lost when it turns disabled and a
+        /// tooltip explaining it can be read (`aria-disabled`, RC-BUTTON-1.8).
+        focusable_when_disabled(focusable: bool) = focusable;
+        /// Shows `text` in a tooltip on hover and keyboard focus, in place of an icon button's label;
+        /// the label still names the button.
+        tooltip(text: impl Into<String>) = Some(text.into());
     }
 
     /// Leaves the button out of the tab sequence, for a group that moves focus between its

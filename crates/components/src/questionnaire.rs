@@ -8,9 +8,12 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::access::{accesskit_node, widget_info};
 use crate::common::keys::{CommitRule, commit_keys};
 use crate::common::memory;
+use crate::common::{
+    access::{accesskit_node, widget_info},
+    setters,
+};
 use crate::{Button, Checkbox, Input, Radio, Variant, common::row_with_trail, strings};
 
 /// One option of a [`QuestionAnswer::Choices`] question.
@@ -38,18 +41,13 @@ impl QuestionChoice {
         }
     }
 
-    /// A muted line under the label.
-    #[must_use]
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// The option cannot be chosen.
-    #[must_use]
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    setters! {
+        /// A muted line under the label.
+        #[must_use]
+        description(description: impl Into<String>) = Some(description.into());
+        /// The option cannot be chosen.
+        #[must_use]
+        disabled(disabled: bool) = disabled;
     }
 }
 
@@ -139,18 +137,13 @@ impl Question {
         self
     }
 
-    /// Next and Submit stop at it while it has no answer.
-    #[must_use]
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    /// Disables the question and its controls.
-    #[must_use]
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    setters! {
+        /// Next and Submit stop at it while it has no answer.
+        #[must_use]
+        required(required: bool) = required;
+        /// Disables the question and its controls.
+        #[must_use]
+        disabled(disabled: bool) = disabled;
     }
 }
 
@@ -244,29 +237,16 @@ impl<'a> Questionnaire<'a> {
         }
     }
 
-    /// Shows one question at a time, with progress (`items`, RC-QUESTIONNAIRE-1.2).
-    pub fn stepping(mut self, stepping: bool) -> Self {
-        self.stepping = stepping;
-        self
-    }
-
-    /// The shown question's name, held by the caller (`currentKey`); a step sets it.
-    pub fn current(mut self, current: &'a mut String) -> Self {
-        self.current = Some(current);
-        self
-    }
-
-    /// Shows the answers without letting the reader change them, and never submits
-    /// (RC-QUESTIONNAIRE-1.4).
-    pub fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = read_only;
-        self
-    }
-
-    /// Names the questionnaire (`aria-label`).
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
+    setters! {
+        /// Shows one question at a time, with progress (`items`, RC-QUESTIONNAIRE-1.2).
+        stepping(stepping: bool) = stepping;
+        /// The shown question's name, held by the caller (`currentKey`); a step sets it.
+        current(current: &'a mut String) = Some(current);
+        /// Shows the answers without letting the reader change them, and never submits
+        /// (RC-QUESTIONNAIRE-1.4).
+        read_only(read_only: bool) = read_only;
+        /// Names the questionnaire (`aria-label`).
+        label(label: impl Into<String>) = Some(label.into());
     }
 
     /// A question's status (`data-status`).

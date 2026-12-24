@@ -24,6 +24,7 @@ pub use route::{
 use crate::common::memory;
 use crate::{
     Glyph, SelectionMode, ZoomControl,
+    common::setters,
     overlay::announcer::{Announcer, Politeness},
     strings,
 };
@@ -247,16 +248,11 @@ impl<'a> DiagramCanvas<'a> {
         }
     }
 
-    /// How edges run between nodes (`routing`, curved by default).
-    pub fn routing(mut self, routing: DiagramEdgeRouting) -> Self {
-        self.routing = routing;
-        self
-    }
-
-    /// Lets the reader move, connect, add and remove nodes (`isEditing`).
-    pub fn editing(mut self, editing: bool) -> Self {
-        self.editing = editing;
-        self
+    setters! {
+        /// How edges run between nodes (`routing`, curved by default).
+        routing(routing: DiagramEdgeRouting) = routing;
+        /// Lets the reader move, connect, add and remove nodes (`isEditing`).
+        editing(editing: bool) = editing;
     }
 
     /// Moved nodes snap to multiples of it; 0 turns snapping off (`gridSize`, 10 by default).
@@ -267,66 +263,29 @@ impl<'a> DiagramCanvas<'a> {
         self
     }
 
-    /// The pan and zoom, held by the owner (`viewport`).
-    pub fn viewport(mut self, viewport: &'a mut DiagramViewport) -> Self {
-        self.viewport = Some(viewport);
-        self
-    }
-
-    /// The pan and zoom at first, while the canvas holds them (`defaultViewport`); without
-    /// either, the view fits every node at first.
-    pub fn default_viewport(mut self, viewport: DiagramViewport) -> Self {
-        self.default_viewport = Some(viewport);
-        self
-    }
-
-    /// The view shown, held by the owner (`view`).
-    pub fn view(mut self, view: &'a mut DiagramView) -> Self {
-        self.view = Some(view);
-        self
-    }
-
-    /// The selected nodes and edges, held by the owner (`selectedKeys`).
-    pub fn selection(mut self, selection: &'a mut BTreeSet<String>) -> Self {
-        self.selection = Some(selection);
-        self
-    }
-
-    /// How many items may be selected (`selectionMode`, multiple by default).
-    pub fn selection_mode(mut self, mode: SelectionMode) -> Self {
-        self.mode = mode;
-        self
-    }
-
-    /// The palette of node types to add (`palette`).
-    pub fn palette(mut self, items: Vec<DiagramPaletteItem>) -> Self {
-        self.palette = items;
-        self
-    }
-
-    /// Shows the overview of the whole diagram (`showMinimap`, on by default).
-    pub fn minimap(mut self, shown: bool) -> Self {
-        self.minimap = shown;
-        self
-    }
-
-    /// The view shown at first while the canvas holds the view itself (`defaultView`).
-    pub fn default_view(mut self, view: DiagramView) -> Self {
-        self.default_view = view;
-        self
-    }
-
-    /// Leaves node boxes undrawn: `node_content` draws each node's whole box (the focus halo,
-    /// the moving shadow and a connection's dashed frame stay the canvas's).
-    pub fn bare_nodes(mut self, bare: bool) -> Self {
-        self.bare = bare;
-        self
-    }
-
-    /// Adds a reset to 100% to the zoom control (`showZoomReset`).
-    pub fn zoom_reset(mut self, shown: bool) -> Self {
-        self.zoom_reset = shown;
-        self
+    setters! {
+        /// The pan and zoom, held by the owner (`viewport`).
+        viewport(viewport: &'a mut DiagramViewport) = Some(viewport);
+        /// The pan and zoom at first, while the canvas holds them (`defaultViewport`); without
+        /// either, the view fits every node at first.
+        default_viewport(viewport: DiagramViewport) = Some(viewport);
+        /// The view shown, held by the owner (`view`).
+        view(view: &'a mut DiagramView) = Some(view);
+        /// The selected nodes and edges, held by the owner (`selectedKeys`).
+        selection(selection: &'a mut BTreeSet<String>) = Some(selection);
+        /// How many items may be selected (`selectionMode`, multiple by default).
+        selection_mode(mode: SelectionMode) => mode = mode;
+        /// The palette of node types to add (`palette`).
+        palette(items: Vec<DiagramPaletteItem>) = items;
+        /// Shows the overview of the whole diagram (`showMinimap`, on by default).
+        minimap(shown: bool) = shown;
+        /// The view shown at first while the canvas holds the view itself (`defaultView`).
+        default_view(view: DiagramView) = view;
+        /// Leaves node boxes undrawn: `node_content` draws each node's whole box (the focus halo,
+        /// the moving shadow and a connection's dashed frame stay the canvas's).
+        bare_nodes(bare: bool) => bare = bare;
+        /// Adds a reset to 100% to the zoom control (`showZoomReset`).
+        zoom_reset(shown: bool) = shown;
     }
 
     /// The viewport's height (360 by default, the reference sheet's); one that is not finite, as
@@ -338,19 +297,12 @@ impl<'a> DiagramCanvas<'a> {
         self
     }
 
-    /// The announcer that reads moves, removals and connections; unset, the canvas keeps one.
-    pub fn announcer(mut self, announcer: Announcer) -> Self {
-        self.announcer = Some(announcer);
-        self
-    }
-
-    /// Draws a node's content inside its box (`renderNode`); its label by default.
-    pub fn node_content(
-        mut self,
-        content: impl FnMut(&mut Ui, &DiagramNode, DiagramNodeState) + 'a,
-    ) -> Self {
-        self.content = Some(Box::new(content));
-        self
+    setters! {
+        /// The announcer that reads moves, removals and connections; unset, the canvas keeps one.
+        announcer(announcer: Announcer) = Some(announcer);
+        /// Draws a node's content inside its box (`renderNode`); its label by default.
+        node_content(content: impl FnMut(&mut Ui, &DiagramNode, DiagramNodeState) + 'a)
+            => content = Some(Box::new(content));
     }
 
     /// Shows the canvas.
