@@ -1,15 +1,15 @@
 //! Behaviour of the navigation widgets, driven through their accessibility tree as a user would:
 //! by role and label, with clicks and keys.
 
-use egui::{Key, Role, accesskit::Toggled, vec2};
+use egui::{Key, Modifiers, Role, accesskit::Toggled, vec2};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable as _},
 };
 use rusty_components::{
-    ActionOverflow, ActionRow, Badge, Breadcrumb, BreadcrumbOverflow, Crumb, DragHandle, Glyph,
-    MenuEntry, NavigationLink, NavigationMenu, OverflowList, Reaction, ReactionBar,
-    ReactionPresentation, RowAction, Trace, TraceLine, ZoomControl,
+    ActionOverflow, ActionRow, Badge, Breadcrumb, BreadcrumbOverflow, Crumb, DEFAULT_ZOOM_LEVELS,
+    DragHandle, Glyph, MenuEntry, NavigationLink, NavigationMenu, OverflowList, Reaction,
+    ReactionBar, ReactionPresentation, RowAction, Size, Trace, TraceLine, ZoomControl, ZoomPreset,
 };
 
 fn trail() -> Vec<Crumb> {
@@ -1484,4 +1484,334 @@ fn a_long_trace_step_keeps_its_chevron_and_says_it_is_expanded() {
         }
         trigger.click();
     }
+}
+
+#[derive(Default)]
+struct Zooming {
+    zoom: f64,
+    requested: Vec<f64>,
+    presets: Vec<String>,
+    enabled: bool,
+    wheel: bool,
+    size: Option<Size>,
+    scroll: f32,
+}
+
+fn zooming(
+    zoom: f64,
+    configure: fn(ZoomControl<'_>) -> ZoomControl<'_>,
+) -> Harness<'static, Zooming> {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 300.0))
+        .build_ui_state(
+            move |ui, state: &mut Zooming| {
+                let output = egui::ScrollArea::vertical()
+                    .max_height(200.0)
+                    .show(ui, |ui| {
+                        let mut control = ZoomControl::new(&mut state.zoom)
+                            .enabled(state.enabled)
+                            .zooms_on_wheel(state.wheel);
+                        if let Some(size) = state.size {
+                            control = control.size(size);
+                        }
+                        let response = configure(control).show(ui);
+                        ui.add_space(800.0);
+                        response
+                    });
+                state.scroll = output.state.clamped_offset().y;
+                state.requested.extend(output.inner.requested);
+                state.presets.extend(output.inner.preset);
+            },
+            Zooming {
+                zoom,
+                enabled: true,
+                wheel: true,
+                ..Zooming::default()
+            },
+        );
+    harness.run();
+    harness
+}
+
+fn wheel_over(
+    harness: &mut Harness<'_, Zooming>,
+    unit: egui::MouseWheelUnit,
+    delta: egui::Vec2,
+    modifiers: Modifiers,
+) {
+    let over = harness
+        .get_by_role_and_label(Role::Slider, "Zoom level")
+        .rect()
+        .center();
+    harness.hover_at(over);
+    harness.event(egui::Event::MouseWheel {
+        unit,
+        delta,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers,
+    });
+    harness.run();
+}
+
+// RC-ZOOM-CONTROL-1.1: a group named "Zoom" holds, 4 px apart, zoom out, the slider, zoom in and
+// the value.
+#[test]
+fn rc_zoom_control_1_1_the_group_holds_its_parts_in_order() {
+    let harness = zooming(100.0, |control| control);
+    let group = harness.get_by_role_and_label(Role::Group, "Zoom");
+    let out = group.get_by_role_and_label(Role::Button, "Zoom out").rect();
+    let slider = group
+        .get_by_role_and_label(Role::Slider, "Zoom level")
+        .rect();
+    let zoom_in = group.get_by_role_and_label(Role::Button, "Zoom in").rect();
+    let value = crate::drawing::painted_text(&harness, "100%").rect;
+    // `.ui-zoom-control__slider { margin: 0 4px }` adds to the gap on each side of the slider.
+    assert!(
+        (slider.left() - out.right() - 8.0).abs() < 0.5,
+        "{out:?} {slider:?}"
+    );
+    assert!(
+        (zoom_in.left() - slider.right() - 8.0).abs() < 0.5,
+        "{slider:?} {zoom_in:?}"
+    );
+    // `.ui-zoom-control__value { min-width: 6ch; text-align: end }`: the value ends a 6ch box
+    // that starts 4 px after zoom in.
+    assert!(
+        value.left() >= zoom_in.right() + 4.0 - 0.01,
+        "{zoom_in:?} {value:?}"
+    );
+    assert!(
+        value.max.y > zoom_in.min.y && value.min.y < zoom_in.max.y,
+        "on one row"
+    );
+}
+
+// RC-ZOOM-CONTROL-1.2: levels are used sorted, without duplicates or non-finite entries; the
+// default levels run from 25 to 400; the bound value may lie between levels and every request is
+// applied and reported.
+#[test]
+fn rc_zoom_control_1_2_levels_are_sorted_and_requests_reported() {
+    let mut harness = zooming(60.0, |control| {
+        control.levels(vec![200.0, 50.0, f64::NAN, 100.0, 100.0, f64::INFINITY])
+    });
+    let _ = harness.get_by_label("60%");
+    harness.get_by_label("Zoom in").click();
+    harness.run();
+    harness.get_by_label("Zoom in").click();
+    harness.run();
+    assert!(
+        harness
+            .get_by_label("Zoom in")
+            .accesskit_node()
+            .is_disabled(),
+        "200 is the last"
+    );
+    assert_eq!(harness.state().requested, [100.0, 200.0]);
+    assert!((harness.state().zoom - 200.0).abs() < 1e-9);
+    let levels = [25.0, 50.0, 75.0, 100.0, 125.0, 150.0, 200.0, 300.0, 400.0];
+    assert_eq!(DEFAULT_ZOOM_LEVELS.len(), levels.len());
+    for (level, expected) in DEFAULT_ZOOM_LEVELS.iter().zip(levels) {
+        assert!((level - expected).abs() < 1e-9, "{level} is {expected}");
+    }
+}
+
+// RC-ZOOM-CONTROL-1.7: `enabled(false)` disables every part.
+#[test]
+fn rc_zoom_control_1_7_a_disabled_control_disables_every_part() {
+    let mut harness = zooming(100.0, |control| {
+        control.reset(50.0).presets(vec![ZoomPreset::Percent(50.0)])
+    });
+    harness.state_mut().enabled = false;
+    harness.run();
+    for (role, name) in [
+        (Role::Button, "Zoom out"),
+        (Role::Slider, "Zoom level"),
+        (Role::Button, "Zoom in"),
+        (Role::Button, "Zoom presets"),
+        (Role::Button, "Reset zoom"),
+    ] {
+        assert!(
+            harness
+                .get_by_role_and_label(role, name)
+                .accesskit_node()
+                .is_disabled(),
+            "{name}"
+        );
+    }
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Group, "Zoom")
+            .accesskit_node()
+            .is_disabled()
+    );
+    harness.get_by_label("Zoom out").click();
+    harness.run();
+    assert_eq!(harness.state().requested, Vec::<f64>::new());
+}
+
+// RC-ZOOM-CONTROL-1.9: `size` sizes the buttons and the slider; small by default.
+#[test]
+fn rc_zoom_control_1_9_size_sizes_buttons_and_slider() {
+    let mut harness = zooming(100.0, |control| control);
+    let tokens = rusty_theme::Theme::of_ctx(&harness.ctx).tokens;
+    let small = harness.get_by_label("Zoom out").rect();
+    let small_slider = harness
+        .get_by_role_and_label(Role::Slider, "Zoom level")
+        .rect();
+    assert!(
+        (small.height() - Size::Sm.control_height(tokens)).abs() < 0.5,
+        "{small:?}"
+    );
+    assert!(
+        (small_slider.width() - 96.0).abs() < 0.5,
+        "{small_slider:?}"
+    );
+    harness.state_mut().size = Some(Size::Lg);
+    harness.run();
+    let large = harness.get_by_label("Zoom out").rect();
+    let large_slider = harness
+        .get_by_role_and_label(Role::Slider, "Zoom level")
+        .rect();
+    assert!(
+        (large.height() - Size::Lg.control_height(tokens)).abs() < 0.5,
+        "{large:?}"
+    );
+    assert!(
+        (large_slider.width() - 136.0).abs() < 0.5,
+        "{large_slider:?}"
+    );
+}
+
+// RC-ZOOM-CONTROL-1.10: the preset menu after the value lists percentages, which request that
+// zoom, and named presets, which the response reports.
+#[test]
+fn rc_zoom_control_1_10_presets_request_or_report() {
+    let mut harness = zooming(100.0, |control| {
+        control.presets(vec![
+            ZoomPreset::Percent(75.0),
+            ZoomPreset::named("fit-width", "Fit width"),
+        ])
+    });
+    let value = crate::drawing::painted_text(&harness, "100%").rect;
+    let trigger = harness
+        .get_by_role_and_label(Role::Button, "Zoom presets")
+        .rect();
+    assert!(trigger.left() > value.right(), "after the value");
+    harness.get_by_label("Zoom presets").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::MenuItem, "75%").click();
+    harness.run();
+    assert_eq!(harness.state().requested, [75.0]);
+    harness.get_by_label("Zoom presets").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Fit width")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().presets, ["fit-width"]);
+    assert_eq!(
+        harness.state().requested,
+        [75.0],
+        "the caller resolves a named preset"
+    );
+}
+
+// RC-ZOOM-CONTROL-1.11: the vertical wheel over the control steps a level per notch, small deltas
+// adding up and a turn starting afresh, and keeps the page still; the zoom gesture and sideways
+// wheels are left alone, and `zooms_on_wheel(false)` turns it off.
+#[test]
+fn rc_zoom_control_1_11_the_wheel_steps_a_level_per_notch() {
+    use egui::MouseWheelUnit::{Line, Point};
+    let mut harness = zooming(100.0, |control| control);
+    wheel_over(&mut harness, Point, vec2(0.0, 60.0), Modifiers::NONE);
+    assert_eq!(harness.state().requested, [125.0], "a notch");
+    assert!(harness.state().scroll.abs() < 0.01, "the page stays");
+    wheel_over(&mut harness, Point, vec2(0.0, 30.0), Modifiers::NONE);
+    assert_eq!(
+        harness.state().requested,
+        [125.0],
+        "less than a notch waits"
+    );
+    wheel_over(&mut harness, Point, vec2(0.0, -30.0), Modifiers::NONE);
+    assert_eq!(harness.state().requested, [125.0], "a turn starts afresh");
+    wheel_over(&mut harness, Point, vec2(0.0, -30.0), Modifiers::NONE);
+    assert_eq!(
+        harness.state().requested,
+        [125.0, 100.0],
+        "two small deltas make a notch"
+    );
+    wheel_over(&mut harness, Line, vec2(0.0, 1.0), Modifiers::NONE);
+    assert_eq!(
+        harness.state().requested,
+        [125.0, 100.0, 125.0],
+        "a line is a notch"
+    );
+    wheel_over(&mut harness, Point, vec2(0.0, 60.0), Modifiers::CTRL);
+    wheel_over(&mut harness, Point, vec2(-80.0, 10.0), Modifiers::NONE);
+    assert_eq!(
+        harness.state().requested,
+        [125.0, 100.0, 125.0],
+        "gesture and sideways"
+    );
+    harness.state_mut().wheel = false;
+    harness.run();
+    wheel_over(&mut harness, Point, vec2(0.0, 60.0), Modifiers::NONE);
+    assert_eq!(
+        harness.state().requested,
+        [125.0, 100.0, 125.0],
+        "turned off"
+    );
+}
+
+// RC-REACTION-BAR-1.6: the bar is a group named "Reactions" unless `label` names it.
+#[test]
+fn rc_reaction_bar_1_6_the_bar_is_a_named_group() {
+    for (label, name) in [(None, "Reactions"), (Some("Responses"), "Responses")] {
+        let harness = Harness::new_ui(move |ui| {
+            let list = reactions();
+            let mut bar = ReactionBar::new(&list);
+            if let Some(label) = label {
+                bar = bar.label(label);
+            }
+            let _ = bar.show(ui);
+        });
+        let group = harness.get_by_role_and_label(Role::Group, name);
+        assert_eq!(group.accesskit_node().label().as_deref(), Some(name));
+    }
+}
+
+// RC-REACTION-BAR-1.8: the bar installs the color emoji, so its chips draw them in color.
+#[test]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's shapes: only text is read"
+)]
+fn rc_reaction_bar_1_8_emoji_draw_in_color() {
+    let mut harness = Harness::new_ui(|ui| {
+        let list = reactions();
+        let _ = ReactionBar::new(&list).show(ui);
+    });
+    harness.run();
+    let colored: Vec<bool> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text().contains('👍') => Some(
+                text.galley
+                    .rows
+                    .iter()
+                    .flat_map(|row| row.glyphs.iter())
+                    .filter(|glyph| glyph.chr == '👍')
+                    .all(|glyph| glyph.is_color),
+            ),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        colored,
+        [cfg!(any(feature = "color-emoji", feature = "system-emoji"))],
+        "the chip's emoji, drawn once"
+    );
 }

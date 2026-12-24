@@ -737,6 +737,8 @@ mod tests {
             .collect()
     }
 
+    // RC-COMPLETION-LIST-2.1: prefixes first, then word starts, in their order; a label equal to
+    // the query is left out and an empty query keeps them all.
     #[test]
     fn prefixes_come_before_word_starts() {
         let completions: Vec<Completion> = ["getItem", "itemCount", "item", "lastItem", "kite"]
@@ -751,6 +753,7 @@ mod tests {
         assert_eq!(labels(&completions, "").len(), 5);
     }
 
+    // RC-COMPLETION-LIST-2.1: 0 for a prefix, 1 for a word prefix, more when scattered.
     #[test]
     fn scores_rank_matches() {
         assert_eq!(score_completion("Lyon", "ly"), Some(0));

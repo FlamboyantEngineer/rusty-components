@@ -1037,13 +1037,10 @@ impl AttachmentParts {
             .inner_margin(padding)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(gap, gap);
-                let layout = if self.vertical {
+                if self.vertical {
                     ui.set_width(140.0 - 14.0);
-                    egui::Layout::top_down(egui::Align::Min)
-                } else {
-                    egui::Layout::left_to_right(egui::Align::Center)
-                };
-                ui.with_layout(layout, |ui| {
+                }
+                let body = |ui: &mut Ui| {
                     let media_size = if self.vertical {
                         Vec2::splat(ui.available_width())
                     } else {
@@ -1138,7 +1135,14 @@ impl AttachmentParts {
                             }
                         });
                     }
-                });
+                };
+                // In egui's own rows, which centre on the row's height: a layout centred on the
+                // whole space grows with a parent that grows with it (a scrolling group).
+                if self.vertical {
+                    ui.vertical(body);
+                } else {
+                    ui.horizontal(body);
+                }
             });
         AttachmentPartsResponse {
             response: inner.response,
@@ -1157,7 +1161,9 @@ pub fn attachment_group<R>(
     egui::ScrollArea::horizontal()
         .id_salt(id_salt)
         .show_revealing(ui, |ui| {
-            ui.horizontal(|ui| {
+            // Tops aligned, as the items of a flex row start: in a centred row each attachment
+            // grew the row, and the next one sat lower.
+            ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 add(ui)
             })
@@ -1170,8 +1176,22 @@ pub fn attachment_group<R>(
 mod tests {
     use super::*;
 
+    // RC-ATTACHMENT-1.1: the kind comes from the media type without parameters, else from the
+    // name; the status is `Error` with an error, else `Complete`, unless given.
     #[test]
     fn reads_kinds_from_types_and_names() {
+        let mut data = AttachmentData::new("a", "notes.yaml", "");
+        assert_eq!(data.kind(), AttachmentKind::Text);
+        assert_eq!(data.upload_status(), AttachmentStatus::Complete);
+        data.error = Some("Too large".to_owned());
+        assert_eq!(data.upload_status(), AttachmentStatus::Error);
+        data.status = Some(AttachmentStatus::Uploading);
+        assert_eq!(data.upload_status(), AttachmentStatus::Uploading);
+        assert_eq!(attachment_kind("text/csv", "x"), AttachmentKind::Text);
+        assert_eq!(
+            attachment_kind("application/x-xz", "x"),
+            AttachmentKind::Archive
+        );
         assert_eq!(
             attachment_kind("image/png; q=1", "x"),
             AttachmentKind::Image

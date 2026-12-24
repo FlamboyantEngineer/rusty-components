@@ -2752,3 +2752,150 @@ fn a_width_dragged_in_a_table_disabled_under_it_is_given_up() {
     assert!(harness.state().state.widths.is_empty());
     assert_eq!(harness.state().reports, 0);
 }
+
+#[test]
+fn rc_table_2_3_rows_sorted_by_the_owner_keep_their_order() {
+    // RC-TABLE-2.3: with `sorted_by_owner` the rows show in the order given; the header still
+    // shows the sort.
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 700.0))
+        .build_ui_state(
+            |ui, state: &mut TableState| {
+                let rows = fruit();
+                let columns = columns();
+                let _ = Table::new("Fruit", &rows, &columns, |row| row.id.clone())
+                    .sorted_by_owner(true)
+                    .show(ui, state);
+            },
+            TableState {
+                sort: vec![SortDescriptor::descending("name")],
+                ..TableState::default()
+            },
+        );
+    harness.run();
+    let mut rows: Vec<(f32, String)> = NAMES
+        .iter()
+        .map(|name| {
+            (
+                harness.get_by_role_and_label(Role::Row, name).rect().top(),
+                (*name).to_owned(),
+            )
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(
+        rows.into_iter().map(|(_, name)| name).collect::<Vec<_>>(),
+        NAMES
+    );
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::ColumnHeader, "Name")
+            .accesskit_node()
+            .data()
+            .sort_direction(),
+        Some(egui::accesskit::SortDirection::Descending)
+    );
+}
+
+#[test]
+fn rc_table_18_3_pinned_rows_act_but_never_move() {
+    // RC-TABLE-18.3: a pinned row selects and reports its action like any row; its drag handle is
+    // disabled, Alt and the arrows leave it, and no move lands beside it.
+    #[derive(Default)]
+    struct Pinned {
+        rows: Vec<Fruit>,
+        state: TableState,
+        moves: Vec<TableMove>,
+        actions: Vec<String>,
+    }
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(700.0, 700.0))
+        .build_ui_state(
+            |ui, pinned: &mut Pinned| {
+                let columns = columns();
+                let response = Table::new("Fruit", &pinned.rows, &columns, |row: &Fruit| {
+                    row.id.clone()
+                })
+                .selection_mode(SelectionMode::Single)
+                .row_actions(true)
+                .reorder(Some(DragTrigger::Handle))
+                .pinned_rows(&["banana"], &[])
+                .show(ui, &mut pinned.state);
+                pinned.actions.extend(response.row_action);
+                if let Some(moved) = response.row_move {
+                    pinned.rows = apply_table_move(&pinned.rows, |row| row.id.clone(), &moved);
+                    pinned.moves.push(moved);
+                }
+            },
+            Pinned {
+                rows: fruit(),
+                ..Pinned::default()
+            },
+        );
+    harness.run();
+    assert!(
+        harness
+            .get_by_label("Drag Banana")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(
+        !harness
+            .get_by_label("Drag Apple")
+            .accesskit_node()
+            .is_disabled()
+    );
+    harness.get_by_role_and_label(Role::Cell, "Yellow").click();
+    harness.run();
+    assert_eq!(harness.state().actions, ["banana"], "its row action");
+    harness.key_press(Key::Space);
+    harness.run();
+    assert_eq!(
+        harness.state().state.selected,
+        BTreeSet::from(["banana".to_owned()]),
+        "it selects"
+    );
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+    harness.run();
+    harness.run();
+    assert_eq!(
+        harness.state().moves,
+        Vec::<TableMove>::new(),
+        "Alt and the arrows leave it"
+    );
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    harness.run();
+    assert!(
+        focused_in(&harness, "Apple"),
+        "the row under the pinned one"
+    );
+    harness.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+    harness.run();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .moves
+            .iter()
+            .all(|moved| moved.target != "banana"),
+        "no move lands beside it: {:?}",
+        harness.state().moves
+    );
+    assert_eq!(
+        harness.state().rows.first().map(|row| row.id.as_str()),
+        Some("apple"),
+        "the pinned row's place is not taken"
+    );
+}
+
+#[expect(
+    clippy::redundant_closure_for_method_calls,
+    reason = "the trait path clippy offers does not name the node type, so it does not compile"
+)]
+fn focused_in<S>(harness: &Harness<'_, S>, row: &str) -> bool {
+    let row = harness.get_by_role_and_label(Role::Row, row).rect();
+    harness
+        .query_by(|node| node.is_focused())
+        .is_some_and(|node| row.contains_rect(node.rect()))
+}

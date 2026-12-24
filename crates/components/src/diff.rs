@@ -551,7 +551,8 @@ mod tests {
         assert_eq!(split_lines("one\n\n"), vec!["one", ""]);
     }
 
-    // RC-DIFF-2.2, 2.3: whole words, and changes joined across spaces.
+    // RC-DIFF-2.1, 2.2, 2.3: runs of word characters and single other characters, whole words,
+    // and changes joined across spaces.
     #[test]
     fn diffs_words() {
         assert_eq!(

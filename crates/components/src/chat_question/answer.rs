@@ -129,6 +129,10 @@ fn answer_field(
             .invalid(invalid)
             .id_salt(salt),
     );
+    // The field must be answered: it says so to assistive technology (RC-CHAT-QUESTION-1.4).
+    crate::common::access::accesskit_node(ui.ctx(), response.id, &mut |node| {
+        node.set_required();
+    });
     if focus {
         response.request_focus();
     }

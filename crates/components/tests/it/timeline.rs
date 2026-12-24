@@ -828,3 +828,118 @@ fn only_the_items_in_view_are_drawn() {
     let text = description(&harness, "Task 399");
     assert!(text.contains("Task 398"), "{text}");
 }
+
+/// The vertical lines painted in `color`, with their width.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's shapes: only line segments are read"
+)]
+fn vertical_lines(harness: &Harness<'_, Plan>, color: egui::Color32) -> Vec<(f32, f32)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::LineSegment {
+                points: [a, b],
+                stroke,
+            } if stroke.color == color && (a.x - b.x).abs() < 0.01 => Some((a.x, stroke.width)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn rc_timeline_1_8_today_is_a_line_in_the_middle_of_its_day() {
+    // RC-TIMELINE-1.8: today, in the range, is a 2 px danger line in the middle of its day.
+    let mut harness = timeline(plan());
+    harness.run();
+    let danger = rusty_theme::Theme::of_ctx(&harness.ctx)
+        .tokens
+        .danger
+        .color();
+    let interviews = harness
+        .get_by_role_and_label(Role::Button, "Interviews")
+        .rect();
+    // Interviews runs over the five days from Mar 2; today is Mar 4, its third.
+    let day_width = interviews.width() / 5.0;
+    // A connector into an item that starts too early is drawn in the danger tone too, thinner.
+    let lines: Vec<(f32, f32)> = vertical_lines(&harness, danger)
+        .into_iter()
+        .filter(|(_, width)| *width >= 2.0)
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let (x, width) = lines.first().copied().unwrap_or_default();
+    assert!((width - 2.0).abs() < 0.01, "2 px: {width}");
+    let middle = interviews.left() + 2.5 * day_width;
+    assert!(
+        (x - middle).abs() < 1.5,
+        "the middle of Mar 4: {x} against {middle}"
+    );
+
+    let mut later = plan();
+    later.range = Some((day("2026-03-10"), day("2026-03-20")));
+    let mut outside = timeline(later);
+    outside.run();
+    assert!(
+        vertical_lines(&outside, danger)
+            .iter()
+            .all(|(_, width)| *width < 2.0),
+        "outside the range: no today line"
+    );
+}
+
+#[test]
+fn rc_timeline_3_2_the_table_view_builds_no_chart() {
+    // RC-TIMELINE-3.2: the table view draws none of the chart: no items as bars, no today line,
+    // no connectors (the plan's conflicting one is drawn in the danger tone, as today is).
+    let mut chart = timeline(plan());
+    chart.run();
+    let danger = rusty_theme::Theme::of_ctx(&chart.ctx).tokens.danger.color();
+    assert!(
+        !vertical_lines(&chart, danger).is_empty(),
+        "the chart draws them"
+    );
+    let mut harness = table_plan();
+    harness.run();
+    assert_eq!(
+        vertical_lines(&harness, danger),
+        Vec::new(),
+        "no today line"
+    );
+    assert_eq!(
+        crate::drawing::points_in(&harness.output().shapes, danger),
+        Vec::new(),
+        "no connectors"
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Interviews")
+            .is_none(),
+        "no bars"
+    );
+}
+
+#[test]
+fn rc_timeline_4_3_drawn_parts_are_not_read() {
+    // RC-TIMELINE-4.3: the scale, gridlines, connectors and today marker are drawn only: the
+    // tree names the timeline, its rows and its items, and no date.
+    let mut harness = timeline(plan());
+    harness.run();
+    let labels: Vec<String> = harness
+        .query_all_by(|node| node.label().is_some())
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    for name in ["Plan", "Design", "Interviews", "Release"] {
+        assert!(
+            labels.iter().any(|label| label == name),
+            "{name} in {labels:?}"
+        );
+    }
+    assert!(
+        labels.iter().all(|label| !label.contains("Mar")
+            && !label.contains("Today")
+            && label.parse::<u32>().is_err()),
+        "no scale, day or today node: {labels:?}"
+    );
+}

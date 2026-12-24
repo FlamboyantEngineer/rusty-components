@@ -180,6 +180,34 @@ impl Turns {
 mod tests {
     use super::*;
 
+    // RC-PDF-VIEWER-11.4: the page at the view's top edge, the next one in a gap, and how far down
+    // it in PDF points, 0 above it. RC-PDF-VIEWER-4.1: the current page fills most of the view.
+    #[test]
+    fn rc_pdf_viewer_11_4_positions_in_the_column() {
+        let column = Column::new(&[vec2(100.0, 200.0), vec2(100.0, 200.0)], 2.0, 300.0);
+        let (first, second) = match column.pages.as_slice() {
+            [first, second] => (*first, *second),
+            other => panic!("two pages: {other:?}"),
+        };
+        assert_eq!(
+            column.position_at(first.top() - 4.0),
+            PdfPosition { page: 0, top: 0.0 }
+        );
+        let inside = column.position_at(first.top() + 50.0);
+        assert_eq!(inside.page, 0);
+        assert!((inside.top - 25.0).abs() < 1e-4, "{inside:?}");
+        let gap = f32::midpoint(first.bottom(), second.top());
+        assert_eq!(column.position_at(gap), PdfPosition { page: 1, top: 0.0 });
+        let view = Rect::from_min_size(pos2(0.0, first.bottom() - 100.0), vec2(300.0, 400.0));
+        assert_eq!(
+            column.current_page(view),
+            1,
+            "the second page fills more of it"
+        );
+        let view = Rect::from_min_size(pos2(0.0, first.top()), vec2(300.0, 300.0));
+        assert_eq!(column.current_page(view), 0);
+    }
+
     #[test]
     fn rc_pdf_viewer_9_2_turns_map_points_both_ways() {
         let size = vec2(420.0, 595.0);

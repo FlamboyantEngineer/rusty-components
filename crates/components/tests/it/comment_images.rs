@@ -425,3 +425,182 @@ fn a_description_follows_its_image() {
         "![B](stored:30x30) ![C](stored:20x20)\n"
     );
 }
+
+// RC-COMMENT-COMPOSER-3.5: an image's address reaches the composer only through `resolve`; a
+// source it answers nothing for, such as a web address, shows its alt text and loads nothing.
+#[test]
+fn rc_comment_composer_3_5_unresolved_sources_show_their_alt_text() {
+    let mut harness = harness(Host::default());
+    harness.run();
+    harness.state_mut().insert = vec![
+        CommentImageData::new("stored:40x30", "Kept chart"),
+        CommentImageData::new("https://example.com/a.png", "Web picture"),
+    ];
+    harness.run_steps(3);
+    let texts: Vec<String> = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .map(|text| text.text)
+        .collect();
+    assert!(
+        texts.iter().any(|text| text.contains("Web picture")),
+        "the unresolved image reads as its alt text: {texts:?}"
+    );
+    assert_eq!(
+        texts
+            .iter()
+            .filter(|text| *text == "Image unavailable")
+            .count(),
+        1,
+        "only the unresolved one has no picture: {texts:?}"
+    );
+    // The draft's text shows the resolved picture inline, and its row a thumbnail; the
+    // unresolved one's row shows none.
+    let row = crate::drawing::painted_text(&harness, "Web picture").rect;
+    let in_row = harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(rect)
+            if rect.brush.is_some() && rect.rect.center().y > row.top() - 16.0 && rect.rect.center().y < row.bottom() + 16.0))
+        .count();
+    assert_eq!(in_row, 0, "the unresolved image loads nothing");
+    assert_eq!(
+        pictures(&harness),
+        2,
+        "the resolved one, inline and in its row"
+    );
+}
+
+/// Serves `https://pictures.example/<w>x<h>` as a picture of that size, as a web host would.
+struct WebPictures;
+
+impl ImageLoader for WebPictures {
+    fn id(&self) -> &'static str {
+        "comment-image-test-web-pictures"
+    }
+
+    fn load(&self, ctx: &Context, uri: &str, size_hint: SizeHint) -> ImageLoadResult {
+        match uri.strip_prefix("https://pictures.example/") {
+            Some(size) => TestImages.load(ctx, &format!("test://{size}"), size_hint),
+            None => Err(LoadError::NotSupported),
+        }
+    }
+
+    fn forget(&self, _uri: &str) {}
+
+    fn forget_all(&self) {}
+
+    fn byte_size(&self) -> usize {
+        0
+    }
+}
+
+/// Shows Markdown `text` without a resolver, its images loading under `policy`.
+fn markup_harness(
+    text: &'static str,
+    policy: rusty_components::MarkupImagePolicy,
+) -> Harness<'static> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 400.0))
+        .build_ui(move |ui| {
+            let id = egui::Id::unique("comment-image-web-pictures");
+            if ui.ctx().data(|d| d.get_temp::<bool>(id)).is_none() {
+                ui.ctx().add_image_loader(Arc::new(WebPictures));
+                ui.ctx().data_mut(|d| d.insert_temp(id, true));
+            }
+            ui.add(
+                CommentText::new(text)
+                    .format(CommentFormat::Markdown)
+                    .markup_images(policy)
+                    .id_salt("markup"),
+            );
+        });
+    harness.run_steps(4);
+    harness
+}
+
+// RC-COMMENT-THREAD-3.8: a Markdown image the host does not resolve loads from its address;
+// `MarkupImagePolicy::Link` makes it a link instead.
+#[test]
+fn rc_comment_thread_3_8_unresolved_markdown_images_load_or_link() {
+    let text = "See ![Plan](https://pictures.example/40x30) here.";
+    let shown = markup_harness(text, rusty_components::MarkupImagePolicy::Show);
+    assert_eq!(pictures(&shown), 1, "the picture loads from its address");
+    assert!(shown.query_by_role_and_label(Role::Link, "Plan").is_none());
+    let linked = markup_harness(text, rusty_components::MarkupImagePolicy::Link);
+    assert_eq!(pictures(&linked), 0, "nothing loads");
+    linked.get_by_role_and_label(Role::Link, "Plan");
+}
+
+// RC-COMMENT-THREAD-3.2: a mention shows as a chip: the name in the medium weight on the accent
+// tinted subtly, with the small radius and 4 px padding.
+#[test]
+fn rc_comment_thread_3_2_mentions_are_chips() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(CommentText::new("Ask @[Ana Lopez](1) today").id_salt("chips"));
+    });
+    harness.run_steps(2);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let chip = harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) => shape
+                .galley
+                .job
+                .sections
+                .iter()
+                .find(|section| {
+                    shape
+                        .galley
+                        .job
+                        .text
+                        .get(section.byte_range.start.0..section.byte_range.end.0)
+                        == Some("Ana Lopez")
+                })
+                .map(|section| section.format.clone()),
+            egui::Shape::Noop
+            | egui::Shape::Vec(_)
+            | egui::Shape::Circle(_)
+            | egui::Shape::Ellipse(_)
+            | egui::Shape::LineSegment { .. }
+            | egui::Shape::Path(_)
+            | egui::Shape::Band(_)
+            | egui::Shape::Rect(_)
+            | egui::Shape::Clear(_)
+            | egui::Shape::Mesh(_)
+            | egui::Shape::QuadraticBezier(_)
+            | egui::Shape::CubicBezier(_)
+            | egui::Shape::Callback(_) => None,
+        })
+        .expect("the name is painted");
+    assert_eq!(
+        chip.font_id,
+        theme.font(chip.font_id.size, rusty_theme::Weight::Medium)
+    );
+    assert_eq!(
+        chip.background,
+        rusty_theme::Theme::mix(
+            egui::Color32::TRANSPARENT,
+            theme.accent(),
+            theme.tokens.tint
+        )
+    );
+    assert_eq!(
+        chip.background_corner_radius,
+        rusty_theme::radius(theme.tokens.radius_sm)
+    );
+    assert_eq!(chip.background_margin.left, 4);
+    assert_eq!(chip.background_margin.right, 4);
+}
+
+/// How many pictures the last frame painted: rectangles filled from a texture.
+fn pictures<S>(harness: &Harness<'_, S>) -> usize {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(rect) if rect.brush.is_some()))
+        .count()
+}

@@ -1460,3 +1460,98 @@ fn a_sticky_heading_stays_on_its_tables_layer() {
     );
     assert!(heading.bottom() <= row.top() + 1.0, "{heading:?} {row:?}");
 }
+
+/// The parts of the painted `text` drawn on a background: its marks.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an egui enum: only text carries marks, and egui adds more"
+)]
+fn marks_in(harness: &Harness<'_>, text: &str) -> Vec<String> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == text => Some(
+                shape
+                    .galley
+                    .job
+                    .sections
+                    .iter()
+                    .filter(|section| section.format.background != egui::Color32::TRANSPARENT)
+                    .filter_map(|section| {
+                        text.get(section.byte_range.start.0..section.byte_range.end.0)
+                    })
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+            ),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{text} is painted"))
+}
+
+// RC-TEXT-MATCH-2.2: without a query, or without a hit, the text draws plain.
+#[test]
+fn rc_text_match_2_2_no_query_or_hit_draws_plain_text() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add(TextMatch::new("Line height"));
+        with_text_match(ui, &TextMatchQuery::new("width"), |ui| {
+            ui.add(TextMatch::new("Line spacing"));
+        });
+        with_text_match(ui, &TextMatchQuery::new("line"), |ui| {
+            ui.add(TextMatch::new("Line weight"));
+        });
+    });
+    harness.run();
+    assert_eq!(
+        marks_in(&harness, "Line height"),
+        Vec::<String>::new(),
+        "no query"
+    );
+    assert_eq!(
+        marks_in(&harness, "Line spacing"),
+        Vec::<String>::new(),
+        "no hit"
+    );
+    assert_eq!(
+        marks_in(&harness, "Line weight"),
+        ["Line"],
+        "a hit is marked"
+    );
+}
+
+// RC-TEXT-MATCH-2.3: `with_text_match` publishes a query to the labels inside it and restores the
+// outer one after; `TextMatch::query` gives one label its own; hosts filter by the same rule.
+#[test]
+fn rc_text_match_2_3_queries_nest_and_override() {
+    let mut harness = Harness::new_ui(|ui| {
+        with_text_match(ui, &TextMatchQuery::new("line"), |ui| {
+            with_text_match(ui, &TextMatchQuery::new("height"), |ui| {
+                ui.add(TextMatch::new("Line height"));
+            });
+            ui.add(TextMatch::new("Line spacing"));
+            ui.add(TextMatch::new("Line weight").query(&TextMatchQuery::new("weight")));
+        });
+        ui.add(TextMatch::new("Line colour"));
+    });
+    harness.run();
+    assert_eq!(
+        marks_in(&harness, "Line height"),
+        ["height"],
+        "the inner query"
+    );
+    assert_eq!(
+        marks_in(&harness, "Line spacing"),
+        ["Line"],
+        "the outer one again"
+    );
+    assert_eq!(marks_in(&harness, "Line weight"), ["weight"], "its own");
+    assert_eq!(
+        marks_in(&harness, "Line colour"),
+        Vec::<String>::new(),
+        "none outside"
+    );
+    let query = TextMatchQuery::new("hei");
+    assert!(query.matches("Line height"));
+    assert!(!query.matches("Line spacing"));
+}

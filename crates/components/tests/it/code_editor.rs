@@ -1204,3 +1204,180 @@ fn a_pause_keeps_the_laid_out_lines() {
         .fonts(|fonts| fonts.num_galleys_in_cache() >= 300);
     assert!(all_kept, "a key would lay all 300 lines out again");
 }
+
+/// The filled rectangles painted with `fill` and outlined in `outline`, at any depth.
+fn outlined_boxes(
+    harness: &Harness<'_, Source>,
+    fill: egui::Color32,
+    outline: egui::Color32,
+) -> Vec<egui::Rect> {
+    fn walk(shape: &egui::Shape, found: &mut Vec<egui::epaint::RectShape>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, found)),
+            egui::Shape::Rect(rect) => found.push(rect.clone()),
+            egui::Shape::Noop
+            | egui::Shape::Circle(_)
+            | egui::Shape::Ellipse(_)
+            | egui::Shape::LineSegment { .. }
+            | egui::Shape::Path(_)
+            | egui::Shape::Band(_)
+            | egui::Shape::Text(_)
+            | egui::Shape::Mesh(_)
+            | egui::Shape::QuadraticBezier(_)
+            | egui::Shape::CubicBezier(_)
+            | egui::Shape::Callback(_)
+            | egui::Shape::Clear(_) => {}
+        }
+    }
+    let mut rects = Vec::new();
+    for clipped in &harness.output().shapes {
+        walk(&clipped.shape, &mut rects);
+    }
+    rects
+        .iter()
+        .filter(|rect| rect.fill == fill)
+        .map(|rect| rect.rect)
+        .filter(|inner| {
+            rects.iter().any(|rect| {
+                rect.rect == *inner && rect.stroke.color == outline && rect.stroke.width > 0.0
+            })
+        })
+        .collect()
+}
+
+// RC-CODE-EDITOR-6.5: while the text area has focus, the bracket before the caret and its partner
+// sit on the selected fill with a strong outline; one without a partner on the danger tint with
+// a danger outline.
+#[test]
+fn rc_code_editor_6_5_matching_brackets_are_marked() {
+    let mut harness = harness("f(a[1])", multiline());
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    assert_eq!(
+        outlined_boxes(&harness, theme.selected(), theme.border_strong()).len(),
+        0,
+        "nothing without focus"
+    );
+    focus(&mut harness, Role::MultilineTextInput);
+    harness.run();
+    let pair = outlined_boxes(&harness, theme.selected(), theme.border_strong());
+    assert_eq!(pair.len(), 2, "the closer and its opener: {pair:?}");
+    let mut broken = self::harness("f(a]", multiline());
+    focus(&mut broken, Role::MultilineTextInput);
+    broken.run();
+    let danger = theme.tokens.danger.color();
+    let tint = rusty_theme::Theme::mix(egui::Color32::TRANSPARENT, danger, theme.tokens.tint);
+    assert_eq!(
+        outlined_boxes(&broken, tint, danger).len(),
+        1,
+        "a bracket alone"
+    );
+}
+
+/// The box around the open list's options.
+fn listed(harness: &Harness<'_, Source>) -> egui::Rect {
+    harness
+        .query_all_by_role(Role::ListBoxOption)
+        .map(|option| option.rect())
+        .reduce(egui::Rect::union)
+        .unwrap_or(egui::Rect::NOTHING)
+}
+
+fn low_editor(flip: bool) -> Harness<'static, Source> {
+    Harness::builder()
+        .with_size(egui::vec2(640.0, 400.0))
+        .build_ui_state(
+            move |ui, source: &mut Source| {
+                ui.add_space(300.0);
+                let _ = CodeEditor::new(&mut source.text)
+                    .label("Source")
+                    .completions(vocabulary())
+                    .flip_completions(flip)
+                    .show(ui);
+            },
+            Source::default(),
+        )
+}
+
+// RC-CODE-EDITOR-4.5: the list opens below the caret's line and follows the caret as the reader
+// types; with more room above it opens above, unless `flip_completions(false)`.
+#[test]
+fn rc_code_editor_4_5_the_list_opens_at_the_caret() {
+    let mut harness = harness("", completing());
+    focus(&mut harness, Role::MultilineTextInput);
+    type_text(&mut harness, "to");
+    harness.run_steps(4);
+    let field = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Source")
+        .rect();
+    let first = listed(&harness);
+    assert!(
+        first.top() > field.top() + 10.0,
+        "under the first line: {field:?} {first:?}"
+    );
+    type_text(&mut harness, "tal + to");
+    harness.run_steps(4);
+    let later = listed(&harness);
+    assert!(
+        later.left() > first.left() + 20.0,
+        "follows the caret: {first:?} {later:?}"
+    );
+
+    for flip in [true, false] {
+        let mut low = low_editor(flip);
+        focus(&mut low, Role::MultilineTextInput);
+        type_text(&mut low, "to");
+        low.run_steps(4);
+        let field = low
+            .get_by_role_and_label(Role::MultilineTextInput, "Source")
+            .rect();
+        let list = listed(&low);
+        if flip {
+            assert!(
+                list.bottom() <= field.top() + 30.0,
+                "above the caret: {field:?} {list:?}"
+            );
+        } else {
+            assert!(
+                list.bottom() > field.top() + 30.0,
+                "kept below: {field:?} {list:?}"
+            );
+        }
+    }
+}
+
+// RC-CODE-EDITOR-4.7: an option shows its kind as a tag; the active option's documentation shows
+// with the list.
+#[test]
+fn rc_code_editor_4_7_kinds_and_documentation() {
+    let words: &'static [Completion] = Box::leak(Box::new([
+        Completion::new("total")
+            .kind("variable")
+            .documentation("The sum so far."),
+        Completion::new("toggle").kind("function"),
+    ]));
+    let mut harness = harness("", move |editor| editor.completions(words));
+    focus(&mut harness, Role::MultilineTextInput);
+    type_text(&mut harness, "to");
+    harness.run_steps(4);
+    let texts: Vec<String> = crate::drawing::painted_texts(&harness)
+        .into_iter()
+        .map(|text| text.text)
+        .collect();
+    assert!(
+        texts.iter().any(|text| text == "variable") && texts.iter().any(|text| text == "function"),
+        "kind tags: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|text| text.contains("The sum so far.")),
+        "{texts:?}"
+    );
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(3);
+    assert!(
+        crate::drawing::painted_texts(&harness)
+            .iter()
+            .all(|text| !text.text.contains("The sum so far.")),
+        "toggle has none"
+    );
+}

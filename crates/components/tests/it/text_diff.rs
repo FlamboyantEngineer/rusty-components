@@ -228,7 +228,7 @@ fn draws_line_widgets() {
     assert!(harness.query_by_label("Note on the new line").is_some());
 }
 
-// RC-TEXT-DIFF-4.3, 5: the inline diff reads its changes in words, or only the final text.
+// RC-TEXT-DIFF-4.3, 5.1, 5.2: the inline diff reads its changes in words, or only the final text.
 #[test]
 fn inline_diff_reads_changes() {
     let mut harness = Harness::new_ui(|ui| {
@@ -470,4 +470,117 @@ fn tab_reaches_the_folds_out_of_view() {
             ((*fold).to_owned(), true)
         );
     }
+}
+
+/// The text of each section painted, with its format, in the last frame.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "egui's shapes: only text is read"
+)]
+fn sections<S>(harness: &Harness<'_, S>) -> Vec<(String, egui::TextFormat, usize)> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => Some(text.galley.clone()),
+            _ => None,
+        })
+        .flat_map(|galley| {
+            let rows = galley.rows.len();
+            galley
+                .job
+                .sections
+                .iter()
+                .map(|section| {
+                    let range = section.byte_range.start.0..section.byte_range.end.0;
+                    (
+                        galley.job.text.get(range).unwrap_or_default().to_owned(),
+                        section.format.clone(),
+                        rows,
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+// RC-TEXT-DIFF-5.1: removed runs in the danger tone, struck through, added ones in the success
+// tone, each over its tone's subtle tint, as wrapping text (`inline_diff_reads_changes` reads it).
+#[test]
+fn rc_text_diff_5_1_inline_changes_in_their_tones() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(140.0, 300.0))
+        .build_ui(|ui| {
+            let segments = inline_word_diff(
+                "the quick brown fox jumps over the dog",
+                "the slow brown fox jumps over the dog",
+            );
+            let _ = InlineTextDiff::new(&segments).show(ui);
+        });
+    harness.run();
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let danger = theme.tokens.danger.color();
+    let success = theme.tokens.success.color();
+    let found = sections(&harness);
+    let of = |text: &str| found.iter().find(|(run, _, _)| run.trim() == text);
+    let removed = of("quick")
+        .map(|(_, format, _)| format.clone())
+        .unwrap_or_default();
+    assert_eq!(removed.color, danger);
+    assert_eq!(
+        removed.background,
+        theme.tint(danger, theme.tokens.tint_subtle)
+    );
+    assert!(
+        removed.strikethrough.width > 0.0 && removed.strikethrough.color == danger,
+        "struck through"
+    );
+    let added = of("slow")
+        .map(|(_, format, _)| format.clone())
+        .unwrap_or_default();
+    assert_eq!(added.color, success);
+    assert_eq!(
+        added.background,
+        theme.tint(success, theme.tokens.tint_subtle)
+    );
+    assert!(added.strikethrough.width <= 0.0, "not struck through");
+    let plain = of("the").map(|(_, format, rows)| (format.clone(), *rows));
+    assert!(
+        plain
+            .as_ref()
+            .is_some_and(|(format, _)| format.color == theme.text())
+    );
+    assert!(
+        plain.is_some_and(|(_, rows)| rows > 1),
+        "wraps in a narrow column"
+    );
+}
+
+// RC-TEXT-DIFF-5.2: the final view draws only the final text: `final_text`, else the unchanged
+// and added segments.
+#[test]
+fn rc_text_diff_5_2_the_final_view() {
+    let mut harness = Harness::new_ui(|ui| {
+        let segments = inline_word_diff("the quick fox", "the slow fox");
+        let _ = InlineTextDiff::new(&segments)
+            .view(InlineTextDiffView::Final)
+            .show(ui);
+        let _ = InlineTextDiff::new(&segments)
+            .view(InlineTextDiffView::Final)
+            .final_text("a fox, as written")
+            .show(ui);
+    });
+    harness.run();
+    let painted: Vec<String> = sections(&harness)
+        .into_iter()
+        .map(|(text, _, _)| text)
+        .collect();
+    assert_eq!(painted, ["the slow fox", "a fox, as written"]);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    assert!(
+        sections(&harness)
+            .iter()
+            .all(|(_, format, _)| format.color == theme.text() && format.strikethrough.width <= 0.0)
+    );
 }

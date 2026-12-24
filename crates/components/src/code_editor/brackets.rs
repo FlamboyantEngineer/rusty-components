@@ -113,6 +113,8 @@ fn step(
 mod tests {
     use super::*;
 
+    // RC-CODE-EDITOR-6.5: the bracket before the caret, else after it, and its partner of its type
+    // in order; a mismatched one between leaves it unmatched.
     #[test]
     fn finds_partners_by_type_in_order() {
         let pair = bracket_pair("f(a[1])", &[], 2).unwrap();
@@ -130,6 +132,7 @@ mod tests {
         assert!(bracket_pair("abc", &[], 1).is_none());
     }
 
+    // RC-CODE-EDITOR-6.5: brackets in strings do not count.
     #[test]
     fn skips_brackets_in_strings() {
         let tokens = [

@@ -230,3 +230,177 @@ fn durations_read_in_seconds_and_minutes() {
         "Edited files, ran a command"
     );
 }
+
+/// Reasoning alone, complete unless `streaming`, in `format` when one is given; it keeps the
+/// reader's choice.
+fn reasoning(
+    text: &'static str,
+    format: Option<ReasoningFormat>,
+) -> Harness<'static, Option<bool>> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 300.0))
+        .build_ui_state(
+            move |ui, choice: &mut Option<bool>| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let mut reasoning = ChatReasoning::new("alone", text)
+                    .status(ReasoningStatus::Streaming)
+                    .title(Some("Weighing it"))
+                    .expanded(choice);
+                if let Some(format) = format {
+                    reasoning = reasoning.format(format);
+                }
+                let _ = reasoning.show(ui);
+            },
+            None,
+        );
+    harness.run_steps(3);
+    harness
+}
+
+/// The outline of what the trigger named `label` paints in `color` after its text.
+fn after_label(
+    harness: &Harness<'_, Option<bool>>,
+    label: &str,
+    color: egui::Color32,
+) -> Vec<egui::Pos2> {
+    let trigger = harness.get_by_role_and_label(Role::Button, label).rect();
+    let text = crate::drawing::painted_text(harness, label).rect;
+    let inside: Vec<egui::epaint::ClippedShape> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter(|clipped| {
+            let bounds = clipped.shape.visual_bounding_rect();
+            trigger.contains_rect(bounds) && bounds.left() >= text.right()
+        })
+        .cloned()
+        .collect();
+    crate::drawing::outline(&inside, color)
+}
+
+// RC-CHAT-ACTIVITY-1.1: the trigger holds the label at the small text size and, after it, the
+// chevron, right while collapsed and down while open; it reports `expanded`; the panel is a group
+// named by the label holding the text.
+#[test]
+fn rc_chat_activity_1_1_the_disclosure() {
+    let mut harness = reasoning("Compare the routes.", None);
+    let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
+    let label = crate::drawing::painted_text(&harness, "Weighing it");
+    assert!((label.format.font_id.size - theme.tokens.font_size_sm).abs() < 0.01);
+    let icon = theme.tokens.icon_size_sm;
+    assert_eq!(
+        harness
+            .get_by_role_and_label(Role::Button, "Weighing it")
+            .accesskit_node()
+            .data()
+            .is_expanded(),
+        Some(true)
+    );
+    crate::drawing::assert_draws_glyph(
+        &after_label(&harness, "Weighing it", theme.muted()),
+        rusty_components::Glyph::ChevronDown,
+        icon,
+        theme.muted(),
+        "open",
+    );
+    let panel = harness.get_by_role_and_label(Role::Group, "Weighing it");
+    panel.get_by_label("Compare the routes.");
+    harness
+        .get_by_role_and_label(Role::Button, "Weighing it")
+        .click();
+    harness.run_steps(3);
+    harness.hover_at(egui::pos2(590.0, 290.0));
+    harness.run_steps(2);
+    crate::drawing::assert_draws_glyph(
+        &after_label(&harness, "Weighing it", theme.muted()),
+        rusty_components::Glyph::ChevronRight,
+        icon,
+        theme.muted(),
+        "collapsed",
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Group, "Weighing it")
+            .is_none()
+    );
+}
+
+// RC-CHAT-ACTIVITY-1.4: the text is Markdown in muted type by default; `Plain` shows it as
+// written.
+#[test]
+fn rc_chat_activity_1_4_markdown_or_plain() {
+    let markdown = reasoning("Take the **coast** road.", None);
+    let theme = rusty_theme::Theme::of_ctx(&markdown.ctx);
+    let coast = crate::drawing::painted_texts(&markdown)
+        .into_iter()
+        .find(|text| text.text.contains("coast"))
+        .expect("the text draws");
+    assert!(!coast.text.contains("**"), "Markdown: {:?}", coast.text);
+    assert_eq!(coast.color, theme.muted());
+    let plain = reasoning("Take the **coast** road.", Some(ReasoningFormat::Plain));
+    assert!(
+        crate::drawing::painted_texts(&plain)
+            .iter()
+            .any(|text| text.text.contains("**coast**")),
+        "as written"
+    );
+}
+
+// RC-CHAT-ACTIVITY-2.4: a group of steps keeps the reader's choice over its run: a press closes
+// a running group, which stays closed; `default_expanded` starts it as chosen; a held choice
+// reports each press.
+#[test]
+fn rc_chat_activity_2_4_the_readers_choice_over_steps() {
+    struct Run {
+        running: bool,
+        choice: Option<bool>,
+        toggled: Vec<bool>,
+    }
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 400.0))
+        .build_ui_state(
+            |ui, run: &mut Run| {
+                rusty_theme::install(ui.ctx(), rusty_theme::Flavor::Reference);
+                let out = ChatSteps::new("held")
+                    .running(run.running)
+                    .duration_ms(Some(3_000))
+                    .expanded(&mut run.choice)
+                    .show(ui, |ui| {
+                        ui.label("Held step");
+                    });
+                run.toggled.extend(out.toggled);
+                let _ = ChatSteps::new("closed")
+                    .duration_ms(Some(5_000))
+                    .default_expanded(true)
+                    .show(ui, |ui| {
+                        ui.label("Opened step");
+                    });
+            },
+            Run {
+                running: true,
+                choice: None,
+                toggled: Vec::new(),
+            },
+        );
+    harness.run_steps(3);
+    harness.get_by_label("Opened step");
+    harness.get_by_label("Held step");
+    harness
+        .get_by_role_and_label(Role::Button, "Working\u{2026}")
+        .click();
+    harness.run_steps(3);
+    assert!(
+        harness.query_by_label("Held step").is_none(),
+        "closed while running"
+    );
+    assert_eq!(harness.state().choice, Some(false));
+    assert_eq!(harness.state().toggled, [false]);
+    harness.state_mut().running = false;
+    harness.run_steps(3);
+    harness
+        .get_by_role_and_label(Role::Button, "Worked for 3 s")
+        .click();
+    harness.run_steps(3);
+    harness.get_by_label("Held step");
+    assert_eq!(harness.state().toggled, [false, true]);
+}
