@@ -12,7 +12,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use self::salts::Salt;
 use crate::common::reveal::RevealingScroll as _;
-use crate::common::rove::Group;
+use crate::common::rove::{Group, focus_clicked};
 use crate::fit::Arrows;
 use crate::{
     DropPosition, Glyph,
@@ -705,6 +705,7 @@ impl Strip<'_> {
                     {
                         removal = self.removal(TabRemovalKind::Close, index);
                     }
+                    focus_clicked(&response);
                     if response.clicked() {
                         pick = Some(index);
                     }

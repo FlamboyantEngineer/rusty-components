@@ -7,7 +7,9 @@
 //! field, a slider, a group of radios) keeps them, and Tab goes on from it to the next control of
 //! the bar, so nothing in the bar is out of reach.
 
-use egui::{Context, EventFilter, FocusDirection, Id, Key, LayerId, Modifiers, Ui};
+use egui::{
+    Context, EventFilter, FocusDirection, Id, Key, LayerId, Modifiers, PointerButton, Response, Ui,
+};
 
 use crate::fit::{Arrows, Step, hold_arrows_along, step_pressed, step_target};
 
@@ -15,6 +17,16 @@ use super::{
     memory,
     reveal::{self, Turn, focus_by_key},
 };
+
+/// Leaves focus on `item`, a tab, a radio or another item of a group, when a press chose it, so
+/// that the arrows and Tab go on from there (RC-FOCUS-1.9). egui takes focus away at a click and
+/// gives none to what was clicked. A press takes the ring of the keyboard away as well. Plain
+/// buttons do not call it.
+pub(crate) fn focus_clicked(item: &Response) {
+    if item.clicked_by(PointerButton::Primary) {
+        item.request_focus();
+    }
+}
 
 /// How the keys move focus along a group that is one Tab stop and draws its items itself: tabs,
 /// radios, launchers.

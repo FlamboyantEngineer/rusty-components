@@ -7,7 +7,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use super::{Kept, OTHER, model::QuestionDraft, split_question};
-use crate::common::rove::Group;
+use crate::common::rove::{Group, focus_clicked};
 use crate::{
     Badge, ChatQuestionItem, ChatQuestionOption, Glyph, Input, Markdown, QuestionSelection, Tone,
     common::{
@@ -432,6 +432,7 @@ fn rows(
             if request.as_deref() == Some(value.as_str()) || (focus_answer && index == stop) {
                 response.request_focus();
             }
+            focus_clicked(&response);
             if response.has_focus() {
                 focused = option.map(|option| option.id.clone());
                 if single {

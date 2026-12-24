@@ -6,7 +6,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::rove::Group;
+use crate::common::rove::{Group, focus_clicked};
 use crate::{
     Glyph,
     common::{access::accesskit_node, focus_visible, galley, paint_focus_inset, wrapping_galley},
@@ -755,6 +755,7 @@ fn segmented_core(
         crate::common::access::widget_info(&response, &|| {
             WidgetInfo::selected(Role::RadioButton, enabled, selected, label_text.text())
         });
+        focus_clicked(&response);
         if response.clicked() {
             pick = Some(index);
         }

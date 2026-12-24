@@ -10,7 +10,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
-use crate::common::rove::Group;
+use crate::common::rove::{Group, focus_clicked};
 use crate::{
     choice::{CheckMark, paint_checkbox_mark, paint_focus_outline},
     common::{focus_visible, wrapping_galley},
@@ -715,6 +715,7 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
                 node.set_toggled(accesskit::Toggled::Mixed);
             });
         }
+        focus_clicked(&response);
         focus_within |= response.has_focus();
         if crate::form::flips(ui, &response) && !state.locked {
             // Ticks every enabled choice, or clears them all once all are ticked; disabled and
@@ -774,6 +775,7 @@ fn checkbox_column<K: Clone + PartialEq + Hash>(
             response.widget_info(|| {
                 WidgetInfo::selected(Role::CheckBox, enabled, checked, choice.label.text())
             });
+            focus_clicked(&response);
             focus_within |= response.has_focus();
             if crate::form::flips(ui, &response) && !state.locked {
                 let next = if checked {
