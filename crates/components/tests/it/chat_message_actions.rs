@@ -13,6 +13,8 @@ use rusty_components::{
     ChatFeedback, ChatFeedbackRating, ChatMessageActions, ChatMessageActionsResponse, Submission,
 };
 
+use super::support::{Drive as _, button_event};
+
 #[derive(Default)]
 struct Host {
     reasons: Option<Vec<&'static str>>,
@@ -106,15 +108,12 @@ fn bar_offers_commands_and_copies() {
     for label in ["Good response", "Bad response", "Reply", "Edit", "Delete"] {
         harness.get_by_role_and_label(Role::Button, label);
     }
-    assert!(harness.query_by_label("Add reaction").is_none());
-    harness.get_by_role_and_label(Role::Button, "Copy").click();
-    harness.run_steps(2);
+    assert!(!harness.shows_label("Add reaction"));
+    harness.click(Role::Button, "Copy").run_steps(2);
     assert_eq!(harness.state().events, ["copied"]);
     harness.get_by_role_and_label(Role::Status, "Copied\u{200B}");
-    harness.get_by_role_and_label(Role::Button, "Reply").click();
-    harness.run_steps(2);
-    harness.get_by_role_and_label(Role::Button, "Edit").click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Reply").run_steps(2);
+    harness.click(Role::Button, "Edit").run_steps(2);
     assert_eq!(harness.state().events, ["copied", "reply", "edit"]);
 }
 
@@ -123,15 +122,9 @@ fn bar_offers_commands_and_copies() {
 fn ratings_report_at_once_and_clear() {
     let mut harness = harness(Host::default());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Good response")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Good response").run_steps(2);
     assert_eq!(toggled(&harness, "Good response"), Some(Toggled::True));
-    harness
-        .get_by_role_and_label(Role::Button, "Good response")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Good response").run_steps(2);
     assert_eq!(toggled(&harness, "Good response"), Some(Toggled::False));
     let ratings: Vec<_> = harness.state().feedback.iter().map(|f| f.rating).collect();
     assert_eq!(ratings, [Some(ChatFeedbackRating::Up), None]);
@@ -147,10 +140,7 @@ fn controlled_rating_follows_the_host() {
     });
     harness.run();
     assert_eq!(toggled(&harness, "Bad response"), Some(Toggled::True));
-    harness
-        .get_by_role_and_label(Role::Button, "Good response")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Good response").run_steps(2);
     // The host has not passed the new rating back yet.
     assert_eq!(toggled(&harness, "Bad response"), Some(Toggled::True));
     harness.state_mut().rating = Some(ChatFeedbackRating::Up);
@@ -166,32 +156,24 @@ fn feedback_details_send_reasons_and_comment() {
         ..Host::default()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Bad response")
-        .click();
-    harness.run_steps(4);
+    harness.click(Role::Button, "Bad response").run_steps(4);
     assert_eq!(harness.state().feedback.len(), 0);
     assert!(harness.state().open);
     harness.get_by_role_and_label(Role::Dialog, "What went wrong?");
     assert_eq!(toggled(&harness, "Bad response"), Some(Toggled::True));
+    harness.click(Role::Button, "Too long").run_steps(2);
+    harness.click(Role::Button, "Clear").run_steps(2);
     harness
-        .get_by_role_and_label(Role::Button, "Too long")
-        .click();
-    harness.run_steps(2);
-    harness.get_by_role_and_label(Role::Button, "Clear").click();
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Comment (optional)")
+        .run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Comment (optional)")
-        .click();
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Comment (optional)")
-        .type_text("  Skip the history. ");
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Button, "Submit")
-        .click();
-    harness.run_steps(4);
+        .type_in(
+            Role::MultilineTextInput,
+            "Comment (optional)",
+            "  Skip the history. ",
+        )
+        .run_steps(2);
+    harness.click(Role::Button, "Submit").run_steps(4);
     assert_eq!(
         harness.state().feedback,
         [ChatFeedback {
@@ -200,7 +182,7 @@ fn feedback_details_send_reasons_and_comment() {
             comment: Some("Skip the history.".to_owned()),
         }]
     );
-    assert!(harness.query_by_label("What went wrong?").is_none());
+    assert!(!harness.shows_label("What went wrong?"));
     assert!(!harness.state().open);
 }
 
@@ -212,18 +194,10 @@ fn skipping_details_reports_the_rating() {
         ..Host::default()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Good response")
-        .click();
-    harness.run_steps(4);
-    harness.get_by_role_and_label(Role::Button, "Skip").click();
-    harness.run_steps(4);
-    harness
-        .get_by_role_and_label(Role::Button, "Bad response")
-        .click();
-    harness.run_steps(4);
-    harness.key_press(Key::Escape);
-    harness.run_steps(4);
+    harness.click(Role::Button, "Good response").run_steps(4);
+    harness.click(Role::Button, "Skip").run_steps(4);
+    harness.click(Role::Button, "Bad response").run_steps(4);
+    harness.press(Key::Escape).run_steps(4);
     let ratings: Vec<_> = harness
         .state()
         .feedback
@@ -247,21 +221,11 @@ fn react_offers_emoji() {
         ..Host::default()
     });
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Add reaction")
-        .click();
-    harness.run_steps(4);
+    harness.click(Role::Button, "Add reaction").run_steps(4);
     harness.get_by_role_and_label(Role::Dialog, "Add reaction");
-    harness
-        .get_by_role_and_label(Role::Button, "\u{1F389}")
-        .click();
-    harness.run_steps(4);
+    harness.click(Role::Button, "\u{1F389}").run_steps(4);
     assert_eq!(harness.state().events, ["react \u{1F389}"]);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Dialog, "Add reaction")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Dialog, "Add reaction"));
 }
 
 /// RC-CHAT-MESSAGE-ACTIONS-3.3
@@ -269,26 +233,13 @@ fn react_offers_emoji() {
 fn delete_asks_then_waits_for_the_host() {
     let mut harness = harness(Host::default());
     harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Delete")
-        .click();
-    harness.run_steps(6);
+    harness.click(Role::Button, "Delete").run_steps(6);
     harness.get_by_role_and_label(Role::AlertDialog, "Delete message?");
-    harness
-        .get_by_role_and_label(Role::Button, "Cancel")
-        .click();
-    harness.run_steps(6);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::AlertDialog, "Delete message?")
-            .is_none()
-    );
+    harness.click(Role::Button, "Cancel").run_steps(6);
+    assert!(!harness.shows(Role::AlertDialog, "Delete message?"));
     assert_eq!(harness.state().events.len(), 0);
 
-    harness
-        .get_by_role_and_label(Role::Button, "Delete")
-        .click();
-    harness.run_steps(6);
+    harness.click(Role::Button, "Delete").run_steps(6);
     harness.state_mut().delete_request = Submission::Pending;
     harness
         .get_all_by_role_and_label(Role::Button, "Delete")
@@ -300,11 +251,7 @@ fn delete_asks_then_waits_for_the_host() {
     harness.get_by_role_and_label(Role::AlertDialog, "Delete message?");
     harness.state_mut().delete_request = Submission::Idle;
     harness.run_steps(6);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::AlertDialog, "Delete message?")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::AlertDialog, "Delete message?"));
 }
 
 /// RC-CHAT-MESSAGE-ACTIONS-4.1, RC-CHAT-MESSAGE-ACTIONS-4.2
@@ -315,28 +262,17 @@ fn context_menu_shares_the_bar_state() {
         ..Host::default()
     });
     harness.run();
-    let target = harness.get_by_label("A message to act on").rect().center();
+    let target = harness.rect_of_label("A message to act on").center();
     harness.hover_at(target);
-    harness.event(egui::Event::PointerButton {
-        pos: target,
-        button: PointerButton::Secondary,
-        pressed: true,
-        modifiers: Modifiers::NONE,
-    });
-    harness.event(egui::Event::PointerButton {
-        pos: target,
-        button: PointerButton::Secondary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    });
+    harness.event(button_event(target, PointerButton::Secondary, true));
+    harness.event(button_event(target, PointerButton::Secondary, false));
     harness.run_steps(3);
     for label in ["Copy", "Reply", "Edit", "Delete"] {
         harness.get_by_role_and_label(Role::MenuItem, label);
     }
     harness
-        .get_by_role_and_label(Role::MenuItemCheckBox, "Good response")
-        .click();
-    harness.run_steps(3);
+        .click(Role::MenuItemCheckBox, "Good response")
+        .run_steps(3);
     assert_eq!(
         harness.state().feedback[0].rating,
         Some(ChatFeedbackRating::Up)
@@ -344,14 +280,9 @@ fn context_menu_shares_the_bar_state() {
     assert_eq!(toggled(&harness, "Good response"), Some(Toggled::True));
 
     // Shift+F10 with focus on the message opens it too.
-    harness.get_by_label("A message to act on").focus();
-    harness.run_steps(2);
-    harness.key_press_modifiers(Modifiers::SHIFT, Key::F10);
-    harness.run_steps(3);
-    harness
-        .get_by_role_and_label(Role::MenuItem, "Delete")
-        .click();
-    harness.run_steps(6);
+    harness.focus_label("A message to act on").run_steps(2);
+    harness.press_with(Modifiers::SHIFT, Key::F10).run_steps(3);
+    harness.click(Role::MenuItem, "Delete").run_steps(6);
     harness.get_by_role_and_label(Role::AlertDialog, "Delete message?");
 }
 
@@ -409,10 +340,7 @@ fn overlay_buttons_report_their_dialog_and_close_with_their_command() {
             "{label}"
         );
     }
-    harness
-        .get_by_role_and_label(Role::Button, "Bad response")
-        .click();
-    harness.run_steps(4);
+    harness.click(Role::Button, "Bad response").run_steps(4);
     harness.get_by_role_and_label(Role::Dialog, "What went wrong?");
     assert_eq!(
         popup(&harness, "Bad response"),
@@ -422,16 +350,13 @@ fn overlay_buttons_report_their_dialog_and_close_with_their_command() {
     harness.state_mut().no_ratings = true;
     harness.run_steps(4);
     assert!(
-        harness.query_by_label("What went wrong?").is_none(),
+        !harness.shows_label("What went wrong?"),
         "closed with its command"
     );
     assert!(!harness.state().open);
     harness.state_mut().no_ratings = false;
     harness.run_steps(4);
-    assert!(
-        harness.query_by_label("What went wrong?").is_none(),
-        "not reopened"
-    );
+    assert!(!harness.shows_label("What went wrong?"), "not reopened");
     assert_eq!(
         toggled(&harness, "Bad response"),
         Some(Toggled::False),
@@ -469,24 +394,18 @@ fn an_open_overlay_holds_the_bar_in_a_message() {
     harness.run_steps(4);
     harness.get_by_label("Proof the dough overnight.").hover();
     harness.run_steps(4);
-    harness
-        .get_by_role_and_label(Role::Button, "Bad response")
-        .click();
-    harness.run_steps(4);
+    harness.click(Role::Button, "Bad response").run_steps(4);
     harness.get_by_role_and_label(Role::Dialog, "What went wrong?");
     harness.get_by_label("Elsewhere").hover();
     harness.run_steps(4);
     assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Bad response")
-            .is_some(),
+        harness.shows(Role::Button, "Bad response"),
         "the bar stays while its overlay is open"
     );
     assert!(*harness.state());
-    harness.key_press(Key::Escape);
-    harness.run_steps(4);
+    harness.press(Key::Escape).run_steps(4);
     assert!(
-        harness.query_by_label("What went wrong?").is_none(),
+        !harness.shows_label("What went wrong?"),
         "Escape closes the overlay"
     );
     assert!(!*harness.state());
@@ -507,8 +426,7 @@ fn the_actions_of_a_message_are_one_tab_stop() {
     });
     harness.run();
     let mut focus_after = |key| {
-        harness.key_press(key);
-        harness.run();
+        harness.press(key).run();
         let place = |bar: &str| {
             let label = format!("Actions of {bar}");
             let bar = harness.get_by_role_and_label(Role::Toolbar, &label);
@@ -531,9 +449,7 @@ fn the_context_menu_is_named() {
         ..Host::default()
     });
     harness.run_steps(2);
-    harness.get_by_label("A message to act on").focus();
-    harness.run_steps(2);
-    harness.key_press(Key::Menu);
-    harness.run_steps(3);
+    harness.focus_label("A message to act on").run_steps(2);
+    harness.press(Key::Menu).run_steps(3);
     harness.get_by_role_and_label(Role::Menu, "Message actions");
 }

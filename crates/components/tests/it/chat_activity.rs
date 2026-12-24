@@ -12,6 +12,8 @@ use rusty_components::{
     ReasoningFormat, ReasoningStatus, StatusLineActivity, StepsAction, strings,
 };
 
+use super::support::Drive as _;
+
 struct Activity {
     status: ReasoningStatus,
     choice: Option<bool>,
@@ -106,7 +108,7 @@ fn reasoning_opens_while_streaming_and_collapses_when_complete() {
     harness.state_mut().status = ReasoningStatus::Complete;
     harness.run_steps(3);
     assert_eq!(expanded(&harness, "Thought for 4 s"), Some(false));
-    assert!(harness.query_by_label("Compare the two routes.").is_none());
+    assert!(!harness.shows_label("Compare the two routes."));
 }
 
 // RC-CHAT-ACTIVITY-1.5: the reader's choice wins over the status from then on.
@@ -115,17 +117,13 @@ fn the_readers_choice_wins_over_the_status() {
     let mut harness = harness(activity());
     harness.run_steps(3);
     harness
-        .get_by_role_and_label(Role::Button, "Checking opening hours")
-        .click();
-    harness.run_steps(3);
+        .click(Role::Button, "Checking opening hours")
+        .run_steps(3);
     assert_eq!(harness.state().choice, Some(false));
     assert_eq!(expanded(&harness, "Checking opening hours"), Some(false));
     harness.state_mut().status = ReasoningStatus::Complete;
     harness.run_steps(3);
-    harness
-        .get_by_role_and_label(Role::Button, "Thought for 4 s")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Thought for 4 s").run_steps(3);
     assert_eq!(expanded(&harness, "Thought for 4 s"), Some(true));
     harness.get_by_label("Compare the two routes.");
 }
@@ -142,7 +140,7 @@ fn steps_sum_up_their_run() {
     harness.state_mut().running = false;
     harness.run_steps(3);
     assert_eq!(expanded(&harness, "Read files, ran a command"), Some(false));
-    assert!(harness.query_by_label("Read the timetable").is_none());
+    assert!(!harness.shows_label("Read the timetable"));
 }
 
 // RC-CHAT-ACTIVITY-3.1 to RC-CHAT-ACTIVITY-3.4: the plan lists its steps with their status
@@ -185,7 +183,7 @@ fn status_line_announces_what_the_assistant_does() {
     harness.get_by_label("Searching trains\u{2026}");
     harness.state_mut().line = Some("Comparing fares\u{2026}");
     let mut steps = 0;
-    while harness.query_by_label("Comparing fares\u{2026}").is_none() {
+    while !harness.shows_label("Comparing fares\u{2026}") {
         steps += 1;
         assert!(steps < 12, "announced within the interval");
         harness.run_steps(1);
@@ -193,13 +191,13 @@ fn status_line_announces_what_the_assistant_does() {
     // Just announced: the next text waits for the rest of the interval.
     harness.state_mut().line = Some("Checking seats\u{2026}");
     harness.run_steps(2);
-    assert!(harness.query_by_label("Checking seats\u{2026}").is_none());
+    assert!(!harness.shows_label("Checking seats\u{2026}"));
     harness.run_steps(8);
     harness.get_by_label("Checking seats\u{2026}");
     harness.state_mut().writing = true;
     harness.state_mut().line = Some("Writing the answer");
     harness.run_steps(12);
-    assert!(harness.query_by_label("Writing the answer").is_none());
+    assert!(!harness.shows_label("Writing the answer"));
 }
 
 // RC-CHAT-ACTIVITY-1.3, RC-CHAT-ACTIVITY-2.3: durations read in whole seconds, then minutes.
@@ -263,7 +261,7 @@ fn after_label(
     label: &str,
     color: egui::Color32,
 ) -> Vec<egui::Pos2> {
-    let trigger = harness.get_by_role_and_label(Role::Button, label).rect();
+    let trigger = harness.rect_of(Role::Button, label);
     let text = crate::drawing::painted_text(harness, label).rect;
     let inside: Vec<egui::epaint::ClippedShape> = harness
         .output()
@@ -305,10 +303,7 @@ fn rc_chat_activity_1_1_the_disclosure() {
     );
     let panel = harness.get_by_role_and_label(Role::Group, "Weighing it");
     panel.get_by_label("Compare the routes.");
-    harness
-        .get_by_role_and_label(Role::Button, "Weighing it")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Weighing it").run_steps(3);
     harness.hover_at(egui::pos2(590.0, 290.0));
     harness.run_steps(2);
     crate::drawing::assert_draws_glyph(
@@ -318,11 +313,7 @@ fn rc_chat_activity_1_1_the_disclosure() {
         theme.muted(),
         "collapsed",
     );
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Group, "Weighing it")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Group, "Weighing it"));
 }
 
 // RC-CHAT-ACTIVITY-1.4: the text is Markdown in muted type by default; `Plain` shows it as
@@ -385,22 +376,13 @@ fn rc_chat_activity_2_4_the_readers_choice_over_steps() {
     harness.run_steps(3);
     harness.get_by_label("Opened step");
     harness.get_by_label("Held step");
-    harness
-        .get_by_role_and_label(Role::Button, "Working\u{2026}")
-        .click();
-    harness.run_steps(3);
-    assert!(
-        harness.query_by_label("Held step").is_none(),
-        "closed while running"
-    );
+    harness.click(Role::Button, "Working\u{2026}").run_steps(3);
+    assert!(!harness.shows_label("Held step"), "closed while running");
     assert_eq!(harness.state().choice, Some(false));
     assert_eq!(harness.state().toggled, [false]);
     harness.state_mut().running = false;
     harness.run_steps(3);
-    harness
-        .get_by_role_and_label(Role::Button, "Worked for 3 s")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Worked for 3 s").run_steps(3);
     harness.get_by_label("Held step");
     assert_eq!(harness.state().toggled, [false, true]);
 }

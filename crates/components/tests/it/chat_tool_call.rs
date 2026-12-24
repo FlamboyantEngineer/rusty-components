@@ -12,6 +12,8 @@ use rusty_components::{
     ToolCallVariant,
 };
 
+use super::support::Drive as _;
+
 struct Host {
     call: ToolCallData,
     variant: ToolCallVariant,
@@ -97,9 +99,8 @@ fn opens_to_its_arguments_and_result() {
     harness.run_steps(2);
     let name = "Search recipes Done 1.2 seconds";
     assert_eq!(expanded(&harness, name), Some(false));
-    assert!(harness.query_by_label("Arguments").is_none());
-    harness.get_by_role_and_label(Role::Button, name).click();
-    harness.run_steps(2);
+    assert!(!harness.shows_label("Arguments"));
+    harness.click(Role::Button, name).run_steps(2);
     assert_eq!(expanded(&harness, name), Some(true));
     harness.get_by_role_and_label(Role::Group, "Arguments");
     harness.get_by_label("{\n  \"query\": \"rye\",\n  \"limit\": 3\n}");
@@ -121,9 +122,8 @@ fn shows_the_error_and_no_details() {
     harness.run_steps(2);
     let name = "Read file notes.txt Failed";
     assert_eq!(expanded(&harness, name), Some(false));
-    assert!(harness.query_by_label("No such file").is_none());
-    harness.get_by_role_and_label(Role::Button, name).click();
-    harness.run_steps(2);
+    assert!(!harness.shows_label("No such file"));
+    harness.click(Role::Button, name).run_steps(2);
     harness.get_by_label("No such file");
     harness.get_by_label("No details");
 }
@@ -139,15 +139,11 @@ fn approves_and_shows_the_decision() {
         Some(true)
     );
     harness.get_by_role_and_label(Role::Group, "Allow \u{201c}Set oven temperature\u{201d}?");
-    harness
-        .get_by_role_and_label(Role::Button, "Approve")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Approve").run_steps(2);
     assert_eq!(harness.state().approved, 1);
     harness
-        .get_by_role_and_label(Role::Button, "Always allow in this conversation")
-        .click();
-    harness.run_steps(2);
+        .click(Role::Button, "Always allow in this conversation")
+        .run_steps(2);
     assert_eq!(harness.state().always, 1);
     {
         let call = &mut harness.state_mut().call;
@@ -158,11 +154,7 @@ fn approves_and_shows_the_decision() {
     }
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::Status, "Always allowed");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Approve")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Approve"));
 }
 
 // RC-CHAT-TOOL-CALL-4.2: Deny opens the reason form; Send reports the trimmed reason; Cancel
@@ -171,21 +163,15 @@ fn approves_and_shows_the_decision() {
 fn denies_with_a_reason() {
     let mut harness = harness(host(asking()));
     harness.run_steps(2);
-    harness.get_by_role_and_label(Role::Button, "Deny").click();
-    harness.run_steps(3);
-    harness
-        .get_by_role_and_label(Role::Button, "Cancel")
-        .click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Deny").run_steps(3);
+    harness.click(Role::Button, "Cancel").run_steps(3);
     assert_eq!(harness.state().denied, Vec::<Option<String>>::new());
-    harness.get_by_role_and_label(Role::Button, "Deny").click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Deny").run_steps(3);
     harness
         .get_by_label("Reason (optional)")
         .type_text("  too hot  ");
     harness.run_steps(2);
-    harness.get_by_role_and_label(Role::Button, "Send").click();
-    harness.run_steps(3);
+    harness.click(Role::Button, "Send").run_steps(3);
     assert_eq!(harness.state().denied, vec![Some("too hot".to_owned())]);
 }
 
@@ -196,18 +182,13 @@ fn keys_approve_and_move_to_deny() {
     let mut harness = harness(host(asking()));
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::Button, "Set oven temperature Needs approval")
-        .focus();
-    harness.run_steps(2);
-    harness.key_press(Key::Escape);
-    harness.run_steps(3);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::Button, "Deny")
-            .is_focused()
-    );
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
-    harness.run_steps(2);
+        .focus(Role::Button, "Set oven temperature Needs approval")
+        .run_steps(2);
+    harness.press(Key::Escape).run_steps(3);
+    assert!(harness.has_focus(Role::Button, "Deny"));
+    harness
+        .press_with(Modifiers::COMMAND, Key::Enter)
+        .run_steps(2);
     assert_eq!(harness.state().approved, 1);
 }
 
@@ -238,8 +219,7 @@ fn approve_keys_follow_the_platform() {
         );
         approve.focus();
         harness.run_steps(2);
-        harness.key_press_modifiers(modifiers, Key::Enter);
-        harness.run_steps(2);
+        harness.press_with(modifiers, Key::Enter).run_steps(2);
         assert_eq!(harness.state().approved, 1, "{modifiers:?}");
     }
 }
@@ -266,22 +246,15 @@ fn copy_buttons_copy_what_they_show() {
     let mut harness = harness(host(search()));
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::Button, "Search recipes Done 1.2 seconds")
-        .click();
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Button, "Copy arguments")
-        .click();
-    harness.step();
+        .click(Role::Button, "Search recipes Done 1.2 seconds")
+        .run_steps(2);
+    harness.click(Role::Button, "Copy arguments").step();
     assert_eq!(
         copied(&harness),
         ["{\n  \"query\": \"rye\",\n  \"limit\": 3\n}"]
     );
     harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::Button, "Copy result")
-        .click();
-    harness.step();
+    harness.click(Role::Button, "Copy result").step();
     assert_eq!(copied(&harness), ["[]"]);
 }
 
@@ -301,8 +274,8 @@ fn a_custom_body_replaces_the_details() {
         });
     harness.run_steps(2);
     harness.get_by_label("Three loaves found");
-    assert!(harness.query_by_label("Arguments").is_none());
-    assert!(harness.query_by_label("Copy result").is_none());
+    assert!(!harness.shows_label("Arguments"));
+    assert!(!harness.shows_label("Copy result"));
 }
 
 // RC-CHAT-TOOL-CALL-1.5: an auto-approved call carries a small Auto-approved badge; others none.
@@ -338,9 +311,6 @@ fn asks_without_approval_data() {
     let mut harness = harness(host(call));
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::Button, "Deny");
-    harness
-        .get_by_role_and_label(Role::Button, "Approve")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Approve").run_steps(2);
     assert_eq!(harness.state().approved, 1);
 }

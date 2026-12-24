@@ -14,6 +14,8 @@ use rusty_components::{
     ToolCallStatus,
 };
 
+use super::support::{Drive as _, primary};
+
 /// 2026-03-02 10:05 UTC.
 const NOW: f64 = 1_772_445_900.0;
 
@@ -333,11 +335,7 @@ fn rc_chat_5_4_header_buttons_in_order_and_reported() {
     let mut harness = harness(host(conversation(), ChatPreset::Assistant));
     harness.run_steps(4);
     for label in ["AI settings", "Chat history", "New chat"] {
-        assert!(
-            harness
-                .query_by_role_and_label(Role::Button, label)
-                .is_none()
-        );
+        assert!(!harness.shows(Role::Button, label));
     }
     harness.state_mut().header_buttons = true;
     harness.run_steps(4);
@@ -349,27 +347,17 @@ fn rc_chat_5_4_header_buttons_in_order_and_reported() {
         "New chat",
     ]
     .iter()
-    .map(|label| {
-        harness
-            .get_by_role_and_label(Role::Button, label)
-            .rect()
-            .min
-            .x
-    })
+    .map(|label| harness.rect_of(Role::Button, label).min.x)
     .collect();
     assert!(lefts.windows(2).all(|pair| pair[0] < pair[1]), "{lefts:?}");
     for label in ["AI settings", "Chat history", "New chat"] {
-        harness.get_by_role_and_label(Role::Button, label).click();
-        harness.run_steps(2);
+        harness.click(Role::Button, label).run_steps(2);
     }
     assert_eq!(harness.state().events, ["settings", "history", "new chat"]);
 }
 
 fn open_history(harness: &mut Harness<'_, Host>) {
-    harness
-        .get_by_role_and_label(Role::Button, "Chat history")
-        .click();
-    harness.run_steps(8);
+    harness.click(Role::Button, "Chat history").run_steps(8);
     // AccessKit reports the active descendant. Check the actual keyboard focus too.
     let search = harness.get_by_role_and_label(Role::SearchInput, "Search recent chats");
     assert_eq!(
@@ -415,20 +403,13 @@ fn rc_chat_5_5_search_recent_chats_and_choose_by_id() {
     h.get_by_role(Role::SearchInput).type_text("CAFE");
     h.run_steps(3);
     assert_eq!(h.query_all_by_role(Role::ListBoxOption).count(), 2);
-    h.key_press(egui::Key::ArrowDown);
-    h.run_steps(3);
-    assert!(
-        h.get_by_role_and_label(Role::ListBoxOption, "Café on the square")
-            .is_focused()
-    );
-    h.key_press(egui::Key::Enter);
-    h.run_steps(4);
+    h.press(egui::Key::ArrowDown).run_steps(3);
+    assert!(h.has_focus(Role::ListBoxOption, "Café on the square"));
+    h.press(egui::Key::Enter).run_steps(4);
     assert!(h.query_by_role(Role::SearchInput).is_none());
     assert_eq!(h.state().events, ["history", "open c3"]);
     open_history(&mut h);
-    h.get_by_role_and_label(Role::ListBoxOption, "Tickets")
-        .click();
-    h.run_steps(4);
+    h.click(Role::ListBoxOption, "Tickets").run_steps(4);
     assert!(h.query_by_role(Role::SearchInput).is_none());
     assert_eq!(
         h.state().events,
@@ -492,19 +473,13 @@ fn rc_chat_5_5_history_empty_search_escape_and_scroll() {
     h.get_by_role(Role::SearchInput).type_text("missing");
     h.run_steps(3);
     h.get_by_label("No matching conversations");
-    h.key_press(egui::Key::Escape);
-    h.run_steps(4);
-    assert!(
-        h.get_by_role_and_label(Role::Button, "Chat history")
-            .is_focused()
-    );
+    h.press(egui::Key::Escape).run_steps(4);
+    assert!(h.has_focus(Role::Button, "Chat history"));
     assert_eq!(h.state().events, ["history"]);
     open_history(&mut h);
-    h.key_press(egui::Key::ArrowUp);
-    h.run_steps(4);
+    h.press(egui::Key::ArrowUp).run_steps(4);
     h.get_by_role_and_label(Role::ListBoxOption, "Trip 40");
-    h.key_press(egui::Key::Enter);
-    h.run_steps(4);
+    h.press(egui::Key::Enter).run_steps(4);
     assert_eq!(h.state().events, ["history", "history", "open 40"]);
 }
 
@@ -516,45 +491,25 @@ fn rc_chat_5_4_settings_command() {
     let mut harness = harness(host);
     harness.run_steps(4);
     let input = || (Role::MultilineTextInput, "Message");
-    harness.get_by_role_and_label(input().0, input().1).click();
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(input().0, input().1)
-        .type_text("/sett");
-    harness.run_steps(2);
+    harness.click(input().0, input().1).run_steps(2);
+    harness.type_in(input().0, input().1, "/sett").run_steps(2);
     harness.get_by_role_and_label(Role::ListBox, "Suggestions");
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    harness.press(egui::Key::Enter).run_steps(3);
     assert_eq!(harness.state().events, ["settings"]);
     assert_eq!(
-        harness
-            .get_by_role_and_label(input().0, input().1)
-            .accesskit_node()
-            .value()
-            .unwrap_or_default(),
+        harness.value_of(input().0, input().1).unwrap_or_default(),
         ""
     );
-    harness
-        .get_by_role_and_label(Role::Button, "Add and more")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Add and more").run_steps(2);
     harness.get_by_label_contains("/settings").click();
     harness.run_steps(2);
     assert_eq!(harness.state().events, ["settings", "settings"]);
     // Without the header's AI settings there is no `/settings`.
     harness.state_mut().header_buttons = false;
     harness.run_steps(2);
-    harness.get_by_role_and_label(input().0, input().1).click();
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(input().0, input().1)
-        .type_text("/sett");
-    harness.run_steps(2);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::ListBox, "Suggestions")
-            .is_none()
-    );
+    harness.click(input().0, input().1).run_steps(2);
+    harness.type_in(input().0, input().1, "/sett").run_steps(2);
+    assert!(!harness.shows(Role::ListBox, "Suggestions"));
 }
 
 // RC-CHAT-1.6: the assistant preset's header shows no participants unless the host asks.
@@ -587,11 +542,7 @@ fn rc_chat_1_5_no_apply_unless_asked() {
     let mut harness = harness(host(vec![reply], ChatPreset::Assistant));
     harness.run_steps(4);
     harness.get_by_role_and_label(Role::Button, "Copy code");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Apply")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Apply"));
 }
 
 fn long_conversation() -> Vec<ChatMessageData> {
@@ -638,8 +589,7 @@ fn rc_chat_1_2_authors_states_and_retry() {
                 .is_some_and(|label| label.starts_with("Ana Lopez"))
         })
         .expect("Ana's message is labelled by its author");
-    harness.get_by_role_and_label(Role::Button, "Retry").click();
-    harness.run();
+    harness.click(Role::Button, "Retry").run();
     assert_eq!(harness.state().events, ["retried m3"]);
 }
 
@@ -649,20 +599,14 @@ fn rc_chat_2_3_reply_quotes_and_ends_on_acceptance() {
     harness.run();
     harness.get_by_label("Who brings the map?").hover();
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Reply").click();
-    harness.run();
+    harness.click(Role::Button, "Reply").run();
     harness.get_by_label("Replying to");
     harness.get_by_role_and_label(Role::Button, "Cancel reply");
+    harness.click(Role::MultilineTextInput, "Message").run();
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("Me too");
-    harness.run();
-    harness.key_press(egui::Key::Enter);
-    harness.run();
+        .type_in(Role::MultilineTextInput, "Message", "Me too")
+        .run();
+    harness.press(egui::Key::Enter).run();
     assert_eq!(harness.state().events, ["sent Me too reply_to m1"]);
     // Accepted (the host reports nothing pending): the banner goes.
     harness.run();
@@ -675,18 +619,13 @@ fn rc_chat_2_3_reply_cancel_and_message_leaving() {
     harness.run();
     harness.get_by_label("Who brings the map?").hover();
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Reply").click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::Button, "Cancel reply")
-        .click();
-    harness.run();
+    harness.click(Role::Button, "Reply").run();
+    harness.click(Role::Button, "Cancel reply").run();
     assert_eq!(harness.query_all_by_label("Replying to").count(), 0);
 
     harness.get_by_label("Who brings the map?").hover();
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Reply").click();
-    harness.run();
+    harness.click(Role::Button, "Reply").run();
     harness.state_mut().messages[0].deleted = true;
     harness.run();
     assert_eq!(harness.query_all_by_label("Replying to").count(), 0);
@@ -696,19 +635,13 @@ fn rc_chat_2_3_reply_cancel_and_message_leaving() {
 fn rc_chat_2_4_edit_with_up_and_save() {
     let mut harness = harness(host(conversation(), ChatPreset::Standard));
     harness.run();
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run();
-    harness.key_press(egui::Key::ArrowUp);
-    harness.run();
+    harness.click(Role::MultilineTextInput, "Message").run();
+    harness.press(egui::Key::ArrowUp).run();
     harness.get_by_label("Editing your message");
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text(" Twice.");
-    harness.run();
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run();
+        .type_in(Role::MultilineTextInput, "Message", " Twice.")
+        .run();
+    harness.click(Role::Button, "Save").run();
     assert_eq!(
         harness.state().events,
         ["edited m2 I will bring it. Twice."]
@@ -759,10 +692,7 @@ fn rc_chat_3_2_thinking_line_and_awaiting() {
         })];
     harness.run_steps(4);
     assert_eq!(harness.query_all_by_label_contains("Thinking").count(), 0);
-    harness
-        .get_by_role_and_label(Role::Button, "Approve")
-        .click();
-    harness.run_steps(4);
+    harness.click(Role::Button, "Approve").run_steps(4);
     assert_eq!(harness.state().events, ["approved r1 c1"]);
     assert_eq!(harness.state().messages[1].status, ChatStatus::Streaming);
 }
@@ -802,26 +732,18 @@ fn rc_chat_5_3_search_steps_through_matches() {
     let mut harness = harness(host(messages, ChatPreset::Standard));
     harness.run();
     harness
-        .get_by_role_and_label(Role::Button, "Search this conversation")
-        .click();
-    harness.run();
+        .click(Role::Button, "Search this conversation")
+        .run();
     // Opening the search moves focus into its box.
-    assert!(
-        harness
-            .get_by_role_and_label(Role::SearchInput, "Search this conversation")
-            .is_focused()
-    );
+    assert!(harness.has_focus(Role::SearchInput, "Search this conversation"));
     harness
-        .get_by_role_and_label(Role::SearchInput, "Search this conversation")
-        .type_text("map");
-    harness.run();
+        .type_in(Role::SearchInput, "Search this conversation", "map")
+        .run();
     // Two messages hold "map", whatever the case; the newest is current.
     harness.get_by_label_contains("2 of 2");
-    harness.key_press(egui::Key::Enter);
-    harness.run();
+    harness.press(egui::Key::Enter).run();
     harness.get_by_label_contains("1 of 2");
-    harness.key_press(egui::Key::Escape);
-    harness.run();
+    harness.press(egui::Key::Escape).run();
     assert_eq!(
         harness
             .query_all_by_role_and_label(Role::SearchInput, "Search this conversation")
@@ -846,19 +768,15 @@ fn rc_chat_4_5_queue_steer_remove_and_reorder() {
     harness.run_steps(4);
     harness.get_by_role_and_label(Role::List, "2 queued messages");
     harness
-        .get_by_role_and_label(Role::Button, "Steer with queued message 2")
-        .click();
-    harness.run_steps(2);
+        .click(Role::Button, "Steer with queued message 2")
+        .run_steps(2);
     harness
-        .get_by_role_and_label(Role::Button, "Actions for queued message 1")
-        .click();
-    harness.run_steps(2);
-    harness.get_by_label("Move down").click();
-    harness.run_steps(2);
+        .click(Role::Button, "Actions for queued message 1")
+        .run_steps(2);
+    harness.click_label("Move down").run_steps(2);
     harness
-        .get_by_role_and_label(Role::Button, "Remove queued message 1")
-        .click();
-    harness.run_steps(2);
+        .click(Role::Button, "Remove queued message 1")
+        .run_steps(2);
     assert_eq!(
         harness.state().events,
         [
@@ -878,19 +796,15 @@ fn rc_chat_4_5_edit_a_queued_message() {
     let mut harness = harness(host);
     harness.run_steps(4);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
     // Up edits the newest queued message first.
-    harness.key_press(egui::Key::ArrowUp);
-    harness.run_steps(2);
+    harness.press(egui::Key::ArrowUp).run_steps(2);
     harness.get_by_label("Editing a queued message");
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text(" again");
-    harness.run_steps(2);
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run_steps(2);
+        .type_in(Role::MultilineTextInput, "Message", " again")
+        .run_steps(2);
+    harness.click(Role::Button, "Save").run_steps(2);
     assert_eq!(
         harness.state().events,
         [
@@ -907,31 +821,20 @@ fn rc_chat_4_7_steering_sends_now_while_a_reply_runs() {
     let mut harness = harness(host);
     harness.run_steps(4);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("Queue me");
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    harness.type_in(Role::MultilineTextInput, "Message", "Queue me");
+    harness.press(egui::Key::Enter).run_steps(2);
     assert_eq!(harness.state().events, ["sent Queue me reply_to -"]);
     // Turn steering on in the "+" menu: the next message goes now.
-    harness
-        .get_by_role_and_label(Role::Button, "Add and more")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Add and more").run_steps(2);
     harness.get_by_label_contains("Steer automatically").click();
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("Steer me");
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    harness.type_in(Role::MultilineTextInput, "Message", "Steer me");
+    harness.press(egui::Key::Enter).run_steps(2);
     assert_eq!(
         harness.state().events,
         [
@@ -946,13 +849,8 @@ fn rc_chat_4_7_steering_sends_now_while_a_reply_runs() {
 fn rc_chat_4_6_progress_line_after_the_delay() {
     let mut harness = harness(host(conversation(), ChatPreset::Standard));
     harness.run();
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("Hello");
+    harness.click(Role::MultilineTextInput, "Message").run();
+    harness.type_in(Role::MultilineTextInput, "Message", "Hello");
     harness.key_press(egui::Key::Enter);
     // The host takes the message and reports it pending on the next frame.
     harness.state_mut().submission = Submission::Pending;
@@ -996,14 +894,11 @@ fn rc_chat_4_8_composer_files() {
     let mut harness = harness(host);
     harness.run_steps(4);
     assert!(harness.query_all_by_label_contains("route.txt").count() >= 1);
-    harness.get_by_role_and_label(Role::Button, "Retry").click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Retry").run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    harness.press(egui::Key::Enter).run_steps(2);
     assert_eq!(
         harness.state().events,
         ["retried file f2", "sent  reply_to -", "files route.txt"]
@@ -1018,11 +913,9 @@ fn rc_chat_4_8_remove_a_file() {
     let mut harness = harness(host);
     harness.run_steps(4);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    harness.press(egui::Key::Enter).run_steps(2);
     assert_eq!(harness.state().events, Vec::<String>::new());
     harness.get_by_label_contains("Remove map.pdf").click();
     harness.run_steps(2);
@@ -1044,9 +937,8 @@ fn rc_chat_4_8_queued_files() {
     let mut harness = harness(host);
     harness.run_steps(4);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
     harness.key_press(egui::Key::ArrowUp);
     // The composer grows by the files; the chat settles its heights over a few frames.
     harness.run_steps(6);
@@ -1061,8 +953,7 @@ fn rc_chat_4_8_queued_files() {
             .count(),
         0
     );
-    harness.get_by_role_and_label(Role::Button, "Save").click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Save").run_steps(2);
     let saved = &harness.state().queue[1];
     assert_eq!(saved.attachments.len(), 1);
     assert_eq!(saved.attachments[0].id, "a1");
@@ -1085,28 +976,18 @@ fn rc_chat_4_9_insertions_keep_the_reply_and_files() {
     harness.run();
     harness.get_by_label("Who brings the map?").hover();
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Reply").click();
-    harness.run();
+    harness.click(Role::Button, "Reply").run();
+    harness.click(Role::MultilineTextInput, "Message").run();
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run();
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("Ask");
-    harness.run();
+        .type_in(Role::MultilineTextInput, "Message", "Ask")
+        .run();
     harness.state_mut().inserts.push(Some("c1"), mentions());
     harness.run();
     assert_eq!(harness.state().outcomes, [(0, InsertOutcome::Inserted)]);
     harness.get_by_label("Replying to");
     assert!(harness.query_all_by_label_contains("notes.txt").count() > 0);
-    assert!(
-        harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Message")
-            .is_focused()
-    );
-    harness.key_press(egui::Key::Enter);
-    harness.run();
+    assert!(harness.has_focus(Role::MultilineTextInput, "Message"));
+    harness.press(egui::Key::Enter).run();
     assert_eq!(
         harness.state().events[0],
         "sent Ask @Ana Lopez sheet:C4  reply_to m1"
@@ -1138,8 +1019,7 @@ fn rc_chat_4_9_insertions_refused_elsewhere() {
     harness.run();
     assert_eq!(
         harness
-            .get_by_role_and_label(Role::MultilineTextInput, "Message")
-            .value()
+            .value_of(Role::MultilineTextInput, "Message")
             .unwrap_or_default(),
         ""
     );
@@ -1208,15 +1088,11 @@ fn rc_chat_4_2_up_recalls_the_readers_messages_in_an_assistant_chat() {
     let mut harness = harness(host(messages, ChatPreset::Assistant));
     harness.run_steps(4);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
-    harness.key_press(egui::Key::ArrowUp);
-    harness.run_steps(2);
-    harness.key_press(egui::Key::ArrowUp);
-    harness.run_steps(2);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    harness.press(egui::Key::ArrowUp).run_steps(2);
+    harness.press(egui::Key::ArrowUp).run_steps(2);
+    harness.press(egui::Key::Enter).run_steps(2);
     assert_eq!(harness.state().events, ["sent Plan a walk. reply_to -"]);
 }
 
@@ -1287,18 +1163,15 @@ fn rc_chat_4_10_host_shortcuts() {
         "Ctrl+Enter to send / now Ctrl+Shift+Enter"
     );
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("Hello");
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    harness.type_in(Role::MultilineTextInput, "Message", "Hello");
     // Enter breaks the line; Ctrl+Enter sends.
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(2);
+    harness.press(egui::Key::Enter).run_steps(2);
     assert_eq!(harness.state().events.len(), 0);
-    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
-    harness.run_steps(2);
+    harness
+        .press_with(egui::Modifiers::COMMAND, egui::Key::Enter)
+        .run_steps(2);
     assert_eq!(harness.state().events, ["sent Hello\n reply_to -"]);
 }
 
@@ -1309,11 +1182,9 @@ fn rc_chat_4_10_blank_messages_when_the_host_allows() {
     let mut harness = harness(host);
     harness.run_steps(4);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    harness.press(egui::Key::Enter).run_steps(2);
     assert_eq!(harness.state().events, ["sent  reply_to -"]);
 }
 
@@ -1347,9 +1218,8 @@ fn rc_chat_4_12_file_lists_take_precedence_over_their_text_preview() {
     let mut harness = harness(host);
     harness.run_steps(3);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
     harness.event(egui::Event::Paste("walk.pdf\nmap.svg".to_owned()));
     harness.run_steps(2);
     assert_eq!(
@@ -1384,11 +1254,9 @@ fn rc_chat_4_11_composer_hooks_and_draft_changes() {
     harness.event(egui::Event::Paste("Meet in ".to_owned()));
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .type_text("%f");
-    harness.run_steps(2);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+        .type_in(Role::MultilineTextInput, "Message", "%f")
+        .run_steps(2);
+    harness.press(egui::Key::Enter).run_steps(3);
     assert_eq!(
         harness.state().drafts.last().map(String::as_str),
         Some("Meet in %Foz ")
@@ -1546,7 +1414,7 @@ fn rc_chat_5_5_history_stays_put_at_a_fractional_scale() {
     open_history(&mut h);
     let place = |h: &Harness<'_, Host>| {
         (
-            h.get_by_role_and_label(Role::ListBoxOption, TITLE).rect(),
+            h.rect_of(Role::ListBoxOption, TITLE),
             h.get_by_role(Role::SearchInput).rect(),
         )
     };
@@ -1561,9 +1429,7 @@ const INPUT: &str = "Message";
 
 fn value(harness: &Harness<'_, Host>) -> String {
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, INPUT)
-        .accesskit_node()
-        .value()
+        .value_of(Role::MultilineTextInput, INPUT)
         .unwrap_or_default()
 }
 
@@ -1578,8 +1444,7 @@ fn write(harness: &mut Harness<'_, Host>, text: &str) {
 fn act_on(harness: &mut Harness<'_, Host>, text: &str, command: &str) {
     harness.get_by_label(text).hover();
     harness.run_steps(3);
-    harness.get_by_role_and_label(Role::Button, command).click();
-    harness.run_steps(4);
+    harness.click(Role::Button, command).run_steps(4);
 }
 
 // RC-CHAT-4.5: a reply takes the composer from a queued message being edited.
@@ -1590,12 +1455,11 @@ fn rc_chat_4_5_a_reply_ends_the_queued_edit() {
     let mut harness = harness(host);
     harness.run_steps(4);
     write(&mut harness, "");
-    harness.key_press(egui::Key::ArrowUp);
-    harness.run_steps(3);
+    harness.press(egui::Key::ArrowUp).run_steps(3);
     harness.get_by_label("Editing a queued message");
     act_on(&mut harness, "Who brings the map?", "Reply");
     harness.get_by_label("Replying to");
-    assert!(harness.query_by_label("Editing a queued message").is_none());
+    assert!(!harness.shows_label("Editing a queued message"));
     assert_eq!(value(&harness), "");
 }
 
@@ -1606,7 +1470,7 @@ fn rc_chat_2_7_a_quote_jumps_to_its_message() {
     messages[149].reply_to = Some("m3".to_owned());
     let mut harness = harness(host(messages, ChatPreset::Standard));
     harness.run_steps(8);
-    assert!(harness.query_by_label("Note 3").is_none());
+    assert!(!harness.shows_label("Note 3"));
     for _ in 0..2 {
         harness
             .get_by(|node| {
@@ -1615,15 +1479,12 @@ fn rc_chat_2_7_a_quote_jumps_to_its_message() {
             })
             .click();
         harness.run_steps(12);
-        let quoted = harness.get_by_label("Note 3").rect();
+        let quoted = harness.rect_of_label("Note 3");
         assert!(quoted.min.y > 0.0 && quoted.max.y < 600.0, "{quoted:?}");
         // The mark lasts two seconds; then the same quote jumps again.
         harness.run_steps(12);
-        harness
-            .get_by_role_and_label(Role::Button, "Jump to latest")
-            .click();
-        harness.run_steps(12);
-        assert!(harness.query_by_label("Note 3").is_none());
+        harness.click(Role::Button, "Jump to latest").run_steps(12);
+        assert!(!harness.shows_label("Note 3"));
     }
 }
 
@@ -1635,8 +1496,7 @@ fn rc_chat_4_4_words_added_during_a_save_stay() {
     act_on(&mut harness, "I will bring it.", "Edit");
     write(&mut harness, " Me");
     harness.state_mut().slow = true;
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(2);
+    harness.press(egui::Key::Enter).run_steps(2);
     assert_eq!(harness.state().events, ["edited m2 I will bring it. Me"]);
     write(&mut harness, " and more");
     harness.state_mut().slow = false;
@@ -1644,13 +1504,12 @@ fn rc_chat_4_4_words_added_during_a_save_stay() {
     harness.run_steps(3);
     harness.get_by_label("Editing your message");
     assert_eq!(value(&harness), "I will bring it. Me and more");
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(4);
+    harness.press(egui::Key::Enter).run_steps(4);
     assert_eq!(
         harness.state().events[1],
         "edited m2 I will bring it. Me and more"
     );
-    assert!(harness.query_by_label("Editing your message").is_none());
+    assert!(!harness.shows_label("Editing your message"));
 }
 
 // RC-CHAT-4.4: an accepted send ends its own reply, not one started since.
@@ -1660,8 +1519,7 @@ fn rc_chat_4_4_an_older_send_leaves_a_new_reply() {
     harness.run_steps(4);
     write(&mut harness, "hello");
     harness.state_mut().slow = true;
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(2);
+    harness.press(egui::Key::Enter).run_steps(2);
     assert_eq!(harness.state().events, ["sent hello reply_to -"]);
     act_on(&mut harness, "Who brings the map?", "Reply");
     harness.get_by_label("Replying to");
@@ -1690,24 +1548,19 @@ fn rc_chat_2_4_edit_and_reply_focus_the_composer() {
             if by_key {
                 harness.get_by_label(text).hover();
                 harness.run_steps(3);
-                harness.get_by_role_and_label(Role::Button, command).focus();
-                harness.run_steps(2);
-                harness.key_press(egui::Key::Enter);
-                harness.run_steps(4);
+                harness.focus(Role::Button, command).run_steps(2);
+                harness.press(egui::Key::Enter).run_steps(4);
             } else {
                 act_on(&mut harness, text, command);
             }
             harness.get_by_label(banner);
             assert!(
-                harness
-                    .get_by_role_and_label(Role::MultilineTextInput, INPUT)
-                    .is_focused(),
+                harness.has_focus(Role::MultilineTextInput, INPUT),
                 "{command} by key: {by_key}"
             );
             assert_eq!(value(&harness), shown);
-            harness.key_press(egui::Key::Escape);
-            harness.run_steps(3);
-            assert!(harness.query_by_label(banner).is_none(), "{command}");
+            harness.press(egui::Key::Escape).run_steps(3);
+            assert!(!harness.shows_label(banner), "{command}");
         }
     }
 }
@@ -1739,17 +1592,13 @@ fn rc_chat_2_4_edit_needs_written_text() {
         .hover();
     harness.run_steps(3);
     harness.get_by_role_and_label(Role::Button, "Delete");
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Edit")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Edit"));
 
     act_on(&mut harness, "I will bring it.", "Edit");
     harness.get_by_label("Editing your message");
     harness.state_mut().messages[1].parts = code;
     harness.run_steps(3);
-    assert!(harness.query_by_label("Editing your message").is_none());
+    assert!(!harness.shows_label("Editing your message"));
 }
 
 /// A chat of `messages` in New York's time, without a composer.
@@ -1831,13 +1680,9 @@ fn rc_chat_2_2_ratings_stay_in_their_conversation() {
     };
     harness.run_steps(4);
     assert!(!rated(&mut harness, "Answer 0 a"));
-    harness
-        .get_by_role_and_label(Role::Button, "Good response")
-        .click();
-    harness.run_steps(4);
+    harness.click(Role::Button, "Good response").run_steps(4);
     // The rating's own popover asks for a comment; leave it.
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(4);
+    harness.press(egui::Key::Escape).run_steps(4);
     assert!(rated(&mut harness, "Answer 0 a"));
     assert!(!rated(&mut harness, "Answer 1 a"), "the other chat");
     *harness.state_mut() = "b";
@@ -1851,7 +1696,7 @@ fn rc_chat_2_2_ratings_stay_in_their_conversation() {
 fn rc_chat_transcript_3_8_a_tap_shows_the_actions() {
     let mut harness = harness(host(conversation(), ChatPreset::Standard));
     harness.run_steps(4);
-    let pos = harness.get_by_label("Who brings the map?").rect().center();
+    let pos = harness.rect_of_label("Who brings the map?").center();
     let touch = |phase| egui::Event::Touch {
         device_id: egui::TouchDeviceId(0),
         id: egui::TouchId(1),
@@ -1859,12 +1704,7 @@ fn rc_chat_transcript_3_8_a_tap_shows_the_actions() {
         pos,
         force: None,
     };
-    let button = |pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let button = |pressed| primary(pos, pressed);
     harness.event(touch(egui::TouchPhase::Start));
     harness.event(egui::Event::PointerMoved(pos));
     harness.event(button(true));
@@ -1899,10 +1739,7 @@ fn rc_chat_2_5_delete_reports_once_confirmed() {
     let mine = crate::drawing::painted_text(&harness, "I will bring it.").rect;
     harness.hover_at(mine.center());
     harness.run_steps(6);
-    harness
-        .get_by_role_and_label(Role::Button, "Delete")
-        .click();
-    harness.run_steps(6);
+    harness.click(Role::Button, "Delete").run_steps(6);
     harness.get_by_role_and_label(Role::AlertDialog, "Delete message?");
     assert_eq!(harness.state().events, Vec::<String>::new(), "asked first");
     harness
@@ -1932,12 +1769,10 @@ fn rc_chat_4_3_composer_controls_fill_its_row() {
                 .show(ui);
         });
     harness.run_steps(3);
-    let note = harness.get_by_role_and_label(Role::Button, "Note").rect();
-    let tone = harness.get_by_role_and_label(Role::Button, "Tone").rect();
-    let send = harness.get_by_role_and_label(Role::Button, "Send").rect();
-    let input = harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .rect();
+    let note = harness.rect_of(Role::Button, "Note");
+    let tone = harness.rect_of(Role::Button, "Tone");
+    let send = harness.rect_of(Role::Button, "Send");
+    let input = harness.rect_of(Role::MultilineTextInput, "Message");
     assert!(
         note.right() < tone.left() && tone.right() < send.left(),
         "{note:?} {tone:?} {send:?}"
@@ -1986,7 +1821,7 @@ fn rc_chat_5_2_chat_header() {
     let status = crate::drawing::painted_text(&one, "Ana is typing");
     assert_eq!(status.color, theme_of(&one).muted());
     assert_eq!(one.query_all_by_label_contains("Ana is typing").count(), 0);
-    let search = one.get_by_role_and_label(Role::Button, "Search").rect();
+    let search = one.rect_of(Role::Button, "Search");
     assert!(
         (one.ctx.content_rect().right() - 8.0 - 4.0 - search.right()).abs() < 0.5,
         "{search:?}"
@@ -2060,14 +1895,11 @@ fn rc_chat_transcript_3_1_focus_after_deleting_from_the_menu() {
         .collect();
     let mut harness = harness(host(messages, ChatPreset::Standard));
     harness.run_steps(4);
-    harness.get_by_label("Note 1").click();
-    harness.run_steps(4);
-    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F10);
-    harness.run_steps(4);
+    harness.click_label("Note 1").run_steps(4);
     harness
-        .get_by_role_and_label(Role::MenuItem, "Delete")
-        .click();
-    harness.run_steps(6);
+        .press_with(egui::Modifiers::SHIFT, egui::Key::F10)
+        .run_steps(4);
+    harness.click(Role::MenuItem, "Delete").run_steps(6);
     // The dialog's button; the message's own bar has one too.
     let confirm = harness.query_all_by_role_and_label(Role::Button, "Delete");
     confirm.last().expect("the dialog").click();
@@ -2091,10 +1923,7 @@ fn rc_chat_parts_2_7_a_followed_link_is_reported() {
     )];
     let mut harness = harness(host(messages, ChatPreset::Standard));
     harness.run_steps(4);
-    harness
-        .get_by_role_and_label(Role::Link, "the record")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Link, "the record").run_steps(2);
     assert_eq!(harness.state().events, ["followed #record"]);
 }
 
@@ -2107,11 +1936,9 @@ fn rc_chat_4_5_another_conversation_ends_the_queued_edit() {
     let mut harness = harness(host);
     harness.run_steps(4);
     harness
-        .get_by_role_and_label(Role::MultilineTextInput, "Message")
-        .click();
-    harness.run_steps(2);
-    harness.key_press(egui::Key::ArrowUp);
-    harness.run_steps(2);
+        .click(Role::MultilineTextInput, "Message")
+        .run_steps(2);
+    harness.press(egui::Key::ArrowUp).run_steps(2);
     assert_eq!(harness.state().queued_edits, ["q2"]);
     harness.state_mut().conversation = "c2";
     harness.run_steps(3);
@@ -2144,8 +1971,7 @@ fn rc_chat_5_5_history_starts_on_the_current_conversation() {
             h.get_by_role(Role::SearchInput).type_text(typed);
             h.run_steps(3);
         }
-        h.key_press(egui::Key::Enter);
-        h.run_steps(4);
+        h.press(egui::Key::Enter).run_steps(4);
         assert_eq!(h.state().events, ["history", chosen], "{current} {typed:?}");
     }
 }
@@ -2196,11 +2022,8 @@ fn rc_chat_4_6_progress_line_after_the_host_was_busy() {
     harness.state_mut().submission = Submission::Idle;
     harness.run_steps(2);
     let input = (Role::MultilineTextInput, "Message");
-    harness.get_by_role_and_label(input.0, input.1).click();
-    harness.run();
-    harness
-        .get_by_role_and_label(input.0, input.1)
-        .type_text("Hello");
+    harness.click(input.0, input.1).run();
+    harness.type_in(input.0, input.1, "Hello");
     harness.key_press(egui::Key::Enter);
     // The host reports the wait a frame after it takes the message.
     harness.step();
@@ -2295,9 +2118,9 @@ fn rc_chat_3_3_read_receipts_sit_under_the_message_read() {
         chat.read_positions(with_reader).virtualized(false)
     });
     assert_eq!(none.query_all_by_label("Ben Okafor").count(), 0);
-    let ben = read.get_by_label("Ben Okafor").rect();
-    let first = read.get_by_label("Who brings the map?").rect();
-    let second = read.get_by_label("I will bring it.").rect();
+    let ben = read.rect_of_label("Ben Okafor");
+    let first = read.rect_of_label("Who brings the map?");
+    let second = read.rect_of_label("I will bring it.");
     assert!(
         ben.top() > first.bottom() && ben.bottom() < second.top(),
         "under m1: {ben:?}"
@@ -2320,13 +2143,13 @@ fn rc_chat_2_6_message_menu_icons() {
     let mut harness = plain(conversation(), move |chat| {
         chat.composer(true).replies(true).message_menu_icons(icons)
     });
-    harness.get_by_label("Who brings the map?").click();
-    harness.run_steps(4);
-    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F10);
-    harness.run_steps(4);
+    harness.click_label("Who brings the map?").run_steps(4);
+    harness
+        .press_with(egui::Modifiers::SHIFT, egui::Key::F10)
+        .run_steps(4);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
     let icon_in = |label: &str| {
-        let row = harness.get_by_role_and_label(Role::MenuItem, label).rect();
+        let row = harness.rect_of(Role::MenuItem, label);
         let inside: Vec<egui::epaint::ClippedShape> = harness
             .output()
             .shapes
@@ -2359,19 +2182,11 @@ fn rc_chat_4_1_the_composer() {
             .conversation("c1")
     });
     let input = (Role::MultilineTextInput, "Message");
-    harness.get_by_role_and_label(input.0, input.1).click();
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(input.0, input.1)
-        .type_text("/sum");
-    harness.run_steps(3);
+    harness.click(input.0, input.1).run_steps(2);
+    harness.type_in(input.0, input.1, "/sum").run_steps(3);
     harness.get_by_label_contains("/summary");
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(2);
-    harness
-        .get_by_role_and_label(input.0, input.1)
-        .type_text(" @");
-    harness.run_steps(3);
+    harness.press(egui::Key::Escape).run_steps(2);
+    harness.type_in(input.0, input.1, " @").run_steps(3);
     let options: Vec<String> = harness
         .query_all_by_role(Role::ListBoxOption)
         .filter_map(|node| node.accesskit_node().label())
@@ -2381,10 +2196,9 @@ fn rc_chat_4_1_the_composer() {
             && options.iter().all(|option| !option.contains("Sam Rivera")),
         "{options:?}"
     );
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(2);
+    harness.press(egui::Key::Escape).run_steps(2);
     let theme = rusty_theme::Theme::of_ctx(&harness.ctx);
-    let field = harness.get_by_role_and_label(input.0, input.1).rect();
+    let field = harness.rect_of(input.0, input.1);
     let radius = theme.tokens.radius_xl;
     let mut found = Vec::new();
     for clipped in &harness.output().shapes {
@@ -2396,10 +2210,7 @@ fn rc_chat_4_1_the_composer() {
             && frame.rect.width() > field.width()),
         "one box with extra-large corners"
     );
-    harness
-        .get_by_role_and_label(Role::Button, "Attach files")
-        .click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Attach files").run_steps(2);
     assert_eq!(harness.state(), &["attach"]);
 }
 
@@ -2412,16 +2223,10 @@ fn rc_chat_4_1_stop_and_disabled() {
             .preset(ChatPreset::Assistant)
             .pending(true)
     });
-    pending.get_by_role_and_label(Role::Button, "Stop").click();
-    pending.run_steps(2);
+    pending.click(Role::Button, "Stop").run_steps(2);
     assert_eq!(pending.state(), &["stopped"]);
     let disabled = plain(conversation(), |chat| chat.composer(true).enabled(false));
-    assert!(
-        disabled
-            .get_by_role_and_label(Role::MultilineTextInput, "Message")
-            .accesskit_node()
-            .is_disabled()
-    );
+    assert!(disabled.is_disabled(Role::MultilineTextInput, "Message"));
 }
 
 // RC-CHAT-5.1: with a title the chat starts with a header holding the title, the participants
@@ -2432,10 +2237,8 @@ fn rc_chat_5_1_the_header() {
     let harness = plain(conversation(), move |chat| {
         chat.title("Saturday walk").typing(typing)
     });
-    let heading = harness
-        .get_by_role_and_label(Role::Heading, "Saturday walk")
-        .rect();
-    let first = harness.get_by_label("Who brings the map?").rect();
+    let heading = harness.rect_of(Role::Heading, "Saturday walk");
+    let first = harness.rect_of_label("Who brings the map?");
     assert!(heading.bottom() < first.top(), "the header comes first");
     for name in ["Ana Lopez", "Ben Okafor", "Trip planner"] {
         assert!(

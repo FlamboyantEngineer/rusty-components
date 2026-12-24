@@ -13,6 +13,8 @@ use rusty_components::{
     ScrollMode, TranscriptEntry, TranscriptMessage,
 };
 
+use super::support::{Drive as _, primary, wheel_event};
+
 /// The clock the samples read their times against.
 const NOW: f64 = 1_765_800_000.0;
 
@@ -159,19 +161,14 @@ fn one_tab_stop_and_arrow_keys() {
     harness.run_steps(4);
     harness.get_by_role_and_label(Role::Feed, "Conversation");
     assert_eq!(harness.query_all_by_role(Role::Article).count(), 4);
-    harness.key_press(Key::Tab);
-    harness.run_steps(4);
+    harness.press(Key::Tab).run_steps(4);
     assert_eq!(focused_label(&harness).as_deref(), Some("Cleo"));
-    harness.key_press(Key::ArrowUp);
-    harness.run_steps(4);
+    harness.press(Key::ArrowUp).run_steps(4);
     assert_eq!(focused_label(&harness).as_deref(), Some("Ben"));
-    harness.key_press(Key::Home);
-    harness.run_steps(4);
-    harness.key_press(Key::ArrowDown);
-    harness.run_steps(4);
+    harness.press(Key::Home).run_steps(4);
+    harness.press(Key::ArrowDown).run_steps(4);
     assert_eq!(focused_label(&harness).as_deref(), Some("Cleo"));
-    harness.key_press(Key::End);
-    harness.run_steps(4);
+    harness.press(Key::End).run_steps(4);
     assert_eq!(focused_label(&harness).as_deref(), Some("Cleo"));
 }
 
@@ -193,10 +190,8 @@ fn virtualized_draws_the_rows_near_the_view() {
     harness.run_steps(4);
     assert_eq!(harness.query_all_by_role(Role::Article).count(), near + 1);
     harness.state_mut().kept = None;
-    harness.key_press(Key::Tab);
-    harness.run_steps(4);
-    harness.key_press(Key::Home);
-    harness.run_steps(8);
+    harness.press(Key::Tab).run_steps(4);
+    harness.press(Key::Home).run_steps(8);
     let focused = harness
         .query_all_by_role(Role::Article)
         .find(|node| node.accesskit_node().is_focused())
@@ -233,10 +228,8 @@ fn virtualized_keeps_the_rows_in_place() {
 fn escape_leaves_for_the_composer() {
     let mut harness = harness(host(3));
     harness.run_steps(4);
-    harness.key_press(Key::Tab);
-    harness.run_steps(4);
-    harness.key_press(Key::Escape);
-    harness.run_steps(4);
+    harness.press(Key::Tab).run_steps(4);
+    harness.press(Key::Escape).run_steps(4);
     assert_eq!(harness.state().escapes, 1);
 }
 
@@ -289,30 +282,17 @@ fn reports_the_read_position() {
 fn jumps_to_the_latest() {
     let mut harness = harness(host(30));
     harness.run_steps(6);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Jump to latest")
-            .is_none()
-    );
-    harness.key_press(Key::Tab);
-    harness.run_steps(4);
-    harness.key_press(Key::Home);
-    harness.run_steps(8);
+    assert!(!harness.shows(Role::Button, "Jump to latest"));
+    harness.press(Key::Tab).run_steps(4);
+    harness.press(Key::Home).run_steps(8);
     harness.get_by_role_and_label(Role::Button, "Jump to latest");
     harness
         .state_mut()
         .items
         .push(item("new", "Ben", "Fresh news"));
     harness.run_steps(6);
-    harness
-        .get_by_role_and_label(Role::Button, "1 new message")
-        .click();
-    harness.run_steps(8);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "1 new message")
-            .is_none()
-    );
+    harness.click(Role::Button, "1 new message").run_steps(8);
+    assert!(!harness.shows(Role::Button, "1 new message"));
     assert_eq!(focused_label(&harness).as_deref(), Some("Ben"));
 }
 
@@ -364,9 +344,8 @@ fn message_parts() {
     harness.run_steps(2);
     assert_eq!(harness.state().retries, 1);
     harness
-        .get_by_role_and_label(Role::Button, "Quote from Ana Lopez: Hello")
-        .click();
-    harness.run_steps(2);
+        .click(Role::Button, "Quote from Ana Lopez: Hello")
+        .run_steps(2);
     assert_eq!(harness.state().quotes, vec!["1".to_owned()]);
 }
 
@@ -422,15 +401,14 @@ fn rc_chat_transcript_2_7_actions_stay_while_the_pointer_is_on_them() {
     harness.get_by_label("Hello there").hover();
     harness.run_steps(4);
     let bar = harness.get_by_role_and_label(Role::Button, "Copy");
-    let message = harness.get_by_label("Hello there").rect();
+    let message = harness.rect_of_label("Hello there");
     assert!(
         bar.rect().center().y < message.min.y,
         "the bar floats above the bubble"
     );
     bar.hover();
     harness.run_steps(4);
-    harness.get_by_role_and_label(Role::Button, "Copy").click();
-    harness.run_steps(2);
+    harness.click(Role::Button, "Copy").run_steps(2);
     assert_eq!(*harness.state(), 1);
     // Leaving both the message and the bar hides it again.
     harness.event(egui::Event::PointerMoved(egui::pos2(590.0, 290.0)));
@@ -471,13 +449,7 @@ fn sent_question(count: usize) -> Harness<'static, Host> {
 
 fn wheel(harness: &Harness<'_, Host>, delta: f32) {
     harness.event(egui::Event::PointerMoved(egui::pos2(300.0, 150.0)));
-    harness.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: vec2(0.0, delta),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: egui::Modifiers::NONE,
-    });
+    harness.event(wheel_event(vec2(0.0, delta)));
 }
 
 // RC-CHAT-TRANSCRIPT-1.5: the sent message glides to the top, speeding up then slowing down,
@@ -492,11 +464,7 @@ fn glides_the_sent_message_to_the_top() {
         harness.run_steps(1);
         tops.push(top_of(&harness, "My question"));
         if tops.len() == 6 {
-            assert!(
-                harness
-                    .query_by_role_and_label(Role::Button, "Jump to latest")
-                    .is_none()
-            );
+            assert!(!harness.shows(Role::Button, "Jump to latest"));
         }
     }
     let end = *tops.last().unwrap_or(&start);
@@ -640,7 +608,7 @@ fn a_streaming_caret_needs_no_font_for_it() {
 
 /// The top of the newest message, below the view while it is scrolled away.
 fn top_of_note(harness: &Harness<'_, Host>, note: usize) -> f32 {
-    harness.get_by_label(&format!("Note {note}")).rect().top()
+    harness.rect_of_label(&format!("Note {note}")).top()
 }
 
 // RC-CHAT-TRANSCRIPT-3.5: Page Up scrolls towards older messages and Page Down back towards the
@@ -649,21 +617,17 @@ fn top_of_note(harness: &Harness<'_, Host>, note: usize) -> f32 {
 fn page_keys_scroll_both_ways() {
     let mut harness = harness(host(60));
     harness.run_steps(4);
-    harness.key_press(Key::Tab);
-    harness.run_steps(4);
+    harness.press(Key::Tab).run_steps(4);
     let rest = top_of_note(&harness, 59);
     for _ in 0..2 {
-        harness.key_press(Key::PageUp);
-        harness.run_steps(8);
+        harness.press(Key::PageUp).run_steps(8);
     }
     let away = top_of_note(&harness, 59);
     assert!(away > rest + 300.0, "{rest} {away}");
-    harness.key_press(Key::PageDown);
-    harness.run_steps(8);
+    harness.press(Key::PageDown).run_steps(8);
     let back = top_of_note(&harness, 59);
     assert!(back < away - 100.0, "{away} {back}");
-    harness.key_press(Key::PageDown);
-    harness.run_steps(8);
+    harness.press(Key::PageDown).run_steps(8);
     assert!((top_of_note(&harness, 59) - rest).abs() < 1.0);
 }
 
@@ -674,30 +638,21 @@ fn keys_at_the_bottom_keep_following() {
     for key in [Key::End, Key::ArrowDown] {
         let mut harness = harness(host(30));
         harness.run_steps(4);
-        harness.key_press(Key::Tab);
-        harness.run_steps(4);
-        harness.key_press(key);
-        harness.run_steps(4);
+        harness.press(Key::Tab).run_steps(4);
+        harness.press(key).run_steps(4);
         for _ in 0..5 {
             harness.state_mut().items[29]
                 .text
                 .push_str("\nmore\nand more");
             harness.run_steps(3);
         }
-        assert!(
-            harness
-                .query_by_role_and_label(Role::Button, "Jump to latest")
-                .is_none(),
-            "{key:?}"
-        );
+        assert!(!harness.shows(Role::Button, "Jump to latest"), "{key:?}");
     }
     // Leaving the bottom still lets the reply grow out of view.
     let mut harness = harness(host(30));
     harness.run_steps(4);
-    harness.key_press(Key::Tab);
-    harness.run_steps(4);
-    harness.key_press(Key::Home);
-    harness.run_steps(4);
+    harness.press(Key::Tab).run_steps(4);
+    harness.press(Key::Home).run_steps(4);
     harness.get_by_role_and_label(Role::Button, "Jump to latest");
 }
 
@@ -711,9 +666,9 @@ fn a_sent_message_appears_in_its_place() {
         .items
         .push(item("mine", "Ana", "On my way"));
     harness.step();
-    let first = harness.get_by_label("On my way").rect().min.x;
+    let first = harness.rect_of_label("On my way").min.x;
     harness.run_steps(4);
-    let settled = harness.get_by_label("On my way").rect().min.x;
+    let settled = harness.rect_of_label("On my way").min.x;
     assert!((first - settled).abs() < 1.0, "{first} then {settled}");
 }
 
@@ -742,7 +697,7 @@ fn reactions_and_readers_appear_in_their_place() {
     *harness.state_mut() = true;
     harness.step();
     let places = |harness: &Harness<'_, bool>| {
-        ["Two thumbs", "Two readers"].map(|label| harness.get_by_label(label).rect().min.x)
+        ["Two thumbs", "Two readers"].map(|label| harness.rect_of_label(label).min.x)
     };
     let first = places(&harness);
     harness.run_steps(4);
@@ -758,7 +713,7 @@ fn reactions_and_readers_appear_in_their_place() {
 fn a_click_focuses_the_message() {
     let mut harness = harness(host(6));
     harness.run_steps(6);
-    let text = harness.get_by_label("Note 3").rect();
+    let text = harness.rect_of_label("Note 3");
     harness.drag_at(text.left_center());
     harness.step();
     harness.hover_at(text.right_center());
@@ -767,12 +722,10 @@ fn a_click_focuses_the_message() {
     harness.run_steps(3);
     assert!(focused_label(&harness).is_none());
     for _ in 0..2 {
-        harness.get_by_label("Note 3").click();
-        harness.run_steps(6);
+        harness.click_label("Note 3").run_steps(6);
         assert_eq!(focused_label(&harness).as_deref(), Some("Cleo"));
     }
-    harness.key_press(Key::ArrowUp);
-    harness.run_steps(3);
+    harness.press(Key::ArrowUp).run_steps(3);
     assert_eq!(focused_label(&harness).as_deref(), Some("Ben"));
 }
 
@@ -824,7 +777,7 @@ fn in_feed(harness: &Harness<'_, Host>, text: &str) -> (egui::Rect, egui::Rect) 
     let height = harness.state().height;
     (
         egui::Rect::from_min_size(egui::pos2(0.0, 0.0), vec2(600.0, height)),
-        harness.get_by_label(text).rect(),
+        harness.rect_of_label(text),
     )
 }
 
@@ -853,8 +806,7 @@ fn the_unread_bar_counts_and_jumps_to_the_first_unread() {
     let mut harness = harness(host);
     harness.run_steps(6);
     harness.get_by_label_contains("25 unread");
-    harness.get_by_role_and_label(Role::Button, "Jump").click();
-    harness.run_steps(12);
+    harness.click(Role::Button, "Jump").run_steps(12);
     let (feed, note) = in_feed(&harness, "Note 5");
     assert!(
         note.top() >= feed.top() && note.top() < feed.top() + feed.height() / 3.0,
@@ -877,11 +829,7 @@ fn an_inert_log_holds_still_and_reports_nothing() {
     wheel(&harness, 400.0);
     harness.run_steps(6);
     assert!((top_of(&harness, "Note 29") - before).abs() < 0.5);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Jump to latest")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Jump to latest"));
     harness.state_mut().inert = false;
     harness.run_steps(8);
     assert_eq!(harness.state().reads, vec!["m29".to_owned()]);
@@ -951,11 +899,9 @@ fn enter_goes_into_a_message_and_escape_comes_back() {
     host.actions = true;
     let mut harness = harness(host);
     harness.run_steps(6);
-    harness.get_by_label("Note 2").click();
-    harness.run_steps(4);
+    harness.click_label("Note 2").run_steps(4);
     assert_eq!(focused_label(&harness).as_deref(), Some("Ben"));
-    harness.key_press(Key::Enter);
-    harness.run_steps(4);
+    harness.press(Key::Enter).run_steps(4);
     assert!(
         harness
             .query_all_by_role_and_label(Role::Button, "Copy")
@@ -963,8 +909,7 @@ fn enter_goes_into_a_message_and_escape_comes_back() {
         "a control of the message has focus"
     );
     assert_eq!(focused_label(&harness), None);
-    harness.key_press(Key::Escape);
-    harness.run_steps(4);
+    harness.press(Key::Escape).run_steps(4);
     assert_eq!(focused_label(&harness).as_deref(), Some("Ben"));
     assert_eq!(
         harness.state().escapes,
@@ -994,15 +939,10 @@ fn a_pressable_quote_is_a_named_button() {
         );
     harness.run_steps(2);
     harness
-        .get_by_role_and_label(Role::Button, "Quote from Ana: See you at noon")
-        .click();
-    harness.run_steps(2);
+        .click(Role::Button, "Quote from Ana: See you at noon")
+        .run_steps(2);
     assert_eq!(*harness.state(), 1);
-    assert!(
-        harness
-            .query_by_role_and_label(Role::Button, "Quote from Ben: Fine by me")
-            .is_none()
-    );
+    assert!(!harness.shows(Role::Button, "Quote from Ben: Fine by me"));
     harness.get_by_label("Ben: Fine by me");
 }
 
@@ -1050,9 +990,8 @@ fn read_receipts_name_and_list_the_readers() {
     harness.run_steps(2);
     harness.get_by_role_and_label(Role::Button, "Seen by Ana, Ben, and Cleo");
     harness
-        .get_by_role_and_label(Role::Button, "Seen by Ana, Ben and 3 others")
-        .click();
-    harness.run_steps(4);
+        .click(Role::Button, "Seen by Ana, Ben and 3 others")
+        .run_steps(4);
     for name in names {
         assert!(
             harness.query_all_by_label(name).next().is_some(),
@@ -1520,8 +1459,7 @@ fn focused_position(harness: &Harness<'_, Host>) -> Option<usize> {
 fn focus_moves_on_when_its_message_leaves() {
     let mut harness = harness(host(6));
     harness.run_steps(6);
-    harness.get_by_label("Note 4").click();
-    harness.run_steps(6);
+    harness.click_label("Note 4").run_steps(6);
     assert_eq!(focused_position(&harness), Some(5));
     harness.state_mut().items.remove(4);
     harness.run_steps(6);
@@ -1531,8 +1469,7 @@ fn focus_moves_on_when_its_message_leaves() {
     harness.state_mut().items.remove(4);
     harness.run_steps(6);
     assert_eq!(focused_position(&harness), Some(4));
-    harness.key_press(Key::ArrowUp);
-    harness.run_steps(4);
+    harness.press(Key::ArrowUp).run_steps(4);
     assert_eq!(focused_position(&harness), Some(3));
 }
 
@@ -1543,10 +1480,8 @@ fn focus_moves_on_from_a_control_of_a_message_that_leaves() {
     host.actions = true;
     let mut harness = harness(host);
     harness.run_steps(6);
-    harness.get_by_label("Note 2").click();
-    harness.run_steps(6);
-    harness.key_press(Key::Enter);
-    harness.run_steps(4);
+    harness.click_label("Note 2").run_steps(6);
+    harness.press(Key::Enter).run_steps(4);
     assert_eq!(focused_position(&harness), None);
     harness.state_mut().items.remove(2);
     harness.run_steps(6);
@@ -1674,12 +1609,7 @@ fn a_press_stops_the_glide() {
         let mut harness = sent_question(20);
         harness.run_steps(9);
         harness.event(egui::Event::PointerMoved(pressed));
-        harness.event(egui::Event::PointerButton {
-            pos: pressed,
-            button: egui::PointerButton::Primary,
-            pressed: true,
-            modifiers: egui::Modifiers::NONE,
-        });
+        harness.event(primary(pressed, true));
         harness.run_steps(1);
         let at = top_of(&harness, "My question");
         assert!(at > 100.0, "in mid glide: {at}");
