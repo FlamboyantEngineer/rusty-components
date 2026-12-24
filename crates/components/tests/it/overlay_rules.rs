@@ -849,14 +849,18 @@ fn an_acknowledgement_starts_on_its_action() {
 // on its first focus stop.
 #[test]
 fn a_dialog_without_the_wanted_button_starts_on_its_first_stop() {
-    for (wanted, enabled) in [
-        (DialogFocus::Cancel, None),
-        (DialogFocus::Primary, None),
-        (DialogFocus::Primary, Some(false)),
+    for (wanted, enabled, refuses) in [
+        (DialogFocus::Cancel, None, false),
+        (DialogFocus::Cancel, Some(true), true),
+        (DialogFocus::Primary, None, false),
+        (DialogFocus::Primary, Some(false), false),
     ] {
         let mut harness = harness(false, move |ui, open: &mut bool| {
             *open |= ui.add(Button::new("Ask")).clicked();
-            let mut dialog = Dialog::new("d").title("Host").initial_focus(wanted);
+            let mut dialog = Dialog::new("d")
+                .title("Host")
+                .initial_focus(wanted)
+                .dismiss_disabled(refuses);
             if let Some(enabled) = enabled {
                 dialog = dialog.primary_action(DialogAction::new("Go").enabled(enabled));
             }
@@ -869,7 +873,7 @@ fn a_dialog_without_the_wanted_button_starts_on_its_first_stop() {
         assert_eq!(
             focused(&harness).as_deref(),
             Some("Inside"),
-            "{wanted:?} {enabled:?}"
+            "{wanted:?} {enabled:?} {refuses}"
         );
     }
 }
@@ -983,6 +987,36 @@ fn leaving_again_while_a_save_runs_keeps_it() {
     note_commands(&mut harness);
     assert_eq!(harness.state().decisions, [saved, LeaveDecision::Leave]);
     assert_eq!(harness.state().commands, [egui::ViewportCommand::Close]);
+}
+
+// RC-UNSAVED-2.5: Stay and Escape end the question while its save runs; the save's late result
+// leaves nothing, and does not answer the next question.
+#[test]
+fn staying_while_a_save_runs_ends_the_question() {
+    for by_key in [false, true] {
+        let mut harness = harness(Closing::default(), closing);
+        close_window(&mut harness);
+        harness.get_by_label("Save").click();
+        harness.run_steps(PASSES);
+        if by_key {
+            harness.key_press(Key::Escape);
+        } else {
+            harness.get_by_label("Stay").click();
+        }
+        harness.run_steps(PASSES);
+        assert!(!shown(&harness, "Unsaved changes"));
+        let decided = [
+            LeaveDecision::Save(vec!["a".to_owned()]),
+            LeaveDecision::Stay,
+        ];
+        assert_eq!(harness.state().decisions, decided);
+        close_window(&mut harness);
+        assert!(shown(&harness, "Unsaved changes"), "a new request asks");
+        harness.state_mut().finish = true;
+        harness.run_steps(PASSES);
+        assert!(shown(&harness, "Unsaved changes"));
+        assert_eq!(harness.state().decisions, decided, "by key: {by_key}");
+    }
 }
 
 // RC-POPOVER-2.5: a popover closes when its trigger is disabled, by itself or by the region
@@ -1519,8 +1553,9 @@ fn refusing(ui: &mut egui::Ui, kind: &str, open: &mut bool, text: &mut String) {
     let dialog = Dialog::new("host").title("Host");
     let drawer = Drawer::new("host").title("Host");
     match kind {
-        "pending" => {
+        "locked" => {
             dialog
+                .dismiss_disabled(true)
                 .primary_action(DialogAction::new("Save").pending(true))
                 .show(&ctx, open, |ui, _| field(ui));
         }
@@ -1560,7 +1595,7 @@ fn refusing(ui: &mut egui::Ui, kind: &str, open: &mut bool, text: &mut String) {
 #[test]
 fn a_refused_escape_leaves_the_focus_in_the_overlay() {
     for kind in [
-        "pending",
+        "locked",
         "escape",
         "beside",
         "drawer",
@@ -2012,11 +2047,11 @@ fn a_queue_keeps_twenty_passing_toasts() {
     );
 }
 
-// RC-DIALOG-3.1, RC-DIALOG-21.3: Cancel is disabled while an action runs, so a confirmation that
-// opens pending starts at its first stop.
+// RC-DIALOG-2.4, RC-DIALOG-21.3: Cancel still works while an action runs, so a confirmation that
+// opens pending starts on it as well.
 #[test]
 fn a_confirmation_that_opens_pending_has_focus() {
-    for (pending, expected) in [(false, "Cancel"), (true, "Reason")] {
+    for pending in [false, true] {
         let mut harness = harness(true, move |ui, open| {
             ConfirmDialog::new("leave", "Leave?")
                 .pending(pending)
@@ -2026,7 +2061,7 @@ fn a_confirmation_that_opens_pending_has_focus() {
                 .show(ui.ctx(), open);
         });
         harness.run_steps(PASSES);
-        assert_eq!(focused(&harness).as_deref(), Some(expected));
+        assert_eq!(focused(&harness).as_deref(), Some("Cancel"), "{pending}");
     }
 }
 
