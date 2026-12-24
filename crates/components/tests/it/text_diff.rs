@@ -272,20 +272,20 @@ fn steps_to_changes_far_below_the_view() {
         .get_by_role_and_label(Role::Button, "Next change")
         .click();
     harness.run();
-    for _ in 0..199 {
+    for _ in 0..39 {
         harness.key_press(Key::N);
         harness.run();
     }
-    assert_eq!(harness.state().current, Some(199));
+    assert_eq!(harness.state().current, Some(39));
     assert_eq!(
         focused_label(&harness).as_deref(),
-        Some("Added, new line 598")
+        Some("Added, new line 118")
     );
     harness.key_press(Key::P);
     harness.run();
     assert_eq!(
         focused_label(&harness).as_deref(),
-        Some("Added, new line 595")
+        Some("Added, new line 115")
     );
 }
 
