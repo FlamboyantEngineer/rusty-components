@@ -1130,17 +1130,20 @@ fn paint_item(
             if dragging {
                 painter.add(rusty_theme::shadow(theme).as_shape(rect, radius));
             }
-            // Selection deepens the item's own tone (`[data-selected]`), a milestone's too.
-            let ground = if selected {
-                tokens.tint_strong
+            // Selection deepens the item's own tone (`[data-selected]`), a milestone's too, and
+            // the part that is done with it, so progress still reads.
+            let (ground, done) = if selected {
+                (tokens.tint_strong, tokens.tint_solid)
             } else {
-                tokens.tint_subtle
+                (tokens.tint_subtle, tokens.tint_strong)
             };
+            let done_fill = Theme::mix(canvas, fill, done);
             painter.rect_filled(rect, radius, Theme::mix(canvas, fill, ground));
-            if let Some(progress) = item.shown_progress() {
-                let done =
-                    Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height()));
-                painter.rect_filled(done, radius, Theme::mix(canvas, fill, tokens.tint_strong));
+            let done = item.shown_progress().map(|progress| {
+                Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height()))
+            });
+            if let Some(done) = done {
+                painter.rect_filled(done, radius, done_fill);
             }
             let border = if conflict {
                 tokens.danger.color()
@@ -1151,11 +1154,20 @@ fn paint_item(
             // `padding: 0 8px`, the label cut at the bar's end.
             let galley =
                 crate::fit::one_line(ui, &item.label, font, theme.text(), rect.width() - 16.0).0;
-            ui.painter_at(rect).galley(
-                pos2(rect.min.x + 8.0, rect.center().y - galley.size().y / 2.0),
-                galley,
-                theme.text(),
-            );
+            let at = pos2(rect.min.x + 8.0, rect.center().y - galley.size().y / 2.0);
+            let ink = crate::common::better_ink(done_fill, theme.text(), canvas);
+            match done {
+                // A deep part takes the ink that reads on it, the rest of the label its own.
+                Some(done) if ink != theme.text() => {
+                    let ahead = Rect::from_min_max(done.right_top(), rect.max);
+                    let on_done = ui.painter_at(done);
+                    on_done.galley_with_override_text_color(at, galley.clone(), ink);
+                    ui.painter_at(ahead).galley(at, galley, theme.text());
+                }
+                Some(_) | None => {
+                    ui.painter_at(rect).galley(at, galley, theme.text());
+                }
+            }
         }
         TimelineItemKind::Milestone => {
             let center = rect.center();

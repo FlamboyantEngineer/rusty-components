@@ -1215,6 +1215,11 @@ struct Painted {
     dashes: Vec<egui::Color32>,
 }
 
+/// Whether `path` is a dash of an edge: the check of a ticked box is a wider line.
+fn is_dash(path: &egui::epaint::PathShape) -> bool {
+    (path.stroke.width - 1.0).abs() < 0.1
+}
+
 fn painted(draw: impl FnMut(&mut egui::Ui) + 'static) -> (Painted, rusty_components::Theme) {
     let mut harness = Harness::new_ui(draw);
     harness.run();
@@ -1230,6 +1235,11 @@ fn painted(draw: impl FnMut(&mut egui::Ui) + 'static) -> (Painted, rusty_compone
             seen.borders.push(circle.stroke.color);
         } else if let egui::Shape::LineSegment { stroke, .. } = &clipped.shape {
             seen.dashes.push(stroke.color);
+        } else if let egui::Shape::Path(path) = &clipped.shape
+            && let egui::epaint::ColorMode::Solid(color) = path.stroke.color
+            && is_dash(path)
+        {
+            seen.dashes.push(color);
         }
     }
     let theme = rusty_components::Theme::of_ctx(&harness.ctx);
@@ -1301,6 +1311,10 @@ fn dash_ends(draw: impl FnMut(&mut egui::Ui) + 'static) -> Vec<egui::Pos2> {
             }
         } else if let egui::Shape::LineSegment { points, .. } = shape {
             ends.extend(points);
+        } else if let egui::Shape::Path(path) = shape
+            && is_dash(path)
+        {
+            ends.extend(&path.points);
         }
     }
     let mut harness = Harness::new_ui(draw);

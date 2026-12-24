@@ -191,6 +191,7 @@ pub(super) fn append_room(
     let bold = theme.font(size, Weight::Strong).family;
     let colors = MathColors {
         text: format.color,
+        canvas: theme.canvas(),
         danger: theme.tokens.danger.color(),
     };
     let laid = lay_out(ui, id, math.0, size, &bold, colors);

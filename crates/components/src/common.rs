@@ -337,6 +337,25 @@ pub(crate) fn focus_within(ctx: &egui::Context, rect: Option<Rect>) -> bool {
     })
 }
 
+/// The one of `ink` and `other` that contrasts more with `ground`, by the WCAG contrast ratio;
+/// `ink` when they are even.
+#[cfg(any(feature = "data-views", feature = "math"))]
+pub(crate) fn better_ink(ground: Color32, ink: Color32, other: Color32) -> Color32 {
+    fn luminance(color: Color32) -> f32 {
+        let color = egui::Rgba::from(color);
+        0.2126 * color.r() + 0.7152 * color.g() + 0.0722 * color.b()
+    }
+    let contrast = |ink: Color32| {
+        let (one, two) = (luminance(ink), luminance(ground));
+        (one.max(two) + 0.05) / (one.min(two) + 0.05)
+    };
+    if contrast(other) > contrast(ink) {
+        other
+    } else {
+        ink
+    }
+}
+
 /// The closed outline of `rect` with the corners `corner`, for a dashed border.
 pub(crate) fn rect_outline(rect: Rect, corner: CornerRadius) -> Vec<egui::Pos2> {
     let mut points = Vec::new();

@@ -392,3 +392,139 @@ fn styled_letters_have_glyphs() {
         assert!(letters > 2, "{source}");
     }
 }
+
+/// The text runs math draws: their characters, color and place.
+fn runs(harness: &Harness<'_, Shown>) -> Vec<(String, egui::Color32, egui::Pos2)> {
+    let shapes = &harness.output().shapes;
+    let runs = shapes.iter().filter_map(|clipped| {
+        if let egui::Shape::Text(text) = &clipped.shape {
+            let color = text.galley.job.sections.first()?.format.color;
+            Some((text.galley.job.text.clone(), color, text.pos))
+        } else {
+            None
+        }
+    });
+    runs.collect()
+}
+
+// RC-MATH-PREVIEW-1.7: text on a ground the source names draws in the ink that reads there, in
+// light and dark, unless the source names its color too.
+#[test]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "LaTeX groups, not format arguments"
+)]
+fn text_reads_on_a_ground_the_source_names() {
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let color_of = |source: &'static str| {
+            let mut harness = preview(source, 10_000);
+            rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
+            harness.ctx.set_theme(theme);
+            harness.run();
+            let ink = rusty_components::Theme::of_ctx(&harness.ctx);
+            {
+                let drawn = runs(&harness);
+                assert_eq!(drawn[0].0, "c", "{source}");
+                (drawn[0].1, ink)
+            }
+        };
+        let (yellow, ink) = color_of(r"\colorbox{yellow}{c}");
+        let (black, _) = color_of(r"\colorbox{black}{c}");
+        let (dark, light) = if ink.dark {
+            (ink.canvas(), ink.text())
+        } else {
+            (ink.text(), ink.canvas())
+        };
+        assert_eq!(yellow, dark, "{theme:?}: dark ink on yellow");
+        assert_eq!(black, light, "{theme:?}: light ink on black");
+        let red = egui::Color32::RED;
+        let named = r"\textcolor{red}{\colorbox{yellow}{c}}";
+        assert_eq!(color_of(named).0, red, "{theme:?}: named around");
+    }
+}
+
+// RC-MATH-PREVIEW-1.7: on a named ground, a color named inside it stays, and only the rest takes
+// the ink that reads there.
+#[test]
+fn a_color_named_on_a_ground_stays() {
+    let mut harness = Harness::new_ui_state(
+        |ui, _: &mut Shown| {
+            let renderer = |_: &str, _: MathDisplay| {
+                let marked =
+                    "<mrow mathbackground=\"#ff0\"><mi mathcolor=\"#f00\">a</mi><mi>b</mi></mrow>";
+                MathTypeset::Ready(format!("<math>{marked}</math>"))
+            };
+            let _ = MathPreview::new("x").renderer(&renderer).show(ui);
+        },
+        Shown::default(),
+    );
+    rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
+    harness.ctx.set_theme(egui::Theme::Dark);
+    harness.run_steps(3);
+    let dark = rusty_components::Theme::of_ctx(&harness.ctx).canvas();
+    let drawn: Vec<_> = runs(&harness)
+        .into_iter()
+        .map(|run| (run.0, run.1))
+        .collect();
+    let red = egui::Color32::RED;
+    assert_eq!(drawn, [("a".to_owned(), red), ("b".to_owned(), dark)]);
+}
+
+// RC-MATH-PREVIEW-1.1: a bold letter the bold face lacks is drawn twice, a little apart; one it
+// has, and a plain one, once.
+#[test]
+fn bold_letters_without_a_bold_face_are_thickened() {
+    let copies = |source: &'static str| {
+        let mut harness = preview(source, 10_000);
+        rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
+        harness.run_steps(3);
+        let xs: Vec<f32> = runs(&harness).into_iter().map(|(_, _, at)| at.x).collect();
+        let spread = xs.iter().fold(0.0, |most: f32, x| most.max(x - xs[0]));
+        (xs.len(), spread)
+    };
+    let (count, spread) = copies(r"\mathbf{\Sigma}");
+    assert_eq!(count, 2);
+    assert!((0.5..1.5).contains(&spread), "{spread}");
+    assert_eq!(copies(r"\boldsymbol{\alpha}").0, 2);
+    assert_eq!(copies(r"\Sigma").0, 1);
+    assert_eq!(copies(r"\mathbf{\Lambda}").0, 1, "the bold face has it");
+    assert_eq!(copies(r"\mathbf{A}").0, 1, "the bold face has it");
+}
+
+// RC-MATH-PREVIEW-1.1: script, Fraktur and double-struck letters, and the variants of Greek ones,
+// draw as themselves where the host draws the glyphs its fonts lack, as a browser does.
+#[test]
+fn ornate_letters_draw_where_the_host_has_them() {
+    use egui::{GlyphBitmap, GlyphRasterizer, RasterizedGlyph};
+    let source = r"\mathfrak{C} \mathcal{B} \mathbb{E} \phi \mathfrak{x}";
+    let letters = |harness: &Harness<'_, Shown>| -> String {
+        let runs = runs(harness).into_iter();
+        runs.map(|(text, _, _)| text).collect()
+    };
+    let mut plain = preview(source, 10_000);
+    rusty_theme::install(&plain.ctx, rusty_theme::Flavor::Reference);
+    plain.run_steps(3);
+    assert_eq!(letters(&plain), "CBE\u{3c6}x");
+
+    let mut harness = preview(source, 10_000);
+    rusty_theme::install(&harness.ctx, rusty_theme::Flavor::Reference);
+    // Draws every letter but the Fraktur x, which it lacks too.
+    harness
+        .ctx
+        .add_glyph_rasterizer(GlyphRasterizer::new("test", |request| {
+            let known = "\u{212d}\u{212c}\u{1d53c}\u{3d5}".contains(request.cluster);
+            known.then(|| RasterizedGlyph {
+                bitmap: GlyphBitmap {
+                    image: egui::ColorImage::filled([8, 8], egui::Color32::WHITE),
+                    offset_px: egui::vec2(0.0, -8.0),
+                    is_color: false,
+                },
+                advance_px: 9.0,
+            })
+        }));
+    harness
+        .ctx
+        .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+    harness.run_steps(3);
+    assert_eq!(letters(&harness), "\u{212d}\u{212c}\u{1d53c}\u{3d5}x");
+}

@@ -38,7 +38,8 @@ caller attributes.
 - **1.6** `read_only` draws no composer, no Resolve and no comment menus.
 - **1.7** `error` shows an inline error after the comments and activity.
 - **1.8** `selected` lifts the thread onto the raised surface with the shared shadow (a resolved one
-  keeps the canvas under it); `ReplyOptions.only_when_selected` shows the composer only then.
+  keeps the canvas under it) and marks it with a short accent bar, 3 px wide, at the start of its
+  padding, which shows in dark too, where the shadow hardly does; `ReplyOptions.only_when_selected` shows the composer only then.
 - **1.9** A thread with no comments labels its composer "Add a comment" and its button "Comment";
   otherwise both read "Reply". `ReplyOptions.label` and `submit_label` override them.
 - **1.10** `indent_replies` indents every reply 32 px under the opening comment.

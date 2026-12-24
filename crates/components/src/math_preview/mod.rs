@@ -134,10 +134,13 @@ pub(crate) fn lay_out(
         [Arc::as_ptr(math).addr(), Arc::as_ptr(&probe).addr()],
         [size.to_bits(), ui.ctx().pixels_per_point().to_bits()],
         bold,
-        [colors.text, colors.danger],
+        [colors.text, colors.canvas, colors.danger],
     );
+    let probes = ui.ctx().missing_glyph_policy() == egui::MissingGlyphPolicy::Tofu;
     memo(ui.ctx(), id, &inputs, || KeptLayout {
-        laid: Arc::new(ui.fonts_mut(|fonts| layout_math(fonts, math, size, bold.clone(), colors))),
+        laid: ui.fonts_mut(|fonts| {
+            Arc::new(layout_math(fonts, math, size, bold.clone(), colors, probes))
+        }),
         _math: Arc::clone(math),
         _probe: Arc::clone(&probe),
     })
@@ -322,6 +325,7 @@ impl<'a> MathPreview<'a> {
         let bold = theme.font(size, Weight::Strong).family;
         let colors = MathColors {
             text: ui.visuals().text_color(),
+            canvas: theme.canvas(),
             danger: tokens.danger.color(),
         };
         let laid = lay_out(ui, id.with("laid"), math, size, &bold, colors);
@@ -416,6 +420,7 @@ mod tests {
             let size = theme.tokens.font_size_md * 1.1;
             let colors = MathColors {
                 text: ui.visuals().text_color(),
+                canvas: theme.canvas(),
                 danger: theme.tokens.danger.color(),
             };
             // Asking as the preview does answers what it kept.

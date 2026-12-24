@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use egui::{
-    Align2, CornerRadius, CursorIcon, Galley, Id, Rect, Response, Role, Sense, Stroke, StrokeKind,
-    Ui, Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
+    Align2, CornerRadius, CursorIcon, Galley, Id, Rect, Response, Role, Sense, Shape, Stroke,
+    StrokeKind, Ui, Vec2, Widget, WidgetInfo, WidgetText, pos2, vec2,
 };
 use rusty_theme::{Size, Theme, Weight};
 
@@ -407,8 +407,8 @@ pub(crate) fn paint_radio_mark(
         };
         painter.circle_filled(rect.center(), side / 2.0, fade(theme.canvas()));
         let stroke = Stroke::new(width, fade(border));
-        let radius = side / 2.0 - width / 2.0;
         if look.read_only {
+            let radius = side / 2.0 - width / 2.0;
             // `border-style: dashed` around the ring.
             let points: Vec<_> = (0..=32)
                 .map(|step| {
@@ -418,7 +418,8 @@ pub(crate) fn paint_radio_mark(
                 .collect();
             painter.extend(egui::Shape::dashed_line(&points, stroke, 2.0, 2.0));
         } else {
-            painter.circle_stroke(rect.center(), radius, stroke);
+            // egui strokes a circle outside its radius, so the ring keeps to the mark.
+            painter.circle_stroke(rect.center(), side / 2.0 - width, stroke);
         }
     }
     CornerRadius::from((side / 2.0) as u8)
@@ -503,6 +504,44 @@ pub(crate) fn switch_size(size: Size) -> (f32, f32, f32) {
     }
 }
 
+/// `border-style: dashed` along a pill whose stroke's middle is `rect`: dashes about 3 pixels long
+/// and as far apart, a whole number of them all the way round, each one bent line.
+fn dashed_pill(rect: Rect, stroke: Stroke) -> Vec<Shape> {
+    // Short enough that a piece of the smallest arc looks round.
+    const PIECE: f32 = 0.5;
+    let radius = rect.height() / 2.0;
+    let straight = (rect.width() - rect.height()).max(0.0);
+    let arc = std::f32::consts::PI * radius;
+    let length = 2.0 * (straight + arc);
+    // The point `at` pixels clockwise from the left end of the top edge.
+    let point = |at: f32| {
+        let (half, side) = if at < straight + arc {
+            (at, 1.0)
+        } else {
+            (at - straight - arc, -1.0)
+        };
+        let offset = if half < straight {
+            vec2(half - straight / 2.0, -radius)
+        } else {
+            let (sin, cos) = ((half - straight) / radius).sin_cos();
+            vec2(straight / 2.0 + radius * sin, -radius * cos)
+        };
+        rect.center() + side * offset
+    };
+    let count = (length / 6.0).round().max(1.0);
+    let dash = length / count / 2.0;
+    let pieces = (dash / PIECE).ceil().max(1.0);
+    (0..count as usize)
+        .map(|index| {
+            let start = index as f32 * dash * 2.0;
+            let points = (0..=pieces as usize)
+                .map(|piece| point(start + dash * piece as f32 / pieces))
+                .collect();
+            Shape::line(points, stroke)
+        })
+        .collect()
+}
+
 /// What a switch shows; `on` is `None` while its value is unset.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SwitchLook {
@@ -537,9 +576,18 @@ pub(crate) fn paint_switch(
     let fill = if on { theme.accent() } else { theme.surface() };
     let painter = ui.painter();
     let corner = rusty_theme::radius(track.height() / 2.0);
-    painter.rect_filled(track, corner, fade(fill));
     let stroke = Stroke::new(1.0, fade(border));
-    paint_border(painter, track, corner, stroke, look.read_only);
+    if look.read_only {
+        // The dashes of an on track share its fill's color: the fill keeps a pixel inside them,
+        // so they show on either ground.
+        let ground = if on { track.shrink(2.0) } else { track };
+        let ground_corner = rusty_theme::radius(ground.height() / 2.0);
+        painter.rect_filled(ground, ground_corner, fade(fill));
+        painter.extend(dashed_pill(track.shrink(0.5), stroke));
+    } else {
+        // One shape: the edge of a disabled track lies beside its see-through fill, not over it.
+        painter.rect(track, corner, fade(fill), stroke, StrokeKind::Inside);
+    }
     // `.ui-switch[data-pressed]`.
     if response.is_pointer_button_down_on() && !look.read_only {
         paint_focus_inset(painter, track, corner, theme);

@@ -107,6 +107,11 @@ enum Swiping {
     No,
 }
 
+/// The bar under the current thumbnail, as thick as a selected tab's
+/// (`.ui-tabs__indicator { height: 2px }`), and the gap above it.
+const BAR: f32 = 2.0;
+const BAR_GAP: f32 = 3.0;
+
 /// The thumbnail painter of [`Carousel::thumbnails`].
 type ThumbnailFn<'a> = Box<dyn Fn(&mut Ui, usize) + 'a>;
 
@@ -521,9 +526,12 @@ impl<'a> Carousel<'a> {
             vec2(10.0, 10.0)
         }; // .ui-carousel__dot 10px
         let gap = 8.0; // .ui-carousel__pagination gap: 8px
+        // The bar under the current thumbnail, and its room.
+        let under = if thumbnails { BAR_GAP + BAR } else { 0.0 };
         let pickers = count.saturating_sub(per_page) + 1;
         let total = pickers as f32 * size.x + (pickers.saturating_sub(1)) as f32 * gap;
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::hover());
+        let (row, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), size.y + under), Sense::hover());
         let mut x = row.center().x - total / 2.0;
         let group = ui.interact(row, id.with("pickers"), Sense::hover());
         crate::common::access::widget_info(&group, &|| {
@@ -553,6 +561,13 @@ impl<'a> Carousel<'a> {
                 } else {
                     0.7
                 };
+                if current {
+                    let bar = Rect::from_min_size(
+                        pos2(rect.min.x, rect.max.y + BAR_GAP),
+                        vec2(rect.width(), BAR),
+                    );
+                    painter.rect_filled(bar, rusty_theme::radius(BAR / 2.0), theme.accent());
+                }
                 let mut child = ui.new_child(
                     UiBuilder::new()
                         .max_rect(rect)

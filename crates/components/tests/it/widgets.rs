@@ -1244,3 +1244,190 @@ fn a_picked_ring_thickens() {
         "passes between: {inner:?}"
     );
 }
+
+/// The outer width of every circle painted in `color`, filled or as a ring.
+fn circle_widths<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<f32> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Circle(circle) = &clipped.shape {
+                if circle.fill == color {
+                    Some(circle.radius * 2.0)
+                } else if circle.stroke.color == color && circle.stroke.width > 0.0 {
+                    // egui strokes a circle outside its radius.
+                    Some((circle.radius + circle.stroke.width) * 2.0)
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-CHOICE-1.2: a picked radio's disc and an unpicked one's ring are both as wide as the mark, at
+// every size.
+#[test]
+fn a_radio_is_as_wide_picked_as_not() {
+    use rusty_components::Size;
+    for size in Size::ALL {
+        let mut harness = Harness::new_ui(move |ui| {
+            let mut fruit = 0;
+            ui.add(Radio::new(&mut fruit, 0, "Apple").size(size));
+            ui.add(Radio::new(&mut fruit, 1, "Banana").size(size));
+        });
+        harness.run();
+        let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+        let side = size.mark_size(theme.tokens);
+        assert_eq!(circle_widths(&harness, theme.accent()), [side], "{size:?}");
+        let ring = circle_widths(&harness, theme.border_strong());
+        assert_eq!(ring, [side], "{size:?}");
+    }
+}
+
+/// The rectangles painted within `track`, in order.
+fn track_shapes<S>(harness: &Harness<'_, S>, track: egui::Rect) -> Vec<egui::epaint::RectShape> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Rect(rect) = &clipped.shape
+                && track.contains_rect(rect.rect)
+            {
+                Some(rect.clone())
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-SWITCH-1.2: a disabled track is one see-through shape, so its edge is no darker than its fill.
+#[test]
+fn a_disabled_switch_has_no_darker_edge() {
+    let mut harness = Harness::new_ui(|ui| {
+        ui.add_enabled(false, Switch::new(&mut true, "Alerts"));
+    });
+    harness.run();
+    let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+    let row = harness.get_by_role_and_label(Role::Switch, "Alerts").rect();
+    let shapes = track_shapes(&harness, row.shrink2(egui::vec2(0.0, 2.0)));
+    assert_eq!(shapes.len(), 1, "no edge over the fill: {shapes:?}");
+    assert_eq!(shapes[0].stroke.color, shapes[0].fill);
+    assert!(shapes[0].fill.a() < theme.accent().a(), "{shapes:?}");
+}
+
+/// The lines painted in `color`: the points of each.
+fn lines_in<S>(harness: &Harness<'_, S>, color: egui::Color32) -> Vec<Vec<egui::Pos2>> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Path(path) = &clipped.shape
+                && path.stroke.color == egui::epaint::ColorMode::Solid(color)
+            {
+                Some(path.points.clone())
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// RC-SWITCH-1.3: a read-only switch is edged in dashes that follow its rounded ends, with a gap
+// between them and the fill of one that is on.
+#[test]
+fn a_read_only_switch_dashes_along_its_pill() {
+    use rusty_components::{BooleanField, BooleanVariant, Size};
+    for size in Size::ALL {
+        for on in [false, true] {
+            let mut harness = Harness::new_ui(move |ui| {
+                let _ = BooleanField::new("Alerts", &mut Some(on))
+                    .variant(BooleanVariant::Switch)
+                    .size(size)
+                    .read_only(true)
+                    .show(ui);
+            });
+            harness.run();
+            let theme = rusty_components::Theme::of_ctx(&harness.ctx);
+            let (edge, fill) = if on {
+                (theme.accent(), theme.accent())
+            } else {
+                (theme.border_strong(), theme.surface())
+            };
+            let dashes = lines_in(&harness, edge);
+            assert!(dashes.len() >= 8, "{size:?} {on}: {} dashes", dashes.len());
+            let points: Vec<egui::Pos2> = dashes.iter().flatten().copied().collect();
+            let middle = egui::Rect::from_points(&points);
+            let radius = middle.height() / 2.0;
+            for point in &points {
+                let core = point
+                    .x
+                    .clamp(middle.left() + radius, middle.right() - radius);
+                let away = point.distance(egui::pos2(core, middle.center().y));
+                assert!(
+                    (away - radius).abs() < 0.2,
+                    "{size:?} {on}: {point:?} is on the pill {middle:?}"
+                );
+            }
+            // Each dash is followed by a gap as long as itself.
+            let first = dashes[0].last().copied().unwrap_or_default();
+            let gap = first.distance(dashes[1][0]);
+            assert!((2.0..4.0).contains(&gap), "{size:?} {on}: a gap of {gap}");
+            let track = track_shapes(&harness, middle.expand(1.0));
+            assert_eq!(track.len(), 1, "{size:?} {on}: {track:?}");
+            assert_eq!(track[0].fill, fill);
+            let inside = track[0].rect.left() - middle.left();
+            assert_eq!(
+                inside > 1.0,
+                on,
+                "{size:?} {on}: the fill starts {inside} in"
+            );
+        }
+    }
+}
+
+// RC-CAROUSEL-1.3: the current thumbnail, and it alone, stands over an accent bar as wide as it,
+// which moves with the choice.
+#[test]
+fn an_accent_bar_marks_the_current_thumbnail() {
+    let mut harness = Harness::new_ui_state(
+        |ui, index: &mut usize| {
+            let _ = Carousel::new("views", "Views", 3)
+                .index(index)
+                .thumbnails(|_, _| {})
+                .show(ui, |ui, _| {
+                    ui.label("View");
+                });
+        },
+        0,
+    );
+    harness.run();
+    let accent = rusty_components::Theme::of_ctx(&harness.ctx).accent();
+    for slide in ["Slide 1", "Slide 3"] {
+        harness.get_by_role_and_label(Role::Button, slide).click();
+        harness.run();
+        let picture = harness.get_by_role_and_label(Role::Button, slide).rect();
+        let shapes = &harness.output().shapes;
+        let bars: Vec<egui::Rect> = shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let egui::Shape::Rect(bar) = &clipped.shape
+                    && bar.fill == accent
+                {
+                    Some(bar.rect)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(bars.len(), 1, "{slide}: {bars:?}");
+        assert_eq!(bars[0].x_range(), picture.x_range(), "{slide}");
+        assert!(bars[0].top() > picture.bottom(), "{slide}: under it");
+    }
+}
