@@ -30,7 +30,7 @@ use crate::{
         paint_focus_halo,
     },
     strings,
-    zoom_control::{DEFAULT_ZOOM_LEVELS, find_next_zoom_level},
+    zoom_control::{DEFAULT_ZOOM_LEVELS, find_next_zoom_level, zoom_key},
 };
 
 /// `.ui-diagram-canvas__viewport { background-size: 20px 20px }`.
@@ -1222,16 +1222,7 @@ fn node_key(ui: &Ui, editing: bool) -> Option<NodeKey> {
         if input.consume_key(Modifiers::NONE, Key::Escape) {
             return Some(NodeKey::Cancel);
         }
-        if input.consume_key(Modifiers::NONE, Key::Plus)
-            || input.consume_key(Modifiers::NONE, Key::Equals)
-            || input.consume_key(Modifiers::SHIFT, Key::Equals)
-        {
-            return Some(NodeKey::Zoom(true));
-        }
-        if input.consume_key(Modifiers::NONE, Key::Minus) {
-            return Some(NodeKey::Zoom(false));
-        }
-        None
+        zoom_key(input, Modifiers::NONE).map(NodeKey::Zoom)
     })
 }
 

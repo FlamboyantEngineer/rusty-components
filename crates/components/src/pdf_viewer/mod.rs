@@ -32,7 +32,7 @@ use crate::feedback::{Banner, InlineError};
 use crate::number_field::{Decimal, NumberField};
 use crate::text_field::{TextField, TextFieldType};
 use crate::theme::radius;
-use crate::zoom_control::{ZoomControl, find_next_zoom_level};
+use crate::zoom_control::{ZoomControl, find_next_zoom_level, zoom_key};
 use crate::{Button, Glyph, LabelLayout, LoadingRegion, Tone, Variant};
 
 use engine::{Done, Engine, OpenError, RenderKey};
@@ -1436,20 +1436,14 @@ impl<'a> PdfViewer<'a> {
             .is_some_and(|focused| rect.contains_rect(focused.rect));
         if focus_inside {
             let step = |up: bool| find_next_zoom_level(levels, applied, up);
-            let (zoom_in, zoom_out, reset) = ctx.input_mut(|input| {
+            let (zoom, reset) = ctx.input_mut(|input| {
                 let command = egui::Modifiers::COMMAND;
-                let plus = input.consume_key(command, Key::Plus)
-                    || input.consume_key(command, Key::Equals)
-                    || input.consume_key(command | egui::Modifiers::SHIFT, Key::Plus)
-                    || input.consume_key(command | egui::Modifiers::SHIFT, Key::Equals);
-                let minus = input.consume_key(command, Key::Minus);
-                let zero = input.consume_key(command, Key::Num0);
-                (plus, minus, zero)
+                (
+                    zoom_key(input, command),
+                    input.consume_key(command, Key::Num0),
+                )
             });
-            if zoom_in && let Some(level) = step(true) {
-                self.request_zoom(inner, PdfZoom::Percent(level));
-            }
-            if zoom_out && let Some(level) = step(false) {
+            if let Some(level) = zoom.and_then(step) {
                 self.request_zoom(inner, PdfZoom::Percent(level));
             }
             if reset {
