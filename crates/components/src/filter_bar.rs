@@ -11,6 +11,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::{accesskit_node, widget_info};
 use crate::common::memory;
+use crate::common::part::slice_part;
 use crate::fit::one_line_job;
 use crate::{
     Button, DropdownMenu, FilterCondition, FilterField, Glyph, Popover, Variant,
@@ -176,9 +177,7 @@ impl<'a> FilterBar<'a> {
                         .iter()
                         .enumerate()
                         .map(|(index, condition)| {
-                            conditions
-                                .get(..index)
-                                .unwrap_or_default()
+                            slice_part(conditions, ..index)
                                 .iter()
                                 .filter(|other| other.field == condition.field)
                                 .count()

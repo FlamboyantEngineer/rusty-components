@@ -14,6 +14,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
+use crate::common::part::slice_part;
 use crate::common::sort::OrderOnce as _;
 use crate::{
     Placement, PlacementAlign,
@@ -108,11 +109,9 @@ fn is_word_start(label: &[char], index: usize) -> bool {
 fn gaps_from(lower: &[char], query: &[char], first: usize) -> Option<usize> {
     let mut gaps = 0;
     let mut at = first + 1;
-    for character in query.get(1..).unwrap_or_default() {
+    for character in slice_part(query, 1..) {
         let found = at
-            + lower
-                .get(at..)
-                .unwrap_or_default()
+            + slice_part(lower, at..)
                 .iter()
                 .position(|c| c == character)?;
         if found > at {

@@ -12,6 +12,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::accesskit_node;
 use crate::common::memory;
+use crate::common::part::slice_part;
 use crate::{
     Avatar, Badge, Button, CommentComposer, CommentComposerImagesResponse, CommentFormat,
     CommentImageData, CommentMention, CommentText, ConfirmDialog, ConfirmOutcome, DropdownMenu,
@@ -1065,16 +1066,12 @@ impl<'a> CommentThread<'a> {
             Some(limit) if !memory.show_all && comments.len().saturating_sub(1) > limit => {
                 let start = 1;
                 let end = comments.len() - limit;
-                let busy = comments
-                    .get(start..end)
-                    .unwrap_or_default()
-                    .iter()
-                    .any(|c| {
-                        memory.editors.contains_key(&c.id)
-                            || memory.confirm.as_deref() == Some(c.id.as_str())
-                            || memory.deleting.as_deref() == Some(c.id.as_str())
-                            || self.highlighted == Some(c.id.as_str())
-                    });
+                let busy = slice_part(comments, start..end).iter().any(|c| {
+                    memory.editors.contains_key(&c.id)
+                        || memory.confirm.as_deref() == Some(c.id.as_str())
+                        || memory.deleting.as_deref() == Some(c.id.as_str())
+                        || self.highlighted == Some(c.id.as_str())
+                });
                 if busy {
                     memory.show_all = true;
                     None

@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::common::flag;
+use crate::common::part::slice_part;
 use crate::text_match::{MatchOptions, split_match_terms, terms_matcher};
 
 use super::TreeNode;
@@ -137,7 +138,7 @@ pub(crate) fn propagate(visits: &[Visit<'_>], selected: &mut BTreeSet<String>, i
         return;
     };
     let end = visits.get(at).map_or(at, |visit| visit.end);
-    let branch = visits.get(at..end).unwrap_or_default().iter().enumerate();
+    let branch = slice_part(visits, at..end).iter().enumerate();
     for (place, Visit { node, .. }) in branch {
         if place > 0 && node.disabled {
             continue;

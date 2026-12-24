@@ -9,6 +9,7 @@ use rusty_theme::{Theme, Weight};
 
 use crate::common::access::accesskit_node;
 use crate::common::memory;
+use crate::common::part::str_part;
 use crate::{
     Glyph, HoverCard, Link,
     common::{focus_visible, paint_focus_halo},
@@ -430,20 +431,13 @@ pub(crate) fn split_citation_markers(text: &str, count: usize) -> Vec<CitationPi
     let mut pieces = Vec::new();
     let mut from = 0;
     let mut at = 0;
-    while let Some(open) = text
-        .get(at..)
-        .unwrap_or_default()
-        .find('[')
-        .map(|offset| at + offset)
-    {
-        match read_marker(text.get(open + 1..).unwrap_or_default()) {
+    while let Some(open) = str_part(text, at..).find('[').map(|offset| at + offset) {
+        match read_marker(str_part(text, open + 1..)) {
             Some((numbers, length)) => {
                 let end = open + 1 + length;
                 if numbers.iter().all(|number| (1..=count).contains(number)) {
                     if open > from {
-                        pieces.push(CitationPiece::Text(
-                            text.get(from..open).unwrap_or_default(),
-                        ));
+                        pieces.push(CitationPiece::Text(str_part(text, from..open)));
                     }
                     pieces.push(CitationPiece::Marker(numbers));
                     from = end;
@@ -454,7 +448,7 @@ pub(crate) fn split_citation_markers(text: &str, count: usize) -> Vec<CitationPi
         }
     }
     if from < text.len() {
-        pieces.push(CitationPiece::Text(text.get(from..).unwrap_or_default()));
+        pieces.push(CitationPiece::Text(str_part(text, from..)));
     }
     pieces
 }
@@ -473,7 +467,7 @@ fn read_marker(rest: &str) -> Option<(Vec<usize>, usize)> {
         if digits == 0 || digits > 4 {
             return None;
         }
-        numbers.push(rest.get(start..at).unwrap_or_default().parse().ok()?);
+        numbers.push(str_part(rest, start..at).parse().ok()?);
         while matches!(bytes.get(at), Some(b' ' | b'\t')) {
             at += 1;
         }

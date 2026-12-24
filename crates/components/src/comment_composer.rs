@@ -9,6 +9,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::accesskit_node;
 use crate::common::memory;
+use crate::common::part::str_part;
 use crate::common::sort::OrderOnce as _;
 use crate::common::text_edit::char_to_byte;
 use crate::{
@@ -592,7 +593,7 @@ impl<'a> CommentComposer<'a> {
                     && let Ok(token) = crate::serialize_mention(&candidate)
                 {
                     let after = at + token.len() + 1;
-                    let inserted = spaced(token, draft.get(caret..).unwrap_or_default());
+                    let inserted = spaced(token, str_part(&draft, caret..));
                     draft.replace_range(at..caret, &inserted);
                     set_caret(ui, control_id, &draft, after);
                     memory.active = None;
@@ -943,22 +944,18 @@ fn mention_tokens(text: &str) -> Vec<Token> {
 /// The `@` query at `caret`: the byte offset of its `@` and the text typed after it, when the
 /// `@` starts a line or follows a space and no quoting covers it (RC-COMMENT-COMPOSER-2.1).
 fn mention_query(text: &str, caret: usize) -> Option<(usize, String)> {
-    let line_start = text
-        .get(..caret)
-        .unwrap_or_default()
-        .rfind('\n')
-        .map_or(0, |i| i + 1);
-    let line = text.get(line_start..caret).unwrap_or_default();
+    let line_start = str_part(text, ..caret).rfind('\n').map_or(0, |i| i + 1);
+    let line = str_part(text, line_start..caret);
     // The last `@` that starts a word; a query may hold spaces (`@Ana Lo`).
     let mut found = None;
     for (i, _) in line.match_indices('@') {
-        let starts = i == 0 || line.get(..i).unwrap_or_default().ends_with([' ', '\t']);
+        let starts = i == 0 || str_part(line, ..i).ends_with([' ', '\t']);
         if starts {
             found = Some(i);
         }
     }
     let at = line_start + found?;
-    let query = text.get(at + 1..caret).unwrap_or_default();
+    let query = str_part(text, at + 1..caret);
     if query.contains(['[', ']', '(', ')', '@']) || query.starts_with(' ') {
         return None;
     }
@@ -1003,7 +1000,7 @@ mod tests {
         let shown: String = tokens[0]
             .shown
             .iter()
-            .map(|r| text.get(r.clone()).unwrap_or_default())
+            .map(|r| str_part(text, r.clone()))
             .collect();
         assert_eq!(shown, "A]b");
         assert_eq!(tokens[0].label, "A]b");

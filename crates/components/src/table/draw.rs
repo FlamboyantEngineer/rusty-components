@@ -29,6 +29,7 @@ use super::{
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::memory;
+use crate::common::part::slice_part;
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     ColumnAlign, DragTrigger, DropPosition, DropdownMenu, EmptyState, EmptyVariant, Glyph,
@@ -444,10 +445,7 @@ fn present<'a, T>(
             } else {
                 let start = (shown - 1) * size;
                 let end = (start + size).min(roots.len());
-                (
-                    roots.get(start.min(end)..end).unwrap_or_default(),
-                    Some(pages),
-                )
+                (slice_part(roots, start.min(end)..end), Some(pages))
             }
         }
     };
@@ -2766,12 +2764,7 @@ impl<'r, 'a, T> Run<'r, 'a, T> {
         let line = Stroke::new(1.0, theme.border());
         for (at, &(group, first, count)) in order {
             let left = rect.left() + self.lane_left(first);
-            let width: f32 = self
-                .widths
-                .get(first..first + count)
-                .unwrap_or_default()
-                .iter()
-                .sum();
+            let width: f32 = slice_part(&self.widths, first..first + count).iter().sum();
             let cell = Rect::from_min_size(pos2(left, rect.top()), vec2(width, rect.height()));
             self.paint_surface(ui, cell, cell.bottom() - 0.5);
             // A border between a group and its neighbours.

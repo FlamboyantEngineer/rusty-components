@@ -13,6 +13,7 @@ use egui::{
 
 use super::markup::MathElement;
 use crate::color::Rgba;
+use crate::common::part::{slice_part, str_part};
 
 /// Script sizes shrink by MathML's `scriptsizemultiplier`.
 const SCRIPT_SCALE: f32 = 0.71;
@@ -1016,8 +1017,8 @@ impl Layout<'_, '_> {
                 })
                 .collect()
         };
-        let post = pairs(self, children.get(1..split).unwrap_or_default());
-        let pre = pairs(self, children.get(split + 1..).unwrap_or_default());
+        let post = pairs(self, slice_part(children, 1..split));
+        let pre = pairs(self, slice_part(children, split + 1..));
         let metrics = MathBox {
             ascent: base.ascent,
             descent: base.descent,
@@ -1759,8 +1760,8 @@ fn length(value: &str, style: &Style) -> Option<f32> {
     let split = value
         .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+')))
         .unwrap_or(value.len());
-    let number: f32 = value.get(..split).unwrap_or_default().parse().ok()?;
-    let points = match value.get(split..).unwrap_or_default() {
+    let number: f32 = str_part(value, ..split).parse().ok()?;
+    let points = match str_part(value, split..) {
         "em" | "" => number * em,
         "ex" => number * em * X_HEIGHT,
         "px" => number,

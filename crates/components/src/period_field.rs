@@ -11,6 +11,7 @@ use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::keys::removal_pressed;
 use crate::common::memory;
+use crate::common::part::str_part;
 use crate::{
     Date, FieldReport, Issue, Placement, PlacementAlign, Validation, Validity,
     common::{focus_visible, galley, paint_focus_halo, press::pressed_within},
@@ -128,10 +129,11 @@ impl PeriodGranularity {
     /// `Mar` or `2026`.
     fn short_name(self, index: i64) -> String {
         match self {
-            Self::Month => crate::date::month_name(index.rem_euclid(12) as u32 + 1)
-                .get(..3)
-                .unwrap_or_default()
-                .to_owned(),
+            Self::Month => str_part(
+                crate::date::month_name(index.rem_euclid(12) as u32 + 1),
+                ..3,
+            )
+            .to_owned(),
             Self::Year => index.to_string(),
         }
     }

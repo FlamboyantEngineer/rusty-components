@@ -1,6 +1,8 @@
 //! Code 128 (ISO/IEC 15417): symbol values, code set changes, the check symbol and the bar
 //! patterns (ui-components `code-128.ts`; RC-BARCODE-1.2).
 
+use crate::common::part::slice_part;
+
 /// The bar and space widths of symbol values 0 to 106, in modules; 106 is the stop pattern.
 #[rustfmt::skip]
 const PATTERNS: [&str; 107] = [
@@ -57,7 +59,7 @@ fn count_digits(text: &[u8], from: usize) -> usize {
 /// Code set A holds the control characters and B the lower case: the first of them ahead
 /// decides.
 fn choose_letter_set(text: &[u8], from: usize) -> CodeSet {
-    for &code in text.get(from..).unwrap_or_default() {
+    for &code in slice_part(text, from..) {
         if code < 32 {
             return CodeSet::A;
         }

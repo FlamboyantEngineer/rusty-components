@@ -1,6 +1,7 @@
 //! Find and replace in the source (RC-CODE-EDITOR-7): the places a literal query occurs, ignoring
 //! case, and the edits that replace them.
 
+use crate::common::part::str_part;
 use std::ops::Range;
 
 use super::indent::Edit;
@@ -10,7 +11,7 @@ use super::edit::edit;
 /// Where a match of `needle` (lowercase) starting at `start` ends, if one does.
 fn match_end(source: &str, start: usize, needle: &[char]) -> Option<usize> {
     let mut matched = 0;
-    for (at, c) in source.get(start..).unwrap_or_default().char_indices() {
+    for (at, c) in str_part(source, start..).char_indices() {
         for lower in c.to_lowercase() {
             if needle.get(matched) != Some(&lower) {
                 return None;
@@ -38,9 +39,7 @@ pub(crate) fn find_matches(source: &str, query: &str) -> Vec<Range<usize>> {
             matches.push(at..end);
             at = end;
         } else {
-            at += source
-                .get(at..)
-                .unwrap_or_default()
+            at += str_part(source, at..)
                 .chars()
                 .next()
                 .map_or(1, char::len_utf8);
@@ -69,7 +68,7 @@ pub(crate) fn replace_all(source: &str, matches: &[Range<usize>], with: &str) ->
     let mut text = String::new();
     let mut at = first;
     for range in matches {
-        text.push_str(source.get(at..range.start).unwrap_or_default());
+        text.push_str(str_part(source, at..range.start));
         text.push_str(with);
         at = range.end;
     }

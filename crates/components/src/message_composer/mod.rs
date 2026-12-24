@@ -32,6 +32,7 @@ pub use message::{ComposerMessage, MessageToken, TokenKind, TokenTrigger};
 
 use crate::common::dashed_rect;
 use crate::common::memory;
+use crate::common::part::str_part;
 use crate::common::text_edit::{byte_range, char_to_byte, selected_bytes};
 use crate::completion::{Answer, composing_key, set_caret, set_selection};
 use crate::composer_drafts;
@@ -1993,12 +1994,7 @@ fn insert_text(
         end: to,
     } = selected_bytes(ui, control_id, &message.text);
     let count = message.text.chars().count();
-    let selected = message
-        .text
-        .get(from..to)
-        .unwrap_or_default()
-        .chars()
-        .count();
+    let selected = str_part(&message.text, from..to).chars().count();
     let room = limit.map_or(usize::MAX, |limit| limit.saturating_sub(count - selected));
     let fitting = crate::common::whole_prefix(insert, room);
     if fitting.is_empty() && !insert.is_empty() {
@@ -2018,12 +2014,7 @@ fn insert_pill(
     rich: bool,
 ) {
     let mut at = selected_bytes(ui, control_id, &message.text).end;
-    if message
-        .text
-        .get(..at)
-        .unwrap_or_default()
-        .ends_with(|c: char| !c.is_whitespace())
-    {
+    if str_part(&message.text, ..at).ends_with(|c: char| !c.is_whitespace()) {
         message.replace(at, at, " ");
         at += 1;
     }

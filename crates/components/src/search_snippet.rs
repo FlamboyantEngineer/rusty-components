@@ -1,6 +1,7 @@
 //! The one-line snippet that shows a search match in its context (`specs/SEARCH-PANE.md`
 //! RC-SEARCH-PANE-3, after ui-components' `buildSearchSnippet`).
 
+use crate::common::part::str_part;
 use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation as _;
@@ -76,9 +77,7 @@ fn back_chars(source: &str, offset: usize, count: usize) -> Option<usize> {
     if count == 0 {
         return Some(offset);
     }
-    source
-        .get(..offset)
-        .unwrap_or_default()
+    str_part(source, ..offset)
         .char_indices()
         .rev()
         .nth(count - 1)
@@ -87,7 +86,7 @@ fn back_chars(source: &str, offset: usize, count: usize) -> Option<usize> {
 
 /// The byte offset `count` characters after `offset`, or `None` when there are fewer.
 fn forward_chars(source: &str, offset: usize, count: usize) -> Option<usize> {
-    let mut chars = source.get(offset..).unwrap_or_default().char_indices();
+    let mut chars = str_part(source, offset..).char_indices();
     for _ in 0..count {
         chars.next()?;
     }
@@ -95,18 +94,14 @@ fn forward_chars(source: &str, offset: usize, count: usize) -> Option<usize> {
 }
 
 fn previous_char(source: &str, offset: usize) -> usize {
-    source
-        .get(..offset)
-        .unwrap_or_default()
+    str_part(source, ..offset)
         .char_indices()
         .next_back()
         .map_or(0, |(at, _)| at)
 }
 
 fn next_char(source: &str, offset: usize) -> usize {
-    source
-        .get(offset..)
-        .unwrap_or_default()
+    str_part(source, offset..)
         .chars()
         .next()
         .map_or(source.len(), |c| offset + c.len_utf8())
@@ -127,9 +122,7 @@ fn widen_window(source: &str, from: usize, to: usize) -> Range<usize> {
 }
 
 fn segment_words(source: &str, window: &Range<usize>) -> Vec<Segment> {
-    source
-        .get(window.clone())
-        .unwrap_or_default()
+    str_part(source, window.clone())
         .split_word_bound_indices()
         .map(|(index, segment)| Segment {
             index: window.start + index,
@@ -151,11 +144,7 @@ fn align_to_grapheme(
         return window.end;
     }
     let mut previous = window.start;
-    for (index, _) in source
-        .get(window.clone())
-        .unwrap_or_default()
-        .grapheme_indices(true)
-    {
+    for (index, _) in str_part(source, window.clone()).grapheme_indices(true) {
         let boundary = window.start + index;
         if boundary == offset {
             return offset;
@@ -280,10 +269,10 @@ pub fn build_search_snippet(
             .map_or(snippet_start, |segment| segment.index);
     }
     let [lead, near, matched, after] = collapse_spaces([
-        source.get(snippet_start..near_start).unwrap_or_default(),
-        source.get(near_start..start).unwrap_or_default(),
-        source.get(start..end).unwrap_or_default(),
-        source.get(end..snippet_end).unwrap_or_default(),
+        str_part(source, snippet_start..near_start),
+        str_part(source, near_start..start),
+        str_part(source, start..end),
+        str_part(source, end..snippet_end),
     ]);
     SearchSnippet {
         lead,
@@ -324,10 +313,7 @@ mod tests {
         assert!(built.start_omitted);
         assert!(built.lead.chars().count() + built.near.chars().count() <= 40);
         assert!(
-            source
-                .get(built.start..)
-                .unwrap_or_default()
-                .starts_with(|c: char| c.is_alphabetic()),
+            str_part(&source, built.start..).starts_with(|c: char| c.is_alphabetic()),
             "starts on a word"
         );
         assert_eq!(built.near, "lambda ");

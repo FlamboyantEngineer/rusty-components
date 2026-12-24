@@ -12,6 +12,7 @@ use super::{DEFAULT_MATH_MAX_LENGTH, MathDisplay, MathPreview, MathRenderer, Mat
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::memory;
+use crate::common::part::str_part;
 use crate::{
     TextField,
     common::{
@@ -377,7 +378,7 @@ fn latex_runs(
                     while is(at, u8::is_ascii_alphabetic) {
                         at += 1;
                     }
-                } else if let Some(c) = source.get(at..).unwrap_or_default().chars().next() {
+                } else if let Some(c) = str_part(source, at..).chars().next() {
                     at += c.len_utf8();
                 }
                 runs.push((start..at, keyword));
@@ -399,9 +400,7 @@ fn latex_runs(
                 runs.push((start..at, number));
             }
             _ => {
-                at += source
-                    .get(at..)
-                    .unwrap_or_default()
+                at += str_part(source, at..)
                     .chars()
                     .next()
                     .map_or(1, char::len_utf8);

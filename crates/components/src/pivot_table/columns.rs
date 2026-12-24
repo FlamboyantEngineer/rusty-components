@@ -9,6 +9,7 @@ use super::{
     PivotAggregate, PivotField, PivotKey, PivotLayout, PivotResult, PivotRow, PivotSortTarget,
     PivotValue,
 };
+use crate::common::part::slice_part;
 use crate::format;
 use crate::{CellValue, ColumnAlign, ColumnGroup, TableColumn, strings};
 
@@ -333,10 +334,7 @@ impl<'r> PivotColumns<'r> {
             && has_columns
             && self.columns.len() > first
         {
-            let ids: Vec<&str> = self
-                .columns
-                .get(first..)
-                .unwrap_or_default()
+            let ids: Vec<&str> = slice_part(&self.columns, first..)
                 .iter()
                 .map(TableColumn::id)
                 .collect();

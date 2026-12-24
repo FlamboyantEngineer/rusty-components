@@ -11,6 +11,7 @@ use rusty_theme::{Flavor, Size, Theme, Weight};
 
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
+use crate::common::part::str_part;
 use crate::{
     Button, Glyph, Variant,
     common::focus_visible,
@@ -1208,8 +1209,8 @@ fn is_authority(authority: &str) -> bool {
         }
         None => match host_and_port.find(':') {
             Some(at) => (
-                Some(host_and_port.get(..at).unwrap_or_default()),
-                host_and_port.get(at..).unwrap_or_default(),
+                Some(str_part(host_and_port, ..at)),
+                str_part(host_and_port, at..),
             ),
             None => (Some(host_and_port), ""),
         },
@@ -1271,7 +1272,7 @@ fn address_part(label: &str) -> Option<u64> {
     {
         (hex, 16)
     } else if label.len() > 1 && label.starts_with('0') {
-        (label.get(1..).unwrap_or_default(), 8)
+        (str_part(label, 1..), 8)
     } else {
         (label, 10)
     };

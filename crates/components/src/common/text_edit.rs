@@ -1,6 +1,7 @@
 //! A text edit without a frame of its own, for a control that draws the frame around it, and the
 //! caret and selection of a text edit, which egui keeps under its id.
 
+use crate::common::part::str_part;
 use std::ops::Range;
 
 use egui::{
@@ -160,15 +161,14 @@ pub(crate) fn char_to_byte(text: &str, index: usize) -> usize {
 pub(crate) fn byte_range(text: &str, range: &egui::text::CCursorRange) -> Range<usize> {
     let [start, end] = range.sorted_cursors();
     let from = char_to_byte(text, start.index.0);
-    let rest = text.get(from..).unwrap_or_default();
+    let rest = str_part(text, from..);
     from..from + char_to_byte(rest, end.index.0 - start.index.0)
 }
 
 /// The char index of byte `at` in `text`; of the character it lies in when it is inside one, so an
 /// offset into the text of a moment ago never ends the application (RC-CODE-EDITOR-1.11).
 pub(crate) fn byte_to_char(text: &str, at: usize) -> usize {
-    text.get(..text.floor_char_boundary(at))
-        .unwrap_or_default()
+    str_part(text, ..text.floor_char_boundary(at))
         .chars()
         .count()
 }

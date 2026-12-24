@@ -19,6 +19,7 @@ pub(crate) mod keys;
 pub(crate) mod layer;
 pub(crate) mod letters;
 pub(crate) mod memory;
+pub(crate) mod part;
 pub(crate) mod press;
 pub(crate) mod reorder;
 pub(crate) mod reveal;
@@ -322,7 +323,7 @@ pub(crate) fn whole_prefix(text: &str, limit: usize) -> &str {
         }
         end = start + cluster.len();
     }
-    text.get(..end).unwrap_or_default()
+    part::str_part(text, ..end)
 }
 
 /// Whether the focused widget lies inside `rect` (as drawn last pass).

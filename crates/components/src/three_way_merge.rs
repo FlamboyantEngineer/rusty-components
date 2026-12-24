@@ -1,6 +1,7 @@
 //! Three-way merge of texts (RC-DIFF-4, ui-components `src/utils/three-way-merge.ts`): both
 //! sides' line diffs against their common base, walked together into clean chunks and conflicts.
 
+use crate::common::part::slice_part;
 use crate::diff::{DiffKind, diff_sequences, split_lines};
 
 /// What a chunk of a three-way merge holds.
@@ -93,11 +94,11 @@ fn apply_changes(base: &[String], span: Span, changes: &[&SideChange]) -> Vec<St
     let mut lines = Vec::new();
     let mut position = span.start;
     for change in changes {
-        lines.extend_from_slice(base.get(position..change.start).unwrap_or_default());
+        lines.extend_from_slice(slice_part(base, position..change.start));
         lines.extend_from_slice(&change.lines);
         position = change.end;
     }
-    lines.extend_from_slice(base.get(position..span.end).unwrap_or_default());
+    lines.extend_from_slice(slice_part(base, position..span.end));
     lines
 }
 
@@ -120,7 +121,7 @@ fn to_chunk(
     };
     MergeChunk {
         kind,
-        base: base.get(span.start..span.end).unwrap_or_default().to_vec(),
+        base: slice_part(base, span.start..span.end).to_vec(),
         ours: our_lines,
         theirs: their_lines,
     }
@@ -149,7 +150,7 @@ pub fn merge_three_way(base: &str, ours: &str, theirs: &str) -> Vec<MergeChunk> 
     let mut position = 0;
     let push_unchanged = |chunks: &mut Vec<MergeChunk>, from: usize, end: usize| {
         if end > from {
-            let lines = base_lines.get(from..end).unwrap_or_default().to_vec();
+            let lines = slice_part(&base_lines, from..end).to_vec();
             chunks.push(MergeChunk {
                 kind: MergeChunkKind::Unchanged,
                 base: lines.clone(),

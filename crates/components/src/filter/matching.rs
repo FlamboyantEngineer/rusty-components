@@ -4,6 +4,7 @@ use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use super::{FilterCondition, FilterField, FilterOperator, FilterValue, ValueKind, value_kind};
 use crate::Date;
+use crate::common::part::str_part;
 
 /// A record's value for one field (`FilterRecordValue`).
 #[derive(Clone, Debug, PartialEq)]
@@ -56,10 +57,7 @@ fn plain_number(text: &str) -> Option<f64> {
     let text = text.trim();
     let body = text.strip_prefix(['+', '-']).unwrap_or(text);
     let (mantissa, exponent) = match body.find(['e', 'E']) {
-        Some(at) => (
-            body.get(..at).unwrap_or_default(),
-            Some(body.get(at + 1..).unwrap_or_default()),
-        ),
+        Some(at) => (str_part(body, ..at), Some(str_part(body, at + 1..))),
         None => (body, None),
     };
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));

@@ -29,6 +29,7 @@ use rusty_theme::{Size, Theme};
 
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
+use crate::common::part::slice_part;
 use crate::common::{focus_visible, overlay_frame, paint_focus_inset, rove};
 use crate::feedback::{Banner, InlineError};
 use crate::number_field::{Decimal, NumberField};
@@ -1299,7 +1300,7 @@ impl<'a> PdfViewer<'a> {
                 out.page_viewports.push(viewport);
             }
             let painter = ui.painter();
-            for page in column.pages.get(near.clone()).unwrap_or_default() {
+            for page in slice_part(&column.pages, near.clone()) {
                 let page = page.translate(origin.to_vec2());
                 painter.rect_stroke(
                     page,

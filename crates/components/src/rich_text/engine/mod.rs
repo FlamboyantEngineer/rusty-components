@@ -12,6 +12,7 @@ mod paint;
 mod slash;
 mod style;
 
+use crate::common::part::slice_part;
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Duration;
@@ -940,10 +941,7 @@ impl Engine {
         let doc = json::read(self.editor.schema(), json)?;
         let next = json::write(&doc);
         let (range, len) = changed_blocks(&self.to_json(), &next);
-        let trees: Vec<_> = doc
-            .children(None)
-            .get(range.start..range.start + len)
-            .unwrap_or_default()
+        let trees: Vec<_> = slice_part(doc.children(None), range.start..range.start + len)
             .iter()
             .filter_map(|&id| doc.tree(id))
             .collect();

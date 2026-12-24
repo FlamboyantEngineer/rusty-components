@@ -21,6 +21,7 @@ pub use path::{
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::memory;
+use crate::common::part::slice_part;
 use crate::{
     Button, Glyph, Issue, SegmentedChoice, Validation,
     common::layer::{in_layer, on_top},
@@ -140,10 +141,8 @@ impl SourceKey {
     fn of(src: &str) -> Self {
         const END: usize = 256;
         let bytes = src.as_bytes();
-        let head = bytes.get(..bytes.len().min(END)).unwrap_or_default();
-        let tail = bytes
-            .get(bytes.len().saturating_sub(END)..)
-            .unwrap_or_default();
+        let head = slice_part(bytes, ..bytes.len().min(END));
+        let tail = slice_part(bytes, bytes.len().saturating_sub(END)..);
         Self {
             address: src.as_ptr() as usize,
             len: src.len(),

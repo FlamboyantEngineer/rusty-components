@@ -1,5 +1,6 @@
 //! Text in formatted runs with plain text between them.
 
+use crate::common::part::str_part;
 use std::ops::Range;
 
 use egui::text::{LayoutJob, TextFormat};
@@ -43,7 +44,7 @@ pub(crate) fn job(
 ) -> LayoutJob {
     let mut job = LayoutJob::default();
     for (range, format) in pieces(text, 0, runs, plain) {
-        job.append(text.get(range).unwrap_or_default(), 0.0, format);
+        job.append(str_part(text, range), 0.0, format);
     }
     job
 }
@@ -60,12 +61,7 @@ mod tests {
         let runs = runs.iter().map(|range| (range.clone(), marked.clone()));
         pieces(text, base, runs, &TextFormat::default())
             .into_iter()
-            .map(|(range, format)| {
-                (
-                    text.get(range).unwrap_or_default().to_owned(),
-                    format.italics,
-                )
-            })
+            .map(|(range, format)| (str_part(text, range).to_owned(), format.italics))
             .collect()
     }
 

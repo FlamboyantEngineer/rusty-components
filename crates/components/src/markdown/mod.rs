@@ -33,6 +33,7 @@ pub use parse::{
 
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
+use crate::common::part::{slice_part, str_part};
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
     ChatSource, Checkbox, ColumnAlign, Image, MessageReferenceResolver, MessageToken, ProseColumn,
@@ -369,9 +370,7 @@ impl<'a> Markdown<'a> {
                         // is as the source writes it.
                         let written: Vec<String> = listed
                             .iter()
-                            .map(|token| {
-                                text.get(token.range.clone()).unwrap_or_default().to_owned()
-                            })
+                            .map(|token| str_part(text, token.range.clone()).to_owned())
                             .collect();
                         parse_markdown_with(&write_token_source(text, listed), &|literal| {
                             restore_token_labels(literal, &written)
@@ -663,7 +662,7 @@ fn draw_list(ui: &mut Ui, context: &mut Context<'_, '_>, list: &MarkdownList, de
             // `.ui-markdown__task`: a read-only checkbox labelled by the first paragraph.
             let label = match blocks.first() {
                 Some(MarkdownBlock::Paragraph(children)) => {
-                    blocks = blocks.get(1..).unwrap_or_default();
+                    blocks = slice_part(blocks, 1..);
                     restore_pill_text(markdown_plain_text(children), &context.pills)
                         .replace('\n', " ")
                 }
@@ -1082,13 +1081,10 @@ fn layout_inlines(
                                 ));
                                 for section in &chip.job.sections {
                                     run.piece.job.append(
-                                        chip.job
-                                            .text
-                                            .get(
-                                                section.byte_range.start.0
-                                                    ..section.byte_range.end.0,
-                                            )
-                                            .unwrap_or_default(),
+                                        str_part(
+                                            &chip.job.text,
+                                            section.byte_range.start.0..section.byte_range.end.0,
+                                        ),
                                         section.leading_space,
                                         section.format.clone(),
                                     );

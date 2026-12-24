@@ -8,6 +8,7 @@ use egui::{
 };
 use rusty_theme::{Size, Theme, Weight};
 
+use crate::common::part::slice_part;
 use crate::common::rove::{Group, focus_clicked};
 use crate::{
     Glyph,
@@ -887,7 +888,7 @@ fn segmented_core(
     // (`.ui-segmented-choice__indicator { transition: translate, width, height }`,
     // RC-SEGMENTED-1.6).
     if let Some(index) = selected_index {
-        let left = frame.min.x + 1.0 + widths.get(..index).unwrap_or_default().iter().sum::<f32>();
+        let left = frame.min.x + 1.0 + slice_part(&widths, ..index).iter().sum::<f32>();
         let target = Rect::from_min_size(
             pos2(left, frame.min.y + 1.0),
             vec2(widths.get(index).copied().unwrap_or_default(), height - 2.0),

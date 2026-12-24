@@ -10,6 +10,7 @@ use rusty_theme::{Size, Theme, Weight};
 use super::value::{Channel, ColorFormat, Hsba};
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
+use crate::common::part::str_part;
 use crate::{
     Button, ColorSwatchPicker, Input, SegmentedChoice, SwatchItem, SwatchSize, Variant,
     color_swatch::paint_checkerboard,
@@ -386,7 +387,7 @@ impl Panel {
                     if labelled {
                         // `.ui-color-field__channel-label`: the channel's initial.
                         let letter = match channel {
-                            Some(channel) => channel.name().get(..1).unwrap_or_default(),
+                            Some(channel) => str_part(channel.name(), ..1),
                             None => "#",
                         };
                         let text = galley(

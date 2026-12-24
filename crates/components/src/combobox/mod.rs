@@ -16,6 +16,7 @@ pub use field::{ComboboxField, ComboboxFieldResponse};
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
 use crate::common::memory;
+use crate::common::part::str_part;
 use crate::common::text_edit::{BareText, select_chars};
 use crate::{
     Glyph, PickerEntry, PickerOption, Spinner, TextMatchQuery,
@@ -1146,8 +1147,8 @@ fn rest_after<'l>(label: &'l str, prefix: &str) -> Option<&'l str> {
     label
         .char_indices()
         .map(|(start, letter)| start + letter.len_utf8())
-        .find(|end| fold_case(label.get(..*end).unwrap_or_default()) == wanted)
-        .map(|end| label.get(end..).unwrap_or_default())
+        .find(|end| fold_case(str_part(label, ..*end)) == wanted)
+        .map(|end| str_part(label, end..))
 }
 
 /// The rows of `entries`, then the add row when there is one.

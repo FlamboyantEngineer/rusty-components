@@ -8,6 +8,7 @@ use egui::{
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::Describe as _;
+use crate::common::part::str_part;
 use crate::{
     Button, Date, Glyph, Placement, Variant,
     common::{focus_visible, galley, paint_focus_halo, press::pressed_within},
@@ -308,7 +309,7 @@ impl Calendar<'_> {
         let head_font = theme.font(tokens.font_size_xs, Weight::Medium);
         let (head, _) = ui.allocate_exact_size(vec2(7.0 * 30.0, 24.0), Sense::hover());
         for (at, name) in crate::date::WEEKDAY_NAMES.iter().enumerate() {
-            let short = name.get(..2).unwrap_or_default();
+            let short = str_part(name, ..2);
             let text = galley(ui, short, head_font.clone());
             let center = pos2(head.left() + 15.0 + at as f32 * 30.0, head.center().y);
             ui.painter()

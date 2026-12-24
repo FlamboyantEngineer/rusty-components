@@ -3,6 +3,7 @@
 
 mod names;
 
+use crate::common::part::str_part;
 use egui::Color32;
 
 /// A color in RGB: red, green and blue from 0 to 255, alpha from 0 to 1.
@@ -27,7 +28,7 @@ impl Rgba {
             digits.to_owned()
         };
         let channel = |at: usize| {
-            u8::from_str_radix(doubled.get(at..at + 2).unwrap_or_default(), 16)
+            u8::from_str_radix(str_part(&doubled, at..at + 2), 16)
                 .ok()
                 .map(f64::from)
         };

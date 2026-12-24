@@ -1,6 +1,7 @@
 //! JSON numbers as exact decimals (ui-components `json-decimal.ts`): the significant digits and
 //! where the point goes, never rounded to a float nor expanded by the exponent.
 
+use crate::common::part::str_part;
 use std::cmp::Ordering;
 
 /// A number: `sign` (-1, 0 or 1), its significant `digits` with no leading or trailing zeros, and
@@ -50,9 +51,7 @@ pub(crate) fn read_decimal(text: &str) -> Decimal {
     let first = i64::try_from(first_index).unwrap_or(0);
     Decimal {
         sign: if negative { -1 } else { 1 },
-        digits: digits
-            .get(first_index..)
-            .unwrap_or_default()
+        digits: str_part(&digits, first_index..)
             .trim_end_matches('0')
             .to_owned(),
         places: (whole_len - first).saturating_add(read_exponent(exponent)),

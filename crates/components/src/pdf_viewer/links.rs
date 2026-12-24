@@ -10,6 +10,7 @@ use egui::{CursorIcon, OpenUrl, Pos2, Rect, Response, Ui, UiBuilder, Vec2, vec2}
 use super::geometry::{Column, PADDING};
 use super::navigation::{PageAction, PageLink, PdfDestination, PdfLinkTarget};
 use crate::common::access::Describe as _;
+use crate::common::part::slice_part;
 use crate::link_address::show_link_address;
 
 use super::{Inner, PdfViewer, Phase, Report, Shared, Target, strings};
@@ -206,10 +207,7 @@ impl PdfViewer<'_> {
             .collect();
         for (at, link) in links.iter().enumerate() {
             let first = at.saturating_sub(1);
-            if !there
-                .get(first..links.len().min(at + 2))
-                .unwrap_or_default()
-                .contains(&true)
+            if !slice_part(&there, first..links.len().min(at + 2)).contains(&true)
                 && at != 0
                 && at + 1 != links.len()
             {

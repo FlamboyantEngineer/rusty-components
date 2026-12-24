@@ -6,6 +6,7 @@ use std::{collections::HashMap, ops::Range};
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2};
 
 use crate::Severity;
+use crate::common::part::str_part;
 use crate::common::sort::OrderOnce as _;
 
 /// A problem in the source, as the caller reports it (`CodeDiagnostic`). Lines are numbered as
@@ -96,9 +97,7 @@ pub(crate) fn line_ranges(source: &str) -> Vec<Range<usize>> {
 
 /// The byte of `column` (from 1) on `line`, at most its end.
 fn column_byte(source: &str, line: &Range<usize>, column: usize) -> usize {
-    source
-        .get(line.clone())
-        .unwrap_or_default()
+    str_part(source, line.clone())
         .char_indices()
         .nth(column.saturating_sub(1))
         .map_or(line.end, |(at, _)| line.start + at)
@@ -133,7 +132,7 @@ pub(crate) fn marks(source: &str, diagnostics: &[CodeDiagnostic], first_line: us
                     start..end.max(start)
                 }
                 (Some(column), None) => {
-                    let text = source.get(line.clone()).unwrap_or_default();
+                    let text = str_part(source, line.clone());
                     let mut start = column_byte(source, line, column);
                     if start >= line.end {
                         // Past the end: the character before it.
@@ -142,32 +141,24 @@ pub(crate) fn marks(source: &str, diagnostics: &[CodeDiagnostic], first_line: us
                             .next_back()
                             .map_or(line.end, |(at, _)| line.start + at);
                     }
-                    let at_word = source
-                        .get(start..line.end)
-                        .unwrap_or_default()
+                    let at_word = str_part(source, start..line.end)
                         .chars()
                         .next()
                         .is_some_and(is_word);
                     if at_word {
-                        let begin = source
-                            .get(line.start..start)
-                            .unwrap_or_default()
+                        let begin = str_part(source, line.start..start)
                             .char_indices()
                             .rev()
                             .take_while(|(_, c)| is_word(*c))
                             .last()
                             .map_or(start, |(at, _)| line.start + at);
-                        let end = source
-                            .get(start..line.end)
-                            .unwrap_or_default()
+                        let end = str_part(source, start..line.end)
                             .char_indices()
                             .find(|(_, c)| !is_word(*c))
                             .map_or(line.end, |(at, _)| start + at);
                         begin..end
                     } else {
-                        let len = source
-                            .get(start..line.end)
-                            .unwrap_or_default()
+                        let len = str_part(source, start..line.end)
                             .chars()
                             .next()
                             .map_or(0, char::len_utf8);
@@ -175,7 +166,7 @@ pub(crate) fn marks(source: &str, diagnostics: &[CodeDiagnostic], first_line: us
                     }
                 }
                 (None, _) => {
-                    let text = source.get(line.clone()).unwrap_or_default();
+                    let text = str_part(source, line.clone());
                     let indent = text.len() - text.trim_start().len();
                     line.start + indent..line.end
                 }
@@ -192,19 +183,9 @@ pub(crate) fn marks(source: &str, diagnostics: &[CodeDiagnostic], first_line: us
     // The marks come in order, so each is counted from the one before.
     let (mut at, mut chars) = (0, 0);
     for mark in &mut marks {
-        chars += source
-            .get(at..mark.range.start)
-            .unwrap_or_default()
-            .chars()
-            .count();
+        chars += str_part(source, at..mark.range.start).chars().count();
         at = mark.range.start;
-        mark.chars = chars
-            ..chars
-                + source
-                    .get(mark.range.clone())
-                    .unwrap_or_default()
-                    .chars()
-                    .count();
+        mark.chars = chars..chars + str_part(source, mark.range.clone()).chars().count();
     }
     marks
 }
@@ -299,12 +280,7 @@ mod tests {
         let marks = marks(source, &[diagnostic], 1);
         marks
             .first()
-            .map(|mark| {
-                source
-                    .get(mark.range.clone())
-                    .unwrap_or_default()
-                    .to_owned()
-            })
+            .map(|mark| str_part(source, mark.range.clone()).to_owned())
             .unwrap_or_default()
     }
 

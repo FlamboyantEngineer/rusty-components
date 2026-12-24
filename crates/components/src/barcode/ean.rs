@@ -1,6 +1,8 @@
 //! EAN-13, UPC-A and EAN-8 (ISO/IEC 15420): the check digit and the bar patterns
 //! (ui-components `ean.ts`; RC-BARCODE-1.3).
 
+use crate::common::part::slice_part;
+
 /// The left-hand odd-parity (set A) pattern of each digit; set C is its complement, set B its
 /// mirror.
 const SET_A: [&str; 10] = [
@@ -52,11 +54,11 @@ pub(super) fn ean_modules(digits: &str) -> Vec<bool> {
     let eight = bytes.len() == 8;
     let half = if eight { 4 } else { 6 };
     let left = if eight {
-        bytes.get(..4).unwrap_or_default()
+        slice_part(bytes, ..4)
     } else {
-        bytes.get(1..7).unwrap_or_default()
+        slice_part(bytes, 1..7)
     };
-    let right = bytes.get(bytes.len() - half..).unwrap_or_default();
+    let right = slice_part(bytes, bytes.len() - half..);
     let sets = if eight {
         "AAAA"
     } else {

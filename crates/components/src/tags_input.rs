@@ -14,6 +14,7 @@ use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::access::accesskit_node;
 use crate::common::memory;
+use crate::common::part::str_part;
 use crate::common::text_edit::{BareText, selected_bytes, set_caret};
 use crate::{
     FieldContext, FieldReport, Issue, SelectionMode, Tone, Validation,
@@ -107,7 +108,7 @@ impl TagRules<'_> {
         let mut start = 0;
         let mut at = 0;
         while at < text.len() {
-            let rest = text.get(at..).unwrap_or_default();
+            let rest = str_part(text, at..);
             let found = if rest.starts_with("\r\n") {
                 Some(2)
             } else if rest.starts_with(['\r', '\n']) {
@@ -120,14 +121,14 @@ impl TagRules<'_> {
                     .map(String::len)
             };
             if let Some(length) = found {
-                parts.push(text.get(start..at).unwrap_or_default());
+                parts.push(str_part(text, start..at));
                 at += length;
                 start = at;
             } else {
                 at += rest.chars().next().map_or(1, char::len_utf8);
             }
         }
-        parts.push(text.get(start..).unwrap_or_default());
+        parts.push(str_part(text, start..));
         parts
     }
 
@@ -454,10 +455,10 @@ impl<'a> TagsInput<'a> {
                     let Range { start, end } = selected_bytes(ui, input_id, text);
                     keys.entered = Some(format!(
                         "{}{pasted}{}",
-                        text.get(..start).unwrap_or_default(),
-                        text.get(end..).unwrap_or_default()
+                        str_part(text, ..start),
+                        str_part(text, end..)
                     ));
-                    keys.tail = Some(text.get(end..).unwrap_or_default().to_owned());
+                    keys.tail = Some(str_part(text, end..).to_owned());
                     drop_paste = true;
                 }
                 _ => {}

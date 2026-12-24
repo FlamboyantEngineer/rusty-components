@@ -7,6 +7,7 @@ use std::ops::Range;
 
 use crate::ascii_digits::to_ascii_digit;
 use crate::common::letters::is_letter;
+use crate::common::part::str_part;
 
 /// What one slot of a mask takes: a test of one character and an optional rewrite, such as to
 /// upper case.
@@ -383,10 +384,10 @@ impl<'e> MaskEdit<'e> {
     pub fn between(old: &'e str, new: &'e str) -> Self {
         let (changed, old_end) = changed_range(old, new);
         Self {
-            before: old.get(..changed.start).unwrap_or_default(),
-            removed: old.get(changed.start..old_end).unwrap_or_default(),
-            inserted: new.get(changed).unwrap_or_default(),
-            after: old.get(old_end..).unwrap_or_default(),
+            before: str_part(old, ..changed.start),
+            removed: str_part(old, changed.start..old_end),
+            inserted: str_part(new, changed),
+            after: str_part(old, old_end..),
         }
     }
 }

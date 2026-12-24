@@ -1,6 +1,8 @@
 //! Where the blocks of a Markdown text end, for inline math, which stays inside one block
 //! (RC-COMMENT-THREAD-3.7, after ui-components' `findBlockEnds`).
 
+use crate::common::part::str_part;
+
 /// The line without the up to three spaces a block may stand after, or none for a line indented
 /// more, which starts no block.
 fn block_text(line: &str) -> Option<&str> {
@@ -51,7 +53,7 @@ fn list_marker(text: &str) -> Option<bool> {
         (rest, true)
     } else {
         let rest = text.trim_start_matches(|c: char| c.is_ascii_digit());
-        let digits = text.get(..text.len() - rest.len()).unwrap_or_default();
+        let digits = str_part(text, ..text.len() - rest.len());
         if !(1..=9).contains(&digits.len()) {
             return None;
         }
@@ -139,8 +141,8 @@ pub(crate) fn find_block_ends(text: &str) -> Vec<usize> {
             || in_table && !is_blank(own) && !interrupts_paragraph(own, below);
         if in_table {
             ends.extend(line.match_indices('|').filter_map(|(at, _)| {
-                let before = line.get(..at).unwrap_or_default();
-                let after = line.get(at + 1..).unwrap_or_default();
+                let before = str_part(line, ..at);
+                let after = str_part(line, at + 1..);
                 let between = before.ends_with(char::is_whitespace)
                     && (after.is_empty() || after.starts_with(char::is_whitespace));
                 between.then_some(start + at)

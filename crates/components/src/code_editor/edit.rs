@@ -7,6 +7,7 @@ use std::ops::Range;
 use egui::{Id, Ui, text_edit::TextEditState};
 
 use super::indent::Edit;
+use crate::common::part::str_part;
 use crate::common::{letters::is_mark, text_edit::byte_range};
 
 /// The pairs an opener starts.
@@ -54,7 +55,7 @@ fn pair_follows(rest: &str) -> bool {
 /// Whether the text before `at` ends with a word character: a letter, a decimal digit, `_` or
 /// `$`, after any combining marks (`afterWordCharacter`).
 fn after_word(source: &str, at: usize) -> bool {
-    let mut before = source.get(..at).unwrap_or_default().chars().rev();
+    let mut before = str_part(source, ..at).chars().rev();
     let mut c = before.next();
     while let Some(mark) = c
         && is_mark(mark)
@@ -69,9 +70,9 @@ fn after_word(source: &str, at: usize) -> bool {
 /// (a quote not right after a word character). `None` lets the character in alone.
 pub(crate) fn insert_pair(source: &str, selection: Range<usize>, typed: char) -> Option<Edit> {
     let closer = partner(typed)?;
-    let selected = source.get(selection.clone()).unwrap_or_default();
+    let selected = str_part(source, selection.clone());
     if selected.is_empty()
-        && (!pair_follows(source.get(selection.end..).unwrap_or_default())
+        && (!pair_follows(str_part(source, selection.end..))
             || (is_quote(typed) && after_word(source, selection.start)))
     {
         return None;
@@ -86,12 +87,12 @@ pub(crate) fn insert_pair(source: &str, selection: Range<usize>, typed: char) ->
 
 /// A closer typed right before the same closer the editor inserted steps over it.
 pub(crate) fn skip_closer(source: &str, caret: usize, typed: char) -> Option<Edit> {
-    (source.get(caret..).unwrap_or_default().starts_with(typed)
-        && (is_closer(typed) || is_quote(typed)))
-    .then(|| {
-        let after = caret + typed.len_utf8();
-        edit(after..after, "", after..after)
-    })
+    (str_part(source, caret..).starts_with(typed) && (is_closer(typed) || is_quote(typed))).then(
+        || {
+            let after = caret + typed.len_utf8();
+            edit(after..after, "", after..after)
+        },
+    )
 }
 
 /// Backspace between an empty pair deletes both characters.
@@ -100,20 +101,12 @@ pub(crate) fn delete_pair(source: &str, selection: Range<usize>) -> Option<Edit>
         return None;
     }
     let caret = selection.start;
-    let before = source
-        .get(..caret)
-        .unwrap_or_default()
-        .chars()
-        .next_back()?;
+    let before = str_part(source, ..caret).chars().next_back()?;
     let closer = partner(before)?;
-    source
-        .get(caret..)
-        .unwrap_or_default()
-        .starts_with(closer)
-        .then(|| {
-            let start = caret - before.len_utf8();
-            edit(start..caret + closer.len_utf8(), "", start..start)
-        })
+    str_part(source, caret..).starts_with(closer).then(|| {
+        let start = caret - before.len_utf8();
+        edit(start..caret + closer.len_utf8(), "", start..start)
+    })
 }
 
 /// Text with CRLF and CR as LF, as a native text area reads it (RC-CODE-EDITOR-1.1).

@@ -4,6 +4,7 @@
 use egui::{Response, Ui};
 
 use crate::common::access::accesskit_node;
+use crate::common::part::str_part;
 use crate::tooltip::tooltip;
 
 /// The most characters of an address a tooltip shows.
@@ -76,16 +77,10 @@ fn shown_address(href: &str) -> String {
         return address;
     }
     let host_start = address.find("//").map_or(0, |at| at + 2);
-    let host_end = address
-        .get(host_start..)
-        .unwrap_or_default()
+    let host_end = str_part(&address, host_start..)
         .find(['/', '\\', '?', '#'])
         .map_or(count, |at| {
-            address
-                .get(..host_start + at)
-                .unwrap_or_default()
-                .chars()
-                .count()
+            str_part(&address, ..host_start + at).chars().count()
         });
     let part = |from: usize, to: usize| address.chars().skip(from).take(to - from);
     // The end of a host says whose it is: a longer one keeps that.

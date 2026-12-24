@@ -17,6 +17,7 @@ use super::{
 };
 use crate::FindBar;
 use crate::common::access::accesskit_node;
+use crate::common::part::str_part;
 use crate::common::text_edit::{byte_to_char, char_to_byte};
 
 /// How long the hover tip stays after the pointer leaves the range and the tip, in seconds.
@@ -76,7 +77,7 @@ impl CodeEditor<'_> {
         if self.allows_search && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::F))
         {
             let current = selection(ui, text_id, self.value).unwrap_or_default();
-            let selected = self.value.get(current).unwrap_or_default();
+            let selected = str_part(self.value, current);
             if !selected.is_empty() && !selected.contains('\n') {
                 selected.clone_into(&mut memory.search.query);
             }
@@ -329,13 +330,8 @@ impl CodeEditor<'_> {
             return None;
         }
         let offset = char_to_byte(self.value, index);
-        (offset < self.value.len()
-            && !self
-                .value
-                .get(offset..)
-                .unwrap_or_default()
-                .starts_with('\n'))
-        .then_some(offset)
+        (offset < self.value.len() && !str_part(self.value, offset..).starts_with('\n'))
+            .then_some(offset)
     }
 
     /// The diagnostics listed below the source (RC-CODE-EDITOR-3.1): `padding: 4px 8px`, small

@@ -11,6 +11,7 @@ use super::{RichTextCommand, RichTextController};
 use crate::button::{Button, ToggleButton, Variant};
 use crate::common::access::accesskit_node;
 use crate::common::memory;
+use crate::common::part::str_part;
 use crate::common::rove;
 use crate::field::LabelLayout;
 use crate::floating_toolbar::FloatingToolbar;
@@ -237,7 +238,7 @@ fn is_host_and_port(address: &str) -> bool {
     };
     let digits = rest
         .find(['/', '?', '#'])
-        .map_or(rest, |end| rest.get(..end).unwrap_or_default());
+        .map_or(rest, |end| str_part(rest, ..end));
     !host.is_empty()
         && host
             .chars()

@@ -23,6 +23,7 @@ use rusty_theme::{Size, Theme};
 use crate::common::access::accesskit_node;
 use crate::common::flag;
 use crate::common::memory;
+use crate::common::part::slice_part;
 use crate::scroll_feed::{GAP, PADDING, Rows, Span, jump_button, page_step, settle, spacer};
 use crate::{Announcer, Button, Glyph, Politeness, Spinner, Variant, motion, strings};
 
@@ -1069,10 +1070,7 @@ impl<'a> ChatTranscript<'a> {
     /// (`isAfterStoppedReply`).
     fn steers(&self, memory: &Memory, index: usize) -> bool {
         memory.was_replying
-            && self
-                .entries
-                .get(..index)
-                .unwrap_or_default()
+            && slice_part(self.entries, ..index)
                 .iter()
                 .rev()
                 .filter_map(TranscriptEntry::message_ref)

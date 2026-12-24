@@ -11,6 +11,7 @@ use super::event::{self, DAY_MINUTES, Drawn, EventShape, TimeText};
 use super::layout::{self, Segment};
 use super::{CalendarViewKind, Run};
 use crate::common::access::Describe as _;
+use crate::common::part::{slice_part, str_part};
 use crate::{
     Button, Date, Popover, Variant,
     common::{galley, paint_focus_inset},
@@ -109,9 +110,7 @@ fn bar_rect(origin: egui::Pos2, column_width: f32, segment: &Segment) -> Rect {
 
 /// Whether a bar covers the focused day: it is then in the Tab sequence.
 fn covers(days: &[Date], segment: &Segment, focus: Date) -> bool {
-    days.get(segment.column..segment.column + segment.span)
-        .unwrap_or_default()
-        .contains(&focus)
+    slice_part(days, segment.column..segment.column + segment.span).contains(&focus)
 }
 
 /// The grid's frame, named by the period on show (RC-CALENDAR-VIEW-4.1).
@@ -185,7 +184,7 @@ pub(super) fn month(ui: &mut Ui, run: &mut Run<'_>, title: &str) {
         let rect = Rect::from_min_size(pos2(left, frame.min.y), vec2(column_width, header_height));
         let long = day.long_weekday_name();
         column_header(ui, run, rect, long, i64::from(day.weekday()));
-        let text = galley(ui, long.get(..3).unwrap_or_default(), head_font.clone());
+        let text = galley(ui, str_part(long, ..3), head_font.clone());
         ui.painter_at(rect).galley(
             pos2(left + 6.0, rect.center().y - text.size().y / 2.0),
             text,

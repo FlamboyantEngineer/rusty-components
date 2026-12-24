@@ -511,7 +511,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::json::tree::parse_tree;
+    use crate::{common::part::str_part, json::tree::parse_tree};
 
     fn problems(source: &str, schema: &JsonSchema) -> Vec<(String, String)> {
         parse_tree(source)
@@ -520,10 +520,7 @@ mod tests {
             .into_iter()
             .map(|issue| {
                 (
-                    source
-                        .get(issue.start..issue.end)
-                        .unwrap_or_default()
-                        .to_owned(),
+                    str_part(source, issue.start..issue.end).to_owned(),
                     issue.message,
                 )
             })

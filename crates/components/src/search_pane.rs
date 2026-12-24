@@ -15,6 +15,7 @@ use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::common::access::{accesskit_node, widget_info};
 use crate::common::memory;
+use crate::common::part::slice_part;
 use crate::common::reveal::RevealingScroll as _;
 use crate::common::rove::Group;
 use crate::fit::Arrows;
@@ -985,10 +986,10 @@ fn fit(ui: &Ui, text: &str, font: &FontId, width: f32, from_end: bool) -> String
     let letters: Vec<&str> = text.graphemes(true).collect();
     let cut_to = |count: usize| {
         if from_end {
-            let kept = letters.get(letters.len() - count..).unwrap_or_default();
+            let kept = slice_part(&letters, letters.len() - count..);
             format!("…{}", kept.concat())
         } else {
-            letters.get(..count).unwrap_or_default().concat() + "…"
+            slice_part(&letters, ..count).concat() + "…"
         }
     };
     let (mut low, mut high) = (0, letters.len());

@@ -7,6 +7,7 @@ use egui::{Align2, Color32, FontId, Galley, Pos2, Rect, Stroke, Ui, pos2, text::
 use rusty_theme::Theme;
 
 use super::{Metrics, diagnostics::Mark};
+use crate::common::part::slice_part;
 use crate::{CodeToken, Severity, code_syntax::TokenColors};
 
 /// The layout of `source`: each token in `window` (all of them without one) in its type's colour,
@@ -24,7 +25,7 @@ pub(crate) fn job(
         Some(window) => {
             let first = tokens.partition_point(|token| token.range.end <= window.start);
             let last = tokens.partition_point(|token| token.range.start < window.end);
-            tokens.get(first..last.max(first)).unwrap_or_default()
+            slice_part(tokens, first..last.max(first))
         }
         None => tokens,
     };

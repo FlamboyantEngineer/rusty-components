@@ -5,6 +5,7 @@ use egui::{CursorIcon, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo
 use rusty_theme::{Size, Theme, Weight};
 
 use crate::common::memory;
+use crate::common::part::slice_part;
 use crate::{
     Button, EmojiPicker, Glyph, Placement, PlacementAlign, Variant,
     common::{focus_visible, galley, paint_focus_halo},
@@ -219,7 +220,7 @@ impl<'a> ReactionBar<'a> {
                     let left: Option<egui::Id> = memory::load(ui.ctx(), focused_id);
                     let mut chips = Vec::with_capacity(shown.len());
                     for (at, reaction) in shown.iter().enumerate() {
-                        let before = shown.get(..at).unwrap_or_default();
+                        let before = slice_part(&shown, ..at);
                         let repeat = before.iter().filter(|r| r.emoji == reaction.emoji).count();
                         let id = ui.scope_id().with(("chip", &reaction.emoji, repeat));
                         chips.push(id);

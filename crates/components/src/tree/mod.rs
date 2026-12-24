@@ -4,6 +4,7 @@
 mod model;
 
 use crate::common::memory;
+use crate::common::part::slice_part;
 use crate::common::reveal::RevealingScroll as _;
 use crate::fit::{Step, Typeahead, TypeaheadFold, nearest_remaining_by, page_target, step_target};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -1450,16 +1451,11 @@ impl<'a> Tree<'a> {
         } else if pressed(Key::ArrowRight) {
             if node.expandable() && !node.disabled {
                 if expanded {
-                    target = rows
-                        .get(place + 1..)
-                        .unwrap_or_default()
-                        .iter()
-                        .copied()
-                        .find(|next| {
-                            visits.get(*next).is_some_and(|next| {
-                                next.parent == Some(focused) && !next.node.disabled
-                            })
-                        });
+                    target = slice_part(rows, place + 1..).iter().copied().find(|next| {
+                        visits
+                            .get(*next)
+                            .is_some_and(|next| next.parent == Some(focused) && !next.node.disabled)
+                    });
                 } else {
                     pass.toggle_expanded(&node.id, true);
                 }

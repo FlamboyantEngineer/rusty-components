@@ -11,6 +11,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use crate::common::memory;
+use crate::common::part::slice_part;
 use crate::common::{Tone, galley};
 use crate::motion::cubic_bezier;
 
@@ -524,13 +525,7 @@ impl SegmentedBar {
                     let color = segment_fill(*tone, &theme);
                     clip.with_clip_rect(segment.intersect(clip.clip_rect()))
                         .rect_filled(track, corner, color);
-                    if index > 0
-                        && parts
-                            .get(..index)
-                            .unwrap_or_default()
-                            .iter()
-                            .any(|part| part.1 > 0.0)
-                    {
+                    if index > 0 && slice_part(&parts, ..index).iter().any(|part| part.1 > 0.0) {
                         // A separator inside the segment, at most a third of it wide.
                         let separator = (track.width() * share / 3.0).min(1.0);
                         clip.with_clip_rect(segment.intersect(clip.clip_rect()))

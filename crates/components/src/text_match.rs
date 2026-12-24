@@ -7,6 +7,7 @@
 
 use crate::common::access::info_labeled;
 use crate::common::memory;
+use crate::common::part::str_part;
 use crate::common::sort::OrderOnce as _;
 use std::ops::Range;
 
@@ -129,7 +130,7 @@ pub fn normalize_match_text(text: &str, options: MatchOptions) -> String {
 fn normalize_clusters(text: &str, options: MatchOptions) -> String {
     let mut out = String::with_capacity(text.len());
     for cluster in clusters(text) {
-        fold_cluster(text.get(cluster).unwrap_or_default(), options, &mut out);
+        fold_cluster(str_part(text, cluster), options, &mut out);
     }
     out
 }
@@ -184,11 +185,7 @@ impl Folded {
         let mut ends = vec![true];
         for (index, cluster) in clusters.iter().enumerate() {
             let before = text.len();
-            fold_cluster(
-                original.get(cluster.clone()).unwrap_or_default(),
-                options,
-                &mut text,
-            );
+            fold_cluster(str_part(original, cluster.clone()), options, &mut text);
             for byte in before..text.len() {
                 cluster_of.push(index);
                 starts.push(byte == before);
@@ -223,16 +220,12 @@ fn word_char(c: char) -> bool {
 /// Whether a match of `range` in `text` starts a word, and, for a term shorter than three
 /// characters, also ends it (RC-TEXT-MATCH-1.3).
 pub fn is_word_match_at(text: &str, range: Range<usize>, term_chars: usize) -> bool {
-    let starts_word = text
-        .get(..range.start)
-        .unwrap_or_default()
+    let starts_word = str_part(text, ..range.start)
         .chars()
         .next_back()
         .is_none_or(|c| !word_char(c));
     let ends_word = term_chars >= 3
-        || text
-            .get(range.end..)
-            .unwrap_or_default()
+        || str_part(text, range.end..)
             .chars()
             .next()
             .is_none_or(|c| !word_char(c));
@@ -249,7 +242,7 @@ fn next_hit(
     options: MatchOptions,
 ) -> Option<(Range<usize>, usize)> {
     let chars = term.chars().count();
-    while let Some(offset) = folded.text.get(from..).unwrap_or_default().find(term) {
+    while let Some(offset) = str_part(&folded.text, from..).find(term) {
         let start = from + offset;
         let end = start + term.len();
         let hit = folded
@@ -259,10 +252,7 @@ fn next_hit(
             return Some((range, end));
         }
         from = start
-            + folded
-                .text
-                .get(start..)
-                .unwrap_or_default()
+            + str_part(&folded.text, start..)
                 .chars()
                 .next()
                 .map_or(1, char::len_utf8);

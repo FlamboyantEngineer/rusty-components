@@ -2,6 +2,7 @@
 //! `serializeRichTextHtml` and `serializeRichTextText` write them with the default schema. They
 //! read the document's JSON, which the schema already accepted, so they need no engine.
 
+use crate::common::part::slice_part;
 use crate::common::sort::OrderOnce as _;
 use serde_json::Value;
 
@@ -136,7 +137,7 @@ fn inline(node: &Value, out: &mut String) {
         for (_, tag) in active.drain(keep..).rev() {
             close(out, tag);
         }
-        for mark in own.get(keep..).unwrap_or_default() {
+        for mark in slice_part(&own, keep..) {
             let (tag, attributes) = mark_tag(mark);
             open(out, tag, &attributes);
             active.push((mark, tag));

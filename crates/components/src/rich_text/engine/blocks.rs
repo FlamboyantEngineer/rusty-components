@@ -11,6 +11,7 @@ use canvist::model::{
     Attrs, BlockId, BlockTree, BlockTypeId, ContentKind, Document, Point, Selection, TreeContent,
 };
 
+use crate::common::part::slice_part;
 use crate::rich_text::BlockDirection;
 
 /// The top-level block holding `id`.
@@ -307,10 +308,7 @@ pub(super) fn duplicate_block(state: &mut EditorState) -> CommandResult {
         return Ok(None);
     };
     let doc = state.doc();
-    let trees: Vec<BlockTree> = doc
-        .children(None)
-        .get(range.clone())
-        .unwrap_or_default()
+    let trees: Vec<BlockTree> = slice_part(doc.children(None), range.clone())
         .iter()
         .filter_map(|&id| doc.tree(id))
         .collect();

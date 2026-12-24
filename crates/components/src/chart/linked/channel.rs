@@ -8,6 +8,7 @@ use super::state::{
 use crate::chart::Spread;
 use crate::chart::scale::nice;
 use crate::chart::viewport::AxisScale;
+use crate::common::part::slice_part;
 use crate::common::sort::OrderOnce as _;
 
 /// One acquired sample: x, y (not finite when missing) and optional error limits.
@@ -64,7 +65,7 @@ impl std::ops::Deref for Samples {
     type Target = [Sample];
 
     fn deref(&self) -> &[Sample] {
-        self.all.get(self.dropped..).unwrap_or_default()
+        slice_part(&self.all, self.dropped..)
     }
 }
 
@@ -128,9 +129,7 @@ fn ordered<T>(items: impl IntoIterator<Item = T>, x: impl Fn(&T) -> f64) -> Vec<
 fn around<T>(items: &[T], x: impl Fn(&T) -> f64, range: (f64, f64)) -> &[T] {
     let start = items.partition_point(|item| x(item) < range.0);
     let end = items.partition_point(|item| x(item) <= range.1);
-    items
-        .get(start.saturating_sub(1)..(end + 1).min(items.len()))
-        .unwrap_or_default()
+    slice_part(items, start.saturating_sub(1)..(end + 1).min(items.len()))
 }
 
 impl LinkedChannel {
@@ -357,7 +356,7 @@ impl LinkedChannel {
         // The last sample off the middle, and where the trace reached the middle since.
         let mut before: Option<(f64, &Sample)> = None;
         let mut reached = None;
-        for sample in self.samples.get(start..end).unwrap_or_default() {
+        for sample in slice_part(&self.samples, start..end) {
             let Some(side) = above(sample) else {
                 (before, reached) = (None, None);
                 continue;
@@ -638,7 +637,7 @@ impl LinkedChannel {
     fn inside(&self, range: (f64, f64)) -> impl Iterator<Item = &Sample> {
         let start = self.samples.partition_point(|s| s.x < range.0);
         let end = self.samples.partition_point(|s| s.x <= range.1).max(start);
-        self.samples.get(start..end).unwrap_or_default().iter()
+        slice_part(&self.samples, start..end).iter()
     }
 
     /// The reading at `x` (RC-CHART-15.2): the acquired sample there, else a value interpolated

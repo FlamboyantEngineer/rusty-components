@@ -6,6 +6,7 @@ use unicode_normalization::char::is_combining_mark;
 
 use super::text::PageText;
 use crate::common::letters::is_mark;
+use crate::common::part::slice_part;
 
 /// How the find matches the query (RC-PDF-VIEWER-5.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -166,9 +167,7 @@ impl Matcher<'_> {
                     })?
                 }
                 Atom::Space => {
-                    let spaces = hay
-                        .get(at.min(hay.len())..)
-                        .unwrap_or_default()
+                    let spaces = slice_part(hay, at.min(hay.len())..)
                         .iter()
                         .take_while(|c| c.is_whitespace())
                         .count();

@@ -30,6 +30,7 @@ use rusty_theme::{Size, Theme};
 
 use crate::common::access::Describe as _;
 use crate::common::access::accesskit_node;
+use crate::common::part::str_part;
 use crate::{
     CodeSyntax, CodeToken, Completion, Severity,
     code_syntax::{Reader, TokenColors, retokenize, tokenize_with},
@@ -1237,17 +1238,9 @@ fn match_shapes(
     let (mut at, mut counted) = (0, 0);
     for (index, range) in shown {
         let is_current = current == Some(*index);
-        counted += source
-            .get(at..range.start)
-            .unwrap_or_default()
-            .chars()
-            .count();
+        counted += str_part(source, at..range.start).chars().count();
         at = range.start;
-        let length = source
-            .get(range.clone())
-            .unwrap_or_default()
-            .chars()
-            .count();
+        let length = str_part(source, range.clone()).chars().count();
         let fill = if is_current {
             theme.tokens.highlight_current.color()
         } else {

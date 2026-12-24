@@ -7,6 +7,7 @@
 //! after it, and a currency sign before punctuation, open none.
 
 use crate::comment_math_blocks::find_block_ends;
+use crate::common::part::{slice_part, str_part};
 
 /// A piece of a comment's text: plain text, or math with its source as written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,10 +23,7 @@ pub(crate) enum CommentMathPart<'t> {
 }
 
 fn is_escaped(text: &str, at: usize) -> bool {
-    let run = text
-        .as_bytes()
-        .get(..at)
-        .unwrap_or_default()
+    let run = slice_part(text.as_bytes(), ..at)
         .iter()
         .rev()
         .take_while(|byte| **byte == b'\\')
@@ -42,8 +40,7 @@ fn is_space_at(text: &str, at: Option<usize>) -> bool {
 
 /// Whether the character ending at byte `end` (the one before it) is whitespace.
 fn is_space_before(text: &str, end: usize) -> bool {
-    text.get(..end)
-        .unwrap_or_default()
+    str_part(text, ..end)
         .chars()
         .next_back()
         .is_none_or(char::is_whitespace)
@@ -72,13 +69,13 @@ fn is_math_source(source: &str) -> bool {
 /// The end of `$$…$$` opened at `at`, after its closing `$$`.
 fn read_display(text: &str, at: usize) -> Option<usize> {
     let mut from = at + 2;
-    while let Some(found) = text.get(from..).unwrap_or_default().find("$$") {
+    while let Some(found) = str_part(text, from..).find("$$") {
         let close = from + found;
         if is_escaped(text, close) {
             from = close + 1;
             continue;
         }
-        return is_math_source(text.get(at + 2..close).unwrap_or_default()).then_some(close + 2);
+        return is_math_source(str_part(text, at + 2..close)).then_some(close + 2);
     }
     None
 }
@@ -148,23 +145,18 @@ impl<'t> InlineEnds<'t> {
     fn advance(&mut self, from: usize) {
         let text = self.text;
         if self.close <= from {
-            self.close = text
-                .get(from..)
-                .unwrap_or_default()
+            self.close = str_part(text, from..)
                 .match_indices('$')
                 .map(|(at, _)| from + at)
                 .find(|&at| {
                     !is_escaped(text, at)
                         && !is_space_before(text, at)
-                        && !text
-                            .get(at + 1..)
-                            .unwrap_or_default()
-                            .starts_with(|c: char| c.is_ascii_digit())
+                        && !str_part(text, at + 1..).starts_with(|c: char| c.is_ascii_digit())
                 })
                 .unwrap_or(usize::MAX);
         }
         let find = |sought: char| {
-            let found = text.get(from..).unwrap_or_default().find(sought);
+            let found = str_part(text, from..).find(sought);
             found.map_or(usize::MAX, |at| from + at)
         };
         if self.backtick <= from {
@@ -183,7 +175,7 @@ impl<'t> InlineEnds<'t> {
 
     /// The end of `$…$` opened at `at`, after its closing `$`.
     fn read(&mut self, at: usize) -> Option<usize> {
-        let rest = self.text.get(at + 1..).unwrap_or_default();
+        let rest = str_part(self.text, at + 1..);
         if is_space_at(self.text, Some(at + 1)) || rest.starts_with('$') || is_currency_sign(rest) {
             return None;
         }
@@ -223,14 +215,10 @@ pub(crate) fn split_comment_math(text: &str) -> Vec<CommentMathPart<'_>> {
     let mut next = text.find('$');
     while let Some(at) = next {
         if is_escaped(text, at) {
-            next = text
-                .get(at + 1..)
-                .unwrap_or_default()
-                .find('$')
-                .map(|i| at + 1 + i);
+            next = str_part(text, at + 1..).find('$').map(|i| at + 1 + i);
             continue;
         }
-        let display = text.get(at..).unwrap_or_default().starts_with("$$");
+        let display = str_part(text, at..).starts_with("$$");
         let end = if display {
             read_display(text, at)
         } else {
@@ -238,23 +226,17 @@ pub(crate) fn split_comment_math(text: &str) -> Vec<CommentMathPart<'_>> {
         };
         let Some(end) = end else {
             let skip = at + if display { 2 } else { 1 };
-            next = text
-                .get(skip..)
-                .unwrap_or_default()
-                .find('$')
-                .map(|i| skip + i);
+            next = str_part(text, skip..).find('$').map(|i| skip + i);
             continue;
         };
         if at > start {
-            parts.push(CommentMathPart::Text(
-                text.get(start..at).unwrap_or_default(),
-            ));
+            parts.push(CommentMathPart::Text(str_part(text, start..at)));
         }
-        let raw = text.get(at..end).unwrap_or_default();
+        let raw = str_part(text, at..end);
         let source = if display {
-            raw.get(2..raw.len() - 2).unwrap_or_default().trim()
+            str_part(raw, 2..raw.len() - 2).trim()
         } else {
-            raw.get(1..raw.len() - 1).unwrap_or_default()
+            str_part(raw, 1..raw.len() - 1)
         };
         parts.push(CommentMathPart::Math {
             source,
@@ -262,14 +244,10 @@ pub(crate) fn split_comment_math(text: &str) -> Vec<CommentMathPart<'_>> {
             raw,
         });
         start = end;
-        next = text
-            .get(end..)
-            .unwrap_or_default()
-            .find('$')
-            .map(|i| end + i);
+        next = str_part(text, end..).find('$').map(|i| end + i);
     }
     if start < text.len() || parts.is_empty() {
-        parts.push(CommentMathPart::Text(text.get(start..).unwrap_or_default()));
+        parts.push(CommentMathPart::Text(str_part(text, start..)));
     }
     parts
 }
@@ -281,9 +259,9 @@ mod tests {
     fn math(raw: &str) -> CommentMathPart<'_> {
         let display = raw.starts_with("$$");
         let source = if display {
-            raw.get(2..raw.len() - 2).unwrap_or_default().trim()
+            str_part(raw, 2..raw.len() - 2).trim()
         } else {
-            raw.get(1..raw.len() - 1).unwrap_or_default()
+            str_part(raw, 1..raw.len() - 1)
         };
         Math {
             source,
