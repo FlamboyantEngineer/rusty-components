@@ -997,7 +997,10 @@ fn masked_incomplete_value_is_a_pattern_mismatch() {
         "the rule reads the raw value: {:?}",
         harness.state().seen
     );
-    assert!(!harness.state().seen.is_empty());
+    assert!(
+        harness.state().seen.iter().any(|raw| raw == "123456"),
+        "the rule ran on the whole code"
+    );
     harness.get_by_label("Other").focus();
     harness.run();
     harness.run();
