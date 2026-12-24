@@ -28,11 +28,11 @@ ported from ui-components' own (no crate), which a host can also call to draw sy
 
 ## RC-QR-CODE-2 Drawing
 
-- **2.1** `QrCode` draws the dark modules, one rectangle per horizontal run, `module_size` points
-  each (4 by default), inside `quiet_zone` light modules on every side (4 by default, 1000 at most), on a white
-  ground with black modules in both themes, as scanners need, inside a 1 px border in the border
-  token with the `--ref-radius` corners, at least 84 × 84. The text is encoded again only when it
-  or the level changes.
+- **2.1** `QrCode` draws the dark modules, one rectangle per horizontal run, all in one shape and
+  cut to whole pixels, `module_size` points each (4 by default), inside `quiet_zone` light modules
+  on every side (4 by default, 1000 at most), on a white ground with black modules in both themes,
+  as scanners need, inside a 1 px border in the border token with the `--ref-radius` corners, at
+  least 84 × 84. The text is encoded again only when it or the level changes.
 - **2.2** `error_correction` chooses the level.
 - **2.3** A text too long for version 40 draws no symbol: the frame takes the surface color and a
   dashed border, and the image is named "The text is too long for a QR code." unless the caller

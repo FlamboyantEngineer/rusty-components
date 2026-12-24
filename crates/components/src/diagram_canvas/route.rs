@@ -19,16 +19,6 @@ pub enum DiagramPortSide {
 }
 
 impl DiagramPortSide {
-    /// The side's name: `top`, `right`, `bottom` or `left` (`data-side`).
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Top => "top",
-            Self::Right => "right",
-            Self::Bottom => "bottom",
-            Self::Left => "left",
-        }
-    }
-
     /// The outward direction of the side.
     fn normal(self) -> Vec2 {
         match self {
@@ -50,17 +40,6 @@ pub enum DiagramEdgeRouting {
     /// A curve out of each side.
     #[default]
     Bezier,
-}
-
-impl DiagramEdgeRouting {
-    /// The routing's name: `straight`, `orthogonal` or `bezier` (`data-routing`).
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Straight => "straight",
-            Self::Orthogonal => "orthogonal",
-            Self::Bezier => "bezier",
-        }
-    }
 }
 
 /// A port's side and its place along it, from 0 (top or left) to 1.
@@ -129,46 +108,7 @@ pub struct DiagramRoute {
     pub label: Pos2,
 }
 
-fn round(value: f32) -> f32 {
-    (value * 100.0).round() / 100.0
-}
-
-fn format_point(point: Pos2) -> String {
-    format!("{} {}", round(point.x), round(point.y))
-}
-
 impl DiagramRoute {
-    /// The path as SVG path data, as ui-components writes it.
-    pub fn svg_path(&self) -> String {
-        let mut path = format!("M {}", format_point(self.start));
-        for segment in &self.segments {
-            match segment {
-                RouteSegment::Line(to) => {
-                    path.push_str(" L ");
-                    path.push_str(&format_point(*to));
-                }
-                RouteSegment::Cubic(a, b, to) => {
-                    for point in [a, b, to] {
-                        path.push_str(if point == a { " C " } else { " " });
-                        path.push_str(&format_point(*point));
-                    }
-                }
-            }
-        }
-        path
-    }
-
-    /// The arrowhead as SVG path data.
-    pub fn svg_arrow(&self) -> String {
-        let [tip, a, b] = self.arrow;
-        format!(
-            "M {} L {} L {} Z",
-            format_point(tip),
-            format_point(a),
-            format_point(b)
-        )
-    }
-
     /// The path as a polyline, each curve flattened into `steps` lines.
     pub fn points(&self, steps: usize) -> Vec<Pos2> {
         let mut points = vec![self.start];

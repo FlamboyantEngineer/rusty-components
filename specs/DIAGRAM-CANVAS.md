@@ -47,7 +47,7 @@ adds at once).
   its side in horizontal and vertical runs, turning in the middle or once at a corner and going
   around ends that cannot face each other over a lane 20 points out without crossing a box;
   `Bezier` (the default) curves out of each side. An end may be a bare point (a zero-size box),
-  as a connection preview is. `svg_path` and `svg_arrow` give the SVG path data. Edges draw
+  as a connection preview is. Edges draw
   under the nodes with `--ref-border-strong` (selected: `--ref-accent`, wider), their labels on
   a `--ref-canvas` chip; edges whose ends match no node are not drawn. A box that is not finite counts as an
   empty one at the origin, and a port `position` that is not finite as the middle.

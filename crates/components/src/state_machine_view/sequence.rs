@@ -14,7 +14,7 @@ use egui::{
 use rusty_theme::{Theme, Weight};
 
 use super::sequence_layout::{
-    LayoutInput, Measured, SequenceDensity, SequenceGeometry, SequenceLayout, SequenceSize,
+    LayoutInput, Measured, Route, SequenceDensity, SequenceGeometry, SequenceLayout, SequenceSize,
     layout_sequence,
 };
 use super::{StateCount, StateMachineState, StateMachineTransition, describe_state};
@@ -313,7 +313,7 @@ impl<'a> StateMachineSequence<'a> {
             .clone()
             .or_else(|| self.states.first().map(|state| state.id.clone()));
         let fonts = Fonts::of(&theme, self.size, self.density);
-        let measured = measure(ui, &self, &fonts);
+        let (measured, contents, labels) = measure(ui, &self, &fonts);
         let ids: Vec<String> = self.states.iter().map(|state| state.id.clone()).collect();
         let layout = layout_sequence(&LayoutInput {
             states: &ids,
@@ -326,8 +326,7 @@ impl<'a> StateMachineSequence<'a> {
         let named = |at: usize| {
             self.transitions
                 .get(at)
-                .and_then(|transition| transition.label.as_deref())
-                .is_some_and(|label| !label.trim().is_empty())
+                .is_some_and(|transition| transition.shown_label().is_some())
         };
         let transition_valid = |key: &Option<String>| {
             key.as_ref().is_some_and(|key| {
@@ -435,7 +434,7 @@ impl<'a> StateMachineSequence<'a> {
                             sequence: &self,
                             layout: &layout,
                             theme: &theme,
-                            fonts: &fonts,
+                            texts: &labels,
                             id,
                             origin,
                             initial: initial.as_deref(),
@@ -451,7 +450,13 @@ impl<'a> StateMachineSequence<'a> {
                         had_focus = states.iter().any(|(_, response)| response.has_focus());
                         let labels =
                             label_responses(ui, &pass, &mut selected_transition, &mut result);
-                        paint_states(ui, &pass, &states, selected.as_deref(), &memory);
+                        paint_states(
+                            ui,
+                            &pass,
+                            states.iter().zip(contents),
+                            selected.as_deref(),
+                            &memory,
+                        );
                         paint_routes(
                             ui,
                             &pass,
@@ -536,7 +541,7 @@ struct Pass<'p, 'a> {
     sequence: &'p StateMachineSequence<'a>,
     layout: &'p SequenceLayout,
     theme: &'p Theme,
-    fonts: &'p Fonts,
+    texts: &'p [LabelText],
     id: Id,
     origin: Vec2,
     initial: Option<&'p str>,
@@ -610,13 +615,36 @@ fn content(
     }
 }
 
-/// Measures each state's content and each named label as drawn (`useSequenceMeasurements`).
-fn measure(ui: &Ui, sequence: &StateMachineSequence<'_>, fonts: &Fonts) -> Measured {
+/// A named transition's label, laid out; none for one without a name.
+type LabelText = Option<std::sync::Arc<egui::Galley>>;
+
+/// Measures each state's content and each named label as drawn (`useSequenceMeasurements`), and
+/// gives them, in the caller's order, to paint.
+fn measure(
+    ui: &Ui,
+    sequence: &StateMachineSequence<'_>,
+    fonts: &Fonts,
+) -> (Measured, Vec<Content>, Vec<LabelText>) {
+    let contents: Vec<Content> = sequence
+        .states
+        .iter()
+        .map(|state| content(ui, sequence, fonts, state))
+        .collect();
+    let texts: Vec<LabelText> = sequence
+        .transitions
+        .iter()
+        .map(|transition| {
+            let text = transition.shown_label()?.to_owned();
+            let font = fonts.label.clone();
+            Some(ui.fonts_mut(|f| f.layout_no_wrap(text, font, Color32::PLACEHOLDER)))
+        })
+        .collect();
     let states = sequence
         .states
         .iter()
-        .map(|state| {
-            let size = content(ui, sequence, fonts, state).size();
+        .zip(&contents)
+        .map(|(state, content)| {
+            let size = content.size();
             (
                 state.id.clone(),
                 vec2(
@@ -629,25 +657,20 @@ fn measure(ui: &Ui, sequence: &StateMachineSequence<'_>, fonts: &Fonts) -> Measu
     let labels = sequence
         .transitions
         .iter()
-        .filter_map(|transition| {
-            let text = transition
-                .label
-                .as_deref()
-                .filter(|l| !l.trim().is_empty())?;
-            let galley = ui.fonts_mut(|f| {
-                f.layout_no_wrap(text.to_owned(), fonts.label.clone(), Color32::PLACEHOLDER)
-            });
+        .zip(&texts)
+        .filter_map(|(transition, galley)| {
             Some((
                 transition.id.clone(),
-                galley.size() + LABEL_PADDING * 2.0 + Vec2::splat(2.0),
+                galley.as_ref()?.size() + LABEL_PADDING * 2.0 + Vec2::splat(2.0),
             ))
         })
         .collect();
-    Measured {
+    let measured = Measured {
         viewport_width: ui.available_width(),
         states,
         labels,
-    }
+    };
+    (measured, contents, texts)
 }
 
 fn state_rect(pass: &Pass<'_, '_>, index: usize) -> Rect {
@@ -789,23 +812,23 @@ fn state_row(
     responses
 }
 
-fn label_rect(pass: &Pass<'_, '_>, route: &super::sequence_layout::Route) -> Rect {
+fn label_rect(pass: &Pass<'_, '_>, route: &Route) -> Rect {
     Rect::from_min_size(
         pos2(route.label_x, route.label_y) + pass.origin,
         route.label_size,
     )
 }
 
-/// The transition labels: a focusable button per named transition, in the caller's order
-/// (RC-STATE-MACHINE-VIEW-4.3, 5.1).
-fn label_responses(
+/// The transition labels: a focusable button per named transition, in the caller's order, with
+/// its route (RC-STATE-MACHINE-VIEW-4.3, 5.1).
+fn label_responses<'p>(
     ui: &Ui,
-    pass: &Pass<'_, '_>,
+    pass: &Pass<'p, '_>,
     selected: &mut Option<String>,
     result: &mut StateMachineSequenceResponse,
-) -> Vec<(usize, Response)> {
+) -> Vec<(&'p Route, Response)> {
     let sequence = pass.sequence;
-    let routes: HashMap<usize, &super::sequence_layout::Route> = pass
+    let routes: HashMap<usize, &'p Route> = pass
         .layout
         .routes
         .iter()
@@ -816,7 +839,7 @@ fn label_responses(
         let Some(route) = routes.get(&at) else {
             continue;
         };
-        let Some(label) = transition.label.as_deref().filter(|l| !l.trim().is_empty()) else {
+        let Some(label) = transition.shown_label() else {
             continue;
         };
         let rect = label_rect(pass, route);
@@ -859,7 +882,7 @@ fn label_responses(
         if let Some(request) = menu_request(&response, target) {
             result.context_menu = Some(request);
         }
-        responses.push((at, response));
+        responses.push((*route, response));
     }
     responses
 }
@@ -897,10 +920,10 @@ fn fill_chevron(points: &[Pos2], centre: Pos2, color: Color32) -> Mesh {
     mesh
 }
 
-fn paint_states(
+fn paint_states<'r>(
     ui: &Ui,
     pass: &Pass<'_, '_>,
-    states: &[(usize, Response)],
+    states: impl Iterator<Item = (&'r (usize, Response), Content)>,
     selected: Option<&str>,
     memory: &Memory,
 ) {
@@ -908,7 +931,7 @@ fn paint_states(
     let sequence = pass.sequence;
     let painter = ui.painter();
     let count = sequence.states.len();
-    for (index, response) in states {
+    for ((index, response), parts) in states {
         let Some(state) = sequence.states.get(*index) else {
             continue;
         };
@@ -952,7 +975,6 @@ fn paint_states(
             outline,
             PathStroke::new(1.0, theme.border_strong()),
         ));
-        let parts = content(ui, sequence, pass.fonts, state);
         let size = parts.size();
         let mut x = button.center().x - size.x / 2.0;
         let middle = button.center().y;
@@ -994,7 +1016,7 @@ fn paint_routes(
 ) {
     let theme = pass.theme;
     let transitions = pass.sequence.transitions;
-    let priority = |route: &&super::sequence_layout::Route| {
+    let priority = |route: &&Route| {
         let Some(transition) = transitions.get(route.transition) else {
             return 0;
         };
@@ -1002,7 +1024,7 @@ fn paint_routes(
             + u8::from(Some(transition.from.as_str()) == selected)
     };
     // Outgoing lines over ordinary ones, the selected line over those (RC-STATE-MACHINE-VIEW-4.4).
-    let mut routes: Vec<&super::sequence_layout::Route> = pass.layout.routes.iter().collect();
+    let mut routes: Vec<&Route> = pass.layout.routes.iter().collect();
     routes.sort_by_key(priority);
     let painter = ui.painter();
     for route in routes {
@@ -1022,20 +1044,16 @@ fn paint_routes(
 fn paint_labels(
     ui: &Ui,
     pass: &Pass<'_, '_>,
-    labels: &[(usize, Response)],
+    labels: &[(&Route, Response)],
     selected: Option<&str>,
     selected_transition: Option<&str>,
 ) {
     let theme = pass.theme;
     let painter = ui.painter();
-    let routes: HashMap<usize, &super::sequence_layout::Route> = pass
-        .layout
-        .routes
-        .iter()
-        .map(|route| (route.transition, route))
-        .collect();
-    for (at, response) in labels {
-        let (Some(transition), Some(route)) = (pass.sequence.transitions.get(*at), routes.get(at))
+    for (route, response) in labels {
+        let at = route.transition;
+        let (Some(transition), Some(Some(galley))) =
+            (pass.sequence.transitions.get(at), pass.texts.get(at))
         else {
             continue;
         };
@@ -1062,10 +1080,8 @@ fn paint_labels(
             ),
             StrokeKind::Inside,
         );
-        let text = transition.label.clone().unwrap_or_default();
-        let galley =
-            ui.fonts_mut(|f| f.layout_no_wrap(text, pass.fonts.label.clone(), theme.text()));
-        painter.galley(rect.center() - galley.size() / 2.0, galley, theme.text());
+        let at = rect.center() - galley.size() / 2.0;
+        painter.galley(at, std::sync::Arc::clone(galley), theme.text());
         if crate::focus_visible(response) {
             paint_focus_halo(painter, rect, corner, theme);
         }

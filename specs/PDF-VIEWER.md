@@ -13,10 +13,11 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 ## RC-PDF-VIEWER-1 Document
 
 - **1.1** `PdfViewer::new(id_salt, source)` reads `source`, the document's bytes as an
-  `Option<&Arc<[u8]>>`. A different `Arc`, even with the same bytes, is a new document; each new
-  document, and each retry, is a new lifetime: the engine's work of the previous one is dropped
-  and its late results change nothing. Natively the engine opens documents and draws pages on a
-  worker thread; on the web, where a page cannot leave the UI thread, it runs one job a frame.
+  `Option<&Arc<[u8]>>`. A different `Arc`, even with the same bytes, is a new document, except after
+  a release (RC-PDF-VIEWER-1.8); each new document, and each retry, is a new lifetime: the engine's
+  work of the previous one is dropped and its late results change nothing. Natively the engine opens
+  documents and draws pages on a worker thread; on the web, where a page cannot leave the UI thread,
+  it runs one job a frame.
 - **1.3** From the moment it has a source until the document opens, and while `source` is `None`
   (a host still fetching the bytes), the viewer reports `PdfStatus::Loading`, marks its page
   scroller busy, covers the stage with a loading overlay and disables its zoom and page controls.
@@ -32,10 +33,11 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 - **1.7** The viewer opens documents of at least 250 pages and draws only the pages within one
   view height above or below the view (RC-PDF-VIEWER-2.1).
 - **1.8** A viewer that its window has not shown for 60 passes, or whose window closed, gives back
-  its engine and worker thread, the parsed document, the bitmaps and the pages' texts. It keeps the
-  document's bytes and the reader's place, zoom, rotation, sidebar and find. Shown again, it opens
-  the same document again (a protected one with the password that opened it) and its pages draw
-  again where the reader left them, without a loading state.
+  its engine and worker thread, the parsed document, the document's bytes, the bitmaps and the pages'
+  texts. It keeps the reader's place, zoom, rotation, sidebar and find. Shown again with the same
+  bytes, in the same `Arc` or another, it opens the document again (a protected one with the password
+  that opened it) and its pages draw again where the reader left them, without a loading state; other
+  bytes are a new document.
 - **1.9** No document ends the application or keeps the viewer. A page that reaches an image which
   says it has more than 2²⁸ pixels or 2³⁰ colour values is not drawn (RC-PDF-VIEWER-2.6). Natively,
   a document opened, or a viewer given back, while the worker is still on a page leaves that worker
@@ -80,6 +82,12 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
   the `/Names` tree, and `GoTo`, `URI` and `Named` actions, with at most 200,000 nodes and names of
   the tree and destination dictionaries at most 4 deep, so a tree or a dictionary that holds itself
   ends; text strings are read as UTF-16 with a byte order mark, UTF-8 with one, or PDFDocEncoding.
+- **2.7** A document whose Chinese, Japanese or Korean font names a predefined character map this
+  build does not have opens and draws without that font's text. The predefined maps other than
+  `Identity-H` and `Identity-V` come with the `pdf-cmaps` feature (RC-FEATURES-1.10). A dismissible
+  warning under the toolbar says that some text may not show or be found and names the maps, and
+  `missing_character_maps` reports them, as the pages that name them are drawn; the notice returns
+  when a page names another one.
 - **2.6** A page whose bitmap fails to draw shows an inline error "Page {n} could not be drawn."
   with Retry over the page, and reports `page_error` once; other pages keep working. Retry, a new
   zoom or the page coming back into view draws it again.
@@ -159,7 +167,8 @@ pinch zoom, caller toolbar actions, the toolbar elsewhere, hook classes and call
 - **5.8** With focus in the viewer, Ctrl or Command + F focuses the find box and selects its
   text; without the find row the shortcut is left to the host.
 - **5.9** Without the find row, `search.results` lists every match in order: its page, the text
-  matched and its character offsets in the page's text.
+  matched and its character offsets in the page's text. The list is shared, not copied, from
+  frame to frame until the matches change.
 - **5.10** `search.status` is `Idle` for a blank query, `Loading` while the document or pages'
   text are coming, `Ready` once every page was searched, `Unavailable` when no page has text and
   `Error` when the document or some page's text could not be read; matches found remain.

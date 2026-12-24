@@ -12,14 +12,15 @@ use egui_kittest::{
 use rusty_components::{
     DiagramCanvas, DiagramConnection, DiagramDirection, DiagramEdge, DiagramEdgeEnd,
     DiagramEdgeRouting, DiagramNode, DiagramNodeAddRequest, DiagramPaletteItem, DiagramPort,
-    DiagramPortSide, DiagramView, DiagramViewport, PortPlace, find_connected_node, node_links,
-    port_point, route_diagram_edge, spread_parallel_edges,
+    DiagramPortSide, DiagramView, DiagramViewport, PortPlace, RouteSegment, find_connected_node,
+    node_links, port_point, route_diagram_edge, spread_parallel_edges,
 };
 
 fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(width, height))
 }
 
+/// An edge's path and arrowhead as the SVG path data ui-components writes, and its label's place.
 fn route(
     source: &DiagramEdgeEnd,
     target: &DiagramEdgeEnd,
@@ -27,7 +28,23 @@ fn route(
     offset: f32,
 ) -> (String, String, Pos2) {
     let route = route_diagram_edge(source, target, routing, offset);
-    (route.svg_path(), route.svg_arrow(), route.label)
+    let mut path = format!("M {}", point(route.start));
+    for segment in &route.segments {
+        match segment {
+            RouteSegment::Line(to) => path = format!("{path} L {}", point(*to)),
+            RouteSegment::Cubic(a, b, to) => {
+                path = format!("{path} C {} {} {}", point(*a), point(*b), point(*to));
+            }
+        }
+    }
+    let [tip, a, b] = route.arrow.map(point);
+    (path, format!("M {tip} L {a} L {b} Z"), route.label)
+}
+
+/// A point as ui-components writes it in SVG path data, to a hundredth.
+fn point(at: Pos2) -> String {
+    let round = |value: f32| (value * 100.0).round() / 100.0;
+    format!("{} {}", round(at.x), round(at.y))
 }
 
 fn port(rect: Rect, side: DiagramPortSide) -> DiagramEdgeEnd {

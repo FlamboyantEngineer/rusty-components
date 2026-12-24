@@ -150,6 +150,8 @@ mod common;
 mod compare_blocks;
 #[cfg(feature = "compare")]
 mod compare_trees;
+#[cfg(feature = "compare")]
+mod comparison;
 #[cfg(feature = "conversation")]
 mod completion;
 mod completion_list;
@@ -560,8 +562,7 @@ pub use diagram_canvas::{
 };
 #[cfg(feature = "compare")]
 pub use diff::{
-    DiffKind, DiffWork, LineDiffHunk, SequenceDiffHunk, WordDiffHunk, diff_lines, diff_sequences,
-    diff_words, diff_words_with, split_lines, split_words,
+    DiffKind, LineDiffHunk, SequenceDiffHunk, WordDiffHunk, diff_lines, diff_sequences, diff_words,
 };
 pub use dock::{DockPane, DockPaneUi, DockPanel, DockPosition, DockResponse, DockState};
 pub use dock_user_menu::{AppearanceMode, DockUserAppearance, DockUserMenu};
@@ -725,7 +726,7 @@ pub use overlay::{
 pub use pagination::{PageItem, Pagination, pagination_items};
 #[cfg(feature = "pdf")]
 pub use pdf_viewer::{
-    PageAction, PdfDestination, PdfDocument, PdfDownload, PdfLinkTarget, PdfMatch, PdfMenuEntries,
+    PageAction, PdfDestination, PdfDocument, PdfDownload, PdfLinkTarget, PdfMenuEntries,
     PdfMenuTarget, PdfOutlineItem, PdfPageSpot, PdfPageTextRead, PdfPageViewport, PdfPosition,
     PdfRevealRect, PdfSearch, PdfSearchOptions, PdfSearchResult, PdfSearchStatus, PdfSelection,
     PdfStatus, PdfViewer, PdfViewerResponse, PdfZoom, pdf_zoom_levels, resolve_zoom_levels,
@@ -803,7 +804,6 @@ pub use scroll_region::{
 pub use search_field::{SearchField, SearchFieldResponse, SearchLabelLayout};
 pub use search_pane::{
     ReplaceMode, SearchPane, SearchPaneResponse, SearchPaneState, SearchResult, SearchStatus,
-    step_search_result,
 };
 pub use search_snippet::{SearchSnippet, SnippetContext, build_search_snippet};
 pub use section::{ExpandToggle, Section, SectionHeader, SectionResponse};

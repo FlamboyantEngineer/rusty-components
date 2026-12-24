@@ -170,7 +170,8 @@ impl DonutChart {
                     let end = (start + *share as f32).min(1.0);
                     let color = series_color(&theme, *slot, segment.tone);
                     marks.push(Mark {
-                        key: (segment.id.clone(), (0, 0)),
+                        series: marks::Series::new(id, &segment.id),
+                        place: (0, 0),
                         index: 0,
                         row: 0,
                         along: row_place as f64,
@@ -185,7 +186,7 @@ impl DonutChart {
                     });
                     start = end;
                 }
-                let describe = |at: usize, _: &Mark| {
+                let describe = |at: usize, _: &Mark<'_>| {
                     let (_, segment) = shown.get(at)?;
                     let share = shares.get(at)?;
                     let value = format::number_in(segment.amount(), span);

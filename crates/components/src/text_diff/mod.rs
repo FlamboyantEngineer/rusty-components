@@ -8,8 +8,8 @@ mod rows;
 use std::{collections::BTreeSet, hash::Hash, sync::Arc};
 
 use egui::{
-    Align, Color32, CornerRadius, FontId, Id, IdSalt, Key, Layout, Margin, Modifiers, Rect,
-    Response, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo,
+    Align, Color32, CornerRadius, FontId, Id, IdSalt, Layout, Rangef, Rect, Response, Sense, Shape,
+    Stroke, Ui, UiBuilder, WidgetInfo,
     accesskit::Role,
     pos2,
     text::{LayoutJob, TextFormat},
@@ -25,9 +25,12 @@ pub use rows::{TextDiffChange, TextDiffCounts, TextDiffLine};
 
 use crate::common::reveal::RevealingScroll as _;
 use crate::{
-    Button, Glyph, Variant,
+    Button, Variant,
     common::{focus_visible, memory::memo, paint_focus_inset},
-    sideways_scroll::{keep_focus, scroll_sideways},
+    comparison::{
+        Line, Metrics, Pane, ROW, Step, change_navigation, code_line, header_strip, paint_filler,
+        step_keys,
+    },
     strings,
 };
 use rows::{DiffBlock, DiffLine, Fold, Row, count_changes, diff_blocks, diff_rows};
@@ -96,37 +99,14 @@ struct Diffed {
     last_number: usize,
 }
 
-/// A pane's columns, in screen points.
-struct Pane {
-    rect: Rect,
-    /// The pane's index: 0 for the old (or only) pane, 1 for the new one.
-    index: usize,
-    /// Number columns: old then new in the unified layout, one in the split one.
-    numbers: Vec<(bool, f32)>,
-    marker: f32,
-    content: f32,
-    offset: f32,
+/// The pane's part of a fold row at `row`: `padding: 0 8px`.
+fn fold_area(pane: &Pane, row: Rect) -> Rect {
+    Rect::from_x_y_ranges(
+        pane.rect.left() + 8.0..=pane.rect.right() - 8.0,
+        row.y_range(),
+    )
 }
 
-impl Pane {
-    /// The pane's part of a fold row at `row`: `padding: 0 8px`.
-    fn fold_area(&self, row: Rect) -> Rect {
-        Rect::from_x_y_ranges(
-            self.rect.left() + 8.0..=self.rect.right() - 8.0,
-            row.y_range(),
-        )
-    }
-}
-
-/// Fonts and sizes shared by the rows.
-struct Metrics {
-    font: FontId,
-    char_width: f32,
-    number_width: f32,
-}
-
-/// `.ui-text-diff__line > td { height: 20px }`.
-const ROW_HEIGHT: f32 = 20.0;
 /// `.ui-text-diff__fold > td { height: 28px }`.
 const FOLD_HEIGHT: f32 = 28.0;
 
@@ -280,79 +260,54 @@ impl<'a> TextDiff<'a> {
         target: &mut Option<usize>,
     ) {
         let tokens = theme.tokens;
-        // `padding: 2px 4px 2px 12px`, `border-bottom`, surface.
-        let header = egui::Frame::new()
-            .fill(theme.surface())
-            .inner_margin(Margin {
-                left: 12,
-                right: 4,
-                top: 2,
-                bottom: 2,
-            })
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let font = theme.font(tokens.font_size_md, Weight::Strong);
-                    let added = ui.painter().layout_no_wrap(
-                        format!("+{}", counts.added),
-                        font.clone(),
-                        tokens.success.color(),
-                    );
-                    let removed = ui.painter().layout_no_wrap(
-                        format!("\u{2212}{}", counts.removed),
-                        font,
-                        tokens.danger.color(),
-                    );
-                    let size = vec2(
-                        added.size().x + 8.0 + removed.size().x,
-                        added.size().y.max(removed.size().y),
-                    );
-                    let height = Size::Sm.control_height(tokens);
-                    let (rect, summary) =
-                        ui.allocate_exact_size(vec2(size.x, height), Sense::hover());
-                    let top = rect.center().y - size.y / 2.0;
-                    let added_width = added.size().x;
-                    ui.painter()
-                        .galley(pos2(rect.left(), top), added, theme.text());
-                    ui.painter().galley(
-                        pos2(rect.left() + added_width + 8.0, top),
-                        removed,
-                        theme.text(),
-                    );
-                    let text = strings::text_diff_summary(counts.added, counts.removed);
-                    summary.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
-                    let enabled = [
-                        state.current.is_some_and(|current| current > 0),
-                        next_change(state.current, counts.changes).is_some(),
-                    ];
-                    let labels = [
-                        strings::TEXT_DIFF_PREVIOUS_CHANGE,
-                        strings::TEXT_DIFF_NEXT_CHANGE,
-                    ];
-                    match change_navigation(ui, labels, enabled, &mut state.navigation, 0.0, true) {
-                        Some(Step::Previous) => *target = previous_change(state.current),
-                        Some(Step::Next) => *target = next_change(state.current, counts.changes),
-                        None => {}
-                    }
-                });
-            });
-        let rect = header.response.rect;
-        ui.painter().hline(
-            rect.x_range(),
-            rect.bottom(),
-            Stroke::new(1.0, theme.border()),
-        );
+        header_strip(ui, theme, |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let font = theme.font(tokens.font_size_md, Weight::Strong);
+            let added = ui.painter().layout_no_wrap(
+                format!("+{}", counts.added),
+                font.clone(),
+                tokens.success.color(),
+            );
+            let removed = ui.painter().layout_no_wrap(
+                format!("\u{2212}{}", counts.removed),
+                font,
+                tokens.danger.color(),
+            );
+            let size = vec2(
+                added.size().x + 8.0 + removed.size().x,
+                added.size().y.max(removed.size().y),
+            );
+            let height = Size::Sm.control_height(tokens);
+            let (rect, summary) = ui.allocate_exact_size(vec2(size.x, height), Sense::hover());
+            let top = rect.center().y - size.y / 2.0;
+            let added_width = added.size().x;
+            ui.painter()
+                .galley(pos2(rect.left(), top), added, theme.text());
+            ui.painter().galley(
+                pos2(rect.left() + added_width + 8.0, top),
+                removed,
+                theme.text(),
+            );
+            let text = strings::text_diff_summary(counts.added, counts.removed);
+            summary.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+            let enabled = [
+                state.current.is_some_and(|current| current > 0),
+                next_change(state.current, counts.changes).is_some(),
+            ];
+            let labels = [
+                strings::TEXT_DIFF_PREVIOUS_CHANGE,
+                strings::TEXT_DIFF_NEXT_CHANGE,
+            ];
+            match change_navigation(ui, labels, enabled, &mut state.navigation, 0.0, true) {
+                Some(Step::Previous) => *target = previous_change(state.current),
+                Some(Step::Next) => *target = next_change(state.current, counts.changes),
+                None => {}
+            }
+        });
     }
 
     /// The panes of the lines in `area`, one or two side by side, each scrolled by its keys.
-    fn panes(
-        &self,
-        ui: &Ui,
-        id: Id,
-        area: Rect,
-        metrics: &Metrics,
-        widths: &[f32],
-    ) -> (Vec<Pane>, Vec<Response>) {
+    fn panes(&self, ui: &Ui, id: Id, area: Rect, metrics: &Metrics, widths: &[f32]) -> Vec<Pane> {
         let split = self.layout == TextDiffLayout::Split;
         let (left, width) = (area.left(), area.width());
         let pane_rects: Vec<Rect> = if split {
@@ -369,66 +324,32 @@ impl<'a> TextDiff<'a> {
         } else {
             [strings::TEXT_DIFF_LINES, strings::TEXT_DIFF_LINES]
         };
-        let mut panes = Vec::new();
-        let mut pane_responses = Vec::new();
-        for (index, (rect, name)) in pane_rects.iter().zip(names).enumerate() {
-            let numbers = if split {
-                vec![(index == 1, metrics.number_width)]
-            } else {
-                vec![(false, metrics.number_width), (true, metrics.number_width)]
-            };
-            let numbers_width: f32 = numbers.iter().map(|(_, width)| width).sum();
-            // `.ui-text-diff__marker { padding: 0 4px }`, content `padding: 0 12px 0 4px`.
-            let marker = rect.left() + numbers_width;
-            let content = marker + metrics.char_width + 8.0 + 4.0;
-            // RC-TEXT-DIFF-3.2: each pane is a focusable group, scrolling with the keys.
-            let pane_id = id.with(("pane", index));
-            let response = ui.interact(*rect, pane_id, Sense::FOCUSABLE);
-            response.widget_info(|| WidgetInfo::labeled(Role::Group, true, name));
-            let view = rect.right() - content;
-            let drawn = widths.get(index).copied().unwrap_or_default();
-            let max_offset = (drawn + 12.0 - view).max(0.0);
-            let offset = scroll_sideways(ui, &response, pane_id.with("x"), max_offset);
-            if response.has_focus() {
-                let step = scroll_step(ui, area.height());
-                if step != 0.0 {
-                    keep_focus(ui);
-                    ui.scroll_with_delta(vec2(0.0, step));
-                }
-            }
-            panes.push(Pane {
-                rect: *rect,
-                index,
-                numbers,
-                marker,
-                content,
-                offset,
-            });
-            pane_responses.push(response);
-        }
-        (panes, pane_responses)
+        // Old then new numbers in the unified layout, one of them in the split one.
+        let columns = if split { 1 } else { 2 };
+        pane_rects
+            .iter()
+            .zip(names)
+            .zip(widths)
+            .enumerate()
+            .map(|(index, ((rect, name), drawn))| {
+                // RC-TEXT-DIFF-3.2: each pane is a focusable group, scrolling with the keys.
+                let id = id.with(("pane", index));
+                Pane::show(ui, id, name, *rect, (metrics, columns), *drawn)
+            })
+            .collect()
     }
 
     /// The rows inside the scrolling body: the panes' groups, lines, folds and widgets.
     fn body(&mut self, ui: &mut Ui, theme: &Theme, id: Id, diffed: &Diffed, state: &mut State) {
         let blocks = diffed.blocks.as_slice();
-        let tokens = theme.tokens;
         let split = self.layout == TextDiffLayout::Split;
-        let font = theme.mono(tokens.font_size_sm);
-        let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, '0'));
-        // `.ui-text-diff__number { min-width: 3ch; padding: 0 8px }`.
-        let digits = diffed.last_number.to_string().len().max(3);
-        let metrics = Metrics {
-            number_width: digits as f32 * char_width + 16.0,
-            font,
-            char_width,
-        };
+        let metrics = Metrics::new(ui, theme, diffed.last_number);
         let width = ui.available_width();
         let top = ui.cursor().min.y;
         let visible = ui.clip_rect();
         let left = ui.max_rect().left();
         let area = Rect::from_x_y_ranges(left..=left + width, visible.y_range());
-        let (panes, pane_responses) = self.panes(ui, id, area, &metrics, &state.widths);
+        let panes = self.panes(ui, id, area, &metrics, &state.widths);
         let expanded = state.expanded.clone();
         let rows = diff_rows(blocks, split, self.context, &expanded);
         let mut widths = [0.0_f32; 2];
@@ -447,7 +368,7 @@ impl<'a> TextDiff<'a> {
         for row in &rows {
             let row_height = match row {
                 Row::Fold(_) => FOLD_HEIGHT,
-                Row::Line { .. } => ROW_HEIGHT,
+                Row::Line { .. } => ROW,
             };
             if ui.cursor().min.y + hidden + row_height > visible.top()
                 && let Some((rect, fold)) = above.take()
@@ -456,7 +377,7 @@ impl<'a> TextDiff<'a> {
             }
             if skip_hidden && let Row::Line { old, new, .. } = row {
                 let top = ui.cursor().min.y + hidden;
-                let rect = Rect::from_min_size(pos2(left, top), vec2(width, ROW_HEIGHT));
+                let rect = Rect::from_min_size(pos2(left, top), vec2(width, ROW));
                 let kept = [*old, *new].into_iter().flatten().any(|line| {
                     state
                         .focus
@@ -467,7 +388,7 @@ impl<'a> TextDiff<'a> {
                         })
                 });
                 if !ui.is_rect_visible(rect) && !kept {
-                    hidden += ROW_HEIGHT;
+                    hidden += ROW;
                     continue;
                 }
             }
@@ -492,20 +413,28 @@ impl<'a> TextDiff<'a> {
                     }
                 }
                 Row::Line { old, new, change } => {
-                    let (rect, _) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::hover());
+                    let (rect, _) = ui.allocate_exact_size(vec2(width, ROW), Sense::hover());
                     let current = change.is_some() && *change == state.current;
                     let sides: Vec<(&Pane, Option<&DiffLine>)> = if split {
                         panes.iter().zip([*old, *new]).collect()
                     } else {
                         panes.iter().zip([old.or(*new)]).collect()
                     };
-                    for (pane, line) in &sides {
+                    for ((index, (pane, line)), width) in sides.iter().enumerate().zip(&mut widths)
+                    {
                         let cell = Rect::from_x_y_ranges(pane.rect.x_range(), rect.y_range());
-                        let drawn = self
-                            .line_cell(ui, theme, &metrics, id, pane, cell, *line, current, state);
-                        if let Some(width) = widths.get_mut(pane.index) {
-                            *width = width.max(drawn);
-                        }
+                        let drawn = self.line_cell(
+                            ui,
+                            theme,
+                            &metrics,
+                            id,
+                            (index, pane),
+                            cell,
+                            *line,
+                            current,
+                            state,
+                        );
+                        *width = width.max(drawn);
                     }
                     self.widgets(ui, theme, &sides, state);
                 }
@@ -526,13 +455,8 @@ impl<'a> TextDiff<'a> {
             ui.painter()
                 .vline(x, top..=bottom, Stroke::new(1.0, theme.border()));
         }
-        for (pane, response) in panes.iter().zip(&pane_responses) {
-            if focus_visible(response) {
-                let rect = pane
-                    .rect
-                    .intersect(Rect::from_x_y_ranges(pane.rect.x_range(), top..=bottom));
-                paint_focus_inset(ui.painter(), rect, CornerRadius::ZERO, theme);
-            }
+        for pane in &panes {
+            pane.finish(ui, theme, Rangef::new(top, bottom));
         }
     }
 
@@ -545,7 +469,7 @@ impl<'a> TextDiff<'a> {
         let fill = Theme::mix(theme.canvas(), tokens.info.color(), tokens.tint_subtle);
         ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
         if let [old, _] = panes {
-            let area = old.fold_area(rect);
+            let area = fold_area(old, rect);
             let galley = ui.painter().layout_no_wrap(
                 strings::text_diff_show_lines(count),
                 theme.font(tokens.font_size_sm, Weight::Regular),
@@ -575,7 +499,7 @@ impl<'a> TextDiff<'a> {
         let mut child = ui.new_child(
             UiBuilder::new()
                 .scope_id(id.with(("fold", fold.block)))
-                .max_rect(pane.fold_area(rect))
+                .max_rect(fold_area(pane, rect))
                 .layout(Layout::left_to_right(Align::Center)),
         );
         // `.ui-text-diff__expand { min-height: 24px }`.
@@ -605,7 +529,7 @@ impl<'a> TextDiff<'a> {
         theme: &Theme,
         metrics: &Metrics,
         id: Id,
-        pane: &Pane,
+        (index, pane): (usize, &Pane),
         cell: Rect,
         line: Option<&DiffLine>,
         current: bool,
@@ -619,11 +543,11 @@ impl<'a> TextDiff<'a> {
             }
             return 0.0;
         };
-        let new_pane = !split || pane.index == 1;
+        let new_pane = !split || index == 1;
         let target = state.focus.as_ref().is_some_and(|(focus, in_new)| {
             *focus == line.line.id && (!split || *in_new == new_pane)
         });
-        let node_id = id.with(("line", pane.index, &line.line.id));
+        let node_id = id.with(("line", index, &line.line.id));
         let focused = ui.memory(|memory| memory.has_focus(node_id));
         if !ui.is_rect_visible(cell) && !target && !focused {
             return 0.0;
@@ -633,51 +557,27 @@ impl<'a> TextDiff<'a> {
             TextDiffChange::Removed => Some(tokens.danger.color()),
             TextDiffChange::Unchanged => None,
         };
-        let painter = ui.painter();
-        if let Some(tone) = tone {
-            painter.rect_filled(
-                cell,
-                CornerRadius::ZERO,
-                theme.tint(tone, tokens.tint_subtle),
-            );
-        }
-        if current {
-            painter.rect_filled(cell, CornerRadius::ZERO, theme.selected());
-        }
-        let top = cell.top() + (ROW_HEIGHT - metrics.font.size * 1.25) / 2.0;
-        let mut x = pane.rect.left();
-        for (new_side, width) in &pane.numbers {
-            let number = if *new_side {
-                line.line.new_number
-            } else {
-                line.line.old_number
-            };
-            if let Some(number) = number {
-                let galley =
-                    painter.layout_no_wrap(number.to_string(), metrics.font.clone(), theme.muted());
-                painter.galley(
-                    pos2(x + width - 8.0 - galley.size().x, top),
-                    galley,
-                    theme.muted(),
-                );
-            }
-            x += width;
-        }
         let marker = match line.line.change {
             TextDiffChange::Added => "+",
             TextDiffChange::Removed => "\u{2212}",
             TextDiffChange::Unchanged => "",
         };
-        let galley = painter.layout_no_wrap(marker.to_owned(), metrics.font.clone(), theme.muted());
-        let marker_x = pane.marker + (metrics.char_width + 8.0 - galley.size().x) / 2.0;
-        painter.galley(pos2(marker_x, top), galley, theme.muted());
-        let job = line_job(theme, &metrics.font, line, tone);
-        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-        let text_width = galley.size().x;
-        let view = Rect::from_x_y_ranges(pane.content..=pane.rect.right(), cell.y_range());
-        ui.painter()
-            .with_clip_rect(view.intersect(ui.clip_rect()))
-            .galley(pos2(pane.content - pane.offset, top), galley, theme.text());
+        let change = match line.line.change {
+            TextDiffChange::Added => "added",
+            TextDiffChange::Removed => "removed",
+            TextDiffChange::Unchanged => "unchanged",
+        };
+        let (old, new) = (line.line.old_number, line.line.new_number);
+        let label = strings::text_diff_line(
+            change,
+            old.filter(|_| !split || index == 0),
+            new.filter(|_| !split || index == 1),
+        );
+        let numbers: &[Option<usize>] = match (split, index) {
+            (false, _) => &[old, new],
+            (true, 0) => &[old],
+            (true, _) => &[new],
+        };
         // RC-TEXT-DIFF-3.1: the row reads its change and numbers; it takes focus only from the
         // navigation and fold buttons.
         let sense = if target || focused {
@@ -685,23 +585,18 @@ impl<'a> TextDiff<'a> {
         } else {
             Sense::hover()
         };
-        let response = ui.interact(cell, node_id, sense);
-        let change = match line.line.change {
-            TextDiffChange::Added => "added",
-            TextDiffChange::Removed => "removed",
-            TextDiffChange::Unchanged => "unchanged",
+        let drawn = Line {
+            numbers,
+            marker,
+            fill: tone.map(|tone| theme.tint(tone, tokens.tint_subtle)),
+            current,
+            text: line_job(theme, &metrics.font, line, tone),
+            label: &label,
+            value: &line.line.text,
+            id: node_id,
+            sense,
         };
-        let label = strings::text_diff_line(
-            change,
-            line.line.old_number.filter(|_| !split || pane.index == 0),
-            line.line.new_number.filter(|_| !split || pane.index == 1),
-        );
-        let text = line.line.text.clone();
-        response.widget_info(|| {
-            let mut info = WidgetInfo::labeled(Role::Row, true, &label);
-            info.current_text_value = Some(text.clone());
-            info
-        });
+        let (text_width, response) = code_line(ui, theme, metrics, pane, cell, drawn);
         if target {
             if focused {
                 state.focus = None;
@@ -732,9 +627,9 @@ impl<'a> TextDiff<'a> {
         let split = sides.len() == 2;
         let top = ui.cursor().min.y;
         let mut height = 0.0_f32;
-        for (pane, line) in sides {
+        for (index, (pane, line)) in sides.iter().enumerate() {
             let Some(line) = line else { continue };
-            if split && pane.index == 0 && line.line.new_number.is_some() {
+            if split && index == 0 && line.line.new_number.is_some() {
                 continue;
             }
             let background = ui.painter().add(Shape::Noop);
@@ -745,7 +640,7 @@ impl<'a> TextDiff<'a> {
             );
             let mut child = ui.new_child(
                 UiBuilder::new()
-                    .id_salt(("widget", pane.index, &line.line.id))
+                    .id_salt(("widget", index, &line.line.id))
                     .max_rect(area)
                     .layout(Layout::top_down(Align::Min)),
             );
@@ -796,22 +691,6 @@ fn line_job(theme: &Theme, font: &FontId, line: &DiffLine, tone: Option<Color32>
     job
 }
 
-/// `.ui-text-diff__filler`: a hatch of thin lines at -45 degrees, every 5 points.
-pub(crate) fn paint_filler(ui: &Ui, theme: &Theme, cell: Rect) {
-    let tokens = theme.tokens;
-    let color = theme.tint(theme.border(), tokens.tint_border);
-    let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
-    let stroke = Stroke::new(1.0, color);
-    let mut x = cell.left() - cell.height();
-    while x < cell.right() {
-        painter.line_segment(
-            [pos2(x, cell.bottom()), pos2(x + cell.height(), cell.top())],
-            stroke,
-        );
-        x += 5.0;
-    }
-}
-
 /// The lines of a block, in order.
 fn block_lines(block: &DiffBlock) -> Box<dyn Iterator<Item = &DiffLine> + '_> {
     match block {
@@ -853,95 +732,4 @@ fn next_change(current: Option<usize>, changes: usize) -> Option<usize> {
 /// The change Previous moves to: none before any move or at the first.
 fn previous_change(current: Option<usize>) -> Option<usize> {
     current.and_then(|current| current.checked_sub(1))
-}
-
-/// A step between changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Step {
-    Previous,
-    Next,
-}
-
-/// `n` and `p` (either case) while focus is inside `inside`, outside `excluded` and outside text
-/// inputs, without Alt, Control or Command.
-pub(crate) fn step_keys(ui: &Ui, inside: Option<Rect>, excluded: &[Rect]) -> Option<Step> {
-    let ctx = ui.ctx();
-    let focused = ctx.memory(egui::Memory::focused)?;
-    let rect = ctx.read_response(focused)?.rect;
-    if !inside.is_some_and(|inside| inside.contains_rect(rect))
-        || excluded.iter().any(|widget| widget.intersects(rect))
-        || ctx.text_edit_focused()
-    {
-        return None;
-    }
-    let modifiers = ui.input(|input| input.modifiers);
-    if modifiers.alt || modifiers.ctrl || modifiers.command || modifiers.mac_cmd {
-        return None;
-    }
-    let pressed = |key: Key| {
-        ui.input_mut(|input| {
-            input.consume_key(Modifiers::NONE, key) || input.consume_key(Modifiers::SHIFT, key)
-        })
-    };
-    if pressed(Key::N) {
-        return Some(Step::Next);
-    }
-    if pressed(Key::P) {
-        return Some(Step::Previous);
-    }
-    None
-}
-
-/// The previous and next icon buttons at the end of a horizontal row
-/// (`.ui-text-diff__navigation`, and the merge view's and tree comparison's), laid out left to
-/// right after a space of at least `gap` so Previous comes first in focus order; `width`
-/// remembers their width from the last frame. Disabled buttons stay in the tab order when
-/// `focusable_when_disabled`.
-pub(crate) fn change_navigation(
-    ui: &mut Ui,
-    labels: [&str; 2],
-    enabled: [bool; 2],
-    width: &mut f32,
-    gap: f32,
-    focusable_when_disabled: bool,
-) -> Option<Step> {
-    let room = ui.max_rect().right() - ui.cursor().min.x - *width;
-    ui.add_space(room.max(gap));
-    let start = ui.cursor().min.x;
-    ui.spacing_mut().item_spacing.x = 2.0;
-    let mut step = None;
-    for ((glyph, label), (enabled, kind)) in [
-        (Glyph::ChevronUp, labels[0]),
-        (Glyph::ChevronDown, labels[1]),
-    ]
-    .into_iter()
-    .zip(enabled.into_iter().zip([Step::Previous, Step::Next]))
-    {
-        let button = Button::icon(glyph, label)
-            .variant(Variant::Ghost)
-            .size(Size::Sm)
-            .enabled(enabled)
-            .focusable_when_disabled(focusable_when_disabled);
-        if ui.add(button).clicked() {
-            step = Some(kind);
-        }
-    }
-    *width = ui.min_rect().right() - start;
-    step
-}
-
-/// How far the arrow and page keys move a pane down its lines, `page` high.
-fn scroll_step(ui: &Ui, page: f32) -> f32 {
-    let keys = [
-        (Key::ArrowDown, -ROW_HEIGHT * 2.0),
-        (Key::ArrowUp, ROW_HEIGHT * 2.0),
-        (Key::PageDown, -page),
-        (Key::PageUp, page),
-    ];
-    ui.input_mut(|input| {
-        keys.into_iter()
-            .filter(|(key, _)| input.consume_key(Modifiers::NONE, *key))
-            .map(|(_, step)| step)
-            .sum()
-    })
 }

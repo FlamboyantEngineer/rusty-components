@@ -1563,3 +1563,37 @@ fn rc_chart_6_3_a_missing_value_breaks_the_line() {
     });
     assert_eq!(runs(&joined), [4]);
 }
+
+// RC-CHART-4.7: the active point's index is the host's, also in a series out of order with an
+// unreadable x in it.
+#[test]
+fn a_lines_active_index_is_the_hosts() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(640.0, 420.0))
+        .build_ui_state(
+            |ui, active: &mut Option<(String, usize)>| {
+                let points = [(3.0, 30.0), (f64::NAN, 5.0), (1.0, 10.0), (2.0, 20.0)];
+                *active = LineChart::new("points", "Points")
+                    .series(LineSeries::new("a", "Alpha", points))
+                    .show(ui)
+                    .active
+                    .map(|value| (value.series, value.index));
+            },
+            None,
+        );
+    harness.run();
+    for (key, name, index) in [
+        (Key::Home, "Alpha, 1: 10", 2),
+        (Key::ArrowRight, "Alpha, 2: 20", 3),
+        (Key::ArrowRight, "Alpha, 3: 30", 0),
+    ] {
+        if key == Key::Home {
+            harness.get_by_label(name).focus();
+        } else {
+            harness.key_press(key);
+        }
+        harness.run();
+        assert_eq!(focused(&harness).as_deref(), Some(name));
+        assert_eq!(*harness.state(), Some(("a".to_owned(), index)), "{name}");
+    }
+}

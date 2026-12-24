@@ -7,13 +7,13 @@ mod penalty;
 
 use std::sync::Arc;
 
-use egui::{Response, Sense, Ui, Widget, WidgetInfo, accesskit::Role, vec2};
+use egui::{Rect, Response, Sense, Ui, Widget, WidgetInfo, accesskit::Role, vec2};
 use rusty_theme::Theme;
 
-use crate::common::access::widget_info;
+use crate::common::{access::widget_info, memory::memo};
 use crate::layout::size_or;
 use crate::strings;
-use crate::symbol::{SymbolFrame, paint_symbol_frame};
+use crate::symbol::{SymbolFrame, dark_runs, paint_runs, paint_symbol_frame};
 
 /// How much of a symbol may be damaged and still read: about 7, 15, 25 or 30 percent
 /// (`errorCorrection`).
@@ -149,25 +149,12 @@ impl QrCode {
         self
     }
 
-    /// The symbol for the value, encoded again only when the value or the level changes. One
-    /// symbol is kept per code, so a code that follows typed text does not keep every value.
+    /// The symbol for the value, encoded again only when the value or the level changes.
     fn symbol(&self, ui: &Ui) -> Option<Arc<QrSymbol>> {
-        type Kept = (String, QrErrorCorrection, Option<Arc<QrSymbol>>);
-        let key = ui.next_auto_id().with("rusty-qr-code");
-        ui.ctx().memory_mut(|memory| {
-            if let Some((value, level, symbol)) =
-                memory.data.get_temp_mut_or_default::<Option<Kept>>(key)
-                && *value == self.value
-                && *level == self.error_correction
-            {
-                return symbol.clone();
-            }
-            let symbol = encode_qr(&self.value, self.error_correction).map(Arc::new);
-            memory.data.insert_temp::<Option<Kept>>(
-                key,
-                Some((self.value.clone(), self.error_correction, symbol.clone())),
-            );
-            symbol
+        let id = ui.next_auto_id().with("rusty-qr-code");
+        let inputs = (&self.value, self.error_correction);
+        memo(ui.ctx(), id, &inputs, || {
+            encode_qr(&self.value, self.error_correction).map(Arc::new)
         })
     }
 
@@ -197,39 +184,17 @@ impl Widget for QrCode {
             if let Some(symbol) = &symbol {
                 let offset = self.quiet_zone as f32;
                 let origin = rect.min + vec2(offset, offset) * self.module_size;
-                for (y, row) in symbol.modules.iter().enumerate() {
-                    for (start, end) in dark_runs(row) {
-                        let run = egui::Rect::from_min_size(
-                            origin + vec2(start as f32, y as f32) * self.module_size,
-                            vec2((end - start) as f32, 1.0) * self.module_size,
-                        );
-                        painter.rect_filled(run, 0.0, frame.ink);
-                    }
-                }
+                let at = |x: usize, y: usize| origin + vec2(x as f32, y as f32) * self.module_size;
+                let runs = symbol.modules.iter().enumerate().flat_map(|(y, row)| {
+                    dark_runs(row)
+                        .into_iter()
+                        .map(move |(start, end)| Rect::from_min_max(at(start, y), at(end, y + 1)))
+                });
+                paint_runs(painter, runs, frame.ink);
             }
         }
         let name = self.name(symbol.is_some());
         widget_info(&response, &|| WidgetInfo::labeled(Role::Image, true, &name));
         response
     }
-}
-
-/// The runs of dark modules along a row, as half-open ranges: one rectangle per run.
-pub(crate) fn dark_runs(row: &[bool]) -> Vec<(usize, usize)> {
-    let mut runs = Vec::new();
-    let mut start = None;
-    for (index, &dark) in row.iter().enumerate() {
-        match (dark, start) {
-            (true, None) => start = Some(index),
-            (false, Some(from)) => {
-                runs.push((from, index));
-                start = None;
-            }
-            _ => {}
-        }
-    }
-    if let Some(from) = start {
-        runs.push((from, row.len()));
-    }
-    runs
 }

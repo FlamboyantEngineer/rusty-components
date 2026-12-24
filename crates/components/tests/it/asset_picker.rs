@@ -381,3 +381,103 @@ fn the_chosen_result_takes_the_selected_fill() {
             .all(|(_, color)| *color != theme.accent_ink())
     );
 }
+
+/// Counts the thumbnails asked for, by address; each is a small picture at once.
+#[derive(Default)]
+struct Thumbnails(std::sync::Mutex<std::collections::BTreeSet<String>>);
+
+impl Thumbnails {
+    fn asked(&self) -> Vec<String> {
+        self.0
+            .lock()
+            .map(|asked| asked.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+}
+
+impl egui::load::ImageLoader for Thumbnails {
+    fn id(&self) -> &'static str {
+        "asset-picker-test-thumbnails"
+    }
+
+    fn load(
+        &self,
+        _ctx: &egui::Context,
+        uri: &str,
+        _size_hint: egui::load::SizeHint,
+    ) -> egui::load::ImageLoadResult {
+        if !uri.starts_with("lab://") {
+            return Err(egui::load::LoadError::NotSupported);
+        }
+        if let Ok(mut asked) = self.0.lock() {
+            asked.insert(uri.to_owned());
+        }
+        Ok(egui::load::ImagePoll::Ready {
+            image: std::sync::Arc::new(egui::ColorImage::filled([4, 3], egui::Color32::BLUE)),
+        })
+    }
+
+    fn forget(&self, _uri: &str) {}
+
+    fn forget_all(&self) {}
+
+    fn byte_size(&self) -> usize {
+        0
+    }
+}
+
+#[test]
+fn only_the_results_in_view_draw_their_thumbnails() {
+    // RC-ASSET-PICKER-1.5
+    let thumbnails = std::sync::Arc::new(Thumbnails::default());
+    let loader = std::sync::Arc::clone(&thumbnails);
+    let results: Vec<_> = (0..300)
+        .map(|at| {
+            AssetPickerItem::new(
+                format!("a{at:03}"),
+                format!("Picture {at:03}"),
+                format!("lab://asset/{at:03}"),
+            )
+        })
+        .collect();
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(600.0, 480.0))
+        .build_ui(move |ui| {
+            let shared: std::sync::Arc<dyn egui::load::ImageLoader + Send + Sync> = loader.clone();
+            ui.ctx().add_image_loader(shared);
+            let _ = AssetPicker::new("Insert an image")
+                .results(&results)
+                .show(ui);
+        });
+    harness.run_steps(4);
+    let first = thumbnails.asked();
+    assert!(
+        first.contains(&"lab://asset/000".to_owned()) && first.len() <= 16,
+        "{first:?}"
+    );
+    // Every result keeps its place, name and role, and the rows their height once drawn.
+    let last = harness
+        .get_by_role_and_label(Role::Row, "Picture 299")
+        .rect();
+    let end =
+        |harness: &Harness<'_>, name: &str| harness.get_by_role_and_label(Role::Row, name).rect();
+    let drawn = end(&harness, "Picture 000");
+    assert!(
+        (last.height() - drawn.height()).abs() < 0.1,
+        "{last:?} {drawn:?}"
+    );
+    harness
+        .get_by_role_and_label(Role::Row, "Picture 000")
+        .focus();
+    harness.run_steps(4);
+    harness.key_press(egui::Key::End);
+    harness.run_steps(60);
+    let asked = thumbnails.asked();
+    assert!(asked.contains(&"lab://asset/299".to_owned()), "{asked:?}");
+    let far = end(&harness, "Picture 299");
+    let top = end(&harness, "Picture 000");
+    assert!(
+        ((far.top() - top.top()) - (last.top() - drawn.top())).abs() < 0.5,
+        "the rows keep their place"
+    );
+}

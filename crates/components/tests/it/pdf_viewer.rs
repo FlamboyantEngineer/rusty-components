@@ -115,6 +115,7 @@ struct Host {
     page_count: usize,
     percent: f64,
     drawing: bool,
+    missing_maps: Vec<String>,
     errors: Vec<String>,
     page_errors: Vec<(usize, String)>,
     zoom_changes: Vec<(PdfZoom, f64)>,
@@ -161,6 +162,7 @@ impl Host {
             page_count: 0,
             percent: 0.0,
             drawing: false,
+            missing_maps: Vec::new(),
             errors: Vec::new(),
             page_errors: Vec::new(),
             zoom_changes: Vec::new(),
@@ -238,6 +240,7 @@ fn harness(host: Host, size: egui::Vec2) -> Harness<'static, Host> {
             host.page_count = response.page_count;
             host.percent = response.zoom_percent;
             host.drawing = response.drawing;
+            host.missing_maps = response.missing_character_maps.to_vec();
             host.errors.extend(response.error);
             host.page_errors.extend(response.page_error);
             host.zoom_changes.extend(response.zoom_changed);
@@ -744,6 +747,10 @@ fn rc_pdf_viewer_5_4_5_5_5_6_5_9_5_10_caller_drives_the_find() {
             .windows(2)
             .all(|pair| pair[0].page <= pair[1].page)
     );
+    // The list is written once and shared until the matches change.
+    harness.run_steps(2);
+    let results = &harness.state().search.results;
+    assert!(Arc::ptr_eq(&search.results, results), "the same list");
     // A new index, taken modulo the total, becomes current and comes into view.
     harness.state_mut().match_index = 6;
     harness.run_steps(3);
@@ -1663,6 +1670,51 @@ fn rc_pdf_viewer_2_3_the_document_and_a_new_one() {
     );
 }
 
+/// A one-page PDF with a line in Helvetica and one in a Japanese font whose encoding is the
+/// predefined character map `map`.
+fn mapped_pdf(map: &str) -> Arc<[u8]> {
+    page_pdf(
+        "/MediaBox [0 0 420 595] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >>",
+        "BT /F1 18 Tf 48 520 Td (Plain words) Tj ET BT /F2 18 Tf 48 480 Td <65E5672C> Tj ET",
+        [
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+            format!(
+                "<< /Type /Font /Subtype /Type0 /BaseFont /Garden /Encoding /{map} /DescendantFonts [7 0 R] >>"
+            ),
+            "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Garden /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> /FontDescriptor 8 0 R >>".to_owned(),
+            "<< /Type /FontDescriptor /FontName /Garden /Flags 4 /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>".to_owned(),
+        ],
+    )
+}
+
+#[test]
+fn rc_pdf_viewer_2_7_says_which_character_map_is_missing() {
+    let mut host = Host::new(Some(mapped_pdf("NoSuchMap-H")));
+    "plain words".clone_into(&mut host.query);
+    host.controls_search = true;
+    let mut harness = open_wide(host);
+    assert_eq!(harness.state().status, PdfStatus::Open);
+    assert_eq!(harness.state().missing_maps, ["NoSuchMap-H"]);
+    assert_eq!(harness.state().page_errors, Vec::new());
+    harness.run_steps(2);
+    assert!(
+        harness
+            .query_all_by_label_contains("NoSuchMap-H")
+            .next()
+            .is_some()
+    );
+    // The rest of the page is read.
+    wait(&mut harness, |host| host.search.total == 1);
+    harness.get_by_label("Dismiss").click();
+    harness.run_steps(3);
+    assert!(
+        harness
+            .query_all_by_label_contains("NoSuchMap-H")
+            .next()
+            .is_none()
+    );
+}
+
 // RC-PDF-VIEWER-4.1: the toolbar shows the page filling most of the view in a number field named
 // "Page" after a "Page" label, then "of {total}".
 #[test]
@@ -1711,4 +1763,15 @@ fn rc_pdf_viewer_11_4_reports_the_position_once_it_moves() {
         harness.state().position,
         Some(PdfPosition { page: 2, top: 0.0 })
     );
+}
+
+#[test]
+fn rc_pdf_viewer_2_7_rc_features_1_10_the_predefined_maps_come_with_their_feature() {
+    let harness = open_wide(Host::new(Some(mapped_pdf("UniJIS-UCS2-H"))));
+    let missing = harness.state().missing_maps.clone();
+    if cfg!(feature = "pdf-cmaps") {
+        assert_eq!(missing, Vec::<String>::new());
+    } else {
+        assert_eq!(missing, ["UniJIS-UCS2-H"]);
+    }
 }

@@ -12,7 +12,7 @@ use rusty_theme::Theme;
 
 use crate::common::{focus_visible, paint_focus_halo};
 use crate::theme::radius;
-use crate::zoom_control::{find_next_zoom_level, wheel_step};
+use crate::zoom_control::{find_next_zoom_level, wheel_step, zoom_key};
 
 /// The scale of the fit at 100%: the natural size fitted inside `stage`, never enlarged.
 pub(crate) fn fit_scale(natural: Vec2, stage: Vec2) -> f32 {
@@ -222,20 +222,7 @@ impl ZoomView<'_> {
                 if !zoom_keys {
                     return (pan, None);
                 }
-                let up = input.consume_key(Modifiers::NONE, Key::Plus)
-                    || input.consume_key(Modifiers::SHIFT, Key::Plus)
-                    || input.consume_key(Modifiers::NONE, Key::Equals);
-                let down = input.consume_key(Modifiers::NONE, Key::Minus);
-                (
-                    pan,
-                    if up {
-                        Some(true)
-                    } else if down {
-                        Some(false)
-                    } else {
-                        None
-                    },
-                )
+                (pan, zoom_key(input, Modifiers::NONE))
             });
             if pan != Vec2::ZERO {
                 view.offset += pan;

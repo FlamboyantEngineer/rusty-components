@@ -159,6 +159,13 @@ impl StateMachineTransition {
         self.label = Some(label.into());
         self
     }
+
+    /// Its label, unless that is blank: a transition without one draws no label.
+    pub(crate) fn shown_label(&self) -> Option<&str> {
+        self.label
+            .as_deref()
+            .filter(|label| !label.trim().is_empty())
+    }
 }
 
 /// A transition the reader asks for in edit mode; the owner gives it an id and a label.
