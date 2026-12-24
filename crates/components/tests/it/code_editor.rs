@@ -787,6 +787,9 @@ fn the_text_follows_the_scale_and_the_font_atlas() {
             );
         });
         harness.step();
+        if !std::sync::Arc::ptr_eq(&before, &drawn(&harness, "answer")) {
+            break;
+        }
     }
     assert!(!std::sync::Arc::ptr_eq(&before, &drawn(&harness, "answer")));
 }
