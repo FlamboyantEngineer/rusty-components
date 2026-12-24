@@ -451,7 +451,8 @@ fn group(width: f32) -> Harness<'static, Vec<usize>> {
 #[test]
 fn rc_attachment_3_2_a_group_is_a_scrolling_row() {
     let mut wide = group(800.0);
-    wide.run();
+    // Frame after frame, as a running application draws it: the row keeps its height.
+    wide.run_steps(12);
     let theme = rusty_theme::Theme::of_ctx(&wide.ctx);
     let mut frames: Vec<egui::Rect> =
         crate::drawing::rings_in(&wide.output().shapes, theme.border())
@@ -460,6 +461,10 @@ fn rc_attachment_3_2_a_group_is_a_scrolling_row() {
             .collect();
     frames.sort_by(|a, b| a.left().total_cmp(&b.left()));
     assert_eq!(frames.len(), 3, "{frames:?}");
+    assert!(
+        frames.iter().all(|frame| frame.height() < 48.0),
+        "no taller than their content: {frames:?}"
+    );
     for pair in frames.windows(2) {
         if let [left, right] = pair {
             assert!(

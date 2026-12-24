@@ -1037,13 +1037,10 @@ impl AttachmentParts {
             .inner_margin(padding)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(gap, gap);
-                let layout = if self.vertical {
+                if self.vertical {
                     ui.set_width(140.0 - 14.0);
-                    egui::Layout::top_down(egui::Align::Min)
-                } else {
-                    egui::Layout::left_to_right(egui::Align::Center)
-                };
-                ui.with_layout(layout, |ui| {
+                }
+                let body = |ui: &mut Ui| {
                     let media_size = if self.vertical {
                         Vec2::splat(ui.available_width())
                     } else {
@@ -1138,7 +1135,14 @@ impl AttachmentParts {
                             }
                         });
                     }
-                });
+                };
+                // In egui's own rows, which centre on the row's height: a layout centred on the
+                // whole space grows with a parent that grows with it (a scrolling group).
+                if self.vertical {
+                    ui.vertical(body);
+                } else {
+                    ui.horizontal(body);
+                }
             });
         AttachmentPartsResponse {
             response: inner.response,
